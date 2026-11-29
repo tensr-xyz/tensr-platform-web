@@ -44,12 +44,15 @@ import {
 import { loadTablesSettled, type StaleTable } from '@/components/flow/stale-table';
 import { PaletteNoMatch } from '@/components/flow/palette-no-match';
 import {
+  isCodedColumnName,
   isCodedOpenEndColumn,
   isIdColumn,
   isInternalColumn,
+  isMainThemeColumnName,
   sourceTextColumnFor,
   type FlowColumn,
 } from '@/lib/flow-columns';
+import { columnValuesRequestPath, resolveDatasetColumnName } from '@/lib/dataset-column-name';
 import {
   formatSheetCellDisplay,
   sheetColumnHint,
@@ -4145,14 +4148,26 @@ function ResponsesScreen({
     });
     return () => setPaletteColumnContext(null);
   }, [datasetId, sheetPhase, activeLabel, activeType]);
-  const codedColumn =
-    (frameName
-      ? columns.find(column => column.name === frameName && isCodedOpenEndColumn(column))
-      : undefined) ||
-    columns.find(column => {
+  const codedColumn = (() => {
+    if (frameName) {
+      const match = columns.find(
+        column =>
+          (column.name === frameName || column.label === frameName) && isCodedOpenEndColumn(column)
+      );
+      if (match) return match;
+      // ThemesPanel has full metadata; slim preview may omit coding flags. Name suffix is enough.
+      if (isCodedColumnName(frameName) || isMainThemeColumnName(frameName)) {
+        return {
+          name: frameName,
+          label: columns.find(column => column.name === frameName)?.label || frameName,
+        } as FlowColumn;
+      }
+    }
+    return columns.find(column => {
       const matches = column.name === activeName || column.label === activeName;
       return matches && isCodedOpenEndColumn(column);
     });
+  })();
   const codedSourceName = codedColumn ? sourceTextColumnFor(codedColumn, columns) : '';
   const codedSourceColumn = codedSourceName
     ? columns.find(item => item.name === codedSourceName)
@@ -4168,7 +4183,11 @@ function ResponsesScreen({
   const activeValues = preview.map(row =>
     row[activeIndex] == null || row[activeIndex] === 'null' ? '' : String(row[activeIndex])
   );
-  const variableName = columnMeta(activeName)?.name || activeName;
+  // Preview headers are labels; /columns/.../values needs the parquet name (TEN-148).
+  const variableName = resolveDatasetColumnName(activeName, columns, {
+    variableNames,
+    headerIndex: activeIndex,
+  });
   const fileKey = `${datasetId}:${variableName}`;
   const fetched = columnCounts[fileKey];
   const filePage = isFileWideColumnPage(fetched) ? fetched : undefined;
@@ -4210,7 +4229,7 @@ function ResponsesScreen({
         value_labels?: Record<string, string>;
         missing?: number;
         n?: number;
-      }>(`/datasets/${datasetId}/columns/${encodeURIComponent(variableName)}/values`)
+      }>(columnValuesRequestPath(datasetId, variableName))
         .then(page => {
           if (cancelled) return;
           if (shouldAcceptColumnValuesPage(page)) {
@@ -4673,11 +4692,16 @@ function ResponsesScreen({
                 setSide('evidence');
               }}
               onEditFrame={column => {
-                setFrameName(column);
-                const match = columns.find(item => item.name === column);
-                const header = match?.label || column;
+                const resolved = resolveDatasetColumnName(column, columns);
+                setFrameName(resolved);
+                const match = columns.find(item => item.name === resolved || item.label === column);
+                const header = match?.label || resolved;
                 const position = shownCols.findIndex(
-                  item => item.name === header || item.name === column
+                  item =>
+                    item.name === header ||
+                    item.name === resolved ||
+                    item.name === column ||
+                    variableNames[item.index] === resolved
                 );
                 if (position >= 0) {
                   setColPicked(true);
@@ -5238,7 +5262,8 @@ function ResponsesScreen({
             {side === 'variable' && codedColumn ? (
               <CodeFrameRail
                 datasetId={datasetId}
-                column={codedColumn.name}
+                column={resolveDatasetColumnName(codedColumn.name || '', columns)}
+                columns={columns}
                 title={codedSourceColumn?.label || codedSourceName || codedColumn.name}
                 question={codedSourceColumn?.label || ''}
                 textColumn={codedSourceName || undefined}

@@ -15,6 +15,11 @@ import {
   type CodeframeImportParsed,
   type CodeframeTheme,
 } from '@/lib/codeframe-import';
+import {
+  columnValuesRequestPath,
+  resolveDatasetColumnName,
+  type NamedColumn,
+} from '@/lib/dataset-column-name';
 import { shouldAcceptColumnValuesPage } from '@/lib/file-wide-column-shares';
 
 type CodeRow = { id: string; label: string; count: number };
@@ -98,6 +103,7 @@ async function pollApply(
 export function CodeFrameRail({
   datasetId,
   column,
+  columns: columnMeta = [],
   title,
   question = '',
   textColumn: textColumnProp,
@@ -109,6 +115,8 @@ export function CodeFrameRail({
 }: {
   datasetId?: string;
   column: string;
+  /** Optional metadata so a label ref still resolves to the stored name. */
+  columns?: NamedColumn[];
   title: string;
   question?: string;
   /** Verbatim column when the coded name is not `*_codes` / `*_themes`. */
@@ -119,6 +127,7 @@ export function CodeFrameRail({
   onUseAsBanner?: () => void;
   onApplied?: (datasetId: string) => void;
 }) {
+  const apiColumn = resolveDatasetColumnName(column, columnMeta);
   const [{ codes, blank }, setFrame] = useState(() => rowsFrom(values));
   const [baseN, setBaseN] = useState(values.length || 0);
   const [fileWideReady, setFileWideReady] = useState(false);
@@ -135,7 +144,7 @@ export function CodeFrameRail({
   } | null>(null);
   const [importMode, setImportMode] = useState<CodeframeImportMode>('replace');
   const fileRef = useRef<HTMLInputElement>(null);
-  const signature = `${column}\n${values.join('\n')}`;
+  const signature = `${apiColumn}\n${values.join('\n')}`;
   useEffect(() => {
     // Preview page changes must not clobber whole-file % after they have loaded.
     if (fileWideReady) return;
@@ -152,7 +161,7 @@ export function CodeFrameRail({
   }, [signature, fileWideReady, values]);
   // File-wide counts and base (Paper 4d · "% of 2,259"), not the preview window.
   useEffect(() => {
-    if (!datasetId || !column) return;
+    if (!datasetId || !apiColumn) return;
     let live = true;
     setFileWideReady(false);
     void flowJson<{
@@ -160,7 +169,7 @@ export function CodeFrameRail({
       value_labels?: Record<string, string>;
       missing?: number;
       n?: number;
-    }>(`/datasets/${datasetId}/columns/${encodeURIComponent(column)}/values`)
+    }>(columnValuesRequestPath(datasetId, apiColumn))
       .then(page => {
         if (!live || !shouldAcceptColumnValuesPage(page)) return;
         const next = rowsFromFileCounts(
@@ -179,9 +188,9 @@ export function CodeFrameRail({
     return () => {
       live = false;
     };
-  }, [datasetId, column]);
+  }, [datasetId, apiColumn]);
   const total = baseN || values.length || 1;
-  const textColumn = String(textColumnProp || '').trim() || textColumnFromCodeColumn(column);
+  const textColumn = String(textColumnProp || '').trim() || textColumnFromCodeColumn(apiColumn);
   const headTitle = `${title || textColumn} · ${codes.length} theme${
     codes.length === 1 ? '' : 's'
   }`;
@@ -194,7 +203,7 @@ export function CodeFrameRail({
     if (!datasetId) throw new Error('Open a dataset before editing the frame.');
     await flowJson(`/datasets/${datasetId}/open-end/frame`, {
       method: 'POST',
-      body: JSON.stringify({ code_column: column, ...body }),
+      body: JSON.stringify({ code_column: apiColumn, ...body }),
     });
   };
 
@@ -205,7 +214,9 @@ export function CodeFrameRail({
     try {
       const body = await flowJson<{
         document?: { codes?: CodeframeTheme[] };
-      }>(`/datasets/${datasetId}/open-end/export-frame?code_column=${encodeURIComponent(column)}`);
+      }>(
+        `/datasets/${datasetId}/open-end/export-frame?code_column=${encodeURIComponent(apiColumn)}`
+      );
       const stored = body.document?.codes;
       if (Array.isArray(stored) && stored.length) return stored;
     } catch {
@@ -309,7 +320,7 @@ export function CodeFrameRail({
     setNote('');
     try {
       const body = await flowJson<{ document?: Record<string, unknown> }>(
-        `/datasets/${datasetId}/open-end/export-frame?code_column=${encodeURIComponent(column)}`
+        `/datasets/${datasetId}/open-end/export-frame?code_column=${encodeURIComponent(apiColumn)}`
       );
       const document = body.document;
       if (!document) throw new Error('That column has no saved codeframe');
@@ -319,7 +330,7 @@ export function CodeFrameRail({
       const url = URL.createObjectURL(blob);
       const anchor = window.document.createElement('a');
       anchor.href = url;
-      anchor.download = `${textColumn || column}-codeframe.json`;
+      anchor.download = `${textColumn || apiColumn}-codeframe.json`;
       anchor.click();
       URL.revokeObjectURL(url);
       setNote('Codeframe downloaded.');
