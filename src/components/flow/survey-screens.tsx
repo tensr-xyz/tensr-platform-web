@@ -603,6 +603,8 @@ export function BannerGrid({
   const columns = bannerColumns(book);
   const letters = (book.letters as SigLetter[]) || [];
   const lettersShown = String(book.significance_display || 'column_letters') === 'column_letters';
+  // Paired McNemar letters the stub rows; column slots would mislead (TEN-190).
+  const pairedStubLetters = Boolean(book.paired_within_items);
   const arrowsShown = String(book.significance_display || '') === 'cell_comparisons';
   const stubMeta = ((book.stubs as {
     not_coded?: { unweighted_n?: number };
@@ -677,7 +679,7 @@ export function BannerGrid({
                 return (
                   <th key={column.id} title={heading || undefined}>
                     {heading}
-                    {column.letter_slot && lettersShown ? (
+                    {column.letter_slot && lettersShown && !pairedStubLetters ? (
                       <span className="grid-slot"> {column.letter_slot}</span>
                     ) : null}
                   </th>

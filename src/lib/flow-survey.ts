@@ -85,6 +85,16 @@ export type BannerRow = {
   cells?: BannerCell[];
 };
 
+/** Stub label with its paired letter when McNemar letters the rows. */
+export function stubRowHeading(row: Pick<BannerRow, 'label' | 'id' | 'letter_slot'>): string {
+  const label = String(row.label || row.id || '').trim();
+  const slot = String(row.letter_slot || '')
+    .trim()
+    .toUpperCase();
+  if (!slot || !label || slot.toLowerCase() === label.toLowerCase()) return label;
+  return `${label} (${slot})`;
+}
+
 export type SigLetter = {
   stub_row_id?: string;
   banner_id?: string;
@@ -520,16 +530,22 @@ export function chartSeriesFromBook(book: Record<string, unknown> | null): Banne
   const letters = (book.letters as SigLetter[]) || [];
   const showLetters =
     String(book.significance_display || '') !== 'none' && letters.some(item => item.letter);
+  const paired = Boolean(book.paired_within_items);
   return rows
     .map(row => ({
-      label: String(row.label),
+      label: paired ? stubRowHeading(row) : String(row.label),
       values: columns.map(column => {
         const found = (row.cells || []).find(item => item.banner_id === column.id);
         const raw =
           typeof found?.percent === 'number' ? found.percent : Number(found?.unweighted_n ?? 0);
         const letter = showLetters ? lettersFor(letters, row.id, column.id) : '';
+        // Paired tables drop column letter_slots; never paint them on the axis.
+        const heading =
+          paired && column.letter_slot
+            ? bannerHeading({ ...column, letter_slot: undefined })
+            : bannerHeading(column);
         return {
-          name: bannerHeading(column),
+          name: heading,
           value: Number.isFinite(raw) ? raw : 0,
           ...(letter ? { letter } : {}),
         };
