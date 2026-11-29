@@ -1,5 +1,6 @@
 import type { AnalysisReportChart } from './analysis-report-types';
 import { CHART_HIGHLIGHT_ACCENT, CHART_HIGHLIGHT_MUTED } from './chart-theme';
+import { cleanPersonLabel } from './flow-columns';
 import { significanceFootnoteLine, type TableSignificanceSettings } from './table-significance';
 
 export type BannerColumn = {
@@ -84,6 +85,16 @@ export type BannerRow = {
   cells?: BannerCell[];
 };
 
+/** Stub label with its paired letter when McNemar letters the rows. */
+export function stubRowHeading(row: Pick<BannerRow, 'label' | 'id' | 'letter_slot'>): string {
+  const label = String(row.label || row.id || '').trim();
+  const slot = String(row.letter_slot || '')
+    .trim()
+    .toUpperCase();
+  if (!slot || !label || slot.toLowerCase() === label.toLowerCase()) return label;
+  return `${label} (${slot})`;
+}
+
 export type SigLetter = {
   stub_row_id?: string;
   banner_id?: string;
@@ -166,20 +177,23 @@ export function bannerHeading(column: BannerColumn, audienceLabel = ''): string 
     variable.toLowerCase() !== 'not selected'
   ) {
     const item = variable.includes(':') ? variable.split(':').slice(1).join(':').trim() : variable;
-    return negative ? `Not ${item || variable}` : item || variable;
+    const shown = negative ? `Not ${item || variable}` : item || variable;
+    return cleanPersonLabel(shown) || shown;
   }
   const label = value;
   if (label && label !== column.id) {
     const split = label.indexOf('=');
-    return split >= 0 ? label.slice(split + 1) : label;
+    const shown = split >= 0 ? label.slice(split + 1) : label;
+    return cleanPersonLabel(shown) || shown;
   }
   const code = column.codes?.[0]?.code;
   if (code != null && String(code).trim() && !isAffirmativeBannerToken(String(code))) {
     return String(code);
   }
-  if (audience && affirmative) return audience;
+  if (audience && affirmative) return cleanPersonLabel(audience) || audience;
   const split = label.indexOf('=');
-  return split >= 0 ? label.slice(split + 1) : label;
+  const shown = split >= 0 ? label.slice(split + 1) : label;
+  return cleanPersonLabel(shown) || shown;
 }
 
 /** Concatenate column letters in A–Z order; keep uppercase when both cases appear. */
@@ -516,16 +530,22 @@ export function chartSeriesFromBook(book: Record<string, unknown> | null): Banne
   const letters = (book.letters as SigLetter[]) || [];
   const showLetters =
     String(book.significance_display || '') !== 'none' && letters.some(item => item.letter);
+  const paired = Boolean(book.paired_within_items);
   return rows
     .map(row => ({
-      label: String(row.label),
+      label: paired ? stubRowHeading(row) : String(row.label),
       values: columns.map(column => {
         const found = (row.cells || []).find(item => item.banner_id === column.id);
         const raw =
           typeof found?.percent === 'number' ? found.percent : Number(found?.unweighted_n ?? 0);
         const letter = showLetters ? lettersFor(letters, row.id, column.id) : '';
+        // Paired tables drop column letter_slots; never paint them on the axis.
+        const heading =
+          paired && column.letter_slot
+            ? bannerHeading({ ...column, letter_slot: undefined })
+            : bannerHeading(column);
         return {
-          name: bannerHeading(column),
+          name: heading,
           value: Number.isFinite(raw) ? raw : 0,
           ...(letter ? { letter } : {}),
         };

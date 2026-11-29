@@ -159,6 +159,8 @@ export function isInvalidContractLead(text: string): boolean {
   if (/building the (?:table|deck)/i.test(low)) return true;
   if (/^done so far\b/i.test(low)) return true;
   if (/the reply did not finish/i.test(low)) return true;
+  // Generic finished stub with no figures — rebuild from result fields (TEN-40).
+  if (/^the results are ready\.?$/i.test(low)) return true;
   if (/current status:\s*pending|status:\s*pending|status is pending/i.test(low)) return true;
   if (/once it finishes|once the table finishes/i.test(low)) return true;
   if (/i(?:'|’)?ll give you|i will give you/i.test(low)) return true;
@@ -356,14 +358,18 @@ function replaceColumnCodes(title: string, columns: QuestionLabel[]): string {
       byName.set(name.toLowerCase(), label);
     }
   }
-  if (!byName.size) return title;
-  return title
-    .split(/(\s+|×|x|,)/i)
-    .map(part => {
-      if (/^(×|x|,|\s+)$/i.test(part)) return part === 'x' || part === 'X' ? '×' : part;
-      return byName.get(part.toLowerCase()) || part;
-    })
-    .join('');
+  // Word-boundary code replace only. Never split on the letter x inside a word
+  // (Luxury → Lu×ury). Only a standalone " x " between names becomes × (TEN-40).
+  let labelled = title;
+  if (byName.size) {
+    const usable = [...byName.entries()].sort((left, right) => right[0].length - left[0].length);
+    const pattern = usable.map(([name]) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+    labelled = title.replace(
+      new RegExp(`(?<![\\w])(?:${pattern})(?![\\w])`, 'gi'),
+      match => byName.get(match.toLowerCase()) || match
+    );
+  }
+  return labelled.replace(/\s+x\s+/gi, ' × ');
 }
 
 export function titledWithQuestion(title: string, columns: QuestionLabel[] = []): string {

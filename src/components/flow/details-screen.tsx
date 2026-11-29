@@ -38,6 +38,7 @@ import {
   type LabelsImportPreview,
 } from '@/lib/label-workbook';
 import { ProjectAiSettingsPanel } from '@/components/flow/project-ai-settings';
+import { StudyBrief } from '@/components/flow/study-brief';
 import { isAiEnabled } from '@/lib/ai-controls';
 import { defaultTemplateName } from '@/lib/project-templates';
 import { formatApiErrorMessage } from '@/lib/api-error';
@@ -661,6 +662,7 @@ export function DetailsScreen({
       ) : null}
       <div className="details-body">
         <div className="details-main">
+          {projectId ? <StudyBrief key={projectId} projectId={projectId} /> : null}
           <div className="details-split">
             <div>
               <div className="flow-muted details-label">Objectives</div>

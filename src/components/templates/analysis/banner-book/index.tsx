@@ -20,7 +20,6 @@ import {
 } from '@/components/atoms/select';
 import { getAccessToken } from '@/utils/auth';
 import { datasetRequest } from '@/lib/dataset-data-ops';
-import { tensrApiUrl } from '@/lib/tensr-api-url';
 import { formatApiErrorMessage } from '@/lib/api-error';
 import { getDatasetIdFromTab, WORKSPACE_DATASET_REQUIRED } from '@/lib/workspace-dataset';
 import { useTabsStore } from '@/stores/tabs-store';
@@ -103,29 +102,11 @@ export function BannerBookDialog({ children }: { children: ReactNode }) {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(
-        tensrApiUrl(`/datasets/${datasetId}/banner-books/${bookId}/export.xlsx`),
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          body: JSON.stringify({ target_dataset_id: resolvedTarget, mapping }),
-        }
-      );
-      if (!res.ok) {
-        throw new Error(await res.text());
-      }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = 'banner-book.xlsx';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
+      const { exportBannerBookAndDownload } = await import('@/lib/banner-book-job');
+      await exportBannerBookAndDownload(datasetId, bookId, 'banner-book', {
+        target_dataset_id: resolvedTarget,
+        mapping,
+      });
     } catch (err) {
       setError(formatApiErrorMessage(err));
     } finally {

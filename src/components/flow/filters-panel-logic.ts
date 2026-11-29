@@ -12,6 +12,9 @@ export type ColumnValues = {
   value_labels?: Record<string, string>;
   /** Sum of the active weight per category, when the file is weighted. */
   weighted_counts?: Record<string, number>;
+  /** Unweighted counts restricted to a named audience (overview market table). */
+  audience_counts?: Record<string, number>;
+  audience?: string;
   weight_label?: string;
 };
 

@@ -3,6 +3,7 @@ import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import { chartsFromToolPayloads } from '@/lib/flow-result-charts';
 import type { DuplicationPanelData } from '@/components/flow/duplication-panel';
 import type { StandoutPanelData } from '@/components/flow/standout-stats-panel';
+import { cleanPersonLabel } from '@/lib/flow-columns';
 import {
   bannerHeading,
   formatProjectedThousands,
@@ -1067,6 +1068,7 @@ function filterColumns(value: unknown, found = new Set<string>()): Set<string> {
 
 /** Named audience used as a filter, audience_filter, or Total|Audience banner column. */
 function audienceWasUsed(record: Record<string, unknown>): boolean {
+  if (record.audience_matched === true) return true;
   if (record.audience_filter && typeof record.audience_filter === 'object') return true;
   const banner = record.banner;
   if (Array.isArray(banner)) {
@@ -1078,11 +1080,35 @@ function audienceWasUsed(record: Record<string, unknown>): boolean {
     if (asColumn) return true;
   }
   const columns = record.audience_columns;
-  if (!Array.isArray(columns) || !columns.length) return true;
+  // A bare audience_label from an earlier turn is not evidence it was applied (TEN-40).
+  if (!Array.isArray(columns) || !columns.length) return false;
   const used = filterColumns(
     record.row_filters || record.filters || record.filter || record.audience_filter
   );
   return columns.every(column => used.has(cell(column)));
+}
+
+/** True when this result carried filters that were actually applied to the table. */
+function filterWasApplied(record: Record<string, unknown>): boolean {
+  if (record.audience_filter && typeof record.audience_filter === 'object') return true;
+  // filter_ref is the intentional applied filter; filter_text alone can be stale.
+  if (typeof record.filter_ref === 'string' && record.filter_ref.trim()) return true;
+  for (const key of ['row_filters', 'filters', 'filter'] as const) {
+    const value = record[key];
+    if (Array.isArray(value) && value.length) return true;
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const row = value as Record<string, unknown>;
+      if (row.column != null || row.columnId != null || Array.isArray(row.filters)) return true;
+    }
+  }
+  if (Array.isArray(record.banner)) {
+    return record.banner.some(item => {
+      if (!item || typeof item !== 'object') return false;
+      const row = item as Record<string, unknown>;
+      return Boolean(row.filter || row.audience);
+    });
+  }
+  return false;
 }
 
 function filterText(named: unknown): string {
@@ -1218,6 +1244,8 @@ function bannerBookTable(record: Record<string, unknown>): RunTable | null {
     // Strip shared question stems (colon or tilde) so chat rows show the brand/item.
     if (label.includes(': ')) label = label.split(': ').slice(-1)[0].trim() || label;
     if (label.includes(' ~ ')) label = label.split(' ~ ')[0].trim() || label;
+    // Drop (Brand) / (Total Reach) / (S4) left on the item side (TEN-41).
+    label = cleanPersonLabel(label) || label;
     const cells = Array.isArray(row.cells)
       ? row.cells.filter(
           (item): item is Record<string, unknown> =>
@@ -1536,7 +1564,24 @@ function formatBaseCount(value: number): string {
   return value.toLocaleString('en-GB', { maximumFractionDigits: 1 });
 }
 
-function sampleLine(sample: SampleBits): string {
+/** People-scale projection bases the reader sees: thousands, not raw heads. */
+function formatWeightedForReader(
+  value: number,
+  universeThousands?: number,
+  unweighted?: number | null
+): string {
+  const hasUniverse =
+    universeThousands != null && Number.isFinite(universeThousands) && Math.abs(value) >= 10_000;
+  // Same people-scale heuristic as the banner base rows when meta is missing (TEN-40).
+  const peopleScale =
+    Math.abs(value) >= 10_000 && Math.abs(value) >= 50 * Math.max(Math.abs(unweighted ?? 0), 1);
+  if (hasUniverse || peopleScale) {
+    return `${Math.round(value / 1000).toLocaleString('en-GB')} thousand`;
+  }
+  return formatBaseCount(value);
+}
+
+function sampleLine(sample: SampleBits, universeThousands?: number): string {
   const weight = sampleWeightPhrase(sample);
   const parts = [weight];
   if (sample.sawTableBase) {
@@ -1546,9 +1591,13 @@ function sampleLine(sample: SampleBits): string {
     // (design weights that average to 1 still need "(N weighted)").
     const showWeighted =
       weighted != null && (weighted !== sample.tableUnweighted || weight !== 'Weight: Unweighted');
+    const weightedText =
+      weighted != null
+        ? formatWeightedForReader(weighted, universeThousands, sample.tableUnweighted)
+        : '';
     parts.push(
       showWeighted
-        ? `base = ${unweightedText} (${formatBaseCount(weighted)} weighted)`
+        ? `base = ${unweightedText} (${weightedText} weighted)`
         : `base = ${unweightedText}`
     );
   } else if (sample.sawN && sample.sawTotal && sample.sawMissing) {
@@ -2080,13 +2129,21 @@ export function resultViewFromToolResults(results: unknown): ResultView {
     ) {
       view.weightSource = 'study_brief';
     }
-    const labelled = cell(record.filter_text);
-    if (labelled) view.filter = labelled;
-    else if (!view.filter) {
-      const named = filterText(
-        record.filter_ref ?? record.filter ?? record.filters ?? record.row_filters
-      );
-      if (named) view.filter = named;
+    // Footer must describe the filter this table used — never a leftover from an
+    // earlier turn that was stamped on but not applied (TEN-40).
+    const labelledFilter = cell(record.filter_text);
+    if (filterWasApplied(record)) {
+      if (labelledFilter) view.filter = labelledFilter;
+      else if (!view.filter) {
+        const named = filterText(
+          record.filter_ref ?? record.filter ?? record.filters ?? record.row_filters
+        );
+        if (named) view.filter = named;
+      }
+    } else if (labelledFilter && view.filter) {
+      // Nested book often carries the labelled filter_text after the parent
+      // already recorded that filters ran — prefer the labels.
+      view.filter = labelledFilter;
     }
     if (!view.audience && audienceWasUsed(record)) {
       const audience = cell(record.audience_label);
@@ -2160,9 +2217,10 @@ export function resultViewFromToolResults(results: unknown): ResultView {
   const detail =
     view.tables.find(table => table.note && /sample size|base =/i.test(table.note))?.note ||
     sample.note;
-  if (sample.sawTableBase) view.baseDetail = sampleLine(sample);
+  if (sample.sawTableBase) view.baseDetail = sampleLine(sample, view.universeThousands);
   else if (detail) view.baseDetail = normalizeWeightDetail(detail);
-  else if (sample.sawN || sample.sawTotal) view.baseDetail = sampleLine(sample);
+  else if (sample.sawN || sample.sawTotal)
+    view.baseDetail = sampleLine(sample, view.universeThousands);
   if (!view.weight && sample.weight) view.weight = sample.weight;
   if (
     !view.weight &&
@@ -2287,6 +2345,13 @@ export function shownMetric(label: string, value: string): string {
   // A snake_case column code is not a label a person should read.
   if (name === 'weight' && /[a-z]_[a-z0-9]/i.test(text) && !/\s/.test(text)) {
     return 'Weighted';
+  }
+  // Kish / effective n is a whole respondent count (TEN-242).
+  if (/^(kish(\s+ess)?|effective\s+base(?:\s*\(kish\))?)$/i.test(name) || name.includes('kish')) {
+    const number = Number(text.replace(/,/g, ''));
+    if (Number.isFinite(number)) {
+      return Math.round(number).toLocaleString('en-GB');
+    }
   }
   return value;
 }

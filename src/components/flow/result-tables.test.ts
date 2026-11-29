@@ -307,6 +307,8 @@ describe('result tables', () => {
       result: {
         audience_label: 'Regular readers',
         audience_definition: 'People who read weekly',
+        audience_filter: { column: 'freq', op: '=', value: 'weekly' },
+        audience_columns: ['freq'],
         wave_label: 'Wave 2',
         source_label: 'readers.sav',
         test_label: 'Paired test between titles',
@@ -346,6 +348,44 @@ describe('result tables', () => {
     expect(resultFootnote(used, '', 'Crosstab')).toContain(
       'Audience: Decision makers — Either of two roles'
     );
+  });
+
+  it('does not stamp a leftover audience or filter on a full-sample table', () => {
+    const cases = [
+      {
+        name: 'stale audience_label only',
+        input: {
+          audience_label: 'UK HNW travellers',
+          filter_text: 'Country = United Kingdom',
+          weight: { column: 'pop_w', unweighted_n: 25000, weighted_n: 47_000_000 },
+        },
+      },
+      {
+        name: 'audience_columns unused and stale filter_text',
+        input: {
+          audience_label: 'Institutional buyers',
+          audience_columns: ['segment'],
+          filter_text: 'Market = United States',
+          banner_column: 'region',
+        },
+      },
+      {
+        name: 'empty audience_columns with prior filter string',
+        input: {
+          audience_label: 'Weekly readers',
+          audience_columns: [],
+          filter_text: 'Readership = Weekly',
+        },
+      },
+    ];
+    for (const sample of cases) {
+      const view = resultViewFromToolResults(sample.input);
+      const foot = resultFootnote(view, '', 'Crosstab');
+      expect(foot).not.toContain('Audience:');
+      expect(foot).not.toContain('Filter:');
+      expect(view.audience).toBeFalsy();
+      expect(view.filter).toBeFalsy();
+    }
   });
 
   it('names an audience used as a Total|Audience banner column', () => {
@@ -1869,6 +1909,8 @@ describe('answer tables', () => {
             ['Reed', '31.0%\n3.8k', '—', '20.0%\n2.4k'],
           ],
           audience_label: 'Regular readers',
+          audience_matched: true,
+          audience_filter: { column: 'freq', op: '=', value: 'weekly' },
           panel: {
             labels: ['Quill', 'Reed'],
             rows: [
@@ -1913,6 +1955,7 @@ describe('answer tables', () => {
       {
         result: {
           audience_label: 'Regular readers',
+          audience_matched: true,
           wave_label: 'Spring',
           source_label: 'Panel',
           weight: { label: 'People weight' },
@@ -2100,7 +2143,9 @@ describe('funnelHeadline', () => {
     });
     expect(view.tables[0].columns).toEqual(['Label', 'Count', '% of respondents']);
     expect(view.tables[0].columns).not.toContain('Valid %');
-    expect(view.baseDetail || '').toMatch(/base = 3,000 \(3,900,000 weighted\)/);
+    // People-scale projection bases round to thousands (TEN-40 / TEN-242).
+    expect(view.baseDetail || '').toMatch(/base = 3,000 \(3,900 thousand weighted\)/);
+    expect(view.baseDetail || '').not.toContain('3,900,000');
   });
 
   it('TEN-253: summary-locked multi-select cards keep % of respondents', () => {
@@ -2372,6 +2417,90 @@ describe('funnelHeadline', () => {
       });
       expect(view.baseDetail || '').toContain(`effective base = ${sample.expect}`);
       expect(view.baseDetail || '').not.toMatch(/effective base = \d[\d,]*\.\d/);
+    }
+  });
+
+  it('TEN-242: Kish ESS / Effective base metrics are whole counts', () => {
+    const cases = [
+      { label: 'Kish ESS', value: '751.058', expect: '751' },
+      { label: 'Effective base', value: '204.2', expect: '204' },
+      { label: 'Kish ESS', value: '15272.7', expect: '15,273' },
+    ];
+    for (const sample of cases) {
+      expect(shownMetric(sample.label, sample.value)).toBe(sample.expect);
+      expect(shownMetric(sample.label, sample.value)).not.toContain('.');
+    }
+  });
+
+  it('TEN-242: projection weighted base in the sample line uses thousands', () => {
+    const cases = [
+      {
+        weighted: 40_700_001,
+        unweighted: 10100,
+        universe: 40700,
+        expect: '40,700 thousand',
+        forbid: '40,700,001',
+      },
+      {
+        weighted: 6_299_999,
+        unweighted: 218,
+        universe: 6300,
+        expect: '6,300 thousand',
+        forbid: '6,299,999',
+      },
+      {
+        weighted: 210,
+        unweighted: 200,
+        universe: undefined,
+        expect: '210',
+        forbid: 'thousand',
+      },
+      // TEN-40: people-scale without universe meta still rounds to thousands.
+      {
+        weighted: 38_743_622,
+        unweighted: 9800,
+        universe: undefined,
+        expect: '38,744 thousand',
+        forbid: '38,743,622',
+      },
+    ];
+    for (const sample of cases) {
+      const view = resultViewFromToolResults({
+        weight: {
+          column: 'pop_w',
+          label: 'Population weight',
+          unweighted_n: sample.unweighted,
+          weighted_n: sample.weighted,
+          ...(sample.universe != null ? { universe_thousands: sample.universe } : {}),
+        },
+        banner_columns: [
+          {
+            id: 'total',
+            label: 'Total',
+            bases: {
+              column: {
+                unweighted_n: sample.unweighted,
+                weighted_n: sample.weighted,
+              },
+            },
+          },
+        ],
+        cells: [
+          {
+            banner_id: 'total',
+            percent: 41.2,
+            ...(sample.universe != null ? { projected_thousands: sample.weighted / 1000 } : {}),
+            bases: {
+              column: {
+                unweighted_n: sample.unweighted,
+                weighted_n: sample.weighted,
+              },
+            },
+          },
+        ],
+      });
+      expect(view.baseDetail || '').toContain(sample.expect);
+      expect(view.baseDetail || '').not.toContain(sample.forbid);
     }
   });
 });

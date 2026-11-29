@@ -428,10 +428,9 @@ export function useAgentThread({
           },
           onUpdate: next => {
             if (!aliveRef.current) return;
-            // Follow-up turns bump turnToken; still refresh while this deck job is live.
-            if (watchToken !== turnTokenRef.current && !clientDeckStillPending(next)) {
-              return;
-            }
+            // Follow-up turns bump turnToken; still refresh mid-build and always
+            // apply a finished hydrate (slide count / Download). Dropping the
+            // complete snapshot left a permanent thin card (TEN-240).
             const nextAnswer = readableTurnAnswer(
               next.status,
               keptModelAnswer('', next.answer_markdown || ''),

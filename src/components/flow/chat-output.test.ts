@@ -304,6 +304,52 @@ describe('chat output panel', () => {
     ).toBe('Satisfaction × Area');
   });
 
+  it('never turns the letter x inside a label into ×', () => {
+    const cases = [
+      {
+        title: 'Luxury products are important to me × Reader group',
+        columns: [
+          { name: 'q_lux', label: 'Luxury products are important to me' },
+          { name: 'reader_group', label: 'Reader group' },
+        ],
+        expect: 'Luxury products are important to me × Reader group',
+        forbid: 'Lu×ury',
+      },
+      {
+        title: 'Exact fit matters × region',
+        columns: [
+          { name: 'q_exact', label: 'Exact fit matters' },
+          { name: 'region', label: 'Region' },
+        ],
+        expect: 'Exact fit matters × Region',
+        forbid: 'E×act',
+      },
+      {
+        title: 'q_flex x age_band',
+        columns: [
+          { name: 'q_flex', label: 'Flexible working helps' },
+          { name: 'age_band', label: 'Age band' },
+        ],
+        expect: 'Flexible working helps × Age band',
+        forbid: 'Fle×ible',
+      },
+    ];
+    for (const sample of cases) {
+      const shown = titledWithQuestion(sample.title, sample.columns);
+      expect(shown).toBe(sample.expect);
+      expect(shown).not.toContain(sample.forbid);
+      expect(shown).not.toMatch(/[A-Za-z]×[A-Za-z]/);
+    }
+  });
+
+  it('rejects a bare results-are-ready stub as a contract lead', () => {
+    expect(isInvalidContractLead('The results are ready.')).toBe(true);
+    expect(isInvalidContractLead('the results are ready')).toBe(true);
+    expect(
+      isInvalidContractLead('Top 2 46.8% is significantly higher than non-readers 33.6%.')
+    ).toBe(false);
+  });
+
   it('keeps a rake and table lead when the chat answer is empty', () => {
     const lead = resultLead('', [
       {

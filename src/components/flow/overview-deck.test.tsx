@@ -35,11 +35,17 @@ jest.mock('@/lib/flow-api', () => ({
       };
     }
     if (String(path).includes('/values')) {
+      const audienceScoped = String(path).includes('audience=');
+      // Named audiences only live in North — South/Tiny have no audience people.
       return {
         values: ['North', 'South', 'Tiny'],
         value_labels: { North: 'North', South: 'South', Tiny: 'Tiny' },
         counts: { North: 120, South: 80, Tiny: 12 },
-        weighted_counts: { North: 240000, South: 90000, Tiny: 8000 },
+        weighted_counts: audienceScoped
+          ? { North: 240000, Tiny: 8000 }
+          : { North: 240000, South: 90000, Tiny: 8000 },
+        // North has the audience; Tiny has a thin audience base; South has none.
+        audience_counts: audienceScoped ? { North: 40, Tiny: 8 } : undefined,
       };
     }
     return {};
@@ -150,15 +156,17 @@ describe('the deck and refresh screens', () => {
     expect(await screen.findByTestId('overview-per-market')).toBeTruthy();
     expect(await screen.findByText('North')).toBeTruthy();
     expect(screen.getByText('Base under 50 · skipped')).toBeTruthy();
+    expect(screen.getAllByText('No audience in this market').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Respondents')).toBeTruthy();
     expect(screen.getByText('Audience (people)')).toBeTruthy();
     // Prefer Market over Survey wave when both are categorical.
     await waitFor(() => expect(onBuild).not.toHaveBeenCalled());
-    fireEvent.click(screen.getByRole('button', { name: 'Build 2 decks' }));
+    // Only North has audience people; South is "No audience", Tiny is low base.
+    fireEvent.click(screen.getByRole('button', { name: 'Build 1 deck' }));
     await waitFor(() => expect(onBuild).toHaveBeenCalled());
     expect(onBuild.mock.calls[0][0].perMarket).toEqual({
       groupColumn: 'region',
-      values: ['North', 'South'],
+      values: ['North'],
     });
     expect(
       flowJson.mock.calls.some(
@@ -169,9 +177,7 @@ describe('the deck and refresh screens', () => {
       )
     ).toBe(true);
     expect(
-      await screen.findByText(
-        /Downloaded 2 decks for Weekday readers\. Saved one recipe per market/
-      )
+      await screen.findByText(/Downloaded 1 deck for Weekday readers\. Saved one recipe per market/)
     ).toBeTruthy();
   });
 
@@ -184,7 +190,7 @@ describe('the deck and refresh screens', () => {
       ) =>
         new Promise<void>((_resolve, reject) => {
           opts?.onProgress?.({
-            message: 'Building North · 1 of 2',
+            message: 'Building North · 1 of 1',
             marketValue: 'North',
           });
           rejectBuild = reject;
@@ -200,7 +206,7 @@ describe('the deck and refresh screens', () => {
       />
     );
     expect(await screen.findByText('North')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Build 2 decks' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Build 1 deck' }));
     expect(await screen.findByText('Building…')).toBeTruthy();
     expect(await screen.findByTestId('overview-deck-progress')).toBeTruthy();
     rejectBuild(new Error('The overview timed out on a large file.'));

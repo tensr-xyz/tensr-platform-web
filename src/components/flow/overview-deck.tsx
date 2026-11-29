@@ -351,6 +351,7 @@ export function OverviewDeck({
   const [groupOptions, setGroupOptions] = useState<{ value: string; label: string }[]>([]);
   const [groupValues, setGroupValues] = useState<ColumnValues | null>(null);
   const [weightedCounts, setWeightedCounts] = useState<Record<string, number>>({});
+  const [audienceCounts, setAudienceCounts] = useState<Record<string, number>>({});
   const [pickedGroups, setPickedGroups] = useState<Record<string, boolean>>({});
   const [metaWeightLabel, setMetaWeightLabel] = useState('');
   const [metaDataLabel, setMetaDataLabel] = useState('');
@@ -402,13 +403,15 @@ export function OverviewDeck({
     if (!datasetId || !perMarket || !groupColumn) {
       setGroupValues(null);
       setWeightedCounts({});
+      setAudienceCounts({});
       return;
     }
     let live = true;
-    const audienceQuery =
-      chosenAudience && !/^total(\s+sample)?$/i.test(chosenAudience.trim())
-        ? `?audience=${encodeURIComponent(chosenAudience.trim())}`
-        : '';
+    const audienceSelected =
+      Boolean(chosenAudience?.trim()) && !/^total(\s+sample)?$/i.test(chosenAudience.trim());
+    const audienceQuery = audienceSelected
+      ? `?audience=${encodeURIComponent(chosenAudience.trim())}`
+      : '';
     void flowJson<ColumnValues>(
       `/datasets/${datasetId}/columns/${encodeURIComponent(groupColumn)}/values${audienceQuery}`
     )
@@ -420,13 +423,22 @@ export function OverviewDeck({
             ? body.weighted_counts
             : {}
         );
+        setAudienceCounts(
+          body.audience_counts && typeof body.audience_counts === 'object'
+            ? body.audience_counts
+            : {}
+        );
         const weight = String(body.weight_label || '').trim();
         if (weight) setMetaWeightLabel(weight);
         setPickedGroups(
           Object.fromEntries(
             (body.values || []).map(value => {
               const count = Number(body.counts?.[value] ?? 0);
-              return [value, count >= LOW_BASE_THRESHOLD];
+              const audienceN = Number(
+                body.audience_counts?.[value] ?? body.weighted_counts?.[value] ?? count
+              );
+              const noAudience = audienceSelected && !(audienceN > 0);
+              return [value, !noAudience && count >= LOW_BASE_THRESHOLD];
             })
           )
         );
@@ -435,6 +447,7 @@ export function OverviewDeck({
         if (live) {
           setGroupValues(null);
           setWeightedCounts({});
+          setAudienceCounts({});
         }
       });
     return () => {
@@ -443,23 +456,30 @@ export function OverviewDeck({
   }, [datasetId, perMarket, groupColumn, chosenAudience]);
   const groupColumnLabel =
     groupOptions.find(option => option.value === groupColumn)?.label || 'Market';
+  const audienceSelected = Boolean(
+    chosenAudience?.trim() && !/^total(\s+sample)?$/i.test(chosenAudience.trim())
+  );
   const marketRows = useMemo(() => {
     const values = groupValues?.values || [];
     return values.map(value => {
       const respondents = Number(groupValues?.counts?.[value] ?? 0);
-      const lowBase = respondents < LOW_BASE_THRESHOLD;
+      const audienceN = Number(audienceCounts[value] ?? weightedCounts[value] ?? NaN);
+      const noAudience = audienceSelected && !(audienceN > 0);
+      const lowBase = !noAudience && respondents < LOW_BASE_THRESHOLD;
       return {
         value,
         label: valueLabel(value, groupValues?.value_labels),
         respondents,
         people: weightedCounts[value],
         lowBase,
+        noAudience,
       };
     });
-  }, [groupValues, weightedCounts]);
+  }, [groupValues, weightedCounts, audienceCounts, audienceSelected]);
+  // Low-base rows can be hidden; "no audience" rows stay listed so the status is readable.
   const visibleMarkets = hideLow ? marketRows.filter(row => !row.lowBase) : marketRows;
   const selectedMarkets = visibleMarkets.filter(
-    row => !row.lowBase && pickedGroups[row.value] !== false
+    row => !row.lowBase && !row.noAudience && pickedGroups[row.value] !== false
   );
   const move = (index: number, direction: -1 | 1) => {
     const next = index + direction;
@@ -779,12 +799,15 @@ export function OverviewDeck({
                   </p>
                 ) : (
                   visibleMarkets.map(row => {
-                    const skipped = row.lowBase;
+                    const skipped = row.lowBase || row.noAudience;
                     const checked = !skipped && pickedGroups[row.value] !== false;
                     const buildState = marketStatus[row.value];
                     let statusLabel = 'Ready';
                     let statusClass = 'status ready';
-                    if (skipped) {
+                    if (row.noAudience) {
+                      statusLabel = 'No audience in this market';
+                      statusClass = 'status warn';
+                    } else if (row.lowBase) {
                       statusLabel = `Base under ${LOW_BASE_THRESHOLD} · skipped`;
                       statusClass = 'status warn';
                     } else if (buildState === 'building' || activeMarket === row.value) {

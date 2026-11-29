@@ -14,6 +14,7 @@ import {
   mediaCellLines,
   mediaCellText,
   selectionFromCell,
+  stubRowHeading,
 } from './flow-survey';
 
 describe('flow survey grid', () => {
@@ -254,6 +255,56 @@ describe('flow survey grid', () => {
       })
     ).toContain('Paired McNemar test at 95%');
   });
+
+  it.each([
+    { labels: ['Alpha', 'Beta'], slots: ['A', 'B'] },
+    { labels: ['North Daily', 'Capital Press', 'Ledger', 'Metro'], slots: ['A', 'B', 'C', 'D'] },
+    {
+      labels: ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8'],
+      slots: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'],
+    },
+  ])(
+    'letters paired stub rows and drops column slots on charts ($labels.length items)',
+    ({ labels, slots }) => {
+      for (let index = 0; index < labels.length; index += 1) {
+        expect(
+          stubRowHeading({ id: `r${index}`, label: labels[index], letter_slot: slots[index] })
+        ).toBe(`${labels[index]} (${slots[index]})`);
+      }
+      const book = {
+        paired_within_items: true,
+        significance_display: 'column_letters',
+        letter_test:
+          'Paired McNemar test at 95%. A letter marks a value significantly higher than that row.',
+        banner_columns: [
+          { id: 'total', label: 'Total' },
+          { id: 'audience', label: 'Named audience', letter_slot: 'A' },
+        ],
+        rows: labels.map((label, index) => ({
+          id: `r${index}`,
+          label,
+          letter_slot: slots[index],
+          kind: 'value',
+          cells: [
+            { banner_id: 'total', percent: 10 + index },
+            { banner_id: 'audience', percent: 20 + index * 2 },
+          ],
+        })),
+        letters: [
+          { stub_row_id: 'r0', banner_id: 'audience', letter: 'B', comparison_type: 'paired_item' },
+        ],
+      };
+      const series = chartSeriesFromBook(book);
+      expect(series.map(item => item.label)).toEqual(
+        labels.map((label, index) => `${label} (${slots[index]})`)
+      );
+      for (const row of series) {
+        for (const value of row.values) {
+          expect(value.name).not.toMatch(/\([A-H]\)$/);
+        }
+      }
+    }
+  );
 
   it('stacks reach cell lines like Paper 5d (percent, projected+index, n) when toggled', () => {
     expect(

@@ -3,10 +3,12 @@ import {
   clientDeckExportRef,
   clientDeckFinishedCardIsThin,
   clientDeckFinishedSummary,
+  clientDeckJobId,
   clientDeckJobIsLive,
   clientDeckNeedsLiveResolve,
   clientDeckProgressLine,
   exportClientDeckAgain,
+  finishedPayloadFromClientDeckJob,
   pendingClientDeckFromToolResults,
   resolvePendingClientDeckInResponse,
   watchClientDeckJobInBackground,
@@ -801,4 +803,157 @@ describe('client-deck-job', () => {
     const withDownloads = out.tool_results?.[0] as { downloads?: Array<{ key: string }> };
     expect(withDownloads.downloads?.[0]?.key).toBe('exports/excel/x/client-deck.pptx');
   });
+
+  it('reopens a stripped session card using run_id when job_id was dropped', async () => {
+    // Session reopen historically kept run_id only — still hydrate from the live job.
+    const decks = [
+      {
+        runId: 'job-reopen-a',
+        datasetId: 'ds-reopen-a',
+        key: 'exports/excel/a/a.pptx',
+        slides: 19,
+        preview: ['North leads on trust.', 'Weekly buyers favour A.'],
+      },
+      {
+        runId: 'job-reopen-b',
+        datasetId: 'ds-reopen-b',
+        key: 'exports/excel/b/b.pptx',
+        slides: 8,
+        preview: ['Wave 3 awareness is flat.'],
+      },
+      {
+        runId: 'job-reopen-c',
+        datasetId: 'ds-reopen-c',
+        key: 'exports/excel/c/c.pptx',
+        slides: 41,
+        preview: ['Grid convenience differs most.', 'Other stays under 5%.'],
+      },
+    ];
+
+    for (const deck of decks) {
+      clientDeckJob.mockReset();
+      clientDeckJob.mockResolvedValueOnce({
+        status: 'complete',
+        result: {
+          ok: true,
+          key: deck.key,
+          filename: 'client-deck.pptx',
+          export_id: `exp-${deck.runId}`,
+          n_slides: deck.slides,
+          exec_summary_preview: deck.preview,
+        },
+      });
+
+      const stripped = {
+        name: 'build_client_deck',
+        run_id: deck.runId,
+        result: {
+          procedure: 'build_client_deck',
+          run_id: deck.runId,
+          // No job_id, status, key, n_slides — the old session card shape.
+        },
+      };
+      expect(clientDeckJobId(stripped.result, stripped)).toBe(deck.runId);
+      expect(clientDeckNeedsLiveResolve([stripped])).toBe(true);
+      expect(pendingClientDeckFromToolResults([stripped], deck.datasetId)).toMatchObject({
+        jobId: deck.runId,
+        datasetId: deck.datasetId,
+      });
+
+      const out = await resolvePendingClientDeckInResponse(
+        {
+          status: 'ok',
+          mode: 'agent',
+          answer_markdown: 'Client deck · Output',
+          tool_results: [stripped],
+        },
+        { datasetId: deck.datasetId }
+      );
+      expect(out.answer_markdown).toContain(`Done · ${deck.slides} slides`);
+      expect(out.answer_markdown).toContain(deck.preview[0]);
+      expect(out.tool_results?.[0]?.result?.exports).toMatchObject({ key: deck.key });
+      expect(clientDeckFinishedSummary(out.tool_results).slideCount).toBe(deck.slides);
+      expect(clientDeckFinishedSummary(out.tool_results).canDownload).toBe(true);
+    }
+  });
+
+  it('normalises varied live job shapes into a finished payload', () => {
+    const nested = finishedPayloadFromClientDeckJob({
+      status: 'complete',
+      result: {
+        key: 'exports/excel/n/nested.pptx',
+        n_slides: 12,
+        exec_summary_preview: ['Nested shape lands.'],
+      },
+    });
+    expect(nested?.key).toBe('exports/excel/n/nested.pptx');
+    expect(nested?.n_slides).toBe(12);
+
+    const asString = finishedPayloadFromClientDeckJob({
+      status: 'complete',
+      result: JSON.stringify({
+        key: 'exports/excel/s/string.pptx',
+        n_slides: 7,
+        export_id: 'exp-string',
+        exec_summary_preview: ['String JSON result.'],
+      }) as unknown as Record<string, unknown>,
+    });
+    expect(asString?.key).toBe('exports/excel/s/string.pptx');
+    expect(asString?.n_slides).toBe(7);
+
+    const exportsOnly = finishedPayloadFromClientDeckJob({
+      status: 'complete',
+      result: {
+        exports: { key: 'exports/excel/e/exports.pptx', export_id: 'exp-e' },
+        n_slides: '22',
+        exec_summary_preview: ['Exports nest only.'],
+      },
+    });
+    expect(exportsOnly?.exports).toMatchObject({ key: 'exports/excel/e/exports.pptx' });
+    expect(asPositiveCountCompat(exportsOnly?.n_slides)).toBe(22);
+
+    const applied = applyClientDeckJobSnapshot(
+      {
+        status: 'continuing',
+        mode: 'agent',
+        answer_markdown: 'Building',
+        tool_results: [
+          {
+            name: 'build_client_deck',
+            result: {
+              pending: true,
+              job_id: 'job-shape',
+              dataset_id: 'ds-shape',
+              procedure: 'build_client_deck',
+            },
+          },
+        ],
+      },
+      {
+        status: 'complete',
+        result: {
+          exports: {
+            key: 'exports/excel/e/exports.pptx',
+            filename: 'grid.pptx',
+            export_id: 'exp-e',
+          },
+          n_slides: '22',
+          exec_summary_preview: ['Exports nest only.', 'Second bullet.'],
+        },
+      }
+    );
+    expect(applied.status).toBe('ok');
+    expect(applied.answer_markdown).toContain('Done · 22 slides');
+    expect(applied.tool_results?.[0]?.result?.exports).toMatchObject({
+      key: 'exports/excel/e/exports.pptx',
+      export_id: 'exp-e',
+    });
+    expect(clientDeckFinishedSummary(applied.tool_results).canDownload).toBe(true);
+  });
 });
+
+function asPositiveCountCompat(value: unknown): number {
+  if (typeof value === 'number' && value > 0) return value;
+  if (typeof value === 'string' && Number(value) > 0) return Number(value);
+  return 0;
+}

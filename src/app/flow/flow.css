@@ -2476,6 +2476,89 @@ select.flow-input {
   border-bottom: 1px solid var(--color-line);
 }
 
+/* Paper 2d / 2f · Study brief on Details; 6a one-line on Overview */
+.study-brief-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  margin-bottom: 18px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md, 10px);
+  background: var(--color-well, #f6f6f3);
+}
+
+.study-brief-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.study-brief-head h3 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: var(--weight-medium, 600);
+}
+
+.study-brief-head .flow-muted {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.study-brief-used-by {
+  flex-shrink: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted);
+}
+
+.study-brief-weight-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.study-brief-weight-row .flow-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.study-brief-summary {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-line);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.study-brief-summary-label {
+  flex-shrink: 0;
+  color: var(--color-muted);
+}
+
+.study-brief-summary-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-ink);
+}
+
+.study-brief-summary-edit {
+  flex-shrink: 0;
+  color: var(--color-accent);
+  text-decoration: none;
+}
+
+.study-brief-summary-edit:hover {
+  text-decoration: underline;
+}
+
 .project-ai {
   display: flex;
   flex-direction: column;
