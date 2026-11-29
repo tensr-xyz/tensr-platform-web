@@ -3,6 +3,7 @@ import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import { chartsFromToolPayloads } from '@/lib/flow-result-charts';
 import type { DuplicationPanelData } from '@/components/flow/duplication-panel';
 import type { StandoutPanelData } from '@/components/flow/standout-stats-panel';
+import { cleanPersonLabel } from '@/lib/flow-columns';
 import {
   bannerHeading,
   formatProjectedThousands,
@@ -1218,6 +1219,8 @@ function bannerBookTable(record: Record<string, unknown>): RunTable | null {
     // Strip shared question stems (colon or tilde) so chat rows show the brand/item.
     if (label.includes(': ')) label = label.split(': ').slice(-1)[0].trim() || label;
     if (label.includes(' ~ ')) label = label.split(' ~ ')[0].trim() || label;
+    // Drop (Brand) / (Total Reach) / (S4) left on the item side (TEN-41).
+    label = cleanPersonLabel(label) || label;
     const cells = Array.isArray(row.cells)
       ? row.cells.filter(
           (item): item is Record<string, unknown> =>

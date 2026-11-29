@@ -829,4 +829,16 @@ describe('TEN-41 person-facing labels', () => {
     ).toBe('Capital Wire (Digital, Markets, Businessweek)');
     expect(cleanPersonLabel('Harbor Gazette (Brand) (Total Reach)')).toBe('Harbor Gazette');
   });
+
+  it('strips period / reach tails from Brand ~ stem labels on pickers', () => {
+    expect(cleanPersonLabel('Aurora Daily (Brand) (Total Reach) ~ Past 30 days reach')).toBe(
+      'Aurora Daily'
+    );
+    expect(cleanPersonLabel('Not Harbor Wire (Total Reach) ~ Past 30 days reach')).toBe(
+      'Not Harbor Wire'
+    );
+    expect(cleanPersonLabel('Cedar Press ~ Last 7 days reach')).toBe('Cedar Press');
+    // Non-period tilde stems stay (item ~ question), aside from survey codes.
+    expect(cleanPersonLabel('Golf ~ Personal interests (I1)')).toBe('Golf ~ Personal interests');
+  });
 });

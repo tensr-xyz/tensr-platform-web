@@ -1,5 +1,6 @@
 import type { AnalysisReportChart } from './analysis-report-types';
 import { CHART_HIGHLIGHT_ACCENT, CHART_HIGHLIGHT_MUTED } from './chart-theme';
+import { cleanPersonLabel } from './flow-columns';
 import { significanceFootnoteLine, type TableSignificanceSettings } from './table-significance';
 
 export type BannerColumn = {
@@ -166,20 +167,23 @@ export function bannerHeading(column: BannerColumn, audienceLabel = ''): string 
     variable.toLowerCase() !== 'not selected'
   ) {
     const item = variable.includes(':') ? variable.split(':').slice(1).join(':').trim() : variable;
-    return negative ? `Not ${item || variable}` : item || variable;
+    const shown = negative ? `Not ${item || variable}` : item || variable;
+    return cleanPersonLabel(shown) || shown;
   }
   const label = value;
   if (label && label !== column.id) {
     const split = label.indexOf('=');
-    return split >= 0 ? label.slice(split + 1) : label;
+    const shown = split >= 0 ? label.slice(split + 1) : label;
+    return cleanPersonLabel(shown) || shown;
   }
   const code = column.codes?.[0]?.code;
   if (code != null && String(code).trim() && !isAffirmativeBannerToken(String(code))) {
     return String(code);
   }
-  if (audience && affirmative) return audience;
+  if (audience && affirmative) return cleanPersonLabel(audience) || audience;
   const split = label.indexOf('=');
-  return split >= 0 ? label.slice(split + 1) : label;
+  const shown = split >= 0 ? label.slice(split + 1) : label;
+  return cleanPersonLabel(shown) || shown;
 }
 
 /** Concatenate column letters in A–Z order; keep uppercase when both cases appear. */

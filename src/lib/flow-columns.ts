@@ -541,9 +541,21 @@ export function stripStructuralItemQualifiers(label: string): string {
   return cleaned || text;
 }
 
-/** Question or item text a person reads: no survey codes, no structural stem tags. */
+/** Shared period / reach stems on the right of ``Brand ~ …`` exports (TEN-41). */
+const PERIOD_OR_REACH_STEM =
+  /\b(?:past\s+\d+\s+days?|last\s+\d+\s+days?|read\s+or\s+used|any\s+platform|total\s+reach|(?:past|last)\s+\d+|reach)\b/i;
+
+/** Question or item text a person reads: no survey codes, stem tags, or period tails. */
 export function cleanPersonLabel(label: string, code = ''): string {
-  return stripStructuralItemQualifiers(stripSurveyCodeBrackets(label, code));
+  let text = stripStructuralItemQualifiers(stripSurveyCodeBrackets(label, code));
+  // Brand/reach exports: item left, shared period stem right — even without peers.
+  if (text.includes(' ~ ')) {
+    const [left, right] = text.split(' ~ ', 2).map(part => part.trim());
+    if (left && right && PERIOD_OR_REACH_STEM.test(right) && left.split(/\s+/).length <= 6) {
+      text = left;
+    }
+  }
+  return text;
 }
 
 /** Sentence-case a leading lowercase letter on set titles. */
