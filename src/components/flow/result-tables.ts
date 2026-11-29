@@ -1068,6 +1068,7 @@ function filterColumns(value: unknown, found = new Set<string>()): Set<string> {
 
 /** Named audience used as a filter, audience_filter, or Total|Audience banner column. */
 function audienceWasUsed(record: Record<string, unknown>): boolean {
+  if (record.audience_matched === true) return true;
   if (record.audience_filter && typeof record.audience_filter === 'object') return true;
   const banner = record.banner;
   if (Array.isArray(banner)) {
@@ -1079,11 +1080,35 @@ function audienceWasUsed(record: Record<string, unknown>): boolean {
     if (asColumn) return true;
   }
   const columns = record.audience_columns;
-  if (!Array.isArray(columns) || !columns.length) return true;
+  // A bare audience_label from an earlier turn is not evidence it was applied (TEN-40).
+  if (!Array.isArray(columns) || !columns.length) return false;
   const used = filterColumns(
     record.row_filters || record.filters || record.filter || record.audience_filter
   );
   return columns.every(column => used.has(cell(column)));
+}
+
+/** True when this result carried filters that were actually applied to the table. */
+function filterWasApplied(record: Record<string, unknown>): boolean {
+  if (record.audience_filter && typeof record.audience_filter === 'object') return true;
+  // filter_ref is the intentional applied filter; filter_text alone can be stale.
+  if (typeof record.filter_ref === 'string' && record.filter_ref.trim()) return true;
+  for (const key of ['row_filters', 'filters', 'filter'] as const) {
+    const value = record[key];
+    if (Array.isArray(value) && value.length) return true;
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const row = value as Record<string, unknown>;
+      if (row.column != null || row.columnId != null || Array.isArray(row.filters)) return true;
+    }
+  }
+  if (Array.isArray(record.banner)) {
+    return record.banner.some(item => {
+      if (!item || typeof item !== 'object') return false;
+      const row = item as Record<string, unknown>;
+      return Boolean(row.filter || row.audience);
+    });
+  }
+  return false;
 }
 
 function filterText(named: unknown): string {
@@ -1540,12 +1565,17 @@ function formatBaseCount(value: number): string {
 }
 
 /** People-scale projection bases the reader sees: thousands, not raw heads. */
-function formatWeightedForReader(value: number, universeThousands?: number): string {
-  if (
-    universeThousands != null &&
-    Number.isFinite(universeThousands) &&
-    Math.abs(value) >= 10_000
-  ) {
+function formatWeightedForReader(
+  value: number,
+  universeThousands?: number,
+  unweighted?: number | null
+): string {
+  const hasUniverse =
+    universeThousands != null && Number.isFinite(universeThousands) && Math.abs(value) >= 10_000;
+  // Same people-scale heuristic as the banner base rows when meta is missing (TEN-40).
+  const peopleScale =
+    Math.abs(value) >= 10_000 && Math.abs(value) >= 50 * Math.max(Math.abs(unweighted ?? 0), 1);
+  if (hasUniverse || peopleScale) {
     return `${Math.round(value / 1000).toLocaleString('en-GB')} thousand`;
   }
   return formatBaseCount(value);
@@ -1562,7 +1592,9 @@ function sampleLine(sample: SampleBits, universeThousands?: number): string {
     const showWeighted =
       weighted != null && (weighted !== sample.tableUnweighted || weight !== 'Weight: Unweighted');
     const weightedText =
-      weighted != null ? formatWeightedForReader(weighted, universeThousands) : '';
+      weighted != null
+        ? formatWeightedForReader(weighted, universeThousands, sample.tableUnweighted)
+        : '';
     parts.push(
       showWeighted
         ? `base = ${unweightedText} (${weightedText} weighted)`
@@ -2097,13 +2129,21 @@ export function resultViewFromToolResults(results: unknown): ResultView {
     ) {
       view.weightSource = 'study_brief';
     }
-    const labelled = cell(record.filter_text);
-    if (labelled) view.filter = labelled;
-    else if (!view.filter) {
-      const named = filterText(
-        record.filter_ref ?? record.filter ?? record.filters ?? record.row_filters
-      );
-      if (named) view.filter = named;
+    // Footer must describe the filter this table used — never a leftover from an
+    // earlier turn that was stamped on but not applied (TEN-40).
+    const labelledFilter = cell(record.filter_text);
+    if (filterWasApplied(record)) {
+      if (labelledFilter) view.filter = labelledFilter;
+      else if (!view.filter) {
+        const named = filterText(
+          record.filter_ref ?? record.filter ?? record.filters ?? record.row_filters
+        );
+        if (named) view.filter = named;
+      }
+    } else if (labelledFilter && view.filter) {
+      // Nested book often carries the labelled filter_text after the parent
+      // already recorded that filters ran — prefer the labels.
+      view.filter = labelledFilter;
     }
     if (!view.audience && audienceWasUsed(record)) {
       const audience = cell(record.audience_label);
