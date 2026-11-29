@@ -6198,6 +6198,7 @@ function ReportScreen({
       return;
     }
     setError('');
+    setNote('Preparing the banner book');
     const { bannerBookFromTables, overviewBannerBookArgs } =
       await import('@/components/flow/export-dialog');
     const request = overviewBannerBookArgs({
@@ -6205,7 +6206,10 @@ function ReportScreen({
       projectId,
       projectName: project?.name,
     });
-    await bannerBookFromTables(request.datasetId, request.stem, request.opts);
+    await bannerBookFromTables(request.datasetId, request.stem, {
+      ...request.opts,
+      onProgress: message => setNote(message),
+    });
     setNote('Banner book downloaded.');
   };
 
@@ -6768,14 +6772,14 @@ function ReportScreen({
               </div>
               <div>
                 <h3>Banner book</h3>
-                <p>Every saved table</p>
+                <p>{busy === 'banner' && note ? note : 'Every saved table'}</p>
               </div>
               <Button
                 type="button"
                 disabled={busy !== ''}
                 onClick={() => run('banner', bannerBook)}
               >
-                Download
+                {busy === 'banner' ? 'Preparing…' : 'Download'}
               </Button>
             </Card>
             <Card>

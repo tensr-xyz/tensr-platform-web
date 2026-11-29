@@ -212,7 +212,7 @@ describe('bannerBookFromTables', () => {
     downloadExport.mockClear();
   });
 
-  it('POSTs a banner book then downloads export.xlsx', async () => {
+  it('POSTs a banner book then downloads via export_id', async () => {
     flowJson
       .mockResolvedValueOnce({
         has_document: true,
@@ -227,20 +227,22 @@ describe('bannerBookFromTables', () => {
           ],
         },
       })
-      .mockResolvedValueOnce({ book: { id: 'book-1' } });
+      .mockResolvedValueOnce({ book: { id: 'book-1' } })
+      .mockResolvedValueOnce({
+        status: 'complete',
+        export_id: 'exp-1',
+        filename: 'audience-banner-book.xlsx',
+      });
     await bannerBookFromTables('ds-1', 'audience', { pageIds: ['p1'] });
     expect(flowJson).toHaveBeenCalledWith('/datasets/ds-1/banner-books', {
       method: 'POST',
       body: JSON.stringify({ name: 'Banner book', spec_ids: ['spec-1'] }),
     });
-    expect(downloadExport).toHaveBeenCalledWith(
-      '/datasets/ds-1/banner-books/book-1/export.xlsx',
-      'audience-banner-book.xlsx',
-      {
-        method: 'POST',
-        body: JSON.stringify({ target_dataset_id: 'ds-1', mapping: {} }),
-      }
-    );
+    expect(flowJson).toHaveBeenCalledWith('/datasets/ds-1/banner-books/book-1/export.xlsx', {
+      method: 'POST',
+      body: JSON.stringify({ target_dataset_id: 'ds-1', mapping: {} }),
+    });
+    expect(downloadExport).toHaveBeenCalledWith('/exports/exp-1', 'audience-banner-book.xlsx');
   });
 
   it('skips Report pages and posts every saved table when everySaved is set', async () => {
@@ -257,7 +259,12 @@ describe('bannerBookFromTables', () => {
           { spec_id: 't8' },
         ],
       })
-      .mockResolvedValueOnce({ book: { id: 'book-all' } });
+      .mockResolvedValueOnce({ book: { id: 'book-all' } })
+      .mockResolvedValueOnce({
+        status: 'complete',
+        export_id: 'exp-all',
+        filename: 'overview-banner-book.xlsx',
+      });
     await bannerBookFromTables('ds-1', 'overview', { projectId: 'proj-1', everySaved: true });
     expect(flowJson).toHaveBeenCalledWith('/datasets/ds-1/tables');
     expect(flowJson).toHaveBeenCalledWith('/datasets/ds-1/banner-books', {
@@ -267,7 +274,7 @@ describe('bannerBookFromTables', () => {
         spec_ids: ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8'],
       }),
     });
-    expect(downloadExport).toHaveBeenCalled();
+    expect(downloadExport).toHaveBeenCalledWith('/exports/exp-all', 'overview-banner-book.xlsx');
   });
 
   it('throws when there are no tables to export', async () => {

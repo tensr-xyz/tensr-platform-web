@@ -390,6 +390,7 @@ export async function bannerBookFromTables(
     projectId?: string;
     /** Skip Report pages and take every saved table (Overview "Every saved table"). */
     everySaved?: boolean;
+    onProgress?: (message: string) => void;
   }
 ) {
   if (!datasetId) throw new Error('Open a file first.');
@@ -429,13 +430,13 @@ export async function bannerBookFromTables(
   });
   const bookId = saved.book?.id;
   if (!bookId) throw new Error('The banner book did not build. Try again.');
-  await downloadExport(
-    `/datasets/${datasetId}/banner-books/${bookId}/export.xlsx`,
-    `${stem}-banner-book.xlsx`,
-    {
-      method: 'POST',
-      body: JSON.stringify({ target_dataset_id: datasetId, mapping: {} }),
-    }
+  const { exportBannerBookAndDownload } = await import('@/lib/banner-book-job');
+  await exportBannerBookAndDownload(
+    datasetId,
+    bookId,
+    stem,
+    { target_dataset_id: datasetId, mapping: {} },
+    { onProgress: opts?.onProgress }
   );
 }
 
@@ -783,6 +784,7 @@ export function ExportDialog({
             bannerBookFromTables(datasetId || '', stem, {
               pageIds: selectedPageIds,
               projectId,
+              onProgress: message => setBusy(message),
             }),
         };
       }
