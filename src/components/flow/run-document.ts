@@ -266,10 +266,10 @@ export function documentApa(document: RunDocument): string {
 export type ReportPinBar = { label: string; percent: number };
 
 const BASE_CHART_LABEL =
-  /^(weighted\s+base|unweighted\s+base|effective\s+base(?:\s*\(kish\))?|base\s*\(n\)|base\s*:?|deff|kish(?:\s+effective(?:\s+(?:base|n))?)?)$/i;
+  /^(weighted\s+base(?:\s*\(000s\))?|unweighted\s+base|effective\s+base(?:\s*\(kish\))?|base\s*\(n\)|base\s*:?|deff|kish(?:\s+effective(?:\s+(?:base|n))?)?)$/i;
 /** Respondent counts (incl. Kish ESS) — whole numbers for the reader (TEN-242). */
 const COUNT_BASE_LABEL =
-  /^(weighted\s+base|unweighted\s+base|effective\s+base(?:\s*\(kish\))?|base\s*\(n\)|base\s*:?|kish(?:\s+effective(?:\s+(?:base|n))?)?)$/i;
+  /^(weighted\s+base(?:\s*\(000s\))?|unweighted\s+base|effective\s+base(?:\s*\(kish\))?|base\s*\(n\)|base\s*:?|kish(?:\s+effective(?:\s+(?:base|n))?)?)$/i;
 const DEFF_LABEL = /^deff$/i;
 /** Ops whose slides are always a result / matrix table — never share % bars. */
 const TABLE_SLIDE_OPS =

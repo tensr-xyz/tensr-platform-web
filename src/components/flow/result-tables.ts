@@ -1536,7 +1536,19 @@ function formatBaseCount(value: number): string {
   return value.toLocaleString('en-GB', { maximumFractionDigits: 1 });
 }
 
-function sampleLine(sample: SampleBits): string {
+/** People-scale projection bases the reader sees: thousands, not raw heads. */
+function formatWeightedForReader(value: number, universeThousands?: number): string {
+  if (
+    universeThousands != null &&
+    Number.isFinite(universeThousands) &&
+    Math.abs(value) >= 10_000
+  ) {
+    return `${Math.round(value / 1000).toLocaleString('en-GB')} thousand`;
+  }
+  return formatBaseCount(value);
+}
+
+function sampleLine(sample: SampleBits, universeThousands?: number): string {
   const weight = sampleWeightPhrase(sample);
   const parts = [weight];
   if (sample.sawTableBase) {
@@ -1546,9 +1558,11 @@ function sampleLine(sample: SampleBits): string {
     // (design weights that average to 1 still need "(N weighted)").
     const showWeighted =
       weighted != null && (weighted !== sample.tableUnweighted || weight !== 'Weight: Unweighted');
+    const weightedText =
+      weighted != null ? formatWeightedForReader(weighted, universeThousands) : '';
     parts.push(
       showWeighted
-        ? `base = ${unweightedText} (${formatBaseCount(weighted)} weighted)`
+        ? `base = ${unweightedText} (${weightedText} weighted)`
         : `base = ${unweightedText}`
     );
   } else if (sample.sawN && sample.sawTotal && sample.sawMissing) {
@@ -2160,9 +2174,10 @@ export function resultViewFromToolResults(results: unknown): ResultView {
   const detail =
     view.tables.find(table => table.note && /sample size|base =/i.test(table.note))?.note ||
     sample.note;
-  if (sample.sawTableBase) view.baseDetail = sampleLine(sample);
+  if (sample.sawTableBase) view.baseDetail = sampleLine(sample, view.universeThousands);
   else if (detail) view.baseDetail = normalizeWeightDetail(detail);
-  else if (sample.sawN || sample.sawTotal) view.baseDetail = sampleLine(sample);
+  else if (sample.sawN || sample.sawTotal)
+    view.baseDetail = sampleLine(sample, view.universeThousands);
   if (!view.weight && sample.weight) view.weight = sample.weight;
   if (
     !view.weight &&
@@ -2287,6 +2302,13 @@ export function shownMetric(label: string, value: string): string {
   // A snake_case column code is not a label a person should read.
   if (name === 'weight' && /[a-z]_[a-z0-9]/i.test(text) && !/\s/.test(text)) {
     return 'Weighted';
+  }
+  // Kish / effective n is a whole respondent count (TEN-242).
+  if (/^(kish(\s+ess)?|effective\s+base(?:\s*\(kish\))?)$/i.test(name) || name.includes('kish')) {
+    const number = Number(text.replace(/,/g, ''));
+    if (Number.isFinite(number)) {
+      return Math.round(number).toLocaleString('en-GB');
+    }
   }
   return value;
 }

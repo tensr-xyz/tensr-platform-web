@@ -2374,4 +2374,80 @@ describe('funnelHeadline', () => {
       expect(view.baseDetail || '').not.toMatch(/effective base = \d[\d,]*\.\d/);
     }
   });
+
+  it('TEN-242: Kish ESS / Effective base metrics are whole counts', () => {
+    const cases = [
+      { label: 'Kish ESS', value: '751.058', expect: '751' },
+      { label: 'Effective base', value: '204.2', expect: '204' },
+      { label: 'Kish ESS', value: '15272.7', expect: '15,273' },
+    ];
+    for (const sample of cases) {
+      expect(shownMetric(sample.label, sample.value)).toBe(sample.expect);
+      expect(shownMetric(sample.label, sample.value)).not.toContain('.');
+    }
+  });
+
+  it('TEN-242: projection weighted base in the sample line uses thousands', () => {
+    const cases = [
+      {
+        weighted: 40_700_001,
+        unweighted: 10100,
+        universe: 40700,
+        expect: '40,700 thousand',
+        forbid: '40,700,001',
+      },
+      {
+        weighted: 6_299_999,
+        unweighted: 218,
+        universe: 6300,
+        expect: '6,300 thousand',
+        forbid: '6,299,999',
+      },
+      {
+        weighted: 210,
+        unweighted: 200,
+        universe: undefined,
+        expect: '210',
+        forbid: 'thousand',
+      },
+    ];
+    for (const sample of cases) {
+      const view = resultViewFromToolResults({
+        weight: {
+          column: 'pop_w',
+          label: 'Population weight',
+          unweighted_n: sample.unweighted,
+          weighted_n: sample.weighted,
+          ...(sample.universe != null ? { universe_thousands: sample.universe } : {}),
+        },
+        banner_columns: [
+          {
+            id: 'total',
+            label: 'Total',
+            bases: {
+              column: {
+                unweighted_n: sample.unweighted,
+                weighted_n: sample.weighted,
+              },
+            },
+          },
+        ],
+        cells: [
+          {
+            banner_id: 'total',
+            percent: 41.2,
+            ...(sample.universe != null ? { projected_thousands: sample.weighted / 1000 } : {}),
+            bases: {
+              column: {
+                unweighted_n: sample.unweighted,
+                weighted_n: sample.weighted,
+              },
+            },
+          },
+        ],
+      });
+      expect(view.baseDetail || '').toContain(sample.expect);
+      expect(view.baseDetail || '').not.toContain(sample.forbid);
+    }
+  });
 });
