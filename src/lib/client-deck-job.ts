@@ -34,6 +34,32 @@ export type ClientDeckJobSnapshot = {
   result?: Record<string, unknown>;
 };
 
+/** Job id on a deck tool result — reopen cards often keep run_id only (TEN-240). */
+export function clientDeckJobId(
+  payload: Record<string, unknown> | null | undefined,
+  entry?: { run_id?: unknown; name?: unknown; result?: Record<string, unknown> | null }
+): string {
+  if (payload && typeof payload === 'object') {
+    const direct = String(payload.job_id || payload.run_id || '').trim();
+    if (direct) return direct;
+  }
+  const nested = entry?.result && typeof entry.result === 'object' ? entry.result : null;
+  if (nested) {
+    const fromNested = String(nested.job_id || nested.run_id || '').trim();
+    if (fromNested) return fromNested;
+  }
+  return String(entry?.run_id || '').trim();
+}
+
+function asPositiveCount(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return 0;
+}
+
 /** Finished deck card missing slide count, exec preview, or a downloadable file. */
 export function clientDeckFinishedCardIsThin(
   payload: Record<string, unknown> | null | undefined
@@ -50,12 +76,7 @@ export function clientDeckFinishedCardIsThin(
     String(payload.key || exports?.key || '').trim() ||
     String(payload.export_id || exports?.export_id || '').trim()
   );
-  const slides =
-    typeof payload.n_slides === 'number' && payload.n_slides > 0
-      ? payload.n_slides
-      : typeof payload.report_pages === 'number' && payload.report_pages > 0
-        ? payload.report_pages
-        : 0;
+  const slides = asPositiveCount(payload.n_slides) || asPositiveCount(payload.report_pages);
   const answer = String(payload.answer_markdown || '');
   const answerHasDone = /Done\s*·\s*\d+\s*slides/i.test(answer);
   // Missing download or slide count means the finished card is still thin.
@@ -98,11 +119,7 @@ export function clientDeckFinishedSummary(results: AgentLoopToolResult[] | undef
       String(payload.filename || exports?.filename || 'client-deck.pptx').trim() ||
       'client-deck.pptx';
     const slides =
-      typeof payload.n_slides === 'number' && payload.n_slides > 0
-        ? payload.n_slides
-        : typeof payload.report_pages === 'number' && payload.report_pages > 0
-          ? payload.report_pages
-          : null;
+      asPositiveCount(payload.n_slides) || asPositiveCount(payload.report_pages) || null;
     const preview = Array.isArray(payload.exec_summary_preview)
       ? payload.exec_summary_preview
           .map(item =>
@@ -146,7 +163,7 @@ export function clientDeckNeedsLiveResolve(results: AgentLoopToolResult[] | unde
       return false;
     }
     const status = String(payload.status || '');
-    const jobId = String(payload.job_id || '').trim();
+    const jobId = clientDeckJobId(payload, entry);
     if (
       payload.pending === true ||
       status === 'pending' ||
@@ -168,6 +185,7 @@ export function clientDeckNeedsLiveResolve(results: AgentLoopToolResult[] | unde
       return true;
     }
     // Finished but thin: re-fetch so the card gets slide count, preview, Download.
+    // Reopen cards often drop status/key while keeping run_id — still peek the job.
     return clientDeckFinishedCardIsThin(payload);
   });
 }
@@ -187,7 +205,7 @@ export function pendingClientDeckFromToolResults(
     if (procedure !== 'build_client_deck' && result.procedure !== 'build_client_deck') continue;
     const status = String(result.status || '');
     if (status === 'complete' || status === 'failed') continue;
-    const jobId = String(result.job_id || '').trim();
+    const jobId = clientDeckJobId(result, entry);
     const datasetId = String(
       result.dataset_id || entry.args?.dataset_id || entry.args?.input || fallback || ''
     ).trim();
@@ -211,7 +229,7 @@ export function pendingClientDeckFromToolResults(
     const procedure = String(entry.name || result.procedure || '');
     if (procedure !== 'build_client_deck' && result.procedure !== 'build_client_deck') continue;
     if (!clientDeckNeedsLiveResolve([entry])) continue;
-    const jobId = String(result.job_id || '').trim();
+    const jobId = clientDeckJobId(result, entry);
     const datasetId = String(
       result.dataset_id || entry.args?.dataset_id || entry.args?.input || fallback || ''
     ).trim();
@@ -406,13 +424,7 @@ function answerFromClientDeckResult(result: Record<string, unknown>): string {
   const filename = String(
     (result.exports as { filename?: string } | undefined)?.filename || result.filename || ''
   );
-  const pages = result.report_pages;
-  const slides =
-    typeof result.n_slides === 'number' && result.n_slides > 0
-      ? result.n_slides
-      : typeof pages === 'number' && pages > 0
-        ? pages
-        : null;
+  const slides = asPositiveCount(result.n_slides) || asPositiveCount(result.report_pages) || null;
   const bits: string[] = [];
   if (slides != null) bits.push(`Done · ${slides} slides`);
   if (key) bits.push(`PowerPoint: ${filename || 'client-deck.pptx'}`);
@@ -439,6 +451,57 @@ function answerFromClientDeckResult(result: Record<string, unknown>): string {
     return bits.join('\n');
   }
   return String(result.message || result.error || 'The PowerPoint file could not be built.');
+}
+
+/**
+ * Live job poll payloads vary: nested ``result``, top-level export fields,
+ * or a JSON string. Normalise so the finished card always hydrates.
+ */
+export function finishedPayloadFromClientDeckJob(
+  job: ClientDeckJobSnapshot
+): Record<string, unknown> | null {
+  if (String(job.status || '') !== 'complete') return null;
+  const raw: unknown = job.result;
+  let payload: Record<string, unknown> | null = null;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    payload = raw as Record<string, unknown>;
+    // Some gateways nest the job record once more.
+    const inner = payload.result;
+    if (
+      inner &&
+      typeof inner === 'object' &&
+      !Array.isArray(inner) &&
+      (inner as Record<string, unknown>).key &&
+      !payload.key
+    ) {
+      payload = { ...payload, ...(inner as Record<string, unknown>) };
+    }
+  } else if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        payload = parsed as Record<string, unknown>;
+      }
+    } catch {
+      payload = null;
+    }
+  }
+  if (!payload) {
+    // Flattened poll shape: finished fields sit on the job itself.
+    const topKey = String((job as { key?: unknown }).key || '').trim();
+    const topSlides = asPositiveCount((job as { n_slides?: unknown }).n_slides);
+    const topExport = String((job as { export_id?: unknown }).export_id || '').trim();
+    if (!topKey && !topSlides && !topExport) return null;
+    payload = {
+      key: topKey || undefined,
+      export_id: topExport || undefined,
+      n_slides: topSlides || undefined,
+      filename: String((job as { filename?: unknown }).filename || 'client-deck.pptx'),
+      exec_summary_preview: (job as { exec_summary_preview?: unknown }).exec_summary_preview,
+      report_pages: job.report_pages,
+    };
+  }
+  return payload;
 }
 
 /** Patch a pending build_client_deck tool result from a job snapshot. */
@@ -476,7 +539,8 @@ export function applyClientDeckJobSnapshot(
     return { ...response, answer_markdown: message, tool_results: results };
   }
 
-  if (String(job.status || '') !== 'complete' || !job.result) {
+  const finished = finishedPayloadFromClientDeckJob(job);
+  if (!finished) {
     const line = clientDeckProgressLine(job);
     const pages = job.report_pages;
     const status = String(job.status || 'pending');
@@ -517,9 +581,16 @@ export function applyClientDeckJobSnapshot(
     return { ...response, answer_markdown: answer, tool_results: results };
   }
 
-  const payload = job.result;
-  const key = String(payload.key || '').trim();
-  const filename = String(payload.filename || 'client-deck.pptx');
+  const payload = finished;
+  const exports =
+    payload.exports && typeof payload.exports === 'object'
+      ? (payload.exports as Record<string, unknown>)
+      : null;
+  const key = String(payload.key || exports?.key || '').trim();
+  const exportId = String(payload.export_id || exports?.export_id || '').trim();
+  const filename =
+    String(payload.filename || exports?.filename || 'client-deck.pptx').trim() ||
+    'client-deck.pptx';
   const merged: Record<string, unknown> = {
     ...prior,
     ...payload,
@@ -527,24 +598,35 @@ export function applyClientDeckJobSnapshot(
     pending: false,
     status: 'complete',
     procedure: 'build_client_deck',
-    deliver_exports: Boolean(key),
+    deliver_exports: Boolean(key || exportId),
     job_id: found.jobId,
     run_id: found.jobId,
+    filename,
   };
+  if (exportId) merged.export_id = exportId;
   if (key) {
+    merged.key = key;
     merged.exports = {
       filename,
       key,
-      expires_in: Number(payload.expires_in || 900),
+      expires_in: Number(payload.expires_in || exports?.expires_in || 900),
       media_type: String(
         payload.media_type ||
+          exports?.media_type ||
           'application/vnd.openxmlformats-officedocument.presentationml.presentation'
       ),
-      ...(payload.export_id ? { export_id: String(payload.export_id) } : {}),
+      ...(exportId ? { export_id: exportId } : {}),
     };
+  } else if (exportId) {
+    merged.exports = { filename, export_id: exportId };
   } else {
     delete merged.exports;
   }
+  // Coerce string counts from some poll gateways.
+  const slides = asPositiveCount(merged.n_slides);
+  if (slides) merged.n_slides = slides;
+  const pages = asPositiveCount(merged.report_pages);
+  if (pages) merged.report_pages = pages;
   merged.answer_markdown = answerFromClientDeckResult(merged);
   entry.result = merged;
   const patched: AgentLoopToolResult & {
@@ -556,6 +638,8 @@ export function applyClientDeckJobSnapshot(
   results[found.entryIndex] = patched;
   return {
     ...response,
+    // Finished job must open the output card (continuing/ok from the turn).
+    status: response.status === 'continuing' ? 'ok' : response.status,
     answer_markdown: String(merged.answer_markdown),
     tool_results: results,
   };
