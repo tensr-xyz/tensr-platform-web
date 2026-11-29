@@ -819,6 +819,51 @@ describe('chat output panel', () => {
     ).toContain('71.1%');
   });
 
+  it('TEN-95: cluster / PCA / CFA with a stamped lead open the card and salvage empty replies', () => {
+    const cases = [
+      {
+        procedure: 'cluster_analysis',
+        line: '3 segments (n = 40, 35, 25). Saved as Segment.',
+        tableTitle: 'Segments',
+      },
+      {
+        procedure: 'pca',
+        line: 'PC1 explains 55.000% of the variance.',
+        tableTitle: 'Loadings',
+      },
+      {
+        procedure: 'confirmatory_factor_analysis',
+        line: 'CFI = 0.940, TLI = 0.920, RMSEA = 0.050, SRMR = 0.040.',
+        tableTitle: 'Fit',
+      },
+    ];
+    for (const sample of cases) {
+      const results = [
+        {
+          procedure: sample.procedure,
+          ok: true,
+          run_id: `run-${sample.procedure}`,
+          summary: {
+            line: sample.line,
+            table: [
+              {
+                title: sample.tableTitle,
+                columns: ['', 'A'],
+                rows: [['Row', '1']],
+              },
+            ],
+          },
+          result: { run_id: `run-${sample.procedure}`, status: 'complete' },
+        },
+      ];
+      expect(readableTurnAnswer('ok', '', results)).toContain(sample.line.slice(0, 12));
+      expect(readableTurnAnswer('ok', EMPTY_TURN_ANSWER, results)).toContain(
+        sample.line.slice(0, 12)
+      );
+      expect(outputCardReady({ status: 'ok', tool_results: results }, false)).toBe(true);
+    }
+  });
+
   it('TEN-192: denial drafts before the banner lands are deferred prose', () => {
     const denial =
       'The engine has not returned any figures for this table. The run is status , and no projected thousands came back.';
