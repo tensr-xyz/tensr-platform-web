@@ -104,6 +104,40 @@ describe('standout result wiring', () => {
     expect(standoutMetaLine(view.standout!)).toContain('Audience vs all respondents');
   });
 
+  it('TEN-269: meta line shows market base, people, and saved-audience disclosure', () => {
+    const market = standoutMetaLine({
+      themes: [],
+      audience_label: 'North affluent',
+      comparison_label: 'North',
+      audience_n: 223,
+      audience_people: 137_400,
+      weight_phrase: 'Weighted to people',
+    });
+    expect(market).toContain('North affluent vs North');
+    expect(market).toMatch(/n = 223 \(137\.?4?k\)/);
+
+    const saved = standoutMetaLine({
+      themes: [],
+      audience_label: 'Heavy users',
+      audience_definition: 'Heavy users ($3m+, $100k+ travel)',
+      audience_matched: true,
+      audience_n: 80,
+      comparison_label: 'Total',
+    });
+    expect(saved).toContain('Using your saved audience Heavy users ($3m+, $100k+ travel)');
+    expect(saved).toContain('vs all respondents');
+
+    const unweighted = standoutMetaLine({
+      themes: [],
+      audience_label: 'Buyers',
+      audience_n: 40,
+      comparison_label: 'South',
+    });
+    expect(unweighted).toContain('Buyers vs South');
+    expect(unweighted).toContain('n = 40');
+    expect(unweighted).not.toContain('Using your saved');
+  });
+
   it('TEN-269: resultLead prefers the standout lead sentence', () => {
     const lead = resultLead('standout_stats; flags: weight_in_use', [
       {

@@ -377,9 +377,26 @@ export function filterUserSavedTableRows(
 }
 
 /**
- * Banner-book membership for Overview: user-saved / imported rows, plus tables
- * already on the Report. Deck and overview working copies stay out unless a
- * Report page links them. Same set must drive the card count and Download.
+ * Spec ids known to be automated deck / overview working copies on the list.
+ * Report pages that only link these must not inflate the banner book — deck
+ * builds write every insight into the Report document, and those scratch
+ * tables are not "user saved" membership.
+ */
+export function automatedTableSpecIds(listRows?: SavedTableListRow[] | null): Set<string> {
+  const out = new Set<string>();
+  for (const row of listRows || []) {
+    if (isUserSavedTableRow(row)) continue;
+    const id = String(row.spec_id || row.id || '').trim();
+    if (id) out.add(id);
+  }
+  return out;
+}
+
+/**
+ * Banner-book membership for Overview: user-saved / imported rows, plus Report
+ * pages that are not deck/overview working copies. Same set drives the card
+ * count and Download. Automated origins stay out even when a deck put them on
+ * the Report.
  */
 export function bannerBookMembershipIds(args: {
   listRows?: SavedTableListRow[] | null;
@@ -387,39 +404,72 @@ export function bannerBookMembershipIds(args: {
   reportSpecIds?: Array<string | null | undefined>;
 }): string[] {
   const fromLists = filterUserSavedTableRows(args.listRows).map(row => row.spec_id || row.id);
-  const fromReport = args.reportSpecIds?.length
-    ? args.reportSpecIds
-    : tableSpecIdsFromReportDocument(args.reportDocument);
+  const scratch = automatedTableSpecIds(args.listRows);
+  const fromReport = (
+    args.reportSpecIds?.length
+      ? args.reportSpecIds
+      : tableSpecIdsFromReportDocument(args.reportDocument)
+  ).filter(id => {
+    const key = String(id || '').trim();
+    return Boolean(key) && !scratch.has(key);
+  });
   return uniqueSpecIds([...fromLists, ...fromReport]);
 }
 
+/** Merge table lists so origin markers from either source still exclude scratch. */
+export function mergeSavedTableListRows(
+  ...pages: Array<SavedTableListRow[] | null | undefined>
+): SavedTableListRow[] {
+  const byId = new Map<string, SavedTableListRow>();
+  for (const page of pages) {
+    for (const row of page || []) {
+      const id = String(row.spec_id || row.id || '').trim();
+      if (!id) continue;
+      const prior = byId.get(id);
+      if (!prior) {
+        byId.set(id, row);
+        continue;
+      }
+      // Prefer a row that carries an origin marker when merging dataset + project.
+      if (!String(prior.origin || '').trim() && String(row.origin || '').trim()) {
+        byId.set(id, row);
+      }
+    }
+  }
+  return [...byId.values()];
+}
+
 /**
- * Every user-saved table id for a banner book, plus Report-linked ids.
- * Dataset list first; project list when the dataset route fails or returns none.
- * Does not depend on which tables Overview managed to open on screen.
+ * Every user-saved table id for a banner book, plus Report-linked ids that are
+ * not deck/overview scratch. Dataset list first; project list when the dataset
+ * route fails or returns no user saves. Origin markers from both lists are
+ * kept so Report pages written by a deck cannot balloon the book after a
+ * project-list fallback.
  */
 export async function everySavedTableSpecIds(
   datasetId: string,
   projectId?: string
 ): Promise<string[]> {
   if (!datasetId) return [];
-  let listRows: SavedTableListRow[] = [];
+  let datasetRows: SavedTableListRow[] = [];
   try {
     const page = await flowJson<{ specs?: SavedTableListRow[] }>(`/datasets/${datasetId}/tables`);
-    listRows = page.specs || [];
+    datasetRows = page.specs || [];
   } catch {
     /* Try the project list when the dataset tables route fails. */
   }
-  if (!filterUserSavedTableRows(listRows).length && projectId) {
+  let projectRows: SavedTableListRow[] = [];
+  if (!filterUserSavedTableRows(datasetRows).length && projectId) {
     try {
       const page = await flowJson<{ specs?: SavedTableListRow[] }>(
         `/api/projects/${projectId}/tables`
       );
-      listRows = page.specs || [];
+      projectRows = page.specs || [];
     } catch {
       /* Keep whatever the dataset list returned. */
     }
   }
+  const listRows = mergeSavedTableListRows(datasetRows, projectRows);
   let reportDocument: { pages?: unknown } | null = null;
   try {
     const stored = await flowJson<{

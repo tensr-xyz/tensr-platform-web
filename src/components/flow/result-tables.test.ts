@@ -324,6 +324,17 @@ describe('result tables', () => {
     expect(foot).toContain('Unweighted base 40.');
   });
 
+  it('shows every stacked wave file on the Source line', () => {
+    const view = resultViewFromToolResults({
+      result: {
+        source_label: 'early_field.sav, late_field.sav',
+        wave_label: 'Wave stack',
+      },
+    });
+    const foot = resultFootnote(view, '', 'Banner');
+    expect(foot).toContain('Source: early_field.sav, late_field.sav');
+  });
+
   it('does not name an audience the table did not filter to', () => {
     const unused = resultViewFromToolResults({
       audience_label: 'Decision makers',

@@ -896,6 +896,32 @@ describe('chat output panel', () => {
     expect(isDeferredResultProse('Which definition of high net worth should I use?')).toBe(false);
   });
 
+  it('TEN-242: any plan or intent sentence is unfinished, not a verb list', () => {
+    const finding = 'Brand Delta leads at 38.4%.';
+    const plans = [
+      "I'll start by finding the variables for the five audience criteria and the reach items.",
+      'I will locate the brand awareness columns, then build the age break.',
+      "I'm gathering the filter columns for the heavy-user segment next.",
+      'Let me pull the satisfaction scores for each region before I summarise.',
+      "I'm going to re-cut the weighted table with tenure across the top.",
+    ];
+    for (const draft of plans) {
+      expect(isDeferredResultProse(draft)).toBe(true);
+      expect(readableTurnAnswer('ok', draft, [])).toBe(EMPTY_TURN_ANSWER);
+      expect(keptModelAnswer(draft, EMPTY_TURN_ANSWER)).toBe(EMPTY_TURN_ANSWER);
+      const salvaged = readableTurnAnswer('ok', draft, [
+        { procedure: 'banner_table', summary: { line: finding } },
+      ]);
+      expect(salvaged).toContain('38.4%');
+      expect(salvaged.toLowerCase()).not.toMatch(
+        /i(?:'|’)ll start|i will locate|i(?:'|’)m gathering|let me pull|i(?:'|’)m going to/
+      );
+    }
+    expect(isDeferredResultProse('Ops leads at 42.1% among the filtered group.')).toBe(false);
+    expect(isDeferredResultProse("I'm sure the share is about two in five.")).toBe(false);
+    expect(isDeferredResultProse('Which definition of high net worth should I use?')).toBe(false);
+  });
+
   it('TEN-40: a reply that names a pending run id is deferred prose', () => {
     const leaked =
       'Run 7b5bf2b3-af60-4794-8cac-ce83b7d42756 is still pending: it has no column percentages.';
