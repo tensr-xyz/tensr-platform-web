@@ -1,7 +1,102 @@
 import type { ReactElement } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { previewGridFromBannerBook, ReportEditor } from './report-editor';
+import { flowJson } from '@/lib/flow-api';
+import {
+  formatPreviewCell,
+  labelledPageTableFromRunTables,
+  preferAffirmativeRowFirst,
+  previewGridForTableObject,
+  previewGridFromBannerBook,
+  ReportEditor,
+  shareBarsFromBannerBook,
+} from './report-editor';
+import { tablePreviewTitle } from '@/lib/report-document';
+import { DEFAULT_TABLE_STYLE, normalizeTableEdits } from '@/lib/table-presentation';
+
+jest.mock('@/lib/flow-api', () => ({
+  flowJson: jest.fn(),
+}));
+
+const mockedFlowJson = flowJson as jest.MockedFunction<typeof flowJson>;
+
+const defaultDocument = {
+  ok: true,
+  has_document: true,
+  document: {
+    pages: [
+      {
+        id: 'page-a',
+        title: 'Finding',
+        layout_id: 'title_and_content',
+        objects: [
+          {
+            id: 'text-a',
+            kind: 'text',
+            frame: { x: 0.1, y: 0.1, w: 0.6, h: 0.2 },
+            text: 'Awareness is up',
+            text_style: { font_size_pt: 22, bold: true },
+            z_index: 1,
+          },
+          {
+            id: 'text-b',
+            kind: 'text',
+            frame: { x: 0.1, y: 0.4, w: 0.6, h: 0.2 },
+            text: 'Second box',
+            text_style: { font_size_pt: 14, bold: false },
+            z_index: 2,
+          },
+          {
+            id: 'table-a',
+            kind: 'table',
+            table_spec_id: 'spec-live',
+            frame: { x: 0.08, y: 0.55, w: 0.84, h: 0.35 },
+            table_style: { preset: 'default' },
+            table_rules: [],
+            table_edits: {},
+            z_index: 3,
+          },
+        ],
+      },
+    ],
+    default_labels: { net: 'NET', total: 'Total' },
+  },
+};
+
+async function defaultFlowJson(path: string, init?: { method?: string; body?: string }) {
+  if (String(path).includes('/tables/spec-live')) {
+    return {
+      ok: true,
+      title: 'Frequency Table: Prompted awareness',
+      base_label: 'Base: all respondents (1,204)',
+      weight: { weight_aware: true, weighted_n: 1204, unweighted_n: 1204 },
+      significance_display: 'column_letters',
+      significance_alpha: 0.05,
+      letters: [{ row: 'aware', col: 'young', letters: 'c' }],
+      banner_columns: [
+        { id: 'total', label: 'Total' },
+        { id: 'young', label: '18–34' },
+      ],
+      rows: [
+        {
+          id: 'aware',
+          label: 'Prompted awareness',
+          cells: [
+            { banner_id: 'total', percent: 62 },
+            { banner_id: 'young', percent: 71 },
+          ],
+        },
+      ],
+    };
+  }
+  if (String(path).includes('/report/document') && (!init?.method || init.method === 'GET')) {
+    return defaultDocument;
+  }
+  if (init?.method === 'PUT') {
+    return { ok: true, document: JSON.parse(String(init.body || '{}')).document, n_pages: 1 };
+  }
+  return { ok: true };
+}
 
 function renderEditor(ui: ReactElement) {
   const client = new QueryClient({
@@ -10,77 +105,175 @@ function renderEditor(ui: ReactElement) {
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
-jest.mock('@/lib/flow-api', () => ({
-  flowJson: jest.fn(async (path: string, init?: { method?: string; body?: string }) => {
-    if (String(path).includes('/tables/spec-live')) {
-      return {
-        ok: true,
+beforeEach(() => {
+  mockedFlowJson.mockImplementation(defaultFlowJson as typeof flowJson);
+});
+
+describe('previewGridForTableObject presentation rules', () => {
+  const emptyEdits = normalizeTableEdits({});
+
+  it.each([
+    {
+      name: 'one-column Total ranks high then low',
+      book: {
+        banner_columns: [{ id: 'total', label: 'Total' }],
+        rows: [
+          {
+            id: 'high',
+            label: 'High',
+            kind: 'category',
+            cells: [{ banner_id: 'total', percent: 53.3 }],
+          },
+          {
+            id: 'low',
+            label: 'Low',
+            kind: 'category',
+            cells: [{ banner_id: 'total', percent: 49.7 }],
+          },
+          {
+            id: 'base',
+            label: 'Base',
+            kind: 'base',
+            cells: [{ banner_id: 'total', percent: null }],
+          },
+        ],
+      },
+      rules: [
+        {
+          id: 'rank-1',
+          type: 'add_rank_column' as const,
+          enabled: true,
+          by: 'average',
+          label: 'Rank',
+          protectNets: true,
+        },
+      ],
+      expectHeader: ['', 'Total', 'Rank'],
+      expectRows: [
+        ['High', '53.3%', '1'],
+        ['Low', '49.7%', '2'],
+        ['Base', '—', '—'],
+      ],
+    },
+    {
+      name: 'multi-banner difference uses labels not codes',
+      book: {
         banner_columns: [
           { id: 'total', label: 'Total' },
-          { id: 'young', label: '18–34' },
+          { id: 'north', label: 'North' },
+          { id: 'south', label: 'South' },
         ],
         rows: [
           {
             id: 'aware',
-            label: 'Prompted awareness',
+            label: 'Aware',
+            kind: 'category',
             cells: [
-              { banner_id: 'total', percent: 62 },
-              { banner_id: 'young', percent: 71 },
+              { banner_id: 'total', percent: 40 },
+              { banner_id: 'north', percent: 55 },
+              { banner_id: 'south', percent: 25 },
+            ],
+          },
+          {
+            id: 'unaware',
+            label: 'Unaware',
+            kind: 'category',
+            cells: [
+              { banner_id: 'total', percent: 60 },
+              { banner_id: 'north', percent: 45 },
+              { banner_id: 'south', percent: 75 },
             ],
           },
         ],
-      };
-    }
-    if (String(path).includes('/report/document') && (!init || init.method === 'GET')) {
-      return {
-        ok: true,
-        has_document: true,
-        document: {
-          pages: [
-            {
-              id: 'page-a',
-              title: 'Finding',
-              layout_id: 'title_and_content',
-              objects: [
-                {
-                  id: 'text-a',
-                  kind: 'text',
-                  frame: { x: 0.1, y: 0.1, w: 0.6, h: 0.2 },
-                  text: 'Awareness is up',
-                  text_style: { font_size_pt: 22, bold: true },
-                  z_index: 1,
-                },
-                {
-                  id: 'text-b',
-                  kind: 'text',
-                  frame: { x: 0.1, y: 0.4, w: 0.6, h: 0.2 },
-                  text: 'Second box',
-                  text_style: { font_size_pt: 14, bold: false },
-                  z_index: 2,
-                },
-                {
-                  id: 'table-a',
-                  kind: 'table',
-                  table_spec_id: 'spec-live',
-                  frame: { x: 0.08, y: 0.55, w: 0.84, h: 0.35 },
-                  table_style: { preset: 'default' },
-                  table_rules: [],
-                  table_edits: {},
-                  z_index: 3,
-                },
-              ],
-            },
-          ],
-          default_labels: { net: 'NET', total: 'Total' },
+      },
+      rules: [
+        {
+          id: 'diff-1',
+          type: 'add_difference_column' as const,
+          enabled: true,
+          statistic: 'percent' as const,
         },
-      };
-    }
-    if (init?.method === 'PUT') {
-      return { ok: true, document: JSON.parse(String(init.body || '{}')).document, n_pages: 1 };
-    }
-    return { ok: true };
-  }),
-}));
+      ],
+      expectHeader: ['', 'Total', 'North', 'South', 'North − South'],
+      expectRows: [
+        ['Aware', '40%', '55%', '25%', '+30'],
+        ['Unaware', '60%', '45%', '75%', '-30'],
+      ],
+    },
+    {
+      name: 'rank by named banner with NET left blank',
+      book: {
+        banner_columns: [
+          { id: 'total', label: 'Total' },
+          { id: 'buyers', label: 'Buyers' },
+        ],
+        rows: [
+          {
+            id: 'brand_x',
+            label: 'Brand X',
+            kind: 'category',
+            cells: [
+              { banner_id: 'total', percent: 22 },
+              { banner_id: 'buyers', percent: 31 },
+            ],
+          },
+          {
+            id: 'brand_y',
+            label: 'Brand Y',
+            kind: 'category',
+            cells: [
+              { banner_id: 'total', percent: 18 },
+              { banner_id: 'buyers', percent: 44 },
+            ],
+          },
+          {
+            id: 'net_top',
+            label: 'NET Top brands',
+            kind: 'net',
+            cells: [
+              { banner_id: 'total', percent: 40 },
+              { banner_id: 'buyers', percent: 75 },
+            ],
+          },
+        ],
+      },
+      rules: [
+        {
+          id: 'rank-buyers',
+          type: 'add_rank_column' as const,
+          enabled: true,
+          by: 'buyers',
+          label: 'Rank',
+          protectNets: true,
+        },
+      ],
+      expectHeader: ['', 'Total', 'Buyers', 'Rank'],
+      expectRows: [
+        ['Brand X', '22%', '31%', '2'],
+        ['Brand Y', '18%', '44%', '1'],
+        ['NET Top brands', '40%', '75%', '—'],
+      ],
+    },
+  ])('applies rules on page preview for $name', ({ book, rules, expectHeader, expectRows }) => {
+    const grid = previewGridForTableObject(book, {
+      tableStyle: DEFAULT_TABLE_STYLE,
+      tableRules: rules,
+      tableEdits: emptyEdits,
+    });
+    expect(grid[0]).toEqual(expectHeader);
+    expect(grid.slice(1)).toEqual(expectRows);
+    expect(JSON.stringify(grid)).not.toMatch(/%1%|%2%/);
+  });
+
+  it('formats rank and difference cells without percent signs', () => {
+    expect(formatPreviewCell(1, 'rank')).toBe('1');
+    expect(formatPreviewCell(2.4, 'rank')).toBe('2');
+    expect(formatPreviewCell(12.5, 'difference')).toBe('+12.5');
+    expect(formatPreviewCell(-3, 'difference')).toBe('-3');
+    expect(formatPreviewCell(49.7, 'percent')).toBe('49.7%');
+    expect(formatPreviewCell(null, 'rank')).toBe('—');
+  });
+});
 
 describe('previewGridFromBannerBook', () => {
   it('builds percent rows from a banner book and never invents placeholder labels', () => {
@@ -104,16 +297,234 @@ describe('previewGridFromBannerBook', () => {
     expect(grid[1]).toEqual(['South', '40.4%', '100%']);
     expect(JSON.stringify(grid)).not.toMatch(/Row one|Group A/);
   });
+
+  it('leads yes/no rows with Yes and builds chart bars from the book', () => {
+    const book = {
+      banner_columns: [{ id: 'total', label: 'Total' }],
+      rows: [
+        {
+          id: 'n',
+          kind: 'value',
+          label: 'No',
+          cells: [{ banner_id: 'total', percent: 22.9 }],
+        },
+        {
+          id: 'y',
+          kind: 'value',
+          label: 'Yes',
+          cells: [{ banner_id: 'total', percent: 77.1 }],
+        },
+      ],
+    };
+    expect(preferAffirmativeRowFirst(book.rows).map(row => row.label)).toEqual(['Yes', 'No']);
+    const grid = previewGridFromBannerBook(book);
+    expect(grid[1]?.[0]).toBe('Yes');
+    expect(grid[2]?.[0]).toBe('No');
+    expect(shareBarsFromBannerBook(book).map(bar => bar.label)).toEqual(['Yes', 'No']);
+  });
+});
+
+describe('labelledPageTableFromRunTables', () => {
+  it('keeps long Spearman axis labels instead of indexes', () => {
+    const labelled = labelledPageTableFromRunTables([
+      {
+        title: 'Spearman correlations',
+        columns: [
+          'Variable',
+          'How often do you brew coffee at home on a weekday morning?',
+          'How important is aroma when choosing a bag of beans?',
+        ],
+        rows: [
+          ['How often do you brew coffee at home on a weekday morning?', '1.000', '0.610'],
+          ['How important is aroma when choosing a bag of beans?', '0.610', '1.000'],
+        ],
+      },
+    ]);
+    expect(labelled?.title).toBe('Spearman correlations');
+    expect(labelled?.rows[0]).toEqual([
+      'Variable',
+      'How often do you brew coffee at home on a weekday morning?',
+      'How important is aroma when choosing a bag of beans?',
+    ]);
+    expect(labelled?.rows[1]?.[0]).toContain('brew coffee');
+    expect(JSON.stringify(labelled?.rows)).not.toMatch(/"1"|"2"/);
+  });
+
+  it('expands a legacy Columns key onto both axes for Pearson matrices', () => {
+    const labelled = labelledPageTableFromRunTables([
+      {
+        title: 'Pearson correlations',
+        columns: ['Variable', '1', '2'],
+        rows: [
+          ['1', '1.000', '0.768*** (n=500)'],
+          ['2', '0.768*** (n=500)', '1.000'],
+        ],
+      },
+      {
+        title: 'Columns',
+        columns: ['Column', 'Label'],
+        rows: [
+          ['1', 'Overall satisfaction with your most recent visit'],
+          ['2', 'Likelihood to recommend this brand to a friend'],
+        ],
+      },
+    ]);
+    expect(labelled?.title).toBe('Pearson correlations');
+    expect(labelled?.rows[0]).toEqual([
+      'Variable',
+      'Overall satisfaction with your most recent visit',
+      'Likelihood to recommend this brand to a friend',
+    ]);
+    expect(labelled?.rows[1]?.[0]).toBe('Overall satisfaction with your most recent visit');
+    expect(labelled?.rows[2]?.[0]).toBe('Likelihood to recommend this brand to a friend');
+    expect(labelled?.rows.flat().some(cell => cell === '1' || cell === '2')).toBe(false);
+  });
+
+  it('keeps short Kendall labels and weighted pair wording without inventing codes', () => {
+    const labelled = labelledPageTableFromRunTables([
+      {
+        title: 'Kendall correlation',
+        columns: ['Variables', 'τ', 'p', 'n'],
+        rows: [['Price paid with Taste', '0.20', '0.040', '1,204 (weighted)']],
+      },
+    ]);
+    expect(labelled?.title).toBe('Kendall correlation');
+    expect(labelled?.rows[0]).toEqual(['Variables', 'τ', 'p', 'n']);
+    expect(labelled?.rows[1]?.[0]).toBe('Price paid with Taste');
+    expect(labelled?.rows[1]?.[3]).toContain('weighted');
+    expect(labelled?.rows.flat().some(cell => /^[0-9]+$/.test(cell))).toBe(false);
+  });
+
+  it.each([
+    {
+      name: 'star spacer columns',
+      columns: ['', 'Satisfaction', '*', 'Trust', '*'],
+      rows: [
+        ['Satisfaction', '1', '', '0.09', ''],
+        ['Trust', '0.09', '', '1', ''],
+      ],
+      expectHeader: ['', 'Satisfaction', 'Trust'],
+    },
+    {
+      name: 'blank corner kept',
+      columns: ['', 'Aroma', 'Taste'],
+      rows: [
+        ['Aroma', '1.000', '0.420\np=0.010\nn=310'],
+        ['Taste', '0.420\np=0.010\nn=310', '1.000'],
+      ],
+      expectHeader: ['', 'Aroma', 'Taste'],
+    },
+    {
+      name: 'short peer axes',
+      columns: ['', 'Brew often', 'Aroma', 'Spend'],
+      rows: [
+        ['Brew often', '1', '0.61\np=0.002\nn=220', '0.20\np=0.100\nn=220'],
+        ['Aroma', '0.61\np=0.002\nn=220', '1', '0.15\np=0.200\nn=220'],
+        ['Spend', '0.20\np=0.100\nn=220', '0.15\np=0.200\nn=220', '1'],
+      ],
+      expectHeader: ['', 'Brew often', 'Aroma', 'Spend'],
+    },
+  ])('TEN-267: slide matrix $name drops empty star headers', ({ columns, rows, expectHeader }) => {
+    const labelled = labelledPageTableFromRunTables([
+      { title: 'Spearman correlations', columns, rows },
+    ]);
+    expect(labelled?.rows[0]).toEqual(expectHeader);
+    expect(labelled?.rows[0]?.includes('*')).toBe(false);
+    expect(labelled?.rows.some(row => row.includes('\n') || row[0] === expectHeader[1])).toBe(true);
+  });
+
+  it('page tables carry the question label above the grid, never a frequency code', () => {
+    expect(tablePreviewTitle({ title: 'Frequency Table: Prompted awareness by age' })).toBe(
+      'Prompted awareness by age'
+    );
+    expect(tablePreviewTitle({ title: 'Does culture shape advice?' })).toBe(
+      'Does culture shape advice?'
+    );
+    const grid = previewGridFromBannerBook({
+      title: 'Which materials do you prefer for patient education?',
+      banner_columns: [
+        { id: 'total', label: 'Total' },
+        { id: 'print', label: 'Print' },
+      ],
+      rows: [
+        {
+          id: 'prefer',
+          label: 'Prefer this channel',
+          cells: [
+            { banner_id: 'total', percent: 54.2 },
+            { banner_id: 'print', percent: 61 },
+          ],
+        },
+      ],
+    });
+    expect(grid[0]).toEqual(['', 'Total', 'Print']);
+    expect(grid[1]?.[0]).toBe('Prefer this channel');
+  });
+
+  it.each([
+    {
+      name: 'Total + audience',
+      columns: ['Item', 'Total %', 'Sector buyers %', 'Sector buyers index'],
+      rows: [
+        ['Title A', '18.6% idx 100', '49.7% idx 267', '267'],
+        ['Title B', '23.2% idx 100', '53.3% idx 230', '230'],
+        ['Weighted base', '105700000', '4822587', ''],
+        ['Unweighted base', '10100', '218', ''],
+        ['DEFF', '1.20', '1.07', ''],
+      ],
+      audience: 'Sector buyers',
+      expectHeader: ['Item', 'Total %', 'Sector buyers %'],
+    },
+    {
+      name: 'age banner',
+      columns: ['Stub', 'Total', '18–34', '35–54'],
+      rows: [
+        ['Aware', '62.0', '71.0', '58.0'],
+        ['Unweighted base', '1204', '310', '420'],
+      ],
+      audience: '',
+      expectHeader: ['Stub', 'Total', '18–34', '35–54'],
+    },
+    {
+      name: 'lone Total renamed',
+      columns: ['Item', 'Total'],
+      rows: [
+        ['Brand One', '41.2% idx 100'],
+        ['Unweighted base', '88'],
+        ['Weighted base', '2100000'],
+      ],
+      audience: 'Weekend travellers',
+      expectHeader: ['Item', 'Weekend travellers'],
+    },
+  ])(
+    'TEN-267: labelled slide table for $name keeps columns and drops bases/idx',
+    ({ columns, rows, audience, expectHeader }) => {
+      const labelled = labelledPageTableFromRunTables([{ title: 'Reach', columns, rows }], {
+        audienceLabel: audience,
+      });
+      expect(labelled?.rows[0]).toEqual(expectHeader);
+      expect(labelled?.rows.slice(1).every(row => !/base|deff/i.test(row[0] || ''))).toBe(true);
+      expect(JSON.stringify(labelled?.rows)).not.toMatch(/idx/i);
+      expect(labelled?.baseFooter).toMatch(/^Base:/);
+      expect(labelled?.baseFooter).not.toMatch(/deff/i);
+    }
+  );
 });
 
 describe('ReportEditor formatting', () => {
   it('loads live table numbers instead of placeholder rows', async () => {
     renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
-    expect(await screen.findByText('Prompted awareness')).toBeTruthy();
-    expect(screen.getByText('62%')).toBeTruthy();
+    expect(await screen.findByText('62%')).toBeTruthy();
     expect(screen.getByText('71%')).toBeTruthy();
     expect(screen.queryByText('Row one')).toBeNull();
     expect(screen.queryByText('Group A')).toBeNull();
+    // Question title + base caption on the canvas; house style stays in the inspector only.
+    expect(screen.getAllByText('Prompted awareness').length).toBeGreaterThanOrEqual(1);
+    expect(
+      screen.getByText(/Base: all respondents \(1,204\) · Weighted · Letters: 95% vs column/)
+    ).toBeTruthy();
+    const page = screen.getByLabelText('Finding');
+    expect(within(page).queryByText(/^House$/)).toBeNull();
   });
 
   it('formats selected text, paints styles, and renames default labels', async () => {
@@ -147,10 +558,11 @@ describe('ReportEditor formatting', () => {
     renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
 
     expect(await screen.findByRole('toolbar', { name: 'Report formatting' })).toBeTruthy();
-    fireEvent.click(screen.getByText('House'));
+    fireEvent.click(await screen.findByText('62%'));
 
     const inspector = screen.getByLabelText('Object inspector');
     expect(within(inspector).getByText('Table style')).toBeTruthy();
+    fireEvent.click(within(inspector).getByRole('button', { name: 'House' }));
 
     fireEvent.click(within(inspector).getByRole('button', { name: 'Banded' }));
     await waitFor(() =>
@@ -205,5 +617,52 @@ describe('ReportEditor formatting', () => {
       ).toBe('true')
     );
     expect(within(inspector).getByText('Sample size')).toBeTruthy();
+  });
+
+  it('shows an empty state instead of Loading pages… when no document is stored', async () => {
+    mockedFlowJson.mockImplementation(async (path: string) => {
+      if (String(path).includes('/report/document')) {
+        return { ok: true, has_document: false, document: null };
+      }
+      return { ok: true };
+    });
+    renderEditor(<ReportEditor datasetId="ds-empty" pins={[]} />);
+    expect(await screen.findByTestId('report-editor-empty')).toBeTruthy();
+    expect(screen.getByText('No pages yet')).toBeTruthy();
+    expect(screen.queryByText('Loading pages…')).toBeNull();
+  });
+
+  it('opens a layout picker on Add page and exposes report theme controls', async () => {
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    expect(await screen.findByRole('toolbar', { name: 'Report formatting' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add page' }));
+    expect(await screen.findByRole('dialog', { name: 'Add a page' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Title page/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Headline \+ chart/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Blank$/i })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Headline \+ chart/i }));
+    await waitFor(() => expect(screen.getByLabelText('Page 2: Page 2')).toBeTruthy());
+    // Layout mounts headline + empty chart placeholders (not a blank page).
+    const slide = screen.getByLabelText(/^Page 2$/);
+    expect(within(slide).getByText('Page 2')).toBeTruthy();
+    expect(within(slide).getByText('Chart')).toBeTruthy();
+    expect(slide.querySelector('.report-editor-object[data-kind="chart"]')).toBeTruthy();
+    expect(slide.querySelector('.report-editor-object[data-kind="text"]')).toBeTruthy();
+
+    const inspector = screen.getByLabelText('Object inspector');
+    fireEvent.click(within(inspector).getByRole('button', { name: 'Report theme' }));
+    expect(await within(inspector).findByLabelText('Report theme')).toBeTruthy();
+    expect(within(inspector).getByText(/Applies to every page/)).toBeTruthy();
+    expect(within(inspector).getByRole('button', { name: 'Save as team theme' })).toBeTruthy();
+    expect(within(inspector).getByRole('button', { name: 'From a .pptx' })).toBeTruthy();
+
+    fireEvent.contextMenu(screen.getByLabelText('Page 1: Finding'));
+    expect(await screen.findByRole('menu', { name: 'Page actions' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Save page as template' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Hide from export' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate page' }));
+    await waitFor(() => expect(screen.getByLabelText(/Page 2: Finding \(copy\)/)).toBeTruthy());
   });
 });

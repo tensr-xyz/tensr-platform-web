@@ -2,9 +2,15 @@
 
 import Link from 'next/link';
 import { MessageSquare } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useProjectSessions } from '@/hooks/api/use-project-data';
+import {
+  useDatasetAudiences,
+  useMe,
+  useProjectMembers,
+  useProjectSessions,
+} from '@/hooks/api/use-project-data';
 import { invalidateProjectSessions, projectQueryKeys } from '@/lib/project-query-cache';
 import {
   Empty,
@@ -22,24 +28,31 @@ import {
   publishLiveChatRun,
   subscribeLiveChatRun,
 } from '@/components/flow/chat-live-run';
+import { answerIsNotInData, stripNotInDataLead } from '@/components/flow/asker-answer';
 import { FlowComposer, readChatAttachments } from '@/components/flow/chat-composer';
 import { AnalysisResult } from '@/components/flow/analysis-result';
-import { exportResultAsPptx } from '@/lib/output-pptx';
 import {
   answerTables,
   answerWithoutBase,
   answerWithoutTables,
   withoutResultTokens,
+  withoutStrayEnding,
   outputBaseClause,
+  analysisFailureMessage,
   outputCardReady,
   outputChecks,
   hasSummaryTable,
+  isAnalysisPending,
   isClientDeckResult,
+  analysisReportHref,
+  analysisSlideHref,
   clientDeckReportHref,
   isProcedurePlaceholder,
-  EMPTY_TURN_ANSWER,
   keptModelAnswer,
-  visibleTurnAnswer,
+  readableTurnAnswer,
+  EMPTY_TURN_ANSWER,
+  CONTINUING_TURN_ANSWER,
+  UNFINISHED_TURN_ANSWER,
   outputKind,
   outputRunIds,
   outputStat,
@@ -47,8 +60,10 @@ import {
   outputTitle,
   resultLead,
   guardUserText,
+  isDeferredResultProse,
   titledWithQuestion,
 } from '@/components/flow/chat-output';
+import { BuildingTableCard } from '@/components/organisms/agent-panel/agent-chat-chrome';
 import { ThreadResult, useEnrichedToolResults } from '@/components/flow/use-enriched-results';
 import {
   answerResultTables,
@@ -58,21 +73,33 @@ import {
 } from '@/components/flow/result-tables';
 import { FlowMarkdown } from '@/components/flow/flow-markdown';
 import { savePin, useProjectPins } from '@/components/flow/report-pins';
-import { answeredTurnCount, savedChatTurn, type StoredChatTurn } from '@/lib/chat-session-turn';
+import {
+  answeredTurnCount,
+  restoredChatAnswer,
+  savedChatTurn,
+  type StoredChatSession,
+  type StoredChatTurn,
+} from '@/lib/chat-session-turn';
 import { flowJson } from '@/lib/flow-api';
+import { clientDeckFinishedSummary, clientDeckNeedsLiveResolve } from '@/lib/client-deck-job';
 import {
   downloadsFromToolResults,
   openSignedDownload,
   type ExportDownload,
 } from '@/lib/excel-download';
+import { formatApiErrorMessage } from '@/lib/api-error';
 import {
+  AGENT_LOOP_RETRYING_MESSAGE,
   runAgentLoop,
   type AgentLoopAttachment,
   type AgentLoopResponse,
+  type AgentLoopToolResult,
 } from '@/lib/run-agent-loop';
 import { visibleAgentStep } from '@/lib/agent-step-copy';
 import {
+  chatRunFinishedWhileAway,
   chatTurnChangesFromToolResults,
+  ensureChatNotificationPermission,
   notifyChatRunFinished,
   numberedNextStepsFromTurn,
   resolveNumberedNextStep,
@@ -80,7 +107,8 @@ import {
   type NumberedNextStep,
 } from '@/lib/chat-turn-parity';
 import { ChatTurnChangesPanel } from '@/components/flow/chat-turn-changes';
-import { sortSessionsByRecency } from '@/components/flow/chat-sessions';
+import { DATASET_VERSION_RESTORED_NOTE } from '@/lib/dataset-version-undo';
+import { keepFirstSessionTitle, sortSessionsByRecency } from '@/components/flow/chat-sessions';
 import {
   documentFromPins,
   parseReportReshapeRequest,
@@ -181,16 +209,21 @@ function nextStepsForResult(
     hasOutput: outputCardReady(result, false),
     columnLabels: columnLabels.map(column => column.label || column.name).filter(Boolean),
     hasReportPins,
+    hasReportDocument: reportPagesFromResult(result) > 0,
   });
 }
 
 function notifyFinishedTurn(result: AgentLoopResponse, startedAt: number): boolean {
   const body = (result.answer_markdown || '').replace(/\s+/g, ' ').trim().slice(0, 120);
-  return notifyChatRunFinished({
+  const away = chatRunFinishedWhileAway({ startedAt });
+  notifyChatRunFinished({
     title: 'Tensr finished a chat reply',
     body: body || undefined,
     startedAt,
   });
+  // In-thread banner whenever a long run finished in a hidden tab (Paper 9e),
+  // even if the OS blocked the desktop notification.
+  return away;
 }
 
 function downloadEntries(result: AgentLoopResponse): ExportDownload[] {
@@ -205,24 +238,7 @@ function downloadEntries(result: AgentLoopResponse): ExportDownload[] {
 }
 
 function clientDeckStillPending(result: AgentLoopResponse): boolean {
-  return (result.tool_results || []).some(item => {
-    const payload = item.result;
-    if (!payload || typeof payload !== 'object') return false;
-    const procedure = String(item.name || payload.procedure || '');
-    if (
-      procedure !== 'build_client_deck' &&
-      String(payload.procedure || '') !== 'build_client_deck'
-    ) {
-      return false;
-    }
-    const status = String(payload.status || '');
-    return (
-      payload.pending === true ||
-      status === 'pending' ||
-      status === 'running' ||
-      Boolean(String(payload.job_id || '').trim() && status !== 'complete' && status !== 'failed')
-    );
-  });
+  return clientDeckNeedsLiveResolve(result.tool_results);
 }
 
 function reportPagesFromResult(result: AgentLoopResponse): number {
@@ -251,6 +267,8 @@ export function useAgentThread({
   const [mode, setMode] = useState<Mode>('agent');
   const [answer, setAnswer] = useState('');
   const [status, setStatus] = useState<string | null>(null);
+  /** Composer lock for the whole send/approve flight (status alone clears on first token). */
+  const [runBusy, setRunBusy] = useState(false);
   const [downloads, setDownloads] = useState<ExportDownload[]>([]);
   const [plan, setPlan] = useState<AgentLoopResponse | null>(null);
   const [approving, setApproving] = useState(false);
@@ -358,13 +376,20 @@ export function useAgentThread({
     (sessionId: string, title: string) => {
       sessionRef.current = sessionId;
       rememberChat(sessionId);
-      const row = {
+      const clipped = title.length > 80 ? `${title.slice(0, 77)}…` : title;
+      if (!aliveRef.current) return;
+      let row: AgentChatSession = {
         session_id: sessionId,
-        title: title.length > 80 ? `${title.slice(0, 77)}…` : title,
+        title: clipped,
         updated_at: new Date().toISOString(),
       };
-      if (!aliveRef.current) return;
       setSessions(current => {
+        const existing = (current || []).find(item => item.session_id === sessionId);
+        row = {
+          session_id: sessionId,
+          title: keepFirstSessionTitle(existing?.title, clipped),
+          updated_at: new Date().toISOString(),
+        };
         const rest = (current || []).filter(item => item.session_id !== row.session_id);
         const next = sortSessionsByRecency([row, ...rest]);
         if (projectId) queryClient.setQueryData(projectQueryKeys.sessions(projectId), next);
@@ -403,13 +428,13 @@ export function useAgentThread({
           },
           onUpdate: next => {
             if (!aliveRef.current) return;
-            // Follow-up turns bump turnToken; still refresh while this deck job is live.
-            if (watchToken !== turnTokenRef.current && !clientDeckStillPending(next)) {
-              return;
-            }
-            const nextAnswer = visibleTurnAnswer(
+            // Follow-up turns bump turnToken; still refresh mid-build and always
+            // apply a finished hydrate (slide count / Download). Dropping the
+            // complete snapshot left a permanent thin card (TEN-240).
+            const nextAnswer = readableTurnAnswer(
               next.status,
-              keptModelAnswer('', next.answer_markdown || '')
+              keptModelAnswer('', next.answer_markdown || ''),
+              next.tool_results
             );
             shown(() => {
               setAnswer(nextAnswer);
@@ -443,10 +468,10 @@ export function useAgentThread({
       const sessionId = sessionRef.current;
       if (!projectId || !sessionId) return null;
       try {
-        const page = await flowJson<{ turns?: StoredChatTurn[] }>(
+        const page = await flowJson<StoredChatSession>(
           `/api/projects/${projectId}/sessions/${sessionId}`
         );
-        const saved = savedChatTurn(page.turns, question, nextMode, alreadyAnswered);
+        const saved = savedChatTurn(page.turns, question, nextMode, alreadyAnswered, page);
         if (saved) saved.session_id = sessionId;
         return saved;
       } catch {
@@ -460,12 +485,14 @@ export function useAgentThread({
     async (rawText: string, nextMode: Mode = modeRef.current) => {
       const resolved = resolveNumberedNextStep(rawText, nextStepsRef.current);
       const text = resolved || rawText;
-      if (!text.trim() || sendingRef.current) return false;
-      const turnToken = ++turnTokenRef.current;
-      if (statusRef.current === 'Thinking…' && (!projectId || chatRunInFlight(projectId)))
-        return false;
+      if (!text.trim() || sendingRef.current || approvingRef.current) return false;
       if (projectId && chatRunInFlight(projectId)) return false;
+      if (statusRef.current === 'Thinking…') return false;
+      // Lock before bumping the turn token so a second Enter cannot slip through.
       sendingRef.current = true;
+      setRunBusy(true);
+      const turnToken = ++turnTokenRef.current;
+      ensureChatNotificationPermission();
       const startedAt = Date.now();
       const publish = (patch: Partial<NonNullable<ReturnType<typeof liveChatRun>>>) => {
         if (!projectId) return;
@@ -525,18 +552,36 @@ export function useAgentThread({
       const reshapeFileId = datasetIdRef.current;
       const reshapePins = reportPinsRef.current;
       try {
-        if (reshapeAsk && reshapeFileId && reshapePins.length) {
+        // Always intercept reshape asks — never fall through to the agent
+        // (which would start a headline scan). The API prefers the stored report.
+        if (reshapeAsk) {
+          if (!reshapeFileId) {
+            const needFile =
+              'Open a survey file first, then ask for a board, short, or audience version of the report.';
+            shown(() => {
+              setAnswer(needFile);
+              setApproving(false);
+              setPlan(null);
+              setTurn(null);
+              setSteps([]);
+              setNextSteps([]);
+              setDownloads([]);
+              setAttachments([]);
+              setStatus(null);
+            });
+            publish({
+              running: false,
+              status: null,
+              answer: needFile,
+              steps: [],
+              sessionId: sessionRef.current,
+            });
+            return true;
+          }
           shown(() => setSteps(['Reshaping the report…']));
           publish({ steps: ['Reshaping the report…'], status: 'Thinking…' });
-          const reshaped = await flowJson<{
-            ok?: boolean;
-            note?: string;
-            variant_section?: string;
-            variant_page_ids?: string[];
-            document?: { pages?: unknown[] };
-          }>(`/datasets/${reshapeFileId}/report/reshape`, {
-            method: 'POST',
-            body: JSON.stringify({
+          try {
+            const reshapeBody: Record<string, unknown> = {
               message: text,
               kind: reshapeAsk.kind,
               max_slides: reshapeAsk.maxSlides,
@@ -544,61 +589,107 @@ export function useAgentThread({
               include_recommendations: reshapeAsk.includeRecommendations,
               recommendation_count: reshapeAsk.recommendationCount,
               placement: reshapeAsk.placement,
-              document: reportDocumentForApi(documentFromPins(reshapePins)),
               persist: true,
-            }),
-            signal: AbortSignal.timeout(60_000),
-          });
-          if (turnToken !== turnTokenRef.current) return true;
-          const section = reshaped.variant_section || 'Board';
-          const nVariant = (reshaped.variant_page_ids || []).length;
-          const nPages = Array.isArray(reshaped.document?.pages)
-            ? reshaped.document.pages.length
-            : nVariant;
-          const kept =
-            reshaped.note ||
-            `${section} version added at the front. Full report kept (${nPages} pages).`;
-          const suggestions = numberedNextStepsFromTurn({
-            hasReportPins: true,
-            hasOutput: false,
-          });
-          shown(() => {
-            setAnswer(kept);
-            setApproving(false);
-            setPlan(null);
-            setTurn(null);
-            setSteps(['Reshaped the report']);
-            setNextSteps(suggestions);
-            setDownloads([]);
-            setAttachments([]);
-            setStatus(null);
-          });
-          publish({
-            running: false,
-            status: null,
-            answer: kept,
-            steps: ['Reshaped the report'],
-            sessionId: sessionRef.current,
-          });
-          if (aliveRef.current) loadRail();
-          return true;
+            };
+            if (reshapePins.length) {
+              reshapeBody.document = reportDocumentForApi(documentFromPins(reshapePins));
+            }
+            const reshaped = await flowJson<{
+              ok?: boolean;
+              note?: string;
+              variant_section?: string;
+              variant_page_ids?: string[];
+              document?: { pages?: unknown[] };
+            }>(`/datasets/${reshapeFileId}/report/reshape`, {
+              method: 'POST',
+              body: JSON.stringify(reshapeBody),
+              signal: AbortSignal.timeout(60_000),
+            });
+            if (turnToken !== turnTokenRef.current) return true;
+            const section = reshaped.variant_section || 'Board';
+            const nVariant = (reshaped.variant_page_ids || []).length;
+            const nPages = Array.isArray(reshaped.document?.pages)
+              ? reshaped.document.pages.length
+              : nVariant;
+            const kept =
+              reshaped.note ||
+              `${section} version added at the front. Full report kept (${nPages} pages).`;
+            const suggestions = numberedNextStepsFromTurn({
+              hasReportPins: true,
+              hasOutput: false,
+            });
+            shown(() => {
+              setAnswer(kept);
+              setApproving(false);
+              setPlan(null);
+              setTurn(null);
+              setSteps(['Reshaped the report']);
+              setNextSteps(suggestions);
+              setDownloads([]);
+              setAttachments([]);
+              setStatus(null);
+            });
+            publish({
+              running: false,
+              status: null,
+              answer: kept,
+              steps: ['Reshaped the report'],
+              sessionId: sessionRef.current,
+            });
+            if (aliveRef.current) loadRail();
+            return true;
+          } catch (reshapeErr) {
+            if (turnToken !== turnTokenRef.current) return true;
+            const detail =
+              reshapeErr instanceof Error && reshapeErr.message.trim()
+                ? reshapeErr.message.trim()
+                : 'Add findings to the report before reshaping it.';
+            shown(() => {
+              setAnswer(detail);
+              setApproving(false);
+              setPlan(null);
+              setTurn(null);
+              setSteps([]);
+              setNextSteps([]);
+              setDownloads([]);
+              setAttachments([]);
+              setStatus(null);
+            });
+            publish({
+              running: false,
+              status: null,
+              answer: detail,
+              steps: [],
+              sessionId: sessionRef.current,
+            });
+            return true;
+          }
         }
 
+        let previewResults: AgentLoopResponse['tool_results'] | undefined;
         const result = await runAgentLoop({
           message: text,
           mode: nextMode,
           datasetId: datasetId || null,
+          projectId: projectId || null,
           attachments: turnFiles,
           agentVersion: 'v2',
           sessionId: sessionRef.current,
-          signal: AbortSignal.timeout(120_000),
+          // Wide banners often exceed two minutes; keep the stream open (TEN-242).
+          signal: AbortSignal.timeout(300_000),
           recover,
           onProgress: progress => {
+            if (progress.step === 'retry' && progress.message) {
+              shown(() => setStatus(progress.message));
+              publish({ status: progress.message, answer: draft });
+              return;
+            }
             const line = visibleAgentStep(progress.step, progress.message);
             if (!line) return;
-            shown(() =>
-              setSteps(current => (current.includes(line) ? current : [...current, line]))
-            );
+            shown(() => {
+              setStatus('Thinking…');
+              setSteps(current => (current.includes(line) ? current : [...current, line]));
+            });
             const prior = liveChatRun();
             publish({
               steps: prior?.steps.includes(line) ? prior.steps : [...(prior?.steps || []), line],
@@ -636,6 +727,7 @@ export function useAgentThread({
             if (turnToken !== turnTokenRef.current) return;
             const previewText = preview.text || draft;
             const tables = hasSummaryTable(preview.tool_results);
+            if (preview.tool_results?.length) previewResults = preview.tool_results;
             if ((!previewText || isProcedurePlaceholder(previewText)) && !tables) return;
             if (previewText && !isProcedurePlaceholder(previewText)) {
               draft = previewText;
@@ -663,19 +755,33 @@ export function useAgentThread({
         const traced = replyLines(result);
         const keptSteps = stepsAfterReply(stepsRef.current, traced);
         const entries = downloadEntries(result);
-        const kept = visibleTurnAnswer(
+        const kept = readableTurnAnswer(
           result.status,
-          keptModelAnswer(draft, result.answer_markdown || '')
+          keptModelAnswer(draft, result.answer_markdown || ''),
+          result.tool_results?.length ? result.tool_results : previewResults
         );
         const suggestions =
           result.status === 'awaiting_approval'
             ? []
             : nextStepsForResult(result, columnLabels, reportPinsRef.current.length > 0);
+        const shownTurn =
+          result.status === 'awaiting_approval'
+            ? null
+            : result.tool_results?.length
+              ? result
+              : previewResults?.length
+                ? {
+                    ...result,
+                    status: result.status === 'llm_unavailable' ? ('ok' as const) : result.status,
+                    tool_results: previewResults,
+                    answer_markdown: kept,
+                  }
+                : result;
         shown(() => {
           setAnswer(kept);
           setApproving(false);
           setPlan(result.status === 'awaiting_approval' ? result : null);
-          setTurn(result.status === 'awaiting_approval' ? null : result);
+          setTurn(shownTurn);
           if (keptSteps.length) setSteps(keptSteps);
           setNextSteps(suggestions);
           setDownloads(entries);
@@ -683,12 +789,12 @@ export function useAgentThread({
           setStatus(null);
         });
         if (result.status !== 'awaiting_approval' && aliveRef.current) {
-          onFinishedRef.current?.(result);
-          if (reportPagesFromResult(result) > 0) onReportUpdatedRef.current?.();
-          if (notifyFinishedTurn(result, startedAt)) {
+          onFinishedRef.current?.(shownTurn || result);
+          if (reportPagesFromResult(shownTurn || result) > 0) onReportUpdatedRef.current?.();
+          if (notifyFinishedTurn(shownTurn || result, startedAt)) {
             shown(() => setAwayNote(true));
           }
-          startDeckWatch(result, turnToken);
+          startDeckWatch(shownTurn || result, turnToken);
         }
         publish({
           running: false,
@@ -700,17 +806,39 @@ export function useAgentThread({
         if (aliveRef.current) loadRail();
         return true;
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'The reply did not finish. Ask again.';
-        // Clear the live panel so a failed follow-up does not keep an old deck preview.
+        const message = formatApiErrorMessage(err);
+        // TEN-242: when a table already landed in preview, keep it and salvage a lead.
+        const preview = toolResultsRef.current;
+        const salvaged = preview?.length
+          ? readableTurnAnswer('ok', draft || streamedRef.current || '', preview)
+          : '';
+        if (salvaged && !/model call failed|this turn stopped|did not finish/i.test(salvaged)) {
+          shown(() => {
+            setAnswer(salvaged);
+            setStatus(null);
+            setPlan(null);
+            if (preview?.length) {
+              setTurn({
+                status: 'ok',
+                mode: nextMode,
+                answer_markdown: salvaged,
+                tool_results: preview,
+              });
+            }
+          });
+          publish({ running: false, status: null, answer: salvaged });
+          return true;
+        }
         shown(() => {
           setStatus(message);
-          setTurn(null);
           setPlan(null);
+          if (!preview?.length) setTurn(null);
         });
         publish({ running: false, status: message });
         return true;
       } finally {
         sendingRef.current = false;
+        setRunBusy(false);
       }
     },
     [
@@ -751,17 +879,18 @@ export function useAgentThread({
   const send = (text?: string) => void sendText(text ?? question);
 
   const approve = () => {
-    if (!plan || !sent) return;
+    if (!plan || !sent || approvingRef.current || sendingRef.current) return;
     const batch =
       plan.pending_approvals && !Array.isArray(plan.pending_approvals)
         ? plan.pending_approvals
         : null;
     const calls = Array.isArray(plan.pending_approvals) ? plan.pending_approvals : null;
     const approvedSession = plan.session_id || sessionRef.current;
-    const turnToken = ++turnTokenRef.current;
-    const startedAt = Date.now();
     approvingRef.current = true;
     setApproving(true);
+    setRunBusy(true);
+    const turnToken = ++turnTokenRef.current;
+    const startedAt = Date.now();
     setStatus('Thinking…');
     setAnswer('');
     setNextSteps([]);
@@ -791,13 +920,36 @@ export function useAgentThread({
       message: sent,
       mode,
       datasetId: datasetId || null,
+      projectId: projectId || null,
       attachments: attachmentsRef.current,
       agentVersion: 'v2',
-      sessionId: plan.session_id,
+      sessionId: plan.session_id || sessionRef.current,
       approvedToolCalls: calls,
       approvedBatch:
         batch && typeof batch.mac === 'string' ? { batch: batch.batch, mac: batch.mac } : null,
-      signal: AbortSignal.timeout(120_000),
+      signal: AbortSignal.timeout(300_000),
+      onProgress: progress => {
+        if (turnToken !== turnTokenRef.current) return;
+        if (progress.step === 'retry' && progress.message) {
+          shown(() => setStatus(progress.message));
+          if (projectId) {
+            const current = liveChatRun();
+            if (livePublishMatches(current, projectId, approvedSession, sent)) {
+              publishLiveChatRun({ ...current!, status: progress.message, running: true });
+            }
+          }
+          return;
+        }
+        const line = visibleAgentStep(progress.step, progress.message);
+        if (!line) return;
+        shown(() => {
+          setStatus('Thinking…');
+          setSteps(current => (current.includes(line) ? current : [...current, line]));
+        });
+      },
+      onSession: sessionId => {
+        noteSession(sessionId, sent.trim());
+      },
       onDelta: chunk => writeStream(streamedRef.current + chunk),
       onReplace: next => writeStream(next),
       onPreview: preview => {
@@ -818,12 +970,14 @@ export function useAgentThread({
     })
       .then(result => {
         if (turnToken !== turnTokenRef.current) return;
+        if (result.session_id) noteSession(result.session_id, sent.trim());
         const traced = replyLines(result);
         const keptSteps = stepsAfterReply(stepsRef.current, traced);
         const entries = downloadEntries(result);
-        const kept = visibleTurnAnswer(
+        const kept = readableTurnAnswer(
           result.status,
-          keptModelAnswer(streamedRef.current, result.answer_markdown || '')
+          keptModelAnswer(streamedRef.current, result.answer_markdown || ''),
+          result.tool_results
         );
         const suggestions =
           result.status === 'awaiting_approval'
@@ -856,13 +1010,15 @@ export function useAgentThread({
             status: null,
             answer: kept,
             steps: keptSteps,
+            sessionId: result.session_id || approvedSession,
           });
         }
         approvingRef.current = false;
+        setRunBusy(false);
       })
       .catch(err => {
         if (turnToken !== turnTokenRef.current) return;
-        const message = err instanceof Error ? err.message : 'The plan did not run.';
+        const message = formatApiErrorMessage(err);
         shown(() => {
           setApproving(false);
           setStatus(message);
@@ -872,12 +1028,14 @@ export function useAgentThread({
           publishLiveChatRun({ ...current!, running: false, status: message });
         }
         approvingRef.current = false;
+        setRunBusy(false);
       });
   };
 
   const clearChat = () => {
     turnTokenRef.current += 1;
     approvingRef.current = false;
+    sendingRef.current = false;
     sessionRef.current = null;
     publishLiveChatRun(null);
     rememberChat(null);
@@ -891,6 +1049,7 @@ export function useAgentThread({
     if (projectId) window.sessionStorage.removeItem(draftKey(projectId));
     setPlan(null);
     setApproving(false);
+    setRunBusy(false);
     setTurn(null);
     setSteps([]);
     setDownloads([]);
@@ -928,14 +1087,18 @@ export function useAgentThread({
       openAbort.current = controller;
       sessionRef.current = sessionId;
       rememberChat(sessionId);
-      void flowJson<{
-        turns?: {
-          user?: string;
-          answer?: string;
-          tool_results?: AgentLoopResponse['tool_results'];
-          steps?: { name?: string; message?: string }[];
-        }[];
-      }>(`/api/projects/${projectId}/sessions/${sessionId}`, { signal: controller.signal })
+      void flowJson<
+        {
+          turns?: {
+            user?: string;
+            answer?: string;
+            tool_results?: AgentLoopResponse['tool_results'];
+            steps?: { name?: string; message?: string }[];
+          }[];
+        } & StoredChatSession
+      >(`/api/projects/${projectId}/sessions/${sessionId}`, {
+        signal: controller.signal,
+      })
         .then(page => {
           if (token !== openToken.current) return;
           const exchanges = (page.turns || []).flatMap(item =>
@@ -944,8 +1107,7 @@ export function useAgentThread({
                   {
                     user: item.user,
                     note: '',
-                    answer:
-                      (item.answer || '').trim() || (item.steps?.length ? EMPTY_TURN_ANSWER : ''),
+                    answer: restoredChatAnswer(item),
                     toolResults: item.tool_results,
                     steps: item.steps,
                   },
@@ -953,45 +1115,93 @@ export function useAgentThread({
               : []
           );
           const last = exchanges[exchanges.length - 1];
-          const restoredAnswer =
-            (last?.answer || '').trim() || (last?.steps?.length ? EMPTY_TURN_ANSWER : '');
+          const pending =
+            page.status === 'awaiting_approval' && page.pending_approvals
+              ? page.pending_approvals
+              : null;
+          const restoredAnswer = pending
+            ? String(page.answer_markdown || last?.answer || '').trim()
+            : last?.answer || '';
           const restoredTurn: AgentLoopResponse | null = last
             ? {
-                status: 'ok',
+                status: pending ? 'awaiting_approval' : 'ok',
                 mode: 'agent',
                 answer_markdown: restoredAnswer,
                 session_id: sessionId,
                 tool_results: last.toolResults,
+                pending_approvals: pending || undefined,
               }
-            : null;
+            : pending
+              ? {
+                  status: 'awaiting_approval',
+                  mode: 'agent',
+                  answer_markdown: restoredAnswer,
+                  session_id: sessionId,
+                  pending_approvals: pending,
+                }
+              : null;
           shown(() => {
             setPast(last ? exchanges.slice(0, -1) : exchanges);
             setSent(last?.user || '');
             setAttachedNote('');
-            setAnswer(restoredAnswer);
+            setAnswer(pending ? '' : restoredAnswer);
             if (!questionRef.current && projectId) {
               setQuestion(window.sessionStorage.getItem(draftKey(projectId)) || '');
             }
-            setPlan(null);
-            setTurn(restoredTurn);
+            setPlan(pending ? restoredTurn : null);
+            setTurn(pending ? null : restoredTurn);
             setSteps(stepLines(last?.steps));
             setAwayNote(false);
             setNextSteps(
-              restoredTurn
+              restoredTurn && !pending
                 ? nextStepsForResult(restoredTurn, columnLabels, reportPinsRef.current.length > 0)
                 : []
             );
-            setDownloads([]);
+            // Hydrate from exports.key even when the saved turn omitted downloads[].
+            setDownloads(restoredTurn && !pending ? downloadEntries(restoredTurn) : []);
             setAttachments([]);
             setAttachError(null);
             setStatus(null);
+            setRunBusy(false);
             // Failed tool steps still leave tool_results; only a ready output opens the column.
-            setPanelOpen(outputCardReady(restoredTurn, false));
+            // Decks stay on the chat card — Open goes to Report, not the empty inspector.
+            const restoredDeck = isClientDeckResult(restoredTurn?.tool_results);
+            setPanelOpen(outputCardReady(restoredTurn, Boolean(pending)) && !restoredDeck);
           });
-          // Resume deck progress polling when reopening a chat mid-build.
-          if (restoredTurn) {
+          // Reopen: resolve a finished job immediately, then keep watching if still live.
+          // Saved turns often stay on mid-build status after the job completed in the background.
+          if (restoredTurn && !pending && clientDeckStillPending(restoredTurn)) {
             const watchToken = ++turnTokenRef.current;
-            startDeckWatch(restoredTurn, watchToken);
+            void import('@/lib/client-deck-job').then(
+              async ({ resolvePendingClientDeckInResponse }) => {
+                if (token !== openToken.current || controller.signal.aborted) return;
+                const resolved = await resolvePendingClientDeckInResponse(restoredTurn, {
+                  datasetId: datasetIdRef.current,
+                  signal: controller.signal,
+                });
+                if (token !== openToken.current || controller.signal.aborted) return;
+                const nextAnswer = readableTurnAnswer(
+                  resolved.status,
+                  keptModelAnswer('', resolved.answer_markdown || ''),
+                  resolved.tool_results
+                );
+                shown(() => {
+                  setAnswer(nextAnswer);
+                  setTurn(resolved);
+                  setDownloads(downloadEntries(resolved));
+                  setNextSteps(
+                    nextStepsForResult(resolved, columnLabels, reportPinsRef.current.length > 0)
+                  );
+                  setPanelOpen(
+                    outputCardReady(resolved, false) && !isClientDeckResult(resolved.tool_results)
+                  );
+                });
+                onFinishedRef.current?.(resolved);
+                if (clientDeckStillPending(resolved)) {
+                  startDeckWatch(resolved, watchToken);
+                }
+              }
+            );
           }
         })
         .catch(err => {
@@ -1067,8 +1277,37 @@ export function useAgentThread({
   }, [projectId, question]);
 
   const toolResults = useEnrichedToolResults(turn?.tool_results);
+  // TEN-192: when a pending banner finishes on poll, replace deferred / empty chat prose with the lead.
+  useEffect(() => {
+    if (!toolResults?.length || runBusy) return;
+    const next = readableTurnAnswer(turn?.status || 'ok', answer, toolResults);
+    if (!next || next === answer) return;
+    const blank = !String(answer || '').trim();
+    const failedModel = /model call failed|this turn stopped/i.test(answer || '');
+    if (
+      !blank &&
+      !failedModel &&
+      !isDeferredResultProse(answer) &&
+      answer !== EMPTY_TURN_ANSWER &&
+      answer !== CONTINUING_TURN_ANSWER &&
+      answer !== UNFINISHED_TURN_ANSWER &&
+      !/\{\{|\}\}/.test(answer)
+    ) {
+      return;
+    }
+    if (
+      isDeferredResultProse(next) ||
+      next === EMPTY_TURN_ANSWER ||
+      next === CONTINUING_TURN_ANSWER ||
+      /model call failed|this turn stopped/i.test(next)
+    ) {
+      return;
+    }
+    setAnswer(next);
+  }, [toolResults, answer, turn?.status, runBusy]);
   const kind = outputKind(toolResults);
   const clientDeck = isClientDeckResult(toolResults);
+  const clientDeckSummary = clientDeck ? clientDeckFinishedSummary(toolResults) : null;
   const title = clientDeck ? 'Client deck' : outputTitle(toolResults, answer, columnLabels);
   const takeaway = outputTakeaway(answer);
   const baseNote = outputBaseClause(toolResults, answer);
@@ -1077,8 +1316,9 @@ export function useAgentThread({
   const outputReady = outputCardReady(turn, Boolean(plan));
   useEffect(() => {
     // Open on the first real output; close again if the latest turn has none (e.g. a failed run).
-    setPanelOpen(outputReady);
-  }, [outputReady]);
+    // Client decks open in Report (Paper 2c Open → slides), not the empty Outputs inspector.
+    setPanelOpen(outputReady && !clientDeck);
+  }, [outputReady, clientDeck]);
   const checks = outputChecks(toolResults);
   const tables = answerTables(answer);
   const tableMode = kind === 'Crosstab' && Boolean(tables);
@@ -1090,11 +1330,21 @@ export function useAgentThread({
     title: titledWithQuestion(table.title, columnLabels),
   }));
   const resultCharts = resultView.charts;
-  const prose = answerWithoutBase(
-    withoutResultTokens(
-      structuredTables.length || resultCharts.length ? answerWithoutTables(answer) : answer
+  const proseRaw = withoutStrayEnding(
+    answerWithoutBase(
+      withoutResultTokens(
+        structuredTables.length || resultCharts.length ? answerWithoutTables(answer) : answer
+      )
     )
   );
+  // Never leave a pending/deferred / "did not finish" stub as the chat body (TEN-242).
+  const prose =
+    proseRaw === EMPTY_TURN_ANSWER ||
+    proseRaw === CONTINUING_TURN_ANSWER ||
+    proseRaw === UNFINISHED_TURN_ANSWER ||
+    isDeferredResultProse(proseRaw)
+      ? ''
+      : proseRaw;
   const lead = resultLead(answer, toolResults, resultTables);
   const footnote = resultFootnote(
     { ...resultView, weight: resultView.weight || String(ledger.weight || '') },
@@ -1116,6 +1366,7 @@ export function useAgentThread({
     answer,
     status,
     setStatus,
+    runBusy,
     downloads,
     plan,
     approving,
@@ -1147,6 +1398,7 @@ export function useAgentThread({
     toolResults,
     kind,
     clientDeck,
+    clientDeckSummary,
     title,
     takeaway,
     baseNote,
@@ -1171,11 +1423,29 @@ export function useAgentThread({
 
 export type AgentThreadState = ReturnType<typeof useAgentThread>;
 
-function planCopy(answer: string): string {
+function planCopy(answer: string, pending?: AgentLoopResponse['pending_approvals']): string {
   let text = answer.trim();
   const waiting = 'Waiting for approval:';
   if (text.startsWith(waiting)) text = text.slice(waiting.length).trim();
   if (text === 'Plan' || text.startsWith('Plan\n')) text = text.slice(4).trim();
+  if (!text.trim()) {
+    // Rebuild from the signed batch when answer_markdown was only the Plan header.
+    const batch =
+      pending && !Array.isArray(pending) && Array.isArray(pending.batch) ? pending.batch : null;
+    if (batch?.length) {
+      const lines = batch
+        .map((step, index) => {
+          if (!step || typeof step !== 'object') return '';
+          const row = step as { plain?: unknown; procedure?: unknown; params?: unknown };
+          const plain = String(row.plain || '').trim();
+          if (plain) return `${index + 1}. ${plain}`;
+          const procedure = String(row.procedure || 'step').replace(/_/g, ' ');
+          return `${index + 1}. ${procedure}`;
+        })
+        .filter(Boolean);
+      text = lines.join('\n');
+    }
+  }
   return guardUserText(text);
 }
 
@@ -1186,6 +1456,7 @@ export function AgentThreadColumn({
   panel = false,
   emptyTitle = 'Ask about the open file',
   emptyDescription = 'Questions here stay in the same chat as Chat and Tables.',
+  emptySuggestions = [],
 }: {
   thread: AgentThreadState;
   placeholder: string;
@@ -1193,30 +1464,29 @@ export function AgentThreadColumn({
   panel?: boolean;
   emptyTitle?: string;
   emptyDescription?: string;
+  emptySuggestions?: string[];
 }) {
+  const router = useRouter();
   const [stepsOpen, setStepsOpen] = useState(true);
-  const [asker, setAsker] = useState(false);
   const [askedOwner, setAskedOwner] = useState(false);
-  useEffect(() => {
-    if (!thread.projectId) return;
-    let live = true;
-    void flowJson<{ user_id?: string }>('/me')
-      .then(me =>
-        flowJson<{ members?: { user_id?: string; role?: string }[] }>(
-          `/api/projects/${thread.projectId}/members`
-        ).then(page => {
-          if (!live) return;
-          const mine = (page.members || []).find(member => member.user_id === me.user_id);
-          setAsker(mine?.role === 'asker');
-        })
-      )
-      .catch(() => {
-        if (live) setAsker(false);
-      });
-    return () => {
-      live = false;
-    };
-  }, [thread.projectId]);
+  const meQuery = useMe(Boolean(thread.projectId));
+  const membersQuery = useProjectMembers(thread.projectId || null);
+  const userId = meQuery.data?.user_id || meQuery.data?.user?.id || '';
+  const asker =
+    (membersQuery.data || []).find(member => member.user_id === userId)?.role === 'asker';
+  const audiencesQuery = useDatasetAudiences(asker ? thread.datasetId || null : null);
+  const audiences = (audiencesQuery.data?.audiences || [])
+    .map(item => ({
+      name: String(item.name || '').trim(),
+      label: String(item.label || item.name || '').trim(),
+      description: String(item.description || '').trim(),
+    }))
+    .filter(item => item.label);
+  const notInData =
+    asker &&
+    Boolean(thread.answer) &&
+    (!thread.plan || thread.approving) &&
+    answerIsNotInData(thread.answer);
   const reportPins = useProjectPins(
     thread.projectId || '',
     thread.datasetId ? [thread.datasetId] : []
@@ -1243,44 +1513,82 @@ export function AgentThreadColumn({
   const liveChanges = chatTurnChangesFromToolResults(thread.toolResults);
   const showLiveChanges = liveChanges.length > 0 && Boolean(thread.projectId) && !thread.plan;
 
-  return (
-    <div className={panel ? 'agent-thread-panel' : 'chat-column'}>
-      {asker ? (
-        <aside className="asker-rail">
-          <p>Can ask</p>
-          <p className="flow-muted">Audiences you can ask about</p>
+  const askerRail = asker ? (
+    <aside className="asker-rail" aria-label="Asker rail">
+      <div className="asker-rail-block">
+        <p className="asker-rail-label">Audiences you can ask about</p>
+        {audiences.length ? (
+          audiences.map(audience => (
+            <div key={audience.name || audience.label} className="asker-audience-card">
+              <strong>{audience.label}</strong>
+              {audience.description ? (
+                <span className="flow-muted">{audience.description}</span>
+              ) : null}
+            </div>
+          ))
+        ) : (
           <p className="flow-muted">The audiences shared with this project.</p>
-          <p>Your questions</p>
-          {thread.past.map(item => (
-            <p key={item.user}>{item.user}</p>
-          ))}
-          <div>
-            <p>What you can do here</p>
-            <p className="flow-muted">
-              Ask questions and copy answers. You can&apos;t change data, weights, audiences or the
-              report. Answers you mark get checked by the project owner.
+        )}
+      </div>
+      <div className="asker-rail-block">
+        <p className="asker-rail-label">Your questions</p>
+        {thread.past.length ? (
+          thread.past.map(item => (
+            <p key={item.user} className="asker-question-link">
+              {item.user}
             </p>
-          </div>
-        </aside>
-      ) : null}
+          ))
+        ) : (
+          <p className="flow-muted">Questions you ask stay here.</p>
+        )}
+      </div>
+      <div className="asker-rail-note">
+        <p>What you can do here</p>
+        <p className="flow-muted">
+          Ask questions and copy answers. You can&apos;t change data, weights, audiences or the
+          report.
+        </p>
+      </div>
+    </aside>
+  ) : null;
+
+  const mainBody = (
+    <>
       <div className="chat-scroll">
         {!thread.showThread && panel ? (
-          <Empty className="min-h-[280px] border-0 bg-transparent">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <MessageSquare />
-              </EmptyMedia>
-              <EmptyTitle className="text-sm">{emptyTitle}</EmptyTitle>
-              <EmptyDescription>{emptyDescription}</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
+          emptySuggestions.length ? (
+            <div className="tables-agent-empty" data-testid="tables-agent-empty">
+              <p className="tables-agent-empty-title">{emptyTitle}</p>
+              <p className="tables-agent-empty-copy">{emptyDescription}</p>
+              <div className="tables-agent-empty-suggestions">
+                {emptySuggestions.map(prompt => (
+                  <Button
+                    key={prompt}
+                    className="tables-agent-empty-chip"
+                    type="button"
+                    onClick={() => thread.send(prompt)}
+                  >
+                    {prompt}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <Empty className="min-h-[280px] border-0 bg-transparent">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <MessageSquare />
+                </EmptyMedia>
+                <EmptyTitle className="text-sm">{emptyTitle}</EmptyTitle>
+                <EmptyDescription>{emptyDescription}</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          )
         ) : null}
         {thread.past.map((item, index) => {
+          // Keep slim/history lineage fields (derived/parent ids, procedure, weight label).
           const pastChanges = chatTurnChangesFromToolResults(
-            (item.toolResults || []).map(entry => ({
-              name: entry.name,
-              result: entry.result,
-            }))
+            item.toolResults as AgentLoopToolResult[] | undefined
           );
           return (
             <div key={`${index}-${item.user.slice(0, 24)}`}>
@@ -1297,8 +1605,9 @@ export function AgentThreadColumn({
                 <ChatTurnChangesPanel
                   projectId={thread.projectId}
                   changes={pastChanges}
-                  disabled={thread.status === 'Thinking…'}
-                  onRestored={() => thread.setStatus('Restored the previous version.')}
+                  responsesHref={`${projectHref}/responses`}
+                  disabled={thread.runBusy || thread.status === 'Thinking…'}
+                  onRestored={() => thread.setStatus(DATASET_VERSION_RESTORED_NOTE)}
                 />
               ) : null}
             </div>
@@ -1352,7 +1661,9 @@ export function AgentThreadColumn({
         {thread.plan ? (
           <div className="chat-plan">
             <strong>{thread.approving ? 'Approved · Plan' : 'Waiting for approval · Plan'}</strong>
-            <FlowMarkdown>{planCopy(thread.plan.answer_markdown || '')}</FlowMarkdown>
+            <FlowMarkdown>
+              {planCopy(thread.plan.answer_markdown || '', thread.plan.pending_approvals)}
+            </FlowMarkdown>
             {thread.approving ? null : (
               <div className="flow-row">
                 <Button className="flow-btn primary" type="button" onClick={thread.approve}>
@@ -1365,8 +1676,59 @@ export function AgentThreadColumn({
             )}
           </div>
         ) : null}
-        {thread.answer && (!thread.plan || thread.approving) ? (
-          thread.structuredTables.length || thread.resultCharts.length ? (
+        {(() => {
+          const pendingScan = isAnalysisPending(thread.toolResults);
+          const failure = analysisFailureMessage(thread.toolResults);
+          // Paper 14b: Building card only while the scan is still open. Once the
+          // standout card or a finished lead is on screen, drop the progress block.
+          const answerLanded = Boolean(
+            thread.resultView.standout ||
+            (thread.lead && /x the average|× the average/i.test(thread.lead))
+          );
+          if (pendingScan && !answerLanded && !thread.plan) {
+            const lines = thread.steps.length
+              ? thread.steps
+              : ['Building standout stats', 'Scanning questions across the file'];
+            return <BuildingTableCard lines={lines} isStreaming={thread.runBusy || pendingScan} />;
+          }
+          if (failure && !thread.resultView.standout && !thread.plan) {
+            return (
+              <div
+                className="chat-analysis-failed"
+                data-testid="analysis-failure-card"
+                role="alert"
+              >
+                <p>{failure}</p>
+                <Button
+                  className="flow-btn primary"
+                  type="button"
+                  disabled={!thread.sent || thread.runBusy}
+                  onClick={() => thread.send(thread.sent)}
+                >
+                  Retry
+                </Button>
+              </div>
+            );
+          }
+          return null;
+        })()}
+        {(thread.answer ||
+          thread.structuredTables.length ||
+          thread.resultCharts.length ||
+          thread.resultView.duplication ||
+          thread.resultView.standout ||
+          thread.lead) &&
+        (!thread.plan || thread.approving) ? (
+          notInData ? (
+            <div className="asker-not-in-data" role="status">
+              <p>
+                <strong>Not in this data.</strong> {stripNotInDataLead(thread.answer)}
+              </p>
+            </div>
+          ) : thread.structuredTables.length ||
+            thread.resultCharts.length ||
+            thread.resultView.duplication ||
+            thread.resultView.standout ? (
             <AnalysisResult
               lead={thread.lead || thread.takeaway}
               tables={thread.structuredTables}
@@ -1379,80 +1741,171 @@ export function AgentThreadColumn({
               runId={thread.runIds[0]}
               datasetId={thread.datasetId || undefined}
               projectId={thread.projectId || undefined}
+              duplication={thread.resultView.duplication}
+              standout={thread.resultView.standout}
+              audience={thread.resultView.audience}
             />
-          ) : (
-            <FlowMarkdown className="chat-prose">{thread.prose}</FlowMarkdown>
-          )
+          ) : thread.prose || thread.lead ? (
+            thread.prose ? (
+              <FlowMarkdown className="chat-prose">{thread.prose}</FlowMarkdown>
+            ) : (
+              <AnalysisResult
+                lead={thread.lead}
+                tables={[]}
+                footnote={thread.footnote}
+                checks={thread.resultChecks}
+                runId={thread.runIds[0]}
+                datasetId={thread.datasetId || undefined}
+                projectId={thread.projectId || undefined}
+                audience={thread.resultView.audience}
+              />
+            )
+          ) : null
         ) : null}
-        {asker && thread.answer && (!thread.plan || thread.approving) ? (
-          <div className="asker-worked">
-            <p>How it was worked out</p>
-            <p>
-              <span className="flow-muted">Audience</span>{' '}
-              {thread.resultView.audienceDefinition ||
-                thread.resultView.audience ||
-                'The rows this answer used'}
-            </p>
-            <p>
-              <span className="flow-muted">Base</span>{' '}
-              {thread.resultView.base || thread.resultView.baseDetail || 'The base on this answer'}
-            </p>
-            <p>
-              <span className="flow-muted">Weight</span>{' '}
-              {thread.resultView.weight || 'The project weight'}
-            </p>
-            <p>
-              <span className="flow-muted">Source</span>{' '}
-              {[thread.resultView.wave, thread.resultView.source].filter(Boolean).join(' · ') ||
-                'This project’s file'}
-            </p>
+        {asker && thread.answer && !notInData && (!thread.plan || thread.approving) ? (
+          <div className="asker-chips" aria-label="How this answer was worked out">
+            {(
+              [
+                [
+                  'Audience',
+                  thread.resultView.audienceDefinition ||
+                    thread.resultView.audience ||
+                    thread.resultView.filter,
+                ],
+                ['Base', thread.resultView.base || thread.resultView.baseDetail],
+                ['Weight', thread.resultView.weight],
+                ['Wave', thread.resultView.wave],
+                ['Source', thread.resultView.source],
+                ['Test', thread.resultView.test],
+              ] as const
+            )
+              .filter(([, value]) => Boolean(value))
+              .map(([label, value]) => (
+                <span key={label} className="asker-chip">
+                  <span className="flow-muted">{label}</span> {value}
+                </span>
+              ))}
+          </div>
+        ) : null}
+        {asker && thread.answer && (!thread.plan || thread.approving) && !thread.outputReady ? (
+          <div className="chat-result-actions asker-answer-actions">
+            <span className="output-badge">Asker · ask questions only</span>
+            <Button
+              className="flow-btn"
+              type="button"
+              onClick={() => {
+                void navigator.clipboard?.writeText(thread.answer);
+              }}
+            >
+              Copy answer
+            </Button>
+            {notInData ? null : (
+              <Button
+                className="flow-btn"
+                type="button"
+                disabled={askedOwner || !thread.projectId}
+                onClick={() => {
+                  if (!thread.projectId) return;
+                  void flowJson(`/api/projects/${thread.projectId}/asker-log/request-check`, {
+                    method: 'POST',
+                    body: '{}',
+                  })
+                    .then(() => {
+                      setAskedOwner(true);
+                      thread.setStatus('Sent to the owner to check.');
+                    })
+                    .catch(() => thread.setStatus('Could not ask the owner to check that answer.'));
+                }}
+              >
+                Ask owner to check
+              </Button>
+            )}
+            {askedOwner ? <span className="flow-muted">Not checked yet</span> : null}
           </div>
         ) : null}
         {showLiveChanges ? (
           <ChatTurnChangesPanel
             projectId={thread.projectId}
             changes={liveChanges}
-            disabled={thread.status === 'Thinking…'}
-            onRestored={() => thread.setStatus('Restored the previous version.')}
+            responsesHref={`${projectHref}/responses`}
+            disabled={thread.runBusy || thread.status === 'Thinking…'}
+            onRestored={() => thread.setStatus(DATASET_VERSION_RESTORED_NOTE)}
           />
         ) : null}
         {thread.outputReady ? (
           <div className="chat-result">
-            <Button
-              type="button"
-              className="chat-result-top"
-              aria-pressed={thread.panelOpen}
-              aria-label={
-                thread.panelOpen ? `${thread.title}, output open` : `Show output: ${thread.title}`
-              }
-              onClick={() => thread.setPanelOpen(true)}
-            >
-              <span className="chat-result-icon" aria-hidden="true">
-                <svg width="14" height="14" viewBox="0 0 14 14">
-                  <path
-                    d="M3 11V7M6 11V4M9 11V6M12 11V3"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.3"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </span>
-              <div>
-                <strong>{thread.title}</strong>
-                <div className="flow-muted">{thread.kind} · Output</div>
-              </div>
-              {thread.panelOpen ? <span className="chat-viewing">Viewing</span> : null}
-            </Button>
+            {thread.clientDeck ? (
+              <Link
+                className="chat-result-top"
+                href={clientDeckReportHref(projectHref)}
+                aria-label={`Open in Report: ${thread.title}`}
+              >
+                <span className="chat-result-icon" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 14 14">
+                    <path
+                      d="M3 11V7M6 11V4M9 11V6M12 11V3"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.3"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </span>
+                <div>
+                  <strong>{thread.title}</strong>
+                  <div className="flow-muted">
+                    {thread.clientDeckSummary?.slideCount
+                      ? `Done · ${thread.clientDeckSummary.slideCount} slides`
+                      : `${thread.kind} · Output`}
+                  </div>
+                </div>
+              </Link>
+            ) : (
+              <Button
+                type="button"
+                className="chat-result-top"
+                aria-pressed={thread.panelOpen}
+                aria-label={
+                  thread.panelOpen ? `${thread.title}, output open` : `Show output: ${thread.title}`
+                }
+                onClick={() => thread.setPanelOpen(true)}
+              >
+                <span className="chat-result-icon" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 14 14">
+                    <path
+                      d="M3 11V7M6 11V4M9 11V6M12 11V3"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.3"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </span>
+                <div>
+                  <strong>{thread.title}</strong>
+                  <div className="flow-muted">{thread.kind} · Output</div>
+                </div>
+                {thread.panelOpen ? <span className="chat-viewing">Viewing</span> : null}
+              </Button>
+            )}
+            {thread.clientDeck && thread.clientDeckSummary?.preview?.length ? (
+              <ul className="chat-deck-preview" aria-label="Executive summary preview">
+                {thread.clientDeckSummary.preview.map(bullet => (
+                  <li key={bullet}>{bullet}</li>
+                ))}
+              </ul>
+            ) : null}
             <div className="chat-result-actions">
               {asker ? (
                 <>
-                  <span className="output-badge">Can ask · ask questions only</span>
+                  <span className="output-badge">Asker · ask questions only</span>
                   <Button
                     className="flow-btn"
                     type="button"
                     onClick={() => {
-                      const text = [thread.lead, thread.footnote].filter(Boolean).join('\n');
+                      const text = [thread.lead || thread.answer, thread.footnote]
+                        .filter(Boolean)
+                        .join('\n');
                       void navigator.clipboard?.writeText(text);
                     }}
                   >
@@ -1474,34 +1927,29 @@ export function AgentThreadColumn({
                   >
                     Copy table
                   </Button>
-                  <Button
-                    className="flow-btn"
-                    type="button"
-                    disabled={!thread.structuredTables.length && !thread.lead}
-                    onClick={() => {
-                      void exportResultAsPptx({
-                        runId: thread.runIds[0],
-                        lead: thread.lead || thread.takeaway,
-                        tables: thread.structuredTables,
-                        footnote: thread.footnote,
-                        projectId: thread.projectId,
-                      })
-                        .then(() => thread.setStatus('Slide downloaded.'))
-                        .catch(() => thread.setStatus('That slide could not be downloaded.'));
-                    }}
-                  >
-                    Download slide
-                  </Button>
-                  <Button
-                    className="flow-btn"
-                    type="button"
-                    onClick={() => {
-                      setAskedOwner(true);
-                      thread.setStatus('Sent to the owner to check.');
-                    }}
-                  >
-                    Ask owner to check
-                  </Button>
+                  {notInData ? null : (
+                    <Button
+                      className="flow-btn"
+                      type="button"
+                      disabled={askedOwner || !thread.projectId}
+                      onClick={() => {
+                        if (!thread.projectId) return;
+                        void flowJson(`/api/projects/${thread.projectId}/asker-log/request-check`, {
+                          method: 'POST',
+                          body: '{}',
+                        })
+                          .then(() => {
+                            setAskedOwner(true);
+                            thread.setStatus('Sent to the owner to check.');
+                          })
+                          .catch(() =>
+                            thread.setStatus('Could not ask the owner to check that answer.')
+                          );
+                      }}
+                    >
+                      Ask owner to check
+                    </Button>
+                  )}
                   {askedOwner ? <span className="flow-muted">Not checked yet</span> : null}
                 </>
               ) : null}
@@ -1510,11 +1958,28 @@ export function AgentThreadColumn({
                   <Link className="flow-btn primary" href={clientDeckReportHref(projectHref)}>
                     Open in Report
                   </Link>
-                  {thread.downloads[0] ? (
+                  {thread.downloads[0] || thread.clientDeckSummary?.canDownload ? (
                     <Button
                       className="flow-btn"
                       type="button"
-                      onClick={() => void openSignedDownload(thread.downloads[0])}
+                      onClick={() => {
+                        if (thread.downloads[0]) {
+                          void openSignedDownload(thread.downloads[0]);
+                          return;
+                        }
+                        if (!thread.datasetId) return;
+                        thread.setStatus('Downloading PowerPoint…');
+                        void import('@/lib/client-deck-job')
+                          .then(({ exportClientDeckAgain }) =>
+                            exportClientDeckAgain(thread.datasetId!, thread.turn?.tool_results, {
+                              onProgress: message => thread.setStatus(message),
+                            })
+                          )
+                          .then(() => thread.setStatus('PowerPoint downloaded.'))
+                          .catch(() =>
+                            thread.setStatus('That PowerPoint could not be downloaded.')
+                          );
+                      }}
                     >
                       Download .pptx
                     </Button>
@@ -1527,10 +1992,10 @@ export function AgentThreadColumn({
                       onClick={() => {
                         if (!thread.datasetId) return;
                         thread.setStatus('Exporting PowerPoint…');
-                        void import('@/lib/office-deck-job')
-                          .then(({ exportOfficeDeckAndDownload }) =>
-                            exportOfficeDeckAndDownload(thread.datasetId!, 'deck', {
-                              fill_report: false,
+                        void import('@/lib/client-deck-job')
+                          .then(({ exportClientDeckAgain }) =>
+                            exportClientDeckAgain(thread.datasetId!, thread.turn?.tool_results, {
+                              onProgress: message => thread.setStatus(message),
                             })
                           )
                           .then(() => thread.setStatus('PowerPoint downloaded.'))
@@ -1545,16 +2010,26 @@ export function AgentThreadColumn({
                 </>
               ) : (
                 <>
-                  <Link
-                    className="flow-btn primary"
-                    href={
-                      thread.runIds[0]
-                        ? `${projectHref}/report?pane=outputs&run=${encodeURIComponent(thread.runIds[0])}`
-                        : `${projectHref}/report?pane=outputs`
-                    }
-                  >
-                    Open
-                  </Link>
+                  {asker ? (
+                    <Button
+                      className="flow-btn primary"
+                      type="button"
+                      onClick={() => thread.setPanelOpen(true)}
+                    >
+                      Open as table
+                    </Button>
+                  ) : (
+                    <Link
+                      className="flow-btn primary"
+                      href={
+                        inReport
+                          ? analysisSlideHref(projectHref, thread.runIds[0])
+                          : analysisReportHref(projectHref, thread.runIds[0])
+                      }
+                    >
+                      {inReport ? 'Open in report' : 'Open'}
+                    </Link>
+                  )}
                   {asker ? null : (
                     <>
                       <Button
@@ -1563,22 +2038,45 @@ export function AgentThreadColumn({
                         disabled={!thread.runIds[0] || !thread.datasetId || inReport}
                         onClick={() => {
                           if (!thread.runIds[0] || !thread.datasetId || !thread.projectId) return;
-                          void savePin(thread.projectId, thread.datasetId, {
-                            id: thread.runIds[0],
-                            runId: thread.runIds[0],
-                            datasetId: thread.datasetId,
-                            headline: thread.title,
-                            support: thread.takeaway,
-                            citation: thread.kind,
-                            afterId: '',
-                            deck: true,
-                            topline: true,
-                            keepLive: true,
-                          })
-                            .then(() => thread.setStatus('Added to the report.'))
-                            .catch(() =>
-                              thread.setStatus('That result could not be added to the report.')
-                            );
+                          const runId = thread.runIds[0];
+                          const datasetId = thread.datasetId;
+                          const projectId = thread.projectId;
+                          void (async () => {
+                            const { fetchAnalysisRun } = await import('@/lib/analysis-runs');
+                            const { enrichPinFromRunDocument, runDocument } =
+                              await import('@/components/flow/run-document');
+                            let pin = {
+                              id: `pin-${runId}`,
+                              runId,
+                              datasetId,
+                              headline: (thread.lead || thread.title || '').trim() || thread.title,
+                              support: thread.takeaway,
+                              citation: thread.kind,
+                              afterId: '',
+                              deck: true,
+                              topline: true,
+                              keepLive: true,
+                            };
+                            const run = await fetchAnalysisRun(runId);
+                            if (run) {
+                              const enriched = enrichPinFromRunDocument(
+                                pin,
+                                runDocument({
+                                  op: run.op,
+                                  title: run.report?.meta?.title,
+                                  report: run.report,
+                                  result: run.result,
+                                  created_at: run.created_at,
+                                })
+                              );
+                              pin = { ...enriched, datasetId };
+                            }
+                            await savePin(projectId, datasetId, pin);
+                            thread.setStatus('Added to the report.');
+                            router.push(analysisSlideHref(projectHref, runId));
+                          })().catch(() =>
+                            thread.setStatus('That result could not be added to the report.')
+                          );
                         }}
                       >
                         {inReport ? 'In report' : 'Add to report'}
@@ -1607,8 +2105,12 @@ export function AgentThreadColumn({
             </div>
           </div>
         ) : null}
-        {thread.status === 'Thinking…' ? <p className="flow-status">Thinking…</p> : null}
-        {thread.status && thread.status !== 'Thinking…' ? (
+        {thread.status === 'Thinking…' || thread.status === AGENT_LOOP_RETRYING_MESSAGE ? (
+          <p className="flow-status">{thread.status}</p>
+        ) : null}
+        {thread.status &&
+        thread.status !== 'Thinking…' &&
+        thread.status !== AGENT_LOOP_RETRYING_MESSAGE ? (
           <p className="flow-error">{thread.status}</p>
         ) : null}
       </div>
@@ -1621,7 +2123,7 @@ export function AgentThreadColumn({
                 key={step.n}
                 className="chat-next-step"
                 type="button"
-                disabled={thread.status === 'Thinking…'}
+                disabled={thread.runBusy || thread.status === 'Thinking…'}
                 onClick={() => thread.send(step.prompt)}
               >
                 {step.n} · {step.label}
@@ -1645,7 +2147,7 @@ export function AgentThreadColumn({
         placeholder={placeholder}
         mode={thread.mode}
         onMode={thread.setMode}
-        busy={thread.status === 'Thinking…'}
+        busy={thread.runBusy || thread.status === 'Thinking…' || thread.approving}
         columns={thread.columnNames}
         attachments={thread.attachments}
         onAttach={thread.attachFiles}
@@ -1654,6 +2156,13 @@ export function AgentThreadColumn({
         }
         attachError={thread.attachError}
       />
+    </>
+  );
+
+  return (
+    <div className={`${panel ? 'agent-thread-panel' : 'chat-column'}${asker ? ' is-asker' : ''}`}>
+      {askerRail}
+      {asker ? <div className="asker-thread-main">{mainBody}</div> : mainBody}
     </div>
   );
 }
@@ -1664,6 +2173,7 @@ export function AgentThread({
   panel = true,
   emptyTitle,
   emptyDescription,
+  emptySuggestions,
   ...options
 }: AgentThreadOptions & {
   placeholder: string;
@@ -1671,6 +2181,7 @@ export function AgentThread({
   panel?: boolean;
   emptyTitle?: string;
   emptyDescription?: string;
+  emptySuggestions?: string[];
 }) {
   const thread = useAgentThread(options);
   return (
@@ -1681,6 +2192,7 @@ export function AgentThread({
       panel={panel}
       emptyTitle={emptyTitle}
       emptyDescription={emptyDescription}
+      emptySuggestions={emptySuggestions}
     />
   );
 }

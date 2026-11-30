@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ANALYSIS_RUN_POLL_MS,
   attachStoredRuns,
   fetchAnalysisRun,
   waitForAnalysisRun,
@@ -12,6 +11,7 @@ import { AnalysisResult } from '@/components/flow/analysis-result';
 import {
   answerWithoutBase,
   answerWithoutTables,
+  isDeferredResultProse,
   outputBaseClause,
   outputKind,
   outputRunIds,
@@ -61,11 +61,9 @@ export function useEnrichedToolResults<T>(results: T[] | undefined): T[] | undef
       ids.split('|').map(async id => {
         const first = await fetchAnalysisRun(id);
         if (!first) return null;
-        if (String(first.status || '') !== 'pending') return first;
-        return waitForAnalysisRun(id, {
-          intervalMs: ANALYSIS_RUN_POLL_MS,
-          signal: controller.signal,
-        });
+        if (String(first.status || '').toLowerCase() !== 'pending') return first;
+        // Backoff lives in waitForAnalysisRun (1s → 2s → 4s → max 10s).
+        return waitForAnalysisRun(id, { signal: controller.signal });
       })
     ).then(loaded => {
       if (cancelled) return;
@@ -102,13 +100,20 @@ export function ThreadResult({
   const prose = answerWithoutBase(
     withoutResultTokens(tables.length || charts.length ? answerWithoutTables(answer) : answer)
   );
-  if (!tables.length && !charts.length) {
-    if (!prose) return null;
-    return <FlowMarkdown className="chat-prose">{prose}</FlowMarkdown>;
+  // Pending / "once it finishes" promises are not a finished reply (TEN-192).
+  const readable = isDeferredResultProse(prose) ? '' : prose;
+  const lead = resultLead(answer, enriched, tables);
+  if (!tables.length && !charts.length && !view.duplication && !view.standout) {
+    // Finished numbers in the summary still count as a reply when prose was blank.
+    if (!readable && !lead) return null;
+    if (!readable && lead) {
+      return <AnalysisResult lead={lead} tables={[]} />;
+    }
+    return <FlowMarkdown className="chat-prose">{readable}</FlowMarkdown>;
   }
   return (
     <AnalysisResult
-      lead={resultLead(answer, enriched, tables)}
+      lead={lead}
       tables={tables}
       charts={charts}
       footnote={resultFootnote(
@@ -122,6 +127,9 @@ export function ThreadResult({
       rCheck={view.rCheck}
       rStatement={view.rStatement}
       runId={outputRunIds(enriched)[0]}
+      duplication={view.duplication}
+      standout={view.standout}
+      audience={view.audience}
     />
   );
 }

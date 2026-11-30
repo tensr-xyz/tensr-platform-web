@@ -1,6 +1,14 @@
 import type { RunTable } from '@/components/flow/run-document';
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import { chartsFromToolPayloads } from '@/lib/flow-result-charts';
+import type { DuplicationPanelData } from '@/components/flow/duplication-panel';
+import type { StandoutPanelData } from '@/components/flow/standout-stats-panel';
+import { cleanPersonLabel } from '@/lib/flow-columns';
+import {
+  bannerHeading,
+  formatProjectedThousands,
+  formatUniverseThousands,
+} from '@/lib/flow-survey';
 
 export type ResultView = {
   tables: RunTable[];
@@ -13,6 +21,8 @@ export type ResultView = {
   audienceDefinition: string;
   wave: string;
   source: string;
+  /** Significance or paired-test label for Asker provenance chips (Paper 7a). */
+  test: string;
   /** match, mismatch, pending, or empty when this result has no R reproduction. */
   rCheck: string;
   rStatement: string;
@@ -23,6 +33,10 @@ export type ResultView = {
   /** study_brief when the table used the weight named in the brief. */
   weightSource?: string;
   universeThousands?: number;
+  /** Paper 6n structured duplication card when the run is brand_duplication. */
+  duplication?: DuplicationPanelData;
+  /** Paper 14a themed standout stats card when the run is standout_stats. */
+  standout?: StandoutPanelData;
 };
 
 /** The builder table replaces the engine copy. A coefficients table with SE replaces the empty one. */
@@ -31,21 +45,40 @@ export function withoutEngineCopies<
 >(tables: T[]): T[] {
   const titles = tables.map(table => (table.title || '').trim().toLowerCase());
   const has = (name: string) => titles.includes(name);
+  const hasAnova = tables.some(table => {
+    const title = (table.title || '').trim().toLowerCase();
+    const columns = (table.columns || []).map(column => column.trim().toLowerCase());
+    return (
+      title === 'anova' ||
+      title === 'welch anova' ||
+      (columns.includes('source') && columns.includes('f'))
+    );
+  });
   const labelledCoefficients = tables.some(
     table =>
       (table.title || '').trim().toLowerCase() === 'coefficients' &&
       (table.columns || []).some(column => column.trim().toLowerCase() === 'se')
   );
+  const hasLabelledCorrelation = titles.some(title => {
+    if (title.includes('partial') || title.includes('canonical') || title.includes('matrix')) {
+      return false;
+    }
+    if (title === 'correlations') return true;
+    return /^(pearson|spearman|kendall) correlations?$/.test(title);
+  });
   return tables.filter(table => {
     if (table.superseded) return false;
     const title = (table.title || '').trim().toLowerCase();
     const columns = (table.columns || []).map(column => column.trim().toLowerCase());
     if (
-      has('correlations') &&
+      hasLabelledCorrelation &&
       (title.includes('correlation matrix') || title.includes('correlation p-value'))
     ) {
       return false;
     }
+    // Rank Groups/Test/Pairwise(U) must not sit under an ANOVA source table.
+    if (hasAnova && (title === 'groups' || title === 'test')) return false;
+    if (hasAnova && title === 'pairwise' && columns.includes('u')) return false;
     if (has('groups') && (title === 'group statistics' || title === 'group means')) return false;
     if (
       has('groups') &&
@@ -132,6 +165,11 @@ export function formatDecimalText(value: string, places: number, header = ''): s
   let shown = number.toFixed(digits);
   if (kind === 'percent' || kind === 'median')
     shown = shown.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+  // Whole counts keep thousands separators after rounding (1221043.0 → 1,221,043).
+  if (kind === 'whole' && Math.abs(number) >= 1000) {
+    const whole = Number(shown);
+    if (Number.isFinite(whole)) return `${plainNumber(whole)}${match[3] || ''}`;
+  }
   return `${shown}${match[3] || ''}`;
 }
 
@@ -303,7 +341,7 @@ function normalizeFrequencyColumns(
 ): string[] {
   if (!looksLikeFrequencyHeaders(columns)) return columns;
   if (opts?.multipleResponse) {
-    if (columns.some(column => /respondent/i.test(column))) return [...columns];
+    // Multi-select shares are of respondents, never Valid %.
     return [...MR_FREQUENCY_HEADERS];
   }
   if (columns.length >= FREQUENCY_HEADERS.length) return [...FREQUENCY_HEADERS];
@@ -336,8 +374,21 @@ function asTable(value: unknown): RunTable | null {
   let columns = Array.isArray(record.columns) ? record.columns.map(cell) : [];
   const titleText = cell(record.title);
   const title = questionTitle(titleText);
+  const noteText = cell(record.note);
+  const notesText = Array.isArray((record as { notes?: unknown }).notes)
+    ? ((record as { notes?: unknown[] }).notes || []).map(cell).join(' ')
+    : '';
+  const explanatory = `${noteText} ${notesText}`;
   const multipleResponse =
-    Boolean(record.multiple_response) || record.mr_base === 'percent_of_respondents';
+    Boolean(record.multiple_response) ||
+    record.mr_base === 'percent_of_respondents' ||
+    /percent of respondents who selected|people may select more than one/i.test(explanatory) ||
+    (columns.some(column => /valid\s*%/i.test(column)) &&
+      columns.length <= 3 &&
+      Array.isArray(record.rows) &&
+      (record.rows as unknown[]).some(
+        row => Array.isArray(row) && /^base$/i.test(cell((row as unknown[])[0]))
+      ));
   if (looksLikeFrequencyHeaders(columns) || /^frequency table:/i.test(titleText)) {
     columns = normalizeFrequencyColumns(columns, { multipleResponse });
   }
@@ -353,18 +404,25 @@ function asTable(value: unknown): RunTable | null {
         .filter(row => row.some(Boolean))
     : [];
   if (columns.filter(Boolean).length < 2 || !rows.length) return null;
-  const note = cell(record.note);
-  return { title, columns, rows, ...(note ? { note } : {}) };
+  return { title, columns, rows, ...(noteText ? { note: noteText } : {}) };
 }
 
 /** summary["table"]: one titled block per question, or a flat list of value rows. */
 function summaryTables(table: unknown, fallbackTitle: string): RunTable[] {
   if (!Array.isArray(table) || !table.length) return [];
+  type SummaryBlock = {
+    title?: unknown;
+    rows: unknown[];
+    multiple_response?: unknown;
+    mr_base?: unknown;
+    note?: unknown;
+    notes?: unknown;
+  };
   const titled = table.every(
     item => item && typeof item === 'object' && Array.isArray((item as { rows?: unknown }).rows)
   );
-  const blocks = titled
-    ? (table as { title?: unknown; rows: unknown[] }[])
+  const blocks: SummaryBlock[] = titled
+    ? (table as SummaryBlock[])
     : [{ title: fallbackTitle, rows: table }];
   const built: RunTable[] = [];
   for (const block of blocks) {
@@ -373,6 +431,13 @@ function summaryTables(table: unknown, fallbackTitle: string): RunTable[] {
         Boolean(row) && typeof row === 'object' && !Array.isArray(row)
     );
     const means = records.some(row => row.mean != null || row.sd != null || row.std != null);
+    const noteText = cell(block.note);
+    const notesText = Array.isArray(block.notes) ? block.notes.map(cell).join(' ') : '';
+    const explanatory = `${noteText} ${notesText}`;
+    const multipleResponse =
+      Boolean(block.multiple_response) ||
+      block.mr_base === 'percent_of_respondents' ||
+      /percent of respondents who selected|people may select more than one/i.test(explanatory);
     const body: string[][] = [];
     for (const record of records) {
       const label = cell(record.label ?? record.value ?? record.variable);
@@ -406,8 +471,10 @@ function summaryTables(table: unknown, fallbackTitle: string): RunTable[] {
       ),
       columns: means
         ? ['Variable', 'Mean', 'SD', 'Median', 'Min', 'Max', 'n']
-        : // Frequency summary quotes valid percent of who answered, not % of all.
-          ['Answer', 'Frequency', 'Valid %'],
+        : // Multi-select shares are of respondents; single-select keeps Valid %.
+          multipleResponse
+          ? ['Answer', 'Frequency', '% of respondents']
+          : ['Answer', 'Frequency', 'Valid %'],
       rows: body,
     });
   }
@@ -677,29 +744,41 @@ function withoutRepeatedTables(tables: RunTable[]): RunTable[] {
   });
 }
 
-/** Whole-base stage shares, then the highest and lowest group at the last stage. */
+/** Whole-base stage shares with conversions, then the highest and lowest group with figures. */
 export function funnelHeadline(tables: RunTable[]): string {
   const stage = tables.find(isStageFunnel);
   if (!stage) return '';
-  const shareColumn = stage.columns.findIndex(column => column.toLowerCase().includes('% of base'));
+  const headers = stage.columns.map(column => column.toLowerCase());
+  const shareColumn = headers.findIndex(column => column.includes('% of base'));
+  const conversionColumn = headers.findIndex(column => column.includes('conversion'));
   if (shareColumn < 0) return '';
   const parts = stage.rows
-    .map(row => {
+    .map((row, index) => {
       const name = (row[0] || '').trim();
       const share = (row[shareColumn] || '').trim();
       if (!name || !share) return '';
-      return `${name} ${share.includes('%') ? share : `${share}%`}`;
+      let piece = `${name} ${share.includes('%') ? share : `${share}%`}`;
+      if (index > 0 && conversionColumn >= 0) {
+        const conversion = (row[conversionColumn] || '').trim().replace(/%/g, '');
+        if (conversion) {
+          piece = `${piece} (${conversion}% from the previous stage)`;
+        }
+      }
+      return piece;
     })
     .filter(Boolean)
     .slice(0, 6);
   if (!parts.length) return '';
-  let text = `Of the base, ${parts.join(', ')}.`;
+  let text = parts.join(', ');
+  if (!text.endsWith('.')) text = `${text}.`;
   const group = tables.find(isGroupFunnel);
   if (!group) return text;
-  const headers = group.columns.map(column => column.toLowerCase());
-  const stageColumn = headers.indexOf('stage');
-  const groupColumn = headers.findIndex(column => column === 'group' || column.startsWith('group'));
-  const groupedShare = headers.findIndex(column => column.includes('% of base'));
+  const groupHeaders = group.columns.map(column => column.toLowerCase());
+  const stageColumn = groupHeaders.indexOf('stage');
+  const groupColumn = groupHeaders.findIndex(
+    column => column === 'group' || column.startsWith('group')
+  );
+  const groupedShare = groupHeaders.findIndex(column => column.includes('% of base'));
   const last = (stage.rows[stage.rows.length - 1]?.[0] || '').trim().toLowerCase();
   const scored = group.rows
     .filter(row => (row[stageColumn] || '').trim().toLowerCase() === last)
@@ -712,7 +791,9 @@ export function funnelHeadline(tables: RunTable[]): string {
   const high = scored.reduce((best, item) => (item.share > best.share ? item : best));
   const low = scored.reduce((best, item) => (item.share < best.share ? item : best));
   if (high.name === low.name) return text;
-  return `${text} At the last stage, ${high.name} is highest and ${low.name} is lowest.`;
+  const highShare = oneDecimal(high.share);
+  const lowShare = oneDecimal(low.share);
+  return `${text} ${high.name} is highest at ${highShare}%; ${low.name} is lowest at ${lowShare}%.`;
 }
 
 /** One stage funnel. A shorter table of the same stages is the earlier question-label copy. */
@@ -805,9 +886,79 @@ function groupLabels(groups: unknown): Map<string, string> {
     const record = row as Record<string, unknown>;
     const code = cell(record.group);
     const label = cell(record.label);
-    if (code && label && label !== code) labels.set(code, label);
+    if (code && label && label !== code) {
+      labels.set(code, label);
+      const stripped = code.replace(/\.0$/, '');
+      if (stripped && stripped !== code) labels.set(stripped, label);
+    }
   }
   return labels;
+}
+
+/** Groups/Pairwise/Post hoc cells that still hold codes get the stamped value labels. */
+function relabelRankTables(tables: RunTable[], labels: Map<string, string>): RunTable[] {
+  if (!labels.size) return tables;
+  const shown = (raw: string) =>
+    labels.get(raw) || labels.get(raw.replace(/\.0$/, '')) || labels.get(`${raw}.0`) || raw;
+  return tables.map(table => {
+    const title = table.title.trim().toLowerCase();
+    if (title === 'groups') {
+      return {
+        ...table,
+        rows: table.rows.map(row => (row.length ? [shown(row[0] || ''), ...row.slice(1)] : row)),
+      };
+    }
+    // Pairwise, Post hoc (tukey), Pairwise comparisons (tukey_hsd), Multiple Comparisons.
+    if (
+      title === 'pairwise' ||
+      title.startsWith('post hoc') ||
+      title.startsWith('pairwise comparisons') ||
+      title === 'multiple comparisons'
+    ) {
+      return {
+        ...table,
+        rows: table.rows.map(row => {
+          if (row.length < 2) return row;
+          return [shown(row[0] || ''), shown(row[1] || ''), ...row.slice(2)];
+        }),
+      };
+    }
+    return table;
+  });
+}
+
+function collectGroupLabels(
+  value: unknown,
+  depth = 0,
+  into = new Map<string, string>()
+): Map<string, string> {
+  if (!value || typeof value !== 'object' || depth > 6) return into;
+  if (Array.isArray(value)) {
+    for (const item of value) collectGroupLabels(item, depth + 1, into);
+    return into;
+  }
+  const record = value as Record<string, unknown>;
+  for (const [code, label] of groupLabels(record.group_descriptives)) {
+    into.set(code, label);
+  }
+  const prepared = record.group_labels;
+  const names = record.group_names;
+  if (Array.isArray(prepared) && Array.isArray(names)) {
+    for (let index = 0; index < names.length; index += 1) {
+      const code = cell(names[index]);
+      const label = cell(prepared[index]);
+      if (code && label && label !== code) {
+        into.set(code, label);
+        const stripped = code.replace(/\.0$/, '');
+        if (stripped && stripped !== code) into.set(stripped, label);
+      }
+    }
+  }
+  for (const [key, nested] of Object.entries(record)) {
+    if (key === 'rows' || key === 'columns' || key === 'preview') continue;
+    if (nested && typeof nested === 'object') collectGroupLabels(nested, depth + 1, into);
+  }
+  return into;
 }
 
 function anovaSourceTable(record: Record<string, unknown>): RunTable | null {
@@ -843,6 +994,11 @@ function anovaSourceTable(record: Record<string, unknown>): RunTable | null {
   };
 }
 
+function shownGroupCode(raw: string, labels: Map<string, string>): string {
+  if (!raw) return raw;
+  return labels.get(raw) || labels.get(raw.replace(/\.0$/, '')) || labels.get(`${raw}.0`) || raw;
+}
+
 function postHocTable(value: unknown, labels: Map<string, string> = new Map()): RunTable | null {
   const block =
     value && typeof value === 'object' && !Array.isArray(value)
@@ -853,12 +1009,8 @@ function postHocTable(value: unknown, labels: Map<string, string> = new Map()): 
     .filter(row => row && typeof row === 'object')
     .map(row => {
       const record = row as Record<string, unknown>;
-      const left =
-        labels.get(cell(record.group1 ?? record.group_a ?? record.a)) ||
-        cell(record.group1 ?? record.group_a ?? record.a);
-      const right =
-        labels.get(cell(record.group2 ?? record.group_b ?? record.b)) ||
-        cell(record.group2 ?? record.group_b ?? record.b);
+      const left = shownGroupCode(cell(record.group1 ?? record.group_a ?? record.a), labels);
+      const right = shownGroupCode(cell(record.group2 ?? record.group_b ?? record.b), labels);
       if (!left || !right) return null;
       return [
         left,
@@ -914,14 +1066,49 @@ function filterColumns(value: unknown, found = new Set<string>()): Set<string> {
   return found;
 }
 
-/** A banner of the audience column is not the audience. The rows have to be filtered to it. */
+/** Named audience used as a filter, audience_filter, or Total|Audience banner column. */
 function audienceWasUsed(record: Record<string, unknown>): boolean {
+  if (record.audience_matched === true) return true;
+  if (record.audience_filter && typeof record.audience_filter === 'object') return true;
+  const banner = record.banner;
+  if (Array.isArray(banner)) {
+    const asColumn = banner.some(item => {
+      if (!item || typeof item !== 'object') return false;
+      const row = item as Record<string, unknown>;
+      return Boolean(row.audience || row.filter);
+    });
+    if (asColumn) return true;
+  }
   const columns = record.audience_columns;
-  if (!Array.isArray(columns) || !columns.length) return true;
+  // A bare audience_label from an earlier turn is not evidence it was applied (TEN-40).
+  if (!Array.isArray(columns) || !columns.length) return false;
   const used = filterColumns(
-    record.row_filters ?? record.filters ?? record.filter ?? record.audience_filter
+    record.row_filters || record.filters || record.filter || record.audience_filter
   );
   return columns.every(column => used.has(cell(column)));
+}
+
+/** True when this result carried filters that were actually applied to the table. */
+function filterWasApplied(record: Record<string, unknown>): boolean {
+  if (record.audience_filter && typeof record.audience_filter === 'object') return true;
+  // filter_ref is the intentional applied filter; filter_text alone can be stale.
+  if (typeof record.filter_ref === 'string' && record.filter_ref.trim()) return true;
+  for (const key of ['row_filters', 'filters', 'filter'] as const) {
+    const value = record[key];
+    if (Array.isArray(value) && value.length) return true;
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const row = value as Record<string, unknown>;
+      if (row.column != null || row.columnId != null || Array.isArray(row.filters)) return true;
+    }
+  }
+  if (Array.isArray(record.banner)) {
+    return record.banner.some(item => {
+      if (!item || typeof item !== 'object') return false;
+      const row = item as Record<string, unknown>;
+      return Boolean(row.filter || row.audience);
+    });
+  }
+  return false;
 }
 
 function filterText(named: unknown): string {
@@ -990,7 +1177,189 @@ function bannerRecord(record: Record<string, unknown>): boolean {
   );
 }
 
+/** Turn a banner book into the same column grid the chat summary.screen carries. */
+function bannerBookTable(record: Record<string, unknown>): RunTable | null {
+  const columns = Array.isArray(record.banner_columns)
+    ? record.banner_columns.filter(
+        (column): column is Record<string, unknown> =>
+          Boolean(column) && typeof column === 'object' && !Array.isArray(column)
+      )
+    : [];
+  // Keep stub-group header rows so multi-stub books stay labelled on the output page.
+  const rows = Array.isArray(record.rows)
+    ? record.rows.filter((row): row is Record<string, unknown> => {
+        if (!row || typeof row !== 'object' || Array.isArray(row)) return false;
+        const kind = String((row as { kind?: unknown }).kind || 'value');
+        return !['mean', 'sd', 'base'].includes(kind);
+      })
+    : [];
+  const valueRows = rows.filter(row => String(row.kind || 'value') !== 'header');
+  if (!columns.length || !valueRows.length) return null;
+  let hasProjected = false;
+  let hasIndex = false;
+  for (const row of valueRows) {
+    for (const item of Array.isArray(row.cells) ? row.cells : []) {
+      if (!item || typeof item !== 'object') continue;
+      const cell = item as Record<string, unknown>;
+      if (typeof cell.projected_thousands === 'number') hasProjected = true;
+      if (typeof cell.index === 'number') hasIndex = true;
+    }
+  }
+  const audienceLabel = cell(record.audience_label);
+  const headers = ['Item'];
+  for (const column of columns) {
+    const banner = column as {
+      id?: unknown;
+      label?: unknown;
+      column_label?: unknown;
+      codes?: { column?: string; code?: string }[];
+    };
+    const heading =
+      bannerHeading(
+        {
+          id: cell(banner.id) || 'total',
+          label: cell(banner.label) || undefined,
+          column_label: cell(banner.column_label) || undefined,
+          codes: banner.codes,
+        },
+        audienceLabel
+      ) || 'Total';
+    headers.push(columns.length === 1 && heading.toLowerCase() === 'total' ? '%' : `${heading} %`);
+    if (hasProjected) {
+      headers.push(columns.length === 1 ? 'People (000s)' : `${heading} (000s)`);
+    }
+    if (hasIndex) {
+      headers.push(columns.length === 1 ? 'Index vs total' : `${heading} index`);
+    }
+  }
+  const blank = Array.from({ length: headers.length - 1 }, () => '');
+  const matrix: string[][] = [];
+  for (const row of rows.slice(0, 40)) {
+    const kind = String(row.kind || 'value');
+    let label = cell(row.label);
+    if (kind === 'header') {
+      matrix.push([label, ...blank]);
+      continue;
+    }
+    // Strip shared question stems (colon or tilde) so chat rows show the brand/item.
+    if (label.includes(': ')) label = label.split(': ').slice(-1)[0].trim() || label;
+    if (label.includes(' ~ ')) label = label.split(' ~ ')[0].trim() || label;
+    // Drop (Brand) / (Total Reach) / (S4) left on the item side (TEN-41).
+    label = cleanPersonLabel(label) || label;
+    const cells = Array.isArray(row.cells)
+      ? row.cells.filter(
+          (item): item is Record<string, unknown> =>
+            Boolean(item) && typeof item === 'object' && !Array.isArray(item)
+        )
+      : [];
+    const byId = new Map(cells.map(item => [cell(item.banner_id), item]));
+    const line = [label];
+    columns.forEach((column, index) => {
+      const item = byId.get(cell(column.id)) || cells[index] || {};
+      const percent =
+        typeof item.percent === 'number' && Number.isFinite(item.percent)
+          ? `${item.percent.toFixed(1)}%`
+          : '—';
+      line.push(percent);
+      if (hasProjected) {
+        const projected = item.projected_thousands;
+        line.push(
+          typeof projected === 'number' && Number.isFinite(projected)
+            ? formatProjectedThousands(projected)
+            : '—'
+        );
+      }
+      if (hasIndex) {
+        const indexValue = item.index;
+        line.push(
+          typeof indexValue === 'number' && Number.isFinite(indexValue)
+            ? String(Math.round(indexValue))
+            : '—'
+        );
+      }
+    });
+    matrix.push(line);
+  }
+  if (!matrix.length) return null;
+  return {
+    title: cell(record.title) || 'Banner',
+    columns: headers,
+    rows: matrix,
+  };
+}
+
+function audienceColumnBase(
+  record: Record<string, unknown>
+): { unweighted: number; weighted: number | null } | null {
+  const audienceLabel = cell(record.audience_label).toLowerCase();
+  if (!audienceLabel) return null;
+  const columns = Array.isArray(record.banner_columns) ? record.banner_columns : [];
+  const cells = Array.isArray(record.cells) ? record.cells : [];
+  for (const item of columns) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const column = item as {
+      id?: unknown;
+      label?: unknown;
+      filter?: unknown;
+      clause?: unknown;
+      audience?: unknown;
+      bases?: { column?: { unweighted_n?: unknown; weighted_n?: unknown } };
+    };
+    const id = cell(column.id).toLowerCase();
+    const label = cell(column.label).toLowerCase();
+    if (id === 'total' || label === 'total') continue;
+    const matches =
+      label === audienceLabel ||
+      label.includes(audienceLabel) ||
+      audienceLabel.includes(label) ||
+      id === 'audience' ||
+      id.startsWith('logic:') ||
+      column.filter != null ||
+      column.clause != null ||
+      cell(column.audience) !== '';
+    if (!matches) continue;
+    const base = column.bases?.column;
+    let unweighted = wholeNumber(base?.unweighted_n);
+    let weighted = wholeNumber(base?.weighted_n);
+    // Older books omitted leaf bases — recover from any cell on that banner.
+    if (unweighted == null) {
+      const bannerId = cell(column.id);
+      for (const raw of cells) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+        const entry = raw as {
+          banner_id?: unknown;
+          bases?: { column?: { unweighted_n?: unknown; weighted_n?: unknown } };
+        };
+        if (cell(entry.banner_id) !== bannerId) continue;
+        unweighted = wholeNumber(entry.bases?.column?.unweighted_n);
+        weighted = wholeNumber(entry.bases?.column?.weighted_n);
+        if (unweighted != null) break;
+      }
+    }
+    if (unweighted == null) continue;
+    return { unweighted, weighted };
+  }
+  // Fall back to answered_n when the book already restricted rows to the audience.
+  const answered = typeof record.answered_n === 'number' ? wholeNumber(record.answered_n) : null;
+  if (answered != null && answered > 0) {
+    return { unweighted: answered, weighted: null };
+  }
+  return null;
+}
+
 function rememberTableBase(record: Record<string, unknown>, sample: SampleBits): void {
+  // Prefer the audience column base when a named audience is on the book — never
+  // the full-file weight block that would report the universe as the table base.
+  if (!sample.sawTotalColumn && bannerRecord(record)) {
+    const audienceBase = audienceColumnBase(record);
+    if (audienceBase) {
+      sample.tableUnweighted = audienceBase.unweighted;
+      sample.tableWeighted = audienceBase.weighted;
+      sample.sawTableBase = true;
+      sample.sawTotalColumn = true;
+      return;
+    }
+  }
   const weight = record.weight;
   if (
     !sample.sawTotalColumn &&
@@ -1058,7 +1427,9 @@ function takeSample(record: Record<string, unknown>, sample: SampleBits): void {
   const looks =
     (weight && typeof weight === 'object' && !Array.isArray(weight)) ||
     record.n_observations != null ||
+    record.n_cases != null ||
     record.n_total != null ||
+    record.n_input != null ||
     record.n_missing != null ||
     record.n_excluded_missing != null ||
     record.model_fit != null ||
@@ -1076,12 +1447,22 @@ function takeSample(record: Record<string, unknown>, sample: SampleBits): void {
       column?: unknown;
       kish_ess?: unknown;
       unweighted_n?: unknown;
+      ran_unweighted?: unknown;
+      weight_aware?: unknown;
     };
-    const column = realWeightToken(block.column);
-    const label = stripCodeBrackets(cell(block.label), column);
-    if (label && label.toLowerCase() !== column.toLowerCase() && label.toLowerCase() !== 'weight') {
-      sample.weight = label;
-    } else if (column) sample.weight = column;
+    if (block.ran_unweighted === true || block.weight_aware === false) {
+      sample.weight = 'Unweighted';
+    } else {
+      const column = realWeightToken(block.column);
+      const label = stripCodeBrackets(cell(block.label), column);
+      if (
+        label &&
+        label.toLowerCase() !== column.toLowerCase() &&
+        label.toLowerCase() !== 'weight'
+      ) {
+        sample.weight = label;
+      } else if (column) sample.weight = column;
+    }
     if (!sample.sawEss) {
       const ess = Number(block.kish_ess);
       if (Number.isFinite(ess)) {
@@ -1112,7 +1493,7 @@ function takeSample(record: Record<string, unknown>, sample: SampleBits): void {
     }
   }
   if (!sample.sawN) {
-    const count = wholeNumber(record.n ?? record.n_observations ?? record.n_used);
+    const count = wholeNumber(record.n ?? record.n_observations ?? record.n_used ?? record.n_cases);
     const fitted =
       record.model_fit && typeof record.model_fit === 'object'
         ? wholeNumber((record.model_fit as { n?: unknown }).n)
@@ -1124,7 +1505,7 @@ function takeSample(record: Record<string, unknown>, sample: SampleBits): void {
     }
   }
   if (!sample.sawTotal) {
-    const total = wholeNumber(record.n_total ?? record.n_rows);
+    const total = wholeNumber(record.n_total ?? record.n_rows ?? record.n_input);
     if (total != null) {
       sample.total = total;
       sample.sawTotal = true;
@@ -1164,7 +1545,10 @@ function takeSample(record: Record<string, unknown>, sample: SampleBits): void {
 function sampleWeightPhrase(sample: SampleBits): string {
   const named = (sample.weight || '').trim();
   if (named && !/^(none|unweighted|null)$/i.test(named)) {
-    return named.toLowerCase() === 'weighted' ? 'Weight: Weighted' : `Weight: ${named}`;
+    if (named.toLowerCase() === 'weighted') return 'Weight: Weighted';
+    // A snake_case column code is not a label a person should read.
+    if (/[a-z]_[a-z0-9]/i.test(named)) return 'Weight: Weighted';
+    return `Weight: ${named}`;
   }
   const weighted = sample.tableWeighted;
   if (sample.sawTableBase && weighted != null && weighted !== sample.tableUnweighted) {
@@ -1173,34 +1557,69 @@ function sampleWeightPhrase(sample: SampleBits): string {
   return 'Weight: Unweighted';
 }
 
-function sampleLine(sample: SampleBits): string {
+function formatBaseCount(value: number): string {
+  if (Math.abs(value - Math.round(value)) < 0.05) {
+    return Math.round(value).toLocaleString('en-GB');
+  }
+  return value.toLocaleString('en-GB', { maximumFractionDigits: 1 });
+}
+
+/** People-scale projection bases the reader sees: thousands, not raw heads. */
+function formatWeightedForReader(
+  value: number,
+  universeThousands?: number,
+  unweighted?: number | null
+): string {
+  const hasUniverse =
+    universeThousands != null && Number.isFinite(universeThousands) && Math.abs(value) >= 10_000;
+  // Same people-scale heuristic as the banner base rows when meta is missing (TEN-40).
+  const peopleScale =
+    Math.abs(value) >= 10_000 && Math.abs(value) >= 50 * Math.max(Math.abs(unweighted ?? 0), 1);
+  if (hasUniverse || peopleScale) {
+    return `${Math.round(value / 1000).toLocaleString('en-GB')} thousand`;
+  }
+  return formatBaseCount(value);
+}
+
+function sampleLine(sample: SampleBits, universeThousands?: number): string {
   const weight = sampleWeightPhrase(sample);
   const parts = [weight];
   if (sample.sawTableBase) {
     const weighted = sample.tableWeighted;
+    const unweightedText = formatBaseCount(sample.tableUnweighted);
+    // When a weight ran, always show the weighted base — even if it equals n
+    // (design weights that average to 1 still need "(N weighted)").
+    const showWeighted =
+      weighted != null && (weighted !== sample.tableUnweighted || weight !== 'Weight: Unweighted');
+    const weightedText =
+      weighted != null
+        ? formatWeightedForReader(weighted, universeThousands, sample.tableUnweighted)
+        : '';
     parts.push(
-      weighted != null && weighted !== sample.tableUnweighted
-        ? `base = ${sample.tableUnweighted} (${weighted} weighted)`
-        : `base = ${sample.tableUnweighted}`
+      showWeighted
+        ? `base = ${unweightedText} (${weightedText} weighted)`
+        : `base = ${unweightedText}`
     );
   } else if (sample.sawN && sample.sawTotal && sample.sawMissing) {
-    parts.push(`base = ${sample.n} (of ${sample.total}, ${sample.missing} missing)`);
+    parts.push(
+      `base = ${formatBaseCount(sample.n)} (of ${formatBaseCount(sample.total)}, ${formatBaseCount(sample.missing)} missing)`
+    );
   } else if (sample.sawN && sample.sawMissing && !sample.sawTotal) {
-    parts.push(`base = ${sample.n} (of ${sample.n + sample.missing}, ${sample.missing} missing)`);
-  } else if (sample.sawN) parts.push(`base = ${sample.n}`);
-  else if (sample.sawTotal) parts.push(`base = ${sample.total}`);
+    parts.push(
+      `base = ${formatBaseCount(sample.n)} (of ${formatBaseCount(sample.n + sample.missing)}, ${formatBaseCount(sample.missing)} missing)`
+    );
+  } else if (sample.sawN) parts.push(`base = ${formatBaseCount(sample.n)}`);
+  else if (sample.sawTotal) parts.push(`base = ${formatBaseCount(sample.total)}`);
   const denom = sample.sawTableBase
     ? sample.tableUnweighted
     : sample.sawN
       ? sample.n
       : sample.total;
   // Kish ESS only when the engine sent one. Do not invent "100%" for unweighted runs.
+  // Whole effective n — never leave a trailing decimal like 15272.7 (TEN-242).
   if ((sample.tableEss || !sample.sawTableBase) && sample.sawEss && denom) {
     const percent = Math.round((100 * sample.ess) / denom);
-    const shown =
-      Math.abs(sample.ess - Math.round(sample.ess)) < 0.05
-        ? String(Math.round(sample.ess))
-        : sample.ess.toFixed(1);
+    const shown = Math.round(sample.ess).toLocaleString('en-GB');
     parts.push(`effective base = ${shown} (${percent}%)`);
   }
   parts.push('95% confidence level');
@@ -1216,34 +1635,74 @@ function realWeightToken(value: unknown): string {
   return text;
 }
 
-/** Drop a trailing "[column_name]" from a weight label a person reads. */
+/** Drop '[column_name]' / '(S4)' codes from a label people read. */
 function stripCodeBrackets(label: string, code = ''): string {
   const text = label.trim();
-  const match = /^(.*)\s*[\[(]\s*([A-Za-z_][\w.]*)\s*[\])]?\s*$/.exec(text);
-  if (!match) return text;
-  const left = match[1].trim();
-  const right = match[2].trim();
-  if (!left) return text;
-  if (code && right.toLowerCase() === code.toLowerCase()) return left;
-  if (right.includes('_') || right.toLowerCase() === 'label') return left;
-  return text;
+  if (!text) return text;
+  const looksLikeSurveyCode = (token: string) => {
+    if (!token || token.includes(' ')) return false;
+    if (token.includes('_') || token.toLowerCase() === 'label') return true;
+    return /^[A-Za-z][A-Za-z._]*\d[\w.]*$/.test(token);
+  };
+  const cleaned = text.replace(/\s*[\[(]\s*([A-Za-z_][\w.]*)\s*[\])]/g, (match, right: string) => {
+    const token = String(right || '').trim();
+    if (code && token.toLowerCase() === code.toLowerCase()) return '';
+    if (looksLikeSurveyCode(token)) return '';
+    return match;
+  });
+  const shown = cleaned.replace(/\s+/g, ' ').trim();
+  return shown || text;
 }
 
 function weightName(record: Record<string, unknown>): string {
   if (record.weight && typeof record.weight === 'object' && !Array.isArray(record.weight)) {
-    const weight = record.weight as { column?: unknown; label?: unknown };
+    const weight = record.weight as {
+      column?: unknown;
+      label?: unknown;
+      ran_unweighted?: unknown;
+      weight_aware?: unknown;
+    };
+    // Forced unweighted runs (cluster / PCA on a weighted file) must not inherit the ledger.
+    if (weight.ran_unweighted === true || weight.weight_aware === false) {
+      return 'Unweighted';
+    }
     const column = realWeightToken(weight.column);
     const label = stripCodeBrackets(cell(weight.label).trim(), column);
     if (label && label.toLowerCase() !== 'weight' && label.toLowerCase() !== column.toLowerCase()) {
       return label;
     }
-    if (column) return column;
+    if (column) {
+      const meta = record.column_metadata;
+      if (meta && typeof meta === 'object' && !Array.isArray(meta)) {
+        const entry = (meta as Record<string, unknown>)[column];
+        if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+          const named = stripCodeBrackets(
+            cell((entry as { label?: unknown }).label).trim(),
+            column
+          );
+          if (
+            named &&
+            named.toLowerCase() !== 'weight' &&
+            named.toLowerCase() !== column.toLowerCase()
+          ) {
+            return named;
+          }
+        }
+      }
+      return column;
+    }
+  }
+  if (typeof record.resolved_weight === 'string') {
+    const resolved = record.resolved_weight.trim();
+    // An explicit none is this run's choice. Do not fall through to the project ledger.
+    if (/^(none|unweighted|null)$/i.test(resolved)) return 'Unweighted';
+    if (resolved) return resolved;
   }
   const named =
-    typeof record.weight === 'string'
-      ? record.weight
-      : typeof record.resolved_weight === 'string'
-        ? record.resolved_weight
+    typeof record.weight_label === 'string' && record.weight_label.trim()
+      ? record.weight_label
+      : typeof record.weight === 'string'
+        ? record.weight
         : typeof record.weight_column === 'string'
           ? record.weight_column
           : typeof record.active_weight_column === 'string'
@@ -1278,12 +1737,18 @@ function summaryGrids(value: unknown, depth = 0): RunTable[] {
   const found: RunTable[] = [];
   const summary = record.summary;
   if (summary && typeof summary === 'object') {
-    const block = summary as { table?: unknown; title?: unknown };
-    found.push(...summaryTables(block.table, cell(block.title)));
-    if (Array.isArray(block.table)) {
-      for (const item of block.table) {
-        const grid = asTable(item);
-        if (grid) found.push(grid);
+    const block = summary as { table?: unknown; screen?: unknown; title?: unknown };
+    // Banner runs put the lettered grid on screen. Prefer that one copy (TEN-40).
+    const screen = asTable(block.screen);
+    if (screen) {
+      found.push(screen);
+    } else {
+      found.push(...summaryTables(block.table, cell(block.title)));
+      if (Array.isArray(block.table)) {
+        for (const item of block.table) {
+          const grid = asTable(item);
+          if (grid) found.push(grid);
+        }
       }
     }
   }
@@ -1305,19 +1770,42 @@ function procedureOfRecord(value: unknown): string {
   return typeof name === 'string' ? name : '';
 }
 
-/** A funnel or crosstab card does not keep the frequency tables that ran beside it. */
+/** Procedures that are not themselves the answer card (sidecar tooling). */
+const SIDE_CAR_PROCEDURES = new Set([
+  'data_quality_scan',
+  'compute',
+  'set_weight',
+  'set_routing',
+  'read_data',
+  'read_text',
+  '',
+]);
+
+/** A funnel or crosstab card does not keep the frequency tables that ran beside it.
+ *  A frequency (or other analysis) card likewise drops a sidecar quality-scan
+ *  Changes table — those before/after rows are not the ask (TEN-253). */
 function focusRun(results: unknown): unknown {
   if (!Array.isArray(results)) return results;
   const names = results.map(procedureOfRecord);
-  const drop =
-    names.includes('brand_duplication') || names.includes('paired_brand_test')
-      ? new Set(['frequencies', 'descriptives', 'compute', 'banner_table', 'funnel'])
-      : names.includes('funnel')
-        ? new Set(['frequencies', 'descriptives', 'compute', 'banner_table'])
-        : names.includes('banner_table')
-          ? new Set(['frequencies', 'descriptives', 'compute'])
-          : null;
-  if (!drop) return results;
+  const drop = new Set<string>();
+  if (
+    names.includes('brand_duplication') ||
+    names.includes('paired_brand_test') ||
+    names.includes('standout_stats')
+  ) {
+    for (const name of ['frequencies', 'descriptives', 'compute', 'banner_table', 'funnel']) {
+      drop.add(name);
+    }
+  } else if (names.includes('funnel')) {
+    for (const name of ['frequencies', 'descriptives', 'compute', 'banner_table']) drop.add(name);
+  } else if (names.includes('banner_table')) {
+    for (const name of ['frequencies', 'descriptives', 'compute']) drop.add(name);
+  }
+  const hasPrimary = names.some(name => name && !SIDE_CAR_PROCEDURES.has(name));
+  if (hasPrimary && names.includes('data_quality_scan')) {
+    drop.add('data_quality_scan');
+  }
+  if (!drop.size) return results;
   return results.filter(item => !drop.has(procedureOfRecord(item)));
 }
 
@@ -1353,11 +1841,75 @@ export function resultViewFromToolResults(results: unknown): ResultView {
     audienceDefinition: '',
     wave: '',
     source: '',
+    test: '',
     rCheck: '',
     rStatement: '',
     base: '',
     letterNote: '',
     weightSource: '',
+    duplication: undefined,
+    standout: undefined,
+  };
+
+  const takeDuplicationPanel = (record: Record<string, unknown>) => {
+    if (view.duplication) return;
+    const kind = cell(record.kind);
+    const procedure = procedureOfRecord(record);
+    const panel = record.panel;
+    if (
+      (kind === 'brand_duplication' || procedure === 'brand_duplication') &&
+      panel &&
+      typeof panel === 'object'
+    ) {
+      view.duplication = panel as DuplicationPanelData;
+    }
+  };
+
+  const takeStandoutPanel = (record: Record<string, unknown>) => {
+    if (view.standout) return;
+    const kind = cell(record.kind);
+    const procedure = procedureOfRecord(record);
+    const nested =
+      record.result && typeof record.result === 'object'
+        ? (record.result as Record<string, unknown>)
+        : null;
+    // Client poll wraps the engine book as result.result (TEN-269).
+    const book =
+      nested?.result && typeof nested.result === 'object'
+        ? (nested.result as Record<string, unknown>)
+        : null;
+    const summary =
+      record.summary && typeof record.summary === 'object'
+        ? (record.summary as Record<string, unknown>)
+        : {};
+    const source = book || nested || record;
+    const analysisType =
+      cell(source.analysis_type) || cell(nested?.analysis_type) || procedure || kind;
+    if (analysisType !== 'standout_stats') return;
+    const themes = source.themes || summary.themes;
+    if (!Array.isArray(themes) || !themes.length) return;
+    view.standout = {
+      themes: themes as StandoutPanelData['themes'],
+      lead: cell(source.lead) || cell(summary.line) || undefined,
+      audience_label: cell(source.audience_label) || cell(summary.audience_label) || undefined,
+      audience_definition: cell(source.audience_definition) || undefined,
+      audience_n:
+        typeof source.audience_n === 'number'
+          ? source.audience_n
+          : typeof summary.audience_n === 'number'
+            ? summary.audience_n
+            : undefined,
+      comparison_label: cell(source.comparison_label) || undefined,
+      weight_phrase: cell(source.weight_phrase) || cell(summary.weight_phrase) || undefined,
+      n_stats: typeof source.n_stats === 'number' ? source.n_stats : undefined,
+      n_above_average:
+        typeof source.n_above_average === 'number' ? source.n_above_average : undefined,
+      low_base_mark: typeof source.low_base_mark === 'number' ? source.low_base_mark : undefined,
+      min_base: typeof source.min_base === 'number' ? source.min_base : undefined,
+    };
+    if (!view.audience && view.standout.audience_label) {
+      view.audience = view.standout.audience_label;
+    }
   };
   const seen = new Set<string>();
   let usedSummary = false;
@@ -1403,11 +1955,32 @@ export function resultViewFromToolResults(results: unknown): ResultView {
   };
   for (const table of preferred) add(table, 'summary');
   if (preferred.length) lockTables = true;
+  const appendFootnoteNote = (text: string) => {
+    if (!text) return;
+    if (view.baseDetail?.includes(text) || view.letterNote.includes(text)) return;
+    view.baseDetail = view.baseDetail ? `${view.baseDetail} · ${text}` : text;
+  };
+  const isExplanatoryTableNote = (text: string) => {
+    const folded = text.toLowerCase();
+    return (
+      folded.includes('percent of respondents who selected') ||
+      folded.includes('people may select more than one') ||
+      folded.includes('percents need not sum to 100') ||
+      (folded.startsWith('weighted by ') && folded.includes('counts, percents'))
+    );
+  };
   const notes = (value: unknown) => {
     if (!Array.isArray(value)) return;
     for (const note of value) {
       const text = cell(note);
-      if (text && !view.checks.includes(text)) view.checks.push(text);
+      if (!text) continue;
+      // Frequency multi-select copy belongs on the footnote, not the Checks fold
+      // (TEN-249: avoid "Check not run" vs "Checks (n)" for the same card).
+      if (isExplanatoryTableNote(text)) {
+        appendFootnoteNote(text);
+        continue;
+      }
+      if (!view.checks.includes(text)) view.checks.push(text);
     }
   };
   const visit = (value: unknown, depth: number, inDescriptives = false) => {
@@ -1426,7 +1999,7 @@ export function resultViewFromToolResults(results: unknown): ResultView {
     const syntaxDump =
       record.id === 'equivalent_syntax' || title === 'Equivalent R and SPSS syntax';
     if (!syntaxDump) {
-      const table = asTable(record);
+      const table = asTable(record) || (bannerRecord(record) ? bannerBookTable(record) : null);
       if (table && (record.id === 'group_statistics' || table.title === 'Group Statistics')) {
         spareGroupTables.push(table);
       } else {
@@ -1446,14 +2019,31 @@ export function resultViewFromToolResults(results: unknown): ResultView {
       notes(block.notes);
       const letter = cell(block.letter_test);
       if (letter && !view.letterNote) view.letterNote = letter;
-      for (const table of summaryTables(block.table, cell(block.title))) add(table, 'summary');
+      const screen = asTable((block as { screen?: unknown }).screen);
+      // One lettered banner: screen wins over an unlettered summary.table (TEN-40).
+      if (screen) {
+        add(screen, 'summary');
+      } else {
+        for (const table of summaryTables(block.table, cell(block.title))) add(table, 'summary');
+      }
     }
     notes(record.notes);
+    // Book-level letter footnote (chat poll may refresh the book without summary).
+    if (!view.letterNote) {
+      const letter = cell(record.letter_test);
+      if (letter) view.letterNote = letter;
+    }
     if (!view.script && typeof record.r_syntax === 'string' && record.r_syntax.trim()) {
       view.script = record.r_syntax.trim();
     }
     for (const table of summaryTables(record.table, cell(record.title))) add(table, 'summary');
-    const means = describeTable(record.describe, record.variable_labels);
+    // Frequencies show the grid only. Means of multi-select 0/1 flags are noise.
+    const showDescribe =
+      descriptives ||
+      (!isFrequencyRecord(record) &&
+        record.procedure !== 'frequencies' &&
+        record.analysis_type !== 'frequencies');
+    const means = showDescribe ? describeTable(record.describe, record.variable_labels) : null;
     if (means && !view.tables.some(table => table.columns.includes('Mean'))) {
       add(means, descriptives ? 'summary' : 'grid');
     }
@@ -1525,6 +2115,8 @@ export function resultViewFromToolResults(results: unknown): ResultView {
         ])
       );
     }
+    takeDuplicationPanel(record);
+    takeStandoutPanel(record);
     const mark = record.r_syntax_verification;
     if (mark && typeof mark === 'object') {
       const verification = mark as { kind?: unknown; statement?: unknown; status?: unknown };
@@ -1558,20 +2150,28 @@ export function resultViewFromToolResults(results: unknown): ResultView {
     ) {
       view.weightSource = 'study_brief';
     }
-    const labelled = cell(record.filter_text);
-    if (labelled) view.filter = labelled;
-    else if (!view.filter) {
-      const named = filterText(
-        record.filter_ref ?? record.filter ?? record.filters ?? record.row_filters
-      );
-      if (named) view.filter = named;
+    // Footer must describe the filter this table used — never a leftover from an
+    // earlier turn that was stamped on but not applied (TEN-40).
+    const labelledFilter = cell(record.filter_text);
+    if (filterWasApplied(record)) {
+      if (labelledFilter) view.filter = labelledFilter;
+      else if (!view.filter) {
+        const named = filterText(
+          record.filter_ref ?? record.filter ?? record.filters ?? record.row_filters
+        );
+        if (named) view.filter = named;
+      }
+    } else if (labelledFilter && view.filter) {
+      // Nested book often carries the labelled filter_text after the parent
+      // already recorded that filters ran — prefer the labels.
+      view.filter = labelledFilter;
     }
     if (!view.audience && audienceWasUsed(record)) {
       const audience = cell(record.audience_label);
       if (audience) view.audience = audience;
     }
     if (!view.audienceDefinition) {
-      const definition = cell(record.audience_definition);
+      const definition = cell(record.audience_description || record.audience_definition);
       if (definition) view.audienceDefinition = definition;
     }
     if (!view.wave) {
@@ -1581,6 +2181,12 @@ export function resultViewFromToolResults(results: unknown): ResultView {
     if (!view.source) {
       const source = cell(record.source_label);
       if (source) view.source = source;
+    }
+    if (!view.test) {
+      const test = cell(
+        record.test_label || record.significance_label || record.letter_test || record.test
+      );
+      if (test) view.test = test;
     }
     for (const [key, nested] of Object.entries(record)) {
       if (key === 'rows' || key === 'columns' || key === 'code_counts' || key === 'preview')
@@ -1593,6 +2199,7 @@ export function resultViewFromToolResults(results: unknown): ResultView {
   if (!lockTables && !view.tables.some(isGroupMeanTable)) {
     for (const table of spareGroupTables) add(table);
   }
+  view.tables = relabelRankTables(view.tables, collectGroupLabels(results));
   view.tables = withoutEngineCopies(view.tables).filter((table, index, all) => {
     const blank = table.columns.some(
       (_column, column) =>
@@ -1631,9 +2238,10 @@ export function resultViewFromToolResults(results: unknown): ResultView {
   const detail =
     view.tables.find(table => table.note && /sample size|base =/i.test(table.note))?.note ||
     sample.note;
-  if (sample.sawTableBase) view.baseDetail = sampleLine(sample);
-  else if (detail) view.baseDetail = detail;
-  else if (sample.sawN || sample.sawTotal) view.baseDetail = sampleLine(sample);
+  if (sample.sawTableBase) view.baseDetail = sampleLine(sample, view.universeThousands);
+  else if (detail) view.baseDetail = normalizeWeightDetail(detail);
+  else if (sample.sawN || sample.sawTotal)
+    view.baseDetail = sampleLine(sample, view.universeThousands);
   if (!view.weight && sample.weight) view.weight = sample.weight;
   if (
     !view.weight &&
@@ -1755,22 +2363,40 @@ export function shownMetric(label: string, value: string): string {
     return 'Unweighted';
   }
   if (name === 'weight' && folded === 'active none; weight_column none') return 'Unweighted';
+  // A snake_case column code is not a label a person should read.
+  if (name === 'weight' && /[a-z]_[a-z0-9]/i.test(text) && !/\s/.test(text)) {
+    return 'Weighted';
+  }
+  // Kish / effective n is a whole respondent count (TEN-242).
+  if (/^(kish(\s+ess)?|effective\s+base(?:\s*\(kish\))?)$/i.test(name) || name.includes('kish')) {
+    const number = Number(text.replace(/,/g, ''));
+    if (Number.isFinite(number)) {
+      return Math.round(number).toLocaleString('en-GB');
+    }
+  }
   return value;
 }
 
-/** The name on the weight chip. A missing weight is Unweighted. The sentinel none is not a name. */
+/** The name on the weight chip. This run's weight wins over the project ledger. */
 export function weightChipName(
   resultWeight: string,
   ledgerWeight: string,
   columns: ColumnLabels[] = []
 ): string {
-  const chosen = [resultWeight, ledgerWeight]
-    .map(item => item.trim())
-    .find(item => item && !/^(none|unweighted|null)$/i.test(item));
-  if (!chosen) return 'Unweighted';
-  const note = weightNote(chosen, columns);
-  if (note === 'Unweighted' || note === 'Weighted') return note;
-  return note.replace(/^Weight:\s*/, '');
+  const result = resultWeight.trim();
+  if (result) {
+    if (/^(none|unweighted|null)$/i.test(result)) return 'Unweighted';
+    const note = weightNote(result, columns);
+    if (note === 'Unweighted' || note === 'Weighted') return note;
+    return note.replace(/^Weight:\s*/, '');
+  }
+  const ledger = ledgerWeight.trim();
+  if (ledger && !/^(none|unweighted|null)$/i.test(ledger)) {
+    const note = weightNote(ledger, columns);
+    if (note === 'Unweighted' || note === 'Weighted') return note;
+    return note.replace(/^Weight:\s*/, '');
+  }
+  return 'Unweighted';
 }
 
 /** The weight's label. The bare column name "weight" is not a label. */
@@ -1788,14 +2414,63 @@ export function weightNote(column: string, columns: ColumnLabels[] = []): string
   return `Weight: ${stripCodeBrackets(name)}`;
 }
 
+/** A stored "Weight: none" is an unweighted run. Never show the sentinel to a person. */
+function normalizeWeightDetail(detail: string): string {
+  return detail.replace(/Weight:\s*(none|null)\b/gi, 'Weight: Unweighted');
+}
+
+function detailWithWeightLabel(detail: string, weight: string, columns: ColumnLabels[]): string {
+  const cleaned = normalizeWeightDetail(detail);
+  if (!cleaned || !/weight:/i.test(cleaned) || !weight) return cleaned;
+  // An Unweighted base note is the engine's choice. Do not upgrade it from the ledger.
+  if (/Weight:\s*Unweighted\b/i.test(cleaned)) return cleaned;
+  const named = weightNote(weight, columns);
+  if (!named || named === 'Unweighted') return cleaned;
+  return cleaned.replace(/Weight:\s*[^;]+/i, named);
+}
+
+function filterRestatesAudience(filter: string, audience: string, definition: string): boolean {
+  const filt = filter.trim().toLowerCase();
+  if (!filt || !audience.trim()) return false;
+  const desc = definition.trim().toLowerCase();
+  if (desc && (filt.includes(desc) || desc.includes(filt))) return true;
+  if (desc) {
+    const bits = (text: string) =>
+      new Set(
+        text
+          .split(/[=,;]| and | is /i)
+          .map(part => part.trim())
+          .filter(part => part.length > 2)
+      );
+    const filtBits = bits(filt);
+    const descBits = bits(desc);
+    // Shared value/label tokens (e.g. Metro, United Kingdom) mean the same subset.
+    const shared = [...filtBits].filter(bit => descBits.has(bit));
+    if (shared.length >= 1 && [...filtBits].every(bit => descBits.has(bit) || bit.length <= 2)) {
+      return true;
+    }
+    if (shared.some(bit => bit.length > 4)) return true;
+  }
+  return audience
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .some(token => token.length > 2 && filt.includes(token));
+}
+
 export function resultFootnote(
   view: ResultView,
   base: string,
   test: string,
   columns: ColumnLabels[] = []
 ): string {
-  const filter = labelFilter(view.filter, columns);
-  const detail = view.baseDetail || '';
+  const rawFilter = labelFilter(view.filter, columns);
+  // Audience already names the subset — do not restate its filter clauses (TEN-242).
+  const filter =
+    view.audience && filterRestatesAudience(rawFilter, view.audience, view.audienceDefinition)
+      ? ''
+      : rawFilter;
+  const detail = detailWithWeightLabel(view.baseDetail || '', view.weight || '', columns);
   const namedWeight = view.weight ? weightNote(view.weight, columns) : 'Unweighted';
   const weight =
     detail && /weight:/i.test(detail)
@@ -1805,7 +2480,7 @@ export function resultFootnote(
         : namedWeight;
   const universe =
     typeof view.universeThousands === 'number'
-      ? `Universe ${view.universeThousands.toFixed(1)} thousand`
+      ? `Universe ${formatUniverseThousands(view.universeThousands)}`
       : '';
   const parts = [
     detail ? '' : base.trim() || view.base,

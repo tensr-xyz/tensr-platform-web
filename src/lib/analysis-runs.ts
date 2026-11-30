@@ -236,11 +236,26 @@ export type StoredAnalysisRun = {
   status?: string;
 };
 
-/** Poll interval while a banner finishes on the 180s worker. */
-export const ANALYSIS_RUN_POLL_MS = 2000;
+/** First poll delay while a run is still pending (TEN-272 backoff). */
+export const ANALYSIS_RUN_POLL_MS = 1000;
+
+/** Cap for exponential backoff between pending-run polls. */
+export const ANALYSIS_RUN_POLL_MAX_MS = 10_000;
 
 /** Give a cold worker enough room before the UI gives up. */
 export const ANALYSIS_RUN_POLL_LIMIT = 90;
+
+/** Delay before the next poll after `attempt` pending responses (0-based). */
+export function analysisRunPollDelay(
+  attempt: number,
+  opts?: { initialMs?: number; maxMs?: number }
+): number {
+  const initial = opts?.initialMs ?? ANALYSIS_RUN_POLL_MS;
+  const max = opts?.maxMs ?? ANALYSIS_RUN_POLL_MAX_MS;
+  if (initial <= 0) return 0;
+  const exp = Math.max(0, Math.floor(attempt));
+  return Math.min(initial * 2 ** exp, max);
+}
 
 /** Row from GET /datasets/{id}/runs. The report lives on the full run. */
 export type AnalysisRunSummary = {
@@ -316,18 +331,26 @@ export async function fetchAnalysisRun(runId: string): Promise<StoredAnalysisRun
 /** Wait until a pending analysis run is complete or failed. */
 export async function waitForAnalysisRun(
   runId: string,
-  opts?: { intervalMs?: number; attempts?: number; signal?: AbortSignal }
+  opts?: {
+    intervalMs?: number;
+    maxIntervalMs?: number;
+    attempts?: number;
+    signal?: AbortSignal;
+  }
 ): Promise<StoredAnalysisRun | null> {
-  const intervalMs = opts?.intervalMs ?? ANALYSIS_RUN_POLL_MS;
+  const initialMs = opts?.intervalMs ?? ANALYSIS_RUN_POLL_MS;
+  const maxMs = opts?.maxIntervalMs ?? ANALYSIS_RUN_POLL_MAX_MS;
   const attempts = opts?.attempts ?? ANALYSIS_RUN_POLL_LIMIT;
   for (let i = 0; i < attempts; i += 1) {
     if (opts?.signal?.aborted) return null;
     const run = await fetchAnalysisRun(runId);
-    const status = String(run?.status || 'complete');
+    const status = String(run?.status || 'complete').toLowerCase();
+    // Stop as soon as the run leaves pending — no further GETs (TEN-272).
     if (run && status !== 'pending') return run;
     if (i + 1 >= attempts) return run;
+    const delayMs = analysisRunPollDelay(i, { initialMs, maxMs });
     await new Promise<void>(resolve => {
-      const timer = setTimeout(resolve, intervalMs);
+      const timer = setTimeout(resolve, delayMs);
       opts?.signal?.addEventListener(
         'abort',
         () => {
@@ -504,16 +527,101 @@ export function attachStoredRuns(results: unknown, runs: StoredAnalysisRun[]): u
     const id = String(record.run_id || nested?.run_id || '');
     const stored = byId.get(id);
     if (!stored) return item;
+    const status = String(stored.status || '').toLowerCase();
+    const priorSummary =
+      record.summary && typeof record.summary === 'object'
+        ? (record.summary as Record<string, unknown>)
+        : {};
+    // TEN-269: surface the worker failure with the real reason for Retry.
+    if (status === 'failed') {
+      const book =
+        stored.result && typeof stored.result === 'object'
+          ? (stored.result as Record<string, unknown>)
+          : {};
+      const detail = String(book.error || book.message || 'The analysis did not finish.').trim();
+      return {
+        ...record,
+        ok: false,
+        error: detail,
+        analysis_type: stored.op || record.analysis_type,
+        procedure: stored.op || record.procedure,
+        summary: { ...priorSummary, pending: false, line: detail, error: detail },
+        result: {
+          ok: false,
+          pending: false,
+          status: 'failed',
+          run_id: stored.id,
+          error: detail,
+          answer_markdown: detail,
+          analysis_type: stored.op || record.analysis_type,
+          procedure: stored.op || record.procedure,
+        },
+      };
+    }
+    const envelope = analysisEnvelopeFromStoredRun(
+      stored,
+      nested && typeof nested === 'object' ? nested : null
+    );
+    const finished = status === 'complete';
+    const rebuilt = finished ? summaryFromStoredRun(stored, priorSummary) : priorSummary;
     return {
       ...record,
+      ok: true,
       analysis_type: stored.op || record.analysis_type,
       procedure: stored.op || record.procedure,
-      result: analysisEnvelopeFromStoredRun(
-        stored,
-        nested && typeof nested === 'object' ? nested : null
-      ),
+      ...(Object.keys(rebuilt).length ? { summary: rebuilt } : {}),
+      result: envelope,
     };
   });
+}
+
+/** Prefer the finished report/book lead over a stale pending summary (TEN-192). */
+function summaryFromStoredRun(
+  stored: StoredAnalysisRun,
+  prior: Record<string, unknown>
+): Record<string, unknown> {
+  const report =
+    stored.report && typeof stored.report === 'object'
+      ? (stored.report as Record<string, unknown>)
+      : {};
+  const book =
+    stored.result && typeof stored.result === 'object'
+      ? (stored.result as Record<string, unknown>)
+      : {};
+  const answer =
+    (typeof report.answer === 'string' && report.answer_from_result === true
+      ? report.answer
+      : '') ||
+    (typeof report.answer === 'string' ? report.answer : '') ||
+    '';
+  const letter =
+    (typeof book.letter_test === 'string' && book.letter_test.trim()) ||
+    (typeof prior.letter_test === 'string' && prior.letter_test.trim()) ||
+    '';
+  const title =
+    (typeof book.title === 'string' && book.title.trim()) ||
+    (typeof (report.meta as { title?: unknown } | undefined)?.title === 'string'
+      ? String((report.meta as { title?: string }).title)
+      : '') ||
+    (typeof prior.title === 'string' ? prior.title : '');
+  const line =
+    answer.trim() ||
+    (typeof book.lead === 'string' && book.lead.trim()) ||
+    (typeof prior.line === 'string' && !/pending|building the table|banner_table/i.test(prior.line)
+      ? prior.line
+      : '');
+  const themes = Array.isArray(book.themes) ? book.themes : prior.themes;
+  return {
+    ...prior,
+    pending: false,
+    ...(line ? { line } : { line: '' }),
+    ...(title ? { title } : {}),
+    ...(letter ? { letter_test: letter } : {}),
+    ...(Array.isArray(themes) && themes.length ? { themes } : {}),
+    ...(typeof book.audience_label === 'string' ? { audience_label: book.audience_label } : {}),
+    ...(typeof book.audience_n === 'number' ? { audience_n: book.audience_n } : {}),
+    ...(typeof book.weight_phrase === 'string' ? { weight_phrase: book.weight_phrase } : {}),
+  };
 }
 
 export function analysisEnvelopeFromStoredRun(
@@ -524,6 +632,8 @@ export function analysisEnvelopeFromStoredRun(
   return {
     ...previous,
     ok: true,
+    pending: false,
+    status: 'complete',
     analysis_type: stored.op || previous.analysis_type,
     request_body: stored.body || previous.request_body,
     result: stored.result,

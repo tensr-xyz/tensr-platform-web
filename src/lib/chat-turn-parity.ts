@@ -20,7 +20,29 @@ export type ChatTurnChange = {
   operation?: string;
   previousDatasetId?: string;
   currentDatasetId?: string;
+  /** Paper 9e: offer "See them" for row-removal edits. */
+  seeDropped?: boolean;
 };
+
+/** Generic fillers so a finished turn always offers three numbered next steps. */
+const NEXT_STEP_FILLERS: Array<{ label: string; prompt: string }> = [
+  {
+    label: 'What should I check next?',
+    prompt: 'What should I check next based on this result?',
+  },
+  {
+    label: 'Explain this result',
+    prompt: 'Explain this result in plain language, including what drives it and any caveats.',
+  },
+  {
+    label: 'Check the bases',
+    prompt: 'Check the bases for this result.',
+  },
+  {
+    label: 'Try another cut',
+    prompt: 'Show me another cut of this result.',
+  },
+];
 
 const LONG_RUN_MS = 8_000;
 
@@ -56,14 +78,23 @@ export function numberedNextStepsFromTurn(opts: {
   columnLabels?: string[];
   /** Report already has pinned findings — offer reshape follow-ups. */
   hasReportPins?: boolean;
+  /** Stored report / client deck already has pages — same reshape chips. */
+  hasReportDocument?: boolean;
 }): NumberedNextStep[] {
   const toolResults = opts.toolResults || [];
   const labels = (opts.columnLabels || []).map(label => label.trim()).filter(Boolean);
   const edits = chatTurnChangesFromToolResults(toolResults);
   const analysisTypes = analysisTypesFromToolResults(toolResults);
   const candidates: Array<{ label: string; prompt: string }> = [];
+  const thisTurnBuiltReport = turnBuiltReportPages(toolResults);
+  // Deck reshape chips only when this turn built a report, or the project already
+  // has one and this turn did not edit data (Paper 9e: after a recode, offer
+  // change/base chips — never stale board-deck prompts).
+  const reportReady =
+    thisTurnBuiltReport ||
+    ((Boolean(opts.hasReportPins) || Boolean(opts.hasReportDocument)) && edits.length === 0);
 
-  if (opts.hasReportPins) {
+  if (reportReady) {
     candidates.push({
       label: 'Board version (5 slides)',
       prompt:
@@ -105,19 +136,16 @@ export function numberedNextStepsFromTurn(opts: {
       label: 'Summarise what changed',
       prompt: 'Summarise every data change from this turn.',
     });
+    candidates.push({
+      label: 'Check the bases',
+      prompt: 'Check the bases after these changes.',
+    });
   }
 
   if ((opts.steps || []).some(step => /table|banner|crosstab/i.test(step))) {
     candidates.push({
       label: 'Add to a banner book',
       prompt: 'Add this table to a banner book.',
-    });
-  }
-
-  if (candidates.length < 3) {
-    candidates.push({
-      label: 'What should I check next?',
-      prompt: 'What should I check next based on this result?',
     });
   }
 
@@ -128,6 +156,15 @@ export function numberedNextStepsFromTurn(opts: {
     seen.add(key);
     return true;
   });
+
+  // QA: always surface three chips so typing 1 / 2 / 3 works after every finished turn.
+  for (const filler of NEXT_STEP_FILLERS) {
+    if (unique.length >= 3) break;
+    const key = filler.label.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(filler);
+  }
 
   return unique.slice(0, 3).map((item, index) => ({
     n: index + 1,
@@ -146,39 +183,220 @@ export function resolveNumberedNextStep(input: string, steps: NumberedNextStep[]
   return step?.prompt ?? null;
 }
 
+/** Edit / version procedures that create a working version (v2 name may be the procedure). */
+const EDIT_PROCEDURES = new Set([
+  'data_edit',
+  'recode',
+  'compute',
+  'filter',
+  'filter_apply',
+  'rename',
+  'rename_labels',
+  'set_labels',
+  'merge_small_categories',
+  'set_dont_know_missing',
+  'hide_questions',
+  'set_nets',
+  'set_routing',
+  'confirm_loop',
+  'fix_types',
+  'rake',
+  'weight',
+  'rim',
+  'set_active_weight',
+  'combine_weights',
+  'merge',
+  'merge_datasets',
+  'stack',
+  'fuse_waves',
+  'save_working_version',
+]);
+
+function entryProcedureName(entry: AgentLoopToolResult & Record<string, unknown>): string {
+  const args = entry.args && typeof entry.args === 'object' ? entry.args : null;
+  const result = entry.result && typeof entry.result === 'object' ? entry.result : null;
+  return String(
+    entry.procedure ||
+      args?.operation ||
+      args?.analysis_type ||
+      result?.operation ||
+      result?.analysis_type ||
+      entry.name ||
+      ''
+  )
+    .trim()
+    .toLowerCase();
+}
+
+function isChatTurnEditEntry(entry: AgentLoopToolResult & Record<string, unknown>): boolean {
+  const procedure = entryProcedureName(entry);
+  if (EDIT_PROCEDURES.has(procedure)) return true;
+  const producing = String(entry.producing_operation || entry.result?.producing_operation || '')
+    .trim()
+    .toLowerCase();
+  if (producing.startsWith('weight:')) return true;
+  // Slim / history payloads may only leave lineage ids.
+  if (String(entry.derived_dataset_id || '').trim()) return true;
+  const result = entry.result;
+  if (!result || typeof result !== 'object') return false;
+  if (String(result.derived_dataset_id || result.saved_dataset_id || '').trim()) return true;
+  const nested =
+    result.derived && typeof result.derived === 'object'
+      ? (result.derived as Record<string, unknown>)
+      : null;
+  return Boolean(String(nested?.dataset_id || '').trim());
+}
+
+function weightLabelFromResult(
+  result: Record<string, unknown>,
+  entry: Record<string, unknown>
+): string {
+  const vector =
+    result.weight_vector && typeof result.weight_vector === 'object'
+      ? (result.weight_vector as Record<string, unknown>)
+      : null;
+  const diagnostics =
+    vector?.diagnostics && typeof vector.diagnostics === 'object'
+      ? (vector.diagnostics as Record<string, unknown>)
+      : result.diagnostics && typeof result.diagnostics === 'object'
+        ? (result.diagnostics as Record<string, unknown>)
+        : null;
+  for (const raw of [
+    result.active_weight_label,
+    diagnostics?.weight_label,
+    vector?.label,
+    entry.active_weight_label,
+  ]) {
+    const label = String(raw || '').trim();
+    if (!label) continue;
+    // Never surface column codes (rake_weight, weight_2).
+    if (label.includes('_') && label === label.toLowerCase()) continue;
+    return label;
+  }
+  return '';
+}
+
+function isWeightVersionOperation(operation: string): boolean {
+  const key = operation.trim().toLowerCase();
+  return (
+    key === 'rake' ||
+    key === 'weight' ||
+    key === 'rim' ||
+    key === 'set_active_weight' ||
+    key === 'combine_weights' ||
+    key.startsWith('weight:')
+  );
+}
+
 /** Dataset edits from this turn, for a change list and undo. */
 export function chatTurnChangesFromToolResults(
   toolResults: AgentLoopToolResult[] | undefined
 ): ChatTurnChange[] {
   const out: ChatTurnChange[] = [];
   for (const entry of toolResults || []) {
-    if (entry.name !== 'data_edit') continue;
-    const result = entry.result;
-    if (!result || typeof result !== 'object') continue;
+    const entryRecord = entry as AgentLoopToolResult & Record<string, unknown>;
+    if (!isChatTurnEditEntry(entryRecord)) continue;
+    const result =
+      entry.result && typeof entry.result === 'object'
+        ? entry.result
+        : ({} as Record<string, unknown>);
     if (result.ok === false || result.refused === true) continue;
+    // Slim stream payloads put ids on the entry; full results keep them nested.
     const nested =
       result.derived && typeof result.derived === 'object'
         ? (result.derived as Record<string, unknown>)
         : null;
+    const entrySummary =
+      entryRecord.summary && typeof entryRecord.summary === 'object'
+        ? (entryRecord.summary as Record<string, unknown>)
+        : null;
+    const summary =
+      result.summary && typeof result.summary === 'object'
+        ? (result.summary as Record<string, unknown>)
+        : entrySummary;
     const currentDatasetId = String(
-      result.derived_dataset_id || nested?.dataset_id || result.dataset_id || ''
+      result.derived_dataset_id ||
+        result.saved_dataset_id ||
+        nested?.dataset_id ||
+        result.dataset_id ||
+        entryRecord.derived_dataset_id ||
+        ''
     ).trim();
+    const parentIds = result.parent_dataset_ids;
+    const firstParentId = Array.isArray(parentIds) ? String(parentIds[0] || '').trim() : '';
+    const args = entry.args && typeof entry.args === 'object' ? entry.args : null;
     const previousDatasetId = String(
-      result.parent_dataset_id || nested?.parent_dataset_id || entry.args?.dataset_id || ''
+      result.parent_dataset_id ||
+        nested?.parent_dataset_id ||
+        firstParentId ||
+        entryRecord.parent_dataset_id ||
+        args?.parent_dataset_id ||
+        ''
     ).trim();
-    const operation = String(result.operation || entry.args?.operation || '').trim();
-    const fromMarkdown = stripMarkdownBold(String(result.answer_markdown || '').trim());
-    const label =
-      fromMarkdown || (operation ? humanOperationLabel(operation) : '') || 'Edited the data';
-    if (!currentDatasetId && !previousDatasetId && !label) continue;
-    out.push({
-      label: label.slice(0, 160),
+    const operation = String(
+      result.operation ||
+        args?.operation ||
+        args?.analysis_type ||
+        entryRecord.procedure ||
+        result.analysis_type ||
+        entryRecord.producing_operation ||
+        ''
+    ).trim();
+    const weightLabel = weightLabelFromResult(result, entryRecord);
+    const fromMarkdown = stripMarkdownBold(
+      String(result.answer_markdown || summary?.line || entryRecord.answer_markdown || '').trim()
+    );
+    const versionSwitched = Boolean(
+      currentDatasetId && previousDatasetId && currentDatasetId !== previousDatasetId
+    );
+    // Need something the person can undo or at least read.
+    if (!currentDatasetId && !previousDatasetId && !fromMarkdown && !operation && !weightLabel) {
+      continue;
+    }
+    if (currentDatasetId && previousDatasetId && currentDatasetId === previousDatasetId) {
+      if (!fromMarkdown && !operation && !weightLabel) continue;
+    }
+
+    const ids = {
       operation: operation || undefined,
       previousDatasetId: previousDatasetId || undefined,
       currentDatasetId: currentDatasetId || undefined,
-    });
+    };
+
+    // Weight + new file version: two readable rows (QA / Paper 9e pattern).
+    if (isWeightVersionOperation(operation) && weightLabel && versionSwitched) {
+      const weightChange: ChatTurnChange = {
+        label: `New weight: ${weightLabel}`.slice(0, 160),
+        ...ids,
+      };
+      const versionChange: ChatTurnChange = {
+        label: 'File version switched',
+        ...ids,
+      };
+      out.push(weightChange, versionChange);
+      continue;
+    }
+
+    const label =
+      (weightLabel ? `New weight: ${weightLabel}` : '') ||
+      fromMarkdown ||
+      (operation ? humanOperationLabel(operation) : '') ||
+      'Edited the data';
+    const change: ChatTurnChange = {
+      label: label.slice(0, 160),
+      ...ids,
+    };
+    if (changeOffersSeeDropped(change)) change.seeDropped = true;
+    out.push(change);
   }
   return out;
+}
+
+/** True when Paper 9e should offer "See them" beside Undo (row removals). */
+export function changeOffersSeeDropped(change: ChatTurnChange): boolean {
+  const operation = (change.operation || '').toLowerCase();
+  if (operation === 'filter_apply' || operation === 'filter') return true;
+  return /\b(removed|dropped|exclud(?:e|ed|ing)?)\b/i.test(change.label);
 }
 
 /** First previous → last current pair for a single undo of the turn. */
@@ -215,9 +433,43 @@ export function formatChatTurnChangesHeadline(
   return `${count} ${noun} · saved as a new version`;
 }
 
+/** True when a long run finished while the tab was hidden (away banner). */
+export function chatRunFinishedWhileAway(opts: {
+  /** Override for tests; defaults to document.hidden. */
+  hidden?: boolean;
+  startedAt?: number;
+  minElapsedMs?: number;
+  now?: number;
+}): boolean {
+  if (typeof window === 'undefined') return false;
+  const hidden = opts.hidden ?? (typeof document !== 'undefined' ? document.hidden : false);
+  if (!hidden) return false;
+  const minElapsed = opts.minElapsedMs ?? LONG_RUN_MS;
+  if (opts.startedAt != null) {
+    const now = opts.now ?? Date.now();
+    if (now - opts.startedAt < minElapsed) return false;
+  }
+  return true;
+}
+
+/**
+ * Ask for desktop notification permission while the tab is visible (before a
+ * long run finishes in the background).
+ */
+export function ensureChatNotificationPermission(): void {
+  if (typeof window === 'undefined') return;
+  if (!('Notification' in window)) return;
+  if (Notification.permission !== 'default') return;
+  try {
+    void Notification.requestPermission();
+  } catch {
+    /* ignore */
+  }
+}
+
 /**
  * Browser notification when a long chat run finishes and the tab is in the
- * background. Returns true when a notification was shown.
+ * background. Returns true when a notification was shown (or a notify stub ran).
  */
 export function notifyChatRunFinished(opts: {
   title: string;
@@ -229,14 +481,7 @@ export function notifyChatRunFinished(opts: {
   now?: number;
   notify?: (title: string, options?: NotificationOptions) => void;
 }): boolean {
-  if (typeof window === 'undefined') return false;
-  const hidden = opts.hidden ?? (typeof document !== 'undefined' ? document.hidden : false);
-  if (!hidden) return false;
-  const minElapsed = opts.minElapsedMs ?? LONG_RUN_MS;
-  if (opts.startedAt != null) {
-    const now = opts.now ?? Date.now();
-    if (now - opts.startedAt < minElapsed) return false;
-  }
+  if (!chatRunFinishedWhileAway(opts)) return false;
 
   const show = (fire: (title: string, options?: NotificationOptions) => void) => {
     fire(opts.title, {
@@ -249,7 +494,7 @@ export function notifyChatRunFinished(opts: {
     show(opts.notify);
     return true;
   }
-  if (!('Notification' in window)) return false;
+  if (typeof window === 'undefined' || !('Notification' in window)) return false;
   if (Notification.permission === 'denied') return false;
   if (Notification.permission === 'granted') {
     show((title, options) => {
@@ -262,6 +507,7 @@ export function notifyChatRunFinished(opts: {
     return true;
   }
   if (Notification.permission === 'default') {
+    // Prefer asking while visible via ensureChatNotificationPermission; still try.
     void Notification.requestPermission().then(permission => {
       if (permission === 'granted') {
         try {
@@ -271,8 +517,7 @@ export function notifyChatRunFinished(opts: {
         }
       }
     });
-    // Permission prompt started; treat as handled for this finish.
-    return true;
+    return false;
   }
   return false;
 }
@@ -289,8 +534,28 @@ function analysisTypesFromToolResults(toolResults: AgentLoopToolResult[]): strin
   return out;
 }
 
+/** True when this turn already filled Report pages (client deck), so reshape chips apply. */
+function turnBuiltReportPages(toolResults: AgentLoopToolResult[]): boolean {
+  for (const entry of toolResults) {
+    const result = entry.result;
+    if (!result || typeof result !== 'object') continue;
+    const procedure = String(entry.name || result.procedure || '').trim();
+    const nested = String(result.procedure || '').trim();
+    if (procedure !== 'build_client_deck' && nested !== 'build_client_deck') continue;
+    if (result.ok === false) continue;
+    const pages = result.report_pages;
+    if (typeof pages === 'number' && pages > 0) return true;
+    if (result.document && typeof result.document === 'object') return true;
+    if (result.status === 'complete') return true;
+  }
+  return false;
+}
+
 function humanOperationLabel(operation: string): string {
-  const cleaned = operation.replace(/_/g, ' ').trim();
+  const cleaned = operation
+    .replace(/^weight:/i, '')
+    .replace(/_/g, ' ')
+    .trim();
   if (!cleaned) return 'Edited the data';
   return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
 }

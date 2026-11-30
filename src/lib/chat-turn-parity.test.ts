@@ -1,4 +1,6 @@
 import {
+  changeOffersSeeDropped,
+  chatRunFinishedWhileAway,
   chatTurnChangesFromToolResults,
   chatTurnUndoTarget,
   formatChatTurnChangesHeadline,
@@ -63,7 +65,42 @@ describe('numberedNextStepsFromTurn', () => {
         },
       ],
     });
+    expect(steps).toHaveLength(3);
     expect(steps.some(step => step.label === 'Summarise what changed')).toBe(true);
+  });
+
+  it('keeps edit chips when the project already has a report (no stale deck prompts)', () => {
+    const steps = numberedNextStepsFromTurn({
+      hasReportPins: true,
+      toolResults: [
+        {
+          name: 'data_edit',
+          args: { operation: 'recode', dataset_id: 'parent' },
+          result: {
+            ok: true,
+            executed: true,
+            operation: 'recode',
+            answer_markdown: 'New variable visit_group from Visit frequency.',
+            parent_dataset_id: 'parent',
+            derived_dataset_id: 'child',
+          },
+        },
+      ],
+    });
+    expect(steps).toHaveLength(3);
+    expect(steps.map(step => step.label)).not.toContain('Board version (5 slides)');
+    expect(steps.some(step => step.label === 'Summarise what changed')).toBe(true);
+    expect(steps.some(step => step.label === 'Check the bases')).toBe(true);
+  });
+
+  it('pads to three next steps after a plain reply', () => {
+    const steps = numberedNextStepsFromTurn({
+      hasOutput: false,
+      steps: ['Reading the request'],
+    });
+    expect(steps).toHaveLength(3);
+    expect(steps.map(step => step.n)).toEqual([1, 2, 3]);
+    expect(steps[0]?.label).toBe('What should I check next?');
   });
 
   it('offers board / short / audience reshape when the report has pins', () => {
@@ -76,6 +113,23 @@ describe('numberedNextStepsFromTurn', () => {
       'Refine for an audience',
     ]);
     expect(steps[0]?.prompt).toMatch(/5 slide/i);
+  });
+
+  it('offers reshape after a client deck fills the report', () => {
+    const steps = numberedNextStepsFromTurn({
+      toolResults: [
+        {
+          name: 'build_client_deck',
+          args: {},
+          result: { ok: true, procedure: 'build_client_deck', report_pages: 12 },
+        },
+      ],
+    });
+    expect(steps.map(step => step.label)).toEqual([
+      'Board version (5 slides)',
+      'Short version',
+      'Refine for an audience',
+    ]);
   });
 });
 
@@ -132,6 +186,80 @@ describe('chatTurnChangesFromToolResults', () => {
     });
   });
 
+  it('reads parent ids from slim stream payloads and marks row drops', () => {
+    const changes = chatTurnChangesFromToolResults([
+      {
+        name: 'data_edit',
+        parent_dataset_id: 'v0',
+        derived_dataset_id: 'v1',
+        result: {
+          ok: true,
+          executed: true,
+          operation: 'filter_apply',
+          answer_markdown: 'Removed 12 respondents (name contains "test").',
+          derived_dataset_id: 'v1',
+          derived: { dataset_id: 'v1', parent_dataset_id: 'v0' },
+        },
+      } as never,
+    ]);
+    expect(changes).toEqual([
+      {
+        label: 'Removed 12 respondents (name contains "test").',
+        operation: 'filter_apply',
+        previousDatasetId: 'v0',
+        currentDatasetId: 'v1',
+        seeDropped: true,
+      },
+    ]);
+    expect(changeOffersSeeDropped(changes[0]!)).toBe(true);
+  });
+
+  it('lists a v2 recode named by procedure (slim / history shape)', () => {
+    const changes = chatTurnChangesFromToolResults([
+      {
+        name: 'recode',
+        procedure: 'recode',
+        derived_dataset_id: 'v1',
+        parent_dataset_id: 'v0',
+        result: {
+          ok: true,
+          executed: true,
+          operation: 'recode',
+          answer_markdown: 'Recoded profession into two groups.',
+          derived_dataset_id: 'v1',
+          parent_dataset_id: 'v0',
+        },
+      } as never,
+    ]);
+    expect(changes).toEqual([
+      {
+        label: 'Recoded profession into two groups.',
+        operation: 'recode',
+        previousDatasetId: 'v0',
+        currentDatasetId: 'v1',
+      },
+    ]);
+  });
+
+  it('lists lineage-only entries when result is missing', () => {
+    const changes = chatTurnChangesFromToolResults([
+      {
+        name: 'recode',
+        derived_dataset_id: 'child',
+        parent_dataset_id: 'parent',
+        args: { analysis_type: 'recode', operation: 'recode' },
+      } as never,
+    ]);
+    expect(changes).toEqual([
+      {
+        label: 'Recode',
+        operation: 'recode',
+        previousDatasetId: 'parent',
+        currentDatasetId: 'child',
+      },
+    ]);
+  });
+
   it('skips refused edits', () => {
     expect(
       chatTurnChangesFromToolResults([
@@ -141,6 +269,66 @@ describe('chatTurnChangesFromToolResults', () => {
         },
       ])
     ).toEqual([]);
+  });
+
+  it('lists a rake as new weight + file version switched', () => {
+    const changes = chatTurnChangesFromToolResults([
+      {
+        name: 'run_analysis',
+        args: { analysis_type: 'rake', dataset_id: 'parent' },
+        result: {
+          ok: true,
+          analysis_type: 'rake',
+          derived_dataset_id: 'child',
+          parent_dataset_id: 'parent',
+          weight_vector: {
+            column: 'rake_weight',
+            diagnostics: { weight_label: 'Raked weight' },
+          },
+        },
+      },
+    ]);
+    expect(changes).toEqual([
+      {
+        label: 'New weight: Raked weight',
+        operation: 'rake',
+        previousDatasetId: 'parent',
+        currentDatasetId: 'child',
+      },
+      {
+        label: 'File version switched',
+        operation: 'rake',
+        previousDatasetId: 'parent',
+        currentDatasetId: 'child',
+      },
+    ]);
+    expect(chatTurnUndoTarget(changes)).toEqual({
+      previousDatasetId: 'parent',
+      currentDatasetId: 'child',
+    });
+  });
+
+  it('lists a slim rake lineage row without stripping ids', () => {
+    const changes = chatTurnChangesFromToolResults([
+      {
+        name: 'run_analysis',
+        procedure: 'rake',
+        derived_dataset_id: 'child',
+        parent_dataset_id: 'parent',
+        result: {
+          ok: true,
+          operation: 'rake',
+          derived_dataset_id: 'child',
+          parent_dataset_id: 'parent',
+          active_weight_label: 'Raked weight',
+          answer_markdown: 'New weight: Raked weight',
+        },
+      } as never,
+    ]);
+    expect(changes.map(change => change.label)).toEqual([
+      'New weight: Raked weight',
+      'File version switched',
+    ]);
   });
 
   it('formats the Paper 9e changes headline', () => {
@@ -191,6 +379,13 @@ describe('notifyChatRunFinished', () => {
       })
     ).toBe(true);
     expect(shown).toEqual(['Tensr finished a chat reply']);
+    expect(
+      chatRunFinishedWhileAway({
+        hidden: true,
+        startedAt,
+        now: startedAt + 9_000,
+      })
+    ).toBe(true);
 
     expect(
       notifyChatRunFinished({

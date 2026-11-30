@@ -17,9 +17,14 @@ import { invalidateReportDocument, projectQueryKeys } from '@/lib/project-query-
 import {
   addPage,
   applyDefaultLabels,
+  applyPageTemplate,
   copyStyles,
+  cssFontStack,
   deletePage,
   documentFromPins,
+  duplicatePage,
+  fitDocumentTextFrames,
+  fitPageTextFrames,
   hideTableRow,
   insertDynamicText,
   insertPageNumber,
@@ -35,12 +40,18 @@ import {
   reorderTableRows,
   reportDocumentForApi,
   resolveTextHref,
+  savePageAsTemplate,
   setDefaultLabels,
+  setDocumentTheme,
   setObjectBinding,
   setObjectText,
   setObjectTextStyle,
+  setPageHidden,
+  setPageLayout,
   setTableRules,
   setTableStyle,
+  tablePreviewFootnote,
+  tablePreviewTitle,
   type DefaultLabels,
   type ListStyle,
   type PinLike,
@@ -55,11 +66,24 @@ import {
 import {
   HOUSE_STYLE_OPTIONS,
   TABLE_RULE_CATALOG,
+  applyTablePresentation,
   tableRuleLabel,
+  tableRuleSkipReason,
   tableStylePresetLabel,
   type TableRule,
   type TableStylePreset,
 } from '@/lib/table-presentation';
+import { ReportLayoutPicker } from '@/components/flow/report-layout-picker';
+import { ReportThemePanel } from '@/components/flow/report-theme-panel';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/rest';
+import { Segmented } from '@/components/ui/segmented';
+import { chartFromBannerBook } from '@/lib/flow-result-charts';
+import { getPageLayout } from '@/lib/report-theme';
+import {
+  clientBaseFooterFromTable,
+  isBaseChartLabel,
+  slideTableFromRunTable,
+} from '@/components/flow/run-document';
 
 const STYLE_PRESETS: { id: string; label: string; style: Partial<TextBoxStyle> }[] = [
   { id: 'headline', label: 'Headline', style: { fontFamily: 'Inter', fontSizePt: 22, bold: true } },
@@ -85,8 +109,19 @@ function emptyDocument(): ReportDocument {
   return addPage(normalizeReportDocument({}), { title: 'Page 1', layoutId: 'title_and_content' });
 }
 
+/** No saved pages and no pins — keep the Slides chrome, do not invent a blank page. */
+function emptyShell(): ReportDocument {
+  return normalizeReportDocument({});
+}
+
 function ensurePages(document: ReportDocument): ReportDocument {
   return document.pages.length ? document : emptyDocument();
+}
+
+function materializeForFirstPaint(document: ReportDocument): ReportDocument {
+  const firstId = document.pages[0]?.id;
+  if (!firstId) return document;
+  return fitPageTextFrames(document, firstId);
 }
 
 function objectPlainText(obj: ReportObject): string {
@@ -158,6 +193,48 @@ function defaultCellKeys(table: ReportObject | null, defaults: DefaultLabels) {
   return { rowKey, colKey };
 }
 
+const YES_NO_POSITIVE = /^(yes|y|true|agree|aware|selected)$/i;
+const YES_NO_NEGATIVE = /^(no|n|false|disagree|not aware|unaware|not selected)$/i;
+
+/** Yes/No (and Selected/Not selected) pairs lead with the affirmative row. */
+export function preferAffirmativeRowFirst<T extends { label?: string; kind?: string }>(
+  rows: T[]
+): T[] {
+  const values = rows.filter(row => {
+    const kind = String(row.kind || 'value');
+    return kind === 'value' || kind === '';
+  });
+  if (values.length !== 2) return rows;
+  const [first, second] = values;
+  const a = String(first?.label || '').trim();
+  const b = String(second?.label || '').trim();
+  if (!YES_NO_NEGATIVE.test(a) || !YES_NO_POSITIVE.test(b)) return rows;
+  const firstAt = rows.indexOf(first!);
+  const secondAt = rows.indexOf(second!);
+  if (firstAt < 0 || secondAt < 0 || firstAt === secondAt) return rows;
+  const next = [...rows];
+  next[firstAt] = second!;
+  next[secondAt] = first!;
+  return next;
+}
+
+/** Format one cell for the page preview. Rank/difference are not percents. */
+export function formatPreviewCell(value: unknown, columnKind: string | null | undefined): string {
+  if (value == null || value === '') return '—';
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n)) return '—';
+  const kind = String(columnKind || '')
+    .trim()
+    .toLowerCase();
+  if (kind === 'rank') return String(Math.round(n));
+  if (kind === 'difference') {
+    const rounded = Math.round(n * 10) / 10;
+    if (rounded > 0) return `+${rounded}`;
+    return String(rounded);
+  }
+  return `${Math.round(n * 10) / 10}%`;
+}
+
 /** Compact percent grid from a saved banner book. Never invents placeholder rows. */
 export function previewGridFromBannerBook(
   book: Record<string, unknown> | null | undefined
@@ -165,30 +242,40 @@ export function previewGridFromBannerBook(
   if (!book || typeof book !== 'object') return [];
   const banners = (Array.isArray(book.banner_columns) ? book.banner_columns : []).filter(
     col => col && typeof col === 'object'
-  ) as Array<{ id?: string; label?: string }>;
+  ) as Array<{ id?: string; label?: string; kind?: string }>;
   const header = ['', ...banners.map(col => String(col.label || col.id || '').trim() || 'Column')];
   const rowsOut: string[][] = [header];
-
-  const formatPct = (value: unknown): string => {
-    const n = Number(value);
-    if (!Number.isFinite(n)) return '—';
-    return `${Math.round(n * 10) / 10}%`;
-  };
+  const kindById = new Map(
+    banners.map(
+      col =>
+        [
+          String(col.id || ''),
+          String(col.kind || '')
+            .trim()
+            .toLowerCase(),
+        ] as const
+    )
+  );
 
   const bookRows = Array.isArray(book.rows) ? book.rows : [];
   if (bookRows.length) {
-    for (const raw of bookRows.slice(0, 12)) {
-      if (!raw || typeof raw !== 'object') continue;
-      const row = raw as {
+    const ordered = preferAffirmativeRowFirst(
+      bookRows.filter(raw => raw && typeof raw === 'object') as Array<{
         label?: string;
         id?: string;
         kind?: string;
-        cells?: Array<{ banner_id?: string; percent?: number | null }>;
-      };
+        cells?: Array<{ banner_id?: string; percent?: number | null; kind?: string }>;
+      }>
+    );
+    for (const row of ordered.slice(0, 12)) {
       if (String(row.kind || '') === 'header') continue;
       const cells = Array.isArray(row.cells) ? row.cells : [];
       const byBanner = new Map(
-        cells.map(cell => [String(cell.banner_id || ''), formatPct(cell.percent)] as const)
+        cells.map(cell => {
+          const bannerId = String(cell.banner_id || '');
+          const kind = String(cell.kind || kindById.get(bannerId) || '');
+          return [bannerId, formatPreviewCell(cell.percent, kind)] as const;
+        })
       );
       rowsOut.push([
         String(row.label || row.id || '').trim() || 'Row',
@@ -205,6 +292,7 @@ export function previewGridFromBannerBook(
     stub_label?: string;
     banner_id?: string;
     percent?: number | null;
+    kind?: string;
   }>;
   if (!cells.length || !banners.length) return [];
   const stubOrder: string[] = [];
@@ -226,31 +314,412 @@ export function previewGridFromBannerBook(
             String(cell.stub_row_id || cell.stub_label || '') === stubId &&
             String(cell.banner_id || '') === String(col.id || '')
         );
-        return hit ? formatPct(hit.percent) : '—';
+        if (!hit) return '—';
+        const kind = String(hit.kind || kindById.get(String(col.id || '')) || '');
+        return formatPreviewCell(hit.percent, kind);
       }),
     ]);
   }
   return rowsOut.length > 1 ? rowsOut : [];
 }
 
-function TableObjectPreview({
+/** Apply object rules/edits then build the page preview grid. */
+export function previewGridForTableObject(
+  book: Record<string, unknown> | null | undefined,
+  obj: Pick<ReportObject, 'tableStyle' | 'tableRules' | 'tableEdits'>
+): string[][] {
+  if (!book || typeof book !== 'object') return [];
+  return previewGridFromBannerBook(
+    applyTablePresentation(book, {
+      style: obj.tableStyle,
+      rules: obj.tableRules,
+      edits: obj.tableEdits,
+    })
+  );
+}
+
+function RunTableGrid({
+  rows,
+  style,
+  banded,
+  minimal,
+}: {
+  rows: string[][];
+  style: ReportObject['tableStyle'];
+  banded: boolean;
+  minimal: boolean;
+}) {
+  return (
+    <table
+      style={{
+        fontFamily: cssFontStack(style.fontFamily),
+        fontSize: `${Math.max(8, style.fontSizePt - 1)}pt`,
+        color: style.bodyColor,
+        borderColor: style.borderColor,
+        borderWidth: minimal ? 0 : style.borderWidthPt,
+      }}
+    >
+      <tbody>
+        {rows.map((row, rowIndex) => (
+          <tr key={rowIndex}>
+            {row.map((cell, colIndex) => {
+              const isHeader = rowIndex === 0;
+              const shade = banded && !isHeader && rowIndex % 2 === 0;
+              return (
+                <td
+                  key={colIndex}
+                  style={{
+                    background: isHeader ? style.headerFill : shade ? '#F6F6F3' : style.bodyFill,
+                    color: isHeader ? style.headerColor : style.bodyColor,
+                    borderColor: style.borderColor,
+                    fontWeight: isHeader ? 600 : 400,
+                    // Correlation cells put p and n under r; keep short labels readable.
+                    whiteSpace: String(cell || '').includes('\n') ? 'pre-line' : undefined,
+                  }}
+                >
+                  {cell}
+                </td>
+              );
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/**
+ * Page-table grid from analysis-run tables: axes show variable labels, never
+ * bare indexes. Expands a legacy Columns key when the matrix was numbered.
+ * Crosstab slides drop base rows and idx tails; Total+audience keeps both headers.
+ */
+export function labelledPageTableFromRunTables(
+  tables: Array<{ title?: string; columns?: string[]; rows?: string[][] }> | null | undefined,
+  options?: { audienceLabel?: string }
+): { title: string; rows: string[][]; baseFooter?: string } | null {
+  if (!Array.isArray(tables) || !tables.length) return null;
+  const keyMap = new Map<string, string>();
+  for (const table of tables) {
+    if (String(table?.title || '').trim() !== 'Columns') continue;
+    for (const row of table.rows || []) {
+      if (!Array.isArray(row) || row.length < 2) continue;
+      const number = String(row[0] ?? '').trim();
+      const label = String(row[1] ?? '').trim();
+      if (number && label) keyMap.set(number, label);
+    }
+  }
+  const primary =
+    tables.find(table => {
+      const title = String(table?.title || '').trim();
+      return title && title !== 'Columns';
+    }) || tables[0];
+  if (!primary) return null;
+  const resolve = (cell: unknown): string => {
+    const text = cell == null ? '' : String(cell);
+    const trimmed = text.trim();
+    return keyMap.get(trimmed) || text;
+  };
+  const resolvedRaw = {
+    title: String(primary.title || '').trim(),
+    columns: (primary.columns || []).map(resolve),
+    rows: (primary.rows || []).map(row => {
+      if (!Array.isArray(row) || !row.length) return [] as string[];
+      return [resolve(row[0]), ...row.slice(1).map(cell => (cell == null ? '' : String(cell)))];
+    }),
+  };
+  // Drop empty / "*" significance spacer columns from legacy engine matrices.
+  const keepIndexes = resolvedRaw.columns
+    .map((column, index) => ({ column, index }))
+    .filter(({ column, index }) => index === 0 || (column.trim() !== '' && column.trim() !== '*'))
+    .map(({ index }) => index);
+  const resolved = {
+    title: resolvedRaw.title,
+    columns: keepIndexes.map(index => resolvedRaw.columns[index] || ''),
+    rows: resolvedRaw.rows.map(row => keepIndexes.map(index => row[index] || '')),
+  };
+  const hasBaseRows = resolved.rows.some(row => isBaseChartLabel((row[0] || '').trim()));
+  const shareHeaders = resolved.columns.filter(
+    (column, index) => index > 0 && !/\bindex\b|idx\b/i.test(column)
+  );
+  if (hasBaseRows || shareHeaders.length > 1 || options?.audienceLabel) {
+    const slide = slideTableFromRunTable(resolved, { audienceLabel: options?.audienceLabel });
+    if (slide) {
+      return {
+        title: slide.title,
+        rows: [slide.columns, ...slide.rows],
+        baseFooter: clientBaseFooterFromTable(resolved, {
+          audienceLabel: options?.audienceLabel,
+        }),
+      };
+    }
+  }
+  if (!resolved.columns.length && !resolved.rows.length) return null;
+  return {
+    title: resolved.title,
+    rows: resolved.columns.length ? [resolved.columns, ...resolved.rows] : resolved.rows,
+  };
+}
+
+function AnalysisRunTablePreview({
+  runId,
+  style,
+  banded,
+  minimal,
+  pinFooter,
+}: {
+  runId: string;
+  style: ReportObject['tableStyle'];
+  banded: boolean;
+  minimal: boolean;
+  pinFooter?: string;
+}) {
+  const [rows, setRows] = useState<string[][] | null>(null);
+  const [title, setTitle] = useState('');
+  const [footer, setFooter] = useState('');
+  const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
+  useEffect(() => {
+    let live = true;
+    void import('@/lib/analysis-runs').then(({ fetchAnalysisRun }) =>
+      fetchAnalysisRun(runId).then(run => {
+        if (!live) return;
+        if (!run) {
+          setPhase('error');
+          return;
+        }
+        void import('@/components/flow/run-document').then(({ runDocument }) => {
+          if (!live) return;
+          const document = runDocument({
+            op: run.op,
+            title: run.report?.meta?.title,
+            report: run.report,
+            result: run.result,
+            created_at: run.created_at,
+          });
+          const audienceMatch = document.summary.match(
+            /(?:among|for|audience[:\s]+)\s*([^.(]{3,80}?)(?:\.|,|$)/i
+          );
+          const labelled = labelledPageTableFromRunTables(document.tables, {
+            audienceLabel: audienceMatch?.[1]?.trim() || '',
+          });
+          if (!labelled?.rows.length) {
+            setPhase('error');
+            return;
+          }
+          setTitle(labelled.title || document.title || '');
+          setRows(labelled.rows);
+          setFooter(labelled.baseFooter || '');
+          setPhase('ready');
+        });
+      })
+    );
+    return () => {
+      live = false;
+    };
+  }, [runId]);
+  if (phase === 'loading') {
+    return (
+      <div className="report-editor-table-skeleton" aria-busy="true" aria-label="Loading table">
+        <div className="report-editor-table-skeleton-bar" />
+        <div className="report-editor-table-skeleton-bar" />
+        <div className="report-editor-table-skeleton-bar" />
+      </div>
+    );
+  }
+  if (phase === 'error' || !rows?.length) {
+    return <p className="report-editor-table-empty">Could not load this table.</p>;
+  }
+  const caption = (pinFooter || footer || '').trim();
+  return (
+    <div className="report-editor-table-preview" data-preset={style.preset} data-phase="ready">
+      {title ? <p className="report-editor-table-title">{title}</p> : null}
+      <RunTableGrid rows={rows} style={style} banded={banded} minimal={minimal} />
+      {caption ? <p className="report-editor-chart-footer">{caption}</p> : null}
+    </div>
+  );
+}
+
+/** Share bars for a slide chart: one series on Total, or categories of a multi-stub Yes chart. */
+export function shareBarsFromBannerBook(
+  book: Record<string, unknown> | null | undefined
+): Array<{ label: string; percent: number }> {
+  if (!book || typeof book !== 'object') return [];
+  const chart = chartFromBannerBook(book);
+  if (chart && chart.kind === 'bar_grouped') {
+    const categories = Array.isArray(chart.categories) ? chart.categories.map(String) : [];
+    const series = Array.isArray(chart.series) ? chart.series : [];
+    if (series.length === 1 && categories.length) {
+      const values = Array.isArray(series[0]?.values) ? series[0]!.values : [];
+      return preferAffirmativeRowFirst(
+        categories.map((label, index) => ({
+          label,
+          kind: 'value',
+          percent: Number(values[index]) || 0,
+        }))
+      ).map(item => ({ label: item.label, percent: item.percent }));
+    }
+    if (categories.length <= 1 && series.length) {
+      return preferAffirmativeRowFirst(
+        series.map(item => ({
+          label: String(item?.name || '').trim() || 'Series',
+          kind: 'value',
+          percent: Number(Array.isArray(item?.values) ? item.values[0] : 0) || 0,
+        }))
+      ).map(item => ({ label: item.label, percent: item.percent }));
+    }
+  }
+  const banners = (Array.isArray(book.banner_columns) ? book.banner_columns : []).filter(
+    col => col && typeof col === 'object'
+  ) as Array<{ id?: string }>;
+  const totalId =
+    banners.find(col => String(col.id || '') === 'total')?.id ||
+    (banners.length === 1 ? String(banners[0]?.id || '') : '');
+  if (!totalId) return [];
+  const rows = preferAffirmativeRowFirst(
+    (Array.isArray(book.rows) ? book.rows : []).filter(
+      row => row && typeof row === 'object'
+    ) as Array<{
+      label?: string;
+      kind?: string;
+      cells?: Array<{ banner_id?: string; percent?: number | null }>;
+    }>
+  );
+  const bars: Array<{ label: string; percent: number }> = [];
+  for (const row of rows) {
+    const kind = String(row.kind || 'value');
+    if (['header', 'base', 'mean', 'net', 'sd'].includes(kind)) continue;
+    const label = String(row.label || '').trim();
+    if (!label) continue;
+    const cell = (Array.isArray(row.cells) ? row.cells : []).find(
+      item => String(item.banner_id || '') === totalId
+    );
+    const percent = Number(cell?.percent);
+    if (!Number.isFinite(percent)) continue;
+    bars.push({ label, percent });
+  }
+  return bars.slice(0, 12);
+}
+
+function ChartObjectPreview({
   obj,
+  pins,
   datasetId,
   pageId,
 }: {
   obj: ReportObject;
+  pins: PinLike[];
   datasetId: string | null;
   pageId: string;
+}) {
+  const pin =
+    pins.find(
+      item =>
+        (obj.pinId && String(item.id || '') === obj.pinId) ||
+        (obj.runId && String(item.runId || item.run_id || '') === obj.runId)
+    ) || null;
+  const specId = String(obj.tableSpecId || '').trim();
+  const tableQuery = usePageTableBook(datasetId, pageId, specId);
+  const pinBars = (pin?.bars || []).filter(bar => {
+    const label = String(bar?.label || '').trim();
+    return label && !isBaseChartLabel(label);
+  });
+  const liveBars = useMemo(
+    () => (tableQuery.data ? shareBarsFromBannerBook(tableQuery.data) : []),
+    [tableQuery.data]
+  );
+  const bars = pinBars.length ? pinBars : liveBars;
+  const baseFooter = String(
+    (pin as { baseFooter?: string; base_footer?: string } | null)?.baseFooter ||
+      (pin as { baseFooter?: string; base_footer?: string } | null)?.base_footer ||
+      ''
+  ).trim();
+  if (!bars.length) {
+    if (specId && datasetId && tableQuery.isPending) {
+      return (
+        <div className="report-editor-table-skeleton" aria-busy="true" aria-label="Loading chart">
+          <div className="report-editor-table-skeleton-bar" />
+          <div className="report-editor-table-skeleton-bar" />
+          <div className="report-editor-table-skeleton-bar" />
+        </div>
+      );
+    }
+    return <span className="report-editor-object-label">{kindLabel(obj.kind)}</span>;
+  }
+  return (
+    <div className="report-editor-chart-preview" aria-label="Chart">
+      {bars.map((bar, index) => {
+        const percent = Number(bar.percent) || 0;
+        return (
+          <div key={`${bar.label}-${index}`} className="report-editor-chart-row">
+            <div className="report-editor-chart-label">
+              <span>{bar.label}</span>
+              <span>{percent.toFixed(1)}%</span>
+            </div>
+            <div className="report-editor-chart-track">
+              <div
+                className="report-editor-chart-bar"
+                style={{ width: `${Math.max(0, Math.min(100, percent))}%` }}
+              />
+            </div>
+          </div>
+        );
+      })}
+      {baseFooter ? <p className="report-editor-chart-footer">{baseFooter}</p> : null}
+    </div>
+  );
+}
+
+function TableObjectPreview({
+  obj,
+  datasetId,
+  pageId,
+  pins,
+}: {
+  obj: ReportObject;
+  datasetId: string | null;
+  pageId: string;
+  pins?: PinLike[];
 }) {
   const style = obj.tableStyle;
   const banded = style.preset === 'banded';
   const minimal = style.preset === 'compact';
   const specId = String(obj.tableSpecId || '').trim();
+  const runId = String(obj.runId || '').trim();
+  const pin =
+    (pins || []).find(
+      item =>
+        (obj.pinId && String(item.id || '') === obj.pinId) ||
+        (obj.runId && String(item.runId || item.run_id || '') === obj.runId)
+    ) || null;
+  const pinFooter = String(
+    (pin as { baseFooter?: string; base_footer?: string } | null)?.baseFooter ||
+      (pin as { baseFooter?: string; base_footer?: string } | null)?.base_footer ||
+      ''
+  ).trim();
   const tableQuery = usePageTableBook(datasetId, pageId, specId);
   const rows = useMemo(() => {
     if (!tableQuery.data) return [] as string[][];
-    return previewGridFromBannerBook(tableQuery.data);
-  }, [tableQuery.data]);
+    return previewGridForTableObject(tableQuery.data, obj);
+  }, [tableQuery.data, obj.tableRules, obj.tableEdits, obj.tableStyle]);
+  const questionTitle = useMemo(
+    () => (tableQuery.data ? tablePreviewTitle(tableQuery.data) : ''),
+    [tableQuery.data]
+  );
+  const footnote = useMemo(
+    () => (tableQuery.data ? tablePreviewFootnote(tableQuery.data) : ''),
+    [tableQuery.data]
+  );
+  // Analysis-run tables (Add to report) have a run id but no saved table spec.
+  if (!specId && runId) {
+    return (
+      <AnalysisRunTablePreview
+        runId={runId}
+        style={style}
+        banded={banded}
+        minimal={minimal}
+        pinFooter={pinFooter}
+      />
+    );
+  }
   const phase: 'idle' | 'loading' | 'ready' | 'error' =
     !specId || !datasetId
       ? 'idle'
@@ -262,61 +731,30 @@ function TableObjectPreview({
             ? 'ready'
             : 'error';
 
-  const ruleCount = obj.tableRules.filter(rule => rule.enabled).length;
   const showGrid = phase === 'ready' && rows.length > 0;
+
   return (
     <div className="report-editor-table-preview" data-preset={style.preset} data-phase={phase}>
+      {questionTitle && (showGrid || phase === 'error') ? (
+        <p className="report-editor-table-title">{questionTitle}</p>
+      ) : null}
       {showGrid ? (
-        <table
-          style={{
-            fontFamily: style.fontFamily,
-            fontSize: `${Math.max(8, style.fontSizePt - 1)}pt`,
-            color: style.bodyColor,
-            borderColor: style.borderColor,
-            borderWidth: minimal ? 0 : style.borderWidthPt,
-          }}
-        >
-          <tbody>
-            {rows.map((row, rowIndex) => (
-              <tr key={rowIndex}>
-                {row.map((cell, colIndex) => {
-                  const isHeader = rowIndex === 0;
-                  const shade = banded && !isHeader && rowIndex % 2 === 0;
-                  return (
-                    <td
-                      key={colIndex}
-                      style={{
-                        background: isHeader
-                          ? style.headerFill
-                          : shade
-                            ? '#F6F6F3'
-                            : style.bodyFill,
-                        color: isHeader ? style.headerColor : style.bodyColor,
-                        borderColor: style.borderColor,
-                        fontWeight: isHeader ? 600 : 400,
-                      }}
-                    >
-                      {cell}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <RunTableGrid rows={rows} style={style} banded={banded} minimal={minimal} />
+      ) : phase === 'loading' ? (
+        <div className="report-editor-table-skeleton" aria-busy="true" aria-label="Loading table">
+          <div className="report-editor-table-skeleton-bar" />
+          <div className="report-editor-table-skeleton-bar" />
+          <div className="report-editor-table-skeleton-bar" />
+          <div className="report-editor-table-skeleton-bar" />
+        </div>
       ) : (
         <p className="report-editor-table-empty">
-          {phase === 'loading'
-            ? 'Loading table…'
-            : phase === 'error'
-              ? 'Could not load this table.'
-              : 'Link a saved table to preview numbers.'}
+          {phase === 'error'
+            ? 'Could not load this table.'
+            : 'Link a saved table to preview numbers.'}
         </p>
       )}
-      <span className="report-editor-table-meta">
-        {tableStylePresetLabel(style.preset)}
-        {ruleCount ? ` · ${ruleCount} rule${ruleCount === 1 ? '' : 's'}` : ''}
-      </span>
+      {footnote ? <span className="report-editor-table-meta">{footnote}</span> : null}
     </div>
   );
 }
@@ -327,6 +765,7 @@ function CanvasObjectView({
   paintArmed,
   datasetId,
   pageId,
+  pins,
   onSelect,
 }: {
   obj: ReportObject;
@@ -334,6 +773,7 @@ function CanvasObjectView({
   paintArmed: boolean;
   datasetId: string | null;
   pageId: string;
+  pins: PinLike[];
   onSelect: () => void;
 }) {
   const style = obj.textStyle;
@@ -362,7 +802,7 @@ function CanvasObjectView({
         width: `${obj.frame.w * 100}%`,
         height: `${obj.frame.h * 100}%`,
         zIndex: obj.zIndex,
-        fontFamily: isText ? style.fontFamily : undefined,
+        fontFamily: isText ? cssFontStack(style.fontFamily) : undefined,
         fontSize: isText ? `${style.fontSizePt}pt` : undefined,
         color: isText && !binding ? style.color : undefined,
         fontWeight: isText ? (style.bold ? 700 : 400) : undefined,
@@ -413,7 +853,9 @@ function CanvasObjectView({
           )}
         </span>
       ) : obj.kind === 'table' ? (
-        <TableObjectPreview obj={obj} datasetId={datasetId} pageId={pageId} />
+        <TableObjectPreview obj={obj} datasetId={datasetId} pageId={pageId} pins={pins} />
+      ) : obj.kind === 'chart' ? (
+        <ChartObjectPreview obj={obj} pins={pins} datasetId={datasetId} pageId={pageId} />
       ) : (
         <span className="report-editor-object-label">{kindLabel(obj.kind)}</span>
       )}
@@ -425,11 +867,14 @@ export function ReportEditor({
   datasetId,
   pins = [],
   labelsRevision = 0,
+  focusRunId = '',
 }: {
   datasetId: string | null;
   pins?: PinLike[];
   /** Bumped after find/replace so the editor reloads the saved document. */
   labelsRevision?: number;
+  /** Deep link from Add / Open in report — select the page for this run. */
+  focusRunId?: string;
 }) {
   const queryClient = useQueryClient();
   const storedDocument = useReportDocument(datasetId);
@@ -447,7 +892,12 @@ export function ReportEditor({
     storedDocument.data || !datasetId ? 'ready' : 'loading'
   );
   const [saveNote, setSaveNote] = useState('');
+  const [inspectorTab, setInspectorTab] = useState<'page' | 'theme'>('page');
+  const [addPageOpen, setAddPageOpen] = useState(false);
+  const [layoutPickerMode, setLayoutPickerMode] = useState<'add' | 'change'>('add');
+  const [pageMenu, setPageMenu] = useState<{ pageId: string; x: number; y: number } | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fitRestTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const skipSave = useRef(true);
   const bootedFor = useRef('');
 
@@ -502,11 +952,14 @@ export function ReportEditor({
   const pinKey = pins.map(pin => pin.id || pin.runId || '').join(',');
   useEffect(() => {
     skipSave.current = true;
-    const bootKey = `${datasetId || ''}:${labelsRevision}:${pinKey}`;
-    const fromPins = pins.length ? documentFromPins(pins) : emptyDocument();
-    let next = ensurePages(fromPins);
+    const bootKey = `${datasetId || ''}:${labelsRevision}:${pinKey}:${focusRunId || ''}`;
     const stored = storedDocument.data;
     const waiting = Boolean(datasetId) && storedDocument.isPending && !stored;
+    const settledEmpty =
+      Boolean(datasetId) &&
+      !waiting &&
+      (storedDocument.isError ||
+        (storedDocument.isFetched && !(stored?.has_document && stored.document)));
 
     if (waiting) {
       // Warm cache: keep showing the last document. Cold start: stay on the skeleton.
@@ -517,30 +970,66 @@ export function ReportEditor({
       }
       return () => {
         if (saveTimer.current) clearTimeout(saveTimer.current);
+        if (fitRestTimer.current) clearTimeout(fitRestTimer.current);
       };
     }
 
+    let next: ReportDocument;
     if (stored?.has_document && stored.document) {
-      next = ensurePages(normalizeReportDocument(stored.document));
+      next = materializeForFirstPaint(normalizeReportDocument(stored.document));
+    } else if (pins.length) {
+      next = materializeForFirstPaint(documentFromPins(pins));
+    } else if (settledEmpty || !datasetId) {
+      next = emptyShell();
+    } else {
+      next = materializeForFirstPaint(emptyDocument());
     }
 
     setDocument(next);
-    setPageId(current =>
-      next.pages.some(item => item.id === current) ? current : next.pages[0]?.id || ''
-    );
+    const focus = String(focusRunId || '').trim();
+    const focusedPage = focus
+      ? next.pages.find(page => page.objects.some(obj => obj.runId === focus))
+      : null;
+    setPageId(current => {
+      if (focusedPage) return focusedPage.id;
+      return next.pages.some(item => item.id === current) ? current : next.pages[0]?.id || '';
+    });
     if (bootedFor.current !== bootKey) {
       setSelectedId(null);
       setPaintSourceId(null);
       bootedFor.current = bootKey;
     }
     setPhase('ready');
-    skipSave.current = false;
+    // An empty shell must not PUT — the API requires pages or pins.
+    skipSave.current = next.pages.length === 0;
+
+    // Fit the remaining pages off the first paint so a 90-slide deck opens on page 1.
+    if (fitRestTimer.current) clearTimeout(fitRestTimer.current);
+    if (next.pages.length > 1) {
+      fitRestTimer.current = setTimeout(() => {
+        setDocument(current => {
+          if (bootedFor.current !== bootKey) return current;
+          return fitDocumentTextFrames(current);
+        });
+      }, 0);
+    }
+
     return () => {
       if (saveTimer.current) clearTimeout(saveTimer.current);
+      if (fitRestTimer.current) clearTimeout(fitRestTimer.current);
     };
     // pins content is covered by pinKey; avoid re-booting on a new [] each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [datasetId, pinKey, labelsRevision, storedDocument.data, storedDocument.isPending]);
+  }, [
+    datasetId,
+    pinKey,
+    labelsRevision,
+    focusRunId,
+    storedDocument.data,
+    storedDocument.isPending,
+    storedDocument.isError,
+    storedDocument.isFetched,
+  ]);
 
   useEffect(() => {
     if (!selected) {
@@ -565,6 +1054,11 @@ export function ReportEditor({
   };
 
   const selectedTable = selected?.kind === 'table' ? selected : null;
+  const selectedTableBook = usePageTableBook(
+    datasetId,
+    page?.id || '',
+    String(selectedTable?.tableSpecId || '').trim()
+  );
   const selectedLive = selected?.kind === 'text' ? objectBinding(selected) : null;
   const pageTables = useMemo(
     () => (page?.objects || []).filter(obj => obj.kind === 'table'),
@@ -597,7 +1091,54 @@ export function ReportEditor({
     setSelectedId(objectId);
     setSelectedRowIds([]);
     setAddingRule(false);
+    setInspectorTab('page');
   };
+
+  const createPageWithLayout = (layoutId: string, title?: string) => {
+    const next = addPage(document, {
+      title: title || `Page ${document.pages.length + 1}`,
+      layoutId,
+      afterPageId: page?.id,
+    });
+    const created = next.pages.find(
+      item => !document.pages.some(existing => existing.id === item.id)
+    );
+    commit(next);
+    if (created) setPageId(created.id);
+    setSelectedId(null);
+    setAddPageOpen(false);
+    setLayoutPickerMode('add');
+  };
+
+  const applySavedTemplate = (templateId: string) => {
+    const template = document.pageTemplates.find(item => item.id === templateId);
+    if (!template) return;
+    const next = applyPageTemplate(document, template, {
+      title: template.name,
+      afterPageId: page?.id,
+    });
+    const created = next.pages.find(
+      item => !document.pages.some(existing => existing.id === item.id)
+    );
+    commit(next);
+    if (created) setPageId(created.id);
+    setSelectedId(null);
+    setAddPageOpen(false);
+  };
+
+  useEffect(() => {
+    if (!pageMenu) return;
+    const close = () => setPageMenu(null);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close();
+    };
+    window.addEventListener('click', close);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [pageMenu]);
 
   const addText = () => {
     if (!page) return;
@@ -839,6 +1380,8 @@ export function ReportEditor({
     );
   }
 
+  const isEmpty = document.pages.length === 0;
+
   return (
     <div className="report-editor">
       <div className="report-editor-toolbar" role="toolbar" aria-label="Report formatting">
@@ -1035,7 +1578,7 @@ export function ReportEditor({
         <aside className="report-editor-pages" aria-label="Pages">
           {document.pages.map((item, index) => (
             <Button
-              key={item.id}
+              key={`${item.id}-${index}`}
               type="button"
               className="report-editor-thumb"
               data-active={item.id === page?.id}
@@ -1045,6 +1588,13 @@ export function ReportEditor({
                 setPageId(item.id);
                 setSelectedId(null);
                 setPaintSourceId(null);
+                setInspectorTab('page');
+              }}
+              onContextMenu={event => {
+                event.preventDefault();
+                setPageId(item.id);
+                setSelectedId(null);
+                setPageMenu({ pageId: item.id, x: event.clientX, y: event.clientY });
               }}
               aria-label={`Page ${index + 1}${item.hideFromExport ? ', hidden from export' : ''}${
                 item.title ? `: ${item.title}` : ''
@@ -1060,39 +1610,43 @@ export function ReportEditor({
               export
             </p>
           ) : null}
-          <Button
-            type="button"
-            className="flow-btn report-editor-add-page"
-            onClick={() => {
-              const next = addPage(document, {
-                title: `Page ${document.pages.length + 1}`,
-                afterPageId: page?.id,
-              });
-              const created = next.pages.find(
-                item => !document.pages.some(existing => existing.id === item.id)
-              );
-              commit(next);
-              if (created) setPageId(created.id);
-              setSelectedId(null);
+          <Popover
+            open={addPageOpen}
+            onOpenChange={open => {
+              setAddPageOpen(open);
+              if (open) setLayoutPickerMode('add');
             }}
           >
-            Add page
-          </Button>
-          {page && document.pages.length > 1 ? (
-            <Button
-              type="button"
-              className="flow-btn report-editor-add-page"
-              onClick={() => {
-                const next = deletePage(document, page.id);
-                if (!next.pages.length) return;
-                commit(next);
-                setPageId(next.pages[0]?.id || '');
-                setSelectedId(null);
-              }}
-            >
-              Remove page
-            </Button>
-          ) : null}
+            <PopoverTrigger asChild>
+              <Button type="button" className="flow-btn report-editor-add-page">
+                Add page
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="start" side="right" className="report-layout-popover">
+              <ReportLayoutPicker
+                title={layoutPickerMode === 'change' ? 'Change layout' : 'Add a page'}
+                afterLabel={
+                  page
+                    ? layoutPickerMode === 'change'
+                      ? page.title || 'This page'
+                      : `After slide ${Math.max(1, document.pages.findIndex(item => item.id === page.id) + 1)}`
+                    : undefined
+                }
+                selectedLayoutId={layoutPickerMode === 'change' ? page?.layoutId : null}
+                templates={document.pageTemplates}
+                onPickLayout={layout => {
+                  if (layoutPickerMode === 'change' && page) {
+                    commit(setPageLayout(document, page.id, layout.id));
+                    setAddPageOpen(false);
+                    setLayoutPickerMode('add');
+                    return;
+                  }
+                  createPageWithLayout(layout.id);
+                }}
+                onPickTemplate={template => applySavedTemplate(template.id)}
+              />
+            </PopoverContent>
+          </Popover>
         </aside>
 
         <div
@@ -1102,27 +1656,84 @@ export function ReportEditor({
             if (paintSourceId) setPaintSourceId(null);
           }}
         >
-          <div className="report-editor-page" aria-label={page?.title || 'Page'}>
-            {(page?.objects || [])
-              .filter(obj => !obj.hidden)
-              .slice()
-              .sort((a, b) => a.zIndex - b.zIndex || a.id.localeCompare(b.id))
-              .map(obj => (
-                <CanvasObjectView
-                  key={obj.id}
-                  obj={obj}
-                  selected={obj.id === selectedId}
-                  paintArmed={Boolean(paintSourceId)}
-                  datasetId={datasetId}
-                  pageId={page?.id || ''}
-                  onSelect={() => selectObject(obj.id)}
-                />
-              ))}
-          </div>
+          {isEmpty ? (
+            <div className="report-editor-empty" data-testid="report-editor-empty">
+              <p className="report-editor-empty-title">No pages yet</p>
+              <p className="flow-muted">
+                Add a page to start the slide deck, or ask the agent to build one from your tables.
+              </p>
+              <Button
+                type="button"
+                className="flow-btn primary"
+                onClick={event => {
+                  event.stopPropagation();
+                  setLayoutPickerMode('add');
+                  setAddPageOpen(true);
+                }}
+              >
+                Add page
+              </Button>
+            </div>
+          ) : (
+            <div
+              className="report-editor-page"
+              aria-label={page?.title || 'Page'}
+              style={{
+                fontFamily: cssFontStack(document.theme.fontFamily),
+                color: document.theme.secondaryColour,
+              }}
+            >
+              {document.theme.logoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img className="report-editor-page-logo" src={document.theme.logoUrl} alt="" />
+              ) : null}
+              {(page?.objects || [])
+                .filter(obj => !obj.hidden)
+                .slice()
+                .sort((a, b) => a.zIndex - b.zIndex || a.id.localeCompare(b.id))
+                .map(obj => (
+                  <CanvasObjectView
+                    key={obj.id}
+                    obj={obj}
+                    selected={obj.id === selectedId}
+                    paintArmed={Boolean(paintSourceId)}
+                    datasetId={datasetId}
+                    pageId={page?.id || ''}
+                    pins={pins}
+                    onSelect={() => selectObject(obj.id)}
+                  />
+                ))}
+            </div>
+          )}
         </div>
 
         <aside className="report-editor-inspector" aria-label="Object inspector">
-          {selectedTable ? (
+          <Segmented
+            className="report-inspector-tabs"
+            aria-label="Inspector"
+            value={inspectorTab}
+            onValueChange={value => setInspectorTab(value)}
+            options={[
+              { value: 'page', label: 'Page' },
+              { value: 'theme', label: 'Report theme' },
+            ]}
+          />
+          {inspectorTab === 'theme' ? (
+            <ReportThemePanel
+              theme={document.theme}
+              onChange={theme => commit(setDocumentTheme(document, theme))}
+              onSaveTeamTheme={() => {
+                const named = {
+                  ...document.theme,
+                  name: document.theme.name.startsWith('Team theme')
+                    ? document.theme.name
+                    : `Team theme · ${document.theme.name}`,
+                };
+                commit(setDocumentTheme(document, named));
+                setSaveNote('Team theme saved on this report');
+              }}
+            />
+          ) : selectedTable ? (
             <>
               <h3>Table style</h3>
               <div className="report-editor-style-grid">
@@ -1143,30 +1754,42 @@ export function ReportEditor({
                 {selectedTable.tableRules.length === 0 ? (
                   <p className="flow-muted">No rules yet. Add one to re-apply on every refresh.</p>
                 ) : (
-                  selectedTable.tableRules.map(rule => (
-                    <div
-                      key={rule.id}
-                      className="report-editor-rule-row"
-                      data-enabled={rule.enabled}
-                    >
-                      <Button
-                        type="button"
-                        className="report-editor-rule-label"
-                        onClick={() => toggleRule(rule.id)}
-                        title={rule.enabled ? 'Turn rule off' : 'Turn rule on'}
+                  selectedTable.tableRules.map(rule => {
+                    const skipReason = tableRuleSkipReason(
+                      selectedTableBook.data as Record<string, unknown> | undefined,
+                      rule
+                    );
+                    return (
+                      <div
+                        key={rule.id}
+                        className="report-editor-rule-block"
+                        data-enabled={rule.enabled}
+                        data-skipped={Boolean(skipReason)}
                       >
-                        {tableRuleLabel(rule)}
-                      </Button>
-                      <Button
-                        type="button"
-                        className="report-editor-rule-remove"
-                        onClick={() => removeRule(rule.id)}
-                        aria-label={`Remove ${tableRuleLabel(rule)}`}
-                      >
-                        Remove
-                      </Button>
-                    </div>
-                  ))
+                        <div className="report-editor-rule-row">
+                          <Button
+                            type="button"
+                            className="report-editor-rule-label"
+                            onClick={() => toggleRule(rule.id)}
+                            title={rule.enabled ? 'Turn rule off' : 'Turn rule on'}
+                          >
+                            {tableRuleLabel(rule)}
+                          </Button>
+                          <Button
+                            type="button"
+                            className="report-editor-rule-remove"
+                            onClick={() => removeRule(rule.id)}
+                            aria-label={`Remove ${tableRuleLabel(rule)}`}
+                          >
+                            Remove
+                          </Button>
+                        </div>
+                        {skipReason ? (
+                          <p className="report-editor-rule-skip flow-muted">{skipReason}</p>
+                        ) : null}
+                      </div>
+                    );
+                  })
                 )}
                 {addingRule ? (
                   <div className="report-editor-rule-catalog" role="listbox" aria-label="Add rule">
@@ -1579,22 +2202,118 @@ export function ReportEditor({
                   Add table
                 </Button>
               </div>
+              {page ? (
+                <p className="flow-muted">
+                  Layout: {getPageLayout(page.layoutId)?.label || 'Blank'} · Hidden from export:{' '}
+                  {page.hideFromExport ? 'on' : 'off'}
+                </p>
+              ) : null}
             </>
           )}
 
-          <div className="report-editor-divider" />
-          <h3>Default labels</h3>
-          <p className="flow-muted">Rename NET and Total everywhere in this report.</p>
-          <DefaultLabelsEditor
-            labels={document.defaultLabels}
-            onChange={labels => commit(setDefaultLabels(document, labels))}
-          />
-          <p className="report-editor-preview flow-muted">
-            Preview: {applyDefaultLabels('NET', document.defaultLabels)} ·{' '}
-            {applyDefaultLabels('Total', document.defaultLabels)}
-          </p>
+          {inspectorTab === 'page' ? (
+            <>
+              <div className="report-editor-divider" />
+              <h3>Default labels</h3>
+              <p className="flow-muted">Rename NET and Total everywhere in this report.</p>
+              <DefaultLabelsEditor
+                labels={document.defaultLabels}
+                onChange={labels => commit(setDefaultLabels(document, labels))}
+              />
+              <p className="report-editor-preview flow-muted">
+                Preview: {applyDefaultLabels('NET', document.defaultLabels)} ·{' '}
+                {applyDefaultLabels('Total', document.defaultLabels)}
+              </p>
+            </>
+          ) : null}
         </aside>
       </div>
+
+      {pageMenu ? (
+        <div
+          className="report-page-menu"
+          style={{ left: pageMenu.x, top: pageMenu.y }}
+          role="menu"
+          aria-label="Page actions"
+          onClick={event => event.stopPropagation()}
+        >
+          <Button
+            type="button"
+            role="menuitem"
+            className="report-page-menu-item"
+            onClick={() => {
+              const next = duplicatePage(document, pageMenu.pageId);
+              const created = next.pages.find(
+                item => !document.pages.some(existing => existing.id === item.id)
+              );
+              commit(next);
+              if (created) setPageId(created.id);
+              setPageMenu(null);
+            }}
+          >
+            Duplicate page
+          </Button>
+          <Button
+            type="button"
+            role="menuitem"
+            className="report-page-menu-item"
+            onClick={() => {
+              setPageId(pageMenu.pageId);
+              setLayoutPickerMode('change');
+              setAddPageOpen(true);
+              setPageMenu(null);
+            }}
+          >
+            Change layout…
+          </Button>
+          <Button
+            type="button"
+            role="menuitem"
+            className="report-page-menu-item"
+            onClick={() => {
+              commit(savePageAsTemplate(document, pageMenu.pageId));
+              setSaveNote('Page saved as template');
+              setPageMenu(null);
+            }}
+          >
+            Save page as template
+          </Button>
+          <Button
+            type="button"
+            role="menuitem"
+            className="report-page-menu-item"
+            onClick={() => {
+              const target = document.pages.find(item => item.id === pageMenu.pageId);
+              if (!target) return;
+              commit(
+                setPageHidden(document, pageMenu.pageId, {
+                  hideFromExport: !target.hideFromExport,
+                })
+              );
+              setPageMenu(null);
+            }}
+          >
+            Hide from export
+          </Button>
+          <Button
+            type="button"
+            role="menuitem"
+            className="report-page-menu-item danger"
+            disabled={document.pages.length <= 1}
+            onClick={() => {
+              if (document.pages.length <= 1) return;
+              const next = deletePage(document, pageMenu.pageId);
+              if (!next.pages.length) return;
+              commit(next);
+              setPageId(next.pages[0]?.id || '');
+              setSelectedId(null);
+              setPageMenu(null);
+            }}
+          >
+            Remove page
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }

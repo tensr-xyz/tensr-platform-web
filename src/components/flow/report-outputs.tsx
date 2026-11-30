@@ -10,10 +10,10 @@ import { flowJson } from '@/lib/flow-api';
 import { AnalysisResult } from '@/components/flow/analysis-result';
 import { OutputPage } from '@/components/flow/output-page';
 import {
+  applyServerPins,
   cachedReportRuns,
   pinsFromRuns,
   savePin,
-  setProjectPins,
   shareRequest,
   useProjectPins,
   type RunSummary,
@@ -38,8 +38,10 @@ import {
   outputRuns,
   uniqueRuns,
   summaryText,
+  weightedBaseLabel,
   type OutputRun,
 } from '@/components/flow/report-output-runs';
+import { REPORT_VIEW_OPTIONS, type ReportView } from '@/components/flow/report-view';
 
 function downloadText(filename: string, contents: string, type: string) {
   const url = URL.createObjectURL(new Blob([contents], { type }));
@@ -54,19 +56,16 @@ export function ReportPaneSwitch({
   pane,
   onChange,
 }: {
-  pane: 'report' | 'outputs';
-  onChange: (pane: 'report' | 'outputs') => void;
+  pane: ReportView;
+  onChange: (pane: ReportView) => void;
 }) {
   return (
     <Segmented
       className="home-segment report-pane"
-      aria-label="Report or outputs"
+      aria-label="Report view"
       value={pane}
       onValueChange={onChange}
-      options={[
-        { value: 'report', label: 'Report' },
-        { value: 'outputs', label: 'Outputs' },
-      ]}
+      options={REPORT_VIEW_OPTIONS}
     />
   );
 }
@@ -122,7 +121,7 @@ export function ReportOutputs({
     setError('');
     const applyRuns = (next: OutputRun[], raw: RunSummary[]) => {
       if (!live) return;
-      if (raw.length) setProjectPins(projectId, pinsFromRuns(raw));
+      if (raw.length) applyServerPins(projectId, pinsFromRuns(raw));
       setRuns(next);
       if (openRunId) {
         setSelectedId(openRunId);
@@ -163,7 +162,12 @@ export function ReportOutputs({
     const overviewUrl = `/api/projects/${projectId}/overview${
       fileIds.length ? `?dataset_ids=${encodeURIComponent(fileIds.join(','))}` : ''
     }`;
-    void shareRequest(overviewUrl, () => flowJson<{ ok?: boolean; runs?: unknown[] }>(overviewUrl))
+    // Same key as useProjectOverview so Report Overview and Outputs share one in-flight GET.
+    void shareRequest(overviewUrl, () =>
+      flowJson<{ ok?: boolean; runs?: unknown[] }>(overviewUrl, {
+        signal: AbortSignal.timeout(30_000),
+      })
+    )
       .then(overview => {
         if (!live) return;
         if (overview?.ok && Array.isArray(overview.runs) && overview.runs.length) {
@@ -198,6 +202,14 @@ export function ReportOutputs({
   }, [openRunId, refreshKey]);
 
   useEffect(() => {
+    if (!openRunId || phase !== 'ready') return;
+    const row = Array.from(document.querySelectorAll<HTMLElement>('.outputs-row')).find(
+      el => el.getAttribute('data-run-id') === openRunId
+    );
+    row?.scrollIntoView({ block: 'nearest' });
+  }, [openRunId, phase, refreshKey, runs]);
+
+  useEffect(() => {
     if (!selectedId) {
       setDetail(null);
       setDetailPhase('idle');
@@ -225,8 +237,15 @@ export function ReportOutputs({
   }, [selectedId]);
 
   const pins = useProjectPins(projectId, []);
-  const pinnedRuns = useMemo(() => new Set(pins.map(pin => pin.runId)), [pins]);
-  const stateOf = (run: OutputRun) => runState(run.status, pinnedRuns.has(run.id));
+  const pinnedRuns = useMemo(() => {
+    const ids = new Set(pins.map(pin => pin.runId));
+    for (const run of runs) {
+      if (run.inReport) ids.add(run.id);
+    }
+    return ids;
+  }, [pins, runs]);
+  const stateOf = (run: OutputRun) =>
+    runState(run.status, pinnedRuns.has(run.id) || run.inReport === true);
   const tally = useMemo(() => outputCounts(runs, pinnedRuns), [runs, pinnedRuns]);
   const counts = tally.counts;
   const visible = useMemo(() => {
@@ -439,6 +458,7 @@ export function ReportOutputs({
                     key={run.id}
                     className="outputs-row"
                     type="button"
+                    data-run-id={run.id}
                     data-active={run.id === selectedId}
                     onClick={() => setSelectedId(run.id)}
                     onDoubleClick={() => {
@@ -453,7 +473,7 @@ export function ReportOutputs({
                         {[
                           run.file,
                           run.weightedBase != null
-                            ? `Weighted base ${run.weightedBase.toLocaleString('en-GB')}`
+                            ? weightedBaseLabel(run.weightedBase)
                             : run.weighting,
                         ]
                           .filter(Boolean)

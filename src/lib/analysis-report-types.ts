@@ -86,14 +86,28 @@ export type AnalysisReportChart =
       title: string;
       x_label: string;
       bins: { start: number; end: number; count: number }[];
+      /** Value labels for coded/ordinal axes (codes → question labels). */
+      x_tick_labels?: Record<string, string>;
     } & ChartAxisHints)
   | ({
       kind: 'scatter';
       title: string;
       x_label: string;
       y_label: string;
-      points: { x: number; y: number; row_index?: number; label?: string; weight?: number }[];
+      points: {
+        x: number;
+        y: number;
+        row_index?: number;
+        /** Sparse map labels (correspondence / MDS). Prefer `group` for clusters. */
+        label?: string;
+        /** Colour + legend category (cluster / segment). */
+        group?: string;
+        weight?: number;
+      }[];
       point_size?: 'weight';
+      /** Value labels for coded/ordinal axes (codes → question labels). */
+      x_tick_labels?: Record<string, string>;
+      y_tick_labels?: Record<string, string>;
     } & ChartAxisHints)
   | ({
       kind: 'scatter_line';
@@ -126,12 +140,18 @@ export type AnalysisReportChart =
       }[];
     } & ChartAxisHints)
   | ({
-      kind: 'bar_grouped';
+      kind: 'bar_grouped' | 'bar_stacked' | 'bar_stacked_100' | 'bar_horizontal';
       title: string;
       x_label: string;
       y_label: string;
       categories: string[];
       series: AnalysisReportCategorySeries[];
+      /** Per-category bar fills (e.g. accent highlight + grey rest). Falls back to series palette. */
+      category_fills?: string[];
+      /** Draw the value next to each bar (Paper 14c ranked reach). */
+      data_labels?: boolean;
+      /** Category whose label uses the accent weight/colour when category_fills is set. */
+      highlight_category?: string;
     } & ChartAxisHints)
   | ({
       kind: 'line' | 'bar' | 'area';
@@ -172,7 +192,7 @@ export type AnalysisReportChart =
       }[];
     } & ChartAxisHints)
   | ({
-      kind: 'pie';
+      kind: 'pie' | 'donut';
       title: string;
       categories: string[];
       values: number[];

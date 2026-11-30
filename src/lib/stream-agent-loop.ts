@@ -5,7 +5,11 @@ import { tensrApiUrl } from '@/lib/tensr-api-url';
 import { ApiRequestError } from '@/lib/api-error';
 import { handleUnauthorizedResponse } from '@/lib/session-expired';
 import type { AgentLoopResponse, RunAgentLoopParams } from '@/lib/run-agent-loop';
-import { visibleTurnAnswer } from '@/components/flow/chat-output';
+import { CONTINUING_TURN_ANSWER, readableTurnAnswer } from '@/components/flow/chat-output';
+import { isColdStartStatus } from '@/lib/cold-start-fetch';
+
+/** Match API `_RESUME_HOP_LIMIT` — banners often need more than three polls (TEN-192). */
+const RESUME_HOP_LIMIT = 8;
 
 export type AgentLoopStreamProgress = {
   type: string;
@@ -191,9 +195,20 @@ function processSseLine(
 }
 
 function withVisibleAnswer(result: AgentLoopResponse): AgentLoopResponse {
-  const answer = visibleTurnAnswer(result.status, result.answer_markdown || '');
-  if (answer === (result.answer_markdown || '')) return result;
-  return { ...result, answer_markdown: answer };
+  // TEN-242: salvage a lead from finished tool_results when the model call failed.
+  const answer = readableTurnAnswer(
+    result.status,
+    result.answer_markdown || '',
+    result.tool_results
+  );
+  const status =
+    result.status === 'llm_unavailable' &&
+    answer &&
+    !/model call failed|this turn stopped/i.test(answer)
+      ? 'ok'
+      : result.status;
+  if (answer === (result.answer_markdown || '') && status === result.status) return result;
+  return { ...result, status, answer_markdown: answer };
 }
 
 async function readSavedTurn(handlers: AgentLoopStreamHandlers): Promise<AgentLoopResponse | null> {
@@ -257,6 +272,7 @@ export async function streamAgentLoop(
               message: params.resume ? '' : params.message,
               mode: params.mode,
               dataset_id: params.datasetId ?? null,
+              project_id: params.projectId ?? null,
               session_id: params.sessionId ?? null,
               resume: Boolean(params.resume || params.approvedBatch),
               approved_batch: params.approvedBatch ?? null,
@@ -279,6 +295,8 @@ export async function streamAgentLoop(
       signal: handlers.signal,
     }
   );
+
+  const upstreamBusy = Number(response.headers?.get('X-Tensr-Upstream-Status') || 0);
 
   if (!response.ok) {
     const errorText = await response.text();
@@ -386,15 +404,34 @@ export async function streamAgentLoop(
   }
 
   if (!acc.result) {
+    if (isColdStartStatus(upstreamBusy)) {
+      captureStreamStatus(upstreamBusy, params.sessionId, distinctId);
+      throw new ApiRequestError(upstreamBusy, 'Service Unavailable');
+    }
     const closed = new Error('The reply did not finish. Ask again.');
     closed.name = 'AgentStreamClosed';
     throw closed;
   }
 
+  // Proxy maps a hard 502/503/504 into a fake "continuing" SSE. Treat that as
+  // unreachable so the caller can backoff-retry on the same session id instead
+  // of hopping resume and minting duplicate chats.
+  if (
+    isColdStartStatus(upstreamBusy) &&
+    acc.result.status === 'continuing' &&
+    isGatewayBusyPlaceholder(acc.result)
+  ) {
+    captureStreamStatus(upstreamBusy, params.sessionId, distinctId);
+    throw new ApiRequestError(upstreamBusy, 'Service Unavailable');
+  }
+
   if (params.agentVersion === 'v2' && acc.result.status === 'continuing') {
     const hops = (params.resumeHops ?? 0) + 1;
-    if (hops > 3) {
-      return withVisibleAnswer({ ...acc.result, status: 'ok' });
+    if (hops > RESUME_HOP_LIMIT) {
+      // Prefer finished summary lines over a blank / deferred stub (TEN-192).
+      const forced = { ...acc.result, status: 'ok' as const };
+      const salvaged = readableTurnAnswer('ok', forced.answer_markdown || '', forced.tool_results);
+      return { ...forced, answer_markdown: salvaged };
     }
     handlers.onDelta?.('\n\n');
     handlers.onProgress?.({
@@ -416,4 +453,10 @@ export async function streamAgentLoop(
   }
 
   return withVisibleAnswer(acc.result);
+}
+
+function isGatewayBusyPlaceholder(result: AgentLoopResponse): boolean {
+  if (result.tool_results?.length) return false;
+  const answer = (result.answer_markdown || '').trim();
+  return !answer || answer === CONTINUING_TURN_ANSWER || /still running/i.test(answer);
 }

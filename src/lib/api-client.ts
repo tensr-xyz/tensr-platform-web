@@ -50,10 +50,15 @@ function mapDatasetListRow(d: Record<string, unknown>) {
   };
 }
 
-/** High-frequency collab/health endpoints — tracking these floods POST /usage/track. */
-function shouldSkipUsageTracking(endpoint: string): boolean {
+/**
+ * High-frequency collab/health/poll endpoints — tracking these floods POST /usage/track.
+ * `/datasets/.../runs` matches list polls; `/datasets/analysis-runs/` is the per-run
+ * poller (TEN-272) — note `analysis-runs` does not contain the `/runs` substring.
+ */
+export function shouldSkipUsageTracking(endpoint: string): boolean {
   const path = endpoint.split('?')[0] || '';
   if (path === '/sessions' || path.startsWith('/sessions/')) return true;
+  if (path.includes('/analysis-runs')) return true;
   if (path.includes('/runs')) return true;
   if (path.startsWith('/usage/')) return true;
   if (path === '/assistant/capabilities' || path === '/health') return true;
@@ -1107,6 +1112,25 @@ class ApiClient {
           origin_dataset_id?: string;
           group?: string | null;
         }>(`/datasets/analysis-runs/${runId}/resolve${q}`);
+      },
+
+      cellProvenance: (runId: string, stubRowId: string, bannerId: string) => {
+        const q =
+          `?stub_row_id=${encodeURIComponent(stubRowId)}` +
+          `&banner_id=${encodeURIComponent(bannerId)}`;
+        return this.request<{
+          run_id: string;
+          stub_row_id: string;
+          banner_id: string;
+          provenance: {
+            row_uid_bitset?: string;
+            row_uid_bitset_miss_count?: number;
+            provenance_unavailable?: string;
+            n_uids?: number;
+            origin_dataset_id?: string;
+          };
+          row_uid_order?: string[];
+        }>(`/datasets/analysis-runs/${runId}/cell-provenance${q}`);
       },
     },
 

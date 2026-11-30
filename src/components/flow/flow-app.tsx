@@ -9,7 +9,7 @@ import {
   EmptyTitle,
 } from '@/components/atoms/empty';
 import { clearSigningIn } from '@/lib/signing-in';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { SubscriptionGate } from '@/components/templates/subscription-gate';
 import { useAuth } from '@/hooks/api/use-auth';
@@ -20,13 +20,20 @@ import {
   OverviewDeck,
   OVERVIEW_SLIDES,
   WaveRefresh,
-  overviewMarketBatchPayload,
+  overviewDeckPayload,
   refreshDecksBatchPayload,
   type MarketDeckRow,
   type OverviewBuildRequest,
   type OverviewSlide,
+  type WaveRefreshBuildRequest,
 } from '@/components/flow/overview-deck';
 import { flowFetch, flowJson, type FlowProject } from '@/lib/flow-api';
+import { isAcceptedUploadExtension } from '@/lib/accepted-upload-types';
+import { uploadDatasetFile } from '@/lib/upload-dataset';
+import { getStytchBearerForTensrApi } from '@/utils/auth';
+import type { WaveColumn } from '@/lib/wave-match';
+import type { WaveMover } from '@/lib/wave-movers';
+import { waveRefreshCanBuild, waveRefreshSpecIds } from '@/lib/wave-refresh-build';
 import {
   liveOfTotalLabel,
   loadProjectTables,
@@ -36,26 +43,59 @@ import {
 } from '@/components/flow/project-tables';
 import { loadTablesSettled, type StaleTable } from '@/components/flow/stale-table';
 import { PaletteNoMatch } from '@/components/flow/palette-no-match';
-import { isIdColumn, isInternalColumn, type FlowColumn } from '@/lib/flow-columns';
+import {
+  isCodedColumnName,
+  isCodedOpenEndColumn,
+  isIdColumn,
+  isInternalColumn,
+  isMainThemeColumnName,
+  sourceTextColumnFor,
+  type FlowColumn,
+} from '@/lib/flow-columns';
+import { columnValuesRequestPath, resolveDatasetColumnName } from '@/lib/dataset-column-name';
+import {
+  formatSheetCellDisplay,
+  sheetColumnHint,
+  variablePanelKind,
+} from '@/lib/sheet-cell-format';
 import { openSignedDownload } from '@/lib/excel-download';
 import { runAgentLoop, type AgentLoopAttachment } from '@/lib/run-agent-loop';
 import { FlowComposer } from '@/components/flow/chat-composer';
 import { SidePanel as FlowSidePanel } from '@/components/flow/side-panel';
 import { datasetFileLabel } from '@/components/flow/survey-screens';
-import { baseCount, outputOpenHref, outputTableTabLabel } from '@/components/flow/chat-output';
+import {
+  analysisReportHref,
+  analysisSlideHref,
+  baseCount,
+  outputOpenHref,
+  outputTableTabLabel,
+} from '@/components/flow/chat-output';
 import { AnalysisResult } from '@/components/flow/analysis-result';
+import { ExplainThisPanel } from '@/components/flow/explain-this-panel';
 import { DetailsScreen } from '@/components/flow/details-screen';
-import { StudyBrief } from '@/components/flow/study-brief';
+import {
+  AskerQuestionsScreen,
+  askerQuestionsTabLabel,
+  type AskerTurn,
+} from '@/components/flow/asker-questions-screen';
+import { StudyBriefSummary } from '@/components/flow/study-brief';
 import { fetchAnalysisRun } from '@/lib/analysis-runs';
 import { resultViewFromToolResults, weightChipName } from '@/components/flow/result-tables';
 import { FlowMarkdown } from '@/components/flow/flow-markdown';
 import {
   PROJECT_TABS,
   markVisitedProjectTab,
+  tabsForRole,
   visibleProjectSection,
 } from '@/components/flow/project-tabs';
 import {
+  ensureMe,
+  ensureProjectAskerLog,
+  ensureProjectDetail,
+  ensureProjectMembers,
+  ensureWorkspaceDatasets,
   useDatasetColumns,
+  useMe,
   usePrefetchProjectTab,
   useProjectOverview,
 } from '@/hooks/api/use-project-data';
@@ -70,20 +110,39 @@ import {
   sourceVersionTitle,
   SourcesScreen,
 } from '@/components/flow/sources-screen';
-import { showDatasetVersionUndoToast } from '@/lib/dataset-version-undo';
-import { toolResultsSavedWorkingVersion } from '@/lib/adopt-derived-dataset';
+import {
+  DATASET_VERSION_RESTORED_NOTE,
+  showDatasetVersionUndoToast,
+} from '@/lib/dataset-version-undo';
+import { previewPageUrl } from '@/lib/dataset-open';
+import {
+  codingDerivedDatasetIdFromToolResults,
+  toolResultsSavedWorkingVersion,
+  weightingDerivedDatasetIdFromToolResults,
+} from '@/lib/adopt-derived-dataset';
 import { InterviewsScreen } from '@/components/flow/interviews-screen';
 import { FlowNotebook } from '@/components/flow/notebook-panel';
 import { AnovaModal } from '@/components/flow/anova-modal';
 import { MergeSmallAnswersDialog } from '@/components/flow/merge-small-answers-dialog';
+import { DataChecksDialog } from '@/components/flow/data-checks-dialog';
 import { ReportEditor } from '@/components/flow/report-editor';
 import { ReportOutputs, ReportPaneSwitch } from '@/components/flow/report-outputs';
+import {
+  initialReportView,
+  readStoredReportView,
+  REPORT_OVERVIEW_BOOT,
+  reportViewFromPaneParam,
+  writeStoredReportView,
+  type ReportView,
+} from '@/components/flow/report-view';
 import { ShareDialog } from '@/components/flow/share-dialog';
 import { ExportDialog } from '@/components/flow/export-dialog';
 import { FindReplaceDialog } from '@/components/flow/find-replace-dialog';
+import { RecipeEditorDialog } from '@/components/flow/recipe-editor-dialog';
 import { ProjectPresenceAvatars, useProjectPresence } from '@/components/flow/project-presence';
 import {
   documentApa,
+  enrichPinFromRunDocument,
   pinIsThin,
   pinStory,
   placePins,
@@ -92,12 +151,11 @@ import {
   type RunTable,
 } from '@/components/flow/run-document';
 import {
+  applyServerPins,
   deliverableOutputs,
   pinsFromRuns,
   rememberReportRuns,
   savePin,
-  setProjectPins,
-  shareRequest,
   useProjectPins,
 } from '@/components/flow/report-pins';
 import { documentFromPins, reportDocumentForApi } from '@/lib/report-document';
@@ -150,10 +208,12 @@ import {
   recordRecentPaletteAction,
 } from '@/lib/palette-recent';
 import {
+  PALETTE_ASK_CHAT_HINT,
   RECENT_PALETTE_SECTION,
   SUGGESTED_PALETTE_SECTION,
   suggestPaletteActionsForKind,
   suggestedPaletteResultsLabel,
+  type PaletteSuggestion,
 } from '@/lib/palette-suggestions';
 import { useAnalysisSetupStore } from '@/stores/analysis-setup-store';
 import { useTabsStore, ViewType } from '@/stores/tabs-store';
@@ -193,8 +253,8 @@ import {
   findingFromOverview,
   findingFromStale,
   findingFromTable,
-  findingsWithOutOfDate,
   outOfDateLine,
+  partitionLiveAndStale,
   reportTableFromBook,
   shownPercent,
   titledWithQuestions,
@@ -220,25 +280,54 @@ import {
 } from '@/lib/flow-plugins';
 import { bannerHeading } from '@/lib/flow-survey';
 import { CodeFrameRail } from '@/components/flow/code-frame-rail';
-import { ColumnSpark, fileCounts, valueCounts } from '@/components/flow/column-spark';
+import { VariableLineagePanel } from '@/components/flow/variable-lineage-panel';
 import {
+  clearResponsesFocus,
+  readResponsesFocus,
+  type ColumnDependencies,
+  type RemovedCase,
+} from '@/components/flow/variable-lineage';
+import { ColumnSpark, valueCounts } from '@/components/flow/column-spark';
+import {
+  fileWideBaseN,
+  fileWideMissingCount,
+  isFileWideColumnPage,
+  missingRowsCaption,
+  percentOfBase,
+  rowsFromFileWideCounts,
+  shouldAcceptColumnValuesPage,
+  variableShareCaption,
+  type FileWideColumnPage,
+} from '@/lib/file-wide-column-shares';
+import {
+  appendNewWeightOption,
   datasetRowId,
   downloadExport,
   EvidencePanel,
   fileToBase64,
+  isNewWeightChoice,
+  isTableWeightColumn,
   setSurveyCell,
+  tableWeightChoices,
   useEvidenceSheet,
   TablesBuilder,
   ThemesPanel,
   useSurveyCell,
+  weightOptionLabel,
   WeightPanel,
 } from '@/components/flow/survey-screens';
+import { setActiveWeight } from '@/lib/dataset-data-ops';
 type FlowRecipe = {
   name?: string;
   recipe_id?: string;
   version?: number;
   ops?: unknown[];
   created_from?: string;
+  description?: string;
+  when_to_use?: string;
+  instructions?: string;
+  reference_files?: { label: string; filename?: string; dataset_id?: string; note?: string }[];
+  applies_as_house_style?: boolean;
 };
 
 type DatasetRow = {
@@ -363,6 +452,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
   const router = useRouter();
   const pathname = usePathname();
   const { isAuthReady, isAuthenticated } = useAuth();
+  const projectQueryClient = useQueryClient();
   const [palette, setPalette] = useState(false);
   const [sideCollapsed, setSideCollapsed] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
@@ -423,6 +513,16 @@ export function FlowApp({ slug }: { slug: string[] }) {
     ) as Record<string, string[]>;
   }, []);
 
+  const mergeWorkspaceDatasets = useCallback((incoming: DatasetRow[]) => {
+    // A project page may already have loaded every version. The workspace list
+    // keeps one file per origin, so a refresh must not drop the rest.
+    setDatasets(current => {
+      const incomingIds = new Set(incoming.map(row => datasetRowId(row)));
+      const kept = current.filter(row => !incomingIds.has(datasetRowId(row)));
+      return [...incoming, ...kept];
+    });
+  }, []);
+
   const reload = useCallback(async () => {
     try {
       // Projects and folders paint first; the workspace file list can arrive after.
@@ -445,25 +545,21 @@ export function FlowApp({ slug }: { slug: string[] }) {
       setFolders(folderPage.folders || []);
       setError(null);
       setWorkspacePhase('ready');
-      void flowJson<DatasetRow[] | { datasets?: DatasetRow[] }>(
-        '/datasets/?scope=all&include=versions'
-      )
-        .then(filePage => {
-          const incoming = Array.isArray(filePage) ? filePage : filePage.datasets || [];
-          // A project page may already have loaded every version. The workspace list
-          // keeps one file per origin, so a refresh must not drop the rest.
-          setDatasets(current => {
-            const incomingIds = new Set(incoming.map(row => datasetRowId(row)));
-            const kept = current.filter(row => !incomingIds.has(datasetRowId(row)));
-            return [...incoming, ...kept];
-          });
-        })
-        .catch(() => undefined);
+      // Drop a stale tips list so home / Datasets re-reads after uploads.
+      // Project tabs keep using /api/projects/:id and never wait on this.
+      void projectQueryClient.invalidateQueries({
+        queryKey: projectQueryKeys.workspaceDatasets(),
+      });
+      if (!routeProjectId) {
+        void ensureWorkspaceDatasets(projectQueryClient)
+          .then(rows => mergeWorkspaceDatasets(rows as DatasetRow[]))
+          .catch(() => undefined);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load the workspace');
       setWorkspacePhase('error');
     }
-  }, [membersFor]);
+  }, [membersFor, projectQueryClient, routeProjectId, mergeWorkspaceDatasets]);
 
   const loadMoreProjects = useCallback(async () => {
     if (!projectCursor || loadingMore) return;
@@ -489,20 +585,14 @@ export function FlowApp({ slug }: { slug: string[] }) {
     if (isAuthenticated) void reload();
   }, [isAuthenticated, reload]);
 
+  const meQuery = useMe(isAuthenticated);
   useEffect(() => {
-    if (!isAuthenticated) return;
-    void flowJson<{
-      email?: string;
-      user?: { email?: string; name?: string };
-      active_organization?: { name?: string };
-    }>('/me')
-      .then(page => {
-        setEmail(page.user?.email || page.email || '');
-        setAccount(page.user?.name || page.user?.email || page.email || '');
-        setOrgName(page.active_organization?.name || '');
-      })
-      .catch(() => undefined);
-  }, [isAuthenticated]);
+    if (!meQuery.data) return;
+    const page = meQuery.data;
+    setEmail(page.user?.email || page.email || '');
+    setAccount(page.user?.name || page.user?.email || page.email || '');
+    setOrgName(page.active_organization?.name || '');
+  }, [meQuery.data]);
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('new') === '1') {
@@ -551,7 +641,17 @@ export function FlowApp({ slug }: { slug: string[] }) {
   const project = projects.find(item => item.id === projectId);
   const [projectReady, setProjectReady] = useState('');
   const [visitedTabs, setVisitedTabs] = useState<Set<string>>(() => new Set(['chat']));
+  const [myRole, setMyRole] = useState<string | null>(null);
+  const [askerTurns, setAskerTurns] = useState<AskerTurn[] | null>(null);
   const prefetchTab = usePrefetchProjectTab();
+  // Home / Datasets need the workspace tips list. Project tabs use project detail.
+  useEffect(() => {
+    if (!isAuthenticated || projectId) return;
+    if (workspacePhase !== 'ready') return;
+    void ensureWorkspaceDatasets(projectQueryClient)
+      .then(rows => mergeWorkspaceDatasets(rows as DatasetRow[]))
+      .catch(() => undefined);
+  }, [isAuthenticated, projectId, workspacePhase, projectQueryClient, mergeWorkspaceDatasets]);
   const projectFileKey = datasets
     .filter(row => row.project_id === projectId)
     .map(row => datasetRowId(row))
@@ -565,10 +665,10 @@ export function FlowApp({ slug }: { slug: string[] }) {
   useEffect(() => {
     if (!isAuthenticated || !projectId) return;
     let cancelled = false;
-    void flowJson<{ project?: FlowProject; datasets?: DatasetRow[] }>(`/api/projects/${projectId}`)
+    void ensureProjectDetail(projectQueryClient, projectId)
       .then(page => {
         if (cancelled) return;
-        const found = page.project;
+        const found = page.project as FlowProject | undefined;
         if (found) {
           setProjects(current =>
             current.some(item => item.id === found.id)
@@ -581,11 +681,13 @@ export function FlowApp({ slug }: { slug: string[] }) {
             // The cached name only saves a flash of the placeholder.
           }
         }
-        const rows = (page.datasets || []).map(row => ({
+        const rows = ((page.datasets || []) as DatasetRow[]).map(row => ({
           ...row,
           dataset_id: row.dataset_id || row.id,
           project_id: row.project_id || projectId,
         }));
+        // Seed the project datasets key so Details paints from cache on revisit.
+        projectQueryClient.setQueryData(projectQueryKeys.datasets(projectId), rows);
         setDatasets(current => {
           const previous = new Map(current.map(row => [datasetRowId(row), row]));
           const merged = rows.map(row => {
@@ -616,7 +718,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, projectId]);
+  }, [isAuthenticated, projectId, projectQueryClient]);
   const tabReady = workspacePhase === 'ready' || projectReady === projectId;
   const finishedRun = useAnalysisSetupStore(s => s.lastRun);
   const handledRun = useRef(finishedRun?.nonce || 0);
@@ -624,9 +726,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
     if (!finishedRun || finishedRun.nonce === handledRun.current) return;
     handledRun.current = finishedRun.nonce;
     if (projectId && section !== 'report') {
-      router.push(
-        `/flow/p/${projectId}/report?pane=outputs&run=${encodeURIComponent(finishedRun.runId)}`
-      );
+      router.push(analysisReportHref(`/flow/p/${projectId}`, finishedRun.runId));
     }
   }, [finishedRun, projectId, section, router]);
   const page = visibleProjectSection(section);
@@ -650,21 +750,65 @@ export function FlowApp({ slug }: { slug: string[] }) {
     if (!projectId) return;
     setVisitedTabs(current => markVisitedProjectTab(current, page));
   }, [projectId, page]);
+  useEffect(() => {
+    if (!projectId || myRole !== 'asker') return;
+    if (page === 'chat') return;
+    router.replace(`/flow/p/${projectId}/chat`);
+  }, [projectId, myRole, page, router]);
+
+  useEffect(() => {
+    if (!projectId || !isAuthenticated) {
+      setMyRole(null);
+      setAskerTurns(null);
+      return;
+    }
+    let live = true;
+    void ensureMe(projectQueryClient)
+      .then(me => {
+        const userId = me.user_id || me.user?.id || '';
+        return ensureProjectMembers(projectQueryClient, projectId).then(members => {
+          if (!live) return;
+          const mine = members.find(member => member.user_id === userId);
+          const role = mine?.role || (project?.created_by === userId ? 'owner' : null);
+          setMyRole(role);
+          if (role === 'asker') {
+            setAskerTurns(null);
+            return;
+          }
+          return ensureProjectAskerLog(projectQueryClient, projectId)
+            .then(turns => {
+              if (live) setAskerTurns(turns as AskerTurn[]);
+            })
+            .catch(() => {
+              if (live) setAskerTurns([]);
+            });
+        });
+      })
+      .catch(() => {
+        if (live) {
+          setMyRole(null);
+          setAskerTurns(null);
+        }
+      });
+    return () => {
+      live = false;
+    };
+  }, [projectId, isAuthenticated, project?.created_by, projectQueryClient]);
 
   useEffect(() => {
     if (!projectId || workspacePhase !== 'ready' || projects.some(item => item.id === projectId)) {
       return;
     }
-    void flowJson<{ project?: FlowProject }>(`/api/projects/${projectId}`)
+    void ensureProjectDetail(projectQueryClient, projectId)
       .then(page => {
-        const found = page.project;
+        const found = page.project as FlowProject | undefined;
         if (found)
           setProjects(current =>
             current.some(item => item.id === found.id) ? current : [...current, found]
           );
       })
       .catch(() => undefined);
-  }, [projectId, projects, workspacePhase]);
+  }, [projectId, projects, workspacePhase, projectQueryClient]);
   const openDataset =
     datasets.find(
       row => row.project_id === project?.id && datasetRowId(row) === project?.active_dataset_id
@@ -766,7 +910,10 @@ export function FlowApp({ slug }: { slug: string[] }) {
                 </Button>
                 <div className="proj-actions">
                   <ProjectPresenceAvatars view={presenceView} />
-                  {findReplaceAllowed ? (
+                  {myRole === 'asker' ? (
+                    <span className="output-badge">Asker · ask questions only</span>
+                  ) : null}
+                  {findReplaceAllowed && myRole !== 'asker' ? (
                     <Button
                       className="flow-btn"
                       type="button"
@@ -775,20 +922,24 @@ export function FlowApp({ slug }: { slug: string[] }) {
                       Find &amp; replace
                     </Button>
                   ) : null}
-                  <Button className="flow-btn" type="button" onClick={() => setShareOpen(true)}>
-                    Share
-                  </Button>
-                  <Button
-                    className="flow-btn primary"
-                    type="button"
-                    onClick={() => setExportOpen(true)}
-                  >
-                    Export
-                  </Button>
+                  {myRole === 'asker' ? null : (
+                    <>
+                      <Button className="flow-btn" type="button" onClick={() => setShareOpen(true)}>
+                        Share
+                      </Button>
+                      <Button
+                        className="flow-btn primary"
+                        type="button"
+                        onClick={() => setExportOpen(true)}
+                      >
+                        Export
+                      </Button>
+                    </>
+                  )}
                 </div>
               </header>
               <nav className="proj-tabs">
-                {PROJECT_TABS.map(([key, label]) => (
+                {tabsForRole(myRole).map(([key, label]) => (
                   <Link
                     key={key}
                     href={`/flow/p/${projectId}/${key}`}
@@ -808,7 +959,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
                       })
                     }
                   >
-                    {label}
+                    {key === 'asker-questions' ? askerQuestionsTabLabel(askerTurns) : label}
                   </Link>
                 ))}
               </nav>
@@ -872,11 +1023,16 @@ export function FlowApp({ slug }: { slug: string[] }) {
             ) : projectId ? (
               <>
                 {visitedTabs.has('chat') ? (
-                  <div hidden={page !== 'chat'} data-project-tab="chat">
+                  <div
+                    className="project-tab-pane"
+                    hidden={page !== 'chat'}
+                    data-project-tab="chat"
+                  >
                     <ChatScreen
                       project={project}
                       datasets={datasets}
                       ready={tabReady}
+                      asker={myRole === 'asker'}
                       pendingAsk={pendingAsk}
                       onAsked={() => setPendingAsk(null)}
                       onChanged={reload}
@@ -885,12 +1041,20 @@ export function FlowApp({ slug }: { slug: string[] }) {
                   </div>
                 ) : null}
                 {visitedTabs.has('details') ? (
-                  <div hidden={page !== 'details'} data-project-tab="details">
+                  <div
+                    className="project-tab-pane"
+                    hidden={page !== 'details'}
+                    data-project-tab="details"
+                  >
                     <DetailsScreen project={project} datasets={datasets} onChanged={reload} />
                   </div>
                 ) : null}
                 {visitedTabs.has('sources') ? (
-                  <div hidden={page !== 'sources'} data-project-tab="sources">
+                  <div
+                    className="project-tab-pane"
+                    hidden={page !== 'sources'}
+                    data-project-tab="sources"
+                  >
                     <SourcesScreen
                       project={project}
                       datasets={datasets}
@@ -900,7 +1064,11 @@ export function FlowApp({ slug }: { slug: string[] }) {
                   </div>
                 ) : null}
                 {visitedTabs.has('responses') ? (
-                  <div hidden={page !== 'responses'} data-project-tab="responses">
+                  <div
+                    className="project-tab-pane"
+                    hidden={page !== 'responses'}
+                    data-project-tab="responses"
+                  >
                     <ResponsesScreen
                       project={project}
                       datasets={datasets}
@@ -910,12 +1078,20 @@ export function FlowApp({ slug }: { slug: string[] }) {
                   </div>
                 ) : null}
                 {visitedTabs.has('tables') ? (
-                  <div hidden={page !== 'tables'} data-project-tab="tables">
+                  <div
+                    className="project-tab-pane"
+                    hidden={page !== 'tables'}
+                    data-project-tab="tables"
+                  >
                     <TablesScreen project={project} datasets={datasets} ready={tabReady} />
                   </div>
                 ) : null}
                 {visitedTabs.has('report') ? (
-                  <div hidden={page !== 'report'} data-project-tab="report">
+                  <div
+                    className="project-tab-pane"
+                    hidden={page !== 'report'}
+                    data-project-tab="report"
+                  >
                     <ReportScreen
                       projectId={projectId}
                       project={project}
@@ -923,6 +1099,15 @@ export function FlowApp({ slug }: { slug: string[] }) {
                       ready={tabReady}
                       labelsRevision={findReplaceTick}
                     />
+                  </div>
+                ) : null}
+                {visitedTabs.has('asker-questions') && myRole !== 'asker' ? (
+                  <div
+                    className="project-tab-pane"
+                    hidden={page !== 'asker-questions'}
+                    data-project-tab="asker-questions"
+                  >
+                    <AskerQuestionsScreen projectId={projectId} />
                   </div>
                 ) : null}
                 {section === 'interviews' ? <InterviewsScreen projectId={projectId} /> : null}
@@ -2130,21 +2315,39 @@ function Palette({
     void recentTick;
     return recentPaletteItemsFromCatalog(readRecentPaletteActions(), items);
   }, [items, recentTick]);
-  const suggestedItems = useMemo(
-    () => (columnContext ? suggestPaletteActionsForKind(columnContext.kind, items) : []),
+  const suggestedRows = useMemo(
+    () =>
+      columnContext
+        ? suggestPaletteActionsForKind(columnContext.kind, items, columnContext.label)
+        : [],
     [columnContext, items]
   );
+  const forSectionLabel = columnContext
+    ? suggestedPaletteResultsLabel(columnContext.label)
+    : SUGGESTED_PALETTE_SECTION;
+  /** Paper 10d: idle ⌘K with a question selected → For + Recent only. */
+  const focusedIdle = Boolean(columnContext && !searching && tab !== PLUGINS_TAB_VALUE);
   const catalogSections =
-    searching || tab === PLUGINS_TAB_VALUE ? {} : getPaletteTabContent(grouped, tab);
+    searching || tab === PLUGINS_TAB_VALUE || focusedIdle ? {} : getPaletteTabContent(grouped, tab);
+  const suggestedAsItems = suggestedRows
+    .map(row => row.item)
+    .filter((item): item is AnalysisItem => Boolean(item));
   const sections: Record<string, AnalysisItem[]> = searching
     ? { Matches: ranked }
     : tab === PLUGINS_TAB_VALUE
       ? {}
-      : {
-          ...(recentItems.length ? { [RECENT_PALETTE_SECTION]: recentItems } : {}),
-          ...(suggestedItems.length ? { [SUGGESTED_PALETTE_SECTION]: suggestedItems } : {}),
-          ...catalogSections,
-        };
+      : focusedIdle
+        ? {
+            ...(suggestedAsItems.length || suggestedRows.some(row => row.ask)
+              ? { [forSectionLabel]: suggestedAsItems }
+              : {}),
+            ...(recentItems.length ? { [RECENT_PALETTE_SECTION]: recentItems } : {}),
+          }
+        : {
+            ...(recentItems.length ? { [RECENT_PALETTE_SECTION]: recentItems } : {}),
+            ...(suggestedAsItems.length ? { [SUGGESTED_PALETTE_SECTION]: suggestedAsItems } : {}),
+            ...catalogSections,
+          };
   const sectionNames = Object.keys(sections).filter(
     name => !searching || (sections[name]?.length ?? 0) > 0
   );
@@ -2153,8 +2356,17 @@ function Palette({
   const pluginRows = plugins.filter(plugin =>
     plugin.name.toLowerCase().includes(query.trim().toLowerCase())
   );
-  const rows =
-    tab === PLUGINS_TAB_VALUE
+  type PaletteRow =
+    | { kind: 'plugin'; name: string; id: string }
+    | { kind: 'analysis'; item: AnalysisItem; label?: string }
+    | { kind: 'suggest'; suggestion: PaletteSuggestion<AnalysisItem> }
+    | { kind: 'recent'; item: AnalysisItem };
+  const rows: PaletteRow[] = focusedIdle
+    ? [
+        ...suggestedRows.map(suggestion => ({ kind: 'suggest' as const, suggestion })),
+        ...recentItems.map(item => ({ kind: 'recent' as const, item })),
+      ]
+    : tab === PLUGINS_TAB_VALUE
       ? pluginRows.map(plugin => ({
           kind: 'plugin' as const,
           name: plugin.name,
@@ -2195,8 +2407,45 @@ function Palette({
     else store.openUnavailable(item.name);
   };
 
+  const launchSuggestion = (suggestion: PaletteSuggestion<AnalysisItem>) => {
+    if (suggestion.ask) {
+      onClose();
+      onAsk(suggestion.ask);
+      return;
+    }
+    if (suggestion.item) launchAnalysis(suggestion.item);
+  };
+
   const openChosen = (ask: boolean) => {
-    if (!chosen) return;
+    if (!chosen) {
+      const text = query.trim();
+      if (text) {
+        onClose();
+        onAsk(text);
+      }
+      return;
+    }
+    if (chosen.kind === 'suggest') {
+      if (ask && chosen.suggestion.ask) {
+        onClose();
+        onAsk(chosen.suggestion.ask);
+        return;
+      }
+      if (ask && chosen.suggestion.item) {
+        onAsk(chosen.suggestion.item.name);
+        return;
+      }
+      launchSuggestion(chosen.suggestion);
+      return;
+    }
+    if (chosen.kind === 'recent') {
+      if (ask) {
+        onAsk(chosen.item.name);
+        return;
+      }
+      launchAnalysis(chosen.item);
+      return;
+    }
     if (chosen.kind === 'plugin' || ask) {
       onAsk(chosen.kind === 'plugin' ? chosen.name : chosen.item.name);
       return;
@@ -2206,8 +2455,8 @@ function Palette({
 
   const resultsLabel = searching
     ? 'Best match'
-    : activeSection === SUGGESTED_PALETTE_SECTION
-      ? suggestedPaletteResultsLabel(columnContext?.label)
+    : activeSection === SUGGESTED_PALETTE_SECTION || activeSection === forSectionLabel
+      ? forSectionLabel
       : activeSection || '';
 
   const itemWhere = (item: AnalysisItem) => {
@@ -2215,20 +2464,22 @@ function Palette({
     return `${tabLabel} · ${item.section}`;
   };
 
+  const focusedRecentStart = suggestedRows.length;
+
   return (
     <div className="flow-palette" onClick={onClose}>
       <Command
         shouldFilter={false}
-        className="palette-card"
+        className={focusedIdle ? 'palette-card palette-card-focused' : 'palette-card'}
         onClick={event => event.stopPropagation()}
         onKeyDown={event => {
           if (event.key === 'ArrowDown') {
             event.preventDefault();
-            setIndex(current => Math.min(current + 1, rows.length - 1));
+            setIndex(current => Math.min(current + 1, Math.max(rows.length - 1, 0)));
           } else if (event.key === 'ArrowUp') {
             event.preventDefault();
             setIndex(current => Math.max(current - 1, 0));
-          } else if (event.key === 'Enter' && chosen) {
+          } else if (event.key === 'Enter') {
             event.preventDefault();
             openChosen(event.metaKey || event.ctrlKey);
           } else if (event.key === 'Escape') {
@@ -2240,7 +2491,7 @@ function Palette({
           <CommandInput
             autoFocus
             value={query}
-            placeholder="Search analyses"
+            placeholder="Search analyses…"
             onValueChange={value => {
               setQuery(value);
               setIndex(0);
@@ -2248,38 +2499,101 @@ function Palette({
           />
           <span className="palette-esc">esc</span>
         </div>
-        <div className="palette-tabs">
-          {PALETTE_TAB_ORDER.map(key => (
+        {focusedIdle ? null : (
+          <div className="palette-tabs">
+            {PALETTE_TAB_ORDER.map(key => (
+              <Button
+                key={key}
+                className="palette-tab"
+                type="button"
+                data-active={tab === key}
+                onClick={() => {
+                  setTab(key);
+                  setSection(null);
+                  setIndex(0);
+                }}
+              >
+                {PALETTE_TAB_LABELS[key] || key}
+              </Button>
+            ))}
             <Button
-              key={key}
-              className="palette-tab"
+              className="palette-tab palette-tab-plugins"
               type="button"
-              data-active={tab === key}
+              data-active={tab === PLUGINS_TAB_VALUE}
               onClick={() => {
-                setTab(key);
+                setTab(PLUGINS_TAB_VALUE);
                 setSection(null);
                 setIndex(0);
               }}
             >
-              {PALETTE_TAB_LABELS[key] || key}
+              Plugins
+              {plugins.length ? <span className="palette-count">{plugins.length}</span> : null}
             </Button>
-          ))}
-          <Button
-            className="palette-tab palette-tab-plugins"
-            type="button"
-            data-active={tab === PLUGINS_TAB_VALUE}
-            onClick={() => {
-              setTab(PLUGINS_TAB_VALUE);
-              setSection(null);
-              setIndex(0);
-            }}
-          >
-            Plugins
-            {plugins.length ? <span className="palette-count">{plugins.length}</span> : null}
-          </Button>
-        </div>
-        <div className={tab === PLUGINS_TAB_VALUE ? 'palette-body plugins' : 'palette-body'}>
-          {tab === PLUGINS_TAB_VALUE ? (
+          </div>
+        )}
+        <div
+          className={
+            focusedIdle
+              ? 'palette-body focused'
+              : tab === PLUGINS_TAB_VALUE
+                ? 'palette-body plugins'
+                : 'palette-body'
+          }
+        >
+          {focusedIdle ? (
+            <div className="palette-results palette-results-focused">
+              {suggestedRows.length === 0 && recentItems.length === 0 ? (
+                <PaletteNoMatch query={query} onAsk={onAsk} />
+              ) : (
+                <>
+                  {suggestedRows.length ? (
+                    <p className="palette-label palette-label-for">{forSectionLabel}</p>
+                  ) : null}
+                  {suggestedRows.map((suggestion, rowIndex) => (
+                    <Button
+                      key={`suggest-${suggestion.label}`}
+                      className="palette-hit palette-hit-plain"
+                      type="button"
+                      data-active={rowIndex === index}
+                      onClick={() => {
+                        setIndex(rowIndex);
+                        launchSuggestion(suggestion);
+                      }}
+                    >
+                      <span className="palette-copy">
+                        <strong>{suggestion.label}</strong>
+                      </span>
+                      {rowIndex === index ? <span className="palette-enter">↵</span> : null}
+                    </Button>
+                  ))}
+                  {recentItems.length ? (
+                    <p className="palette-label">{RECENT_PALETTE_SECTION}</p>
+                  ) : null}
+                  {recentItems.map((item, recentIndex) => {
+                    const rowIndex = focusedRecentStart + recentIndex;
+                    return (
+                      <Button
+                        key={`recent-${item.name}`}
+                        className="palette-hit palette-hit-plain"
+                        type="button"
+                        data-active={rowIndex === index}
+                        onClick={() => {
+                          setIndex(rowIndex);
+                          launchAnalysis(item);
+                        }}
+                      >
+                        <span className="palette-copy">
+                          <strong>{item.name}</strong>
+                        </span>
+                        {rowIndex === index ? <span className="palette-enter">↵</span> : null}
+                      </Button>
+                    );
+                  })}
+                  <p className="palette-ask-hint">{PALETTE_ASK_CHAT_HINT}</p>
+                </>
+              )}
+            </div>
+          ) : tab === PLUGINS_TAB_VALUE ? (
             <div className="palette-results">
               {pluginRows.length === 0 ? (
                 <p className="flow-muted">
@@ -2351,7 +2665,8 @@ function Palette({
                                 : itemWhere(item)
                               : item.hint ||
                                 (activeSection === SUGGESTED_PALETTE_SECTION ||
-                                activeSection === RECENT_PALETTE_SECTION
+                                activeSection === RECENT_PALETTE_SECTION ||
+                                activeSection === forSectionLabel
                                   ? itemWhere(item)
                                   : '');
                             return detail ? <span>{detail}</span> : null;
@@ -2366,19 +2681,21 @@ function Palette({
             </>
           )}
         </div>
-        <p className="palette-foot">
-          <span>↑↓ navigate</span>
-          <span>↵ open dialog</span>
-          <span>⌘↵ ask the agent to run it</span>
-          <span className="plugin-spacer" />
-          <span>
-            {dataset
-              ? `Runs on ${dataset.original_filename || 'this dataset'}${
-                  dataset.n_rows ? ` · ${dataset.n_rows.toLocaleString('en-GB')} rows` : ''
-                }`
-              : 'No dataset open'}
-          </span>
-        </p>
+        {focusedIdle ? null : (
+          <p className="palette-foot">
+            <span>↑↓ navigate</span>
+            <span>↵ open dialog</span>
+            <span>⌘↵ ask the agent to run it</span>
+            <span className="plugin-spacer" />
+            <span>
+              {dataset
+                ? `Runs on ${dataset.original_filename || 'this dataset'}${
+                    dataset.n_rows ? ` · ${dataset.n_rows.toLocaleString('en-GB')} rows` : ''
+                  }`
+                : 'No dataset open'}
+            </span>
+          </p>
+        )}
       </Command>
     </div>
   );
@@ -2582,6 +2899,7 @@ function ChatScreen({
   project,
   datasets,
   ready,
+  asker = false,
   pendingAsk,
   onAsked,
   onChanged,
@@ -2590,11 +2908,13 @@ function ChatScreen({
   project?: FlowProject;
   datasets: DatasetRow[];
   ready: boolean;
+  asker?: boolean;
   pendingAsk?: string | null;
   onAsked?: () => void;
   onChanged?: () => void;
   onReportUpdated?: () => void;
 }) {
+  const router = useRouter();
   const datasetId =
     project?.active_dataset_id || datasets.find(row => row.project_id === project?.id)?.dataset_id;
   const columnsQuery = useDatasetColumns(datasetId);
@@ -2632,6 +2952,80 @@ function ChatScreen({
     onAsked,
     onReportUpdated,
     onFinished: result => {
+      // Coding saves a themes version; put it in use so Tables/Details can see it.
+      const codedId = codingDerivedDatasetIdFromToolResults(result.tool_results);
+      if (codedId && project?.id) {
+        const files = datasets.map(row => ({
+          id: datasetRowId(row),
+          name: datasetFileLabel(row),
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+          lineageLabel: row.lineage_label,
+          producingOperation: row.producing_operation,
+          parentId: row.parent_dataset_id,
+          originId: row.origin_dataset_id,
+        }));
+        const withNext = [
+          ...files,
+          {
+            id: codedId,
+            name: codedId,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            lineageLabel: 'coded themes',
+            producingOperation: 'code_open_text',
+          },
+        ];
+        const adopt = shouldAdoptCodingVersion(
+          project.active_dataset_id || datasetId,
+          codedId,
+          withNext
+        );
+        if (adopt) {
+          void flowJson(`/api/projects/${project.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ active_dataset_id: codedId }),
+          }).then(() => onChanged?.());
+          return;
+        }
+      }
+      // A rake / post-stratify saves a weighted version; put it in use for the next ask.
+      const weightedId = weightingDerivedDatasetIdFromToolResults(result.tool_results);
+      if (weightedId && project?.id) {
+        const files = datasets.map(row => ({
+          id: datasetRowId(row),
+          name: datasetFileLabel(row),
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+          lineageLabel: row.lineage_label,
+          producingOperation: row.producing_operation,
+          parentId: row.parent_dataset_id,
+          originId: row.origin_dataset_id,
+        }));
+        const withNext = [
+          ...files,
+          {
+            id: weightedId,
+            name: weightedId,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            lineageLabel: 'raked',
+            producingOperation: 'rake',
+          },
+        ];
+        const adopt = shouldAdoptCodingVersion(
+          project.active_dataset_id || datasetId,
+          weightedId,
+          withNext
+        );
+        if (adopt) {
+          void flowJson(`/api/projects/${project.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ active_dataset_id: weightedId }),
+          }).then(() => onChanged?.());
+          return;
+        }
+      }
       // A rake / edit / stack saves a working version. Refresh so Sources lists it.
       if (toolResultsSavedWorkingVersion(result.tool_results)) onChanged?.();
     },
@@ -2684,23 +3078,38 @@ function ChatScreen({
       setStatus('That result could not be added to the report.');
       return;
     }
-    void savePin(chatProjectId, datasetId, {
-      id: runId,
-      runId,
-      datasetId,
-      headline: title,
-      support: takeaway,
-      citation: kind,
-      afterId: '',
-      deck: true,
-      topline: true,
-      keepLive: true,
-    })
-      .then(() => {
-        setReportedRun(runId);
-        setStatus('Added to the report.');
-      })
-      .catch(() => setStatus('That result could not be added to the report.'));
+    void (async () => {
+      let pin = {
+        id: `pin-${runId}`,
+        runId,
+        datasetId,
+        // Finding lead — never the generic analysis-type card title.
+        headline: (lead || title || '').trim() || title,
+        support: takeaway,
+        citation: kind,
+        afterId: '',
+        deck: true,
+        topline: true,
+        keepLive: true,
+        bars: [] as { label: string; percent: number }[],
+      };
+      const run = await fetchAnalysisRun(runId);
+      if (run) {
+        const document = runDocument({
+          op: run.op,
+          title: run.report?.meta?.title,
+          report: run.report,
+          result: run.result,
+          created_at: run.created_at,
+        });
+        const enriched = enrichPinFromRunDocument(pin, document);
+        pin = { ...enriched, datasetId, bars: enriched.bars || [] };
+      }
+      await savePin(chatProjectId, datasetId, pin);
+      setReportedRun(runId);
+      setStatus('Added to the report.');
+      router.push(analysisSlideHref(projectHref, runId));
+    })().catch(() => setStatus('That result could not be added to the report.'));
   };
   const exportRun = (format: 'pdf' | 'docx' | 'html' | 'pptx', label: string) => {
     const stem = title.replace(/[^\w.-]+/g, '-').slice(0, 40) || 'analysis';
@@ -2716,6 +3125,7 @@ function ChatScreen({
     outputs?: boolean;
   } | null>(null);
   const [recipeBusy, setRecipeBusy] = useState('');
+  const [editingRecipe, setEditingRecipe] = useState<FlowRecipe | null>(null);
 
   const recipesAbort = useRef<AbortController | null>(null);
   const loadRecipes = useCallback(() => {
@@ -2876,32 +3286,54 @@ function ChatScreen({
           <Skeleton className="h-8 w-full" />
         ) : (
           <>
-            {recipes.map(recipe => {
+            {recipes.map((recipe, recipeIndex) => {
               const steps = Array.isArray(recipe.ops)
                 ? recipe.ops.filter(step => (step as { op?: string } | null)?.op !== 'import')
                     .length
                 : 0;
               return (
-                <Button
-                  key={recipe.recipe_id}
-                  className="chat-recipe"
-                  type="button"
-                  disabled={Boolean(recipeBusy)}
-                  title={`Run on ${file?.original_filename || 'the open file'}`}
-                  onClick={() => void runRecipe(recipe)}
+                <div
+                  key={
+                    recipe.recipe_id
+                      ? `${recipe.recipe_id}:${recipeIndex}`
+                      : `recipe-${recipeIndex}`
+                  }
                 >
-                  <span>{recipe.name || 'Recipe'}</span>
-                  <span className="chat-recipe-steps">
-                    {recipeBusy === recipe.recipe_id
-                      ? 'Running…'
-                      : `${steps} step${steps === 1 ? '' : 's'} · Run`}
-                  </span>
-                </Button>
+                  <div className="chat-recipe-row">
+                    <Button
+                      className="chat-recipe"
+                      type="button"
+                      disabled={Boolean(recipeBusy)}
+                      title={`Run on ${file?.original_filename || 'the open file'}`}
+                      onClick={() => void runRecipe(recipe)}
+                    >
+                      <span>{recipe.name || 'Recipe'}</span>
+                      <span className="chat-recipe-steps">
+                        {recipeBusy === recipe.recipe_id
+                          ? 'Running…'
+                          : `${steps} step${steps === 1 ? '' : 's'} · Run`}
+                      </span>
+                    </Button>
+                    <Button
+                      className="chat-recipe-edit"
+                      type="button"
+                      disabled={Boolean(recipeBusy)}
+                      aria-label={`Edit ${recipe.name || 'recipe'}`}
+                      onClick={() => setEditingRecipe(recipe)}
+                    >
+                      Edit
+                    </Button>
+                  </div>
+                  {recipe.applies_as_house_style ? (
+                    <span className="chat-recipe-house">House style</span>
+                  ) : null}
+                </div>
               );
             })}
             {recipes.length === 0 ? (
               <p className="flow-muted chat-recipe-hint">
-                Save any run as a recipe, then run it on another file.
+                Save any run as a recipe, then run it on another file. Edit a recipe to add standing
+                instructions.
               </p>
             ) : null}
           </>
@@ -2914,10 +3346,31 @@ function ChatScreen({
           >
             {recipeNote.text}{' '}
             {recipeNote.outputs ? (
-              <Link href={`${projectHref}/report?pane=outputs`}>Open Outputs</Link>
+              <Link href={analysisReportHref(projectHref)}>Open Outputs</Link>
             ) : null}
           </p>
         ) : null}
+        <RecipeEditorDialog
+          recipe={editingRecipe}
+          open={Boolean(editingRecipe)}
+          onOpenChange={open => {
+            if (!open) setEditingRecipe(null);
+          }}
+          canRun={Boolean(datasetId)}
+          runBusy={Boolean(editingRecipe?.recipe_id && recipeBusy === editingRecipe.recipe_id)}
+          onRun={() => {
+            if (editingRecipe) void runRecipe(editingRecipe);
+          }}
+          onSaved={saved => {
+            setEditingRecipe(null);
+            setRecipeNote({
+              text: saved.applies_as_house_style
+                ? `Saved “${saved.name}” with instructions. It is the house style for leads and reports.`
+                : `Saved “${saved.name}” with standing instructions.`,
+            });
+            loadRecipes();
+          }}
+        />
       </aside>
       {showThread ? (
         <>
@@ -2925,7 +3378,11 @@ function ChatScreen({
             <AgentThreadColumn
               thread={thread}
               projectHref={projectHref}
-              placeholder="Ask a follow-up... Type @ to point at a column."
+              placeholder={
+                asker
+                  ? 'Ask about reach, profile or how titles compare…'
+                  : 'Ask a follow-up... Type @ to point at a column.'
+              }
             />
           </section>
           <FlowSidePanel
@@ -2957,9 +3414,21 @@ function ChatScreen({
                   </Button>
                 </div>
                 <div className="output-body output-table-body">
-                  <div>
-                    <h2>{title}</h2>
-                    {baseNote ? <p className="flow-muted output-base">{baseNote}</p> : null}
+                  <div className="output-explain-head">
+                    <div>
+                      <h2>{title}</h2>
+                      {baseNote ? <p className="flow-muted output-base">{baseNote}</p> : null}
+                    </div>
+                    <ExplainThisPanel
+                      title={title}
+                      lead={takeaway || lead}
+                      footnote={footnote}
+                      checks={resultChecks}
+                      checkItems={checks}
+                      baseNote={baseNote}
+                      projectId={chatProjectId || undefined}
+                      datasetId={datasetId || undefined}
+                    />
                   </div>
                   <div className="report-chips">
                     <span className="report-chip">
@@ -3018,7 +3487,7 @@ function ChatScreen({
                   ) : null}
                 </div>
                 <div className="output-body">
-                  {structuredTables.length || resultCharts.length ? (
+                  {structuredTables.length || resultCharts.length || resultView.duplication ? (
                     <AnalysisResult
                       lead={lead}
                       tables={structuredTables}
@@ -3031,6 +3500,8 @@ function ChatScreen({
                       runId={runIds[0]}
                       datasetId={datasetId || undefined}
                       projectId={chatProjectId || undefined}
+                      duplication={resultView.duplication}
+                      audience={resultView.audience}
                     />
                   ) : (
                     <>
@@ -3064,12 +3535,14 @@ function ChatScreen({
                     <Link
                       className="flow-btn primary"
                       href={
-                        runIds[0]
-                          ? `${projectHref}/report?pane=outputs&run=${encodeURIComponent(runIds[0])}`
-                          : `${projectHref}/report?pane=outputs`
+                        inReport && runIds[0]
+                          ? analysisSlideHref(projectHref, runIds[0])
+                          : runIds[0]
+                            ? analysisReportHref(projectHref, runIds[0])
+                            : analysisReportHref(projectHref)
                       }
                     >
-                      Open
+                      {inReport ? 'Open in report' : 'Open'}
                     </Link>
                     {structuredTables.length ? (
                       <Button
@@ -3096,9 +3569,26 @@ function ChatScreen({
                   </div>
                   <div>
                     <div className="flow-muted">Used in</div>
-                    <span className="output-badge">
-                      {inReport ? 'This chat · in the report' : 'This chat · not in the report yet'}
-                    </span>
+                    {inReport && runIds[0] ? (
+                      <div className="output-used-links">
+                        <Link
+                          className="output-used-link"
+                          href={`/flow/p/${chatProjectId}/report?pane=overview`}
+                        >
+                          <strong>Report · Key findings</strong>
+                          <span>{title || 'Finding'}</span>
+                        </Link>
+                        <Link
+                          className="output-used-link"
+                          href={analysisSlideHref(projectHref, runIds[0])}
+                        >
+                          <strong>Client deck · slide</strong>
+                          <span>{title || 'Pinned output'}</span>
+                        </Link>
+                      </div>
+                    ) : (
+                      <span className="output-badge">This chat · not in the report yet</span>
+                    )}
                   </div>
                   {downloads.length > 0 || runIds.length > 0 ? (
                     <div className="output-export">
@@ -3333,25 +3823,24 @@ function ResponsesScreen({
   const [valueFilter, setValueFilter] = useState<string | null>(null);
   const [anovaOpen, setAnovaOpen] = useState(false);
   const [weightOpen, setWeightOpen] = useState(false);
+  const [sheetWeight, setSheetWeight] = useState('');
+  const [weightColumns, setWeightColumns] = useState<string[]>([]);
   const [mergeSmall, setMergeSmall] = useState<{
     field: string;
     label: string;
   } | null>(null);
-  const [columnCounts, setColumnCounts] = useState<
-    Record<
-      string,
-      {
-        counts?: Record<string, number>;
-        value_labels?: Record<string, string>;
-        missing?: number;
-        n: number;
-        fallback?: boolean;
-      }
-    >
-  >({});
+  const [dataChecksOpen, setDataChecksOpen] = useState(false);
+  const [columnCounts, setColumnCounts] = useState<Record<string, FileWideColumnPage>>({});
+  const fileWideLoadedKeys = useRef(new Set<string>());
+  const [columnDeps, setColumnDeps] = useState<ColumnDependencies | null>(null);
+  const [removedCases, setRemovedCases] = useState<RemovedCase[]>([]);
+  const [restoringCases, setRestoringCases] = useState(false);
+  const [showLineage, setShowLineage] = useState(false);
   const surveyCell = useSurveyCell();
   const evidenceSheet = useEvidenceSheet();
   const sheetRef = useRef<HTMLDivElement>(null);
+  const focusApplied = useRef('');
+  const lineageRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (surveyCell) setSide('evidence');
   }, [surveyCell]);
@@ -3384,7 +3873,7 @@ function ResponsesScreen({
         n_rows?: number;
         columns?: FlowColumn[];
       }>(
-        `/datasets/${datasetId}/preview?limit=${filters.length ? 1000 : pageSize}&offset=${filters.length ? 0 : pageOffset}`
+        previewPageUrl(datasetId, filters.length ? 0 : pageOffset, filters.length ? 1000 : pageSize)
       ).then(page => [{ columns: page.columns || [] }, page] as const);
     const wait = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms));
     void load()
@@ -3416,6 +3905,48 @@ function ResponsesScreen({
       cancelled = true;
     };
   }, [datasetId, pageOffset, ready, projectKey, sheetAttempt, filtersKey, sheetKey]);
+  useEffect(() => {
+    if (!datasetId) {
+      setWeightColumns([]);
+      setSheetWeight('');
+      return;
+    }
+    let cancelled = false;
+    void flowJson<{
+      columns?: { name?: string; label?: string; role?: string | null }[];
+      weight_columns?: string[];
+      active_weight_column?: string | null;
+    }>(`/datasets/${datasetId}/metadata`)
+      .then(meta => {
+        if (cancelled) return;
+        const listed = tableWeightChoices(meta.weight_columns, meta.active_weight_column || '');
+        const fromRole = (meta.columns || [])
+          .filter(
+            (column): column is { name: string; label?: string; role?: string | null } =>
+              Boolean(column.name) &&
+              isTableWeightColumn(
+                { name: column.name || '', label: column.label, role: column.role || undefined },
+                listed
+              )
+          )
+          .map(column => column.name);
+        const choices = tableWeightChoices(
+          [...listed, ...fromRole],
+          meta.active_weight_column || ''
+        );
+        setWeightColumns(choices);
+        const active = meta.active_weight_column || '';
+        setSheetWeight(active && active !== '_weight' ? active : '');
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setWeightColumns([]);
+        setSheetWeight('');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [datasetId]);
   useEffect(() => {
     if (!project) return;
     void flowJson<{ sessions?: FlowSession[] }>(`/api/projects/${project.id}/sessions`)
@@ -3473,6 +4004,7 @@ function ResponsesScreen({
         title: note,
         onRestored: id => {
           setChosenId(id);
+          setSheetNote(DATASET_VERSION_RESTORED_NOTE);
           sheetPages.clear();
           onChanged?.();
         },
@@ -3617,20 +4149,63 @@ function ResponsesScreen({
     });
     return () => setPaletteColumnContext(null);
   }, [datasetId, sheetPhase, activeLabel, activeType]);
-  const isCoded = (column: FlowColumn) =>
-    column.name.endsWith('_codes') || String(column.label || '').startsWith('Codes for');
-  const codedColumn =
-    (frameName
-      ? columns.find(column => column.name === frameName && isCoded(column))
-      : undefined) ||
-    columns.find(column => {
-      const matches = column.name === activeName || column.label === activeName;
-      return matches && isCoded(column);
+  const codedColumn = (() => {
+    if (frameName) {
+      const resolvedFrame = resolveDatasetColumnName(frameName, columns);
+      const match = columns.find(
+        column =>
+          (column.name === frameName ||
+            column.label === frameName ||
+            column.name === resolvedFrame ||
+            column.label === resolvedFrame) &&
+          isCodedOpenEndColumn(column)
+      );
+      if (match) return match;
+      // ThemesPanel has full metadata; slim preview may omit coding flags. Name suffix is enough.
+      if (
+        isCodedColumnName(resolvedFrame) ||
+        isMainThemeColumnName(resolvedFrame) ||
+        isCodedColumnName(frameName) ||
+        isMainThemeColumnName(frameName)
+      ) {
+        const name =
+          isCodedColumnName(resolvedFrame) || isMainThemeColumnName(resolvedFrame)
+            ? resolvedFrame
+            : frameName;
+        return {
+          name,
+          label: columns.find(column => column.name === name)?.label || name,
+        } as FlowColumn;
+      }
+    }
+    const resolvedActive = resolveDatasetColumnName(activeName, columns, {
+      variableNames,
+      headerIndex: activeIndex,
     });
+    return columns.find(column => {
+      const matches =
+        column.name === activeName ||
+        column.label === activeName ||
+        column.name === resolvedActive ||
+        column.label === resolvedActive;
+      return matches && isCodedOpenEndColumn(column);
+    });
+  })();
+  const codedSourceName = codedColumn ? sourceTextColumnFor(codedColumn, columns) : '';
+  const codedSourceColumn = codedSourceName
+    ? columns.find(item => item.name === codedSourceName)
+    : undefined;
   const columnValues = (column?: FlowColumn) => {
     if (!column) return [];
     const index = names.findIndex(name => name === column.name || name === column.label);
-    if (index < 0) return [];
+    if (index < 0) {
+      // Headers are labels; fall back to the parquet name from variable_names.
+      const byName = variableNames.findIndex(name => name === column.name);
+      if (byName < 0) return [];
+      return preview.map(row =>
+        row[byName] == null || row[byName] === 'null' ? '' : String(row[byName])
+      );
+    }
     return preview.map(row =>
       row[index] == null || row[index] === 'null' ? '' : String(row[index])
     );
@@ -3638,16 +4213,27 @@ function ResponsesScreen({
   const activeValues = preview.map(row =>
     row[activeIndex] == null || row[activeIndex] === 'null' ? '' : String(row[activeIndex])
   );
-  const variableName = columnMeta(activeName)?.name || activeName;
+  // Preview headers are labels; theme set stems are not columns. Prefer the coded
+  // member name (main / all-mentioned), then variable_names, never the set title.
+  const variableName = resolveDatasetColumnName(
+    codedColumn?.name || frameName || activeName,
+    columns,
+    {
+      variableNames,
+      headerIndex: codedColumn?.name || frameName ? undefined : activeIndex,
+    }
+  );
   const fileKey = `${datasetId}:${variableName}`;
   const fetched = columnCounts[fileKey];
-  const countsSettled = Boolean(fetched);
-  const filePage = fetched && !fetched.fallback ? fetched : undefined;
-  const counts = filePage ? fileCounts(filePage) : valueCounts(activeValues);
-  const countTotal = (filePage ? filePage.n : activeValues.length) || 1;
-  const missingCount = filePage
-    ? filePage.missing || 0
-    : activeValues.filter(value => value === '').length;
+  const filePage = isFileWideColumnPage(fetched) ? fetched : undefined;
+  // Settled only when whole-file counts arrived — never when preview was the fallback.
+  const countsSettled = Boolean(filePage);
+  const counts = filePage ? rowsFromFileWideCounts(filePage) : valueCounts(activeValues);
+  const countTotal = fileWideBaseN(filePage, activeValues.length);
+  const missingCount = fileWideMissingCount(
+    filePage,
+    activeValues.filter(value => value === '').length
+  );
   const projectDatasets = datasets.filter(row => !project || row.project_id === project.id);
   const uidIndex = names.indexOf('_row_uid');
   const idIndex = names.findIndex(name =>
@@ -3659,30 +4245,141 @@ function ResponsesScreen({
     evidenceColumn ? name === evidenceColumn : index === activeIndex;
 
   useEffect(() => {
-    if (!datasetId || sheetPhase !== 'ready' || !variableName || columnCounts[fileKey]) return;
+    // New file → allow every column to fetch whole-file counts again.
+    fileWideLoadedKeys.current.clear();
+    setColumnCounts({});
+  }, [datasetId]);
+
+  useEffect(() => {
+    if (!datasetId || sheetPhase !== 'ready' || !variableName) return;
+    // One successful whole-file load per column; never stick on preview after a soft fail.
+    if (fileWideLoadedKeys.current.has(fileKey)) return;
     let cancelled = false;
-    void flowJson<{
-      counts?: Record<string, number>;
-      value_labels?: Record<string, string>;
-      missing?: number;
-      n?: number;
-    }>(`/datasets/${datasetId}/columns/${encodeURIComponent(variableName)}/values`)
+    let attempt = 0;
+    const timers: number[] = [];
+    const load = () => {
+      attempt += 1;
+      void flowJson<{
+        counts?: Record<string, number>;
+        value_labels?: Record<string, string>;
+        missing?: number;
+        n?: number;
+      }>(columnValuesRequestPath(datasetId, variableName))
+        .then(page => {
+          if (cancelled) return;
+          if (shouldAcceptColumnValuesPage(page)) {
+            fileWideLoadedKeys.current.add(fileKey);
+            setColumnCounts(current => ({
+              ...current,
+              [fileKey]: { ...page, n: Number(page.n) || 0 },
+            }));
+            return;
+          }
+          if (attempt < 3) {
+            timers.push(window.setTimeout(load, 300 * attempt));
+            return;
+          }
+          // Leave unsettled so the rail keeps loading copy instead of "% of loaded rows".
+        })
+        .catch(() => {
+          if (cancelled) return;
+          if (attempt < 3) {
+            timers.push(window.setTimeout(load, 300 * attempt));
+          }
+        });
+    };
+    load();
+    return () => {
+      cancelled = true;
+      for (const timer of timers) window.clearTimeout(timer);
+    };
+  }, [datasetId, sheetPhase, variableName, fileKey]);
+
+  useEffect(() => {
+    if (!datasetId || sheetPhase !== 'ready' || !variableName) {
+      setColumnDeps(null);
+      return;
+    }
+    let cancelled = false;
+    void flowJson<ColumnDependencies>(
+      `/datasets/${datasetId}/columns/${encodeURIComponent(variableName)}/dependencies`
+    )
       .then(page => {
-        if (cancelled) return;
-        setColumnCounts(current => ({
-          ...current,
-          [fileKey]: page.counts ? { ...page, n: page.n || 0 } : { n: 0, fallback: true },
-        }));
+        if (!cancelled) setColumnDeps(page);
       })
       .catch(() => {
-        if (!cancelled) {
-          setColumnCounts(current => ({ ...current, [fileKey]: { n: 0, fallback: true } }));
-        }
+        if (!cancelled) setColumnDeps(null);
       });
     return () => {
       cancelled = true;
     };
-  }, [datasetId, sheetPhase, variableName, fileKey, columnCounts]);
+  }, [datasetId, sheetPhase, variableName, sheetKey]);
+
+  useEffect(() => {
+    if (!datasetId || sheetPhase !== 'ready') {
+      setRemovedCases([]);
+      return;
+    }
+    let cancelled = false;
+    void flowJson<{ removed_cases?: RemovedCase[] }>(`/datasets/${datasetId}/removed-cases`)
+      .then(page => {
+        if (!cancelled) setRemovedCases(page.removed_cases || []);
+      })
+      .catch(() => {
+        if (!cancelled) setRemovedCases([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [datasetId, sheetPhase, sheetKey]);
+
+  useEffect(() => {
+    if (!project?.id || sheetPhase !== 'ready' || !names.length) return;
+    const token = `${project.id}:${datasetId}`;
+    if (focusApplied.current === token) return;
+    const focus = readResponsesFocus(project.id);
+    if (!focus) {
+      focusApplied.current = token;
+      return;
+    }
+    const index = names.findIndex(
+      (name, i) =>
+        name === focus.column ||
+        variableNames[i] === focus.column ||
+        columnMeta(name)?.name === focus.column
+    );
+    if (index < 0) return;
+    focusApplied.current = token;
+    clearResponsesFocus(project.id);
+    const shown = shownCols.findIndex(column => column.index === index);
+    if (shown >= 0) setSelectedCol(shown);
+    setSide('variable');
+    if (focus.showLineage) setShowLineage(true);
+  }, [project?.id, datasetId, sheetPhase, names, variableNames, shownCols]);
+
+  useEffect(() => {
+    if (!showLineage) return;
+    lineageRef.current?.scrollIntoView({ block: 'nearest' });
+    setShowLineage(false);
+  }, [showLineage, variableName]);
+
+  const restoreRemovedCases = (caseIds: string[]) => {
+    if (!datasetId || !caseIds.length) return;
+    const previousId = datasetId;
+    setRestoringCases(true);
+    void flowJson<{ dataset_id?: string }>(`/datasets/${datasetId}/restore-cases`, {
+      method: 'POST',
+      body: JSON.stringify({ case_ids: caseIds }),
+    })
+      .then(saved => {
+        const next = String(saved.dataset_id || '');
+        adoptVersion(previousId, next, 'Respondents restored as a new version.');
+      })
+      .catch(err =>
+        setSheetNote(err instanceof Error ? err.message : 'Those respondents were not restored.')
+      )
+      .finally(() => setRestoringCases(false));
+  };
 
   const viewSwitch = (
     <Segmented
@@ -3835,6 +4532,50 @@ function ResponsesScreen({
                 </svg>
                 Filters{needle || valueFilter != null ? ' 1' : ''}
               </Button>
+              <Button
+                className={surveyCell ? 'flow-btn hidden' : 'flow-btn'}
+                type="button"
+                data-active={dataChecksOpen || undefined}
+                disabled={!datasetId}
+                onClick={() => setDataChecksOpen(true)}
+              >
+                Check data
+              </Button>
+              <ChoiceSelect
+                className="flow-input tables-weight"
+                aria-label="Sheet weight"
+                value={sheetWeight}
+                disabled={!datasetId}
+                onValueChange={value => {
+                  if (isNewWeightChoice(value)) {
+                    setWeightOpen(true);
+                    return;
+                  }
+                  if (!datasetId) return;
+                  const previous = sheetWeight;
+                  setSheetWeight(value);
+                  void setActiveWeight(datasetId, value || null).catch(() => {
+                    setSheetWeight(previous);
+                    setSheetNote('Could not change the active weight.');
+                  });
+                }}
+                options={appendNewWeightOption([
+                  { value: '', label: 'Unweighted' },
+                  ...weightColumns.map(name => {
+                    const meta = columns.find(column => column.name === name);
+                    const label = String(meta?.label || '').trim() || name;
+                    const shared = weightColumns.filter(other => {
+                      const otherMeta = columns.find(column => column.name === other);
+                      return (String(otherMeta?.label || '').trim() || other) === label;
+                    });
+                    return {
+                      value: name,
+                      label:
+                        shared.length > 1 ? `${label} · ${name}` : weightOptionLabel(name, label),
+                    };
+                  }),
+                ])}
+              />
               {surveyCell ? (
                 <>
                   <Button
@@ -3899,8 +4640,23 @@ function ResponsesScreen({
           reviewing && datasetId ? (
             <CodingReview
               datasetId={datasetId}
-              codeColumn={reviewing.endsWith('_codes') ? reviewing : `${reviewing}_codes`}
-              textColumn={reviewing.replace(/_codes$/, '')}
+              codeColumn={
+                isCodedOpenEndColumn({ name: reviewing })
+                  ? reviewing
+                  : columns.find(
+                      column =>
+                        isCodedOpenEndColumn(column) &&
+                        sourceTextColumnFor(column, columns) === reviewing
+                    )?.name || `${reviewing}_themes`
+              }
+              textColumn={
+                isCodedOpenEndColumn({ name: reviewing })
+                  ? sourceTextColumnFor(
+                      columns.find(column => column.name === reviewing) || { name: reviewing },
+                      columns
+                    )
+                  : reviewing
+              }
               onDone={result => {
                 setReopenTheme(result?.codeColumn || reviewing);
                 setReviewing(null);
@@ -3971,11 +4727,16 @@ function ResponsesScreen({
                 setSide('evidence');
               }}
               onEditFrame={column => {
-                setFrameName(column);
-                const match = columns.find(item => item.name === column);
-                const header = match?.label || column;
+                const resolved = resolveDatasetColumnName(column, columns);
+                setFrameName(resolved);
+                const match = columns.find(item => item.name === resolved || item.label === column);
+                const header = match?.label || resolved;
                 const position = shownCols.findIndex(
-                  item => item.name === header || item.name === column
+                  item =>
+                    item.name === header ||
+                    item.name === resolved ||
+                    item.name === column ||
+                    variableNames[item.index] === resolved
                 );
                 if (position >= 0) {
                   setColPicked(true);
@@ -4092,27 +4853,7 @@ function ResponsesScreen({
                             >
                               <span className="sheet-col-name">{column.name}</span>
                               <span className="sheet-col-label">
-                                {(() => {
-                                  const meta = columnMeta(column.name);
-                                  const measure = String(meta?.measure || '').toLowerCase();
-                                  if (
-                                    measure === 'nominal' ||
-                                    measure === 'ordinal' ||
-                                    measure === 'scale'
-                                  )
-                                    return measure;
-                                  const label =
-                                    meta?.label && meta.label !== column.name ? meta.label : '';
-                                  if (label) return label;
-                                  const type = String(meta?.type || '').toLowerCase();
-                                  if (
-                                    ['numeric', 'number', 'float', 'integer', 'double'].includes(
-                                      type
-                                    )
-                                  )
-                                    return '123';
-                                  return type ? 'abc' : '\u00a0';
-                                })()}
+                                {sheetColumnHint(columnMeta(column.name))}
                               </span>
                               {showStats ? (
                                 <ColumnSpark
@@ -4217,7 +4958,10 @@ function ResponsesScreen({
                                 ) : row[column.index] == null || row[column.index] === 'null' ? (
                                   ''
                                 ) : (
-                                  String(row[column.index])
+                                  formatSheetCellDisplay(
+                                    row[column.index],
+                                    fieldAt(column.index, column.name)
+                                  )
                                 )}
                               </td>
                             ))}
@@ -4553,19 +5297,13 @@ function ResponsesScreen({
             {side === 'variable' && codedColumn ? (
               <CodeFrameRail
                 datasetId={datasetId}
-                column={codedColumn.name}
-                title={
-                  columns.find(item => item.name === codedColumn.name.replace(/_codes$/, ''))
-                    ?.label || codedColumn.name.replace(/_codes$/, '')
-                }
-                question={
-                  columns.find(item => item.name === codedColumn.name.replace(/_codes$/, ''))
-                    ?.label || ''
-                }
+                column={resolveDatasetColumnName(codedColumn.name || '', columns)}
+                columns={columns}
+                title={codedSourceColumn?.label || codedSourceName || codedColumn.name}
+                question={codedSourceColumn?.label || ''}
+                textColumn={codedSourceName || undefined}
                 values={columnValues(codedColumn)}
-                texts={columnValues(
-                  columns.find(item => item.name === codedColumn.name.replace(/_codes$/, ''))
-                )}
+                texts={columnValues(codedSourceColumn)}
                 onFilter={value => {
                   setValueFilter(value);
                   setShowFilters(true);
@@ -4582,12 +5320,7 @@ function ResponsesScreen({
             {side === 'variable' && !codedColumn ? (
               <div className="output-body variable-panel">
                 <div className="flow-muted">
-                  {[
-                    columnMeta(activeName)?.measure || columnMeta(activeName)?.type,
-                    `${counts.length} code${counts.length === 1 ? '' : 's'}`,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
+                  {variablePanelKind(columnMeta(activeName), counts.length)}
                 </div>
                 <h2>{columnMeta(activeName)?.name || activeName}</h2>
                 {columnMeta(activeName)?.label &&
@@ -4597,11 +5330,7 @@ function ResponsesScreen({
                 <div className="variable-head">
                   <span className="flow-muted">Click codes to filter</span>
                   <span className="flow-muted">
-                    {filePage
-                      ? `% of all ${filePage.n.toLocaleString('en-GB')} rows`
-                      : countsSettled
-                        ? '% of loaded rows'
-                        : '% of all rows'}
+                    {variableShareCaption(filePage, countsSettled)}
                   </span>
                 </div>
                 {!countsSettled
@@ -4627,9 +5356,9 @@ function ResponsesScreen({
                           ? ` ${columnMeta(activeName)?.value_labels?.[item.label]}`
                           : ''}
                       </span>
-                      <span>{Math.round((item.count / countTotal) * 100)}%</span>
+                      <span>{percentOfBase(item.count, countTotal)}%</span>
                       <span className="value-track">
-                        <i style={{ width: `${Math.round((item.count / countTotal) * 100)}%` }} />
+                        <i style={{ width: `${percentOfBase(item.count, countTotal)}%` }} />
                       </span>
                     </span>
                   </Button>
@@ -4637,11 +5366,7 @@ function ResponsesScreen({
                 {countsSettled ? (
                   <div className="variable-missing" data-none={missingCount === 0 || undefined}>
                     <span>Missing</span>
-                    <span>
-                      {missingCount
-                        ? `${Math.round((missingCount / countTotal) * 100)}% · ${missingCount} rows`
-                        : 'None'}
-                    </span>
+                    <span>{missingRowsCaption(missingCount, countTotal)}</span>
                   </div>
                 ) : null}
                 {project ? (
@@ -4649,6 +5374,28 @@ function ResponsesScreen({
                     Use as banner column <span aria-hidden="true">+</span>
                   </Link>
                 ) : null}
+                <div ref={lineageRef}>
+                  <VariableLineagePanel
+                    label={activeLabel}
+                    builtFrom={columnDeps?.built_from || []}
+                    usedBy={columnDeps?.used_by || []}
+                    removedCases={removedCases}
+                    restoring={restoringCases}
+                    onRestore={restoreRemovedCases}
+                  />
+                </div>
+              </div>
+            ) : null}
+            {side === 'variable' && codedColumn ? (
+              <div className="output-body" ref={lineageRef}>
+                <VariableLineagePanel
+                  label={activeLabel}
+                  builtFrom={columnDeps?.built_from || []}
+                  usedBy={columnDeps?.used_by || []}
+                  removedCases={removedCases}
+                  restoring={restoringCases}
+                  onRestore={restoreRemovedCases}
+                />
               </div>
             ) : null}
           </ScrollArea>
@@ -4678,6 +5425,27 @@ function ResponsesScreen({
           }}
         />
       ) : null}
+      <DataChecksDialog
+        datasetId={datasetId || undefined}
+        open={dataChecksOpen}
+        onOpenChange={setDataChecksOpen}
+        onShow={card => {
+          const field = String(card.column || card.columns?.[0] || '').trim();
+          if (!field) return;
+          const index = names.findIndex(
+            (name, i) =>
+              name === field || variableNames[i] === field || columnMeta(name)?.name === field
+          );
+          if (index < 0) {
+            setSheetNote('That question is not on the sheet.');
+            return;
+          }
+          const shown = shownCols.findIndex(column => column.index === index);
+          if (shown >= 0) setSelectedCol(shown);
+          setSide('variable');
+          setSheetNote(card.detail || card.title);
+        }}
+      />
       {weightOpen ? (
         <WeightPanel
           datasetId={datasetId}
@@ -4807,8 +5575,8 @@ function OutputPin({ pin }: { pin: ReportPin }) {
         {lead ? <p>{lead}</p> : null}
         {bars.length ? (
           <div className="report-bars">
-            {bars.map(bar => (
-              <div key={`${pin.id}-${bar.label}`}>
+            {bars.map((bar, barIndex) => (
+              <div key={`${pin.id}-${barIndex}-${bar.label}`}>
                 <div className="report-bar-label">
                   <span>{bar.label}</span>
                   <span>{bar.percent.toFixed(1)}%</span>
@@ -4849,7 +5617,8 @@ function ReportScreen({
   const queryClient = useQueryClient();
   const datasetId =
     project?.active_dataset_id || datasets.find(row => row.project_id === projectId)?.dataset_id;
-  const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
+  // Overview chrome (6a) paints immediately; Key findings keep their own skeleton.
+  const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>(REPORT_OVERVIEW_BOOT.phase);
   const [specs, setSpecs] = useState<
     {
       id: string;
@@ -4867,7 +5636,9 @@ function ReportScreen({
     Record<string, { id: string; filename: string }>
   >({});
   const [findings, setFindings] = useState<ReportFinding[]>([]);
-  const [findingsPhase, setFindingsPhase] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [findingsPhase, setFindingsPhase] = useState<'loading' | 'ready' | 'error'>(
+    REPORT_OVERVIEW_BOOT.findingsPhase
+  );
   const [findingsError, setFindingsError] = useState('');
   const [segmentId, setSegmentId] = useState<string | null>(null);
   const [rowCut, setRowCut] = useState<RowCut[] | null>(null);
@@ -4877,6 +5648,13 @@ function ReportScreen({
   const [templateSummary, setTemplateSummary] = useState('');
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [waveOpen, setWaveOpen] = useState(false);
+  const [wavePrevious, setWavePrevious] = useState<WaveColumn[]>([]);
+  const [waveNext, setWaveNext] = useState<WaveColumn[]>([]);
+  const [waveFileName, setWaveFileName] = useState('');
+  const [waveDatasetId, setWaveDatasetId] = useState('');
+  const [waveMovers, setWaveMovers] = useState<WaveMover[]>([]);
+  const [waveChoosing, setWaveChoosing] = useState(false);
+  const fileStampsAttempted = useRef('');
   const [audienceNames, setAudienceNames] = useState<string[]>([]);
   const [overviewSlides, setOverviewSlides] = useState<OverviewSlide[]>(OVERVIEW_SLIDES);
   const [marketDecks, setMarketDecks] = useState<MarketDeckRow[]>([]);
@@ -4884,23 +5662,57 @@ function ReportScreen({
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState('');
-  const [pane, setPane] = useState<'report' | 'outputs'>('report');
+  /** Finished banner-book export kept for Ready · Download when auto-save is blocked. */
+  const [bannerReady, setBannerReady] = useState<{ exportId: string; filename: string } | null>(
+    null
+  );
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const paneParam = searchParams.get('pane');
+  const runParam = searchParams.get('run') || '';
+  const [pane, setPane] = useState<ReportView>(() =>
+    typeof window === 'undefined'
+      ? 'overview'
+      : initialReportView(projectId, new URLSearchParams(window.location.search).get('pane'))
+  );
   const [openRunId, setOpenRunId] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
   const [staleErrors, setStaleErrors] = useState<Record<string, string>>({});
   const lastRun = useAnalysisSetupStore(s => s.lastRun);
   const seenRun = useRef(lastRun?.nonce || 0);
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('pane') === 'outputs') setPane('outputs');
-    if (params.get('run')) setOpenRunId(params.get('run') || '');
+  /** Switcher only: remember this project's last manual view and keep the URL in sync. */
+  const setView = useCallback(
+    (view: ReportView) => {
+      setPane(view);
+      writeStoredReportView(projectId, view);
+      const params = new URLSearchParams(searchParams.toString());
+      params.set('pane', view);
+      if (view !== 'outputs') params.delete('run');
+      const query = params.toString();
+      router.replace(`/flow/p/${projectId}/report${query ? `?${query}` : ''}`, { scroll: false });
+    },
+    [projectId, router, searchParams]
+  );
+  /** Deep link / programmatic: show the view but do not overwrite the switcher preference. */
+  const showView = useCallback((view: ReportView) => {
+    setPane(view);
   }, []);
+  useEffect(() => {
+    const fromUrl = reportViewFromPaneParam(paneParam);
+    if (fromUrl) {
+      showView(fromUrl);
+    } else {
+      showView(readStoredReportView(projectId) || 'overview');
+    }
+    setOpenRunId(runParam);
+  }, [projectId, paneParam, runParam, showView]);
   useEffect(() => {
     if (!lastRun || lastRun.nonce === seenRun.current) return;
     seenRun.current = lastRun.nonce;
-    setPane('outputs');
+    showView('outputs');
     setOpenRunId(lastRun.runId);
-  }, [lastRun]);
+    router.replace(analysisReportHref(`/flow/p/${projectId}`, lastRun.runId), { scroll: false });
+  }, [lastRun, showView, router, projectId]);
   const reportPins = useProjectPins(projectId, []);
 
   const templateInput = useRef<HTMLInputElement>(null);
@@ -4940,221 +5752,267 @@ function ReportScreen({
       return;
     }
     let live = true;
-    // Stale-while-revalidate: keep the last report visible when cache already has overview.
-    if (!overviewQuery.data) setPhase('loading');
-    setError('');
-    const fileIds = reportFileKey ? reportFileKey.split(',') : [];
     // The file list arrives after the first paint. Waiting for it keeps the
     // overview on those files instead of scanning every file in the account.
     if (!reportLoadKey) return;
-    const overviewUrl = `/api/projects/${projectId}/overview${
-      fileIds.length ? `?dataset_ids=${encodeURIComponent(fileIds.join(','))}` : ''
-    }`;
-    const loadOverview = async () => {
-      // Prefer the shared cache on a warm mount; always re-fetch after an explicit refresh.
-      if (refreshKey === 0 && overviewQuery.data?.ok && Array.isArray(overviewQuery.data.tables)) {
-        return overviewQuery.data;
+    // One fetch via useProjectOverview (shared with Outputs). Do not re-hit /overview here.
+    if (overviewQuery.isError) {
+      setError('Could not load saved tables');
+      setPhase('error');
+      setFindingsPhase('error');
+      return;
+    }
+    if (!overviewQuery.data) {
+      setFindingsPhase('loading');
+      return;
+    }
+    // Do not clear deliverable errors (banner book timeout / failure) when
+    // overview refetches — that wiped the card back to idle with no message.
+    const overview = overviewQuery.data;
+    void (async () => {
+      if (!live || !overview?.ok || !Array.isArray(overview.tables)) {
+        throw new Error('Could not load saved tables');
       }
-      return shareRequest(overviewUrl, async () => {
-        const first = await flowJson<{
-          ok?: boolean;
-          tables?: {
-            spec_id?: string;
-            label?: string;
-            dataset_id?: string;
-            filename?: string;
-            table_number?: number | null;
-            stale?: boolean;
-            detail?: string;
-          }[];
-          findings?: { id: string; title: string; number?: number | null }[];
-          runs?: { id?: string; dataset_id?: string; in_report?: boolean; report_pin?: unknown }[];
-        }>(overviewUrl);
-        queryClient.setQueryData(projectQueryKeys.overview(projectId, reportFileKey), first);
-        return first;
-      });
-    };
-    void loadOverview()
-      .then(async overview => {
-        if (!live || !overview?.ok || !Array.isArray(overview.tables)) {
-          throw new Error('Could not load saved tables');
+      // Overview GET never opens parquet; POST file-stamps writes legacy byte aliases
+      // so unchanged files stop looking Out of date (TEN-150 / TEN-274).
+      if (overview.stamps_pending) {
+        const stampIds = [
+          ...new Set(
+            overview.tables
+              .map(row => String(row.dataset_id || '').trim())
+              .filter(Boolean)
+              .concat(datasetId ? [datasetId] : [])
+          ),
+        ];
+        const stampKey = `${projectId}:${stampIds.slice().sort().join(',')}`;
+        if (stampIds.length && fileStampsAttempted.current !== stampKey) {
+          fileStampsAttempted.current = stampKey;
+          await flowJson('/datasets/file-stamps', {
+            method: 'POST',
+            body: JSON.stringify({ dataset_ids: stampIds }),
+            signal: AbortSignal.timeout(60_000),
+          }).catch(() => null);
+          if (!live) return;
+          await invalidateProjectOverview(queryClient, projectId);
+          return;
         }
-        const runs = (overview.runs || []) as Parameters<typeof pinsFromRuns>[0];
-        rememberReportRuns(projectId, runs);
-        setProjectPins(projectId, pinsFromRuns(runs));
-        setSavedTotal(
-          savedTableTotal([
-            overview.tables.map(row => ({ id: String(row.spec_id || '') })).filter(row => row.id),
-          ])
-        );
-        const staleRows = overview.tables.filter(row => row.stale);
-        const liveRows = overview.tables.filter(row => row.spec_id && !row.stale);
-        setStaleTables(
-          uniqueStale(
-            staleRows.map(row => ({
-              id: String(row.spec_id || ''),
-              label: String(row.label || ''),
-              number: Number(row.table_number) || 0,
-              datasetId: String(row.dataset_id || ''),
-              filename: String(row.filename || ''),
-              detail: String(row.detail || ''),
-            }))
-          )
-        );
-        setFindings((overview.findings || []).map(findingFromOverview));
-        setFindingsPhase('ready');
-        // Paint the Report editor shell before tabulating every live spec.
-        // Unbounded parallel GETs were keeping the skeleton up for 40s+.
-        setPhase('ready');
-        const meta = await flowJson<{
-          columns?: {
-            name?: string;
-            label?: string;
-            value_labels?: Record<string, string> | null;
-          }[];
-        }>(`/datasets/${datasetId}/metadata`).catch(() => ({ columns: [] }));
-        if (!live) return;
-        const questions = (meta.columns || []).map(column => ({
-          name: column.name || '',
-          label: column.label || '',
-        }));
-        const labels = Object.fromEntries(
-          (meta.columns || []).map(column => [column.name || '', column.value_labels || null])
-        );
-        let openFailed = false;
-        const opened = liveRows.length
-          ? await flowJson<{
-              tables?: {
-                ok?: boolean;
-                spec_id?: string;
-                book?: Record<string, unknown>;
-                stale?: boolean;
-              }[];
-            }>(`/datasets/projects/${projectId}/tables/open`, {
-              method: 'POST',
-              body: JSON.stringify({
-                tables: liveRows.map(row => ({
-                  spec_id: row.spec_id,
-                  dataset_id: row.dataset_id,
-                })),
-              }),
-              signal: AbortSignal.timeout(45_000),
-            }).catch(() => {
-              openFailed = true;
-              return null;
-            })
-          : { tables: [] };
-        if (!live) return;
-        const staleFromOpen = new Set(
-          (opened?.tables || [])
-            .filter(item => item.stale && item.spec_id)
-            .map(item => String(item.spec_id))
-        );
-        const byId = new Map(
-          (opened?.tables || [])
-            .filter(item => item.ok && item.book && item.spec_id)
-            .map(item => [String(item.spec_id), item.book as Record<string, unknown>])
-        );
-        const rows = liveRows
-          .filter(row => !staleFromOpen.has(String(row.spec_id || '')))
-          .map(row => ({
+      }
+      const runs = (overview.runs || []) as Parameters<typeof pinsFromRuns>[0];
+      rememberReportRuns(projectId, runs);
+      applyServerPins(projectId, pinsFromRuns(runs));
+      // Banner book card count must match Download: user-saved / imported, plus
+      // Report-linked ids — never bare deck/overview working copies.
+      const { bannerBookMembershipIds, tableSpecIdsFromReportDocument } =
+        await import('@/components/flow/export-dialog');
+      let reportSpecIds: string[] = [];
+      if (datasetId) {
+        try {
+          const stored = await flowJson<{
+            document?: { pages?: unknown } | null;
+            has_document?: boolean;
+          }>(`/datasets/${datasetId}/report/document`);
+          if (stored.has_document && stored.document) {
+            reportSpecIds = tableSpecIdsFromReportDocument(stored.document);
+          }
+        } catch {
+          /* Count still uses user-saved rows when the document route fails. */
+        }
+      }
+      if (!live) return;
+      setSavedTotal(
+        bannerBookMembershipIds({
+          listRows: overview.tables.map(row => ({
+            spec_id: String(row.spec_id || ''),
+            origin: (row as { origin?: string | null }).origin,
+          })),
+          reportSpecIds,
+        }).length
+      );
+      const staleRows = overview.tables.filter(row => row.stale);
+      const liveRows = overview.tables.filter(row => row.spec_id && !row.stale);
+      setStaleTables(
+        uniqueStale(
+          staleRows.map(row => ({
             id: String(row.spec_id || ''),
             label: String(row.label || ''),
-            datasetId: String(row.dataset_id || datasetId),
-            filename: String(row.filename || ''),
-            number: Number(row.table_number) || 0,
-          }));
-        const settled = await loadTablesSettled(
-          rows,
-          row => {
-            const cached = byId.get(row.id);
-            if (cached) return Promise.resolve(cached);
-            return flowJson<Record<string, unknown>>(
-              `/datasets/${row.datasetId}/tables/${row.id}`,
-              {
-                signal: AbortSignal.timeout(30_000),
-              }
-            );
-          },
-          { concurrency: 4 }
-        );
-        if (!live) return;
-        const readyRows = settled.ready.map(({ row, detail }) => {
-          const note = tableFileNote(row, datasetId);
-          const named = titledWithQuestions(row.label, questions);
-          const label = note ? `${named} (${note})` : named;
-          const spec = (detail.spec as Record<string, unknown>) || {};
-          return {
-            id: row.id,
-            label,
-            datasetId: row.datasetId,
-            number: row.number,
-            spec,
-            table: reportTableFromBook(row.id, label, row.number, detail, labels),
-          };
-        });
-        // A failed tables/open with nothing else to show must not leave empty deliverables.
-        if (
-          liveRows.length > 0 &&
-          readyRows.length === 0 &&
-          (openFailed || settled.failed.length > 0)
-        ) {
-          throw new Error(
-            openFailed
-              ? 'Could not open saved tables. Try again.'
-              : 'Could not load saved tables. Try again.'
-          );
-        }
-        setSpecs(
-          readyRows.map(row => ({
-            id: row.id,
-            label: row.label,
-            spec: row.spec,
-            datasetId: row.datasetId,
-            number: row.number,
-          }))
-        );
-        setPicked(readyRows.map(row => row.id));
-        const refused = liveRows
-          .filter(row => staleFromOpen.has(String(row.spec_id || '')))
-          .map(row => ({
-            id: String(row.spec_id || ''),
-            label: titledWithQuestions(String(row.label || ''), questions),
             number: Number(row.table_number) || 0,
             datasetId: String(row.dataset_id || ''),
             filename: String(row.filename || ''),
-            detail: String(row.detail || 'Rebuild this table on the current file.'),
-          }));
-        setStaleTables(current =>
-          uniqueStale([...current, ...refused, ...settled.stale]).map(table => ({
-            ...table,
-            label: titledWithQuestions(table.label, questions),
+            detail: String(row.detail || ''),
           }))
-        );
-        const nextTables = distinctTables(readyRows.map(row => row.table));
-        setTables(nextTables);
-        setSegmentId(null);
-        setRowCut(null);
-        writeFindings(nextTables, null, null);
-      })
-      .catch(err => {
-        if (!live) return;
-        setError(err instanceof Error ? err.message : 'Could not load saved tables');
-        setPhase('error');
+        )
+      );
+      setFindings((overview.findings || []).map(findingFromOverview));
+      setFindingsPhase('ready');
+      // Paint the Report editor shell before tabulating every live spec.
+      // Unbounded parallel GETs were keeping the skeleton up for 40s+.
+      setPhase('ready');
+      const meta = await flowJson<{
+        columns?: {
+          name?: string;
+          label?: string;
+          value_labels?: Record<string, string> | null;
+        }[];
+      }>(`/datasets/${datasetId}/metadata`).catch(() => ({ columns: [] }));
+      if (!live) return;
+      const questions = (meta.columns || []).map(column => ({
+        name: column.name || '',
+        label: column.label || '',
+      }));
+      const labels = Object.fromEntries(
+        (meta.columns || []).map(column => [column.name || '', column.value_labels || null])
+      );
+      // Overview titles can still carry codes until tables load; rewrite labels now.
+      setFindings(current =>
+        current.map(finding => ({
+          ...finding,
+          eyebrow: titledWithQuestions(finding.eyebrow, questions),
+          headline: titledWithQuestions(finding.headline, questions),
+          support: titledWithQuestions(finding.support, questions),
+        }))
+      );
+      setStaleTables(current =>
+        current.map(table => ({
+          ...table,
+          label: titledWithQuestions(table.label, questions),
+        }))
+      );
+      let openFailed = false;
+      const opened = liveRows.length
+        ? await flowJson<{
+            tables?: {
+              ok?: boolean;
+              spec_id?: string;
+              book?: Record<string, unknown>;
+              stale?: boolean;
+            }[];
+          }>(`/datasets/projects/${projectId}/tables/open`, {
+            method: 'POST',
+            body: JSON.stringify({
+              tables: liveRows.map(row => ({
+                spec_id: row.spec_id,
+                dataset_id: row.dataset_id,
+              })),
+            }),
+            signal: AbortSignal.timeout(45_000),
+          }).catch(() => {
+            openFailed = true;
+            return null;
+          })
+        : { tables: [] };
+      if (!live) return;
+      const staleFromOpen = new Set(
+        (opened?.tables || [])
+          .filter(item => item.stale && item.spec_id)
+          .map(item => String(item.spec_id))
+      );
+      const byId = new Map(
+        (opened?.tables || [])
+          .filter(item => item.ok && item.book && item.spec_id)
+          .map(item => [String(item.spec_id), item.book as Record<string, unknown>])
+      );
+      const rows = liveRows
+        .filter(row => !staleFromOpen.has(String(row.spec_id || '')))
+        .map(row => ({
+          id: String(row.spec_id || ''),
+          label: String(row.label || ''),
+          datasetId: String(row.dataset_id || datasetId),
+          filename: String(row.filename || ''),
+          number: Number(row.table_number) || 0,
+        }));
+      const settled = await loadTablesSettled(
+        rows,
+        row => {
+          const cached = byId.get(row.id);
+          if (cached) return Promise.resolve(cached);
+          return flowJson<Record<string, unknown>>(`/datasets/${row.datasetId}/tables/${row.id}`, {
+            signal: AbortSignal.timeout(30_000),
+          }).then(async body => {
+            const { resolveTablePayload } = await import('@/lib/tables-async');
+            return resolveTablePayload(body);
+          });
+        },
+        { concurrency: 4 }
+      );
+      if (!live) return;
+      const readyRows = settled.ready.map(({ row, detail }) => {
+        const note = tableFileNote(row, datasetId);
+        const named = titledWithQuestions(row.label, questions);
+        const label = note ? `${named} (${note})` : named;
+        const spec = (detail.spec as Record<string, unknown>) || {};
+        return {
+          id: row.id,
+          label,
+          datasetId: row.datasetId,
+          number: row.number,
+          spec,
+          table: reportTableFromBook(row.id, label, row.number, detail, labels),
+        };
       });
+      // A failed tables/open with nothing else to show must not leave empty deliverables.
+      if (
+        liveRows.length > 0 &&
+        readyRows.length === 0 &&
+        (openFailed || settled.failed.length > 0)
+      ) {
+        throw new Error(
+          openFailed
+            ? 'Could not open saved tables. Try again.'
+            : 'Could not load saved tables. Try again.'
+        );
+      }
+      setSpecs(
+        readyRows.map(row => ({
+          id: row.id,
+          label: row.label,
+          spec: row.spec,
+          datasetId: row.datasetId,
+          number: row.number,
+        }))
+      );
+      setPicked(readyRows.map(row => row.id));
+      const refused = liveRows
+        .filter(row => staleFromOpen.has(String(row.spec_id || '')))
+        .map(row => ({
+          id: String(row.spec_id || ''),
+          label: titledWithQuestions(String(row.label || ''), questions),
+          number: Number(row.table_number) || 0,
+          datasetId: String(row.dataset_id || ''),
+          filename: String(row.filename || ''),
+          detail: String(row.detail || 'Rebuild this table on the current file.'),
+        }));
+      setStaleTables(current =>
+        uniqueStale([...current, ...refused, ...settled.stale]).map(table => ({
+          ...table,
+          label: titledWithQuestions(table.label, questions),
+        }))
+      );
+      const nextTables = distinctTables(readyRows.map(row => row.table));
+      setTables(nextTables);
+      setSegmentId(null);
+      setRowCut(null);
+      writeFindings(nextTables, null, null);
+    })().catch(err => {
+      if (!live) return;
+      setError(err instanceof Error ? err.message : 'Could not load saved tables');
+      setPhase('error');
+    });
     return () => {
       live = false;
     };
-    // overviewQuery.data is read for a warm cache hit; refreshKey forces a network reload.
+    // overviewQuery.dataUpdatedAt re-runs after invalidate (refresh); do not fetch /overview again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     datasetId,
     writeFindings,
-    refreshKey,
     projectId,
     reportLoadKey,
     reportFileKey,
     labelsRevision,
+    overviewQuery.data,
+    overviewQuery.dataUpdatedAt,
+    overviewQuery.isError,
+    queryClient,
   ]);
 
   useEffect(() => {
@@ -5167,6 +6025,7 @@ function ReportScreen({
     row => picked.includes(row.id) && Object.keys(row.spec || {}).length > 0
   );
   const savedCount = savedTableTotal([specs, staleTables]);
+  const refreshSpecIds = waveRefreshSpecIds(selected, staleTables);
   const liveCount = specs.length;
   const tableCountLabel = liveOfTotalLabel(liveCount, savedTotal || savedCount);
 
@@ -5256,7 +6115,102 @@ function ReportScreen({
     setDecksTick(value => value + 1);
   };
 
-  const deck = async (recipe?: OverviewBuildRequest) => {
+  const deck = async (
+    recipe?: OverviewBuildRequest,
+    opts?: { onProgress?: (progress: import('@/lib/office-deck-job').OverviewDeckProgress) => void }
+  ) => {
+    setError('');
+    setNote('Building the PowerPoint file');
+
+    // Audience overview: auto-build the standard tables from the saved audience.
+    if (recipe && exportFileId) {
+      const overviewOptions = {
+        headline: recipe.headline,
+        footnote: recipe.footnote,
+        hide_low: recipe.hideLow,
+        low_base_threshold: recipe.lowBaseThreshold,
+      };
+      const { exportOverviewDeckAndDownload } = await import('@/lib/office-deck-job');
+      const stem =
+        recipe.perMarket && recipe.perMarket.values.length > 1
+          ? 'audience-overview-by-market'
+          : 'audience-overview';
+      const created = await exportOverviewDeckAndDownload(
+        exportFileId,
+        stem,
+        JSON.parse(
+          overviewDeckPayload({
+            audience: recipe.audience,
+            slides: recipe.slides,
+            options: overviewOptions,
+            templateName: templateName || undefined,
+            templateBase64: template || undefined,
+            perMarket: recipe.perMarket,
+          })
+        ) as Record<string, unknown>,
+        {
+          onProgress: message => setNote(message),
+          onOverviewProgress: opts?.onProgress,
+        }
+      );
+      const lowBases = Array.isArray(created.low_bases)
+        ? (created.low_bases as { title?: string; note?: string; base?: number; group?: string }[])
+        : [];
+      const slidesStatus = Array.isArray(created.slides_status)
+        ? (created.slides_status as {
+            id?: string;
+            title?: string;
+            unsupported?: boolean;
+            reason?: string | null;
+          }[])
+        : [];
+      if (lowBases.length || slidesStatus.length) {
+        setOverviewSlides(current =>
+          current.map(slide => {
+            const status = slidesStatus.find(
+              item => String(item.id || '').toLowerCase() === String(slide.id || '').toLowerCase()
+            );
+            const hit = lowBases.find(note => {
+              const title = String(note.title || '').toLowerCase();
+              return (
+                title.includes(slide.title.toLowerCase().slice(0, 10)) ||
+                title.includes(String(slide.id || '').toLowerCase())
+              );
+            });
+            let next = slide;
+            if (status) {
+              next = {
+                ...next,
+                unsupported: Boolean(status.unsupported),
+                reason: status.reason || undefined,
+              };
+            }
+            if (hit) {
+              next = {
+                ...next,
+                lowBase: true,
+                lowBaseNote:
+                  hit.note ||
+                  (hit.base != null
+                    ? `One group has a base of ${hit.base} · shown with a low-base note`
+                    : 'shown with a low-base note'),
+              };
+            }
+            return next;
+          })
+        );
+      }
+      const nCopies = Number(created.n_copies || 0);
+      setNote(
+        String(created.note || '') ||
+          (nCopies > 1
+            ? `Downloaded ${nCopies} market decks and saved them as recipes.`
+            : 'Overview deck downloaded and saved as a recipe.')
+      );
+      setDecksTick(value => value + 1);
+      return;
+    }
+
     const outputs = deliverableOutputs(reportPins, 'deck');
     if (!exportFileId || (!selected.length && !outputs.length)) {
       setError(
@@ -5264,52 +6218,6 @@ function ReportScreen({
           ? 'Rebuild or deselect tables built on an older file before exporting.'
           : 'Add an output to the report, or save a table, before building a deck.'
       );
-      return;
-    }
-    setError('');
-    const overviewName = recipe?.audience
-      ? `Audience overview · ${recipe.audience}`
-      : 'Audience overview';
-    const overviewOptions = recipe
-      ? {
-          headline: recipe.headline,
-          footnote: recipe.footnote,
-          hide_low: recipe.hideLow,
-          low_base_threshold: recipe.lowBaseThreshold,
-        }
-      : undefined;
-
-    if (recipe?.perMarket) {
-      const created = await flowJson<{
-        export_id?: string;
-        filename?: string;
-        n_copies?: number;
-        family_id?: string;
-        note?: string;
-      }>(`/datasets/${exportFileId}/export/deck/batch`, {
-        method: 'POST',
-        body: overviewMarketBatchPayload({
-          specIds: selected.map(row => row.id),
-          groupColumn: recipe.perMarket.groupColumn,
-          values: recipe.perMarket.values,
-          name: overviewName,
-          audience: recipe.audience,
-          slides: recipe.slides,
-          options: overviewOptions,
-          templateName: templateName || undefined,
-        }),
-      });
-      if (!created.export_id) throw new Error('The market decks did not build.');
-      await downloadExport(
-        `/exports/${created.export_id}`,
-        created.filename ||
-          (created.n_copies === 1 ? 'deck.pptx' : 'audience-overview-by-market.zip')
-      );
-      setNote(
-        created.note ||
-          `Built ${created.n_copies || recipe.perMarket.values.length} market decks and saved them as recipes.`
-      );
-      setDecksTick(value => value + 1);
       return;
     }
 
@@ -5325,26 +6233,24 @@ function ReportScreen({
     } catch {
       /* Fall back to pins when no reshaped document is stored. */
     }
+    const deckStem = (project?.name || 'deck').trim() || 'deck';
     const { exportOfficeDeckAndDownload } = await import('@/lib/office-deck-job');
-    await exportOfficeDeckAndDownload(exportFileId, 'deck', {
-      spec_ids: selected.map(row => row.id),
-      outputs,
-      report_document: reportDocument,
-      headlines: findings
-        .filter(finding => finding.headline)
-        .map(finding => ({ title: finding.eyebrow, text: finding.headline })),
-      ...(template ? { template_base64: template } : {}),
-      ...(templateName ? { template_name: templateName } : {}),
-      ...(recipe
-        ? {
-            name: overviewName,
-            audience: recipe.audience,
-            slides: recipe.slides,
-            options: overviewOptions,
-          }
-        : {}),
-    });
-    setNote(recipe ? 'Overview deck downloaded and saved as a recipe.' : 'Deck downloaded.');
+    await exportOfficeDeckAndDownload(
+      exportFileId,
+      deckStem,
+      {
+        spec_ids: selected.map(row => row.id),
+        outputs,
+        report_document: reportDocument,
+        name: deckStem,
+        // Report pages carry their own titles; do not send Overview findings by
+        // position — that paired the wrong table under each slide title.
+        ...(template ? { template_base64: template } : {}),
+        ...(templateName ? { template_name: templateName } : {}),
+      },
+      { onProgress: message => setNote(message) }
+    );
+    setNote('Deck downloaded.');
     setDecksTick(value => value + 1);
   };
 
@@ -5364,52 +6270,44 @@ function ReportScreen({
     setError('');
     setNote('');
     await deck();
-    if (selected.length) await bannerBook();
+    await bannerBook();
     await topline();
-    setNote(
-      selected.length
-        ? 'Deck, banner book, and topline downloaded.'
-        : 'Deck and topline downloaded.'
-    );
+    setNote('Deck, banner book, and topline downloaded.');
   };
 
   const bannerBook = async () => {
-    if (!datasetId || !selected.length) {
-      setError(
-        staleTables.length
-          ? 'Rebuild or deselect tables built on an older file before exporting.'
-          : 'Save a table before building a banner book.'
-      );
+    // Card copy is "Every saved table": user-saved / imported tables by id —
+    // never deck or overview working copies, never the Overview open/picked
+    // subset, and never the wave dialog's last audience name as the file stem.
+    const exportDatasetId =
+      selected[0]?.datasetId || specs[0]?.datasetId || staleTables[0]?.datasetId || datasetId;
+    if (!exportDatasetId) {
+      setError('Save a table before building a banner book.');
       return;
     }
     setError('');
-    const exportDatasetId = selected[0].datasetId || datasetId;
-    const saved = await flowJson<{ book?: { id?: string } }>(
-      `/datasets/${exportDatasetId}/banner-books`,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          name: 'Banner book',
-          specs: selected
-            .map(row => ({
-              ...row.spec,
-              dataset_id: (row.spec.dataset_id as string | undefined) || row.datasetId || datasetId,
-              table_number: row.number || row.spec.table_number,
-            }))
-            .filter(spec => Object.keys(spec).length),
-        }),
-      }
-    );
-    const bookId = saved.book?.id;
-    if (!bookId) throw new Error('The banner book was not saved.');
-    await downloadExport(
-      `/datasets/${exportDatasetId}/banner-books/${bookId}/export.xlsx`,
-      'banner-book.xlsx',
-      {
-        method: 'POST',
-        body: JSON.stringify({ target_dataset_id: exportDatasetId, mapping: {} }),
-      }
-    );
+    setBannerReady(null);
+    setNote('Preparing the banner book');
+    const { bannerBookFromTables, overviewBannerBookArgs } =
+      await import('@/components/flow/export-dialog');
+    const { bannerBookReadyLine } = await import('@/lib/banner-book-job');
+    const request = overviewBannerBookArgs({
+      datasetId: exportDatasetId,
+      projectId,
+      projectName: project?.name,
+    });
+    const ready = await bannerBookFromTables(request.datasetId, request.stem, {
+      ...request.opts,
+      onProgress: message => setNote(message),
+    });
+    setBannerReady(ready);
+    setNote(bannerBookReadyLine(ready.filename));
+  };
+
+  const downloadReadyBannerBook = async () => {
+    if (!bannerReady) return;
+    setError('');
+    await downloadExport(`/exports/${bannerReady.exportId}`, bannerReady.filename);
     setNote('Banner book downloaded.');
   };
 
@@ -5429,11 +6327,121 @@ function ReportScreen({
     setNote('Topline downloaded.');
   };
 
+  const filterSegmentActions = (
+    <>
+      {tables.some(table => valueRows(table).length) ? (
+        <Popover
+          onOpenChange={open => {
+            if (!open) return;
+            setFilterDraft(
+              rowCut ||
+                tables.flatMap(table =>
+                  valueRows(table).map(item => ({ tableId: table.id, number: item.number }))
+                )
+            );
+          }}
+        >
+          <PopoverTrigger asChild>
+            <Button className="flow-btn" type="button" data-active={rowCut != null}>
+              Filter{rowCut ? ` ${rowCut.length}` : ''}
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent className="report-filter" align="end">
+            {tables.flatMap(table =>
+              valueRows(table).map(item => {
+                const checked = filterDraft.some(
+                  row => row.tableId === table.id && row.number === item.number
+                );
+                const name =
+                  tables.length > 1
+                    ? `T${table.index} ${item.row.label}`
+                    : item.row.label || `Row ${item.number}`;
+                return (
+                  <label key={`${table.id}-${item.number}`}>
+                    <Checkbox
+                      checked={checked}
+                      onCheckedChange={value => {
+                        const next = { tableId: table.id, number: item.number };
+                        setFilterDraft(current => {
+                          const without = current.filter(
+                            row => !(row.tableId === next.tableId && row.number === next.number)
+                          );
+                          return value === true ? [...without, next] : without;
+                        });
+                      }}
+                    />
+                    {item.number}. {name}
+                  </label>
+                );
+              })
+            )}
+            <div className="report-filter-actions">
+              <Button
+                className="flow-btn"
+                type="button"
+                onClick={() => {
+                  setRowCut(null);
+                  writeFindings(tables, segmentId, null);
+                }}
+              >
+                All rows
+              </Button>
+              <Button
+                className="flow-btn"
+                type="button"
+                disabled={!filterDraft.length}
+                onClick={() => {
+                  setRowCut(filterDraft);
+                  writeFindings(tables, segmentId, filterDraft);
+                }}
+              >
+                Apply
+              </Button>
+            </div>
+          </PopoverContent>
+        </Popover>
+      ) : null}
+      {segmentChoices(tables).length ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button className="flow-btn" type="button" data-active={segmentId != null}>
+              Segments
+              {segmentId
+                ? ` · ${bannerHeading(segmentChoices(tables).find(column => column.id === segmentId) || { id: segmentId })}`
+                : ''}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem
+              onSelect={() => {
+                setSegmentId(null);
+                writeFindings(tables, null, rowCut);
+              }}
+            >
+              All segments
+            </DropdownMenuItem>
+            {segmentChoices(tables).map(column => (
+              <DropdownMenuItem
+                key={column.id}
+                onSelect={() => {
+                  setSegmentId(column.id);
+                  writeFindings(tables, column.id, rowCut);
+                }}
+              >
+                {bannerHeading(column)}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
+    </>
+  );
+
   if (pane === 'outputs') {
     return (
       <section className="report-page outputs-page">
         <ReportOutputs
-          lead={<ReportPaneSwitch pane={pane} onChange={setPane} />}
+          lead={<ReportPaneSwitch pane={pane} onChange={setView} />}
           projectId={projectId}
           openRunId={openRunId}
           refreshKey={lastRun?.nonce || 0}
@@ -5451,19 +6459,31 @@ function ReportScreen({
     );
   }
 
-  if (phase === 'loading') {
+  if (pane === 'slides') {
     return (
-      <section className="report-page" aria-busy="true" aria-label="Report">
-        <div className="report-loading">
-          <Skeleton className="h-6 w-72" />
-          <Skeleton className="h-10 w-96" />
-          <div className="report-loading-cards">
-            <Skeleton className="h-40" />
-            <Skeleton className="h-40" />
-            <Skeleton className="h-40" />
+      <section className="report-page report-slides-page">
+        <div className="report-toolbar">
+          <ReportPaneSwitch pane={pane} onChange={setView} />
+          <div className="report-toolbar-actions">
+            {filterSegmentActions}
+            <Button
+              className="flow-btn primary"
+              type="button"
+              disabled={busy !== ''}
+              onClick={() => run('deck', deck)}
+            >
+              {busy === 'deck' ? 'Building…' : 'Download PPTX'}
+            </Button>
           </div>
-          <Skeleton className="h-24" />
         </div>
+        {busy === 'deck' && note ? <p className="flow-muted">{note}</p> : null}
+        {error ? <p className="flow-error">{error}</p> : null}
+        <ReportEditor
+          datasetId={exportFileId || null}
+          pins={reportPins}
+          labelsRevision={labelsRevision}
+          focusRunId={openRunId}
+        />
       </section>
     );
   }
@@ -5471,13 +6491,17 @@ function ReportScreen({
   if (phase === 'error') {
     return (
       <section className="report-page">
+        <div className="report-toolbar">
+          <ReportPaneSwitch pane={pane} onChange={setView} />
+        </div>
         <p className="flow-error">{error || 'Could not load this report.'}</p>
         <Button
           className="flow-btn"
           type="button"
           onClick={() => {
             setError('');
-            setPhase('loading');
+            setFindingsPhase('loading');
+            setPhase('ready');
             setRefreshKey(key => key + 1);
           }}
         >
@@ -5490,120 +6514,9 @@ function ReportScreen({
   return (
     <section className="report-page">
       <div className="report-toolbar">
-        <ReportPaneSwitch pane={pane} onChange={setPane} />
-        <div className="report-toolbar-actions">
-          {tables.some(table => valueRows(table).length) ? (
-            <Popover
-              onOpenChange={open => {
-                if (!open) return;
-                setFilterDraft(
-                  rowCut ||
-                    tables.flatMap(table =>
-                      valueRows(table).map(item => ({ tableId: table.id, number: item.number }))
-                    )
-                );
-              }}
-            >
-              <PopoverTrigger asChild>
-                <Button className="flow-btn" type="button" data-active={rowCut != null}>
-                  Filter{rowCut ? ` ${rowCut.length}` : ''}
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent className="report-filter" align="end">
-                {tables.flatMap(table =>
-                  valueRows(table).map(item => {
-                    const checked = filterDraft.some(
-                      row => row.tableId === table.id && row.number === item.number
-                    );
-                    const name =
-                      tables.length > 1
-                        ? `T${table.index} ${item.row.label}`
-                        : item.row.label || `Row ${item.number}`;
-                    return (
-                      <label key={`${table.id}-${item.number}`}>
-                        <Checkbox
-                          checked={checked}
-                          onCheckedChange={value => {
-                            const next = { tableId: table.id, number: item.number };
-                            setFilterDraft(current => {
-                              const without = current.filter(
-                                row => !(row.tableId === next.tableId && row.number === next.number)
-                              );
-                              return value === true ? [...without, next] : without;
-                            });
-                          }}
-                        />
-                        {item.number}. {name}
-                      </label>
-                    );
-                  })
-                )}
-                <div className="report-filter-actions">
-                  <Button
-                    className="flow-btn"
-                    type="button"
-                    onClick={() => {
-                      setRowCut(null);
-                      writeFindings(tables, segmentId, null);
-                    }}
-                  >
-                    All rows
-                  </Button>
-                  <Button
-                    className="flow-btn"
-                    type="button"
-                    disabled={!filterDraft.length}
-                    onClick={() => {
-                      setRowCut(filterDraft);
-                      writeFindings(tables, segmentId, filterDraft);
-                    }}
-                  >
-                    Apply
-                  </Button>
-                </div>
-              </PopoverContent>
-            </Popover>
-          ) : null}
-          {segmentChoices(tables).length ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button className="flow-btn" type="button" data-active={segmentId != null}>
-                  Segments
-                  {segmentId
-                    ? ` · ${bannerHeading(segmentChoices(tables).find(column => column.id === segmentId) || { id: segmentId })}`
-                    : ''}
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent>
-                <DropdownMenuItem
-                  onSelect={() => {
-                    setSegmentId(null);
-                    writeFindings(tables, null, rowCut);
-                  }}
-                >
-                  All segments
-                </DropdownMenuItem>
-                {segmentChoices(tables).map(column => (
-                  <DropdownMenuItem
-                    key={column.id}
-                    onSelect={() => {
-                      setSegmentId(column.id);
-                      writeFindings(tables, column.id, rowCut);
-                    }}
-                  >
-                    {bannerHeading(column)}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
-        </div>
+        <ReportPaneSwitch pane={pane} onChange={setView} />
+        <div className="report-toolbar-actions">{filterSegmentActions}</div>
       </div>
-      <ReportEditor
-        datasetId={exportFileId || null}
-        pins={reportPins}
-        labelsRevision={labelsRevision}
-      />
       <div className="report-sheet">
         <div className="report-lead">
           <h1>{project?.name || 'Report'}</h1>
@@ -5611,7 +6524,7 @@ function ReportScreen({
             <span className="ink">{tableCountLabel}</span>
           </p>
         </div>
-        <StudyBrief key={projectId} projectId={projectId} />
+        <StudyBriefSummary key={projectId} projectId={projectId} />
         {overviewOpen ? (
           <OverviewDeck
             audience={audienceNames[0] || ''}
@@ -5620,15 +6533,190 @@ function ReportScreen({
             templateName={templateName || undefined}
             templateSummary={templateSummary || undefined}
             datasetId={exportFileId || undefined}
+            projectLabel={project?.name || undefined}
+            dataLabel={
+              datasets.find(row => datasetRowId(row) === exportFileId)?.original_filename ||
+              undefined
+            }
             onReplaceTemplate={() => templateInput.current?.click()}
-            onBuild={async request => {
-              await deck(request);
+            onBuild={async (request, buildOpts) => {
+              await deck(request, buildOpts);
+              setOverviewOpen(false);
             }}
             onClose={() => setOverviewOpen(false)}
           />
         ) : null}
         {waveOpen ? (
-          <WaveRefresh previous={[]} next={[]} onClose={() => setWaveOpen(false)} />
+          <WaveRefresh
+            previous={wavePrevious}
+            next={waveNext}
+            fileName={waveFileName || undefined}
+            deckLabel={
+              marketDecks[0]?.name ||
+              (refreshSpecIds.length ? `Saved tables (${refreshSpecIds.length})` : undefined)
+            }
+            audienceLabel={audienceNames[0] || undefined}
+            movers={waveMovers}
+            choosingFile={waveChoosing}
+            onPickFile={async file => {
+              if (!isAcceptedUploadExtension(file.name)) {
+                setError('That file type is not supported for a second wave.');
+                return;
+              }
+              const token = getStytchBearerForTensrApi();
+              if (!token) {
+                setError('Sign in again to upload a second wave.');
+                return;
+              }
+              setWaveChoosing(true);
+              setError('');
+              try {
+                const uploaded = await uploadDatasetFile(file, token, 'workspace');
+                const nextDatasetId = uploaded.dataset_id;
+                const meta = await flowJson<{
+                  columns?: { name?: string; label?: string | null }[];
+                }>(`/datasets/${nextDatasetId}/metadata`);
+                const columns: WaveColumn[] = (meta.columns || [])
+                  .map(column => ({
+                    name: String(column.name || '').trim(),
+                    label: String(column.label || column.name || '').trim(),
+                  }))
+                  .filter(column => column.name && !isInternalColumn(column.name));
+                setWaveNext(columns);
+                setWaveFileName(file.name);
+                setWaveDatasetId(nextDatasetId);
+                setWaveMovers([]);
+                // Pre-build movers from matched tables on both waves (Paper 8b sidebar).
+                if (exportFileId && nextDatasetId) {
+                  const preview = await flowJson<{
+                    movers?: WaveMover[];
+                    build_ready?: boolean;
+                  }>(`/datasets/${exportFileId}/export/deck/movers-preview`, {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      wave_dataset_id: nextDatasetId,
+                      spec_ids: refreshSpecIds.length ? refreshSpecIds : undefined,
+                    }),
+                  }).catch(() => null);
+                  if (preview && Array.isArray(preview.movers)) {
+                    setWaveMovers(preview.movers);
+                  }
+                }
+              } catch (err) {
+                setError(
+                  err instanceof Error ? err.message : 'Could not read that second-wave file.'
+                );
+                throw err;
+              } finally {
+                setWaveChoosing(false);
+              }
+            }}
+            onBuild={async (request: WaveRefreshBuildRequest) => {
+              if (!exportFileId) {
+                throw new Error('Open a dataset on Report before refreshing a wave.');
+              }
+              if (!waveDatasetId) {
+                throw new Error('Choose a second-wave file before building a new version.');
+              }
+              // Adopt the uploaded wave as a child tip, remap the recipe, retab there.
+              // The open tip and its prior deck export stay as they are.
+              const columnMap: Record<string, string> = {};
+              for (const name of request.matchedByName) {
+                columnMap[name] = name;
+              }
+              const excludePrevious: string[] = [];
+              for (const item of request.matchedByLabel) {
+                if (request.kept[item.previous] === false) {
+                  excludePrevious.push(item.previous);
+                } else {
+                  columnMap[item.previous] = item.next;
+                }
+              }
+              const variables = [
+                ...request.matchedByName.map(name => {
+                  const column = wavePrevious.find(item => item.name === name);
+                  return { name, label: column?.label || name };
+                }),
+                ...request.matchedByLabel
+                  .filter(item => request.kept[item.previous] !== false)
+                  .map(item => {
+                    const prior = wavePrevious.find(column => column.name === item.previous);
+                    return {
+                      name: item.next,
+                      label: prior?.label || item.label,
+                    };
+                  }),
+              ];
+              const droppedLabels = new Set(
+                Object.entries(request.dropped)
+                  .filter(([, value]) => value)
+                  .map(([label]) => label)
+              );
+              for (const label of request.missing) {
+                if (!droppedLabels.has(label)) continue;
+                const prior = wavePrevious.find(
+                  column => column.label === label || column.name === label
+                );
+                if (prior?.name) excludePrevious.push(prior.name);
+              }
+              const wanted = variables.filter(item => !droppedLabels.has(item.label));
+              const deckId = marketDecks[0]?.id || '';
+              const specIds = refreshSpecIds;
+              if (!waveRefreshCanBuild({ deckId, specIds })) {
+                throw new Error('Save a deck or tables before building a new wave version.');
+              }
+              const refreshed = await flowJson<{
+                movers?: WaveMover[];
+                movers_summary?: string;
+                unmatched?: string[];
+                export_id?: string;
+                n_versions?: number;
+                dataset_id?: string;
+                parent_dataset_id?: string | null;
+                wave_adopted?: boolean;
+              }>(`/datasets/${exportFileId}/export/deck/refresh`, {
+                method: 'POST',
+                body: JSON.stringify({
+                  deck_spec_id: deckId || undefined,
+                  spec_ids: deckId ? undefined : specIds,
+                  variables: wanted,
+                  wave_dataset_id: waveDatasetId,
+                  column_map: columnMap,
+                  exclude_previous: excludePrevious,
+                }),
+              });
+              setWaveMovers(Array.isArray(refreshed.movers) ? refreshed.movers : []);
+              const childId = String(refreshed.dataset_id || '').trim();
+              if (childId && childId !== exportFileId && projectId) {
+                await flowJson(`/api/projects/${projectId}`, {
+                  method: 'PATCH',
+                  body: JSON.stringify({ active_dataset_id: childId }),
+                });
+                await queryClient.invalidateQueries({ queryKey: projectQueryKeys.root });
+                setRefreshKey(value => value + 1);
+              }
+              const unmatched = (refreshed.unmatched || []).filter(Boolean);
+              const summary = String(refreshed.movers_summary || '').trim();
+              setNote(
+                [
+                  'Built a new deck version on the new wave. The original stays as it is.',
+                  waveFileName ? `Matched against ${waveFileName}.` : '',
+                  summary,
+                  unmatched.length
+                    ? `${unmatched.length} question${unmatched.length === 1 ? '' : 's'} still unmatched.`
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')
+              );
+              setDecksTick(value => value + 1);
+            }}
+            onClose={() => {
+              setWaveOpen(false);
+              setWaveChoosing(false);
+              setWaveDatasetId('');
+            }}
+          />
         ) : null}
         <div className="report-block">
           <div className="report-head">
@@ -5682,7 +6770,14 @@ function ReportScreen({
                 </p>
                 {templateSummary ? <p className="flow-muted">{templateSummary}</p> : null}
               </div>
-              <Button type="button" disabled={busy !== ''} onClick={() => run('deck', deck)}>
+              <Button
+                type="button"
+                disabled={busy !== ''}
+                onClick={() => {
+                  showView('slides');
+                  run('deck', deck);
+                }}
+              >
                 Download
               </Button>
               <Button
@@ -5721,7 +6816,47 @@ function ReportScreen({
               >
                 Audience overview
               </Button>
-              <Button type="button" className="flow-btn" onClick={() => setWaveOpen(true)}>
+              <Button
+                type="button"
+                className="flow-btn"
+                onClick={() => {
+                  setWaveNext([]);
+                  setWaveFileName('');
+                  setWaveDatasetId('');
+                  setWaveMovers([]);
+                  setWaveChoosing(false);
+                  if (exportFileId) {
+                    void flowJson<{
+                      columns?: { name?: string; label?: string | null }[];
+                    }>(`/datasets/${exportFileId}/metadata`)
+                      .then(meta =>
+                        setWavePrevious(
+                          (meta.columns || [])
+                            .map(column => ({
+                              name: String(column.name || '').trim(),
+                              label: String(column.label || column.name || '').trim(),
+                            }))
+                            .filter(column => column.name && !isInternalColumn(column.name))
+                        )
+                      )
+                      .catch(() => setWavePrevious([]));
+                    void flowJson<{ audiences?: { name?: string; label?: string }[] }>(
+                      `/datasets/${exportFileId}/audiences`
+                    )
+                      .then(page =>
+                        setAudienceNames(
+                          (page.audiences || [])
+                            .map(row => String(row.label || row.name || '').trim())
+                            .filter(Boolean)
+                        )
+                      )
+                      .catch(() => undefined);
+                  } else {
+                    setWavePrevious([]);
+                  }
+                  setWaveOpen(true);
+                }}
+              >
                 Refresh wave
               </Button>
             </Card>
@@ -5729,20 +6864,35 @@ function ReportScreen({
               <div className="report-tags">
                 <span>.XLSX</span>
                 <span>
-                  {Math.max(savedTotal, savedCount)} table
-                  {Math.max(savedTotal, savedCount) === 1 ? '' : 's'}
+                  {savedTotal} table{savedTotal === 1 ? '' : 's'}
                 </span>
               </div>
               <div>
                 <h3>Banner book</h3>
-                <p>Every saved table</p>
+                <p>
+                  {busy === 'banner' && note
+                    ? note
+                    : error && !busy
+                      ? error
+                      : bannerReady
+                        ? note || 'Ready · Download'
+                        : 'Every saved table'}
+                </p>
               </div>
               <Button
                 type="button"
                 disabled={busy !== ''}
-                onClick={() => run('banner', bannerBook)}
+                onClick={() =>
+                  bannerReady && !busy
+                    ? run('banner-ready', downloadReadyBannerBook)
+                    : run('banner', bannerBook)
+                }
               >
-                Download
+                {busy === 'banner'
+                  ? 'Preparing…'
+                  : busy === 'banner-ready'
+                    ? 'Downloading…'
+                    : 'Download'}
               </Button>
             </Card>
             <Card>
@@ -5804,83 +6954,110 @@ function ReportScreen({
             </p>
           ) : (
             <>
-              {placePins(
-                findingsWithOutOfDate(
-                  findings,
-                  staleTables.map(table => findingFromStale(table))
-                ),
-                reportPins
-              ).map(entry => {
-                if (entry.kind === 'pin') {
-                  return <OutputPin key={entry.item.id} pin={entry.item} />;
-                }
-                const finding = entry.item;
-                const stale = staleTables.find(
-                  table => table.id === finding.id || table.id === finding.tableId
-                );
-                const inUse = versionLabel(datasets, datasetId || '', '');
-                const builtOn = stale
-                  ? versionLabel(datasets, stale.datasetId, stale.filename)
-                  : '';
-                const headline = stale?.label || finding.headline;
-                const support = stale ? outOfDateLine(builtOn, inUse) : finding.support;
-                return (
-                  <article key={finding.id} className="report-finding">
-                    <div className="report-finding-copy">
-                      {finding.eyebrow ? <p className="flow-muted">{finding.eyebrow}</p> : null}
-                      <div className="report-finding-title">
-                        <h3>{headline}</h3>
-                        {stale ? <Badge tone="warn">Out of date</Badge> : null}
+              {(() => {
+                const staleFindings = staleTables.map(table => findingFromStale(table));
+                const { live, outdated } = partitionLiveAndStale(findings, staleFindings);
+                const renderFinding = (
+                  finding: ReportFinding,
+                  stale: (typeof staleTables)[0] | undefined,
+                  key: string
+                ) => {
+                  const inUse = versionLabel(datasets, datasetId || '', '');
+                  const builtOn = stale
+                    ? versionLabel(datasets, stale.datasetId, stale.filename)
+                    : '';
+                  const headline = stale?.label || finding.headline;
+                  const support = stale ? outOfDateLine(builtOn, inUse) : finding.support;
+                  return (
+                    <article key={key} className="report-finding">
+                      <div className="report-finding-copy">
+                        {finding.eyebrow ? <p className="flow-muted">{finding.eyebrow}</p> : null}
+                        <div className="report-finding-title">
+                          <h3>{headline}</h3>
+                          {stale ? <Badge tone="warn">Out of date</Badge> : null}
+                        </div>
+                        {support ? <p>{support}</p> : null}
+                        {stale && staleErrors[stale.id] ? (
+                          <p className="flow-error">{staleErrors[stale.id]}</p>
+                        ) : null}
+                        <div className="report-chips">
+                          {finding.citation ? (
+                            <span className="report-chip accent">{finding.citation}</span>
+                          ) : null}
+                          {finding.significant ? (
+                            <span className="report-chip">Sig 95%</span>
+                          ) : null}
+                          {finding.lowBase ? (
+                            <span className="report-chip warn">Low base</span>
+                          ) : null}
+                          {stale ? (
+                            <Button
+                              className="report-chip accent"
+                              type="button"
+                              disabled={busy !== ''}
+                              onClick={() => void rebuildStale(stale, rebuildOffers[stale.id]?.id)}
+                            >
+                              {rebuildOffers[stale.id]
+                                ? `Rebuild on ${rebuildOffers[stale.id].filename}`
+                                : staleErrors[stale.id]
+                                  ? 'Retry'
+                                  : 'Rebuild'}
+                            </Button>
+                          ) : null}
+                        </div>
                       </div>
-                      {support ? <p>{support}</p> : null}
-                      {stale && staleErrors[stale.id] ? (
-                        <p className="flow-error">{staleErrors[stale.id]}</p>
+                      {finding.bars.length ? (
+                        <div className="report-bars">
+                          {finding.bars.map((bar, barIndex) => (
+                            <div key={`${key}-${barIndex}-${bar.label}`}>
+                              <div className="report-bar-label">
+                                <span>{bar.label}</span>
+                                <span>{shownPercent(bar.percent, finding.decimals)}</span>
+                              </div>
+                              <div className="report-bar-track">
+                                <div
+                                  className="report-bar"
+                                  style={{ width: `${Math.max(0, Math.min(100, bar.percent))}%` }}
+                                />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
                       ) : null}
-                      <div className="report-chips">
-                        {finding.citation ? (
-                          <span className="report-chip accent">{finding.citation}</span>
-                        ) : null}
-                        {finding.significant ? <span className="report-chip">Sig 95%</span> : null}
-                        {finding.lowBase ? (
-                          <span className="report-chip warn">Low base</span>
-                        ) : null}
-                        {stale ? (
-                          <Button
-                            className="report-chip accent"
-                            type="button"
-                            disabled={busy !== ''}
-                            onClick={() => void rebuildStale(stale, rebuildOffers[stale.id]?.id)}
-                          >
-                            {rebuildOffers[stale.id]
-                              ? `Rebuild on ${rebuildOffers[stale.id].filename}`
-                              : staleErrors[stale.id]
-                                ? 'Retry'
-                                : 'Rebuild'}
-                          </Button>
-                        ) : null}
-                      </div>
-                    </div>
-                    {finding.bars.length ? (
-                      <div className="report-bars">
-                        {finding.bars.map(bar => (
-                          <div key={`${finding.id}-${bar.label}`}>
-                            <div className="report-bar-label">
-                              <span>{bar.label}</span>
-                              <span>{shownPercent(bar.percent, finding.decimals)}</span>
-                            </div>
-                            <div className="report-bar-track">
-                              <div
-                                className="report-bar"
-                                style={{ width: `${Math.max(0, Math.min(100, bar.percent))}%` }}
-                              />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
+                    </article>
+                  );
+                };
+                return (
+                  <>
+                    {placePins(live, reportPins).map((entry, index) => {
+                      if (entry.kind === 'pin') {
+                        return <OutputPin key={`pin-${entry.item.id}-${index}`} pin={entry.item} />;
+                      }
+                      return renderFinding(
+                        entry.item,
+                        undefined,
+                        `finding-${entry.item.id}-${index}`
+                      );
+                    })}
+                    {outdated.length ? (
+                      <details className="report-stale">
+                        <summary>
+                          Needs rebuild · {outdated.length}{' '}
+                          {outdated.length === 1 ? 'table' : 'tables'}
+                        </summary>
+                        <div className="report-stale-list">
+                          {outdated.map((finding, index) => {
+                            const stale = staleTables.find(
+                              table => table.id === finding.id || table.id === finding.tableId
+                            );
+                            return renderFinding(finding, stale, `stale-${finding.id}-${index}`);
+                          })}
+                        </div>
+                      </details>
                     ) : null}
-                  </article>
+                  </>
                 );
-              })}
+              })()}
             </>
           )}
         </div>

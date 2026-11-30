@@ -1,5 +1,7 @@
 import type { AnalysisReportChart } from './analysis-report-types';
-import { significanceFootnoteLine } from './table-significance';
+import { CHART_HIGHLIGHT_ACCENT, CHART_HIGHLIGHT_MUTED } from './chart-theme';
+import { cleanPersonLabel } from './flow-columns';
+import { significanceFootnoteLine, type TableSignificanceSettings } from './table-significance';
 
 export type BannerColumn = {
   id: string;
@@ -11,6 +13,7 @@ export type BannerColumn = {
 
 export type BannerCell = {
   banner_id: string;
+  stub_row_id?: string;
   percent?: number | null;
   projected_thousands?: number | null;
   index?: number | null;
@@ -23,6 +26,13 @@ export type BannerCell = {
   column_weighted_n?: number;
   unweighted_n?: number;
   weighted_n?: number;
+  effective_base?: number | null;
+  standard_error?: number | null;
+  z_statistic?: number | null;
+  missing_count?: number | null;
+  column_responses_percent?: number | null;
+  ci_low?: number | null;
+  ci_high?: number | null;
   provenance?: {
     row_uid_bitset?: string;
     origin_bitsets?: Record<string, { row_uid_bitset?: string }>;
@@ -30,16 +40,67 @@ export type BannerCell = {
   };
 };
 
+/** Extra stacked lines for statistics beyond the Show chips (Paper 5d). */
+export function extraCellStatLines(
+  cell: BannerCell | undefined,
+  statistics: string[],
+  digits = 1
+): string[] {
+  if (!cell) return [];
+  const kinds = new Set(statistics);
+  const lines: string[] = [];
+  if (kinds.has('z_statistic') && typeof cell.z_statistic === 'number') {
+    lines.push(`z ${cell.z_statistic.toFixed(Math.max(digits, 2))}`);
+  }
+  if (kinds.has('standard_error') && typeof cell.standard_error === 'number') {
+    lines.push(`se ${cell.standard_error.toFixed(Math.max(digits, 3))}`);
+  }
+  if (kinds.has('effective_base') && typeof cell.effective_base === 'number') {
+    lines.push(`eff ${formatGroupedNumber(cell.effective_base, 0)}`);
+  }
+  if (kinds.has('missing_count') && typeof cell.missing_count === 'number') {
+    lines.push(`miss ${formatGroupedNumber(cell.missing_count, 0)}`);
+  }
+  if (
+    kinds.has('confidence_interval') &&
+    typeof cell.ci_low === 'number' &&
+    typeof cell.ci_high === 'number'
+  ) {
+    lines.push(`ci ${cell.ci_low.toFixed(digits)}–${cell.ci_high.toFixed(digits)}%`);
+  }
+  if (kinds.has('column_responses_percent') && typeof cell.column_responses_percent === 'number') {
+    lines.push(`resp ${cell.column_responses_percent.toFixed(digits)}%`);
+  }
+  return lines;
+}
+
 export type BannerRow = {
   id: string;
   label?: string;
   column?: string;
   source_text_column?: string | null;
   kind?: string;
+  /** Stub letter when paired item tests run inside a banner column (TEN-190). */
+  letter_slot?: string;
   cells?: BannerCell[];
 };
 
-export type SigLetter = { stub_row_id?: string; banner_id?: string; letter?: string };
+/** Stub label with its paired letter when McNemar letters the rows. */
+export function stubRowHeading(row: Pick<BannerRow, 'label' | 'id' | 'letter_slot'>): string {
+  const label = String(row.label || row.id || '').trim();
+  const slot = String(row.letter_slot || '')
+    .trim()
+    .toUpperCase();
+  if (!slot || !label || slot.toLowerCase() === label.toLowerCase()) return label;
+  return `${label} (${slot})`;
+}
+
+export type SigLetter = {
+  stub_row_id?: string;
+  banner_id?: string;
+  letter?: string;
+  comparison_type?: string;
+};
 
 export type SurveyCell = {
   bitset: string;
@@ -50,48 +111,148 @@ export type SurveyCell = {
   percent: string;
   n: string;
   letter: string;
+  /** When the book came from a slim analyze run, Evidence can restore the bitset. */
+  runId?: string;
+  stubRowId?: string;
+  bannerId?: string;
 };
 
-export function bannerHeading(column: BannerColumn): string {
+function isAffirmativeBannerToken(text: string): boolean {
+  const generic = text.trim().toLowerCase();
+  if (
+    generic === 'selected' ||
+    generic === 'yes' ||
+    generic === 'y' ||
+    generic === 'true' ||
+    generic === '1' ||
+    generic === '1.0'
+  ) {
+    return true;
+  }
+  const asNumber = Number(generic);
+  return Number.isFinite(asNumber) && asNumber === 1;
+}
+
+function looksLikeColumnCode(text: string, column = ''): boolean {
+  const value = text.trim();
+  if (!value) return true;
+  if (value.includes('_') && !value.includes(' ')) return true;
+  const name = column.trim();
+  return Boolean(name && value.toLowerCase() === name.toLowerCase() && name.includes('_'));
+}
+
+/** Banner column label a person reads. Bare 0/1 codes use the variable / audience name. */
+export function bannerHeading(column: BannerColumn, audienceLabel = ''): string {
   const raw = column.label || column.id;
   const splitAt = raw.indexOf('=');
   const value = raw && raw !== column.id && splitAt >= 0 ? raw.slice(splitAt + 1) : raw;
   const generic = value.trim().toLowerCase();
-  const variable = (column.column_label || '').trim();
+  const codeName = String(column.codes?.[0]?.column || '').trim();
+  const columnLabel = (column.column_label || '').trim();
+  const audience = audienceLabel.trim();
+  // Prefer a person-facing name: audience, then a real variable label, never a code.
+  const variable = (
+    (audience && (isAffirmativeBannerToken(value) || generic === '0' || generic === '0.0')
+      ? audience
+      : '') ||
+    (columnLabel && !looksLikeColumnCode(columnLabel, codeName) ? columnLabel : '') ||
+    audience ||
+    columnLabel ||
+    ''
+  ).trim();
+  // Affirmative 0/1 codes ("1", "1.0", Selected, Yes) show the item label, not the code.
+  // Reach dichotomies become "{brand} readers" / "Non-readers" (TEN-41).
+  const affirmative = isAffirmativeBannerToken(value);
+  const negative =
+    generic === 'not selected' ||
+    generic === 'no' ||
+    generic === 'n' ||
+    generic === 'false' ||
+    generic === '0' ||
+    generic === '0.0';
   if (
-    (generic === 'selected' || generic === 'not selected') &&
+    (affirmative || negative) &&
     variable &&
+    variable.toLowerCase() !== generic &&
     variable.toLowerCase() !== 'selected' &&
     variable.toLowerCase() !== 'not selected'
   ) {
     const item = variable.includes(':') ? variable.split(':').slice(1).join(':').trim() : variable;
-    return generic === 'not selected' ? `Not ${item || variable}` : item || variable;
+    const brand = cleanPersonLabel(item || variable) || item || variable;
+    const reach = /\b(reach|readership|readers|past\s+\d+|last\s+\d+)\b/i.test(variable);
+    if (reach && brand) {
+      return negative ? 'Non-readers' : `${brand} readers`;
+    }
+    const shown = negative ? `Not ${brand}` : brand;
+    return cleanPersonLabel(shown) || shown;
   }
   const label = value;
   if (label && label !== column.id) {
     const split = label.indexOf('=');
-    return split >= 0 ? label.slice(split + 1) : label;
+    const shown = split >= 0 ? label.slice(split + 1) : label;
+    return cleanPersonLabel(shown) || shown;
   }
   const code = column.codes?.[0]?.code;
-  if (code != null && String(code).trim()) return String(code);
+  if (code != null && String(code).trim() && !isAffirmativeBannerToken(String(code))) {
+    return String(code);
+  }
+  if (audience && affirmative) return cleanPersonLabel(audience) || audience;
   const split = label.indexOf('=');
-  return split >= 0 ? label.slice(split + 1) : label;
+  const shown = split >= 0 ? label.slice(split + 1) : label;
+  return cleanPersonLabel(shown) || shown;
 }
 
-export function lettersFor(letters: SigLetter[], rowId: string, bannerId: string): string {
-  return letters
-    .filter(item => item.stub_row_id === rowId && item.banner_id === bannerId && item.letter)
-    .map(item => item.letter)
+/** Concatenate column letters in A–Z order; keep uppercase when both cases appear. */
+export function concatenateLetters(chars: string[]): string {
+  const best = new Map<string, string>();
+  for (const raw of chars) {
+    const letter = String(raw || '').trim();
+    if (!letter) continue;
+    const key = letter.toUpperCase();
+    const prior = best.get(key);
+    if (!prior || (prior === prior.toLowerCase() && letter === letter.toUpperCase())) {
+      best.set(key, letter === letter.toUpperCase() ? key : letter);
+    }
+  }
+  return [...best.keys()]
+    .sort((left, right) => left.localeCompare(right))
+    .map(key => best.get(key) || key)
     .join('');
 }
 
-export function codedStub(column: string): {
+export function lettersFor(letters: SigLetter[], rowId: string, bannerId: string): string {
+  const onCell = letters.filter(
+    item => item.stub_row_id === rowId && item.banner_id === bannerId && item.letter
+  );
+  // Column letters and paired McNemar row letters never share a cell.
+  const hasColumn = onCell.some(item => item.comparison_type !== 'paired_item');
+  const chosen = hasColumn ? onCell.filter(item => item.comparison_type !== 'paired_item') : onCell;
+  return concatenateLetters(chosen.map(item => String(item.letter || '')));
+}
+
+export function codedStub(
+  column: string,
+  meta?: {
+    coded_multi?: boolean;
+    multi_response?: boolean;
+    code_delimiter?: string | null;
+    source_text_column?: string | null;
+  }
+): {
   column: string;
   multiple_response?: boolean;
   value_delimiter?: string;
 } {
-  if (!column.endsWith('_codes')) return { column };
-  return { column, multiple_response: true, value_delimiter: '|' };
+  const name = String(column || '').trim();
+  const multi =
+    name.endsWith('_codes') ||
+    name.endsWith('_themes') ||
+    Boolean(meta?.coded_multi) ||
+    Boolean(meta?.multi_response) ||
+    Boolean(String(meta?.source_text_column || '').trim());
+  if (!multi) return { column: name || column };
+  const delimiter = String(meta?.code_delimiter || '|').trim() || '|';
+  return { column: name || column, multiple_response: true, value_delimiter: delimiter };
 }
 
 export function efficiencyPercent(value: unknown): string {
@@ -113,11 +274,48 @@ function bitsetFrom(cell: BannerCell): string {
   return '';
 }
 
-/** Column %, projected thousands, and index in one cell when the book carried them. */
+/** Whole or projected figures with thousands separators (en-GB). */
+export function formatGroupedNumber(value: number, places = 0): string {
+  if (!Number.isFinite(value)) return '';
+  const digits = Math.max(0, Math.trunc(places));
+  if (digits <= 0) return Math.round(value).toLocaleString('en-GB');
+  return value.toLocaleString('en-GB', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+}
+
+/**
+ * Projected thousands in a dedicated (000s) column — Paper 14b / TEN-245.
+ * Whole numbers with thousands separators: 24,498.
+ */
+export function formatProjectedThousands(thousands: number): string {
+  if (!Number.isFinite(thousands)) return '';
+  return formatGroupedNumber(thousands, 0);
+}
+
+/**
+ * Compact projected thousands with a unit — Paper 5d/6n/14b footnotes.
+ * ≥100 → whole + k (1,014k); smaller → one decimal (47.5k).
+ */
+export function formatProjectedK(thousands: number): string {
+  if (!Number.isFinite(thousands)) return '0k';
+  const places = Math.abs(thousands) >= 100 ? 0 : 1;
+  const shown = formatGroupedNumber(thousands, places).replace(/\.0$/, '');
+  return `${shown}k`;
+}
+
+/** Universe / population footnote label — Paper 14b: "105,700k". */
+export function formatUniverseThousands(thousands: number): string {
+  return formatProjectedK(thousands);
+}
+
+/** Column %, projected thousands, and index in one cell when those stats are toggled on. */
 export function mediaCellText(
   cell: BannerCell | undefined,
   figure: 'percent' | 'row_percent' | 'total_percent' = 'percent',
-  digits = 1
+  digits = 1,
+  options?: { includeProjected?: boolean; includeIndex?: boolean }
 ): string {
   if (!cell) return '—';
   const value =
@@ -128,19 +326,51 @@ export function mediaCellText(
         : cell.percent;
   let shown = value != null ? `${value.toFixed(digits)}%` : '—';
   if (figure === 'percent') {
+    const includeProjected = options?.includeProjected === true;
     const projected = cell.projected_thousands;
-    if (typeof projected === 'number' && Number.isFinite(projected)) {
-      const count = projected.toFixed(1).replace(/\.0$/, '');
-      const labelled = `${count} (000s)`;
+    if (includeProjected && typeof projected === 'number' && Number.isFinite(projected)) {
+      const labelled = formatProjectedK(projected);
       shown = shown === '—' ? labelled : `${shown} · ${labelled}`;
     }
+    const includeIndex = options?.includeIndex === true;
     const index = cell.index;
-    if (typeof index === 'number' && Number.isFinite(index)) {
-      const idx = Math.round(index).toString();
+    if (includeIndex && typeof index === 'number' && Number.isFinite(index)) {
+      const idx = `idx ${Math.round(index).toLocaleString('en-GB')}`;
       shown = shown === '—' ? idx : `${shown} · ${idx}`;
     }
   }
   return shown;
+}
+
+/** Paper 5d stacked cell lines: percent, projected+index, unweighted n — only toggled stats. */
+export function mediaCellLines(
+  cell: BannerCell | undefined,
+  digits = 1,
+  options?: { includeProjected?: boolean; includeUnweighted?: boolean; includeIndex?: boolean }
+): { percent: string; detail: string; base: string } {
+  if (!cell) return { percent: '—', detail: '', base: '' };
+  const percent =
+    cell.percent != null && Number.isFinite(cell.percent)
+      ? `${cell.percent.toFixed(digits)}%`
+      : '—';
+  const parts: string[] = [];
+  const includeProjected = options?.includeProjected === true;
+  const projected = cell.projected_thousands;
+  if (includeProjected && typeof projected === 'number' && Number.isFinite(projected)) {
+    parts.push(formatProjectedK(projected));
+  }
+  const includeIndex = options?.includeIndex === true;
+  const index = cell.index;
+  if (includeIndex && typeof index === 'number' && Number.isFinite(index)) {
+    parts.push(`idx ${Math.round(index).toLocaleString('en-GB')}`);
+  }
+  const includeUnweighted = options?.includeUnweighted === true;
+  const n = cell.unweighted_n;
+  const base =
+    includeUnweighted && typeof n === 'number' && Number.isFinite(n)
+      ? `n ${formatGroupedNumber(n)}`
+      : '';
+  return { percent, detail: parts.join(' · '), base };
 }
 
 export function selectionFromCell(
@@ -154,6 +384,9 @@ export function selectionFromCell(
   const weight = book.resolved_weight || (book.weight as { column?: string } | undefined)?.column;
   const percent = cell.percent != null ? `${cell.percent.toFixed(1)}%` : '';
   const count = cell.unweighted_n != null ? String(cell.unweighted_n) : '';
+  const runId = String(book.run_id || book.analysis_run_id || '').trim();
+  const stubRowId = String(cell.stub_row_id || row.id || '').trim();
+  const bannerId = String(cell.banner_id || '').trim();
   return {
     bitset,
     textColumn: row.source_text_column || row.column || '',
@@ -163,6 +396,9 @@ export function selectionFromCell(
     percent,
     n: count,
     letter,
+    ...(runId ? { runId } : {}),
+    ...(stubRowId ? { stubRowId } : {}),
+    ...(bannerId ? { bannerId } : {}),
   };
 }
 
@@ -229,7 +465,10 @@ export function themeRead(book: Record<string, unknown>): {
 }
 
 /** The one line under a banner: base, weight, filter, effective base, and the test. */
-export function bannerFootnote(book: Record<string, unknown>): string {
+export function bannerFootnote(
+  book: Record<string, unknown>,
+  settings?: TableSignificanceSettings | null
+): string {
   const parts: string[] = [];
   if (book.answered_n != null) {
     parts.push(
@@ -253,17 +492,17 @@ export function bannerFootnote(book: Record<string, unknown>): string {
     .map(column => (column as { kish_effective_base?: number }).kish_effective_base)
     .find(value => typeof value === 'number');
   if (typeof ess === 'number') parts.push(`Effective base: ${Math.round(ess)}`);
-  const sigLine = significanceFootnoteLine(book);
+  const sigLine = significanceFootnoteLine(book, settings);
   if (sigLine) parts.push(sigLine);
   else {
+    const named = String(book.letter_test || '').trim();
+    const paired = Boolean(book.paired_within_items) || named.toLowerCase().startsWith('paired');
     const letters = book.letters as unknown[] | undefined;
-    if (String(book.significance_display || '') !== 'none' && letters?.length) {
-      const named = String(book.letter_test || '').trim();
-      if (book.paired_within_items || named.toLowerCase().startsWith('paired')) {
-        parts.push(named || 'Paired McNemar test at 95%');
-      } else {
-        parts.push(named || 'Column proportions test at 95%');
-      }
+    // Paired McNemar must stay named even when no lettered cell survived.
+    if (paired) {
+      parts.push(named || 'Paired McNemar test at 95%');
+    } else if (String(book.significance_display || '') !== 'none' && letters?.length) {
+      parts.push(named || 'Column proportions test at 95%');
     }
   }
   return parts.join(' · ');
@@ -297,16 +536,22 @@ export function chartSeriesFromBook(book: Record<string, unknown> | null): Banne
   const letters = (book.letters as SigLetter[]) || [];
   const showLetters =
     String(book.significance_display || '') !== 'none' && letters.some(item => item.letter);
+  const paired = Boolean(book.paired_within_items);
   return rows
     .map(row => ({
-      label: String(row.label),
+      label: paired ? stubRowHeading(row) : String(row.label),
       values: columns.map(column => {
         const found = (row.cells || []).find(item => item.banner_id === column.id);
         const raw =
           typeof found?.percent === 'number' ? found.percent : Number(found?.unweighted_n ?? 0);
         const letter = showLetters ? lettersFor(letters, row.id, column.id) : '';
+        // Paired tables drop column letter_slots; never paint them on the axis.
+        const heading =
+          paired && column.letter_slot
+            ? bannerHeading({ ...column, letter_slot: undefined })
+            : bannerHeading(column);
         return {
-          name: bannerHeading(column),
+          name: heading,
           value: Number.isFinite(raw) ? raw : 0,
           ...(letter ? { letter } : {}),
         };
@@ -316,13 +561,27 @@ export function chartSeriesFromBook(book: Record<string, unknown> | null): Banne
 }
 
 /** Chart kinds that remap the same banner cells (Displayr table ↔ visualization). */
-export type BannerChartKind = 'bar' | 'line' | 'area' | 'pie';
+export type BannerChartKind =
+  | 'bar'
+  | 'stacked'
+  | 'stacked_100'
+  | 'horizontal'
+  | 'ranked'
+  | 'line'
+  | 'area'
+  | 'pie'
+  | 'donut';
 
 export const BANNER_CHART_KINDS: { value: BannerChartKind; label: string }[] = [
   { value: 'bar', label: 'Bar' },
+  { value: 'stacked', label: 'Stacked' },
+  { value: 'stacked_100', label: '100%' },
+  { value: 'horizontal', label: 'Horizontal' },
+  { value: 'ranked', label: 'Ranked' },
   { value: 'line', label: 'Line' },
   { value: 'area', label: 'Area' },
   { value: 'pie', label: 'Pie' },
+  { value: 'donut', label: 'Donut' },
 ];
 
 function seriesLetters(values: BannerChartValue[], categories: string[]): string[] | undefined {
@@ -332,22 +591,124 @@ function seriesLetters(values: BannerChartValue[], categories: string[]): string
   return letters.some(Boolean) ? letters : undefined;
 }
 
+function pickHighlightLabel(
+  labels: string[],
+  highlightAnswer: string | undefined
+): string | undefined {
+  if (!labels.length) return undefined;
+  const needle = String(highlightAnswer || '')
+    .trim()
+    .toLowerCase();
+  if (needle) {
+    const exact = labels.find(label => label.toLowerCase() === needle);
+    if (exact) return exact;
+    const partial = labels.find(
+      label => label.toLowerCase().includes(needle) || needle.includes(label.toLowerCase())
+    );
+    if (partial) return partial;
+  }
+  return labels[0];
+}
+
+/**
+ * Ranked horizontal bars: stub rows as categories, sorted by the chosen banner
+ * column, with one answer in the accent colour and the rest grey (Paper 14c).
+ */
+export function rankedHighlightCategoryLabels(series: BannerChartSeries[]): string[] {
+  if (!series.length) return [];
+  if (series.length === 1 && (series[0]?.values.length ?? 0) > 1) {
+    return series[0]!.values.map(item => item.name);
+  }
+  return series.map(row => row.label);
+}
+
 /**
  * Same table cells as a report chart. Pie uses one series across categories:
  * a single stub row → pie of banner columns; several rows → pie of the first column.
  * Column letters (and significance_note) match the table when the book was tested.
+ * Ranked pivots stub rows onto the Y axis, sorts by %, and accents one answer.
  */
 export function chartFromBannerSeries(
   series: BannerChartSeries[],
   kind: BannerChartKind,
-  opts?: { title?: string; yLabel?: string; significanceNote?: string }
+  opts?: {
+    title?: string;
+    yLabel?: string;
+    significanceNote?: string;
+    /** Label to accent on ranked charts (rest grey). Defaults to the top row. */
+    highlightAnswer?: string;
+    /** Banner column to plot on ranked charts when stubs are the categories. */
+    valueColumn?: string;
+    accent?: string;
+    muted?: string;
+  }
 ): AnalysisReportChart | null {
   if (!series.length) return null;
   const title = opts?.title || '';
   const y_label = opts?.yLabel || 'Percent';
   const significance_note = opts?.significanceNote?.trim() || undefined;
 
-  if (kind === 'pie') {
+  if (kind === 'ranked') {
+    type RankedRow = { label: string; value: number; letter: string };
+    let rows: RankedRow[];
+    let seriesName = y_label;
+    if (series.length === 1 && (series[0]?.values.length ?? 0) > 1) {
+      rows = series[0]!.values.map(item => ({
+        label: item.name,
+        value: item.value,
+        letter: item.letter?.trim() || '',
+      }));
+    } else {
+      const columnNames = series[0]!.values.map(item => item.name);
+      const prefer =
+        (opts?.valueColumn && columnNames.includes(opts.valueColumn)
+          ? opts.valueColumn
+          : undefined) ||
+        columnNames.find(name => name.toLowerCase() !== 'total') ||
+        columnNames[0] ||
+        '';
+      seriesName = prefer || y_label;
+      rows = series.map(row => {
+        const cell = row.values.find(item => item.name === prefer) ??
+          row.values[0] ?? {
+            name: '',
+            value: 0,
+          };
+        return {
+          label: row.label,
+          value: cell.value,
+          letter: cell.letter?.trim() || '',
+        };
+      });
+    }
+    rows.sort((a, b) => b.value - a.value);
+    const categories = rows.map(row => row.label);
+    const highlight = pickHighlightLabel(categories, opts?.highlightAnswer);
+    const accent = opts?.accent || CHART_HIGHLIGHT_ACCENT;
+    const muted = opts?.muted || CHART_HIGHLIGHT_MUTED;
+    const letters = rows.map(row => row.letter);
+    return {
+      kind: 'bar_horizontal',
+      title,
+      x_label: y_label,
+      y_label: '',
+      categories,
+      series: [
+        {
+          name: seriesName,
+          values: rows.map(row => row.value),
+          ...(letters.some(Boolean) ? { letters } : {}),
+        },
+      ],
+      category_fills: categories.map(label => (label === highlight ? accent : muted)),
+      data_labels: true,
+      ...(highlight ? { highlight_category: highlight } : {}),
+      ...(significance_note ? { significance_note } : {}),
+    };
+  }
+
+  if (kind === 'pie' || kind === 'donut') {
+    const pieKind = kind === 'donut' ? 'donut' : 'pie';
     if (series.length === 1) {
       const row = series[0]!;
       const letters = seriesLetters(
@@ -355,7 +716,7 @@ export function chartFromBannerSeries(
         row.values.map(item => item.name)
       );
       return {
-        kind: 'pie',
+        kind: pieKind,
         title,
         categories: row.values.map(item => item.name),
         values: row.values.map(item => item.value),
@@ -369,7 +730,7 @@ export function chartFromBannerSeries(
       return cell?.letter?.trim() || '';
     });
     return {
-      kind: 'pie',
+      kind: pieKind,
       title,
       categories: series.map(row => row.label),
       values: series.map(
@@ -397,6 +758,42 @@ export function chartFromBannerSeries(
       title,
       x_label: '',
       y_label,
+      categories,
+      series: chartSeries,
+      ...(significance_note ? { significance_note } : {}),
+    };
+  }
+
+  if (kind === 'stacked') {
+    return {
+      kind: 'bar_stacked',
+      title,
+      x_label: '',
+      y_label,
+      categories,
+      series: chartSeries,
+      ...(significance_note ? { significance_note } : {}),
+    };
+  }
+
+  if (kind === 'stacked_100') {
+    return {
+      kind: 'bar_stacked_100',
+      title,
+      x_label: '',
+      y_label: 'Percent',
+      categories,
+      series: chartSeries,
+      ...(significance_note ? { significance_note } : {}),
+    };
+  }
+
+  if (kind === 'horizontal') {
+    return {
+      kind: 'bar_horizontal',
+      title,
+      x_label: y_label,
+      y_label: '',
       categories,
       series: chartSeries,
       ...(significance_note ? { significance_note } : {}),

@@ -5,8 +5,12 @@ import {
   OverviewDeck,
   OVERVIEW_SLIDES,
   WaveRefresh,
+  overviewDeckPayload,
   overviewMarketBatchPayload,
+  preferMarketGroupColumn,
   refreshDecksBatchPayload,
+  supportedOverviewSlideCount,
+  withOverviewSlideSupport,
 } from './overview-deck';
 
 jest.mock('@/lib/output-pptx', () => ({
@@ -14,21 +18,35 @@ jest.mock('@/lib/output-pptx', () => ({
   appendResultToDeck: jest.fn(async () => undefined),
 }));
 
+jest.mock('@/components/flow/export-dialog', () => ({
+  workbookFromRunDocument: jest.fn(async () => undefined),
+}));
+
 jest.mock('@/lib/flow-api', () => ({
   flowJson: jest.fn(async (path: string) => {
     if (String(path).includes('/metadata')) {
       return {
         columns: [
-          { name: 'region', label: 'Region', measure: 'nominal' },
+          { name: 'wave', label: 'Survey wave', measure: 'nominal' },
+          { name: 'region', label: 'Market', measure: 'nominal' },
           { name: 'weight', label: 'Weight', measure: 'numeric' },
         ],
+        active_weight_label: 'Projection weight (people)',
+        original_filename: 'audience_w2.sav',
       };
     }
     if (String(path).includes('/values')) {
+      const audienceScoped = String(path).includes('audience=');
+      // Named audiences only live in North — South/Tiny have no audience people.
       return {
-        values: ['North', 'South'],
-        value_labels: { North: 'North', South: 'South' },
-        counts: { North: 12, South: 8 },
+        values: ['North', 'South', 'Tiny'],
+        value_labels: { North: 'North', South: 'South', Tiny: 'Tiny' },
+        counts: { North: 120, South: 80, Tiny: 12 },
+        weighted_counts: audienceScoped
+          ? { North: 240000, Tiny: 8000 }
+          : { North: 240000, South: 90000, Tiny: 8000 },
+        // North has the audience; Tiny has a thin audience base; South has none.
+        audience_counts: audienceScoped ? { North: 40, Tiny: 8 } : undefined,
       };
     }
     return {};
@@ -36,8 +54,137 @@ jest.mock('@/lib/flow-api', () => ({
 }));
 
 import { appendResultToDeck, exportResultAsPptx } from '@/lib/output-pptx';
+import { workbookFromRunDocument } from '@/components/flow/export-dialog';
+
+describe('preferMarketGroupColumn', () => {
+  it('picks market-like columns over wave / first categorical for varied labels', () => {
+    expect(
+      preferMarketGroupColumn([
+        { value: 'wave', label: 'Survey wave' },
+        { value: 'q_country', label: 'Country of residence' },
+        { value: 'gender', label: 'Gender' },
+      ])
+    ).toBe('q_country');
+    expect(
+      preferMarketGroupColumn([
+        { value: 'seg', label: 'Segment' },
+        { value: 'mkt', label: 'Market' },
+        { value: 'period', label: 'Fieldwork period' },
+      ])
+    ).toBe('mkt');
+    expect(
+      preferMarketGroupColumn([
+        { value: 'geo1', label: 'Geography' },
+        { value: 'wave', label: 'Wave' },
+      ])
+    ).toBe('geo1');
+    expect(
+      preferMarketGroupColumn([
+        { value: 'loc', label: 'Location' },
+        { value: 'income', label: 'Income band' },
+      ])
+    ).toBe('loc');
+    expect(
+      preferMarketGroupColumn([
+        { value: 'first', label: 'Favourite colour' },
+        { value: 'second', label: 'Favourite animal' },
+      ])
+    ).toBe('first');
+    expect(preferMarketGroupColumn([])).toBe('');
+  });
+});
 
 describe('the deck and refresh screens', () => {
+  it('defaults the market column to a country / market label on open', async () => {
+    const { flowJson } = jest.requireMock('@/lib/flow-api') as { flowJson: jest.Mock };
+    const prior = flowJson.getMockImplementation();
+    flowJson.mockImplementation(async (path: string) => {
+      if (String(path).includes('/metadata')) {
+        return {
+          columns: [
+            { name: 'wave', label: 'Survey wave', measure: 'nominal' },
+            { name: 'country_res', label: 'Country of residence', measure: 'nominal' },
+            { name: 'gender', label: 'Gender', measure: 'nominal' },
+            { name: 'weight', label: 'Weight', measure: 'numeric' },
+          ],
+          active_weight_label: 'Projection weight (people)',
+          original_filename: 'tracker_w2.sav',
+        };
+      }
+      if (String(path).includes('/values')) {
+        return {
+          values: ['UK', 'US', 'DE'],
+          value_labels: { UK: 'United Kingdom', US: 'United States', DE: 'Germany' },
+          counts: { UK: 200, US: 180, DE: 90 },
+          weighted_counts: { UK: 400000, US: 380000, DE: 150000 },
+          audience_counts: { UK: 40, US: 0, DE: 0 },
+        };
+      }
+      return {};
+    });
+    try {
+      render(
+        <OverviewDeck
+          audience="Weekday readers"
+          datasetId="ds-country"
+          dataLabel="tracker_w2.sav"
+          onBuild={async () => undefined}
+          onClose={() => undefined}
+        />
+      );
+      expect(await screen.findByText('United Kingdom')).toBeTruthy();
+      // Country of residence is selected — not blank "Choose a column" / Build 0.
+      expect(screen.getByRole('button', { name: 'Build 1 deck' })).toBeTruthy();
+      expect(screen.queryByText('Choose a column first.')).toBeNull();
+    } finally {
+      if (prior) flowJson.mockImplementation(prior);
+    }
+  });
+
+  it('greys the audience profile and size slides when no audience is selected', () => {
+    const slides = withOverviewSlideSupport(OVERVIEW_SLIDES, 'Total sample');
+    const profile = slides.find(slide => slide.id === 'profile');
+    const size = slides.find(slide => slide.id === 'size');
+    expect(profile?.unsupported).toBe(true);
+    expect(profile?.reason).toMatch(/audience/i);
+    expect(size?.unsupported).toBe(true);
+    expect(size?.reason).toMatch(/audience/i);
+    const ready = withOverviewSlideSupport(OVERVIEW_SLIDES, 'Weekday readers');
+    expect(ready.find(slide => slide.id === 'profile')?.unsupported).toBeFalsy();
+    expect(ready.find(slide => slide.id === 'size')?.unsupported).toBeFalsy();
+  });
+
+  it('keeps size and profile when one copy per market (market is the audience)', () => {
+    const slides = withOverviewSlideSupport(OVERVIEW_SLIDES, 'Total sample', {
+      perMarket: true,
+    });
+    expect(slides.find(slide => slide.id === 'size')?.unsupported).toBeFalsy();
+    expect(slides.find(slide => slide.id === 'profile')?.unsupported).toBeFalsy();
+    expect(supportedOverviewSlideCount(slides)).toBe(OVERVIEW_SLIDES.length);
+  });
+
+  it('Deliverables preview overflow is within the current set only', () => {
+    const decks = Array.from({ length: 12 }, (_, index) => ({
+      id: `d${index}`,
+      name: `Market ${index}`,
+      family_id: 'fam-current',
+      group_label: `Market ${index}`,
+      group_column_label: 'Market',
+    }));
+    render(<MarketDecksPanel decks={decks} onRefresh={async () => undefined} />);
+    expect(screen.getByText('+ 9 more')).toBeInTheDocument();
+    expect(screen.queryByText(/\+ 21 more/)).not.toBeInTheDocument();
+  });
+
+  it('lists Audience size and Reach comparison in the default slide set', () => {
+    expect(OVERVIEW_SLIDES.some(slide => slide.id === 'size' && /size/i.test(slide.title))).toBe(
+      true
+    );
+    expect(
+      OVERVIEW_SLIDES.some(slide => slide.id === 'reach' && /reach comparison/i.test(slide.title))
+    ).toBe(true);
+  });
+
   it('lists the template slides, the low-base flag, and the saved recipe', async () => {
     const onBuild = jest.fn(async () => undefined);
     render(
@@ -63,40 +210,96 @@ describe('the deck and refresh screens', () => {
     expect(screen.getByText('9 layouts · theme colours found')).toBeTruthy();
     expect(screen.getByText('Saved as a recipe')).toBeTruthy();
     expect(screen.getByText('Reach by market')).toBeTruthy();
+    expect(screen.getByText('Audience profile')).toBeTruthy();
     expect(screen.getByText(/base of 38/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: `Build ${OVERVIEW_SLIDES.length} slides` }));
     await waitFor(() => expect(onBuild).toHaveBeenCalled());
     expect(onBuild.mock.calls[0][0].audience).toBe('Weekday readers');
     expect(onBuild.mock.calls[0][0].slides).toHaveLength(OVERVIEW_SLIDES.length);
     expect(
-      await screen.findByText('Saved as a recipe. The original deck is unchanged.')
+      await screen.findByText(
+        /Downloaded the overview deck for Weekday readers\. Saved as a recipe/
+      )
     ).toBeTruthy();
   });
 
-  it('offers one copy per market and passes the chosen values to onBuild', async () => {
+  it('shows the market table and builds one deck per selected ready market', async () => {
     const onBuild = jest.fn(async () => undefined);
+    const { flowJson } = jest.requireMock('@/lib/flow-api') as {
+      flowJson: jest.Mock;
+    };
     render(
       <OverviewDeck
-        audience="Total sample"
+        audience="Weekday readers"
         datasetId="ds-1"
+        dataLabel="audience_w2.sav"
         onBuild={onBuild}
         onClose={() => undefined}
       />
     );
-    fireEvent.click(screen.getByLabelText('One copy per market'));
+    expect(await screen.findByText('New audience overview · one copy per market')).toBeTruthy();
     expect(await screen.findByTestId('overview-per-market')).toBeTruthy();
-    expect(await screen.findByText(/North/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: `Build ${OVERVIEW_SLIDES.length} slides` }));
+    expect(await screen.findByText('North')).toBeTruthy();
+    expect(screen.getByText('Base under 50 · skipped')).toBeTruthy();
+    expect(screen.getAllByText('No audience in this market').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Respondents')).toBeTruthy();
+    expect(screen.getByText('Audience (people)')).toBeTruthy();
+    // Prefer Market over Survey wave when both are categorical.
+    await waitFor(() => expect(onBuild).not.toHaveBeenCalled());
+    // Only North has audience people; South is "No audience", Tiny is low base.
+    fireEvent.click(screen.getByRole('button', { name: 'Build 1 deck' }));
     await waitFor(() => expect(onBuild).toHaveBeenCalled());
     expect(onBuild.mock.calls[0][0].perMarket).toEqual({
       groupColumn: 'region',
-      values: ['North', 'South'],
+      values: ['North'],
     });
     expect(
-      await screen.findByText(
-        'Saved one recipe per market. Refresh them together when new data arrives.'
+      flowJson.mock.calls.some(
+        (args: unknown[]) =>
+          typeof args[0] === 'string' &&
+          String(args[0]).includes('/values') &&
+          String(args[0]).includes('audience=Weekday%20readers')
       )
+    ).toBe(true);
+    expect(
+      await screen.findByText(/Downloaded 1 deck for Weekday readers\. Saved one recipe per market/)
     ).toBeTruthy();
+  });
+
+  it('shows a real error with Retry and per-market Building status', async () => {
+    let rejectBuild: (err: Error) => void = () => undefined;
+    const onBuild = jest.fn(
+      (
+        _request: unknown,
+        opts?: { onProgress?: (progress: { message: string; marketValue?: string }) => void }
+      ) =>
+        new Promise<void>((_resolve, reject) => {
+          opts?.onProgress?.({
+            message: 'Building North · 1 of 1',
+            marketValue: 'North',
+          });
+          rejectBuild = reject;
+        })
+    );
+    render(
+      <OverviewDeck
+        audience="Weekday readers"
+        datasetId="ds-1"
+        dataLabel="audience_w2.sav"
+        onBuild={onBuild}
+        onClose={() => undefined}
+      />
+    );
+    expect(await screen.findByText('North')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Build 1 deck' }));
+    expect(await screen.findByText('Building…')).toBeTruthy();
+    expect(await screen.findByTestId('overview-deck-progress')).toBeTruthy();
+    rejectBuild(new Error('The overview timed out on a large file.'));
+    expect(await screen.findByTestId('overview-deck-error')).toBeTruthy();
+    expect(screen.getByText(/timed out on a large file/)).toBeTruthy();
+    expect(screen.getByTestId('overview-deck-retry')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('overview-deck-retry'));
+    await waitFor(() => expect(onBuild).toHaveBeenCalledTimes(2));
   });
 
   it('shows New data and Refresh N decks on the market panel', () => {
@@ -112,6 +315,7 @@ describe('the deck and refresh screens', () => {
             family_id: 'fam',
             new_data: true,
             n_versions: 1,
+            wave_label: 'Q3',
           },
           {
             id: 'b',
@@ -120,14 +324,17 @@ describe('the deck and refresh screens', () => {
             group_column_label: 'Region',
             family_id: 'fam',
             new_data: true,
+            wave_label: 'Q3',
           },
         ]}
+        newWaveLabel="Q4"
         onRefresh={onRefresh}
       />
     );
-    expect(screen.getByText('Market decks')).toBeTruthy();
-    expect(screen.getAllByText('New data')).toHaveLength(2);
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh 2 decks' }));
+    expect(screen.getByText(/Audience overview · one per Region/i)).toBeTruthy();
+    expect(screen.getByText(/New data: Q4 uploaded/)).toBeTruthy();
+    expect(screen.getByText('North')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh 2 decks with Q4' }));
     expect(onRefresh).toHaveBeenCalled();
   });
 
@@ -156,6 +363,53 @@ describe('the deck and refresh screens', () => {
     });
   });
 
+  it('builds an overview auto-build payload without pre-saved specs', () => {
+    expect(
+      JSON.parse(
+        overviewDeckPayload({
+          audience: 'Weekday readers',
+          slides: OVERVIEW_SLIDES,
+          options: { headline: true, footnote: true, hide_low: false, low_base_threshold: 50 },
+          templateName: 'Client.potx',
+        })
+      )
+    ).toMatchObject({
+      audience: 'Weekday readers',
+      template_name: 'Client.potx',
+      options: { headline: true, low_base_threshold: 50 },
+    });
+    expect(
+      JSON.parse(
+        overviewDeckPayload({
+          audience: 'Weekday readers',
+          slides: OVERVIEW_SLIDES,
+          options: {},
+          perMarket: { groupColumn: 'region', values: ['North'] },
+        })
+      ).per_market
+    ).toEqual({ group_column: 'region', values: ['North'] });
+  });
+
+  it('pads the choose-file step like the market decks dialog', () => {
+    render(
+      <WaveRefresh
+        previous={[{ name: 'role', label: 'Seniority' }]}
+        next={[]}
+        onClose={() => undefined}
+      />
+    );
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.className).toContain('wave-refresh');
+    expect(dialog.querySelector('.deck-builder-head')).toBeTruthy();
+    expect(dialog.querySelector('.wave-refresh-steps')).toBeTruthy();
+    expect(dialog.querySelector('.wave-refresh-file')).toBeTruthy();
+    expect(screen.getByText('Refresh with a new wave')).toBeTruthy();
+    expect(screen.getByText('The current deck and data stay as they are')).toBeTruthy();
+    expect(screen.getByText('1 · Choose file')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Choose file' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Build new version' })).toBeDisabled();
+  });
+
   it('walks the second-wave steps and keeps a movers summary', () => {
     render(
       <WaveRefresh
@@ -164,16 +418,32 @@ describe('the deck and refresh screens', () => {
           { name: 'gone', label: 'Old attitude' },
         ]}
         next={[{ name: 'rank', label: 'Seniority' }]}
+        fileName="wave_b.sav"
+        movers={[
+          {
+            label: 'Reach',
+            from_percent: 29.2,
+            to_percent: 34.0,
+            change: 4.8,
+            significant: true,
+            slide: 3,
+          },
+        ]}
         onClose={() => undefined}
       />
     );
     expect(screen.getByText('Refresh with a new wave')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Choose file' }));
-    expect(screen.getByText('1 matched by label · check these')).toBeTruthy();
-    expect(screen.getByText('1 not found · slide affected')).toBeTruthy();
+    expect(screen.getByText('✓ Choose file · wave_b.sav')).toBeTruthy();
+    expect(screen.getByText('matched by label · check these')).toBeTruthy();
+    expect(screen.getByText('not found · slide affected')).toBeTruthy();
     expect(screen.getByText('Needs a look')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Keep' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Change' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Drop slide' })).toBeTruthy();
+    expect(screen.getByText('+4.8 pts ▲')).toBeTruthy();
+    expect(screen.getByText(/significant at 95%/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Review what moved' }));
-    expect(screen.getByText('Biggest movers since the previous wave')).toBeTruthy();
+    expect(screen.getAllByText('Biggest movers since the previous wave').length).toBeGreaterThan(0);
     expect(screen.getByText(/added as the last slide/)).toBeTruthy();
   });
 
@@ -196,5 +466,11 @@ describe('the deck and refresh screens', () => {
     await waitFor(() => expect(exportResultAsPptx).toHaveBeenCalled());
     fireEvent.click(screen.getByRole('menuitem', { name: 'Add to a deck…' }));
     await waitFor(() => expect(appendResultToDeck).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Excel table' }));
+    await waitFor(() => expect(workbookFromRunDocument).toHaveBeenCalled());
+    const [document, stem, options] = (workbookFromRunDocument as jest.Mock).mock.calls[0];
+    expect(document.tables[0].rows).toEqual([['Alpha', '40.0%']]);
+    expect(stem).toBe('Reach');
+    expect(options).toEqual({ datasetId: 'ds-1' });
   });
 });

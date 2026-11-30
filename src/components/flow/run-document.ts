@@ -29,13 +29,55 @@ function text(value: unknown): string {
 
 function tableFromReport(value: unknown): RunTable | null {
   if (!value || typeof value !== 'object') return null;
-  const record = value as { title?: unknown; columns?: unknown; rows?: unknown };
-  const columns = Array.isArray(record.columns) ? record.columns.map(text).filter(Boolean) : [];
+  const record = value as {
+    title?: unknown;
+    columns?: unknown;
+    rows?: unknown;
+    superseded?: unknown;
+  };
+  // Engine copies marked superseded must not become the slide preview.
+  if (record.superseded) return null;
+  // Keep a blank corner cell (correlation matrices) — do not drop empty headers.
+  const columns = Array.isArray(record.columns)
+    ? record.columns.map(cell => (cell == null ? '' : String(cell)))
+    : [];
   const rows = Array.isArray(record.rows)
     ? record.rows.filter(row => Array.isArray(row)).map(row => (row as unknown[]).map(text))
     : [];
   if (!columns.length || !rows.length) return null;
   return { title: text(record.title) || 'Table', columns, rows };
+}
+
+function groupLabelMap(result: Record<string, unknown>): Map<string, string> {
+  const labels = new Map<string, string>();
+  const rows = result.group_descriptives;
+  if (Array.isArray(rows)) {
+    for (const row of rows) {
+      if (!row || typeof row !== 'object') continue;
+      const record = row as { group?: unknown; label?: unknown };
+      const code = text(record.group);
+      const label = text(record.label);
+      if (code && label && label !== code) {
+        labels.set(code, label);
+        const stripped = code.replace(/\.0$/, '');
+        if (stripped && stripped !== code) labels.set(stripped, label);
+      }
+    }
+  }
+  const prepared = result.group_labels;
+  const names = result.group_names;
+  if (Array.isArray(prepared) && Array.isArray(names)) {
+    for (let index = 0; index < names.length; index += 1) {
+      const code = text(names[index]);
+      const label = text(prepared[index]);
+      if (code && label && label !== code) {
+        labels.set(code, label);
+        const stripped = code.replace(/\.0$/, '');
+        if (stripped && stripped !== code) labels.set(stripped, label);
+      }
+    }
+  }
+  return labels;
 }
 
 function groupTable(result: Record<string, unknown>): RunTable | null {
@@ -88,6 +130,17 @@ export function runDocument(run: Record<string, unknown>): RunDocument {
     string,
     unknown
   >;
+  // Tool wrappers nest the engine book under result.result.
+  const nested =
+    result.result && typeof result.result === 'object' && !Array.isArray(result.result)
+      ? (result.result as Record<string, unknown>)
+      : result;
+  const engine =
+    Array.isArray(nested.group_descriptives) ||
+    nested.u_statistic != null ||
+    nested.h_statistic != null
+      ? nested
+      : result;
   const meta = (report.meta && typeof report.meta === 'object' ? report.meta : {}) as Record<
     string,
     unknown
@@ -97,10 +150,26 @@ export function runDocument(run: Record<string, unknown>): RunDocument {
       .map(tableFromReport)
       .filter(Boolean) as RunTable[]),
   ];
-  const groups = groupTable(result);
-  const anova = anovaTable(result);
+  const groups = groupTable(engine);
+  const anova = anovaTable(engine);
   if (groups && !tables.some(table => table.title === groups.title)) tables.unshift(groups);
   if (anova && !tables.some(table => table.title === anova.title)) tables.push(anova);
+  const labelledGroups = groupLabelMap(engine);
+  if (labelledGroups.size) {
+    for (const table of tables) {
+      if (table.title.trim().toLowerCase() !== 'groups') continue;
+      table.rows = table.rows.map(row => {
+        if (!row.length) return row;
+        const code = row[0] || '';
+        const named =
+          labelledGroups.get(code) ||
+          labelledGroups.get(code.replace(/\.0$/, '')) ||
+          labelledGroups.get(`${code}.0`) ||
+          code;
+        return [named, ...row.slice(1)];
+      });
+    }
+  }
   const checks: string[] = [];
   const seen = new Set<string>();
   const addCheck = (note: unknown) => {
@@ -206,29 +275,418 @@ export function documentApa(document: RunDocument): string {
 
 export type ReportPinBar = { label: string; percent: number };
 
-/** The lead and the share bars a report card shows for a saved run. */
-export function pinStory(document: RunDocument): { support: string; bars: ReportPinBar[] } {
-  const table =
-    document.tables.find(item => item.columns.some(column => /%|percent|share/i.test(column))) ||
-    document.tables[0];
-  return { support: document.summary.trim(), bars: shareBars(table) };
+const BASE_CHART_LABEL =
+  /^(weighted\s+base(?:\s*\(000s\))?|unweighted\s+base|effective\s+base(?:\s*\(kish\))?|base\s*\(n\)|base\s*:?|deff|kish(?:\s+effective(?:\s+(?:base|n))?)?)$/i;
+/** Respondent counts (incl. Kish ESS) — whole numbers for the reader (TEN-242). */
+const COUNT_BASE_LABEL =
+  /^(weighted\s+base(?:\s*\(000s\))?|unweighted\s+base|effective\s+base(?:\s*\(kish\))?|base\s*\(n\)|base\s*:?|kish(?:\s+effective(?:\s+(?:base|n))?)?)$/i;
+const DEFF_LABEL = /^deff$/i;
+/** Ops whose slides are always a result / matrix table — never share % bars. */
+const TABLE_SLIDE_OPS =
+  /^(correlation|correlations|partial_correlation|canonical_correlation|spearman|pearson|kendall|ttest|ttest_indep|ttest_paired|mann_whitney|mann_whitney_u|wilcoxon|kruskal|anova|anova_oneway|anova_twoway|chi_square|chi_square_goodness|regression|linear_regression|logistic_regression|reliability|factor|pca|canonical)$/i;
+const INDEX_COLUMN = /\bindex\b|idx\b/i;
+const PEOPLE_COLUMN = /people|000s|projected|weighted\s*n|unweighted/i;
+const CELL_IDX_TAIL = /\s*(?:·\s*)?idx\s*[\d,]+(?:\.\d+)?\s*$/i;
+
+/** True when a stub label is a base / DEFF line, not a result item to chart. */
+export function isBaseChartLabel(label: string): boolean {
+  return BASE_CHART_LABEL.test(label.trim());
 }
 
-function shareBars(table: RunTable | undefined): ReportPinBar[] {
+function isCountBaseLabel(label: string): boolean {
+  return COUNT_BASE_LABEL.test(label.trim());
+}
+
+function isDeffLabel(label: string): boolean {
+  return DEFF_LABEL.test(label.trim());
+}
+
+/** Correlation / hypothesis-test outputs become tables on a slide, never % bars. */
+export function pinUsesTableSlide(op: string | undefined | null): boolean {
+  return TABLE_SLIDE_OPS.test(String(op || '').trim());
+}
+
+function formatBaseFooterValue(raw: string, label = ''): string {
+  const text = raw.replace(/%/g, '').replace(/,/g, '').trim();
+  if (!text || text === '—' || text === '-') return '';
+  const number = Number(text);
+  if (!Number.isFinite(number)) return raw.trim();
+  // Kish / base counts are whole; DEFF keeps decimals (TEN-242).
+  if (
+    isCountBaseLabel(label) ||
+    Math.abs(number) >= 1000 ||
+    Math.abs(number - Math.round(number)) < 1e-9
+  ) {
+    return Math.round(number).toLocaleString('en-GB');
+  }
+  const places = Math.abs(number) < 10 ? 2 : 1;
+  return number.toLocaleString('en-GB', {
+    minimumFractionDigits: places,
+    maximumFractionDigits: places,
+  });
+}
+
+/** Compact people count for a client slide footer (4.82m, 1,204). */
+export function formatWeightedPeople(raw: string): string {
+  const text = raw.replace(/%/g, '').replace(/,/g, '').trim();
+  const number = Number(text);
+  if (!Number.isFinite(number)) return raw.trim();
+  const abs = Math.abs(number);
+  if (abs >= 1_000_000) {
+    const millions = number / 1_000_000;
+    const places = abs >= 10_000_000 ? 1 : 2;
+    return `${millions.toFixed(places).replace(/\.?0+$/, '')}m`;
+  }
+  if (abs >= 10_000) {
+    return `${Math.round(number / 1000).toLocaleString('en-GB')}k`;
+  }
+  return Math.round(number).toLocaleString('en-GB');
+}
+
+/** Base / DEFF rows under a crosstab become a caption, never chart bars. */
+export function baseFooterFromTable(table: RunTable | undefined): string {
+  if (!table) return '';
+  const parts: string[] = [];
+  for (const row of table.rows) {
+    const label = (row[0] || '').trim();
+    if (!isBaseChartLabel(label)) continue;
+    const value = formatBaseFooterValue(row[1] || '', label);
+    if (!value) continue;
+    parts.push(`${label} ${value}`);
+  }
+  return parts.join(' · ');
+}
+
+/**
+ * Client-slide base line: audience + n + weighted people. DEFF stays off the deck.
+ */
+export function clientBaseFooterFromTable(
+  table: RunTable | undefined,
+  options?: { audienceLabel?: string }
+): string {
+  if (!table) return '';
+  let weighted = '';
+  let unweighted = '';
+  let kish = '';
+  for (const row of table.rows) {
+    const label = (row[0] || '').trim();
+    if (!isBaseChartLabel(label) || isDeffLabel(label)) continue;
+    const value = formatBaseFooterValue(row[1] || '', label);
+    if (!value) continue;
+    const folded = label.toLowerCase();
+    if (folded.startsWith('weighted')) weighted = row[1] || value;
+    else if (folded.startsWith('unweighted') || folded === 'base (n)' || folded === 'base')
+      unweighted = value;
+    else if (folded.includes('kish') || folded.includes('effective')) kish = value;
+  }
+  const audience = String(options?.audienceLabel || '').trim();
+  if (unweighted || weighted) {
+    const bits: string[] = [];
+    if (audience) bits.push(audience);
+    if (unweighted) bits.push(`n = ${unweighted}`);
+    if (weighted) bits.push(`weighted ${formatWeightedPeople(String(weighted))}`);
+    else if (kish) bits.push(`Kish n = ${kish}`);
+    return bits.length ? `Base: ${bits.join(', ')}` : '';
+  }
+  // Fall back to the diagnostic line without DEFF.
+  const parts: string[] = [];
+  for (const row of table.rows) {
+    const label = (row[0] || '').trim();
+    if (!isBaseChartLabel(label) || isDeffLabel(label)) continue;
+    const value = formatBaseFooterValue(row[1] || '', label);
+    if (!value) continue;
+    parts.push(`${label} ${value}`);
+  }
+  return parts.join(' · ');
+}
+
+function looksLikeCorrelationTable(table: RunTable | undefined): boolean {
+  if (!table) return false;
+  const title = table.title.trim().toLowerCase();
+  if (/correlation|spearman|pearson|kendall|\brho\b|\bτ\b/.test(title)) return true;
+  const headers = table.columns.map(column => column.trim().toLowerCase());
+  if (headers.some(column => /^(ρ|r|τ|tau|p|p-value|n)$/i.test(column))) return true;
+  if (headers.some(column => /correlation/.test(column))) return true;
+  return false;
+}
+
+/** SPSS-style analysis titles — never a finding a reader should pin as the slide headline. */
+const GENERIC_ANALYSIS_TITLE =
+  /^(bivariate\s+correlations?|(pearson|spearman|kendall)\s+correlations?|partial\s+correlation|canonical\s+correlations?|frequencies?|frequency\s+table|descriptives?|custom\s+tables?|crosstab|banner|one-?way\s+anova|two-?way\s+anova|independent-?samples?\s+t\s*test|paired-?samples?\s+t\s*test|mann-?whitney(?:\s+u)?|chi-?square|linear\s+regression|reliability(?:\s+analysis)?|analysis)$/i;
+
+export function isGenericAnalysisTitle(title: string): boolean {
+  return GENERIC_ANALYSIS_TITLE.test(String(title || '').trim());
+}
+
+function firstFindingSentence(text: string): string {
+  const cleaned = String(text || '').trim();
+  if (!cleaned) return '';
+  const sentence = cleaned.split(/(?<=[.!?])\s+/)[0]?.trim() || cleaned;
+  return sentence.length > 180 ? `${sentence.slice(0, 177).trim()}…` : sentence;
+}
+
+/** Prefer the finding over a generic analysis-type title for the slide headline. */
+export function pinFindingHeadline(document: RunDocument, pinHeadline?: string): string {
+  const fromSummary = firstFindingSentence(document.summary);
+  const fromPin = String(pinHeadline || '').trim();
+  const fromTitle = String(document.title || '').trim();
+  if (fromSummary && !isGenericAnalysisTitle(fromSummary)) return fromSummary;
+  if (fromPin && !isGenericAnalysisTitle(fromPin)) return fromPin;
+  if (fromTitle && !isGenericAnalysisTitle(fromTitle)) return fromTitle;
+  return fromSummary || fromPin || fromTitle || 'Finding';
+}
+
+/** Pairwise / table n for coefficient slides (never the full survey base alone). */
+export function pairwiseNFromTables(tables: RunTable[]): number | null {
+  for (const table of tables) {
+    if (!looksLikeCorrelationTable(table) && !looksLikeTestStatTable(table)) continue;
+    const headers = table.columns.map(column => column.trim().toLowerCase());
+    const nAt = headers.findIndex(column => column === 'n' || column === 'n_used');
+    if (nAt >= 0) {
+      for (const row of table.rows) {
+        const raw = String(row[nAt] || '')
+          .replace(/,/g, '')
+          .trim();
+        const number = Number(raw);
+        if (Number.isFinite(number) && number > 0) return Math.round(number);
+      }
+    }
+    for (const row of table.rows) {
+      // Partial / statistic tables store n on a stub row: ["n", "500"].
+      if (/^n$/i.test(String(row[0] || '').trim())) {
+        const number = Number(
+          String(row[1] || '')
+            .replace(/,/g, '')
+            .trim()
+        );
+        if (Number.isFinite(number) && number > 0) return Math.round(number);
+      }
+      for (const cell of row.slice(1)) {
+        const match = String(cell || '').match(/(?:^|\n)n\s*=\s*([\d,]+)/i);
+        if (!match) continue;
+        const number = Number(String(match[1]).replace(/,/g, ''));
+        if (Number.isFinite(number) && number > 0) return Math.round(number);
+      }
+    }
+  }
+  return null;
+}
+
+function weightLabelFromText(text: string): string {
+  const match = String(text || '').match(
+    /(?:weight(?:ed)?(?:\s+by)?|weight:)\s*([^.;,\n]{2,60}?)(?:\s*;|\s*\.|$)/i
+  );
+  const label = match?.[1]?.trim() || '';
+  if (!label || /^(unweighted|none|null)$/i.test(label)) return '';
+  return label.replace(/\s*\(.*?\)\s*$/, '').trim();
+}
+
+/** Client footer for coefficient / test slides when the grid has no base rows. */
+export function coefficientBaseFooter(
+  document: RunDocument,
+  options?: { weightLabel?: string }
+): string {
+  const n = pairwiseNFromTables(document.tables);
+  const useN =
+    n != null && n > 0 ? n : document.base != null && document.base > 0 ? document.base : null;
+  if (useN == null) return '';
+  const weight =
+    String(options?.weightLabel || '').trim() ||
+    weightLabelFromText(document.summary) ||
+    weightLabelFromText(document.checks.join(' '));
+  const bits: string[] = [];
+  if (weight) bits.push(weight);
+  bits.push(`n = ${Math.round(useN).toLocaleString('en-GB')}`);
+  return `Base: ${bits.join(', ')}`;
+}
+
+function looksLikeTestStatTable(table: RunTable | undefined): boolean {
+  if (!table) return false;
+  const title = table.title.trim().toLowerCase();
+  if (/\b(anova|t-?test|mann-?whitney|wilcoxon|kruskal|chi-?square|regression)\b/.test(title))
+    return true;
+  const headers = table.columns.map(column => column.trim().toLowerCase());
+  return headers.some(column => /^(u|h|f|t|z|w|χ²|chi|df|p|p-value|statistic)$/i.test(column));
+}
+
+/** Non-stub columns that look like share / percent series (not index or people). */
+export function shareSeriesIndexes(table: RunTable): number[] {
+  const width = Math.max(table.columns.length, ...table.rows.map(row => row.length), 0);
+  if (width < 2) return [];
+  const indexes: number[] = [];
+  for (let index = 1; index < width; index += 1) {
+    const header = (table.columns[index] || '').trim();
+    if (INDEX_COLUMN.test(header) || PEOPLE_COLUMN.test(header)) continue;
+    if (/%|percent|share/i.test(header)) {
+      indexes.push(index);
+      continue;
+    }
+    const sample = table.rows
+      .filter(row => !isBaseChartLabel((row[0] || '').trim()))
+      .map(row => (row[index] || '').trim())
+      .filter(Boolean);
+    if (!sample.length) continue;
+    if (sample.some(value => /%/.test(value))) {
+      indexes.push(index);
+      continue;
+    }
+    // Bare decimals can be shares or coefficients — only treat as shares when
+    // several values sit outside the correlation [-1, 1] band or look like %.
+    const numbers = sample
+      .map(value => Number(value.replace(/,/g, '').replace(/%/g, '')))
+      .filter(number => Number.isFinite(number));
+    if (
+      numbers.length &&
+      numbers.every(number => Math.abs(number) <= 100) &&
+      numbers.some(number => Math.abs(number) > 1)
+    ) {
+      indexes.push(index);
+    }
+  }
+  return indexes;
+}
+
+/** Drop embedded "idx 100" clutter from a slide cell; keep the percent / count. */
+export function stripSlideCellIndex(cell: string): string {
+  const text = String(cell || '').trim();
+  if (!text) return '';
+  return (
+    text
+      .replace(CELL_IDX_TAIL, '')
+      .replace(/\s+·\s+$/g, '')
+      .trim() || text
+  );
+}
+
+/**
+ * Crosstab / frequency grid for a client slide: every source column, no base
+ * rows, no idx tails. A lone "Total" header becomes the audience label when set.
+ */
+export function slideTableFromRunTable(
+  table: RunTable | undefined,
+  options?: { audienceLabel?: string }
+): { title: string; columns: string[]; rows: string[][] } | null {
+  if (!table) return null;
+  const audience = String(options?.audienceLabel || '').trim();
+  let columns = table.columns.map(column => column.trim());
+  const dataIndexes = columns
+    .map((column, index) => ({ column, index }))
+    .filter(({ index, column }) => index > 0 && !INDEX_COLUMN.test(column));
+  if (dataIndexes.length === 1 && audience) {
+    const only = dataIndexes[0]!;
+    if (/^total(?:\s*%)?$/i.test(only.column) || only.column === '%' || only.column === '') {
+      columns = columns.map((column, index) => (index === only.index ? audience : column));
+    }
+  }
+  // Drop dedicated index columns from the client slide (idx vs total is noise
+  // when the series is already the audience, and chat already showed %).
+  const keep = columns
+    .map((column, index) => ({ column, index }))
+    .filter(({ column, index }) => index === 0 || !INDEX_COLUMN.test(column));
+  const body = table.rows
+    .filter(row => {
+      const label = (row[0] || '').trim();
+      return label && !isBaseChartLabel(label);
+    })
+    .map(row => keep.map(({ index }) => stripSlideCellIndex(row[index] || '')));
+  if (!body.length) return null;
+  return {
+    title: table.title,
+    columns: keep.map(({ column }) => column),
+    rows: body,
+  };
+}
+
+/** The lead and the share bars a report card shows for a saved run. */
+export function pinStory(document: RunDocument): {
+  support: string;
+  bars: ReportPinBar[];
+  baseFooter: string;
+} {
+  const table =
+    document.tables.find(item => item.columns.some(column => /%|percent|share/i.test(column))) ||
+    document.tables.find(item => !/^columns$/i.test(item.title.trim())) ||
+    document.tables[0];
+  const audienceMatch = document.summary.match(
+    /(?:among|for|audience[:\s]+)\s*([^.(]{3,80}?)(?:\.|,|$)/i
+  );
+  const audienceLabel = audienceMatch?.[1]?.trim() || '';
+  let baseFooter = clientBaseFooterFromTable(table, { audienceLabel });
+  if (
+    pinUsesTableSlide(document.op) ||
+    looksLikeCorrelationTable(table) ||
+    looksLikeTestStatTable(table)
+  ) {
+    if (!baseFooter) baseFooter = coefficientBaseFooter(document);
+    return { support: document.summary.trim(), bars: [], baseFooter };
+  }
+  const series = table ? shareSeriesIndexes(table) : [];
+  // Total + audience (or any multi-series crosstab) stays a labelled table.
+  if (series.length > 1) {
+    return { support: document.summary.trim(), bars: [], baseFooter };
+  }
+  return {
+    support: document.summary.trim(),
+    bars: shareBars(table, series[0]),
+    baseFooter,
+  };
+}
+
+/**
+ * Prefer this run's own summary / share bars over chat takeaway text so a slide
+ * never picks up another output's commentary.
+ */
+export function enrichPinFromRunDocument(pin: ReportPin, document: RunDocument): ReportPin {
+  const story = pinStory(document);
+  const headline = pinFindingHeadline(document, pin.headline);
+  const support = story.support || pin.support;
+  const forceTable = pinUsesTableSlide(document.op) || story.bars.length === 0;
+  const bars = forceTable
+    ? []
+    : story.bars.length
+      ? story.bars
+      : (pin.bars || []).filter(bar => !isBaseChartLabel(bar.label));
+  return {
+    ...pin,
+    headline,
+    support,
+    bars,
+    op: document.op || pin.op || '',
+    baseFooter: story.baseFooter || pin.baseFooter || '',
+  };
+}
+
+function shareBars(table: RunTable | undefined, percentAtHint?: number): ReportPinBar[] {
   if (!table) return [];
-  let percentAt = table.columns.findIndex(column => /%|percent|share/i.test(column));
-  if (percentAt < 0 && table.columns.length >= 2) {
-    const last = table.columns.length - 1;
-    const sample = table.rows.map(row => row[last] || '');
-    if (sample.some(value => /%|\d+\.\d+/.test(value))) percentAt = last;
+  // Rows keep the stub label in cell 0 even when an empty header was dropped.
+  const width = Math.max(table.columns.length, ...table.rows.map(row => row.length), 0);
+  let percentAt =
+    typeof percentAtHint === 'number' && percentAtHint >= 0
+      ? percentAtHint
+      : table.columns.findIndex(column => /%|percent|share/i.test(column));
+  if (percentAt < 0 && width >= 2) {
+    const series = shareSeriesIndexes(table);
+    if (series.length === 1) percentAt = series[0]!;
+    else if (series.length === 0) {
+      const last = width - 1;
+      const sample = table.rows.map(row => row[last] || '');
+      if (sample.some(value => /%/.test(value))) percentAt = last;
+    }
   }
   if (percentAt < 0) return [];
+  // Never chart a coefficient / p / n column as a share bar.
+  const header = (table.columns[percentAt] || '').trim();
+  if (/^(ρ|r|τ|tau|p|p-value|n|df)$/i.test(header) || /correlation/i.test(header)) return [];
   const bars: ReportPinBar[] = [];
   for (const row of table.rows) {
     const label = (row[0] || '').trim();
-    const raw = (row[percentAt] || '').replace('%', '').replace(/,/g, '').trim();
+    if (!label || isBaseChartLabel(label)) continue;
+    const raw = stripSlideCellIndex(row[percentAt] || '')
+      .replace('%', '')
+      .replace(/,/g, '')
+      .trim();
     const percent = Number(raw);
-    if (!label || !Number.isFinite(percent)) continue;
+    if (!Number.isFinite(percent)) continue;
     bars.push({ label, percent: Math.round(percent * 10) / 10 });
     if (bars.length >= 8) break;
   }
@@ -253,6 +711,10 @@ export type ReportPin = {
   topline: boolean;
   keepLive: boolean;
   bars?: ReportPinBar[];
+  /** Analysis op — correlation / tests force a table slide. */
+  op?: string;
+  /** Base caption under a slide chart or table (no DEFF on the client deck). */
+  baseFooter?: string;
 };
 
 const PIN_KEY = 'tensr-report-pins';

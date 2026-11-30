@@ -1,6 +1,11 @@
 /** Report document: pages with positioned live objects (slide editor engine). */
 
-import { getPageLayout } from '@/lib/report-theme';
+import {
+  getPageLayout,
+  normalizeReportTheme,
+  reportThemeForApi,
+  type ReportTheme,
+} from '@/lib/report-theme';
 import {
   applyTablePresentation,
   normalizeTableEdits,
@@ -116,11 +121,23 @@ export type ReportPage = {
   hideFromPublish: boolean;
 };
 
+export type SavedPageTemplate = {
+  id: string;
+  name: string;
+  kind: 'page';
+  layoutId: string;
+  title: string | null;
+  section: string | null;
+  objects: Array<Record<string, unknown>>;
+};
+
 export type ReportDocument = {
   pageWidthIn: number;
   pageHeightIn: number;
   aspect: typeof PAGE_ASPECT;
   defaultLabels: DefaultLabels;
+  theme: ReportTheme;
+  pageTemplates: SavedPageTemplate[];
   pages: ReportPage[];
 };
 
@@ -162,7 +179,8 @@ const HEX3 = /^[0-9A-Fa-f]{3}$/;
 
 const SLOT_FRAMES: Record<string, Record<string, ReportFrame>> = {
   title_only: {
-    title: { x: 0.08, y: 0.38, w: 0.84, h: 0.2 },
+    title: { x: 0.06, y: 0.06, w: 0.88, h: 0.12 },
+    content: { x: 0.06, y: 0.22, w: 0.88, h: 0.68 },
   },
   title_page: {
     title: { x: 0.08, y: 0.28, w: 0.84, h: 0.18 },
@@ -255,6 +273,73 @@ export function frameForSlot(layoutId: string, slotId: string): ReportFrame | nu
   return found ? { ...found } : null;
 }
 
+/** Object kind for a layout master slot (headline text, empty chart/table, commentary). */
+export function kindForLayoutSlot(layoutId: string, slotId: string): ReportObjectKind {
+  const layout = String(layoutId || '').trim() || 'blank';
+  const slot = String(slotId || '').trim();
+  if (slot === 'title' || slot === 'subtitle' || slot === 'text') return 'text';
+  if (slot === 'content' && layout === 'title_only') return 'table';
+  if (slot === 'content' || slot === 'content_left' || slot === 'content_right') return 'chart';
+  return 'text';
+}
+
+function placeholderTextForSlot(slotId: string, pageTitle: string): string {
+  const slot = String(slotId || '').trim();
+  if (slot === 'title') return String(pageTitle || '').trim() || 'Headline';
+  if (slot === 'subtitle') return 'Subtitle';
+  if (slot === 'text') return 'Add commentary';
+  return '';
+}
+
+/** Empty slotted objects for a page master so Add page / Change layout show placeholders. */
+export function placeholderObjectsForLayout(
+  layoutId: string,
+  options?: { title?: string; occupiedSlotIds?: Iterable<string> }
+): ReportObject[] {
+  const layout = getPageLayout(String(layoutId || '').trim() || 'blank');
+  if (!layout) return [];
+  const occupied = new Set(
+    [...(options?.occupiedSlotIds || [])].map(id => String(id || '').trim()).filter(Boolean)
+  );
+  const pageTitle = String(options?.title || '').trim();
+  const objects: ReportObject[] = [];
+  let zIndex = 1;
+  for (const slot of layout.slots) {
+    if (occupied.has(slot.id)) continue;
+    const frame = frameForSlot(layout.id, slot.id);
+    if (!frame) continue;
+    const kind = kindForLayoutSlot(layout.id, slot.id);
+    const textStyle =
+      slot.id === 'title'
+        ? { ...DEFAULT_TEXT_STYLE, fontSizePt: layout.id === 'title_page' ? 32 : 28, bold: true }
+        : slot.id === 'subtitle'
+          ? { ...DEFAULT_TEXT_STYLE, fontSizePt: 18 }
+          : { ...DEFAULT_TEXT_STYLE };
+    objects.push({
+      id: newId('obj'),
+      kind,
+      frame,
+      zIndex: zIndex++,
+      hidden: false,
+      slotId: slot.id,
+      text: kind === 'text' ? placeholderTextForSlot(slot.id, pageTitle) : '',
+      textStyle,
+      runs: [],
+      binding: null,
+      shapeType: null,
+      imageUrl: null,
+      runId: null,
+      pinId: null,
+      tableSpecId: null,
+      tableStyle: normalizeTableStyle({}),
+      tableRules: [],
+      tableEdits: normalizeTableEdits({}),
+      keepLive: true,
+    });
+  }
+  return objects;
+}
+
 export function inchesFrame(frame: ReportFrame): ReportFrame {
   const box = normalizeFrame(frame);
   return {
@@ -310,9 +395,14 @@ export function normalizeTextStyle(raw: unknown): TextBoxStyle {
     0,
     Math.min(MAX_LIST_INDENT, Number.isFinite(Number(indentRaw)) ? Number(indentRaw) : 0)
   );
-  const font =
+  let font =
     String(source.font_family ?? source.fontFamily ?? DEFAULT_TEXT_STYLE.fontFamily).trim() ||
     DEFAULT_TEXT_STYLE.fontFamily;
+  // Browser generic "serif" (and bare Times) was the accidental default on old
+  // decks; house text is Inter. Explicit "Times New Roman" stays a user choice.
+  if (/^(serif|times|times roman)$/i.test(font)) {
+    font = DEFAULT_TEXT_STYLE.fontFamily;
+  }
   return {
     fontFamily: font,
     fontSizePt: coercePositiveNumber(
@@ -463,7 +553,7 @@ export function sampleSizeDescriptionText(source: unknown): string {
     const unweighted = formatBaseCount(weight.unweighted_n);
     const ess = formatBaseCount(weight.kish_effective_base ?? weight.kish_ess);
     let line = `Base: ${shown} weighted (unweighted ${unweighted})`;
-    if (ess) line = `${line}; effective base = ${ess}`;
+    if (ess) line = `${line}; Kish effective n = ${ess}`;
     return line;
   }
   if (book.answered_n != null && book.respondent_n != null) {
@@ -473,6 +563,304 @@ export function sampleSizeDescriptionText(source: unknown): string {
     return `Base: all respondents (${formatBaseCount(book.respondent_n)})`;
   }
   return '';
+}
+
+/** Question label shown above a live table preview (never a variable code). */
+export function tablePreviewTitle(source: unknown): string {
+  if (!source || typeof source !== 'object') return '';
+  const book = source as Record<string, unknown>;
+  const raw = String(book.title || '').trim();
+  if (!raw) return '';
+  const stripped = raw.replace(/^Frequency Table:\s*/i, '').trim();
+  return stripped || raw;
+}
+
+/** Footer under a live table — base, weight, and letter tests when present. */
+export function tablePreviewFootnote(source: unknown): string {
+  if (!source || typeof source !== 'object') return '';
+  const book = source as Record<string, unknown>;
+  const parts: string[] = [];
+  const base = sampleSizeDescriptionText(book);
+  if (base) parts.push(base);
+  const weight =
+    book.weight && typeof book.weight === 'object'
+      ? (book.weight as Record<string, unknown>)
+      : null;
+  if (weight?.weight_aware) parts.push('Weighted');
+  const spec =
+    book.spec && typeof book.spec === 'object' ? (book.spec as Record<string, unknown>) : null;
+  const display = String(book.significance_display ?? spec?.significance_display ?? '')
+    .trim()
+    .toLowerCase();
+  const hasLetters =
+    display === 'column_letters' ||
+    (display !== 'none' &&
+      display !== 'off' &&
+      display !== 'cell_comparisons' &&
+      Array.isArray(book.letters) &&
+      book.letters.length > 0);
+  if (hasLetters) {
+    const alpha = Number(book.significance_alpha ?? spec?.significance_alpha ?? 0.05);
+    const pct = alpha === 0.01 ? '99%' : alpha === 0.1 ? '90%' : '95%';
+    parts.push(`Letters: ${pct} vs column`);
+  }
+  return parts.join(' · ');
+}
+
+/** CSS font stack so missing webfonts never fall back to the browser serif default. */
+export function cssFontStack(family: string | null | undefined): string {
+  const name =
+    String(family || DEFAULT_TEXT_STYLE.fontFamily).trim() || DEFAULT_TEXT_STYLE.fontFamily;
+  if (/^serif$/i.test(name)) return 'Inter, system-ui, sans-serif';
+  if (/^(sans-serif|monospace|system-ui|cursive|fantasy)$/i.test(name)) return name;
+  if (/^inter$/i.test(name)) return 'Inter, system-ui, sans-serif';
+  if (/system\s*sans/i.test(name)) return 'system-ui, sans-serif';
+  if (/times/i.test(name)) return `"${name}", Times, serif`;
+  return `"${name}", Inter, system-ui, sans-serif`;
+}
+
+/** Gap under a text frame so the next object (table title, commentary) never overlaps. */
+const TEXT_STACK_GAP = 0.04;
+
+const TRAILING_BASE_FOOTNOTE_RE =
+  /\s+(?:Base\s*:\s*(?:Unweighted,\s*)?n\s*=\s*[\d,]+|Base\s*:\s*[\d,]+(?:\s*\([^)]*\))?|Base\s*:\s*[\d,]+\s+weighted(?:\s*\([^)]*\))?|Unweighted,\s*n\s*=\s*[\d,]+)\s*$/i;
+
+/** Drop a pasted Base / n footer from commentary; live tables already show it. */
+export function stripTrailingBaseFootnote(text: string): string {
+  let cleaned = String(text || '').trim();
+  if (!cleaned) return '';
+  let previous = '';
+  while (previous !== cleaned) {
+    previous = cleaned;
+    cleaned = cleaned.replace(TRAILING_BASE_FOOTNOTE_RE, '').trim();
+  }
+  return cleaned;
+}
+
+/** True when Study body is a deck-building ask, not a study brief. */
+export function looksLikeDeckRequestBrief(text: string): boolean {
+  const brief = String(text || '').trim();
+  if (!brief) return false;
+  const folded = brief.toLowerCase();
+  const markers = [
+    'insight slide',
+    'insight slides',
+    'executive summary',
+    'powerpoint',
+    '.pptx',
+    'client deck',
+    'clear narrative',
+    'appendix slide',
+    'questionnaire appendix',
+    'build a report',
+    'build a deck',
+    'build a presentation',
+  ];
+  if (markers.some(marker => folded.includes(marker))) return true;
+  return /\b(10|fifteen|15)\s+to\s+(15|20)\b/i.test(brief) && /\bslide/i.test(brief);
+}
+
+function estimateTextHeightFraction(obj: ReportObject): number {
+  const text = objectPlainTextForFit(obj);
+  if (!text) return obj.frame.h;
+  const sizePt = Math.max(8, Number(obj.textStyle.fontSizePt) || DEFAULT_TEXT_STYLE.fontSizePt);
+  const lineSpacing = Math.max(
+    1,
+    Number(obj.textStyle.lineSpacing) || DEFAULT_TEXT_STYLE.lineSpacing
+  );
+  // Canvas objects pad 4px; subtract so wrap estimate matches what the browser paints.
+  const widthIn = Math.max(0.4, obj.frame.w * PAGE_WIDTH_IN - 0.12);
+  // Bold / display sizes wrap sooner; keep the estimate conservative so frames
+  // reserve room rather than painting over the object below.
+  const emWidth = obj.textStyle.bold || sizePt >= 18 ? 0.78 : 0.7;
+  const charsPerLine = Math.max(14, Math.floor((widthIn * 72) / (sizePt * emWidth)));
+  let lines = 0;
+  for (const paragraph of text.split(/\n/) || [text]) {
+    lines += Math.max(1, Math.ceil(Math.max(1, paragraph.length) / charsPerLine));
+  }
+  // Object padding + selection border + one spare line so the last glyph never
+  // sits on the table question title below.
+  const heightIn = ((lines + 0.35) * sizePt * lineSpacing) / 72 + 0.2;
+  return Math.min(0.85, Math.max(obj.frame.h, heightIn / PAGE_HEIGHT_IN));
+}
+
+function objectPlainTextForFit(obj: ReportObject): string {
+  if (obj.runs.length) return obj.runs.map(run => run.text).join('');
+  return obj.text;
+}
+
+function framesOverlapHorizontally(a: ReportFrame, b: ReportFrame): boolean {
+  return a.x < b.x + b.w - 0.01 && b.x < a.x + a.w - 0.01;
+}
+
+function pushObjectsBelow(objects: ReportObject[], source: ReportObject, floorY: number): void {
+  for (const other of objects) {
+    if (other.id === source.id || other.hidden) continue;
+    if (!framesOverlapHorizontally(source.frame, other.frame)) continue;
+    if (other.frame.y + other.frame.h <= source.frame.y + 0.005) continue;
+    if (other.frame.y >= floorY - 0.001) continue;
+    // Prefer the reserved gap; shrink the pushed object if it would fall off-page.
+    other.frame.y = Math.min(0.88, floorY);
+    if (other.frame.y + other.frame.h > 0.96) {
+      other.frame.h = Math.max(0.12, 0.96 - other.frame.y);
+    }
+  }
+}
+
+/**
+ * Headline + chart must not keep a bare table. Prefer promoting the live grid to a
+ * chart (insight decks); otherwise remount the page as Headline + table.
+ */
+function alignLayoutContentKinds(
+  page: ReportDocument['pages'][number],
+  objects: ReportObject[]
+): string {
+  const layout = String(page.layoutId || '').trim();
+  if (layout !== 'title_and_content') return layout;
+  const liveTables = objects.filter(
+    obj => !obj.hidden && obj.kind === 'table' && String(obj.tableSpecId || '').trim()
+  );
+  const hasChart = objects.some(obj => !obj.hidden && obj.kind === 'chart');
+  if (!liveTables.length || hasChart) return layout;
+  // Insight section → chart on Headline + chart; everything else → Headline + table.
+  const section = String(page.section || '')
+    .trim()
+    .toLowerCase();
+  if (section === 'insights' || section === 'insight') {
+    for (const obj of liveTables) {
+      obj.kind = 'chart';
+    }
+    return layout;
+  }
+  return 'title_only';
+}
+
+function fitPageObjects(page: ReportDocument['pages'][number]): ReportDocument['pages'][number] {
+  const hasLiveGrid = page.objects.some(
+    obj => (obj.kind === 'table' || obj.kind === 'chart') && !obj.hidden
+  );
+  const section = String(page.section || '')
+    .trim()
+    .toLowerCase();
+  const titleFolded = String(page.title || '')
+    .trim()
+    .toLowerCase();
+  // Opening context page (legacy "Study" or Title section) — never show a deck ask.
+  const isOpeningBrief =
+    titleFolded === 'study' || section === 'title' || section === 'study' || section === 'context';
+  let clearedDeckRequest = false;
+  const objects = page.objects.map(obj => {
+    const next = {
+      ...obj,
+      frame: { ...obj.frame },
+      runs: obj.runs.map(run => ({ ...run })),
+    };
+    if (next.kind !== 'text' || next.hidden) return next;
+    const plain = objectPlainTextForFit(next);
+    // Opening page must never show the chat request that asked for the deck.
+    if (isOpeningBrief && looksLikeDeckRequestBrief(plain)) {
+      clearedDeckRequest = true;
+      next.text = '';
+      next.runs = [];
+      next.hidden = true;
+      return next;
+    }
+    // Insight / appendix commentary must not repeat the table Base footer.
+    if (hasLiveGrid) {
+      const cleaned = stripTrailingBaseFootnote(plain);
+      if (cleaned !== plain.trim()) {
+        next.text = cleaned;
+        if (next.runs.length) {
+          next.runs = [{ ...next.runs[0]!, text: cleaned }];
+        }
+      }
+    }
+    return next;
+  });
+  if (clearedDeckRequest) {
+    // Drop a leftover bare "Study"/"Report" label when the brief was only the ask.
+    for (const obj of objects) {
+      if (obj.kind !== 'text' || obj.hidden) continue;
+      const plain = objectPlainTextForFit(obj).trim().toLowerCase();
+      if (!plain || plain === 'study' || plain === 'report') {
+        obj.text = '';
+        obj.runs = [];
+        obj.hidden = true;
+      }
+    }
+  }
+  const layoutId = alignLayoutContentKinds(page, objects);
+  // Two passes: expanding a title can push commentary, which then needs its own grow.
+  for (let pass = 0; pass < 2; pass++) {
+    const ordered = [...objects].sort(
+      (a, b) => a.frame.y - b.frame.y || a.zIndex - b.zIndex || a.id.localeCompare(b.id)
+    );
+    for (const obj of ordered) {
+      if (obj.kind !== 'text' || obj.hidden) continue;
+      const needed = estimateTextHeightFraction(obj);
+      if (needed > obj.frame.h + 0.002) {
+        obj.frame.h = needed;
+      }
+      // Always keep a gap under text so wrapped lines never sit on the next frame.
+      pushObjectsBelow(objects, obj, obj.frame.y + obj.frame.h + TEXT_STACK_GAP);
+    }
+  }
+  const fitted = { ...page, layoutId, objects };
+  if (!isOpeningBrief) return fitted;
+  const hasVisibleText = objects.some(
+    obj => obj.kind === 'text' && !obj.hidden && objectPlainTextForFit(obj).trim()
+  );
+  const hasLiveContent = objects.some(
+    obj =>
+      !obj.hidden &&
+      (obj.kind === 'table' || obj.kind === 'chart') &&
+      String(obj.tableSpecId || '').trim()
+  );
+  // Empty opening brief (chat request cleared, no study brief) — drop from view.
+  if (!hasVisibleText && !hasLiveContent) {
+    return { ...fitted, hideFromExport: true, hideFromPublish: true };
+  }
+  return fitted;
+}
+
+function isHiddenEmptyOpeningPage(page: ReportPage): boolean {
+  const section = String(page.section || '')
+    .trim()
+    .toLowerCase();
+  const titleFolded = String(page.title || '')
+    .trim()
+    .toLowerCase();
+  const isOpening =
+    titleFolded === 'study' || section === 'title' || section === 'study' || section === 'context';
+  if (!isOpening) return false;
+  if (!page.hideFromExport || !page.hideFromPublish) return false;
+  const hasVisibleText = page.objects.some(
+    obj => obj.kind === 'text' && !obj.hidden && objectPlainTextForFit(obj).trim()
+  );
+  return !hasVisibleText;
+}
+
+/** Expand clipped text frames on one page (first paint); other pages stay as stored. */
+export function fitPageTextFrames(
+  document: ReportDocument | unknown,
+  pageId: string
+): ReportDocument {
+  const doc = normalizeReportDocument(document);
+  return {
+    ...doc,
+    pages: doc.pages
+      .map(page => (page.id === pageId ? fitPageObjects(page) : page))
+      .filter(page => !isHiddenEmptyOpeningPage(page)),
+  };
+}
+
+/** Expand clipped text frames and push overlapping objects down (report editor load). */
+export function fitDocumentTextFrames(document: ReportDocument | unknown): ReportDocument {
+  const doc = normalizeReportDocument(document);
+  return {
+    ...doc,
+    pages: doc.pages.map(fitPageObjects).filter(page => !isHiddenEmptyOpeningPage(page)),
+  };
 }
 
 export function pageNumberText(
@@ -840,18 +1228,164 @@ function normalizePage(raw: unknown): ReportPage | null {
   };
 }
 
+function normalizeSavedPageTemplate(raw: unknown): SavedPageTemplate | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const source = raw as Record<string, unknown>;
+  const template = pageAsTemplate(source);
+  const name =
+    String(source.name || source.label || template.title || '').trim() || 'Page template';
+  return {
+    ...template,
+    id: String(source.id || '').trim() || newId('tpl'),
+    name,
+  };
+}
+
+/** Remint colliding page / object ids so React list keys stay unique. */
+function ensureUniquePageIds(pages: ReportPage[]): ReportPage[] {
+  const seenPages = new Set<string>();
+  return pages.map(page => {
+    let pageId = String(page.id || '').trim() || newId('page');
+    if (seenPages.has(pageId)) pageId = newId('page');
+    seenPages.add(pageId);
+    const seenObjects = new Set<string>();
+    const objects = page.objects.map(obj => {
+      let objectId = String(obj.id || '').trim() || newId('obj');
+      if (seenObjects.has(objectId)) objectId = newId('obj');
+      seenObjects.add(objectId);
+      return { ...obj, id: objectId };
+    });
+    return { ...page, id: pageId, objects };
+  });
+}
+
 export function normalizeReportDocument(raw: unknown): ReportDocument {
   const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
-  const pages = (Array.isArray(source.pages) ? source.pages : [])
-    .map(normalizePage)
-    .filter((page): page is ReportPage => Boolean(page));
+  const pages = ensureUniquePageIds(
+    (Array.isArray(source.pages) ? source.pages : [])
+      .map(normalizePage)
+      .filter((page): page is ReportPage => Boolean(page))
+  );
+  const templatesRaw = source.page_templates ?? source.pageTemplates ?? [];
+  const pageTemplates = (Array.isArray(templatesRaw) ? templatesRaw : [])
+    .map(normalizeSavedPageTemplate)
+    .filter((item): item is SavedPageTemplate => Boolean(item));
   return {
     pageWidthIn: PAGE_WIDTH_IN,
     pageHeightIn: PAGE_HEIGHT_IN,
     aspect: PAGE_ASPECT,
     defaultLabels: normalizeDefaultLabels(source.default_labels || source.defaultLabels),
+    theme: normalizeReportTheme(source.theme ?? source.reportTheme ?? source.report_theme),
+    pageTemplates,
     pages,
   };
+}
+
+export function setDocumentTheme(
+  document: ReportDocument | unknown,
+  theme: ReportTheme | unknown
+): ReportDocument {
+  const doc = normalizeReportDocument(document);
+  return { ...doc, theme: normalizeReportTheme(theme) };
+}
+
+export function savePageAsTemplate(
+  document: ReportDocument | unknown,
+  pageId: string,
+  name?: string
+): ReportDocument {
+  const doc = normalizeReportDocument(document);
+  const page = doc.pages.find(item => item.id === String(pageId));
+  if (!page) return doc;
+  const template = pageAsTemplate(page);
+  const label = String(name || page.title || '').trim() || 'Page template';
+  const saved: SavedPageTemplate = {
+    ...template,
+    id: newId('tpl'),
+    name: label,
+    title: label,
+  };
+  return { ...doc, pageTemplates: [...doc.pageTemplates, saved] };
+}
+
+const BASE_CHART_LABEL =
+  /^(weighted\s+base|unweighted\s+base|effective\s+base(?:\s*\(kish\))?|base\s*\(n\)|base\s*:?|deff|kish(?:\s+effective(?:\s+(?:base|n))?)?)$/i;
+const DEFF_LABEL = /^deff$/i;
+const TABLE_SLIDE_OPS =
+  /^(correlation|correlations|partial_correlation|canonical_correlation|spearman|pearson|kendall|ttest|ttest_indep|ttest_paired|mann_whitney|mann_whitney_u|wilcoxon|kruskal|anova|anova_oneway|anova_twoway|chi_square|chi_square_goodness|regression|linear_regression|logistic_regression|reliability|factor|pca|canonical)$/i;
+const GENERIC_ANALYSIS_TITLE =
+  /^(bivariate\s+correlations?|(pearson|spearman|kendall)\s+correlations?|partial\s+correlation|canonical\s+correlations?|frequencies?|frequency\s+table|descriptives?|custom\s+tables?|crosstab|banner|one-?way\s+anova|two-?way\s+anova|independent-?samples?\s+t\s*test|paired-?samples?\s+t\s*test|mann-?whitney(?:\s+u)?|chi-?square|linear\s+regression|reliability(?:\s+analysis)?|analysis)$/i;
+
+function isBaseChartLabel(label: string): boolean {
+  return BASE_CHART_LABEL.test(label.trim());
+}
+
+/** Prefer a finding sentence over a generic analysis-type title on the slide. */
+export function pinFindingHeadline(pin: PinLike): string {
+  const headline = String(pin.headline || pin.title || '').trim();
+  const support = String(pin.support || '').trim();
+  if (headline && !GENERIC_ANALYSIS_TITLE.test(headline)) return headline;
+  if (support) {
+    const first = support.split(/(?<=[.!?])\s+/)[0]?.trim() || '';
+    if (first && !GENERIC_ANALYSIS_TITLE.test(first)) return first;
+  }
+  return headline || support;
+}
+
+function isDeffLabel(label: string): boolean {
+  return DEFF_LABEL.test(label.trim());
+}
+
+function pinForcesTableSlide(pin: PinLike): boolean {
+  const op = String(pin.op || pin.analysis_type || pin.analysisType || '').trim();
+  return TABLE_SLIDE_OPS.test(op);
+}
+
+function formatPinPeople(percent: number): string {
+  const abs = Math.abs(percent);
+  if (abs >= 1_000_000) {
+    const millions = percent / 1_000_000;
+    const places = abs >= 10_000_000 ? 1 : 2;
+    return `${millions.toFixed(places).replace(/\.?0+$/, '')}m`;
+  }
+  if (abs >= 10_000) return `${Math.round(percent / 1000).toLocaleString('en-GB')}k`;
+  return Math.round(percent).toLocaleString('en-GB');
+}
+
+function clientFooterFromPinBars(bars: PinLike['bars']): string {
+  let weighted: number | null = null;
+  let unweighted: number | null = null;
+  for (const bar of bars || []) {
+    const label = String(bar?.label || '').trim();
+    if (!label || !isBaseChartLabel(label) || isDeffLabel(label)) continue;
+    const percent = Number(bar?.percent);
+    if (!Number.isFinite(percent)) continue;
+    const folded = label.toLowerCase();
+    if (folded.startsWith('weighted')) weighted = percent;
+    else if (folded.startsWith('unweighted') || folded === 'base (n)' || folded === 'base')
+      unweighted = percent;
+  }
+  if (unweighted == null && weighted == null) return '';
+  const bits: string[] = [];
+  if (unweighted != null) bits.push(`n = ${Math.round(unweighted).toLocaleString('en-GB')}`);
+  if (weighted != null) bits.push(`weighted ${formatPinPeople(weighted)}`);
+  return bits.length ? `Base: ${bits.join(', ')}` : '';
+}
+
+function sanitizePinBars(bars: PinLike['bars']): {
+  chartBars: { label: string; percent: number }[];
+  baseFooter: string;
+} {
+  const chartBars: { label: string; percent: number }[] = [];
+  for (const bar of bars || []) {
+    const label = String(bar?.label || '').trim();
+    if (!label) continue;
+    const percent = Number(bar?.percent);
+    if (!Number.isFinite(percent)) continue;
+    if (isBaseChartLabel(label)) continue;
+    chartBars.push({ label, percent: Math.round(percent * 10) / 10 });
+  }
+  return { chartBars, baseFooter: clientFooterFromPinBars(bars) };
 }
 
 export type PinLike = {
@@ -862,76 +1396,193 @@ export type PinLike = {
   title?: string;
   support?: string;
   bars?: { label?: string; percent?: number }[];
+  baseFooter?: string;
+  base_footer?: string;
   deck?: boolean;
   keepLive?: boolean;
   keep_live?: boolean;
+  afterId?: string;
+  after_id?: string;
+  op?: string;
+  analysis_type?: string;
+  analysisType?: string;
 };
 
-/** Each report pin becomes one title-and-content page with live refs. */
+/** Chart when the pin has share bars; otherwise a live table for a run; else finding text. */
+export function pinPagePlan(pin: PinLike): {
+  layoutId: string;
+  contentKind: ReportObjectKind;
+  contentText: string;
+} {
+  const support = String(pin.support || '').trim();
+  const { chartBars } = sanitizePinBars(pin.bars);
+  const hasChart = chartBars.length > 0 && !pinForcesTableSlide(pin);
+  const runId = String(pin.run_id || pin.runId || '').trim();
+  if (hasChart) {
+    return { layoutId: 'title_and_content', contentKind: 'chart', contentText: '' };
+  }
+  if (runId) {
+    // Headline + table — the editor loads this run's table, not another finding's prose.
+    return { layoutId: 'title_only', contentKind: 'table', contentText: '' };
+  }
+  return { layoutId: 'title_and_content', contentKind: 'text', contentText: support };
+}
+
+function pinObjectShell(
+  pin: PinLike,
+  options: {
+    kind: ReportObjectKind;
+    slotId: string | null;
+    layoutId: string;
+    text: string;
+    zIndex: number;
+    frame?: { x: number; y: number; w: number; h: number };
+    textStyle?: Partial<typeof DEFAULT_TEXT_STYLE>;
+  }
+): ReportObject {
+  const pinId = String(pin.id || '').trim() || newId('pin');
+  const runId = String(pin.run_id || pin.runId || '').trim() || null;
+  const keepLive = pin.keep_live !== false && pin.keepLive !== false;
+  const frame =
+    options.frame ||
+    (options.slotId ? frameForSlot(options.layoutId, options.slotId) : null) ||
+    normalizeFrame(null);
+  return {
+    id: newId('obj'),
+    kind: options.kind,
+    slotId: options.slotId,
+    frame,
+    zIndex: options.zIndex,
+    hidden: false,
+    text: options.text,
+    textStyle: {
+      ...DEFAULT_TEXT_STYLE,
+      ...(options.slotId === 'title' ? { fontSizePt: 28, bold: true } : {}),
+      ...(options.textStyle || {}),
+    },
+    runs: [],
+    binding: null,
+    shapeType: null,
+    imageUrl: null,
+    runId,
+    pinId,
+    tableSpecId: null,
+    tableStyle: normalizeTableStyle({}),
+    tableRules: [],
+    tableEdits: normalizeTableEdits({}),
+    keepLive,
+  };
+}
+
+/** One slide for a report pin: finding on the title, chart/table/finding body in content. */
+export function pageFromPin(pin: PinLike, options?: { pageId?: string }): ReportPage | null {
+  const headline = pinFindingHeadline(pin);
+  if (!headline) return null;
+  const plan = pinPagePlan(pin);
+  const { baseFooter: fromBars } = sanitizePinBars(pin.bars);
+  const baseFooter = fromBars || String(pin.baseFooter || pin.base_footer || '').trim();
+  const content = pinObjectShell(pin, {
+    kind: plan.contentKind,
+    slotId: 'content',
+    layoutId: plan.layoutId,
+    text: plan.contentText,
+    zIndex: 2,
+  });
+  const objects = [
+    pinObjectShell(pin, {
+      kind: 'text',
+      slotId: 'title',
+      layoutId: plan.layoutId,
+      text: headline,
+      zIndex: 1,
+    }),
+    content,
+  ];
+  if ((plan.contentKind === 'chart' || plan.contentKind === 'table') && baseFooter) {
+    content.frame = {
+      ...content.frame,
+      h: Math.max(0.12, content.frame.h - 0.1),
+    };
+    objects.push(
+      pinObjectShell(pin, {
+        kind: 'text',
+        slotId: null,
+        layoutId: plan.layoutId,
+        text: baseFooter,
+        zIndex: 3,
+        frame: { x: 0.06, y: 0.88, w: 0.88, h: 0.08 },
+        textStyle: { fontSizePt: 12, color: '#6A6B66' },
+      })
+    );
+  }
+  return {
+    id: options?.pageId || newId('page'),
+    title: headline,
+    layoutId: plan.layoutId,
+    section: null,
+    hideFromExport: pin.deck === false,
+    hideFromPublish: false,
+    objects,
+  };
+}
+
+/** Page index whose objects reference this pin's run or pin id. */
+export function findPageIndexForPin(document: ReportDocument | unknown, pin: PinLike): number {
+  const doc = normalizeReportDocument(document);
+  const runId = String(pin.run_id || pin.runId || '').trim();
+  const pinId = String(pin.id || '').trim();
+  if (!runId && !pinId) return -1;
+  return doc.pages.findIndex(page =>
+    page.objects.some(obj => (runId && obj.runId === runId) || (pinId && obj.pinId === pinId))
+  );
+}
+
+/**
+ * Insert or refresh the slide for a pin without dropping the rest of the deck.
+ * Keeps the existing page id so deep links stay stable.
+ */
+export function upsertPinPage(
+  document: ReportDocument | unknown,
+  pin: PinLike
+): { document: ReportDocument; pageId: string } {
+  const doc = normalizeReportDocument(document);
+  const existingIndex = findPageIndexForPin(doc, pin);
+  const keptId = existingIndex >= 0 ? doc.pages[existingIndex]?.id : undefined;
+  const page = pageFromPin(pin, { pageId: keptId });
+  if (!page) {
+    return { document: doc, pageId: keptId || '' };
+  }
+  if (existingIndex >= 0) {
+    const pages = doc.pages.map((item, index) => (index === existingIndex ? page : item));
+    return { document: { ...doc, pages }, pageId: page.id };
+  }
+  const afterId = String(pin.after_id || pin.afterId || '').trim();
+  const pages = [...doc.pages];
+  if (afterId && afterId !== 'end' && afterId !== 'start') {
+    const afterIndex = pages.findIndex(
+      item =>
+        item.id === afterId ||
+        item.objects.some(obj => obj.pinId === afterId || obj.runId === afterId)
+    );
+    if (afterIndex >= 0) {
+      pages.splice(afterIndex + 1, 0, page);
+      return { document: { ...doc, pages }, pageId: page.id };
+    }
+  }
+  if (afterId === 'start') {
+    pages.unshift(page);
+    return { document: { ...doc, pages }, pageId: page.id };
+  }
+  pages.push(page);
+  return { document: { ...doc, pages }, pageId: page.id };
+}
+
+/** Each report pin becomes one live page (chart, table, or finding text). */
 export function documentFromPins(pins: PinLike[]): ReportDocument {
   const pages: ReportPage[] = [];
   for (const pin of pins || []) {
-    const headline = String(pin.headline || pin.title || '').trim();
-    if (!headline) continue;
-    const pinId = String(pin.id || '').trim() || newId('pin');
-    const runId = String(pin.run_id || pin.runId || '').trim() || null;
-    const support = String(pin.support || '').trim();
-    const hasChart =
-      Array.isArray(pin.bars) && pin.bars.some(bar => String(bar?.label || '').trim());
-    const layoutId = 'title_and_content';
-    const keepLive = pin.keep_live !== false && pin.keepLive !== false;
-    pages.push({
-      id: newId('page'),
-      title: headline,
-      layoutId,
-      section: null,
-      hideFromExport: pin.deck === false,
-      hideFromPublish: false,
-      objects: [
-        {
-          id: newId('obj'),
-          kind: 'text',
-          slotId: 'title',
-          frame: frameForSlot(layoutId, 'title') || normalizeFrame(null),
-          zIndex: 1,
-          hidden: false,
-          text: headline,
-          textStyle: { ...DEFAULT_TEXT_STYLE },
-          runs: [],
-          binding: null,
-          shapeType: null,
-          imageUrl: null,
-          runId,
-          pinId,
-          tableSpecId: null,
-          tableStyle: normalizeTableStyle({}),
-          tableRules: [],
-          tableEdits: normalizeTableEdits({}),
-          keepLive,
-        },
-        {
-          id: newId('obj'),
-          kind: hasChart ? 'chart' : 'text',
-          slotId: 'content',
-          frame: frameForSlot(layoutId, 'content') || normalizeFrame(null),
-          zIndex: 2,
-          hidden: false,
-          text: hasChart ? '' : support,
-          textStyle: { ...DEFAULT_TEXT_STYLE },
-          runs: [],
-          binding: null,
-          shapeType: null,
-          imageUrl: null,
-          runId,
-          pinId,
-          tableSpecId: null,
-          tableStyle: normalizeTableStyle({}),
-          tableRules: [],
-          tableEdits: normalizeTableEdits({}),
-          keepLive,
-        },
-      ],
-    });
+    const page = pageFromPin(pin);
+    if (page) pages.push(page);
   }
   return normalizeReportDocument({ pages });
 }
@@ -1075,6 +1726,14 @@ export function resizeObject(
   };
 }
 
+function isEmptySlotPlaceholder(obj: ReportObject): boolean {
+  if (obj.runId || obj.pinId || obj.tableSpecId) return false;
+  if (obj.kind === 'chart' || obj.kind === 'table') return true;
+  if (obj.kind !== 'text') return false;
+  const text = String(obj.text || '').trim();
+  return !text || text === 'Headline' || text === 'Subtitle' || text === 'Add commentary';
+}
+
 export function placeObjectInSlot(
   document: ReportDocument | unknown,
   pageId: string,
@@ -1082,21 +1741,213 @@ export function placeObjectInSlot(
   slotId: string
 ): ReportDocument {
   const doc = normalizeReportDocument(document);
+  const wantedSlot = String(slotId).trim();
   return {
     ...doc,
     pages: doc.pages.map(page => {
       if (page.id !== String(pageId)) return page;
-      const box = frameForSlot(page.layoutId, slotId);
+      const box = frameForSlot(page.layoutId, wantedSlot);
       if (!box) {
-        throw new Error(`Unknown slot ${slotId} for layout ${page.layoutId}.`);
+        throw new Error(`Unknown slot ${wantedSlot} for layout ${page.layoutId}.`);
       }
+      const objects = page.objects
+        .filter(obj => {
+          if (obj.id === String(objectId)) return true;
+          if (obj.slotId !== wantedSlot) return true;
+          // Drop empty placeholders so the slot holds one real object.
+          return !isEmptySlotPlaceholder(obj);
+        })
+        .map(obj => {
+          if (obj.id === String(objectId)) {
+            return { ...obj, slotId: wantedSlot, frame: box };
+          }
+          if (obj.slotId === wantedSlot) {
+            return { ...obj, slotId: null };
+          }
+          return obj;
+        });
+      return { ...page, objects };
+    }),
+  };
+}
+
+export function setPageLayout(
+  document: ReportDocument | unknown,
+  pageId: string,
+  layoutId: string
+): ReportDocument {
+  const doc = normalizeReportDocument(document);
+  const layout = String(layoutId || '').trim() || 'blank';
+  if (!getPageLayout(layout)) {
+    throw new Error(`Unknown page layout ${layout}.`);
+  }
+  return {
+    ...doc,
+    pages: doc.pages.map(page => {
+      if (page.id !== String(pageId)) return page;
+      const remounted: ReportObject[] = [];
+      for (const obj of page.objects) {
+        const slot = obj.slotId ? String(obj.slotId).trim() : null;
+        if (!slot) {
+          remounted.push(obj);
+          continue;
+        }
+        const box = frameForSlot(layout, slot);
+        if (box) {
+          remounted.push({ ...obj, frame: box });
+          continue;
+        }
+        // Drop empty placeholders that no longer belong on this master.
+        if (isEmptySlotPlaceholder(obj)) continue;
+        remounted.push({ ...obj, slotId: null });
+      }
+      const occupied = remounted
+        .map(obj => obj.slotId)
+        .filter((slot): slot is string => Boolean(slot));
+      const fillers = placeholderObjectsForLayout(layout, {
+        title: page.title,
+        occupiedSlotIds: occupied,
+      });
+      const topZ = remounted.reduce((max, obj) => Math.max(max, obj.zIndex), 0);
+      const seeded = fillers.map((obj, index) => ({ ...obj, zIndex: topZ + index + 1 }));
       return {
         ...page,
-        objects: page.objects.map(obj =>
-          obj.id === String(objectId) ? { ...obj, slotId: String(slotId).trim(), frame: box } : obj
+        layoutId: layout,
+        objects: [...remounted, ...seeded].sort(
+          (a, b) => a.zIndex - b.zIndex || a.id.localeCompare(b.id)
         ),
       };
     }),
+  };
+}
+
+export type PageTemplate = {
+  kind: 'page';
+  layoutId: string;
+  title: string | null;
+  section: string | null;
+  objects: Array<Record<string, unknown>>;
+};
+
+export type StyleTemplate = {
+  kind: 'chart' | 'table';
+  tableStyle?: TableStyle;
+  tableRules?: TableRule[];
+  textStyle?: TextBoxStyle;
+  frame?: ReportFrame;
+};
+
+export function pageAsTemplate(page: ReportPage | unknown): PageTemplate {
+  const source = page && typeof page === 'object' ? (page as Record<string, unknown>) : {};
+  let layoutId = String(source.layout_id || source.layoutId || 'blank').trim() || 'blank';
+  if (!getPageLayout(layoutId)) layoutId = 'title_and_content';
+  const rawObjects = Array.isArray(source.objects) ? source.objects : [];
+  const objects: Array<Record<string, unknown>> = [];
+  for (const item of rawObjects) {
+    const obj = normalizeObject(item, layoutId);
+    if (!obj) continue;
+    objects.push({
+      kind: obj.kind,
+      frame: { ...obj.frame },
+      zIndex: obj.zIndex,
+      hidden: obj.hidden,
+      slotId: obj.slotId,
+      text: obj.text,
+      textStyle: { ...obj.textStyle },
+      runs: obj.runs.map(run => ({ ...run })),
+      shapeType: obj.shapeType,
+      imageUrl: obj.imageUrl,
+      tableStyle: { ...obj.tableStyle },
+      tableRules: obj.tableRules.map(rule => ({ ...rule })),
+      tableEdits: {
+        ...obj.tableEdits,
+        renames: { ...obj.tableEdits.renames },
+        hiddenRowIds: [...obj.tableEdits.hiddenRowIds],
+        hiddenColumnIds: [...obj.tableEdits.hiddenColumnIds],
+        rowOrder: [...obj.tableEdits.rowOrder],
+        merges: obj.tableEdits.merges.map(merge => ({ ...merge, rowIds: [...merge.rowIds] })),
+      },
+      keepLive: false,
+    });
+  }
+  return {
+    kind: 'page',
+    layoutId,
+    title: String(source.title || '').trim() || null,
+    section: String(source.section || '').trim() || null,
+    objects,
+  };
+}
+
+export function applyPageTemplate(
+  document: ReportDocument | unknown,
+  template: PageTemplate | Record<string, unknown>,
+  options?: { title?: string; afterPageId?: string }
+): ReportDocument {
+  const before = normalizeReportDocument(document);
+  const beforeIds = new Set(before.pages.map(page => page.id));
+  const bag = template && typeof template === 'object' ? (template as Record<string, unknown>) : {};
+  let layoutId = String(bag.layout_id || bag.layoutId || 'blank').trim() || 'blank';
+  if (!getPageLayout(layoutId)) layoutId = 'title_and_content';
+  const title =
+    options?.title !== undefined
+      ? String(options.title).trim() || 'Untitled page'
+      : String(bag.title || '').trim() || 'Untitled page';
+  const withPage = addPage(before, {
+    title,
+    layoutId,
+    section: bag.section ? String(bag.section).trim() || null : null,
+    afterPageId: options?.afterPageId,
+  });
+  const created =
+    withPage.pages.find(page => !beforeIds.has(page.id)) ||
+    withPage.pages[withPage.pages.length - 1];
+  if (!created) return withPage;
+  const objects: ReportObject[] = [];
+  const rawObjects = Array.isArray(bag.objects) ? bag.objects : [];
+  for (const item of rawObjects) {
+    if (!item || typeof item !== 'object') continue;
+    const payload = { ...(item as Record<string, unknown>) };
+    delete payload.id;
+    delete payload.run_id;
+    delete payload.runId;
+    delete payload.pin_id;
+    delete payload.pinId;
+    delete payload.table_spec_id;
+    delete payload.tableSpecId;
+    payload.keepLive = false;
+    const obj = normalizeObject(payload, layoutId);
+    if (obj) objects.push(obj);
+  }
+  return {
+    ...withPage,
+    pages: withPage.pages.map(page => (page.id === created.id ? { ...page, objects } : page)),
+  };
+}
+
+export function objectAsStyleTemplate(obj: ReportObject | unknown): StyleTemplate {
+  const source = obj && typeof obj === 'object' ? (obj as Record<string, unknown>) : {};
+  const kind = String(source.kind || source.type || '')
+    .trim()
+    .toLowerCase();
+  if (kind !== 'chart' && kind !== 'table') {
+    throw new Error('Only chart or table objects can be saved as a style template.');
+  }
+  const normalised = normalizeObject(source, 'blank');
+  if (!normalised) {
+    throw new Error('Object could not be normalised as a style template.');
+  }
+  if (kind === 'table') {
+    return {
+      kind: 'table',
+      tableStyle: { ...normalised.tableStyle },
+      tableRules: normalised.tableRules.map(rule => ({ ...rule })),
+    };
+  }
+  return {
+    kind: 'chart',
+    textStyle: { ...normalised.textStyle },
+    frame: { ...normalised.frame },
   };
 }
 
@@ -2082,12 +2933,13 @@ export function addPage(
   const doc = normalizeReportDocument(document);
   let layoutId = String(options?.layoutId || 'blank').trim() || 'blank';
   if (!getPageLayout(layoutId)) layoutId = 'title_and_content';
+  const title = String(options?.title || '').trim() || 'Untitled page';
   const page: ReportPage = {
     id: newId('page'),
-    title: String(options?.title || '').trim() || 'Untitled page',
+    title,
     layoutId,
     section: options?.section ? String(options.section).trim() || null : null,
-    objects: [],
+    objects: placeholderObjectsForLayout(layoutId, { title }),
     hideFromExport: false,
     hideFromPublish: false,
   };
@@ -2243,6 +3095,24 @@ const APPENDIX_MARKERS = [
   'reasons and verbatims',
 ];
 const VARIANT_SECTION_PREFIXES = ['board', 'short', 'audience'];
+const STRUCTURAL_SECTIONS = new Set([
+  'title',
+  'executive summary',
+  'methods',
+  'methodology',
+  'evidence',
+  'appendix',
+]);
+const STRUCTURAL_TITLES = new Set([
+  'study',
+  'report',
+  'executive summary',
+  'how to read this report',
+  'evidence',
+]);
+const PCT_PAIR_RE = /(\d+(?:\.\d+)?)\s*%\s*vs\.?\s*(\d+(?:\.\d+)?)\s*%/gi;
+const INCOMPLETE_PCT_VS_RE = /\(\s*\d+(?:\.\d+)?%\s*vs\.?\s*$/i;
+const WEAK_GAP_PP = 3;
 
 function sectionLabel(kind: ReportReshapeKind, audienceLabel = ''): string {
   if (kind === 'board') return 'Board';
@@ -2277,11 +3147,127 @@ function isMethodsOrAppendixPage(page: ReportPage): boolean {
   return section.startsWith('evidence') || section.startsWith('appendix');
 }
 
+function isStructuralReportPage(page: ReportPage): boolean {
+  const section = (page.section || '').trim().toLowerCase();
+  const title = page.title.trim().toLowerCase();
+  if (
+    STRUCTURAL_SECTIONS.has(section) ||
+    [...STRUCTURAL_SECTIONS].some(
+      marker => section.startsWith(`${marker} `) || section.startsWith(`${marker}·`)
+    )
+  ) {
+    return true;
+  }
+  if (STRUCTURAL_TITLES.has(title) || title.startsWith('executive summary')) return true;
+  return isMethodsOrAppendixPage(page);
+}
+
 function isSourceFindingPage(page: ReportPage): boolean {
   if (isVariantSection(page.section)) return false;
-  if (isMethodsOrAppendixPage(page)) return false;
+  if (isStructuralReportPage(page)) return false;
   if (page.hideFromExport) return false;
   return true;
+}
+
+function pageHasVisual(page: ReportPage): boolean {
+  return page.objects.some(
+    obj => obj.kind === 'chart' || obj.kind === 'table' || obj.kind === 'image'
+  );
+}
+
+function pageBodyText(page: ReportPage): string {
+  return page.objects
+    .filter(obj => obj.kind === 'text' && (obj.slotId || '').toLowerCase() !== 'title')
+    .map(obj => String(obj.text || '').trim())
+    .filter(Boolean)
+    .join('\n');
+}
+
+function maxPctGapPp(text: string): number {
+  let best = 0;
+  const source = String(text || '');
+  PCT_PAIR_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = PCT_PAIR_RE.exec(source))) {
+    const left = Number(match[1]);
+    const right = Number(match[2]);
+    if (Number.isFinite(left) && Number.isFinite(right)) {
+      best = Math.max(best, Math.abs(left - right));
+    }
+  }
+  return best;
+}
+
+function cleanFindingTitle(title: string, body = ''): string {
+  let text = String(title || '').trim();
+  if (!text) return '';
+  if (INCOMPLETE_PCT_VS_RE.test(text)) {
+    PCT_PAIR_RE.lastIndex = 0;
+    const pair = PCT_PAIR_RE.exec(String(body || ''));
+    if (pair) {
+      const stem = text.replace(INCOMPLETE_PCT_VS_RE, '').replace(/[ \-–—:]+$/u, '');
+      text = `${stem} (${pair[1]}% vs ${pair[2]}%)`.trim();
+    } else {
+      text = text
+        .replace(INCOMPLETE_PCT_VS_RE, '')
+        .replace(/[ \-–—:(]+$/u, '')
+        .trim();
+    }
+  }
+  return text;
+}
+
+function findingStrength(page: ReportPage): [number, number, number, number] {
+  const section = (page.section || '').trim().toLowerCase();
+  const title = page.title || '';
+  const body = pageBodyText(page);
+  const gap = Math.max(maxPctGapPp(title), maxPctGapPp(body));
+  const gapScore = gap > 0 && gap < WEAK_GAP_PP ? gap * 0.05 : gap;
+  const insights = ['insights', 'findings', 'headline findings'].includes(section) ? 1 : 0;
+  const visual = pageHasVisual(page) ? 1 : 0;
+  const substance = Math.min(title.trim().length, 120) / 120;
+  return [insights, visual, gapScore, substance];
+}
+
+function isWeakGapPage(page: ReportPage): boolean {
+  const gap = Math.max(maxPctGapPp(page.title || ''), maxPctGapPp(pageBodyText(page)));
+  return gap > 0 && gap < WEAK_GAP_PP;
+}
+
+function pickFindingPages(sources: ReportPage[], slots: number): ReportPage[] {
+  if (slots <= 0) return [];
+  const ranked = [...sources].sort((a, b) => {
+    const left = findingStrength(a);
+    const right = findingStrength(b);
+    for (let i = 0; i < left.length; i += 1) {
+      if (left[i]! !== right[i]!) return right[i]! - left[i]!;
+    }
+    return 0;
+  });
+  const strong = ranked.filter(page => !isWeakGapPage(page));
+  // Drop tiny % gaps when any stronger page exists — do not pad the board with them.
+  if (strong.length) return strong.slice(0, slots);
+  return ranked.slice(0, slots);
+}
+
+function studyTitleFromPages(pages: ReportPage[]): string {
+  for (const page of pages) {
+    const section = (page.section || '').trim().toLowerCase();
+    const title = page.title.trim();
+    if (
+      section === 'title' &&
+      title &&
+      !['study', 'report', 'untitled'].includes(title.toLowerCase())
+    ) {
+      return title;
+    }
+  }
+  for (const page of pages) {
+    if ((page.section || '').trim().toLowerCase() === 'title' && page.title.trim()) {
+      return page.title.trim();
+    }
+  }
+  return '';
 }
 
 function clonePageForVariant(
@@ -2289,7 +3275,8 @@ function clonePageForVariant(
   options: { section: string; titlePrefix?: string }
 ): ReportPage {
   const prefix = String(options.titlePrefix || '').trim();
-  let title = page.title;
+  const body = pageBodyText(page);
+  let title = cleanFindingTitle(page.title, body);
   if (prefix && title && !title.toLowerCase().startsWith(prefix.toLowerCase())) {
     title = `${prefix}: ${title}`;
   }
@@ -2300,7 +3287,88 @@ function clonePageForVariant(
     section: options.section,
     hideFromExport: false,
     hideFromPublish: false,
-    objects: page.objects.map(obj => ({ ...obj, id: newId('obj') })),
+    objects: page.objects.map(obj => {
+      const next = { ...obj, id: newId('obj') };
+      if (next.kind === 'text' && (next.slotId || '').toLowerCase() === 'title') {
+        next.text = title;
+      }
+      return next;
+    }),
+  };
+}
+
+function boardTitlePage(options: {
+  section: string;
+  studyTitle: string;
+  kind: ReportReshapeKind;
+  audienceLabel?: string;
+}): ReportPage {
+  const layoutId = 'title_page';
+  const study = String(options.studyTitle || '').trim();
+  let headline = 'Board briefing';
+  let subtitle = study || 'Five slides for the board. Full report kept.';
+  if (options.kind === 'short') {
+    headline = 'Short version';
+    subtitle = study || 'Condensed report. Full report kept.';
+  } else if (options.kind === 'audience') {
+    const audience = String(options.audienceLabel || '').trim() || 'Audience';
+    headline = `For ${audience}`;
+    subtitle = study || 'Audience version. Full report kept.';
+  } else if (study) {
+    headline = study;
+    subtitle = 'Board briefing';
+  }
+  return {
+    id: newId('page'),
+    title: headline,
+    layoutId,
+    section: options.section,
+    hideFromExport: false,
+    hideFromPublish: false,
+    objects: [
+      {
+        id: newId('obj'),
+        kind: 'text',
+        frame: frameForSlot(layoutId, 'title') || { x: 0.08, y: 0.28, w: 0.84, h: 0.18 },
+        zIndex: 1,
+        hidden: false,
+        slotId: 'title',
+        text: headline,
+        textStyle: { ...DEFAULT_TEXT_STYLE, fontSizePt: 32, bold: true },
+        runs: [],
+        binding: null,
+        shapeType: null,
+        imageUrl: null,
+        runId: null,
+        pinId: null,
+        tableSpecId: null,
+        tableStyle: normalizeTableStyle(undefined),
+        tableRules: [],
+        tableEdits: normalizeTableEdits(undefined),
+        keepLive: true,
+      },
+      {
+        id: newId('obj'),
+        kind: 'text',
+        frame: frameForSlot(layoutId, 'subtitle') || { x: 0.08, y: 0.5, w: 0.84, h: 0.12 },
+        zIndex: 2,
+        hidden: false,
+        slotId: 'subtitle',
+        text: subtitle,
+        textStyle: { ...DEFAULT_TEXT_STYLE, fontSizePt: 18 },
+        runs: [],
+        binding: null,
+        shapeType: null,
+        imageUrl: null,
+        runId: null,
+        pinId: null,
+        tableSpecId: null,
+        tableStyle: normalizeTableStyle(undefined),
+        tableRules: [],
+        tableEdits: normalizeTableEdits(undefined),
+        keepLive: true,
+      },
+    ],
   };
 }
 
@@ -2308,12 +3376,12 @@ function defaultRecommendationBullets(pages: ReportPage[], count: number): strin
   const wanted = Math.max(1, Math.min(count || 3, 8));
   const bullets: string[] = [];
   for (const page of pages) {
-    const title = page.title.trim();
+    const title = cleanFindingTitle(page.title, pageBodyText(page));
     if (!title) continue;
-    bullets.push(`Focus on: ${title}`);
+    bullets.push(title);
     if (bullets.length >= wanted) break;
   }
-  while (bullets.length < wanted) bullets.push('Add a recommendation here.');
+  while (bullets.length < wanted) bullets.push('Add an implication here.');
   return bullets.slice(0, wanted);
 }
 
@@ -2325,9 +3393,8 @@ function recommendationsPage(options: {
   const layoutId = 'title_and_content';
   const title = options.title || 'Recommendations';
   const lines = options.bullets.map(item => String(item).trim()).filter(Boolean);
-  const body = (lines.length ? lines : ['Add a recommendation here.'])
-    .map(line => `• ${line}`)
-    .join('\n');
+  // Plain lines — listStyle:bullet adds the marker in the editor.
+  const body = (lines.length ? lines : ['Add an implication here.']).join('\n');
   return {
     id: newId('page'),
     title,
@@ -2406,20 +3473,44 @@ export function reshapeReportDocument(
   let wantRecs = options.includeRecommendations;
   if (wantRecs == null) wantRecs = kind === 'board' || kind === 'audience';
   wantRecs = Boolean(wantRecs);
+  let wantTitle = kind === 'board' || slideCap >= 4;
+  let findingSlots = Math.max(0, slideCap - (wantTitle ? 1 : 0) - (wantRecs ? 1 : 0));
+  if (findingSlots === 0 && slideCap >= 1 && !wantRecs) {
+    findingSlots = 1;
+    wantTitle = false;
+  } else if (findingSlots === 0 && wantRecs && slideCap >= 2) {
+    findingSlots = Math.max(1, slideCap - 1 - (wantTitle ? 1 : 0));
+    if (findingSlots < 1) {
+      wantTitle = false;
+      findingSlots = Math.max(1, slideCap - 1);
+    }
+  }
 
   const kept = doc.pages.filter(page => (page.section || '') !== section);
   const sources = kept.filter(isSourceFindingPage);
-  const findingSlots = Math.max(1, slideCap - (wantRecs ? 1 : 0));
-  const chosen = sources.slice(0, findingSlots);
+  let chosen = pickFindingPages(sources, findingSlots);
+  if (!chosen.length && sources.length && findingSlots > 0) {
+    chosen = sources.slice(0, 1);
+  }
   const titlePrefix =
     kind === 'audience' && String(options.audienceLabel || '').trim()
       ? String(options.audienceLabel).trim()
       : '';
 
-  const variantPages: ReportPage[] = chosen.map(page =>
-    clonePageForVariant(page, { section, titlePrefix })
-  );
-  const variantPageIds = variantPages.map(page => page.id);
+  const variantPages: ReportPage[] = [];
+  if (wantTitle) {
+    variantPages.push(
+      boardTitlePage({
+        section,
+        studyTitle: studyTitleFromPages(kept),
+        kind,
+        audienceLabel: options.audienceLabel,
+      })
+    );
+  }
+  for (const page of chosen) {
+    variantPages.push(clonePageForVariant(page, { section, titlePrefix }));
+  }
 
   if (wantRecs) {
     const bullets = (options.recommendationBullets || [])
@@ -2429,9 +3520,21 @@ export function reshapeReportDocument(
       bullets.length > 0
         ? bullets
         : defaultRecommendationBullets(chosen, options.recommendationCount ?? 3);
-    const recPage = recommendationsPage({ section, bullets: resolved });
-    variantPages.push(recPage);
-    variantPageIds.push(recPage.id);
+    const recTitle = kind === 'board' ? 'Implications' : 'Recommendations';
+    variantPages.push(recommendationsPage({ section, bullets: resolved, title: recTitle }));
+  }
+
+  let trimmed = variantPages;
+  if (trimmed.length > slideCap) {
+    if (wantRecs && trimmed.length >= 2) {
+      const head = wantTitle ? trimmed.slice(0, 1) : [];
+      const tail = trimmed.slice(-1);
+      const mid = trimmed.slice(head.length, trimmed.length - 1);
+      const keepMid = Math.max(0, slideCap - head.length - tail.length);
+      trimmed = [...head, ...mid.slice(0, keepMid), ...tail];
+    } else {
+      trimmed = trimmed.slice(0, slideCap);
+    }
   }
 
   const place = String(options.placement || 'front')
@@ -2439,14 +3542,14 @@ export function reshapeReportDocument(
     .toLowerCase();
   const pages =
     place === 'end' || place === 'after' || place === 'back'
-      ? [...kept, ...variantPages]
-      : [...variantPages, ...kept];
+      ? [...kept, ...trimmed]
+      : [...trimmed, ...kept];
 
   return {
     ok: true,
     document: { ...doc, pages },
     variantSection: section,
-    variantPageIds,
+    variantPageIds: trimmed.map(page => page.id),
     keptFull: true,
     kind,
     note: `${section} version added at the ${
@@ -2467,8 +3570,10 @@ export function parseReportReshapeRequest(message: string): ReportReshapeRequest
     /\b(version|deck|slides?|report)\b.{0,40}\b(board|exec|executive|c[-\s]?suite)\b/.test(
       folded
     ) ||
-    /\b5\s*slides?\b.{0,30}\bboard\b/.test(folded) ||
-    /\bboard\b.{0,30}\b5\s*slides?\b/.test(folded);
+    /\b5\s*slides?\b.{0,40}\bboard\b/.test(folded) ||
+    /\bboard\b.{0,30}\b5\s*slides?\b/.test(folded) ||
+    /\bfindings?\b.{0,40}\bfor (?:the )?board\b/.test(folded) ||
+    /\bboard version\b/.test(folded);
 
   const shortHit =
     /\b(short|shorter|condensed|brief)\b.{0,30}\b(version|deck|slides?|report)\b/.test(folded) ||
@@ -2552,6 +3657,16 @@ export function reportDocumentForApi(document: ReportDocument | unknown): Record
       net: doc.defaultLabels.net,
       total: doc.defaultLabels.total,
     },
+    theme: reportThemeForApi(doc.theme),
+    page_templates: doc.pageTemplates.map(template => ({
+      id: template.id,
+      name: template.name,
+      kind: template.kind,
+      layout_id: template.layoutId,
+      title: template.title,
+      section: template.section,
+      objects: template.objects,
+    })),
     pages: doc.pages.map(page => ({
       id: page.id,
       title: page.title,

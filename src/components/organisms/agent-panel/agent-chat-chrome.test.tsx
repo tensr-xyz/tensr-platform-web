@@ -1,9 +1,11 @@
 import { render, screen } from '@testing-library/react';
 import {
   AgentWorkingLabel,
+  BuildingTableCard,
   CHAT_THREAD_CLOSE_BUTTON_CLASS,
   ChatThreadCloseButton,
   accumulateThinkingLines,
+  isBuildingTableProgress,
   visibleThinkingLines,
 } from './agent-chat-chrome';
 
@@ -16,10 +18,47 @@ describe('agent chat chrome', () => {
     expect(container.querySelector('[aria-hidden]')).toBeNull();
   });
 
+  it('TEN-191: detects big-table building progress for Paper 14b', () => {
+    expect(isBuildingTableProgress(['Reading the request'])).toBe(false);
+    expect(isBuildingTableProgress(['Loaded 4 of 1,501 columns'])).toBe(true);
+    expect(isBuildingTableProgress(['Building the table', 'Counting weighted reach'])).toBe(true);
+  });
+
+  it('TEN-191: building card shows Loaded N of M and keep-working copy', () => {
+    render(
+      <BuildingTableCard
+        lines={[
+          'Building the table',
+          'Loaded 4 of 1,501 columns',
+          'Counting weighted reach, index vs total',
+        ]}
+        isStreaming
+      />
+    );
+    expect(screen.getByTestId('building-table-card')).toBeInTheDocument();
+    expect(screen.getByText('Building the table')).toBeInTheDocument();
+    expect(screen.getByText(/Loaded 4 of 1,501 columns/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/You can keep working\. The answer is written here when the numbers land\./)
+    ).toBeInTheDocument();
+  });
+
   it('hides planning progress once the result is on screen', () => {
     const lines = ['Planning the next step…'];
     expect(visibleThinkingLines(lines, { hasResult: false, isStreaming: true })).toEqual(lines);
     expect(visibleThinkingLines(lines, { hasResult: true, isStreaming: false })).toEqual([]);
+  });
+
+  it('TEN-269: building card is for in-flight scans only (Paper 14b)', () => {
+    expect(isBuildingTableProgress(['Building the table', '42s still working'])).toBe(true);
+    expect(isBuildingTableProgress(['Building standout stats', 'Scanning questions'])).toBe(true);
+    // Finished reply lines are not building progress.
+    expect(
+      isBuildingTableProgress([
+        'Half of investors read the title, 2.7x the average',
+        '28% are in the C-suite, 2.8x the average',
+      ])
+    ).toBe(false);
   });
 
   it('hides Working/schema progress after a chat-only answer finishes', () => {

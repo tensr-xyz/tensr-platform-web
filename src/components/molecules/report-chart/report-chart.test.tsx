@@ -156,6 +156,38 @@ describe('ReportChart palette kinds', () => {
     expect(screen.getByText('From → To')).toBeTruthy();
   });
 
+  it('colours clustered scatter points by group and shows a legend instead of point labels', () => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'scatter',
+          title: 'Cluster scatter',
+          x_label: 'Dim 1',
+          y_label: 'Dim 2',
+          points: [
+            { x: 1.1, y: 2.2, group: 'High Satisfaction', label: '0' },
+            { x: 1.2, y: 2.1, group: 'High Satisfaction', label: '0' },
+            { x: -1.3, y: -2.2, group: 'Low Satisfaction', label: '1' },
+            { x: -1.2, y: -2.3, group: 'Low Satisfaction', label: '1' },
+          ],
+        }}
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="scatter"]');
+    expect(svg?.getAttribute('data-scatter-groups')).toBe('2');
+    const legend = container.querySelector('[data-chart-legend="groups"]');
+    expect(legend).toBeTruthy();
+    expect(legend?.textContent).toContain('High Satisfact');
+    expect(legend?.textContent).toContain('Low Satisfaction');
+    // Group colouring suppresses per-point labels even when a code is present
+    // (point labels use ink #3f3f46; axis ticks use muted #71717a).
+    const pointLabels = Array.from(svg?.querySelectorAll('text') || []).filter(node => {
+      const text = (node.textContent || '').trim();
+      return (text === '0' || text === '1') && node.getAttribute('fill') === '#3f3f46';
+    });
+    expect(pointLabels).toHaveLength(0);
+  });
+
   it('sizes weighted scatter points by weight and leaves unweighted points equal', () => {
     const weighted = render(
       <ReportChart
@@ -235,6 +267,32 @@ describe('ReportChart palette kinds', () => {
     expect(histogram.container.querySelector('[data-chart-kind="histogram"]')).toBeTruthy();
     histogram.unmount();
 
+    const labelled = render(
+      <ReportChart
+        chart={{
+          kind: 'histogram',
+          title: 'Distribution of Trust',
+          x_label: 'Trust',
+          bins: [
+            { start: 1, end: 2, count: 2 },
+            { start: 2, end: 3, count: 3 },
+            { start: 3, end: 4, count: 1 },
+          ],
+          x_tick_labels: { '1': 'Strongly distrust', '2': 'Distrust', '3': 'Neither' },
+        }}
+      />
+    );
+    expect(labelled.container.textContent).toContain('Strongly distrust');
+    expect(labelled.container.textContent).not.toMatch(/\bage_band\b/);
+    const tickLabels = Array.from(labelled.container.querySelectorAll('text')).map(
+      node => node.textContent || ''
+    );
+    const axisLabels = tickLabels.filter(text =>
+      ['Strongly distrust', 'Distrust', 'Neither'].includes(text)
+    );
+    expect(axisLabels).toEqual(['Strongly distrust', 'Distrust', 'Neither']);
+    labelled.unmount();
+
     const box = render(
       <ReportChart
         chart={{
@@ -308,6 +366,129 @@ describe('ReportChart palette kinds', () => {
     expect(
       container.querySelector('[data-chart-kind="pie"]')?.getAttribute('data-significance')
     ).toBe('on');
+    expect(container.querySelector('[data-chart-letter]')?.textContent).toBe('B');
+  });
+
+  it('stacks series and keeps column letters on stacked bars', () => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'bar_stacked',
+          title: 'Agreement',
+          x_label: '',
+          y_label: 'Percent',
+          categories: ['East', 'North'],
+          series: [
+            { name: 'Agree', values: [40, 30], letters: ['B', ''] },
+            { name: 'Neutral', values: [20, 20] },
+            { name: 'Disagree', values: [40, 50] },
+          ],
+          significance_note: 'Column proportions test at 95%',
+        }}
+        density="comfortable"
+      />
+    );
+    expect(container.querySelector('[data-chart-kind="bar_stacked"]')).toBeTruthy();
+    expect(container.querySelector('[data-chart-letter]')?.textContent).toBe('B');
+  });
+
+  it('normalises 100% stacked bars to a 0–100 axis', () => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'bar_stacked_100',
+          title: 'Mix',
+          x_label: '',
+          y_label: 'Percent',
+          categories: ['East'],
+          series: [
+            { name: 'A', values: [1] },
+            { name: 'B', values: [1] },
+            { name: 'C', values: [2] },
+          ],
+        }}
+        density="comfortable"
+      />
+    );
+    expect(container.querySelector('[data-chart-kind="bar_stacked_100"]')).toBeTruthy();
+    expect(
+      Array.from(container.querySelectorAll('.chart-axes text')).some(node =>
+        (node.textContent || '').includes('100')
+      )
+    ).toBe(true);
+  });
+
+  it('draws horizontal bars with category labels on the left', () => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'bar_horizontal',
+          title: 'Reach',
+          x_label: 'Percent',
+          y_label: '',
+          categories: ['Brand A', 'Brand B'],
+          series: [{ name: 'Aware', values: [55, 40], letters: ['', 'A'] }],
+        }}
+        density="comfortable"
+      />
+    );
+    expect(container.querySelector('[data-chart-kind="bar_horizontal"]')).toBeTruthy();
+    expect(container.querySelector('[data-chart-letter]')?.textContent).toBe('A');
+    expect(container.textContent).toContain('Brand A');
+  });
+
+  it('draws ranked horizontal bars with accent highlight, grey rest, and data labels', () => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'bar_horizontal',
+          title: 'Reach',
+          x_label: 'Percent',
+          y_label: '',
+          categories: ['Brand A', 'Brand B', 'Brand C'],
+          series: [{ name: 'Audience', values: [53, 32, 21], letters: ['', 'B', ''] }],
+          category_fills: ['#CFCFCB', '#CFCFCB', '#1E6B58'],
+          data_labels: true,
+          highlight_category: 'Brand C',
+          significance_note: 'Column proportions test at 95%',
+        }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="bar_horizontal"]');
+    expect(svg?.getAttribute('data-chart-highlight')).toBe('Brand C');
+    expect(svg?.getAttribute('data-data-labels')).toBe('on');
+    expect(svg?.getAttribute('data-significance')).toBe('on');
+    expect(container.querySelectorAll('[data-chart-data-label]')).toHaveLength(3);
+    expect(container.querySelector('[data-chart-data-label]')?.textContent).toMatch(/%/);
+    expect(container.querySelector('[data-chart-letter]')?.textContent).toBe('B');
+    expect(container.querySelector('[data-chart-footnote]')?.textContent).toContain(
+      'Column proportions'
+    );
+    const fills = Array.from(container.querySelectorAll('rect')).map(node =>
+      node.getAttribute('fill')
+    );
+    expect(fills).toContain('#1E6B58');
+    expect(fills.filter(fill => fill === '#CFCFCB').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('draws a donut with an inner hole and column letters', () => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'donut',
+          title: 'Share',
+          categories: ['East', 'North'],
+          values: [60, 40],
+          letters: ['B', ''],
+        }}
+        density="comfortable"
+      />
+    );
+    expect(
+      container.querySelector('[data-chart-kind="donut"]')?.getAttribute('data-significance')
+    ).toBe('on');
+    expect(container.querySelectorAll('path').length).toBeGreaterThanOrEqual(2);
     expect(container.querySelector('[data-chart-letter]')?.textContent).toBe('B');
   });
 });

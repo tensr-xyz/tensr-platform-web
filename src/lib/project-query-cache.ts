@@ -13,12 +13,17 @@ export const PROJECT_STALE_MS = {
   outputs: 30_000,
   report: 10_000,
   page: 60_000,
+  details: 60_000,
+  /** Session profile (/me): one fetch per browser session unless invalidated. */
+  session: Number.POSITIVE_INFINITY,
 } as const;
 
 export const projectQueryKeys = {
   root: ['project-data'] as const,
   detail: (projectId: string) => [...projectQueryKeys.root, 'detail', projectId] as const,
   datasets: (projectId: string) => [...projectQueryKeys.root, 'datasets', projectId] as const,
+  /** Workspace tips list (GET /datasets?scope=all) — not required on project tabs. */
+  workspaceDatasets: () => [...projectQueryKeys.root, 'workspaceDatasets'] as const,
   columns: (datasetId: string) => [...projectQueryKeys.root, 'columns', datasetId] as const,
   overview: (projectId: string, fileKey: string) =>
     [...projectQueryKeys.root, 'overview', projectId, fileKey] as const,
@@ -31,6 +36,14 @@ export const projectQueryKeys = {
     [...projectQueryKeys.root, 'pageTable', datasetId, pageId, specId] as const,
   tableBook: (datasetId: string, specId: string) =>
     [...projectQueryKeys.root, 'tableBook', datasetId, specId] as const,
+  contextDocs: (projectId: string) => [...projectQueryKeys.root, 'contextDocs', projectId] as const,
+  members: (projectId: string) => [...projectQueryKeys.root, 'members', projectId] as const,
+  askerLog: (projectId: string) => [...projectQueryKeys.root, 'askerLog', projectId] as const,
+  me: () => [...projectQueryKeys.root, 'me'] as const,
+  orgMembers: (orgId: string) => [...projectQueryKeys.root, 'orgMembers', orgId] as const,
+  orgDetail: (orgId: string) => [...projectQueryKeys.root, 'orgDetail', orgId] as const,
+  preview: (datasetId: string) => [...projectQueryKeys.root, 'preview', datasetId] as const,
+  audiences: (datasetId: string) => [...projectQueryKeys.root, 'audiences', datasetId] as const,
 };
 
 export function matchesProjectId(key: readonly unknown[], projectId: string): boolean {
@@ -55,7 +68,9 @@ export function invalidateProjectData(
         kind === 'columns' ||
         kind === 'reportDocument' ||
         kind === 'tableBook' ||
-        kind === 'pageTable'
+        kind === 'pageTable' ||
+        kind === 'preview' ||
+        kind === 'audiences'
       ) {
         return typeof key[2] === 'string' && datasetSet.has(key[2]);
       }

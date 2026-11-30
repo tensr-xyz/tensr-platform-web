@@ -1,7 +1,8 @@
 import { apiClient } from '@/lib/api-client';
 import type { AgentLoopResponse, AgentLoopToolResult } from '@/lib/run-agent-loop';
 
-const CLIENT_DECK_POLL_MS = 1500;
+/** Poll every 3s while a deck job is live (acceptance: 3–5s). */
+const CLIENT_DECK_POLL_MS = 3000;
 /** ~5 minutes: multi-chunk table builds on the 180s worker need room to finish. */
 const CLIENT_DECK_POLL_LIMIT = 200;
 /** Fail visibly when tables_done / stage message has not moved (matches API ~2 min). */
@@ -33,25 +34,206 @@ export type ClientDeckJobSnapshot = {
   result?: Record<string, unknown>;
 };
 
-/** Pending build_client_deck result that still needs a background job poll. */
+/** Job id on a deck tool result — reopen cards often keep run_id only (TEN-240). */
+export function clientDeckJobId(
+  payload: Record<string, unknown> | null | undefined,
+  entry?: { run_id?: unknown; name?: unknown; result?: Record<string, unknown> | null }
+): string {
+  if (payload && typeof payload === 'object') {
+    const direct = String(payload.job_id || payload.run_id || '').trim();
+    if (direct) return direct;
+  }
+  const nested = entry?.result && typeof entry.result === 'object' ? entry.result : null;
+  if (nested) {
+    const fromNested = String(nested.job_id || nested.run_id || '').trim();
+    if (fromNested) return fromNested;
+  }
+  return String(entry?.run_id || '').trim();
+}
+
+function asPositiveCount(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return 0;
+}
+
+/** Finished deck card missing slide count, exec preview, or a downloadable file. */
+export function clientDeckFinishedCardIsThin(
+  payload: Record<string, unknown> | null | undefined
+): boolean {
+  if (!payload || typeof payload !== 'object') return false;
+  const status = String(payload.status || '');
+  if (payload.pending === true || status === 'pending' || status === 'running') return false;
+  if (status === 'failed' || payload.ok === false) return false;
+  const exports =
+    payload.exports && typeof payload.exports === 'object'
+      ? (payload.exports as Record<string, unknown>)
+      : null;
+  const hasDownload = Boolean(
+    String(payload.key || exports?.key || '').trim() ||
+    String(payload.export_id || exports?.export_id || '').trim()
+  );
+  const slides = asPositiveCount(payload.n_slides) || asPositiveCount(payload.report_pages);
+  const answer = String(payload.answer_markdown || '');
+  const answerHasDone = /Done\s*·\s*\d+\s*slides/i.test(answer);
+  // Missing download or slide count means the finished card is still thin.
+  // Exec preview is best-effort (some decks have none) — do not loop forever for it.
+  return !hasDownload || (slides <= 0 && !answerHasDone);
+}
+
+/** Slide count + exec bullets for the finished chat card (Paper 2c + TEN-240). */
+export function clientDeckFinishedSummary(results: AgentLoopToolResult[] | undefined): {
+  slideCount: number | null;
+  preview: string[];
+  canDownload: boolean;
+  exportId: string;
+  key: string;
+  filename: string;
+} {
+  const empty = {
+    slideCount: null as number | null,
+    preview: [] as string[],
+    canDownload: false,
+    exportId: '',
+    key: '',
+    filename: 'client-deck.pptx',
+  };
+  if (!results?.length) return empty;
+  for (const entry of results) {
+    const payload = entry?.result;
+    if (!payload || typeof payload !== 'object') continue;
+    const procedure = String(entry.name || payload.procedure || '');
+    if (procedure !== 'build_client_deck' && payload.procedure !== 'build_client_deck') {
+      continue;
+    }
+    const exports =
+      payload.exports && typeof payload.exports === 'object'
+        ? (payload.exports as Record<string, unknown>)
+        : null;
+    const key = String(payload.key || exports?.key || '').trim();
+    const exportId = String(payload.export_id || exports?.export_id || '').trim();
+    const filename =
+      String(payload.filename || exports?.filename || 'client-deck.pptx').trim() ||
+      'client-deck.pptx';
+    const slides =
+      asPositiveCount(payload.n_slides) || asPositiveCount(payload.report_pages) || null;
+    const preview = Array.isArray(payload.exec_summary_preview)
+      ? payload.exec_summary_preview
+          .map(item =>
+            String(item || '')
+              .replace(/^[\s•\-*–—]+/, '')
+              .trim()
+          )
+          .filter(Boolean)
+          .slice(0, 2)
+      : [];
+    // Fallback: bullets already written into the answer when the structured field was stripped.
+    if (!preview.length) {
+      const answer = String(payload.answer_markdown || '');
+      for (const line of answer.split('\n')) {
+        const trimmed = line.trim();
+        if (!/^[•\-*–—]/.test(trimmed)) continue;
+        const text = trimmed.replace(/^[\s•\-*–—]+/, '').trim();
+        if (text && preview.length < 2) preview.push(text);
+      }
+    }
+    return {
+      slideCount: slides,
+      preview,
+      canDownload: Boolean(key || exportId),
+      exportId,
+      key,
+      filename,
+    };
+  }
+  return empty;
+}
+
+/** True when a saved deck turn still needs a live job peek (mid-build or stale copy). */
+export function clientDeckNeedsLiveResolve(results: AgentLoopToolResult[] | undefined): boolean {
+  if (!results?.length) return false;
+  return results.some(entry => {
+    const payload = entry?.result;
+    if (!payload || typeof payload !== 'object') return false;
+    const procedure = String(entry.name || payload.procedure || '');
+    if (procedure !== 'build_client_deck' && payload.procedure !== 'build_client_deck') {
+      return false;
+    }
+    const status = String(payload.status || '');
+    const jobId = clientDeckJobId(payload, entry);
+    if (
+      payload.pending === true ||
+      status === 'pending' ||
+      status === 'running' ||
+      Boolean(jobId && status !== 'complete' && status !== 'failed')
+    ) {
+      return true;
+    }
+    // Saved turns often keep mid-build answer text after the job finished.
+    if (!jobId || status === 'failed') return false;
+    const answer = String(
+      payload.answer_markdown || payload.progress_message || payload.message || ''
+    );
+    if (
+      /computing tables|writing insights|building the (powerpoint|deck)|still being built|report pages:\s*\d+/i.test(
+        answer
+      )
+    ) {
+      return true;
+    }
+    // Finished but thin: re-fetch so the card gets slide count, preview, Download.
+    // Reopen cards often drop status/key while keeping run_id — still peek the job.
+    return clientDeckFinishedCardIsThin(payload);
+  });
+}
+
+/** Pending/running build_client_deck result that still needs a background job poll. */
 export function pendingClientDeckFromToolResults(
-  results: AgentLoopToolResult[] | undefined
+  results: AgentLoopToolResult[] | undefined,
+  fallbackDatasetId?: string | null
 ): { datasetId: string; jobId: string; entryIndex: number } | null {
   if (!results?.length) return null;
+  const fallback = String(fallbackDatasetId || '').trim();
   for (let index = 0; index < results.length; index += 1) {
     const entry = results[index];
     const result = entry?.result;
     if (!result || typeof result !== 'object') continue;
     const procedure = String(entry.name || result.procedure || '');
     if (procedure !== 'build_client_deck' && result.procedure !== 'build_client_deck') continue;
-    const pending = result.pending === true || String(result.status || '') === 'pending';
-    const jobId = String(result.job_id || '').trim();
+    const status = String(result.status || '');
+    if (status === 'complete' || status === 'failed') continue;
+    const jobId = clientDeckJobId(result, entry);
     const datasetId = String(
-      result.dataset_id || entry.args?.dataset_id || entry.args?.input || ''
+      result.dataset_id || entry.args?.dataset_id || entry.args?.input || fallback || ''
     ).trim();
-    if (pending && jobId && datasetId) {
+    // Match live cards even when status flipped to "running" without pending=true
+    // (saved turns / mid-build reopen) — otherwise the watch exits and never polls.
+    // dataset_id may be missing on reopened turns; callers pass the screen dataset.
+    const live =
+      result.pending === true ||
+      status === 'pending' ||
+      status === 'running' ||
+      Boolean(jobId && status !== 'complete' && status !== 'failed');
+    if (live && jobId && datasetId) {
       return { datasetId, jobId, entryIndex: index };
     }
+  }
+  // Stale finished copy: still return the job so reopen can resolve to Done.
+  for (let index = 0; index < results.length; index += 1) {
+    const entry = results[index];
+    const result = entry?.result;
+    if (!result || typeof result !== 'object') continue;
+    const procedure = String(entry.name || result.procedure || '');
+    if (procedure !== 'build_client_deck' && result.procedure !== 'build_client_deck') continue;
+    if (!clientDeckNeedsLiveResolve([entry])) continue;
+    const jobId = clientDeckJobId(result, entry);
+    const datasetId = String(
+      result.dataset_id || entry.args?.dataset_id || entry.args?.input || fallback || ''
+    ).trim();
+    if (jobId && datasetId) return { datasetId, jobId, entryIndex: index };
   }
   return null;
 }
@@ -242,13 +424,7 @@ function answerFromClientDeckResult(result: Record<string, unknown>): string {
   const filename = String(
     (result.exports as { filename?: string } | undefined)?.filename || result.filename || ''
   );
-  const pages = result.report_pages;
-  const slides =
-    typeof result.n_slides === 'number' && result.n_slides > 0
-      ? result.n_slides
-      : typeof pages === 'number' && pages > 0
-        ? pages
-        : null;
+  const slides = asPositiveCount(result.n_slides) || asPositiveCount(result.report_pages) || null;
   const bits: string[] = [];
   if (slides != null) bits.push(`Done · ${slides} slides`);
   if (key) bits.push(`PowerPoint: ${filename || 'client-deck.pptx'}`);
@@ -277,12 +453,64 @@ function answerFromClientDeckResult(result: Record<string, unknown>): string {
   return String(result.message || result.error || 'The PowerPoint file could not be built.');
 }
 
+/**
+ * Live job poll payloads vary: nested ``result``, top-level export fields,
+ * or a JSON string. Normalise so the finished card always hydrates.
+ */
+export function finishedPayloadFromClientDeckJob(
+  job: ClientDeckJobSnapshot
+): Record<string, unknown> | null {
+  if (String(job.status || '') !== 'complete') return null;
+  const raw: unknown = job.result;
+  let payload: Record<string, unknown> | null = null;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    payload = raw as Record<string, unknown>;
+    // Some gateways nest the job record once more.
+    const inner = payload.result;
+    if (
+      inner &&
+      typeof inner === 'object' &&
+      !Array.isArray(inner) &&
+      (inner as Record<string, unknown>).key &&
+      !payload.key
+    ) {
+      payload = { ...payload, ...(inner as Record<string, unknown>) };
+    }
+  } else if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        payload = parsed as Record<string, unknown>;
+      }
+    } catch {
+      payload = null;
+    }
+  }
+  if (!payload) {
+    // Flattened poll shape: finished fields sit on the job itself.
+    const topKey = String((job as { key?: unknown }).key || '').trim();
+    const topSlides = asPositiveCount((job as { n_slides?: unknown }).n_slides);
+    const topExport = String((job as { export_id?: unknown }).export_id || '').trim();
+    if (!topKey && !topSlides && !topExport) return null;
+    payload = {
+      key: topKey || undefined,
+      export_id: topExport || undefined,
+      n_slides: topSlides || undefined,
+      filename: String((job as { filename?: unknown }).filename || 'client-deck.pptx'),
+      exec_summary_preview: (job as { exec_summary_preview?: unknown }).exec_summary_preview,
+      report_pages: job.report_pages,
+    };
+  }
+  return payload;
+}
+
 /** Patch a pending build_client_deck tool result from a job snapshot. */
 export function applyClientDeckJobSnapshot(
   response: AgentLoopResponse,
-  job: ClientDeckJobSnapshot
+  job: ClientDeckJobSnapshot,
+  fallbackDatasetId?: string | null
 ): AgentLoopResponse {
-  const found = pendingClientDeckFromToolResults(response.tool_results);
+  const found = pendingClientDeckFromToolResults(response.tool_results, fallbackDatasetId);
   if (!found) return response;
   const results = [...(response.tool_results || [])];
   const entry = { ...(results[found.entryIndex] || { name: 'build_client_deck' }) };
@@ -311,20 +539,17 @@ export function applyClientDeckJobSnapshot(
     return { ...response, answer_markdown: message, tool_results: results };
   }
 
-  if (String(job.status || '') !== 'complete' || !job.result) {
+  const finished = finishedPayloadFromClientDeckJob(job);
+  if (!finished) {
     const line = clientDeckProgressLine(job);
     const pages = job.report_pages;
     const status = String(job.status || 'pending');
     const running = status === 'running' || status === 'pending';
-    // Mid-run copy is progress only. "Ask me to continue" is for stalled/failed
-    // polls — saying it while tables still compute looks like a finished pause.
-    const answer = [
-      line,
-      typeof pages === 'number' && pages > 0 ? `Report pages: ${pages}` : '',
-      running
-        ? ''
-        : 'Report pages already saved will stay. Ask me to continue when you want the PowerPoint file.',
-    ]
+    // Mid-run copy is stage progress only (tables → insights → PowerPoint).
+    // Draft "Report pages: N" counts look finished while the job is still live;
+    // Report pages land atomically after narrative (TEN-240 / TEN-244).
+    // "Ask me to continue" is for stalled/failed polls, not live progress.
+    const answer = [line, running ? '' : 'Ask me to continue when you want the PowerPoint file.']
       .filter(Boolean)
       .join('\n');
     entry.result = {
@@ -356,9 +581,16 @@ export function applyClientDeckJobSnapshot(
     return { ...response, answer_markdown: answer, tool_results: results };
   }
 
-  const payload = job.result;
-  const key = String(payload.key || '').trim();
-  const filename = String(payload.filename || 'client-deck.pptx');
+  const payload = finished;
+  const exports =
+    payload.exports && typeof payload.exports === 'object'
+      ? (payload.exports as Record<string, unknown>)
+      : null;
+  const key = String(payload.key || exports?.key || '').trim();
+  const exportId = String(payload.export_id || exports?.export_id || '').trim();
+  const filename =
+    String(payload.filename || exports?.filename || 'client-deck.pptx').trim() ||
+    'client-deck.pptx';
   const merged: Record<string, unknown> = {
     ...prior,
     ...payload,
@@ -366,24 +598,35 @@ export function applyClientDeckJobSnapshot(
     pending: false,
     status: 'complete',
     procedure: 'build_client_deck',
-    deliver_exports: Boolean(key),
+    deliver_exports: Boolean(key || exportId),
     job_id: found.jobId,
     run_id: found.jobId,
+    filename,
   };
+  if (exportId) merged.export_id = exportId;
   if (key) {
+    merged.key = key;
     merged.exports = {
       filename,
       key,
-      expires_in: Number(payload.expires_in || 900),
+      expires_in: Number(payload.expires_in || exports?.expires_in || 900),
       media_type: String(
         payload.media_type ||
+          exports?.media_type ||
           'application/vnd.openxmlformats-officedocument.presentationml.presentation'
       ),
-      ...(payload.export_id ? { export_id: String(payload.export_id) } : {}),
+      ...(exportId ? { export_id: exportId } : {}),
     };
+  } else if (exportId) {
+    merged.exports = { filename, export_id: exportId };
   } else {
     delete merged.exports;
   }
+  // Coerce string counts from some poll gateways.
+  const slides = asPositiveCount(merged.n_slides);
+  if (slides) merged.n_slides = slides;
+  const pages = asPositiveCount(merged.report_pages);
+  if (pages) merged.report_pages = pages;
   merged.answer_markdown = answerFromClientDeckResult(merged);
   entry.result = merged;
   const patched: AgentLoopToolResult & {
@@ -395,6 +638,8 @@ export function applyClientDeckJobSnapshot(
   results[found.entryIndex] = patched;
   return {
     ...response,
+    // Finished job must open the output card (continuing/ok from the turn).
+    status: response.status === 'continuing' ? 'ok' : response.status,
     answer_markdown: String(merged.answer_markdown),
     tool_results: results,
   };
@@ -414,7 +659,7 @@ export async function watchClientDeckJobInBackground(
     onReportPages?: (pages: number) => void;
   }
 ): Promise<AgentLoopResponse> {
-  const found = pendingClientDeckFromToolResults(response.tool_results);
+  const found = pendingClientDeckFromToolResults(response.tool_results, opts?.datasetId);
   if (!found) return response;
   const datasetId = found.datasetId || String(opts?.datasetId || '').trim();
   if (!datasetId) return response;
@@ -451,14 +696,14 @@ export async function watchClientDeckJobInBackground(
       // Otherwise a silent 0/0 start never updates the turn until the poll ends.
       if (pagesGrew || progressKey !== lastProgressKey) {
         lastProgressKey = progressKey;
-        latest = applyClientDeckJobSnapshot(response, snapshot);
+        latest = applyClientDeckJobSnapshot(response, snapshot, datasetId);
         opts?.onUpdate?.(latest);
       }
     },
   });
   if (!job) return latest;
 
-  latest = applyClientDeckJobSnapshot(response, job);
+  latest = applyClientDeckJobSnapshot(response, job, datasetId);
   opts?.onUpdate?.(latest);
   const finalPages = Number(
     (latest.tool_results?.[found.entryIndex]?.result as { report_pages?: number } | undefined)
@@ -486,7 +731,7 @@ export async function resolvePendingClientDeckInResponse(
     waitForComplete?: boolean;
   }
 ): Promise<AgentLoopResponse> {
-  const found = pendingClientDeckFromToolResults(response.tool_results);
+  const found = pendingClientDeckFromToolResults(response.tool_results, opts?.datasetId);
   if (!found) return response;
   const datasetId = found.datasetId || String(opts?.datasetId || '').trim();
   if (!datasetId) return response;
@@ -504,5 +749,61 @@ export async function resolvePendingClientDeckInResponse(
         onProgress: message => opts?.onProgress?.('build_client_deck', message),
       });
   if (!job) return response;
-  return applyClientDeckJobSnapshot(response, job);
+  return applyClientDeckJobSnapshot(response, job, datasetId);
+}
+
+/** export_id / signed key from a finished build_client_deck tool result. */
+export function clientDeckExportRef(
+  results: AgentLoopToolResult[] | undefined
+): { exportId: string; key: string; filename: string } | null {
+  if (!results?.length) return null;
+  for (const entry of results) {
+    const payload =
+      entry?.result && typeof entry.result === 'object'
+        ? (entry.result as Record<string, unknown>)
+        : null;
+    if (!payload) continue;
+    const procedure = String(entry.name || payload.procedure || '');
+    if (procedure !== 'build_client_deck' && payload.procedure !== 'build_client_deck') {
+      continue;
+    }
+    const exports =
+      payload.exports && typeof payload.exports === 'object'
+        ? (payload.exports as Record<string, unknown>)
+        : null;
+    const exportId = String(payload.export_id || exports?.export_id || '').trim();
+    const key = String(payload.key || exports?.key || '').trim();
+    const filename =
+      String(payload.filename || exports?.filename || 'client-deck.pptx').trim() ||
+      'client-deck.pptx';
+    if (exportId || key) return { exportId, key, filename };
+  }
+  return null;
+}
+
+/**
+ * Download the finished client deck again. Prefer the stored export_id (stable),
+ * then the signed chat key, then rebuild from the Report via /export/deck.
+ */
+export async function exportClientDeckAgain(
+  datasetId: string,
+  results: AgentLoopToolResult[] | undefined,
+  opts?: { onProgress?: (message: string) => void }
+): Promise<void> {
+  const ref = clientDeckExportRef(results);
+  if (ref?.exportId) {
+    opts?.onProgress?.('Downloading PowerPoint…');
+    const { downloadExport } = await import('@/components/flow/survey-screens');
+    await downloadExport(`/exports/${ref.exportId}`, ref.filename);
+    return;
+  }
+  if (ref?.key) {
+    opts?.onProgress?.('Downloading PowerPoint…');
+    const { openSignedDownload } = await import('@/lib/excel-download');
+    await openSignedDownload({ filename: ref.filename, key: ref.key });
+    return;
+  }
+  opts?.onProgress?.('Building the PowerPoint file…');
+  const { exportOfficeDeckAndDownload } = await import('@/lib/office-deck-job');
+  await exportOfficeDeckAndDownload(datasetId, 'client-deck', { fill_report: false }, opts);
 }

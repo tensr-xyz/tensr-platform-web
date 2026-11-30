@@ -1,5 +1,12 @@
+import type { ReactElement } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { audienceDefinitionText, audienceFilter, audienceQuestions } from './audience-filter';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  audienceDefinitionText,
+  audienceFilter,
+  audienceQuestions,
+  conditionsFromFilter,
+} from './audience-filter';
 import { AudiencePanel } from './audience-panel';
 
 jest.mock('@/lib/tensr-api-url', () => ({
@@ -8,7 +15,15 @@ jest.mock('@/lib/tensr-api-url', () => ({
 
 jest.mock('@/utils/auth', () => ({
   getTensrApiHeaders: () => ({ Authorization: 'Bearer test' }),
+  getStytchBearerForTensrApi: () => 'Bearer test',
 }));
+
+function renderPanel(ui: ReactElement) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+}
 
 describe('audience filter', () => {
   it('keeps every condition and wraps an excluded one as not', () => {
@@ -23,6 +38,72 @@ describe('audience filter', () => {
       filters: [
         { column: 'place', op: '=', value: '1' },
         { op: 'not', combine: 'and', filters: [{ column: 'place', op: '=', value: '2' }] },
+      ],
+    });
+  });
+
+  it('writes an excluded condition as is not in the definition', () => {
+    const columns = [
+      {
+        name: 'place',
+        label: 'Which place',
+        value_labels: { '1': 'Often', '2': 'Sometimes' },
+      },
+    ];
+    expect(
+      audienceDefinitionText(
+        {
+          combine: 'and',
+          filters: [
+            { op: 'not', combine: 'and', filters: [{ column: 'place', op: '=', value: '1' }] },
+          ],
+        },
+        columns
+      )
+    ).toBe('Which place is not Often');
+  });
+
+  it('nests AND with an any-of group and a not condition', () => {
+    const nested = audienceFilter('and', [
+      { column: 'market', op: '=', value: '1', exclude: false },
+      {
+        column: '',
+        op: '=',
+        value: '',
+        exclude: false,
+        group: [
+          { column: 'role', op: '=', value: '1', exclude: false },
+          { column: 'role', op: '=', value: '2', exclude: true },
+        ],
+      },
+    ]);
+    expect(nested).toEqual({
+      combine: 'and',
+      filters: [
+        { column: 'market', op: '=', value: '1' },
+        {
+          combine: 'or',
+          filters: [
+            { column: 'role', op: '=', value: '1' },
+            { op: 'not', combine: 'and', filters: [{ column: 'role', op: '=', value: '2' }] },
+          ],
+        },
+      ],
+    });
+    expect(conditionsFromFilter(nested)).toEqual({
+      combine: 'and',
+      conditions: [
+        { column: 'market', op: '=', value: '1', values: ['1'], exclude: false },
+        {
+          column: '',
+          op: '=',
+          value: '',
+          exclude: false,
+          group: [
+            { column: 'role', op: '=', value: '1', values: ['1'], exclude: false },
+            { column: 'role', op: '=', value: '2', values: ['2'], exclude: true },
+          ],
+        },
       ],
     });
   });
@@ -119,18 +200,22 @@ describe('audience panel', () => {
             label: 'Regulars',
             description: 'People who go often',
             filter: { combine: 'and', filters: [{ column: 'place', op: '=', value: '1' }] },
+            used_in: 4,
           },
         ],
       }),
     });
-    render(
+    renderPanel(
       <AudiencePanel
         datasetId="file-1"
         columns={[{ name: 'place', label: 'Which place', value_labels: { '1': 'Often' } }]}
       />
     );
     expect(await screen.findByText('Regulars')).toBeTruthy();
-    expect(screen.getByText('Which place is Often')).toBeTruthy();
+    expect(screen.getByText('Used in 4 answers')).toBeTruthy();
+    expect(
+      screen.getByText('Regulars').closest('li')?.querySelector('.audience-definition')?.textContent
+    ).toBe('Which place is Often');
     expect(screen.queryByText('place', { exact: true })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '+ New audience' }));
@@ -154,7 +239,7 @@ describe('audience panel', () => {
       ok: true,
       json: async () => ({ audiences: [] }),
     });
-    render(
+    renderPanel(
       <AudiencePanel
         datasetId="file-1"
         columns={[
@@ -232,7 +317,7 @@ describe('audience panel', () => {
         ],
       }),
     });
-    render(
+    renderPanel(
       <AudiencePanel
         datasetId="file-1"
         columns={[
@@ -273,16 +358,180 @@ describe('audience panel', () => {
             filter: { combine: 'and', filters: [{ column: 'role', op: '=', value: '1' }] },
             n: 12,
             share: 0.01,
+            used_in: 2,
           },
         ],
       }),
     });
-    render(
+    renderPanel(
       <AudiencePanel
         datasetId="file-1"
         columns={[{ name: 'role', label: 'Role', value_labels: { '1': 'Director' } }]}
       />
     );
     expect(await screen.findByText(/Low base/)).toBeTruthy();
+    expect(screen.queryByText(/Used in/)).toBeNull();
+  });
+
+  it('saves a nested any-of group with an is-not condition', async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ audiences: [] }),
+    });
+    renderPanel(
+      <AudiencePanel
+        datasetId="file-1"
+        columns={[
+          {
+            name: 'market',
+            label: 'Market',
+            value_labels: { '1': 'United States', '2': 'United Kingdom' },
+          },
+          {
+            name: 'role',
+            label: 'Role',
+            value_labels: { '1': 'Director', '2': 'Manager' },
+          },
+        ]}
+      />
+    );
+    expect(await screen.findByText('No audiences yet.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '+ New audience' }));
+    fireEvent.change(screen.getByLabelText('Add a question, search by label'), {
+      target: { value: 'Market' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Market' }));
+    fireEvent.click(screen.getByRole('button', { name: 'United States' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Group (any of)' }));
+    // The group's search sits above the top-level "+ Add a question" row.
+    const groupSearch = screen.getAllByLabelText('Add a question, search by label')[0];
+    expect(groupSearch).toBeTruthy();
+    fireEvent.change(groupSearch!, { target: { value: 'Role' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Role' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Director' }));
+    fireEvent.click(screen.getByRole('button', { name: /Match operator for Role/ }));
+    expect(screen.getByRole('button', { name: /Match operator for Role/ }).textContent).toMatch(
+      /is not/
+    );
+    fireEvent.change(screen.getByLabelText('Name · what people will type in chat'), {
+      target: { value: 'US directors only' },
+    });
+    fireEvent.change(screen.getByLabelText('Plain description · shown in answers and footnotes'), {
+      target: { value: 'United States and not Director' },
+    });
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        name: 'US directors only',
+        label: 'US directors only',
+        description: 'United States and not Director',
+        filter: {
+          combine: 'and',
+          filters: [
+            { column: 'market', op: '=', value: '1' },
+            {
+              combine: 'or',
+              filters: [
+                { op: 'not', combine: 'and', filters: [{ column: 'role', op: '=', value: '1' }] },
+              ],
+            },
+          ],
+        },
+      }),
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save audience' }));
+    expect(await screen.findByText('US directors only')).toBeTruthy();
+    const post = fetchMock.mock.calls.find(
+      call => call[1]?.method === 'POST' && !String(call[0]).endsWith('/preview')
+    );
+    const body = JSON.parse(String(post?.[1].body));
+    expect(body.filter).toEqual({
+      combine: 'and',
+      filters: [
+        { column: 'market', op: '=', value: '1' },
+        {
+          combine: 'or',
+          filters: [
+            { op: 'not', combine: 'and', filters: [{ column: 'role', op: '=', value: '1' }] },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('toggles is to is not so the condition is stored as not', async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ audiences: [] }),
+    });
+    renderPanel(
+      <AudiencePanel
+        datasetId="file-1"
+        columns={[
+          {
+            name: 'place',
+            label: 'Which place',
+            value_labels: { '1': 'Often', '2': 'Sometimes' },
+          },
+        ]}
+      />
+    );
+    expect(await screen.findByText('No audiences yet.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '+ New audience' }));
+    fireEvent.change(screen.getByLabelText('Add a question, search by label'), {
+      target: { value: 'Which place' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Which place' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Often' }));
+    fireEvent.click(screen.getByRole('button', { name: /Match operator for Which place/ }));
+    expect(
+      screen.getByRole('button', { name: /Match operator for Which place/ }).textContent
+    ).toMatch(/is not/);
+    fireEvent.change(screen.getByLabelText('Name · what people will type in chat'), {
+      target: { value: 'Elsewhere' },
+    });
+    fireEvent.change(screen.getByLabelText('Plain description · shown in answers and footnotes'), {
+      target: { value: 'Not the often place' },
+    });
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        name: 'Elsewhere',
+        label: 'Elsewhere',
+        description: 'Not the often place',
+        filter: {
+          combine: 'and',
+          filters: [
+            { op: 'not', combine: 'and', filters: [{ column: 'place', op: '=', value: '1' }] },
+          ],
+        },
+      }),
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save audience' }));
+    expect(await screen.findByText('Elsewhere')).toBeTruthy();
+    const post = fetchMock.mock.calls.find(
+      call => call[1]?.method === 'POST' && !String(call[0]).endsWith('/preview')
+    );
+    const body = JSON.parse(String(post?.[1].body));
+    expect(body.filter.filters).toEqual([
+      { op: 'not', combine: 'and', filters: [{ column: 'place', op: '=', value: '1' }] },
+    ]);
+  });
+
+  it('flags audiences that did not carry to this file', async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        audiences: [],
+        unmatched: ['Legacy segment'],
+      }),
+    });
+    renderPanel(
+      <AudiencePanel
+        datasetId="file-1"
+        columns={[{ name: 'role', label: 'Role', value_labels: { '1': 'Director' } }]}
+      />
+    );
+    expect(await screen.findByText(/Did not carry to this file: Legacy segment/)).toBeTruthy();
   });
 });

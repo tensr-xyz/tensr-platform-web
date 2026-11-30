@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -15,21 +16,35 @@ import {
 } from '@/components/ui/dialog';
 import { Skeleton, Switch } from '@/components/ui/rest';
 import { flowJson } from '@/lib/flow-api';
+import { ensureMe } from '@/hooks/api/use-project-data';
+import { inviteCreatedToast, mapApiInvitation } from '@/lib/organization-invitations';
 import { publicShareEmbedSnippet } from '@/lib/public-share';
 import { outputKindLabel, outputRuns, type OutputRun } from '@/components/flow/report-output-runs';
 
 type Person = { user_id: string; role: string; email: string; name: string };
-type Invite = { email?: string; status?: string; token?: string; created_at?: string };
+type Invite = {
+  email?: string;
+  status?: string;
+  token?: string;
+  created_at?: string;
+  project_id?: string;
+  project_role?: string;
+  email_status?: string;
+  email_error?: string | null;
+};
 type Share = {
   id: string;
   token: string;
   kind: 'project_link' | 'output';
   role?: string;
+  access?: 'signed_in' | 'anonymous';
   run_id?: string | null;
   title?: string | null;
   password_required?: boolean;
   viewer_controls?: { label?: string; column?: string }[] | null;
 };
+
+type LinkAccess = 'signed_in' | 'anonymous';
 
 function shareUrl(token: string): string {
   if (typeof window === 'undefined') return '';
@@ -51,11 +66,13 @@ export function ShareDialog({
   projectName: string;
   onClose: () => void;
 }) {
+  const queryClient = useQueryClient();
   const [people, setPeople] = useState<Person[] | null>(null);
   const [invites, setInvites] = useState<Invite[]>([]);
   const [orgId, setOrgId] = useState('');
+  const [workspaceName, setWorkspaceName] = useState('this workspace');
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState('viewer');
+  const [role, setRole] = useState('asker');
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [shares, setShares] = useState<Share[]>([]);
@@ -66,10 +83,13 @@ export function ShareDialog({
   const [passwordDraft, setPasswordDraft] = useState('');
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [settingsShareId, setSettingsShareId] = useState<string | null>(null);
+  const [pageCounts, setPageCounts] = useState<{ shared: number; total: number } | null>(null);
 
   const projectShare = shares.find(share => share.kind === 'project_link');
   const outputShare = shares.find(share => share.kind === 'output');
   const linkOn = Boolean(projectShare);
+  const linkAccess: LinkAccess =
+    projectShare?.access === 'anonymous' ? 'anonymous' : linkOn ? 'signed_in' : 'signed_in';
   const oneOutput = Boolean(outputShare);
   const link = projectShare ? shareUrl(projectShare.token) : '';
   const outputLink = outputShare ? shareUrl(outputShare.token) : '';
@@ -90,11 +110,12 @@ export function ShareDialog({
       .catch(() => setShares([]));
 
   const load = () => {
-    void flowJson<{ active_organization?: { id?: string } }>('/me')
+    void ensureMe(queryClient)
       .then(async me => {
         const orgId = me.active_organization?.id || '';
         setOrgId(orgId);
-        const [members, workspace, pending] = await Promise.all([
+        setWorkspaceName(me.active_organization?.name?.trim() || 'this workspace');
+        const [members, workspace, pending, overview] = await Promise.all([
           flowJson<{ members?: { user_id?: string; role?: string }[] }>(
             `/api/projects/${projectId}/members`
           ),
@@ -110,6 +131,16 @@ export function ShareDialog({
                 })
               )
             : Promise.resolve({ invitations: [] }),
+          flowJson<{
+            findings?: unknown[];
+            tables?: unknown[];
+            report?: { pages?: { hide_from_publish?: boolean; hideFromPublish?: boolean }[] };
+          }>(`/api/projects/${projectId}/overview`).catch(
+            () =>
+              ({}) as {
+                report?: { pages?: { hide_from_publish?: boolean; hideFromPublish?: boolean }[] };
+              }
+          ),
           loadShares(),
         ]);
         const byId = new Map(
@@ -129,10 +160,24 @@ export function ShareDialog({
             })
         );
         setInvites(
-          (pending.invitations || []).filter(
-            invite => invite.status === 'pending' || !invite.status
-          )
+          (pending.invitations || []).filter(invite => {
+            const status = String(invite.status || 'PENDING').toUpperCase();
+            if (status !== 'PENDING') return false;
+            const forProject = String(invite.project_id || '');
+            // Project share invites only. Legacy org-only invites stay on Settings.
+            return forProject === projectId;
+          })
         );
+        const pages = overview.report?.pages;
+        if (Array.isArray(pages) && pages.length) {
+          const total = pages.length;
+          const shared = pages.filter(
+            page => !(page.hide_from_publish ?? page.hideFromPublish)
+          ).length;
+          setPageCounts({ shared, total });
+        } else {
+          setPageCounts(null);
+        }
       })
       .catch(err => {
         setPeople([]);
@@ -142,13 +187,15 @@ export function ShareDialog({
 
   useEffect(() => {
     load();
-  }, [projectId]);
+    // load closes over queryClient + projectId; re-run when the project changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, queryClient]);
 
   const invite = () => {
     const address = email.trim();
     if (!address) return;
     setError('');
-    void flowJson<{ active_organization?: { id?: string }; user_id?: string }>('/me')
+    void ensureMe(queryClient)
       .then(async me => {
         const orgId = me.active_organization?.id || '';
         if (!orgId) {
@@ -171,37 +218,93 @@ export function ShareDialog({
           load();
           return;
         }
-        await flowJson(`/api/organizations/${orgId}/invitations`, {
-          method: 'POST',
-          body: JSON.stringify({ email: address, role: 'member' }),
-        });
+        const page = await flowJson<{ invitation?: Record<string, unknown> }>(
+          `/api/organizations/${orgId}/invitations`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              email: address,
+              role: 'member',
+              project_id: projectId,
+              project_role: role,
+            }),
+          }
+        );
         setEmail('');
-        setNote('Invitation sent.');
+        const invitation = mapApiInvitation(
+          page.invitation || { email: address, status: 'PENDING', project_id: projectId }
+        );
+        const toast = inviteCreatedToast(invitation);
+        if (toast.variant === 'destructive') {
+          setError(toast.description);
+          setNote(toast.title);
+        } else {
+          setNote(`${toast.title}. ${toast.description}`);
+        }
         load();
       })
       .catch(err => setError(err instanceof Error ? err.message : 'Could not invite'));
   };
 
-  const setProjectLink = (on: boolean) => {
+  const resendInvite = (inviteRow: Invite) => {
+    if (!orgId || !inviteRow.token) return;
+    setError('');
+    void flowJson<{ invitation?: Record<string, unknown> }>(
+      `/api/organizations/${orgId}/invitations/${inviteRow.token}/resend`,
+      { method: 'POST' }
+    )
+      .then(page => {
+        const invitation = mapApiInvitation(
+          page.invitation || { email: inviteRow.email, status: 'PENDING' }
+        );
+        const toast = inviteCreatedToast(invitation);
+        if (toast.variant === 'destructive') {
+          setError(toast.description);
+          setNote('Invitation still pending.');
+        } else {
+          setNote('Invitation resent.');
+        }
+        load();
+      })
+      .catch(() => setError('Could not resend.'));
+  };
+
+  const revokeInvite = (inviteRow: Invite) => {
+    if (!inviteRow.token) return;
+    setError('');
+    void flowJson(`/api/invitations/${inviteRow.token}`, { method: 'DELETE' })
+      .then(() => {
+        setNote('Invitation revoked.');
+        load();
+      })
+      .catch(err => setError(err instanceof Error ? err.message : 'Could not revoke.'));
+  };
+
+  const setProjectLink = (access: LinkAccess | null) => {
     setError('');
     setLinkBusy(true);
-    const work = on
-      ? flowJson<{ share: Share }>(`/api/projects/${projectId}/shares`, {
-          method: 'POST',
-          body: JSON.stringify({ kind: 'project_link', role: 'viewer' }),
-        }).then(async body => {
-          await loadShares();
-          const url = shareUrl(body.share.token);
-          await navigator.clipboard.writeText(url).catch(() => undefined);
-          setNote('Link copied.');
-        })
-      : flowJson(`/api/projects/${projectId}/shares/revoke-kind`, {
-          method: 'POST',
-          body: JSON.stringify({ kind: 'project_link' }),
-        }).then(() => {
-          setNote('Link sharing turned off.');
-          return loadShares();
-        });
+    const work =
+      access === null
+        ? flowJson(`/api/projects/${projectId}/shares/revoke-kind`, {
+            method: 'POST',
+            body: JSON.stringify({ kind: 'project_link' }),
+          }).then(() => {
+            setNote('Link sharing turned off.');
+            return loadShares();
+          })
+        : flowJson<{ share: Share }>(`/api/projects/${projectId}/shares`, {
+            method: 'POST',
+            body: JSON.stringify({ kind: 'project_link', role: 'viewer', access }),
+          }).then(async body => {
+            await loadShares();
+            const url = shareUrl(body.share.token);
+            await navigator.clipboard.writeText(url).catch(() => undefined);
+            setNote(
+              access === 'anonymous'
+                ? 'Public read-only link copied.'
+                : 'Link copied. Signed-in people can open it.'
+            );
+          });
     void work
       .catch(err => setError(err instanceof Error ? err.message : 'Could not update the link'))
       .finally(() => setLinkBusy(false));
@@ -303,291 +406,357 @@ export function ShareDialog({
     if (value === 'owner') return 'Owner';
     return value[0].toUpperCase() + value.slice(1).toLowerCase();
   };
+  const invitedAgo = (createdAt?: string) => {
+    if (!createdAt) return 'Invited';
+    const then = Date.parse(createdAt);
+    if (Number.isNaN(then)) return 'Invited';
+    const days = Math.max(0, Math.floor((Date.now() - then) / 86_400_000));
+    if (days <= 0) return 'Invited today';
+    if (days === 1) return 'Invited 1 day ago';
+    return `Invited ${days} days ago`;
+  };
   const count = (people || []).length + invites.length;
 
   return (
     <>
       <Dialog open onOpenChange={open => !open && onClose()}>
-        <DialogContent className="share-dialog">
-          <DialogHeader className="share-head">
+        <DialogContent className="share-dialog flow-modal">
+          <DialogHeader className="share-head flow-modal-head">
             <DialogTitle>Share {projectName}</DialogTitle>
             <DialogDescription>
               Project, with its sources, tables, outputs and report.
             </DialogDescription>
           </DialogHeader>
-          <div className="share-body">
-            <div className="share-invite">
-              <div className="share-field">
-                <Input
-                  aria-label="Email"
-                  value={email}
-                  placeholder="Add people by email"
-                  onChange={event => setEmail(event.target.value)}
-                />
-                <ChoiceSelect
-                  className="share-role"
-                  aria-label="Role"
-                  value={role}
-                  onValueChange={setRole}
-                  options={[
-                    { value: 'editor', label: 'Can edit' },
-                    { value: 'asker', label: 'Can ask' },
-                    { value: 'viewer', label: 'Can view' },
-                  ]}
-                />
+          <div className="share-scroll flow-modal-body">
+            <div className="share-body">
+              <div className="share-invite">
+                <div className="share-field">
+                  <Input
+                    aria-label="Email"
+                    value={email}
+                    placeholder="Add people by email"
+                    onChange={event => setEmail(event.target.value)}
+                  />
+                  <ChoiceSelect
+                    className="share-role"
+                    aria-label="Role"
+                    value={role}
+                    onValueChange={setRole}
+                    options={[
+                      { value: 'asker', label: 'Can ask' },
+                      { value: 'viewer', label: 'Can view' },
+                      { value: 'editor', label: 'Can edit' },
+                    ]}
+                  />
+                </div>
+                <Button className="flow-btn primary" type="button" onClick={invite}>
+                  Invite
+                </Button>
               </div>
-              <Button className="flow-btn primary" type="button" onClick={invite}>
-                Invite
-              </Button>
+              <p className="share-roles">
+                <span>Can view · reads outputs</span>
+                <span>Can ask · asks questions, can&apos;t edit</span>
+                <span>Can edit · runs and edits</span>
+              </p>
+              <span className="share-label">People with access · {count}</span>
+              {people === null ? <Skeleton className="h-16" /> : null}
+              {(people || []).map(person => (
+                <div key={person.user_id} className="share-person">
+                  <span className="share-mark">{mark(person.name || person.email)}</span>
+                  <span className="share-who">
+                    <strong>{person.name}</strong>
+                    <span>{person.email}</span>
+                  </span>
+                  <span className="share-person-role">{roleName(person.role)}</span>
+                </div>
+              ))}
+              {invites.map(inviteRow => (
+                <div key={inviteRow.token || inviteRow.email} className="share-person">
+                  <span className="share-mark pending">{mark(inviteRow.email)}</span>
+                  <span className="share-who">
+                    <strong>
+                      {inviteRow.email} <span className="share-pending">Pending</span>
+                    </strong>
+                    <span>
+                      {invitedAgo(inviteRow.created_at)}
+                      {inviteRow.token ? (
+                        <>
+                          {' · '}
+                          <Button
+                            className="share-link-btn"
+                            type="button"
+                            onClick={() => resendInvite(inviteRow)}
+                          >
+                            Resend
+                          </Button>
+                          {' · '}
+                          <Button
+                            className="share-link-btn"
+                            type="button"
+                            onClick={() => revokeInvite(inviteRow)}
+                          >
+                            Revoke
+                          </Button>
+                        </>
+                      ) : null}
+                      {inviteRow.email_status && inviteRow.email_status !== 'sent' ? (
+                        <>
+                          {' · '}
+                          <span className="share-email-status">
+                            {inviteRow.email_status === 'not_configured'
+                              ? 'Not emailed'
+                              : inviteRow.email_status === 'failed'
+                                ? 'Email failed'
+                                : 'No email on record'}
+                          </span>
+                        </>
+                      ) : null}
+                    </span>
+                  </span>
+                  <span className="share-person-role">{roleName(inviteRow.project_role)}</span>
+                </div>
+              ))}
             </div>
-            <p className="share-roles">
-              <span>Can edit · runs and edits</span>
-              <span>Can ask · asks questions, can’t edit</span>
-              <span>Can view · reads outputs</span>
-            </p>
-            <span className="share-label">People with access · {count}</span>
-            {people === null ? <Skeleton className="h-16" /> : null}
-            {(people || []).map(person => (
-              <div key={person.user_id} className="share-person">
-                <span className="share-mark">{mark(person.name || person.email)}</span>
+            <div className="share-section">
+              <div className="share-anyone">
+                <span className="share-icon">⛓</span>
                 <span className="share-who">
-                  <strong>{person.name}</strong>
-                  <span>{person.email}</span>
-                </span>
-                <span className="share-person-role">{roleName(person.role)}</span>
-              </div>
-            ))}
-            {invites.map(inviteRow => (
-              <div key={inviteRow.token || inviteRow.email} className="share-person">
-                <span className="share-mark pending">{mark(inviteRow.email)}</span>
-                <span className="share-who">
-                  <strong>
-                    {inviteRow.email} <span className="share-pending">Pending</span>
-                  </strong>
+                  <strong>Anyone with the link</strong>
                   <span>
-                    Invited
-                    {inviteRow.token ? (
-                      <>
-                        {' · '}
-                        <Button
-                          className="share-link-btn"
-                          type="button"
-                          onClick={() => {
-                            if (!orgId || !inviteRow.token) return;
-                            void flowJson(
-                              `/api/organizations/${orgId}/invitations/${inviteRow.token}/resend`,
-                              { method: 'POST' }
-                            )
-                              .then(() => setNote('Invitation resent.'))
-                              .catch(() => setError('Could not resend.'));
-                          }}
-                        >
-                          Resend
-                        </Button>
-                      </>
-                    ) : null}
+                    {linkOn
+                      ? linkAccess === 'anonymous'
+                        ? 'Anyone, no sign-in (read-only)'
+                        : `Signed-in people in ${workspaceName}`
+                      : 'Choose who can open the link'}
                   </span>
                 </span>
                 <span className="share-person-role">Can view</span>
+                <Checkbox
+                  checked={linkOn}
+                  disabled={linkBusy}
+                  onCheckedChange={value => setProjectLink(value === true ? 'signed_in' : null)}
+                  aria-label="Link sharing"
+                />
               </div>
-            ))}
-          </div>
-          <div className="share-section">
-            <div className="share-anyone">
-              <span className="share-icon">⛓</span>
-              <span className="share-who">
-                <strong>Anyone with the link</strong>
-                <span>Signed-in people who open the link</span>
-              </span>
-              <span className="share-person-role">Can view</span>
-              <Checkbox
-                checked={linkOn}
-                disabled={linkBusy}
-                onCheckedChange={value => setProjectLink(value === true)}
-                aria-label="Link sharing"
-              />
-            </div>
-            <div className="share-copy">
-              <Input readOnly aria-label="Project link" value={linkOn ? link : ''} />
-              <Button
-                className="flow-btn"
-                type="button"
-                disabled={!linkOn || !link}
-                onClick={() =>
-                  void navigator.clipboard.writeText(link).then(() => setNote('Link copied.'))
-                }
-              >
-                Copy link
-              </Button>
-            </div>
-            <div className="share-one">
-              <Checkbox
-                checked={oneOutput}
-                onCheckedChange={value => {
-                  if (value === true) openPicker();
-                  else clearOutputShare();
-                }}
-                aria-label="Share one output only"
-              />
-              <span className="share-who">
-                <strong>Share one output only</strong>
-                <span>
-                  {outputShare?.title
-                    ? `Link for “${outputShare.title}”`
-                    : 'Send one result, like a table by brand, on its own'}
-                </span>
-              </span>
-              <Button className="flow-btn" type="button" onClick={openPicker}>
-                Choose
-              </Button>
-            </div>
-            {outputLink ? (
+              {linkOn ? (
+                <div className="share-link-modes" role="radiogroup" aria-label="Link access">
+                  <Button
+                    type="button"
+                    className="share-link-mode"
+                    data-active={linkAccess === 'signed_in' ? 'true' : 'false'}
+                    aria-checked={linkAccess === 'signed_in'}
+                    role="radio"
+                    disabled={linkBusy}
+                    onClick={() => setProjectLink('signed_in')}
+                  >
+                    <strong>Signed-in people in {workspaceName}</strong>
+                  </Button>
+                  <Button
+                    type="button"
+                    className="share-link-mode"
+                    data-active={linkAccess === 'anonymous' ? 'true' : 'false'}
+                    aria-checked={linkAccess === 'anonymous'}
+                    role="radio"
+                    disabled={linkBusy}
+                    onClick={() => setProjectLink('anonymous')}
+                  >
+                    <strong>Anyone, no sign-in (read-only)</strong>
+                    <span>Opens this viewer. No rows, no chat, no edits.</span>
+                  </Button>
+                  <p className="share-link-meta">
+                    {pageCounts
+                      ? `Pages shared: ${pageCounts.shared} of ${pageCounts.total}`
+                      : 'Pages shared: all publishable pages'}
+                    {' · '}Expires: never · Turn off any time
+                  </p>
+                </div>
+              ) : null}
               <div className="share-copy">
-                <Input readOnly aria-label="Output link" value={outputLink} />
+                <Input readOnly aria-label="Project link" value={linkOn ? link : ''} />
                 <Button
                   className="flow-btn"
                   type="button"
+                  disabled={!linkOn || !link}
                   onClick={() =>
-                    void navigator.clipboard
-                      .writeText(outputLink)
-                      .then(() => setNote('Output link copied.'))
+                    void navigator.clipboard.writeText(link).then(() => setNote('Link copied.'))
                   }
                 >
                   Copy link
                 </Button>
               </div>
-            ) : null}
-            {settingsShare ? (
-              <div className="share-published" aria-label="Published link settings">
-                <div className="share-published-head">
-                  <span className="share-label">Published link settings</span>
-                  {projectShare && outputShare ? (
-                    <ChoiceSelect
-                      className="share-settings-pick"
-                      aria-label="Which link"
-                      value={settingsShare.id}
-                      onValueChange={setSettingsShareId}
-                      options={[
-                        {
-                          value: projectShare.id,
-                          label: 'Project link',
-                        },
-                        {
-                          value: outputShare.id,
-                          label: outputShare.title
-                            ? `Output · ${outputShare.title}`
-                            : 'Output link',
-                        },
-                      ]}
-                    />
-                  ) : null}
-                </div>
-                <div className="share-published-row">
-                  <span className="share-who">
-                    <strong>Password</strong>
-                    <span>
-                      {settingsShare.password_required
-                        ? 'Viewers must enter a password'
-                        : 'Optional. Protect this published link'}
-                    </span>
+              <div className="share-one">
+                <Checkbox
+                  checked={oneOutput}
+                  onCheckedChange={value => {
+                    if (value === true) openPicker();
+                    else clearOutputShare();
+                  }}
+                  aria-label="Share one output only"
+                />
+                <span className="share-who">
+                  <strong>Share one output only</strong>
+                  <span>
+                    {outputShare?.title
+                      ? `Link for “${outputShare.title}”`
+                      : 'Send one result, like a table by brand, on its own'}
                   </span>
-                  <Switch
-                    checked={Boolean(settingsShare.password_required)}
-                    disabled={passwordBusy}
-                    onCheckedChange={value => {
-                      if (!value) {
-                        savePassword(false);
-                        return;
-                      }
-                      if (!passwordDraft.trim()) {
-                        setError('Enter a password, then turn protection on.');
-                        return;
-                      }
-                      savePassword(true);
-                    }}
-                    aria-label="Password protect"
-                  />
-                </div>
-                <div className="share-copy share-password-row">
-                  <Input
-                    type="password"
-                    autoComplete="new-password"
-                    aria-label="Link password"
-                    placeholder={
-                      settingsShare.password_required ? 'Replace password' : 'Set a password'
-                    }
-                    value={passwordDraft}
-                    onChange={event => setPasswordDraft(event.target.value)}
-                    onKeyDown={event => {
-                      if (event.key === 'Enter') savePassword(true);
-                    }}
-                  />
+                </span>
+                <Button className="flow-btn" type="button" onClick={openPicker}>
+                  Choose
+                </Button>
+              </div>
+              {outputLink ? (
+                <div className="share-copy">
+                  <Input readOnly aria-label="Output link" value={outputLink} />
                   <Button
                     className="flow-btn"
                     type="button"
-                    disabled={passwordBusy || !passwordDraft.trim()}
-                    onClick={() => savePassword(true)}
+                    onClick={() =>
+                      void navigator.clipboard
+                        .writeText(outputLink)
+                        .then(() => setNote('Output link copied.'))
+                    }
                   >
-                    Save
+                    Copy link
                   </Button>
                 </div>
-                <div className="share-published-row share-published-stack">
-                  <span className="share-who">
-                    <strong>Viewer filters</strong>
-                    <span>
-                      {filterLabels.length
-                        ? `On the shared page: ${filterLabels.join(', ')}`
-                        : settingsShare.kind === 'output'
-                          ? 'Filters appear on the shared page when set on this output'
-                          : 'Use a one-output link to offer viewer filters'}
+              ) : null}
+              {settingsShare ? (
+                <div className="share-published" aria-label="Published link settings">
+                  <div className="share-published-head">
+                    <span className="share-label">Published link settings</span>
+                    {projectShare && outputShare ? (
+                      <ChoiceSelect
+                        className="share-settings-pick"
+                        aria-label="Which link"
+                        value={settingsShare.id}
+                        onValueChange={setSettingsShareId}
+                        options={[
+                          {
+                            value: projectShare.id,
+                            label: 'Project link',
+                          },
+                          {
+                            value: outputShare.id,
+                            label: outputShare.title
+                              ? `Output · ${outputShare.title}`
+                              : 'Output link',
+                          },
+                        ]}
+                      />
+                    ) : null}
+                  </div>
+                  <div className="share-published-grid">
+                    <div className="share-published-card">
+                      <div className="share-published-row">
+                        <span className="share-who">
+                          <strong>Password</strong>
+                          <span>
+                            {settingsShare.password_required
+                              ? 'Viewers must enter a password'
+                              : 'Optional. Protect this published link'}
+                          </span>
+                        </span>
+                        <Switch
+                          checked={Boolean(settingsShare.password_required)}
+                          disabled={passwordBusy}
+                          onCheckedChange={value => {
+                            if (!value) {
+                              savePassword(false);
+                              return;
+                            }
+                            if (!passwordDraft.trim()) {
+                              setError('Enter a password, then turn protection on.');
+                              return;
+                            }
+                            savePassword(true);
+                          }}
+                          aria-label="Password protect"
+                        />
+                      </div>
+                      <div className="share-copy share-password-row">
+                        <Input
+                          type="password"
+                          autoComplete="new-password"
+                          aria-label="Link password"
+                          placeholder={
+                            settingsShare.password_required ? 'Replace password' : 'Set a password'
+                          }
+                          value={passwordDraft}
+                          onChange={event => setPasswordDraft(event.target.value)}
+                          onKeyDown={event => {
+                            if (event.key === 'Enter') savePassword(true);
+                          }}
+                        />
+                        <Button
+                          className="flow-btn"
+                          type="button"
+                          disabled={passwordBusy || !passwordDraft.trim()}
+                          onClick={() => savePassword(true)}
+                        >
+                          Save
+                        </Button>
+                      </div>
+                    </div>
+                    <div className="share-published-card">
+                      <span className="share-who">
+                        <strong>Viewer filters</strong>
+                        <span>
+                          {filterLabels.length
+                            ? `On the shared page: ${filterLabels.join(', ')}`
+                            : settingsShare.kind === 'output'
+                              ? 'Filters appear on the shared page when set on this output'
+                              : 'Use a one-output link to offer viewer filters'}
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+                  <div className="share-published-row share-published-stack">
+                    <span className="share-who">
+                      <strong>Embed</strong>
+                      <span>Paste this iframe into another web page</span>
                     </span>
-                  </span>
-                </div>
-                <div className="share-published-row share-published-stack">
-                  <span className="share-who">
-                    <strong>Embed</strong>
-                    <span>Paste this iframe into another web page</span>
-                  </span>
-                  <div className="share-copy share-embed">
-                    <Textarea
-                      readOnly
-                      aria-label="Embed code"
-                      className="share-embed-code"
-                      value={embedSnippet}
-                      rows={3}
-                    />
+                    <div className="share-copy share-embed">
+                      <Textarea
+                        readOnly
+                        aria-label="Embed code"
+                        className="share-embed-code"
+                        value={embedSnippet}
+                        rows={3}
+                      />
+                      <Button
+                        className="flow-btn"
+                        type="button"
+                        disabled={!settingsLink}
+                        onClick={() =>
+                          void navigator.clipboard
+                            .writeText(embedSnippet)
+                            .then(() => setNote('Embed code copied.'))
+                        }
+                      >
+                        Copy embed
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="share-published-row">
+                    <span className="share-who">
+                      <strong>Unpublish</strong>
+                      <span>Turn this published link off. The URL stops working.</span>
+                    </span>
                     <Button
                       className="flow-btn"
                       type="button"
-                      disabled={!settingsLink}
-                      onClick={() =>
-                        void navigator.clipboard
-                          .writeText(embedSnippet)
-                          .then(() => setNote('Embed code copied.'))
-                      }
+                      disabled={linkBusy}
+                      onClick={() => unpublish(settingsShare)}
                     >
-                      Copy embed
+                      Unpublish
                     </Button>
                   </div>
                 </div>
-                <div className="share-published-row">
-                  <span className="share-who">
-                    <strong>Unpublish</strong>
-                    <span>Turn this published link off. The URL stops working.</span>
-                  </span>
-                  <Button
-                    className="flow-btn"
-                    type="button"
-                    disabled={linkBusy}
-                    onClick={() => unpublish(settingsShare)}
-                  >
-                    Unpublish
-                  </Button>
-                </div>
-              </div>
-            ) : null}
+              ) : null}
+            </div>
           </div>
-          <div className="share-foot">
+          <div className="share-foot flow-modal-foot">
             <span className="share-foot-note">
               {error ? (
                 <span className="flow-error">{error}</span>
@@ -609,12 +778,12 @@ export function ShareDialog({
       </Dialog>
       {pickerOpen ? (
         <Dialog open onOpenChange={open => !open && setPickerOpen(false)}>
-          <DialogContent className="share-dialog share-picker">
-            <DialogHeader className="share-head">
+          <DialogContent className="share-dialog share-picker flow-modal">
+            <DialogHeader className="share-head flow-modal-head">
               <DialogTitle>Choose an output</DialogTitle>
               <DialogDescription>The link shows this result only.</DialogDescription>
             </DialogHeader>
-            <div className="share-body">
+            <div className="share-body share-scroll flow-modal-body">
               {outputs === null ? <Skeleton className="h-24" /> : null}
               {pickerError ? <p className="flow-error">{pickerError}</p> : null}
               {outputs && !outputs.length && !pickerError ? (
@@ -637,7 +806,7 @@ export function ShareDialog({
                 </Button>
               ))}
             </div>
-            <div className="share-foot">
+            <div className="share-foot flow-modal-foot">
               <span />
               <Button className="flow-btn" type="button" onClick={() => setPickerOpen(false)}>
                 Cancel

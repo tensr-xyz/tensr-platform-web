@@ -1,12 +1,15 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { tensrApiUrl } from '@/lib/tensr-api-url';
 import { getTensrApiHeaders } from '@/utils/auth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import type { FlowColumn } from '@/lib/flow-columns';
+import { projectQueryKeys } from '@/lib/project-query-cache';
+import { useDatasetAudiences, type DatasetAudiencesPayload } from '@/hooks/api/use-project-data';
 import {
   answerOptions,
   audienceDefinitionText,
@@ -30,7 +33,12 @@ export type SavedAudience = {
   share?: number;
   weighted_share?: number | null;
   projected_people?: number | null;
+  used_in?: number;
 };
+
+function usedInLabel(count: number): string {
+  return count === 1 ? 'Used in 1 answer' : `Used in ${count} answers`;
+}
 
 type Size = {
   n: number;
@@ -73,16 +81,34 @@ function Definition({ text }: { text: string }) {
   const parts = text.split(/( and | or )/g);
   return (
     <span className="audience-definition">
-      {parts.map((part, index) =>
-        part === ' and ' || part === ' or ' ? (
-          <span key={index}>
-            {' '}
-            <span className="audience-join">{part.trim()}</span>{' '}
-          </span>
-        ) : (
-          <span key={index}>{part}</span>
-        )
-      )}
+      {parts.map((part, index) => {
+        if (part === ' and ' || part === ' or ') {
+          return (
+            <span key={index}>
+              {' '}
+              <span className="audience-join">{part.trim()}</span>{' '}
+            </span>
+          );
+        }
+        const match = part.match(/^(Q\d+)\s+(.+?)\s+(is not|is|includes any|excludes)\s+(.+)$/i);
+        if (match) {
+          return (
+            <span key={index}>
+              <span className="audience-def-muted">{match[1]}</span> {match[2]}{' '}
+              <span className="audience-def-muted">{match[3]}</span> {match[4]}
+            </span>
+          );
+        }
+        const plain = part.match(/^(.+?)\s+(is not|is|includes any|excludes)\s+(.+)$/i);
+        if (plain) {
+          return (
+            <span key={index}>
+              {plain[1]} <span className="audience-def-muted">{plain[2]}</span> {plain[3]}
+            </span>
+          );
+        }
+        return <span key={index}>{part}</span>;
+      })}
     </span>
   );
 }
@@ -162,7 +188,14 @@ function ValueChoices({
 
 export function AudiencePanel({ datasetId, columns, canEdit = true }: Props) {
   const questions = audienceQuestions(columns);
-  const [audiences, setAudiences] = useState<SavedAudience[] | null>(null);
+  const queryClient = useQueryClient();
+  const audiencesQuery = useDatasetAudiences(datasetId);
+  const audiences = audiencesQuery.isPending
+    ? null
+    : ((audiencesQuery.data?.audiences || []) as SavedAudience[]);
+  const unmatched = (audiencesQuery.data?.unmatched || [])
+    .map(item => String(item || '').trim())
+    .filter(Boolean);
   const [open, setOpen] = useState(false);
   const [label, setLabel] = useState('');
   const [description, setDescription] = useState('');
@@ -175,29 +208,14 @@ export function AudiencePanel({ datasetId, columns, canEdit = true }: Props) {
   const [sizeFailed, setSizeFailed] = useState(false);
 
   useEffect(() => {
-    if (!datasetId) return;
-    let cancelled = false;
-    setAudiences(null);
-    void fetch(tensrApiUrl(`/datasets/${datasetId}/audiences`), {
-      headers: getTensrApiHeaders(),
-    })
-      .then(async response => {
-        if (!response.ok) throw new Error('Audiences could not be loaded.');
-        return response.json() as Promise<{ audiences?: SavedAudience[] }>;
-      })
-      .then(page => {
-        if (!cancelled) setAudiences(page.audiences || []);
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setAudiences([]);
-          setError('Audiences could not be loaded.');
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [datasetId]);
+    if (audiencesQuery.isError) {
+      setError('Audiences could not be loaded.');
+    }
+  }, [audiencesQuery.isError]);
+
+  const writeAudiencesCache = (page: DatasetAudiencesPayload) => {
+    queryClient.setQueryData(projectQueryKeys.audiences(datasetId), page);
+  };
 
   const filter = audienceFilter(combine, conditions);
   const filterKey = JSON.stringify(filter);
@@ -273,11 +291,11 @@ export function AudiencePanel({ datasetId, columns, canEdit = true }: Props) {
         return response.json() as Promise<SavedAudience>;
       })
       .then(saved => {
-        setAudiences(current => {
-          const rest = (current || []).filter(
-            item => item.name !== saved.name && item.name !== editing
-          );
-          return [
+        const rest = (audiences || []).filter(
+          item => item.name !== saved.name && item.name !== editing
+        );
+        writeAudiencesCache({
+          audiences: [
             ...rest,
             {
               ...saved,
@@ -287,7 +305,8 @@ export function AudiencePanel({ datasetId, columns, canEdit = true }: Props) {
               share: size?.share,
               weighted_share: size?.weighted_share,
             },
-          ];
+          ],
+          unmatched,
         });
         reset();
       })
@@ -304,7 +323,10 @@ export function AudiencePanel({ datasetId, columns, canEdit = true }: Props) {
     })
       .then(response => {
         if (!response.ok) throw new Error('The audience was not deleted.');
-        setAudiences(current => (current || []).filter(item => item.name !== name));
+        writeAudiencesCache({
+          audiences: (audiences || []).filter(item => item.name !== name),
+          unmatched,
+        });
         reset();
       })
       .catch(() => setError('The audience was not deleted.'))
@@ -362,6 +384,21 @@ export function AudiencePanel({ datasetId, columns, canEdit = true }: Props) {
     );
   };
 
+  const setExclude = (index: number, groupIndex: number | null, exclude: boolean) => {
+    setConditions(current =>
+      current.map((item, itemIndex) => {
+        if (itemIndex !== index) return item;
+        if (groupIndex === null) return { ...item, exclude };
+        return {
+          ...item,
+          group: item.group?.map((child, childIndex) =>
+            childIndex === groupIndex ? { ...child, exclude } : child
+          ),
+        };
+      })
+    );
+  };
+
   const renderCondition = (
     condition: AudienceCondition,
     index: number,
@@ -374,7 +411,14 @@ export function AudiencePanel({ datasetId, columns, canEdit = true }: Props) {
       : condition.value
         ? [condition.value]
         : [];
-    const operator = values.length > 1 ? 'includes any' : 'is';
+    const multi = values.length > 1;
+    const operator = condition.exclude
+      ? multi
+        ? 'excludes'
+        : 'is not'
+      : multi
+        ? 'includes any'
+        : 'is';
     return (
       <div
         key={`${index}-${groupIndex ?? 'top'}-${condition.column}`}
@@ -383,7 +427,15 @@ export function AudiencePanel({ datasetId, columns, canEdit = true }: Props) {
         <div className="audience-condition-head">
           <span className="audience-q">{questionCode(column)}</span>
           <span className="audience-q-label">{questionLabel(column)}</span>
-          <span className="audience-op">{operator}</span>
+          <Button
+            type="button"
+            className="flow-btn audience-op"
+            aria-label={`Match operator for ${questionLabel(column)}`}
+            aria-pressed={condition.exclude}
+            onClick={() => setExclude(index, groupIndex, !condition.exclude)}
+          >
+            {operator} ▾
+          </Button>
           <Button
             type="button"
             className="flow-btn audience-remove"
@@ -445,6 +497,11 @@ export function AudiencePanel({ datasetId, columns, canEdit = true }: Props) {
           </Button>
         ) : null}
       </header>
+      {unmatched.length ? (
+        <p className="audience-unmatched" role="status">
+          Did not carry to this file: {unmatched.join(', ')}.
+        </p>
+      ) : null}
       {audiences === null ? <p className="flow-muted">Loading audiences.</p> : null}
       {audiences && audiences.length === 0 ? <p className="flow-muted">No audiences yet.</p> : null}
       {audiences && audiences.length > 0 ? (
@@ -455,11 +512,18 @@ export function AudiencePanel({ datasetId, columns, canEdit = true }: Props) {
             const share = shareOf(audience);
             const people = counted(audience.projected_people);
             const definition = audienceDefinitionText(audience.filter, columns);
+            const usedIn = Math.max(0, Math.floor(Number(audience.used_in) || 0));
             return (
               <li key={audience.name} className="audience-row">
-                <strong>{audience.label || audience.name}</strong>
+                <div className="audience-row-name">
+                  <strong>{audience.label || audience.name}</strong>
+                  {low ? (
+                    <div className="audience-low">Low base · flagged in answers</div>
+                  ) : (
+                    <div className="audience-used">{usedInLabel(usedIn)}</div>
+                  )}
+                </div>
                 <div className="audience-row-copy">
-                  {low ? <div className="audience-low">Low base · flagged in answers</div> : null}
                   {definition ? <Definition text={definition} /> : null}
                 </div>
                 <div className={low ? 'audience-stat low' : 'audience-stat'}>
@@ -513,112 +577,125 @@ export function AudiencePanel({ datasetId, columns, canEdit = true }: Props) {
                 ×
               </Button>
             </header>
-            <label className="audience-field">
-              Name · what people will type in chat
-              <Input
-                aria-label="Name · what people will type in chat"
-                value={label}
-                onChange={event => setLabel(event.target.value)}
-              />
-            </label>
-            <label className="audience-field">
-              Plain description · shown in answers and footnotes
-              <Textarea
-                aria-label="Plain description · shown in answers and footnotes"
-                value={description}
-                onChange={event => setDescription(event.target.value)}
-              />
-            </label>
-            <div className="audience-match">
-              <span>Respondents who match</span>
-              <div
-                className="audience-segment"
-                role="group"
-                aria-label="How the conditions combine"
-              >
-                <Button
-                  type="button"
-                  aria-pressed={combine === 'and'}
-                  className={combine === 'and' ? 'audience-segment-btn on' : 'audience-segment-btn'}
-                  onClick={() => setCombine('and')}
+            <div className="audience-drawer-body">
+              <label className="audience-field">
+                Name · what people will type in chat
+                <Input
+                  aria-label="Name · what people will type in chat"
+                  value={label}
+                  onChange={event => setLabel(event.target.value)}
+                />
+              </label>
+              <label className="audience-field">
+                Plain description · shown in answers and footnotes
+                <Textarea
+                  aria-label="Plain description · shown in answers and footnotes"
+                  value={description}
+                  onChange={event => setDescription(event.target.value)}
+                />
+              </label>
+              <div className="audience-match">
+                <span>Respondents who match</span>
+                <div
+                  className="audience-segment"
+                  role="group"
+                  aria-label="How the conditions combine"
                 >
-                  all
-                </Button>
-                <Button
-                  type="button"
-                  aria-pressed={combine === 'or'}
-                  className={combine === 'or' ? 'audience-segment-btn on' : 'audience-segment-btn'}
-                  onClick={() => setCombine('or')}
-                >
-                  any
-                </Button>
+                  <Button
+                    type="button"
+                    aria-pressed={combine === 'and'}
+                    className={
+                      combine === 'and' ? 'audience-segment-btn on' : 'audience-segment-btn'
+                    }
+                    onClick={() => setCombine('and')}
+                  >
+                    all
+                  </Button>
+                  <Button
+                    type="button"
+                    aria-pressed={combine === 'or'}
+                    className={
+                      combine === 'or' ? 'audience-segment-btn on' : 'audience-segment-btn'
+                    }
+                    onClick={() => setCombine('or')}
+                  >
+                    any
+                  </Button>
+                </div>
+                <span>of these</span>
               </div>
-              <span>of these</span>
-            </div>
-            <div className="audience-conditions">
-              {conditions.map((condition, index) =>
-                condition.group ? (
-                  <div key={`group-${index}`} className="audience-group">
-                    <div className="audience-group-label">any of</div>
-                    {condition.group.map((child, childIndex) =>
-                      renderCondition(child, index, childIndex)
-                    )}
-                    <QuestionSearch
-                      columns={remaining}
-                      onPick={name =>
-                        setConditions(current =>
-                          current.map((item, itemIndex) =>
-                            itemIndex === index
-                              ? {
-                                  ...item,
-                                  group: [...(item.group || []), { ...BLANK, column: name }],
-                                }
-                              : item
+              <div className="audience-conditions">
+                {conditions.map((condition, index) =>
+                  condition.group ? (
+                    <div key={`group-${index}`} className="audience-group">
+                      <div className="audience-group-label">any of</div>
+                      {condition.group.map((child, childIndex) =>
+                        renderCondition(child, index, childIndex)
+                      )}
+                      <QuestionSearch
+                        columns={remaining}
+                        onPick={name =>
+                          setConditions(current =>
+                            current.map((item, itemIndex) =>
+                              itemIndex === index
+                                ? {
+                                    ...item,
+                                    group: [...(item.group || []), { ...BLANK, column: name }],
+                                  }
+                                : item
+                            )
                           )
-                        )
-                      }
-                    />
+                        }
+                      />
+                    </div>
+                  ) : (
+                    renderCondition(condition, index, null)
+                  )
+                )}
+                <div className="audience-add-row">
+                  <QuestionSearch
+                    columns={remaining}
+                    onPick={name =>
+                      setConditions(current => [...current, { ...BLANK, column: name }])
+                    }
+                  />
+                  <Button
+                    type="button"
+                    className="flow-btn audience-dashed audience-group-add"
+                    onClick={() => setConditions(current => [...current, { ...BLANK, group: [] }])}
+                  >
+                    + Group (any of)
+                  </Button>
+                </div>
+              </div>
+              <div className="audience-size">
+                <div className="audience-size-head">
+                  <div className={size && size.n < LOW_BASE ? 'audience-n low' : 'audience-n'}>
+                    n = {size ? size.n : '…'}
                   </div>
-                ) : (
-                  renderCondition(condition, index, null)
-                )
-              )}
-              <QuestionSearch
-                columns={remaining}
-                onPick={name => setConditions(current => [...current, { ...BLANK, column: name }])}
-              />
-              <Button
-                type="button"
-                className="flow-btn audience-dashed"
-                onClick={() => setConditions(current => [...current, { ...BLANK, group: [] }])}
-              >
-                + Group (any of)
-              </Button>
-            </div>
-            <div className="audience-size">
-              <div className={size && size.n < LOW_BASE ? 'audience-n low' : 'audience-n'}>
-                n = {size ? size.n : '…'}
+                  <div className="flow-muted audience-size-share">
+                    {liveShare !== null
+                      ? `${percent(liveShare)}${typeof size?.weighted_share === 'number' ? ' weighted' : ' of the file'}${
+                          typeof size?.projected_people === 'number'
+                            ? ` · ${peopleCount(size.projected_people)} people`
+                            : ''
+                        }`
+                      : sizeFailed
+                        ? 'The base could not be counted.'
+                        : 'The base appears once a question is chosen.'}
+                  </div>
+                </div>
+                <div className="audience-bar" aria-hidden="true">
+                  <span style={{ width: `${Math.min(100, (liveShare || 0) * 100)}%` }} />
+                </div>
+                <p>
+                  Every answer that uses this audience states this definition and its base.
+                  {size && size.n < LOW_BASE
+                    ? ' Bases under 50 are flagged, under 30 are hidden.'
+                    : ''}
+                </p>
               </div>
-              <div className="flow-muted">
-                {liveShare !== null
-                  ? `${percent(liveShare)}${typeof size?.weighted_share === 'number' ? ' weighted' : ' of the file'}${
-                      typeof size?.projected_people === 'number'
-                        ? ` · ${peopleCount(size.projected_people)} people`
-                        : ''
-                    }`
-                  : sizeFailed
-                    ? 'The base could not be counted.'
-                    : 'The base appears once a question is chosen.'}
-              </div>
-              <div className="audience-bar" aria-hidden="true">
-                <span style={{ width: `${Math.min(100, (liveShare || 0) * 100)}%` }} />
-              </div>
-              <p>
-                Every answer that uses this audience states this definition and its base.
-                {size && size.n < LOW_BASE
-                  ? ' Bases under 50 are flagged, under 30 are hidden.'
-                  : ''}
-              </p>
+              {error ? <p role="alert">{error}</p> : null}
             </div>
             <footer className="audience-footer">
               <p className="audience-try">Test it: “How many {typed || '…'}?”</p>
@@ -641,7 +718,6 @@ export function AudiencePanel({ datasetId, columns, canEdit = true }: Props) {
                 </Button>
               </div>
             </footer>
-            {error ? <p role="alert">{error}</p> : null}
           </form>
         </div>
       ) : null}

@@ -18,12 +18,28 @@ type ToolResult = {
 
 const KIND_LABELS: Record<string, string> = {
   anova_oneway: 'ANOVA',
+  anova_twoway: 'ANOVA',
   banner_table: 'Crosstab',
   chi_square: 'Chi-square',
   descriptives: 'Descriptives',
   frequencies: 'Frequencies',
+  rake: 'Weighting',
+  poststratify: 'Weighting',
   ttest_independent: 't-test',
   ttest_paired: 'Paired t-test',
+  mann_whitney_u: 'Mann-Whitney',
+  kruskal_wallis: 'Kruskal-Wallis',
+  wilcoxon_signed_rank: 'Wilcoxon',
+  friedman: 'Friedman',
+  sign_test: 'Sign test',
+  median_test: 'Median test',
+  jonckheere_terpstra: 'Jonckheere-Terpstra',
+  runs_test: 'Runs test',
+  shapiro_wilk: 'Shapiro-Wilk',
+  kolmogorov_smirnov: 'Kolmogorov-Smirnov',
+  lilliefors_ks: 'Lilliefors',
+  kendalls_w: "Kendall's W",
+  cochrans_q: "Cochran's Q",
   linear_regression: 'Regression',
   logistic_regression: 'Logistic regression',
   multinomial_logit: 'Multinomial logit',
@@ -39,6 +55,8 @@ const KIND_LABELS: Record<string, string> = {
   funnel: 'Funnel',
   brand_duplication: 'Duplication',
   paired_brand_test: 'Paired comparison',
+  turf: 'TURF',
+  standout_stats: 'Standout stats',
 };
 
 function procedureOf(item: ToolResult): string {
@@ -94,7 +112,10 @@ function hasFrequencyTable(value: unknown): boolean {
 }
 
 function isFrequencyResult(item: ToolResult): boolean {
-  if (procedureOf(item) === 'frequencies') return true;
+  const procedure = procedureOf(item);
+  if (procedure === 'frequencies') return true;
+  // Rank tests and other labelled procedures also carry table.rows — not Frequencies.
+  if (procedure && KIND_LABELS[procedure]) return false;
   const summary = summaryOf(item);
   const text = `${summary.title || ''} ${summary.line || ''}`;
   if (/\bfrequency table\b/i.test(text)) return true;
@@ -108,6 +129,12 @@ export function outputKind(results: ToolResult[] | undefined): string {
   const preferred = preferredProcedure(items);
   const labeled = [preferred, ...names].find(name => name && KIND_LABELS[name]);
   if (labeled) return KIND_LABELS[labeled];
+  // Known analysis names beat the frequency-table heuristic (Mann-Whitney carries rows).
+  for (const name of [preferred, ...names]) {
+    if (!name || name === 'frequencies' || KIND_LABELS[name]) continue;
+    const shown = analysisDisplayName(name);
+    if (shown && shown !== name) return shown;
+  }
   if (items.some(isFrequencyResult)) return 'Frequencies';
   const procedure = procedureOf(items[0] || {});
   if (!procedure) return 'Output';
@@ -123,6 +150,51 @@ export function isProcedurePlaceholder(text: string): boolean {
   return lines.length > 0 && lines.every(line => /^compute(?:\s*;\s*n=\d+)?\.?$/i.test(line));
 }
 
+/** Empty / tool-name / progress / flags stubs are never a finished lead (TEN-40). */
+export function isInvalidContractLead(text: string): boolean {
+  const raw = String(text || '').trim();
+  if (!raw) return true;
+  const low = raw.toLowerCase();
+  if (/\{\{|\}\}/.test(raw)) return true;
+  if (/building the (?:table|deck)/i.test(low)) return true;
+  if (/^done so far\b/i.test(low)) return true;
+  if (/the reply did not finish/i.test(low)) return true;
+  // Generic finished stub with no figures — rebuild from result fields (TEN-40).
+  if (/^the results are ready\.?$/i.test(low)) return true;
+  if (/current status:\s*pending|status:\s*pending|status is pending/i.test(low)) return true;
+  if (/once it finishes|once the table finishes/i.test(low)) return true;
+  if (/i(?:'|’)?ll give you|i will give you/i.test(low)) return true;
+  if (/here is the table\.?$/i.test(low)) return true;
+  if (/^[a-z][a-z0-9_]*(?:\s*;\s*)?flags:\s*[\w,\s]+$/i.test(raw)) return true;
+  if (
+    /^(?:banner_table|brand_duplication|paired_brand_test|chi_square|descriptives|frequencies|compute|rake|nps|funnel|correlation|correlations|ttest_paired)\b/i.test(
+      raw
+    ) &&
+    !/\d/.test(raw)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/** Deferred promise / pending status is not chat prose once a result exists (TEN-192). */
+export function isDeferredResultProse(text: string): boolean {
+  const raw = String(text || '').trim();
+  if (!raw) return false;
+  if (/\{\{|\}\}/.test(raw)) return true;
+  const low = raw.toLowerCase();
+  if (isInvalidContractLead(low)) return true;
+  // TEN-40: internal run ids must never appear as the chat reply.
+  if (/\brun\s+[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i.test(raw)) {
+    return true;
+  }
+  // TEN-192: denial drafts written before the banner landed are not a reply.
+  // TEN-242: present-continuous / bare "rerunning with…" plan prose is not a reply.
+  return /still building|table is still pending|is still pending|pull (?:the body|its figures)|has not returned|was not returned|no projected|no figures|engine has not|once it finishes|current status:\s*pending|no column percentages|re-?running|running it again|running again with|retrying (?:it|with)|i(?:'|’)?m (?:re-?)?runn(?:ing)?|i am (?:re-?)?runn(?:ing)?|i(?:'|’)?m (?:checking|looking|retrying|verifying)|i am (?:checking|looking|retrying|verifying)/i.test(
+    low
+  );
+}
+
 /** The statistic line from the result, else the one sentence of the answer that carries it. */
 export function outputStat(results: ToolResult[] | undefined, answer: string, skip = ''): string {
   for (const item of analysisItems(results)) {
@@ -133,7 +205,9 @@ export function outputStat(results: ToolResult[] | undefined, answer: string, sk
     const hit = sentences(line).find(
       sentence =>
         !skip.includes(sentence) &&
-        /\bp\s*[<=>]|p-value|F\s*\(|χ²|chi-square|η²|eta/i.test(sentence)
+        /\bp\s*[<=>]|p-value|F\s*\(|(?:Welch'?s\s+)?(?:Survey\s+F|U|H|t|z)\s*\(|χ²|chi-square|η²|eta|\br\s*=/i.test(
+          sentence
+        )
     );
     if (hit) return hit;
   }
@@ -150,7 +224,7 @@ function first(body: Record<string, unknown>, keys: string[]): string {
 }
 
 const BASE_SENTENCE =
-  /^(the weighted base for this table is|minimum base|no column is under that base|a column is under that base|base:|unweighted, n =|base \d|(un)?weighted\.?$)/i;
+  /^(the weighted base for this table is|weighted base\b|unweighted base\b|minimum base|no column is under that base|a column is under that base|base:|base =|weight:\s*|effective base\b|95%\s+confidence level|the table note\b|unweighted, n =|base \d|(un)?weighted\.?$|[a-z0-9 _/-]+:\s*(un)?weighted\.?$)/i;
 const FILE_LINE = /^(excel workbook|spss syntax|r syntax):/i;
 
 function proseLines(answer: string): string[] {
@@ -199,6 +273,17 @@ function isQuestion(text: string): boolean {
 /** A long statement is the lead. The card title is a short name. */
 function isLeadSentence(text: string): boolean {
   return text.trim().split(/\s+/).filter(Boolean).length > 14;
+}
+
+/** Crosstab / by titles are card names even when longer than a lead sentence. */
+function isTableCrossTitle(text: string): boolean {
+  return /[×]|(\s+by\s+)/i.test(text);
+}
+
+function cardTitleText(text: string): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= 90) return trimmed;
+  return `${trimmed.slice(0, 89).trimEnd()}…`;
 }
 
 /** The question on the column this result is about, when the title is only an answer such as Yes. */
@@ -274,14 +359,18 @@ function replaceColumnCodes(title: string, columns: QuestionLabel[]): string {
       byName.set(name.toLowerCase(), label);
     }
   }
-  if (!byName.size) return title;
-  return title
-    .split(/(\s+|×|x|,)/i)
-    .map(part => {
-      if (/^(×|x|,|\s+)$/i.test(part)) return part === 'x' || part === 'X' ? '×' : part;
-      return byName.get(part.toLowerCase()) || part;
-    })
-    .join('');
+  // Word-boundary code replace only. Never split on the letter x inside a word
+  // (Luxury → Lu×ury). Only a standalone " x " between names becomes × (TEN-40).
+  let labelled = title;
+  if (byName.size) {
+    const usable = [...byName.entries()].sort((left, right) => right[0].length - left[0].length);
+    const pattern = usable.map(([name]) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+    labelled = title.replace(
+      new RegExp(`(?<![\\w])(?:${pattern})(?![\\w])`, 'gi'),
+      match => byName.get(match.toLowerCase()) || match
+    );
+  }
+  return labelled.replace(/\s+x\s+/gi, ' × ');
 }
 
 export function titledWithQuestion(title: string, columns: QuestionLabel[] = []): string {
@@ -303,6 +392,7 @@ function preferredProcedure(items: ToolResult[]): string {
     'brand_duplication',
     'paired_brand_test',
     'funnel',
+    'turf',
     'nps',
     'chi_square',
     'banner_table',
@@ -327,22 +417,57 @@ export function isBlandAnswer(text: string): boolean {
 /** Plain text when a turn would otherwise leave the chat blank. */
 export const EMPTY_TURN_ANSWER = 'The reply did not finish. Ask again.';
 export const CONTINUING_TURN_ANSWER = 'This turn is still running. Nothing has been reported yet.';
+export const UNFINISHED_TURN_ANSWER =
+  'This turn did not end on a result, a conceptual answer, a question, or an unsupported outcome.';
 
 /** Terminal answers must be readable. Approval may stay blank (plan is on the card). */
 export function visibleTurnAnswer(status: string | undefined, text: string): string {
-  const done = text.trim();
-  if (done) return done;
+  const raw = String(text || '').trim();
   if (status === 'awaiting_approval') return '';
+  // Placeholders / progress stubs are not a finished reply (TEN-40).
+  if (/\{\{|\}\}/.test(raw) || isDeferredResultProse(raw)) {
+    return status === 'continuing' ? CONTINUING_TURN_ANSWER : EMPTY_TURN_ANSWER;
+  }
+  const done = withoutResultTokens(raw).trim();
+  if (done) return done;
   if (status === 'continuing') return CONTINUING_TURN_ANSWER;
   return EMPTY_TURN_ANSWER;
 }
 
+/**
+ * TEN-242: prefer finished result lines over "did not finish" / placeholders
+ * when the card already has a summary.
+ */
+export function readableTurnAnswer(
+  status: string | undefined,
+  text: string,
+  results?: { summary?: Record<string, unknown> | null; result?: Record<string, unknown> }[]
+): string {
+  const kept = visibleTurnAnswer(status, text);
+  if (status === 'awaiting_approval') return kept;
+  // TEN-242: "model call failed" is not a finished reply when the card has numbers.
+  const unfinished =
+    !kept ||
+    kept === EMPTY_TURN_ANSWER ||
+    kept === CONTINUING_TURN_ANSWER ||
+    kept === UNFINISHED_TURN_ANSWER ||
+    /\{\{|\}\}/.test(kept) ||
+    isDeferredResultProse(kept) ||
+    /model call failed|this turn stopped/i.test(kept);
+  if (!unfinished) return kept;
+  const salvaged = resultLead(kept, results).trim();
+  if (salvaged && salvaged !== EMPTY_TURN_ANSWER && !/\{\{|\}\}/.test(salvaged)) {
+    return salvaged;
+  }
+  return kept;
+}
+
 /** Keep the streamed answer when the finished text is only a procedure line. */
 export function keptModelAnswer(streamed: string, finalText: string): string {
-  const live = streamed.trim();
-  const done = finalText.trim();
+  const live = withoutResultTokens(streamed).trim();
+  const done = withoutResultTokens(finalText).trim();
   if (!done) return live;
-  if (!live || live.includes('{{')) return done;
+  if (!live || /\{\{|\}\}/.test(streamed)) return done;
   if (isBlandAnswer(done) && !isBlandAnswer(live)) return live;
   return done;
 }
@@ -363,7 +488,21 @@ const STDERR_MARKS = [
   'valueerror:',
   'r script failed',
 ];
-const PROMISE_MARKS = ['check', 'look', 'verify', 'confirm', 'retry', 'rerun', 'investigate'];
+const PROMISE_MARKS = [
+  'check',
+  'look',
+  'verify',
+  'confirm',
+  'retry',
+  'rerun',
+  're-run',
+  'rerunning',
+  're-running',
+  'retrying',
+  'investigate',
+  'running it again',
+  'running again with',
+];
 const CORRECTION_MARKS = [
   'earlier reply',
   'previous reply',
@@ -407,8 +546,19 @@ function dropUserSentence(part: string): boolean {
     return true;
   }
   if (CORRECTION_MARKS.some(mark => folded.includes(mark))) return true;
+  if (/re-?running|running it again|running again with|retrying (?:it|with)/i.test(folded)) {
+    return true;
+  }
   const opening =
-    folded.startsWith("i'll ") || folded.startsWith('i will ') || folded.startsWith('let me ');
+    folded.startsWith("i'll ") ||
+    folded.startsWith('i will ') ||
+    folded.startsWith('let me ') ||
+    folded.startsWith("i'm ") ||
+    folded.startsWith('i’m ') ||
+    folded.startsWith('i am ') ||
+    folded.includes(" i'm ") ||
+    folded.includes(' i’m ') ||
+    folded.includes(' i am ');
   return opening && PROMISE_MARKS.some(mark => folded.includes(mark));
 }
 
@@ -433,90 +583,426 @@ export function resultLead(
   results?: { summary?: Record<string, unknown> | null; result?: Record<string, unknown> }[],
   tables?: RunTable[]
 ): string {
-  const prose = withoutOtherRuns(
+  let prose = withoutOtherRuns(
     answerWithoutBase(withoutResultTokens(answerWithoutTables(answer)))
   ).trim();
+  // A finish stub is not a lead; use the structured result lines instead.
+  const unfinishedStub =
+    prose === EMPTY_TURN_ANSWER ||
+    prose === CONTINUING_TURN_ANSWER ||
+    prose === UNFINISHED_TURN_ANSWER ||
+    /^this turn did not end on a result/i.test(prose);
+  if (unfinishedStub) prose = '';
   const finding = withoutOtherRuns(answerWithoutBase(summaryLine(results))).trim();
   const deniesTheTable =
     /not returned|was not returned|can.?t give|cannot give|could not (?:give|return|show)|was not run/i.test(
       prose
     );
   if (deniesTheTable && finding) return guardUserText(withoutStrayEnding(finding));
-  const hasFigure = (text: string) => /%/.test(text) || /thousand/i.test(text);
+  // TEN-188 / TEN-40 / TEN-192: pending / deferred / failed-model prose must not beat a finished result line.
+  const pendingOrFailedProse =
+    isDeferredResultProse(prose) ||
+    /flags:\s*\w|reports?\s+(?:banner_table|brand_duplication)|model call failed|this turn stopped/i.test(
+      prose
+    );
+  if (pendingOrFailedProse && finding) return guardUserText(withoutStrayEnding(finding));
+  const hasFigure = (text: string) =>
+    /%/.test(text) || /thousand/i.test(text) || /\d[\d,]*\.?\d*\s*k\b/i.test(text);
+  const hasDigits = (text: string) => /\d/.test(text);
+  // Prefer the structured summary when the model still quotes snake_case codes.
+  const codeHeavy = (text: string) =>
+    /\b[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+\b/.test(text) ||
+    /\bWeight:\s*[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]*\b/.test(text);
+  // Bare Key-stat glued ahead of a plain reading, or the same clause twice.
+  const repeatedContract =
+    prose.toLowerCase().split('consistent with chance').length - 1 >= 2 ||
+    prose.toLowerCase().split('spearman').length - 1 >= 2 ||
+    (/^(?:spearman\s*ρ|pearson\s*r|kendall\s*τ)\s*=/i.test(prose.trim()) &&
+      /no real link|move together|move in opposite/i.test(finding));
+  const preferFinding =
+    Boolean(finding && hasDigits(finding)) && (!prose || codeHeavy(prose) || repeatedContract);
+  // Duplication / standout leads are stamped by the engine (Paper 6n / 14a). Prefer them
+  // over model prose so the card does not repeat the finding in two formats.
+  const engineLeadFinding =
+    Boolean(finding) &&
+    Array.isArray(results) &&
+    results.some(item => {
+      const nested = item?.result && typeof item.result === 'object' ? item.result : item;
+      const record =
+        nested && typeof nested === 'object' ? (nested as Record<string, unknown>) : {};
+      return (
+        record.kind === 'brand_duplication' ||
+        record.analysis_type === 'brand_duplication' ||
+        record.procedure === 'brand_duplication' ||
+        record.kind === 'standout_stats' ||
+        record.analysis_type === 'standout_stats' ||
+        record.procedure === 'standout_stats'
+      );
+    });
+  // Prefer the one-sentence standout lead when the engine stamped it.
+  const standoutLead = (() => {
+    if (!Array.isArray(results)) return '';
+    for (const item of results) {
+      const nested = item?.result && typeof item.result === 'object' ? item.result : item;
+      const record =
+        nested && typeof nested === 'object' ? (nested as Record<string, unknown>) : {};
+      if (
+        record.analysis_type === 'standout_stats' ||
+        record.procedure === 'standout_stats' ||
+        record.kind === 'standout_stats'
+      ) {
+        const lead = typeof record.lead === 'string' ? record.lead.trim() : '';
+        if (lead) return lead;
+      }
+    }
+    return '';
+  })();
   const text =
-    (hasFigure(prose) ? prose : '') ||
+    standoutLead ||
+    (engineLeadFinding ? finding : '') ||
+    (preferFinding ? finding : '') ||
+    (hasFigure(prose) && !codeHeavy(prose) ? prose : '') ||
     (hasFigure(finding) ? finding : '') ||
-    (prose && /\d/.test(prose) ? prose : '') ||
+    (finding && hasDigits(finding) && !hasFigure(prose) ? finding : '') ||
+    (prose && hasDigits(prose) && !pendingOrFailedProse ? prose : '') ||
     finding ||
-    prose ||
-    outputTakeaway(answer);
-  const cleaned = guardUserText(withoutStrayEnding(text));
+    (pendingOrFailedProse || unfinishedStub ? '' : prose) ||
+    (unfinishedStub ? '' : outputTakeaway(answer));
+  // TEN-40: a tool name, flags stub, or progress line is never the card lead.
+  const stubLead =
+    /^(?:banner_table|brand_duplication|standout_stats|paired_brand_test|chi_square|descriptives|frequencies|compute|rake|nps|funnel|correlation|correlations|ttest_paired)\b/i.test(
+      text.trim()
+    ) ||
+    /building the (?:table|deck)/i.test(text) ||
+    /current status:\s*pending/i.test(text) ||
+    /^[a-z][a-z0-9_]*(?:\s*;\s*)?flags:\s*[\w,\s]+$/i.test(text.trim());
+  const usable =
+    stubLead && finding && !isInvalidContractLead(finding) ? finding : stubLead ? '' : text;
+  const cleaned = guardUserText(withoutStrayEnding(collapseRepeatedLead(usable)));
   const headline = tables ? funnelHeadline(tables) : '';
   const figures = cleaned.match(/%/g)?.length ?? 0;
-  if (headline && (!cleaned || figures > 4)) return headline;
+  const hasFunnelFigures =
+    /from the previous stage/i.test(cleaned) || /highest at\s+-?\d/i.test(cleaned);
+  // A full API funnel line already has conversions and high/low figures; do not replace it.
+  if (headline && (!cleaned || (figures > 4 && !hasFunnelFigures))) return headline;
   return cleaned;
 }
 
+/** Drop a repeated Mann-Whitney / correlation sentence glued onto itself. */
+function collapseRepeatedLead(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return trimmed;
+  const half = Math.floor(trimmed.length / 2);
+  if (half >= 40) {
+    const left = trimmed.slice(0, half).trim();
+    const right = trimmed.slice(half).trim();
+    if (left && right && (right.startsWith(left) || left === right)) return left;
+  }
+  // Same block twice with a space between (length not an even split).
+  for (let size = Math.floor(trimmed.length / 2); size >= 40; size -= 1) {
+    const block = trimmed.slice(0, size).trimEnd();
+    if (block.length < 40) break;
+    const rest = trimmed.slice(size).trimStart();
+    if (rest === block || rest.startsWith(block)) return block;
+  }
+  // Same U/F/t clause twice on one line.
+  const match = trimmed.match(
+    /^(.+?\b(?:U|H|F|t)\s*(?:\([^)]*\))?\s*=\s*-?[\d.,]+.+?)(?:\s+\1)+$/i
+  );
+  if (match?.[1]) return match[1].trim();
+  return collapseSubsumedStatSentences(trimmed);
+}
+
+/** Split on sentence endings without cutting decimal places (1086523.5). */
+function leadSentenceParts(line: string): string[] {
+  const parts = line
+    .trim()
+    .split(/(?<!\.)\.(?:\s+|$)/)
+    .map(part => part.trim())
+    .filter(Boolean);
+  // A trailing "?" is a question-label mark, not a finished sentence — the
+  // splitter already consumed the real "." so put it back (TEN-40).
+  return parts.map(part => (part.endsWith('.') || part.endsWith('!') ? part : `${part}.`));
+}
+
+function looksLikeBareStatLead(sentence: string): boolean {
+  const low = sentence.trim().toLowerCase();
+  if (
+    /^(?:welch'?s\s+)?(?:survey\s+)?(?:pearson\s+chi-square|u|h|f|t|z|χ²|chi-square)\b/.test(low)
+  ) {
+    return low.includes('p =') || low.includes('p <') || low.includes('p-value');
+  }
+  // Bare Key-stat for a correlation pair (no subject labels before the coeff).
+  if (/^(?:spearman\s*ρ|pearson\s*r|kendall\s*τ)\s*=/.test(low)) {
+    return low.includes('p =') || low.includes('p <') || low.includes('p-value');
+  }
+  return false;
+}
+
+function looksLikeCorrelationPair(sentence: string): boolean {
+  const low = sentence.trim().toLowerCase();
+  if (!/(?:spearman\s*ρ|pearson\s*r|kendall\s*τ|\bρ\b|\br\s*=|\bτ\b)/.test(low)) return false;
+  return low.includes('p =') || low.includes('p <') || low.includes('p-value');
+}
+
+function correlationFigureKey(sentence: string): string {
+  const low = sentence.trim().toLowerCase();
+  const coeff = low.match(/(?:spearman\s*ρ|pearson\s*r|kendall\s*τ|ρ|r|τ)\s*=\s*(-?[\d.]+)/);
+  const p = low.match(/p\s*(?:value)?\s*[=<>]\s*([\d.]+)/);
+  if (!coeff || !p) return '';
+  return `${coeff[1]}|${p[1]}`;
+}
+
+function looksLikeCorrelationReading(sentence: string): boolean {
+  const low = sentence.trim().toLowerCase();
+  return (
+    low.startsWith('no real link between ') ||
+    low.includes(' move together') ||
+    low.includes(' move in opposite')
+  );
+}
+
+/** Drop a bare U/F/t … p = … and keep each labelled sentence once. */
+function collapseSubsumedStatSentences(line: string): string {
+  const parts = leadSentenceParts(line);
+  if (parts.length < 2) return line;
+  const norms = parts.map(part => part.replace(/\.$/, '').toLowerCase());
+  const drop = new Set<number>();
+  norms.forEach((short, index) => {
+    if (short.length < 16 || !/\d/.test(short) || !looksLikeBareStatLead(short)) return;
+    const subsumed = norms.some(
+      (longer, other) =>
+        other !== index && longer.length > short.length + 4 && longer.includes(short)
+    );
+    if (subsumed) drop.add(index);
+  });
+  // Correlation: same ρ/p under codes vs labels → keep the labelled sentence (TEN-40).
+  norms.forEach((short, index) => {
+    if (drop.has(index) || !looksLikeCorrelationPair(short)) return;
+    const figures = correlationFigureKey(short);
+    if (!figures) return;
+    const codeHeavy = /\b[a-z][a-z0-9]*_[a-z0-9_]+\b/.test(short);
+    norms.forEach((other, otherIndex) => {
+      if (otherIndex === index || drop.has(otherIndex) || !looksLikeCorrelationPair(other)) return;
+      if (correlationFigureKey(other) !== figures) return;
+      const otherCodes = /\b[a-z][a-z0-9]*_[a-z0-9_]+\b/.test(other);
+      if (codeHeavy && !otherCodes) drop.add(index);
+      else if (codeHeavy === otherCodes && short.length < other.length) drop.add(index);
+    });
+  });
+  // Plain reading first: at most one bare Key-stat, after the reading (TEN-40).
+  const readingIndexes = norms
+    .map((short, index) => ({ short, index }))
+    .filter(({ short, index }) => !drop.has(index) && looksLikeCorrelationReading(short))
+    .map(({ index }) => index);
+  const bareCoeffIndexes = norms
+    .map((short, index) => ({ short, index }))
+    .filter(
+      ({ short, index }) =>
+        !drop.has(index) && looksLikeBareStatLead(short) && looksLikeCorrelationPair(short)
+    )
+    .map(({ index }) => index);
+  if (readingIndexes.length && bareCoeffIndexes.length) {
+    const firstReading = Math.min(...readingIndexes);
+    const before = bareCoeffIndexes.filter(index => index < firstReading);
+    const after = bareCoeffIndexes.filter(index => index >= firstReading);
+    if (after.length) {
+      before.forEach(index => drop.add(index));
+      after.slice(1).forEach(index => drop.add(index));
+    } else {
+      before.slice(0, -1).forEach(index => drop.add(index));
+    }
+  }
+  const kept: string[] = [];
+  const seen = new Set<string>();
+  parts.forEach((part, index) => {
+    if (drop.has(index)) return;
+    const key = norms[index];
+    if (seen.has(key)) return;
+    seen.add(key);
+    kept.push(part);
+  });
+  const readingPos = kept.findIndex(part => looksLikeCorrelationReading(part));
+  const barePos = kept.findIndex(
+    part => looksLikeBareStatLead(part) && looksLikeCorrelationPair(part)
+  );
+  if (readingPos >= 0 && barePos >= 0 && barePos < readingPos) {
+    const swap = kept[barePos];
+    kept[barePos] = kept[readingPos];
+    kept[readingPos] = swap;
+  }
+  return kept.join(' ').trim();
+}
 /** A funnel output opens that output. Other outputs open the table builder. */
 export function outputOpenHref(projectHref: string, kind: string, runId: string): string {
   if (kind === 'Funnel' && runId) {
-    return `${projectHref}/report?pane=outputs&run=${encodeURIComponent(runId)}`;
+    return analysisReportHref(projectHref, runId);
   }
   if (kind === 'Client deck') {
-    // Report editor, first page — not the Outputs pane (no stored analysis summary).
-    return `${projectHref}/report`;
+    // Slides view — not Outputs (no stored analysis summary for a deck job).
+    return clientDeckReportHref(projectHref);
   }
   return `${projectHref}/tables`;
 }
 
-/** Open the Report editor scrolled to the deck's first page. */
+/** Open Report › Outputs on a finished analysis (and highlight that run). */
+export function analysisReportHref(projectHref: string, runId?: string | null): string {
+  if (runId) {
+    return `${projectHref}/report?pane=outputs&run=${encodeURIComponent(runId)}`;
+  }
+  return `${projectHref}/report?pane=outputs`;
+}
+
+/** Open Report › Slides on the page for a pinned analysis (or the deck shell). */
+export function analysisSlideHref(projectHref: string, runId?: string | null): string {
+  if (runId) {
+    return `${projectHref}/report?pane=slides&run=${encodeURIComponent(runId)}`;
+  }
+  return `${projectHref}/report?pane=slides`;
+}
+
+/** Open Report › Slides for a client deck. */
 export function clientDeckReportHref(projectHref: string): string {
-  return `${projectHref}/report`;
+  return `${projectHref}/report?pane=slides`;
 }
 
 /** A weight column code and an empty cautions bullet are not part of the finding. */
-function withoutStrayEnding(text: string): string {
+export function withoutStrayEnding(text: string): string {
   const lines = text.split('\n').filter(line => {
     const trimmed = line.trim();
     if (/^cautions:?$/i.test(trimmed)) return false;
     if (/^[-*•]\s*$/.test(trimmed)) return false;
+    // A trailing "weighted by column_code" line under the reply (TEN-41).
+    if (/^weighted by [A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]*\.?$/i.test(trimmed)) return false;
+    // Footer / table-note copy belongs under the card, not in the lead (TEN-253).
+    if (/^weight:\s*/i.test(trimmed) && /base\s*=/i.test(trimmed)) return false;
+    if (/^95%\s+confidence level\.?$/i.test(trimmed)) return false;
+    if (/^the table note\b/i.test(trimmed)) return false;
+    if (/^weighted by .+\.?$/i.test(trimmed) && !/%/.test(trimmed)) return false;
     return true;
   });
-  return lines
-    .join('\n')
-    .replace(/\s+weighted by [A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]*\.?/gi, '')
-    .replace(/\s*[\(\[]\s*[\)\]]/g, '')
-    .replace(/(\d+\.\d{2,})%/g, (_all, raw: string) => {
-      const number = Number(raw);
-      if (!Number.isFinite(number)) return `${raw}%`;
-      const shown = number.toFixed(1).replace(/\.0$/, '');
-      return `${shown}%`;
-    })
-    .replace(/[ \t]{2,}/g, ' ')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  return (
+    lines
+      .join('\n')
+      .replace(/\s+weighted by [A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]*\.?/gi, '')
+      .replace(/\s+Weight:\s*[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]*\.?/gi, '')
+      // Trailing footer pasted onto the lead: "…95% confidence level. weighted by Design weight"
+      .replace(
+        /(?:\s*[.;])?\s*Weight:\s*[^.;]+(?:;\s*base\s*=\s*[^.;]+)*(?:;\s*effective base\s*=\s*[^.;]+)?(?:;\s*)?95%\s+confidence level\.?/gi,
+        ''
+      )
+      .replace(/(?:\s*[.;])?\s*95%\s+confidence level\.?/gi, '')
+      .replace(/(?:\s*[.;])?\s*weighted by [^.\n%]+\.?$/gi, '')
+      .replace(/(?:\s*[.;])?\s*The table note\b[^.\n]*\.?/gi, '')
+      .replace(/\s*Cautions:?\s*[-*•]?\s*$/gi, '')
+      .replace(/\s*[\(\[]\s*[\)\]]/g, '')
+      .replace(/(\d+\.\d{2,})%/g, (_all, raw: string) => {
+        const number = Number(raw);
+        if (!Number.isFinite(number)) return `${raw}%`;
+        const shown = number.toFixed(1).replace(/\.0$/, '');
+        return `${shown}%`;
+      })
+      // U/H half-integers match the Test table: 1086523.500 → 1086523.5
+      .replace(
+        /\b([UH])\s*=\s*(-?\d+)\.(\d{2,})\b/g,
+        (_all, name: string, whole: string, frac: string) => {
+          const trimmed = frac.replace(/0+$/, '');
+          if (!trimmed) return `${name} = ${whole}`;
+          if (trimmed === '5' && frac.replace(/5/, '').replace(/0/g, '') === '') {
+            return `${name} = ${whole}.5`;
+          }
+          return `${name} = ${whole}.${trimmed}`;
+        }
+      )
+      .replace(/[ \t]{2,}/g, ' ')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
+  );
 }
 
 function summaryLine(
   results?: { summary?: Record<string, unknown> | null; result?: Record<string, unknown> }[]
 ): string {
   const lines: string[] = [];
+  const seen = new Set<string>();
+  const push = (line: string) => {
+    const text = line.trim();
+    if (!text || !/[A-Za-z]/.test(text) || !/\d/.test(text)) return;
+    // The default summarize stub is the procedure name; it is not a lead.
+    if (isInvalidContractLead(text)) return;
+    if (
+      /^(banner_table|brand_duplication|paired_brand_test|rake|frequencies|funnel|nps|chi_square|descriptives)\b/i.test(
+        text
+      )
+    )
+      return;
+    if (/flags:\s*\w/i.test(text) || /building the table/i.test(text)) return;
+    if (seen.has(text)) return;
+    seen.add(text);
+    lines.push(text);
+  };
   for (const item of results || []) {
     const nested =
       item?.result && typeof item.result === 'object' && !Array.isArray(item.result)
-        ? (item.result.summary as Record<string, unknown> | undefined)
+        ? (item.result as Record<string, unknown>)
         : undefined;
-    const summary = item?.summary || nested;
-    const line = typeof summary?.line === 'string' ? summary.line.trim() : '';
-    if (!line || !/[A-Za-z]/.test(line) || !/\d/.test(line)) continue;
-    // The default summarize stub is the procedure name; it is not a lead.
-    if (/^(banner_table|rake|frequencies|funnel|nps)\b/i.test(line)) continue;
-    lines.push(line);
+    const nestedSummary =
+      nested && nested.summary && typeof nested.summary === 'object'
+        ? (nested.summary as Record<string, unknown>)
+        : undefined;
+    const summary = item?.summary || nestedSummary;
+    if (typeof summary?.line === 'string') push(summary.line);
+    if (typeof summary?.statistic === 'string') push(summary.statistic);
+    // Finished client decks stamp Done · N slides on answer_markdown; salvage it
+    // when the model reply failed and summary.line was still mid-build.
+    if (
+      nested &&
+      (nested.procedure === 'build_client_deck' ||
+        (item as { name?: string; procedure?: string }).name === 'build_client_deck' ||
+        (item as { procedure?: string }).procedure === 'build_client_deck') &&
+      typeof nested.answer_markdown === 'string'
+    ) {
+      push(String(nested.answer_markdown));
+    }
+    // Report answer is the same contract when the summary line was stripped.
+    for (const layer of [item?.result, nested]) {
+      if (!layer || typeof layer !== 'object') continue;
+      const report = (layer as { report?: unknown }).report;
+      if (!report || typeof report !== 'object') continue;
+      const block = report as { answer_from_result?: unknown; answer?: unknown };
+      if (block.answer_from_result === true && typeof block.answer === 'string') {
+        push(block.answer);
+      }
+    }
+    // TEN-242: empty line with a finished table still yields a readable lead.
+    if (!lines.length && summary && typeof summary === 'object') {
+      const tables = Array.isArray(summary.table) ? summary.table : [];
+      for (const table of tables) {
+        if (!table || typeof table !== 'object') continue;
+        const rows = Array.isArray((table as { rows?: unknown }).rows)
+          ? ((table as { rows: unknown[] }).rows as unknown[])
+          : [];
+        const bits: string[] = [];
+        for (const row of rows.slice(0, 6)) {
+          if (!Array.isArray(row) || row.length < 2) continue;
+          const label = String(row[0] ?? '').trim();
+          const value = String(row[1] ?? '').trim();
+          if (!label || !value || !/\d/.test(value)) continue;
+          if (/^(total|base|missing)$/i.test(label)) continue;
+          bits.push(`${label} ${value}`);
+        }
+        if (bits.length) push(bits.join('; ') + '.');
+      }
+    }
   }
   if (!lines.length) return '';
-  // Prefer a line that quotes a share or count over a weight-only sentence.
-  const withFigure = lines.find(line => /%|thousand|target|met|missed/i.test(line));
-  return withFigure || lines[0];
+  // A share or rake finding beats a weight-only companion. Comparison and
+  // correlation lines have no % — keep every structured contract in order.
+  const withFigure = lines.filter(line =>
+    /%|thousand|\d[\d,]*\.?\d*\s*k\b|target|met|missed/i.test(line)
+  );
+  if (withFigure.length) return withFigure.join(' ');
+  return lines.join(' ');
 }
 
 /** Subject before the statistic on a structured lead, e.g. "Satisfaction by Brand". */
@@ -563,11 +1049,33 @@ export function outputTitle(
   const items = analysisItems(results);
   if (preferredProcedure(items) === 'funnel') return 'Funnel';
   if (preferredProcedure(items) === 'brand_duplication') return 'Duplication';
+  if (preferredProcedure(items) === 'turf') return 'TURF';
+  // Share tables for skipped categoricals must not rename a descriptives card.
+  if (preferredProcedure(items) === 'descriptives') return 'Descriptives';
   const questions = frequencyQuestions(results).map(question =>
     titledWithQuestion(question, columns)
   );
-  if (questions.length) return questions.join(', ');
+  if (questions.length === 1) return questions[0];
+  if (questions.length > 1) {
+    const stems = questions.map(question =>
+      question.includes(':') ? question.split(':', 1)[0].trim() : question
+    );
+    const shared =
+      stems.every(stem => stem.toLowerCase() === stems[0].toLowerCase()) && stems[0]
+        ? stems[0]
+        : questions[0];
+    return `${shared} and ${questions.length - 1} more`;
+  }
   const preferred = preferredProcedure(items);
+  if (preferred === 'rake' || preferred === 'poststratify') {
+    for (const item of items) {
+      if (procedureOf(item) !== preferred) continue;
+      const title = summaryOf(item).title;
+      if (typeof title === 'string' && title.trim() && !isLeadSentence(title)) {
+        return cardTitleText(title.trim());
+      }
+    }
+  }
   for (const item of items) {
     if (procedureOf(item) === 'compute' && preferred && preferred !== 'compute') continue;
     const fromResult = subjectFromStructuredAnswer(structuredAnswerOnResult(item));
@@ -579,7 +1087,10 @@ export function outputTitle(
         : {};
     const title = summaryOf(item).title ?? result.title ?? nested.title;
     if (typeof title === 'string' && PROCEDURE_TITLE.test(title.trim())) continue;
-    if (typeof title === 'string' && title.trim() && !isLeadSentence(title)) {
+    const keepLongTitle =
+      typeof title === 'string' &&
+      (isTableCrossTitle(title) || procedureOf(item) === 'banner_table');
+    if (typeof title === 'string' && title.trim() && (keepLongTitle || !isLeadSentence(title))) {
       const shown = titledWithQuestion(title, columns);
       const kindName = (
         KIND_LABELS[procedureOf(item)] ||
@@ -589,10 +1100,10 @@ export function outputTitle(
       if (kindName && shown.toLowerCase().startsWith(kindName) && shown.split(/\s+/).length > 2) {
         continue;
       }
-      if (isQuestion(shown)) return shown;
+      if (isQuestion(shown) || keepLongTitle) return cardTitleText(shown);
       const fromColumn = questionFromBody(bodyOf(item), columns);
-      if (fromColumn) return fromColumn;
-      if (shown.trim()) return shown;
+      if (fromColumn) return cardTitleText(fromColumn);
+      if (shown.trim()) return cardTitleText(shown);
     }
     const body = bodyOf(item);
     const measure = first(body, [
@@ -678,7 +1189,9 @@ export function outputBaseNote(answer: string): string {
 /** A result citation the server did not fill. The table comes from the result, not this token. */
 export function withoutResultTokens(answer: string): string {
   return String(answer || '')
+    .replace(/\{\{[^}]+\}\}/g, '')
     .replace(/\{+\s*table:\s*[^{}\n]+\}+/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
@@ -732,6 +1245,61 @@ function succeeded(item: ToolResult): boolean {
   return nested.ok !== false && !nested.error;
 }
 
+/** Finished standout themes mean the scan landed (Paper 14b) — never keep Building up. */
+function itemHasFinishedThemes(item: ToolResult): boolean {
+  const nested = item.result || {};
+  const book =
+    nested.result && typeof nested.result === 'object'
+      ? (nested.result as Record<string, unknown>)
+      : nested;
+  const summary = summaryOf(item);
+  for (const source of [book, nested, summary]) {
+    const themes = (source as Record<string, unknown>).themes;
+    if (Array.isArray(themes) && themes.length > 0) return true;
+  }
+  return false;
+}
+
+/** True while a 202-queued analysis has not written its finished book (TEN-269 / 14b). */
+export function isAnalysisPending(results: ToolResult[] | undefined): boolean {
+  return analysisItems(results).some(item => {
+    if (!succeeded(item)) return false;
+    // Themes / finished book clear a stale pending flag so the Building card drops.
+    if (itemHasFinishedThemes(item)) return false;
+    const nested = item.result || {};
+    const summary = summaryOf(item);
+    if (summary.pending === true || nested.pending === true) return true;
+    const status = String(nested.status || '').toLowerCase();
+    return status === 'pending' || status === 'running';
+  });
+}
+
+/** Plain worker failure for the chat Retry card (TEN-269). */
+export function analysisFailureMessage(results: ToolResult[] | undefined): string {
+  for (const item of analysisItems(results)) {
+    const nested = item.result || {};
+    const summary = summaryOf(item);
+    const failed =
+      item.ok === false ||
+      Boolean(item.error) ||
+      nested.ok === false ||
+      Boolean(nested.error) ||
+      String(nested.status || '').toLowerCase() === 'failed';
+    if (!failed) continue;
+    const detail = String(
+      summary.error ||
+        summary.line ||
+        nested.error ||
+        nested.message ||
+        item.error ||
+        'The analysis did not finish.'
+    ).trim();
+    if (detail && !/model call failed|this turn stopped/i.test(detail)) return detail;
+    return detail || 'The analysis did not finish.';
+  }
+  return '';
+}
+
 /** Saved run ids on this turn, for the server exports. A failed step is not an output. */
 export function outputRunIds(results: ToolResult[] | undefined): string[] {
   const items = analysisItems(results).filter(succeeded);
@@ -762,15 +1330,43 @@ export function hasSummaryTable(results: ToolResult[] | undefined): boolean {
   });
 }
 
+function hasStandoutThemes(results: ToolResult[] | undefined): boolean {
+  return analysisItems(results).some(item => {
+    if (procedureOf(item) !== 'standout_stats' || !succeeded(item)) return false;
+    const nested = item.result || {};
+    const book =
+      nested.result && typeof nested.result === 'object'
+        ? (nested.result as Record<string, unknown>)
+        : nested;
+    const summary = summaryOf(item);
+    const themes = book.themes || summary.themes;
+    return Array.isArray(themes) && themes.length > 0;
+  });
+}
+
 /** The output card is a successful result. A failed turn stays in the thread. */
 export function outputCardReady(
   turn: { status?: string; tool_results?: ToolResult[] } | null | undefined,
   plan: boolean
 ): boolean {
-  if (!turn || turn.status !== 'ok') return false;
+  if (!turn) return false;
+  // TEN-242: model-unavailable with a finished table still opens the card (Paper 14b).
+  const statusOk = turn.status === 'ok' || turn.status === 'llm_unavailable';
+  if (!statusOk) return false;
+  // TEN-269 / Paper 14b: a pending run id must not open an empty Output card.
+  if (isAnalysisPending(turn.tool_results)) return false;
   // A plan with no table yet is still the approval card. A table in the stream opens the panel.
   if (plan) return hasSummaryTable(turn.tool_results);
-  if (outputRunIds(turn.tool_results).length > 0 || hasSummaryTable(turn.tool_results)) return true;
+  if (hasSummaryTable(turn.tool_results) || hasStandoutThemes(turn.tool_results)) return true;
+  const runIds = outputRunIds(turn.tool_results);
+  if (runIds.length > 0) {
+    // Standout without themes is still building or empty — wait for the poll.
+    const onlyStandout = analysisItems(turn.tool_results).every(
+      item => procedureOf(item) === 'standout_stats'
+    );
+    if (onlyStandout) return false;
+    return true;
+  }
   // Finished deck with a download (or pending job id) still gets the chat card.
   return (turn.tool_results || []).some(item => {
     if (procedureOf(item) !== 'build_client_deck') return false;

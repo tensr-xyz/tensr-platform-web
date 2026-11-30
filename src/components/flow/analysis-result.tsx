@@ -9,11 +9,19 @@ import { formatDecimalText } from '@/components/flow/result-tables';
 import { guardUserText } from '@/components/flow/chat-output';
 import { fetchAnalysisRun, R_CHECK_POLL_MS, rCheckPhase } from '@/lib/analysis-runs';
 import { loadOutputPreferences, OUTPUT_PREFERENCES_EVENT } from '@/lib/output-preferences';
-import { exportTableAsCSV, exportTableAsImage } from '@/utils/table-export';
+import { exportTableAsImage } from '@/utils/table-export';
 import { appendResultToDeck, exportResultAsPptx } from '@/lib/output-pptx';
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import { AgentInlineChart } from '@/components/organisms/agent-inline-chart';
 import { exportSvgElementAsPng } from '@/utils/chart-export';
+import { ExplainThisPanel } from '@/components/flow/explain-this-panel';
+import { DuplicationPanel, type DuplicationPanelData } from '@/components/flow/duplication-panel';
+import {
+  StandoutStatsPanel,
+  standoutMetaLine,
+  type StandoutPanelData,
+} from '@/components/flow/standout-stats-panel';
+import { workbookFromRunDocument } from '@/components/flow/export-dialog';
 
 /** Column role for a theme table so the count, share, and quote each keep their own space. */
 export function quoteColumnFit(header: string): 'count' | 'share' | 'quote' | 'label' {
@@ -39,6 +47,11 @@ export function AnalysisResult({
   projectId,
   templateName,
   templateBase64,
+  duplication,
+  standout,
+  audience,
+  onStandoutAddProfileSlide,
+  onStandoutCompare,
 }: {
   lead?: string;
   tables: RunTable[];
@@ -53,6 +66,11 @@ export function AnalysisResult({
   projectId?: string;
   templateName?: string;
   templateBase64?: string;
+  duplication?: DuplicationPanelData;
+  standout?: StandoutPanelData;
+  audience?: string;
+  onStandoutAddProfileSlide?: () => void;
+  onStandoutCompare?: () => void;
 }) {
   const [places, setPlaces] = useState(() =>
     typeof window === 'undefined' ? 1 : loadOutputPreferences().decimalPlaces
@@ -63,7 +81,35 @@ export function AnalysisResult({
   const [exportBusy, setExportBusy] = useState('');
   const card = useRef<HTMLDivElement>(null);
   const download = (kind: 'xlsx' | 'png') => {
-    if (kind === 'png' && charts.length) {
+    if (kind === 'xlsx') {
+      if (!tables.length) {
+        setExportNote('This output has no table to put in Excel.');
+        return;
+      }
+      const stem =
+        tables
+          .find(table => table.title)
+          ?.title?.replace(/[^\w.-]+/g, '-')
+          .slice(0, 40) || 'table';
+      runExport('xlsx', () =>
+        workbookFromRunDocument(
+          {
+            title: stem,
+            op: 'table',
+            summary: leadText || '',
+            base: null,
+            createdAt: new Date().toISOString(),
+            tables,
+            checks: checks || [],
+            script: script || '',
+          },
+          stem,
+          { datasetId }
+        )
+      );
+      return;
+    }
+    if (charts.length) {
       const svg = card.current?.querySelector('.analysis-charts svg, svg');
       if (svg instanceof SVGSVGElement) {
         const title = 'title' in charts[0] ? String(charts[0].title || 'chart') : 'chart';
@@ -73,10 +119,6 @@ export function AnalysisResult({
     }
     const table = card.current?.querySelector('table');
     if (!(table instanceof HTMLElement)) return;
-    if (kind === 'xlsx') {
-      exportTableAsCSV(table, { filename: 'table' });
-      return;
-    }
     void exportTableAsImage(table, { filename: 'table' });
   };
   const runExport = (name: string, action: () => Promise<void>) => {
@@ -84,7 +126,13 @@ export function AnalysisResult({
     setExportNote('');
     void action()
       .then(() =>
-        setExportNote(name === 'pptx' ? 'PowerPoint slide downloaded.' : 'Added to the deck.')
+        setExportNote(
+          name === 'pptx'
+            ? 'PowerPoint slide downloaded.'
+            : name === 'xlsx'
+              ? 'Excel table downloaded.'
+              : 'Added to the deck.'
+        )
       )
       .catch(err =>
         setExportNote(err instanceof Error ? err.message : 'The export did not finish.')
@@ -133,18 +181,22 @@ export function AnalysisResult({
   const shownStatement =
     guardUserText(rawStatement || '') ||
     (shownCheck === 'mismatch' || shownCheck === 'not_verified' ? 'The check did not match.' : '');
+  // "unknown" means R did not stamp this table. Do not put "Check not run" on the
+  // footnote while a Checks fold may list explanatory notes (TEN-249).
+  // Pending stays off the footnote once the reply has landed (TEN-245) — poll still
+  // upgrades to "Checked in R" / mismatch when the verification finishes.
   const checkLabel =
     shownCheck === 'pending'
-      ? 'R check running'
+      ? ''
       : shownCheck === 'mismatch' || shownCheck === 'not_verified'
         ? 'R mismatch'
         : shownCheck === 'unknown'
-          ? 'Check not run for this table'
+          ? ''
           : shownCheck
             ? 'Checked in R'
             : '';
   const checkDetail =
-    shownCheck === 'unknown'
+    shownCheck === 'unknown' || shownCheck === 'pending'
       ? ''
       : shownStatement && shownStatement !== 'R check unavailable.'
         ? ` · ${shownStatement}`
@@ -158,11 +210,39 @@ export function AnalysisResult({
           .filter(Boolean)
           .join('\n')
       : lead;
-  const foot = [footnote, checkNote].filter(Boolean).join(' · ');
-  if (!leadText && !tables.length && !charts.length && !foot) return null;
+  const foot = duplication || standout ? '' : [footnote, checkNote].filter(Boolean).join(' · ');
+  if (!leadText && !tables.length && !charts.length && !foot && !duplication && !standout) {
+    return null;
+  }
+  const explainTitle =
+    (duplication ? 'Duplication' : '') ||
+    (standout ? 'Standout stats' : '') ||
+    tables.find(table => table.title)?.title ||
+    (charts[0] && 'title' in charts[0] ? String(charts[0].title || '') : '') ||
+    'This output';
+  const shownTables = duplication || standout ? [] : tables;
+  const splitLead = leadText
+    ? leadText
+        .split(/\n\n+/)
+        .map(part => part.trim())
+        .filter(Boolean)
+    : [];
+  const standoutHeadline = standout
+    ? String(standout.lead || '').trim() || (splitLead.length ? splitLead[0] : leadText || '')
+    : '';
+  const headline = duplication && splitLead.length > 1 ? splitLead[0] : '';
+  const bodyLead = duplication && splitLead.length > 1 ? splitLead.slice(1).join('\n\n') : leadText;
   return (
     <div className="analysis-result" ref={card}>
-      {tables.length || charts.length ? (
+      <ExplainThisPanel
+        title={explainTitle}
+        lead={leadText}
+        footnote={footnote}
+        checks={checks}
+        projectId={projectId}
+        datasetId={datasetId}
+      />
+      {shownTables.length || charts.length ? (
         <div className="analysis-export">
           <Button type="button" className="flow-btn" onClick={() => setExportOpen(open => !open)}>
             {exportOpen ? 'Close export' : 'Export'}
@@ -221,6 +301,7 @@ export function AnalysisResult({
                   type="button"
                   className="flow-btn"
                   role="menuitem"
+                  disabled={Boolean(exportBusy)}
                   onClick={() => download('xlsx')}
                 >
                   Excel table
@@ -239,7 +320,49 @@ export function AnalysisResult({
           ) : null}
         </div>
       ) : null}
-      {leadText ? (
+      {duplication ? (
+        <div className="duplication-output">
+          <div className="duplication-meta">
+            <span className="duplication-badge">Duplication</span>
+            <span className="duplication-meta-line">
+              {[
+                audience?.trim() || 'All respondents',
+                'weighted to people',
+                checkLabel || undefined,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+          </div>
+          {headline ? <p className="duplication-headline">{headline}</p> : null}
+          {bodyLead ? (
+            <div className="analysis-lead duplication-lead">
+              <FlowMarkdown>{bodyLead}</FlowMarkdown>
+            </div>
+          ) : null}
+          <DuplicationPanel
+            panel={duplication}
+            rCheck={shownCheck}
+            rStatement={shownStatement}
+            audience={audience}
+          />
+        </div>
+      ) : null}
+      {standout && !duplication ? (
+        <div className="standout-stats-output" data-testid="standout-stats-output">
+          <div className="standout-stats-meta">
+            <span className="standout-stats-badge">Standout stats</span>
+            <span className="standout-stats-meta-line">{standoutMetaLine(standout)}</span>
+          </div>
+          {standoutHeadline ? <p className="standout-stats-headline">{standoutHeadline}</p> : null}
+          <StandoutStatsPanel
+            panel={standout}
+            onAddProfileSlide={onStandoutAddProfileSlide}
+            onCompare={onStandoutCompare}
+          />
+        </div>
+      ) : null}
+      {!duplication && !standout && leadText ? (
         <div className="analysis-lead">
           <FlowMarkdown>{leadText}</FlowMarkdown>
         </div>
@@ -254,7 +377,7 @@ export function AnalysisResult({
           ))}
         </div>
       ) : null}
-      {tables.map((table, index) => {
+      {shownTables.map((table, index) => {
         const columns = Array.isArray(table.columns) ? table.columns : [];
         const rows = Array.isArray(table.rows) ? table.rows : [];
         if (!columns.length || !rows.length) return null;
@@ -306,7 +429,7 @@ export function AnalysisResult({
         );
       })}
       {foot ? <p className="flow-muted analysis-footnote">{foot}</p> : null}
-      {checks && checks.length ? (
+      {!duplication && checks && checks.length ? (
         <div className="analysis-fold">
           <Button type="button" className="flow-btn" onClick={() => setChecksOpen(open => !open)}>
             {checksOpen ? 'Hide checks' : `Checks (${checks.length})`}

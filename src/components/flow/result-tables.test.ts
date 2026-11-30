@@ -6,6 +6,7 @@ import {
   resultFootnote,
   resultViewFromToolResults,
   shownCount,
+  shownMetric,
   weightChipName,
   weightNote,
   withoutEngineCopies,
@@ -236,6 +237,46 @@ describe('result tables', () => {
     );
   });
 
+  it('TEN-249: frequencies skip Descriptives and keep multi-select notes off Checks', () => {
+    const view = resultViewFromToolResults({
+      procedure: 'frequencies',
+      describe: {
+        mean: { topic_a: 1 },
+        std: { topic_a: 0 },
+        '50%': { topic_a: 1 },
+        min: { topic_a: 1 },
+        max: { topic_a: 1 },
+        count: { topic_a: 5 },
+      },
+      frequency_tables: [
+        {
+          title: 'Frequency Table: What topics do you keep informed about?',
+          columns: ['Label', 'Count', '% of respondents'],
+          multiple_response: true,
+          mr_base: 'percent_of_respondents',
+          notes: [
+            'Percent of respondents who selected each option. People may select more than one, so percents need not sum to 100.',
+          ],
+          rows: [
+            ['General health', '5', '62.5'],
+            ['Base', '8', '100'],
+          ],
+        },
+      ],
+      report: {
+        r_syntax_verification: {
+          kind: 'unknown',
+          statement: 'Check not run for this table.',
+        },
+      },
+    });
+    expect(view.tables.map(table => table.title)).not.toContain('Descriptives');
+    expect(view.tables.some(table => table.columns.includes('Mean'))).toBe(false);
+    expect(view.checks).toEqual([]);
+    expect(view.baseDetail || '').toContain('Percent of respondents who selected');
+    expect(view.rCheck).toBe('unknown');
+  });
+
   it('TEN-214: unweighted frequency bases say Unweighted, not Weighted (0 weighted)', () => {
     const view = resultViewFromToolResults({
       procedure: 'frequencies',
@@ -261,17 +302,21 @@ describe('result tables', () => {
     expect(view.weight).toBe('');
   });
 
-  it('states the audience definition, the wave, and the source', () => {
+  it('states the audience definition, the wave, the source, and the test', () => {
     const view = resultViewFromToolResults({
       result: {
         audience_label: 'Regular readers',
         audience_definition: 'People who read weekly',
+        audience_filter: { column: 'freq', op: '=', value: 'weekly' },
+        audience_columns: ['freq'],
         wave_label: 'Wave 2',
         source_label: 'readers.sav',
+        test_label: 'Paired test between titles',
       },
     });
     expect(view.audience).toBe('Regular readers');
     expect(view.audienceDefinition).toBe('People who read weekly');
+    expect(view.test).toBe('Paired test between titles');
     const foot = resultFootnote(view, 'Unweighted base 40.', 'Frequencies');
     expect(foot).toContain('Audience: Regular readers — People who read weekly');
     expect(foot).toContain('Wave: Wave 2');
@@ -303,6 +348,68 @@ describe('result tables', () => {
     expect(resultFootnote(used, '', 'Crosstab')).toContain(
       'Audience: Decision makers — Either of two roles'
     );
+  });
+
+  it('does not stamp a leftover audience or filter on a full-sample table', () => {
+    const cases = [
+      {
+        name: 'stale audience_label only',
+        input: {
+          audience_label: 'UK HNW travellers',
+          filter_text: 'Country = United Kingdom',
+          weight: { column: 'pop_w', unweighted_n: 25000, weighted_n: 47_000_000 },
+        },
+      },
+      {
+        name: 'audience_columns unused and stale filter_text',
+        input: {
+          audience_label: 'Institutional buyers',
+          audience_columns: ['segment'],
+          filter_text: 'Market = United States',
+          banner_column: 'region',
+        },
+      },
+      {
+        name: 'empty audience_columns with prior filter string',
+        input: {
+          audience_label: 'Weekly readers',
+          audience_columns: [],
+          filter_text: 'Readership = Weekly',
+        },
+      },
+    ];
+    for (const sample of cases) {
+      const view = resultViewFromToolResults(sample.input);
+      const foot = resultFootnote(view, '', 'Crosstab');
+      expect(foot).not.toContain('Audience:');
+      expect(foot).not.toContain('Filter:');
+      expect(view.audience).toBeFalsy();
+      expect(view.filter).toBeFalsy();
+    }
+  });
+
+  it('names an audience used as a Total|Audience banner column', () => {
+    const view = resultViewFromToolResults({
+      audience_label: 'Institutional',
+      audience_description: 'Market is United States',
+      audience_columns: ['market'],
+      audience_filter: { column: 'market', op: '=', value: '1' },
+      row_filters: [],
+      banner: [
+        { id: 'total', label: 'Total' },
+        {
+          id: 'audience',
+          label: 'Institutional',
+          filter: { column: 'market', op: '=', value: '1' },
+        },
+      ],
+    });
+    expect(view.audience).toBe('Institutional');
+    expect(view.audienceDefinition).toBe('Market is United States');
+    expect(resultFootnote(view, '', 'Crosstab')).toContain(
+      'Audience: Institutional — Market is United States'
+    );
+    expect(resultFootnote(view, '', 'Crosstab')).not.toContain('Filter:');
   });
 
   it('prefers a labelled filter over an earlier column code', () => {
@@ -346,7 +453,7 @@ describe('result tables', () => {
 
   it('adds the base, the weight, the effective n, and a small-base caution', () => {
     const note =
-      'Weight: Sample weight; base = 2 (of 3, 1 missing); effective base = 1.8 (90%); 95% confidence level. East n = 2: treat this base with caution.';
+      'Weight: Sample weight; base = 2 (of 3, 1 missing); effective base = 2 (90%); 95% confidence level. East n = 2: treat this base with caution.';
     const view = resultViewFromToolResults({
       summary: {
         table: [
@@ -361,7 +468,7 @@ describe('result tables', () => {
     });
     expect(view.baseDetail).toBe(note);
     expect(resultFootnote(view, 'Base 2', 'NPS')).toContain('base = 2 (of 3, 1 missing)');
-    expect(resultFootnote(view, 'Base 2', 'NPS')).toContain('effective base = 1.8 (90%)');
+    expect(resultFootnote(view, 'Base 2', 'NPS')).toContain('effective base = 2 (90%)');
     expect(resultFootnote(view, 'Base 2', 'NPS')).toContain('95% confidence level');
     expect(resultFootnote(view, 'Base 2', 'NPS')).toContain(
       'East n = 2: treat this base with caution.'
@@ -497,6 +604,32 @@ describe('result tables', () => {
     const grouped = view.tables[1];
     expect(grouped.rows).toHaveLength(2);
     expect(grouped.rows.some(row => row.includes('74.0'))).toBe(false);
+  });
+
+  it('keeps an unweighted cluster footer when the project has a design weight', () => {
+    const view = resultViewFromToolResults({
+      result: {
+        test: 'cluster_analysis',
+        n_cases: 500,
+        n_input: 500,
+        resolved_weight: 'none',
+        weight: {
+          column: null,
+          weight_aware: false,
+          ran_unweighted: true,
+          note: 'Cluster Analysis ran unweighted; weighted Cluster Analysis is not available yet.',
+        },
+        cluster_sizes: { '0': 141, '1': 206, '2': 153 },
+      },
+    });
+    expect(view.weight).toBe('Unweighted');
+    expect(view.baseDetail).toMatch(/^Weight: Unweighted;/);
+    expect(view.baseDetail).not.toContain('Design weight');
+    expect(
+      resultFootnote(view, '', 'Cluster Analysis', [
+        { name: 'design_weight', label: 'Design weight' },
+      ])
+    ).toMatch(/Weight: Unweighted/);
   });
 
   it('says the footnote weight is the one named in the study brief', () => {
@@ -850,6 +983,99 @@ describe('result tables', () => {
     expect(view.script).toContain('nrow(df)');
   });
 
+  it('formats universe thousands compactly in the footnote (TEN-245)', () => {
+    const view = resultViewFromToolResults({
+      op: 'banner_table',
+      result: {
+        title: 'Reach',
+        weight: { column: 'pop_weight', universe_thousands: 105700.0 },
+        banner_columns: [{ id: 'total', label: 'Total' }],
+        rows: [
+          {
+            kind: 'value',
+            label: 'Title A',
+            cells: [{ banner_id: 'total', percent: 23.0, projected_thousands: 24497.6 }],
+          },
+        ],
+      },
+    });
+    expect(view.universeThousands).toBe(105700);
+    expect(resultFootnote(view, '', 'Crosstab')).toContain('Universe 105,700k');
+    expect(resultFootnote(view, '', 'Crosstab')).not.toContain('thousand');
+    expect(view.tables[0].rows[0]).toContain('24,498');
+  });
+
+  it('reads the banner screen grid and builds a table from a stored book', () => {
+    const fromScreen = resultViewFromToolResults({
+      procedure: 'banner_table',
+      summary: {
+        line: 'The weighted base for this table is 12.5 thousand (unweighted 40).',
+        screen: {
+          title: 'Read or visited',
+          columns: ['Item', '%', 'People (000s)'],
+          rows: [['Global Ledger', '41.2%', '12.5']],
+        },
+      },
+    });
+    expect(fromScreen.tables[0].title).toBe('Read or visited');
+    expect(fromScreen.tables[0].rows[0]).toEqual(['Global Ledger', '41.2%', '12.5']);
+    const fromBook = resultViewFromToolResults({
+      op: 'banner_table',
+      result: {
+        title: 'Read or visited',
+        banner_columns: [{ id: 'total', label: 'Total' }],
+        rows: [
+          {
+            kind: 'value',
+            label: 'Read or visited: Global Ledger',
+            cells: [{ banner_id: 'total', percent: 41.2, projected_thousands: 12.5 }],
+          },
+        ],
+      },
+    });
+    expect(fromBook.tables[0].rows[0][0]).toBe('Global Ledger');
+    expect(fromBook.tables[0].columns).toContain('People (000s)');
+    // TEN-245: dedicated 000s column is a whole number with separators.
+    expect(fromBook.tables[0].rows[0]).toEqual(['Global Ledger', '41.2%', '13']);
+
+    const fromMultiStub = resultViewFromToolResults({
+      op: 'banner_table',
+      result: {
+        title: 'Awareness',
+        banner_columns: [{ id: 'total', label: 'Total' }],
+        rows: [
+          {
+            kind: 'header',
+            label: 'Have you heard of North Roasters?',
+            cells: [],
+          },
+          {
+            kind: 'value',
+            label: 'Yes',
+            cells: [{ banner_id: 'total', percent: 50.0, projected_thousands: 12.5 }],
+          },
+          {
+            kind: 'header',
+            label: 'Have you heard of South Brew?',
+            cells: [],
+          },
+          {
+            kind: 'value',
+            label: 'Yes',
+            cells: [{ banner_id: 'total', percent: 40.0, projected_thousands: 10.0 }],
+          },
+        ],
+      },
+    });
+    expect(fromMultiStub.tables[0].rows.map(row => row[0])).toEqual([
+      'Have you heard of North Roasters?',
+      'Yes',
+      'Have you heard of South Brew?',
+      'Yes',
+    ]);
+    expect(fromMultiStub.tables[0].rows[0].slice(1)).toEqual(['', '']);
+  });
+
   it('shows the new column and not a preview of the whole file', () => {
     const view = resultViewFromToolResults({
       derived: {
@@ -877,12 +1103,29 @@ describe('result tables', () => {
     expect(view.tables[0].rows[0][0]).toBe('Agree or above');
     expect(weightNote('none')).toBe('Unweighted');
     expect(weightChipName('', 'none', [])).toBe('Unweighted');
+    expect(weightChipName('Unweighted', 'Projection weight (people)', [])).toBe('Unweighted');
+    expect(weightChipName('none', 'Projection weight (people)', [])).toBe('Unweighted');
     expect(
       weightChipName('design_weight', 'none', [{ name: 'design_weight', label: 'Design weight' }])
     ).toBe('Design weight');
+    expect(
+      resultViewFromToolResults({
+        result: {
+          method: 'spearman',
+          resolved_weight: 'none',
+          columns: ['a', 'b'],
+          matrix: { a: { a: 1, b: 0.1 }, b: { a: 0.1, b: 1 } },
+          p_values: { a: { b: 0.5 }, b: { a: 0.5 } },
+          n: 40,
+        },
+      }).weight
+    ).toBe('Unweighted');
     expect(weightNote('weight_5', [{ name: 'weight_5', label: 'Raked weight [weight_5]' }])).toBe(
       'Weight: Raked weight'
     );
+    expect(shownMetric('Weight', 'proj_weight')).toBe('Weighted');
+    expect(shownMetric('Weight', 'Projection weight (people)')).toBe('Projection weight (people)');
+    expect(shownMetric('Weight', 'none')).toBe('Unweighted');
     expect(
       resultViewFromToolResults({
         result: {
@@ -1003,6 +1246,49 @@ describe('rank comparison tables', () => {
     ]);
     expect(tables.map(table => table.title)).toEqual(['Groups', 'Test']);
   });
+
+  it('drops rank Groups/Test/Pairwise when an ANOVA source table is present', () => {
+    const tables = withoutEngineCopies([
+      {
+        title: 'Trust by market',
+        columns: ['Group', 'Unweighted n', 'Weighted n', 'Mean', 'Status'],
+        rows: [['United States', '1500', '2400000', '4.2', 'included']],
+      },
+      {
+        title: 'ANOVA',
+        columns: ['Source', 'SS', 'df', 'MS', 'F', 'p', 'η²'],
+        rows: [['Between Groups', '12', '2', '6', '6.2', '0.004', '0.18']],
+      },
+      {
+        title: 'Groups',
+        columns: ['Group', 'n', 'Mean'],
+        rows: [['1.0', '2400000', '4.2']],
+      },
+      {
+        title: 'Test',
+        columns: ['Statistic', 'Value'],
+        rows: [
+          ['p', '0.004'],
+          ['Effect size', '0.18'],
+        ],
+      },
+      {
+        title: 'Pairwise',
+        columns: ['Group', 'Group', 'U', 'p', 'Adjusted p'],
+        rows: [['1.0', '2.0', '—', '—', '0.03']],
+      },
+      {
+        title: 'Post hoc (tukey)',
+        columns: ['Group', 'Compared with', 'Difference', 'p'],
+        rows: [['United States', 'United Kingdom', '1.1', '0.03']],
+      },
+    ]);
+    expect(tables.map(table => table.title)).toEqual([
+      'Trust by market',
+      'ANOVA',
+      'Post hoc (tukey)',
+    ]);
+  });
 });
 
 describe('mean comparison tables', () => {
@@ -1099,6 +1385,67 @@ describe('mean comparison tables', () => {
     const pairs = view.tables.find(table => table.title.startsWith('Post hoc'));
     expect(pairs?.rows[0].slice(0, 2)).toEqual(['Female', 'Male']);
   });
+
+  it('TEN-41: Pairwise comparisons baked with codes become value labels', () => {
+    const view = resultViewFromToolResults({
+      result: {
+        group_descriptives: [
+          { group: '1.0', label: 'United States', n: 40, mean: 4.9 },
+          { group: '2.0', label: 'United Kingdom', n: 40, mean: 4.2 },
+          { group: '3.0', label: 'Germany', n: 40, mean: 3.0 },
+        ],
+        report: {
+          tables: [
+            {
+              id: 'anova_posthoc',
+              title: 'Pairwise comparisons (tukey_hsd)',
+              columns: ['Group A', 'Group B', 'Mean difference', 'p (adj)'],
+              rows: [
+                ['1.0', '2.0', '-0.7', '0.01'],
+                ['1.0', '3', '-1.9', '0.01'],
+              ],
+            },
+          ],
+        },
+      },
+    });
+    const pairs = view.tables.find(table => table.title.startsWith('Pairwise comparisons'));
+    expect(pairs?.rows.map(row => row.slice(0, 2))).toEqual([
+      ['United States', 'United Kingdom'],
+      ['United States', 'Germany'],
+    ]);
+  });
+
+  it('TEN-41: summary Post hoc (tukey hsd) codes become value labels', () => {
+    const view = resultViewFromToolResults({
+      summary: {
+        table: [
+          {
+            title: 'Post hoc (tukey hsd)',
+            columns: ['Group', 'Compared with', 'Mean difference', 'Adjusted p', 'Differs'],
+            rows: [
+              ['1.0', '2', '-0.71', '< .001', 'Yes'],
+              ['1.0', '3', '-1.95', '< .001', 'Yes'],
+              ['2.0', '3', '-1.24', '< .001', 'Yes'],
+            ],
+          },
+        ],
+      },
+      result: {
+        group_descriptives: [
+          { group: '1.0', label: 'United States', n: 40, mean: 4.9 },
+          { group: '2.0', label: 'United Kingdom', n: 40, mean: 4.2 },
+          { group: '3.0', label: 'Germany', n: 40, mean: 3.0 },
+        ],
+      },
+    });
+    const pairs = view.tables.find(table => table.title.startsWith('Post hoc'));
+    expect(pairs?.rows.map(row => row.slice(0, 2))).toEqual([
+      ['United States', 'United Kingdom'],
+      ['United States', 'Germany'],
+      ['United Kingdom', 'Germany'],
+    ]);
+  });
 });
 
 describe('summary tables', () => {
@@ -1147,7 +1494,7 @@ describe('summary tables', () => {
       summary: {
         table: [
           {
-            title: 'Correlations',
+            title: 'Pearson correlations',
             columns: ['Variable', '1', '2'],
             rows: [
               ['1', '1.000', '0.768*** (n=500)'],
@@ -1189,9 +1536,36 @@ describe('summary tables', () => {
         },
       },
     });
-    expect(view.tables.map(table => table.title)).toEqual(['Correlations', 'Columns']);
+    expect(view.tables.map(table => table.title)).toEqual(['Pearson correlations', 'Columns']);
     expect(view.tables[0].columns).toEqual(['Variable', '1', '2']);
     expect(view.tables[1].rows[0][1]).toContain('satisfied');
+  });
+
+  it('drops engine copies when the builder table is a two-variable Pearson pair', () => {
+    const tables = withoutEngineCopies([
+      {
+        title: 'Pearson correlation',
+        columns: ['Variables', 'r', 'p', 'n'],
+        rows: [['Trust with Income', '0.012', '0.494', '3000']],
+      },
+      {
+        title: 'Pearson correlation matrix',
+        columns: ['', 'trust', 'income'],
+        rows: [
+          ['trust', '1', '0.012'],
+          ['income', '0.012', '1'],
+        ],
+      },
+      {
+        title: 'Pearson correlation p-values',
+        columns: ['', 'trust', 'income'],
+        rows: [
+          ['trust', '—', '0.494'],
+          ['income', '0.494', '—'],
+        ],
+      },
+    ]);
+    expect(tables.map(table => table.title)).toEqual(['Pearson correlation']);
   });
 
   it('keeps labelled factor loadings, fit, and segments from the summary', () => {
@@ -1370,14 +1744,156 @@ describe('answer tables', () => {
     expect(resultFootnote(view, '', 'Crosstab', columns)).toContain('Weight: Design weight');
   });
 
-  it('falls through an empty weight object to resolved_weight', () => {
+  it('TEN-39: a stored Weight: none base note becomes Unweighted on the card', () => {
+    const view = resultViewFromToolResults({
+      resolved_weight: 'none',
+      n_used: 3000,
+      base_note: 'Weight: none; base = 3000; 95% confidence level.',
+      summary: {
+        base_note: 'Weight: none; base = 3000; 95% confidence level.',
+        table: [
+          {
+            title: 'Trust in brand by Gender',
+            note: 'Weight: none; base = 3000; 95% confidence level.',
+            columns: ['Group', 'n', 'Median'],
+            rows: [
+              ['Male', '1500', '4'],
+              ['Female', '1500', '2.5'],
+            ],
+          },
+        ],
+      },
+    });
+    expect(view.baseDetail).toContain('Weight: Unweighted');
+    expect(view.baseDetail).not.toContain('Weight: none');
+    expect(resultFootnote(view, '', 'Mann-Whitney')).toContain('Weight: Unweighted');
+    expect(resultFootnote(view, '', 'Mann-Whitney')).not.toContain('Weight: none');
+  });
+
+  it('TEN-93: an Unweighted base note is not upgraded by a leftover ledger weight', () => {
+    const view = resultViewFromToolResults({
+      resolved_weight: 'none',
+      weight: { column: null, weight_aware: false },
+      n_used: 3000,
+      base_note: 'Weight: Unweighted; base = 3000; effective base = 3000 (100%).',
+      summary: {
+        base_note: 'Weight: Unweighted; base = 3000; effective base = 3000 (100%).',
+      },
+    });
+    view.weight = 'Projection weight (people)';
+    expect(view.baseDetail).toContain('Weight: Unweighted');
+    const foot = resultFootnote(view, '', 'Mann-Whitney', [
+      { name: 'proj_w', label: 'Projection weight (people)' },
+    ]);
+    expect(foot).toContain('Weight: Unweighted');
+    expect(foot).not.toContain('Projection weight');
+  });
+
+  it('TEN-93: Groups and Pairwise codes become stamped value labels on the card', () => {
+    const view = resultViewFromToolResults({
+      procedure: 'mann_whitney_u',
+      group_descriptives: [
+        { group: '1.0', label: 'Male', n: 10, median: 4 },
+        { group: '2.0', label: 'Female', n: 10, median: 5 },
+      ],
+      summary: {
+        table: [
+          {
+            title: 'Groups',
+            columns: ['Group', 'n', 'Median'],
+            rows: [
+              ['1.0', '10', '4'],
+              ['2.0', '10', '5'],
+            ],
+          },
+          {
+            title: 'Pairwise',
+            columns: ['Group', 'Group', 'U', 'p', 'Adjusted p'],
+            rows: [['1.0', '2.0', '12', '0.12', '0.12']],
+          },
+        ],
+        notes: [
+          'SPSS NPAR TESTS default: asymptotic Mann–Whitney with continuity correction.',
+          'Effect size (negligible; r < 0.1 negligible). Cutoffs: Cohen, 1988.',
+        ],
+      },
+    });
+    const groups = view.tables.find(table => table.title === 'Groups');
+    expect(groups?.rows.map(row => row[0])).toEqual(['Male', 'Female']);
+    const pairs = view.tables.find(table => table.title === 'Pairwise');
+    expect(pairs?.rows[0]?.slice(0, 2)).toEqual(['Male', 'Female']);
+    expect(view.checks.some(note => note.includes('Effect size'))).toBe(true);
+    expect(view.checks.some(note => /Mann/.test(note))).toBe(true);
+  });
+
+  it('TEN-93: nested engine book still remaps Groups codes when summary has only codes', () => {
+    const view = resultViewFromToolResults([
+      {
+        procedure: 'mann_whitney_u',
+        summary: {
+          table: [
+            {
+              title: 'Groups',
+              columns: ['Group', 'n', 'Median'],
+              rows: [
+                ['1.0', '10', '4'],
+                ['2.0', '10', '5'],
+              ],
+            },
+          ],
+          notes: ['SPSS NPAR TESTS default: asymptotic Mann–Whitney.'],
+        },
+        result: {
+          analysis_type: 'mann_whitney_u',
+          result: {
+            group_descriptives: [
+              { group: '1.0', label: 'Male', n: 10, median: 4 },
+              { group: '2.0', label: 'Female', n: 10, median: 5 },
+            ],
+          },
+        },
+      },
+    ]);
+    const groups = view.tables.find(table => table.title === 'Groups');
+    expect(groups?.rows.map(row => row[0])).toEqual(['Male', 'Female']);
+    expect(view.checks.some(note => /Mann/.test(note))).toBe(true);
+  });
+
+  it('falls through an empty weight object without showing a column code in the base line', () => {
     const view = resultViewFromToolResults({
       weight: { column: null, weight_aware: true, unweighted_n: 100, weighted_n: 90 },
       resolved_weight: 'design_weight',
     });
     expect(view.weight).toBe('design_weight');
-    expect(view.baseDetail).toContain('Weight: design_weight');
+    expect(view.baseDetail).toContain('Weight: Weighted');
+    expect(view.baseDetail).not.toContain('design_weight');
     expect(view.baseDetail).not.toContain('Weight: none');
+  });
+
+  it('names the weight by its label on a chi-square result', () => {
+    const columns = [{ name: 'design_weight', label: 'Design weight' }];
+    const view = resultViewFromToolResults({
+      weight: {
+        column: 'design_weight',
+        label: 'Design weight',
+        weight_aware: true,
+        unweighted_n: 500,
+        weighted_n: 482,
+      },
+      contingency_table: {
+        index: ['Yes', 'No'],
+        columns: ['East', 'West'],
+        data: [
+          [40, 20],
+          [10, 30],
+        ],
+      },
+    });
+    expect(view.weight).toBe('Design weight');
+    expect(view.baseDetail).toContain('Weight: Design weight');
+    expect(view.baseDetail).not.toContain('design_weight');
+    expect(resultFootnote(view, '', 'Chi-square', columns)).toContain('Weight: Design weight');
+    expect(resultFootnote(view, '', 'Chi-square', columns)).not.toContain('design_weight');
   });
 
   it('shows a duplication table and names the audience on the footnote', () => {
@@ -1385,25 +1901,61 @@ describe('answer tables', () => {
       {
         analysis_type: 'brand_duplication',
         result: {
+          kind: 'brand_duplication',
           title: 'Duplication',
-          columns: ['Item', 'Reed', 'Exclusive (000s)'],
+          columns: ['Item', 'Reed', 'Reach', 'Exclusive'],
           rows: [
-            ['Quill', '40.0%', '3.1'],
-            ['Net reach', '', '12.4'],
+            ['Quill', '—', '40.0%\n12.4k', '25.0%\n3.1k'],
+            ['Reed', '31.0%\n3.8k', '—', '20.0%\n2.4k'],
           ],
           audience_label: 'Regular readers',
+          audience_matched: true,
+          audience_filter: { column: 'freq', op: '=', value: 'weekly' },
+          panel: {
+            labels: ['Quill', 'Reed'],
+            rows: [
+              {
+                label: 'Quill',
+                cells: [{ diagonal: true }, { percent: 31, thousands: 3.8 }],
+                reach: { percent: 40, thousands: 12.4 },
+                exclusive: { percent: 25, thousands: 3.1 },
+              },
+            ],
+            subset_nets: [
+              {
+                indexes: [0, 1],
+                labels: ['Quill', 'Reed'],
+                net_percent: 55,
+                net_thousands: 15.5,
+                sum_reach_thousands: 19.3,
+                overlap_thousands: 3.8,
+              },
+            ],
+            default_indexes: [0, 1],
+            checks: [
+              { ok: true, label: 'Net reach ≤ sum of reaches' },
+              { ok: true, label: 'Exclusive + duplicated = reach, every title' },
+            ],
+            net_percent: 55,
+            net_thousands: 15.5,
+            base_thousands: 28,
+            unweighted_n: 80,
+          },
         },
       },
     ]);
     const table = view.tables.find(item => item.title === 'Duplication');
     expect(table?.rows.some(row => row.includes('Quill'))).toBe(true);
-    expect(table?.rows.some(row => row.includes('12.4'))).toBe(true);
+    expect(table?.columns).toEqual(expect.arrayContaining(['Reach', 'Exclusive']));
+    expect(view.duplication?.labels).toEqual(['Quill', 'Reed']);
+    expect(view.duplication?.checks[0]?.ok).toBe(true);
     expect(view.audience).toBe('Regular readers');
     expect(resultFootnote(view, '', '')).toContain('Audience: Regular readers');
     const stated = resultViewFromToolResults([
       {
         result: {
           audience_label: 'Regular readers',
+          audience_matched: true,
           wave_label: 'Spring',
           source_label: 'Panel',
           weight: { label: 'People weight' },
@@ -1523,7 +2075,7 @@ describe('answer tables', () => {
     const lead = funnelHeadline(view.tables);
     expect(lead).toContain('40.0%');
     expect(lead).toContain('20.0%');
-    expect((lead.match(/%/g) || []).length).toBeLessThan(5);
+    expect(lead).toContain('from the previous stage');
   });
 });
 
@@ -1534,5 +2086,491 @@ describe('counts', () => {
     expect(shownCount('1,054,430')).toBe('1,054,430');
     expect(shownCount('2.67896e+06')).not.toContain('e');
     expect(formatDecimalText('2.67896e+06', 1, 'Count')).not.toContain('e');
+  });
+
+  it('keeps thousands separators on whole counts after rounding decimals', () => {
+    expect(formatDecimalText('1221043.0', 1, 'Count')).toBe('1,221,043');
+    expect(formatDecimalText('183028.4', 1, 'Count')).toBe('183,028');
+    expect(formatDecimalText('1,221,043.0', 1, 'Frequency')).toBe('1,221,043');
+  });
+});
+
+describe('funnelHeadline', () => {
+  it('quotes stage-to-stage conversion and high/low group shares', () => {
+    const lead = funnelHeadline([
+      {
+        title: 'Funnel',
+        columns: ['Stage', 'Count', '% of base', 'Conversion from previous'],
+        rows: [
+          ['Aware', '1,000', '100.0', ''],
+          ['Tried', '400', '40.0', '40.0'],
+          ['Bought', '200', '20.0', '50.0'],
+        ],
+      },
+      {
+        title: 'Funnel by group',
+        columns: ['Stage', 'Group', 'Count', '% of base', 'Conversion from previous'],
+        rows: [
+          ['Bought', 'United Kingdom', '120', '31.3', '40.0'],
+          ['Bought', 'Germany', '40', '13.8', '35.0'],
+        ],
+      },
+    ]);
+    expect(lead).toContain('40.0% from the previous stage');
+    expect(lead).toContain('50.0% from the previous stage');
+    expect(lead).toContain('United Kingdom is highest at 31.3%');
+    expect(lead).toContain('Germany is lowest at 13.8%');
+  });
+
+  it('TEN-253: multi-select Valid % becomes % of respondents', () => {
+    const view = resultViewFromToolResults({
+      procedure: 'frequencies',
+      frequency_tables: [
+        {
+          title: 'Frequency Table: Read or visited in the last 30 days',
+          columns: ['Label', 'Count', 'Valid %'],
+          notes: [
+            'Percent of respondents who selected each option. People may select more than one, so percents need not sum to 100.',
+          ],
+          rows: [
+            ['Global Ledger', '1221', '31.3'],
+            ['Base', '3000', '100'],
+          ],
+        },
+      ],
+      bases: [{ column: 'Read titles', unweighted: 3000, weighted: 3900000 }],
+      weight: { column: 'proj_weight', label: 'Projection weight (people)', unweighted_n: 3000 },
+    });
+    expect(view.tables[0].columns).toEqual(['Label', 'Count', '% of respondents']);
+    expect(view.tables[0].columns).not.toContain('Valid %');
+    // People-scale projection bases round to thousands (TEN-40 / TEN-242).
+    expect(view.baseDetail || '').toMatch(/base = 3,000 \(3,900 thousand weighted\)/);
+    expect(view.baseDetail || '').not.toContain('3,900,000');
+  });
+
+  it('TEN-253: summary-locked multi-select cards keep % of respondents', () => {
+    // The summary grid locks the card; it must not fall back to Valid %.
+    const samples = [
+      {
+        title: 'Brand awareness',
+        rows: [
+          { value: 'North Bank', frequency: '320', percent: '40.0' },
+          { value: 'River House', frequency: '240', percent: '30.0' },
+        ],
+        unweighted: 800,
+        weighted: 800,
+        weightLabel: 'Design weight',
+      },
+      {
+        title: 'Devices used yesterday',
+        rows: [
+          { value: 'Phone', frequency: '500', percent: '62.5' },
+          { value: 'Tablet', frequency: '200', percent: '25.0' },
+          { value: 'Laptop', frequency: '350', percent: '43.8' },
+        ],
+        unweighted: 800,
+        weighted: 960,
+        weightLabel: 'Raked weight',
+      },
+      {
+        title: 'Topics kept informed about',
+        rows: [
+          { value: 'Health', frequency: '40', percent: '50.0' },
+          { value: 'Sport', frequency: '24', percent: '30.0' },
+        ],
+        unweighted: 80,
+        weighted: 80,
+        weightLabel: 'Sample weight',
+      },
+    ];
+    for (const sample of samples) {
+      const view = resultViewFromToolResults({
+        procedure: 'frequencies',
+        summary: {
+          table: [
+            {
+              title: sample.title,
+              multiple_response: true,
+              mr_base: 'percent_of_respondents',
+              rows: sample.rows,
+            },
+          ],
+          line: 'Frequency table.',
+        },
+        bases: [{ column: sample.title, unweighted: sample.unweighted, weighted: sample.weighted }],
+        weight: {
+          column: 'w',
+          label: sample.weightLabel,
+          unweighted_n: sample.unweighted,
+          weighted_n: sample.weighted,
+        },
+      });
+      expect(view.tables[0].columns).toEqual(['Answer', 'Frequency', '% of respondents']);
+      expect(view.tables[0].columns).not.toContain('Valid %');
+      expect(view.baseDetail || '').toContain(
+        `base = ${sample.unweighted.toLocaleString('en-GB')} (${sample.weighted.toLocaleString('en-GB')} weighted)`
+      );
+      expect(view.baseDetail || '').toContain(`Weight: ${sample.weightLabel}`);
+    }
+  });
+
+  it('TEN-253: drops quality-scan Changes beside a primary analysis', () => {
+    // A scan Changes table is sidecar tooling — not part of the analysis card.
+    const cases = [
+      {
+        primary: 'frequencies',
+        primaryTable: {
+          title: 'Reasons mentioned',
+          columns: ['Label', 'Count', '% of respondents'],
+          rows: [
+            ['Price', '40', '40'],
+            ['Base', '100', '100'],
+          ],
+          multiple_response: true,
+        },
+      },
+      {
+        primary: 'banner_table',
+        primaryTable: {
+          title: 'Trust by market',
+          columns: ['', 'US', 'UK'],
+          rows: [['Mean', '4.1', '3.8']],
+        },
+      },
+      {
+        primary: 'descriptives',
+        primaryTable: {
+          title: 'Means',
+          columns: ['Stat', 'Value'],
+          rows: [['Mean', '4.2']],
+        },
+      },
+    ];
+    const changes = {
+      title: 'Changes',
+      columns: ['Item', 'Before', 'After'],
+      rows: [
+        ['Likely bot or copy-pasted answers', '20', '—'],
+        ['Small theme answers', '23', '—'],
+      ],
+    };
+    for (const sample of cases) {
+      const view = resultViewFromToolResults([
+        {
+          procedure: 'data_quality_scan',
+          summary: { line: 'Score 82.', table: [changes] },
+        },
+        {
+          procedure: sample.primary,
+          summary: { line: `${sample.primary}.`, table: [sample.primaryTable] },
+        },
+      ]);
+      const titles = view.tables.map(table => table.title);
+      expect(titles).not.toContain('Changes');
+      expect(titles.some(title => title === sample.primaryTable.title)).toBe(true);
+      expect(
+        view.tables.some(table =>
+          table.rows.some(row => row.includes('Likely bot or copy-pasted answers'))
+        )
+      ).toBe(false);
+    }
+    // A lone quality scan still shows its Changes table.
+    const scanOnly = resultViewFromToolResults([
+      {
+        procedure: 'data_quality_scan',
+        summary: { line: 'Score 82.', table: [changes] },
+      },
+    ]);
+    expect(scanOnly.tables.map(table => table.title)).toContain('Changes');
+  });
+
+  it('TEN-192: prefers the audience column base over the full-file weight block', () => {
+    const cases = [
+      {
+        audience_label: 'High-asset travellers',
+        audience_n: 223,
+        audience_w: 47000,
+        file_n: 25000,
+        file_w: 47_000_000,
+      },
+      {
+        audience_label: 'Senior buyers',
+        audience_n: 180,
+        audience_w: 12000,
+        file_n: 8000,
+        file_w: 2_000_000,
+      },
+      {
+        audience_label: 'North region',
+        audience_n: 412,
+        audience_w: 88000,
+        file_n: 5000,
+        file_w: 1_500_000,
+      },
+    ];
+    for (const sample of cases) {
+      const view = resultViewFromToolResults({
+        audience_label: sample.audience_label,
+        audience_filter: { column: 'aud', op: '=', value: '1' },
+        answered_n: sample.file_n,
+        weight: {
+          column: 'proj_weight',
+          label: 'Projection weight (people)',
+          unweighted_n: sample.file_n,
+          weighted_n: sample.file_w,
+          universe_thousands: sample.file_w / 1000,
+        },
+        banner_columns: [
+          {
+            id: 'total',
+            label: 'Total',
+            bases: { column: { unweighted_n: sample.file_n, weighted_n: sample.file_w } },
+          },
+          {
+            id: 'audience',
+            label: sample.audience_label,
+            bases: { column: { unweighted_n: sample.audience_n, weighted_n: sample.audience_w } },
+          },
+        ],
+        rows: [
+          {
+            id: 'r1',
+            label: 'Alpha Daily ~ Past 30 days reach',
+            kind: 'value',
+            cells: [
+              { banner_id: 'total', percent: 13.4, projected_thousands: 100, index: 100 },
+              {
+                banner_id: 'audience',
+                percent: 68.2,
+                projected_thousands: 32,
+                index: 509,
+              },
+            ],
+          },
+        ],
+      });
+      expect(view.baseDetail || '').toContain(
+        `base = ${sample.audience_n.toLocaleString('en-GB')}`
+      );
+      expect(view.baseDetail || '').not.toContain(
+        `base = ${sample.file_n.toLocaleString('en-GB')} (${sample.file_w.toLocaleString('en-GB')} weighted)`
+      );
+      expect(view.tables[0]?.rows[0]?.[0]).toBe('Alpha Daily');
+      expect(view.tables[0]?.columns.some(column => /index/i.test(column))).toBe(true);
+    }
+  });
+
+  it('TEN-190: paired audience footer recovers leaf base from cells when column.bases is missing', () => {
+    const cases = [
+      {
+        audience_label: 'Sector buyers',
+        audience_n: 218,
+        audience_w: 4100,
+        file_n: 10100,
+        file_w: 105_700_000,
+        bannerId: 'logic:Sector buyers',
+      },
+      {
+        audience_label: 'Institutional investors',
+        audience_n: 160,
+        audience_w: 2800,
+        file_n: 8000,
+        file_w: 12_000_000,
+        bannerId: 'audience',
+      },
+      {
+        audience_label: 'Weekend travellers',
+        audience_n: 305,
+        audience_w: 9200,
+        file_n: 15000,
+        file_w: 40_000_000,
+        bannerId: 'logic:Weekend travellers',
+      },
+    ];
+    for (const sample of cases) {
+      const view = resultViewFromToolResults({
+        paired_within_items: true,
+        letter_test: 'Paired McNemar test at 95%.',
+        audience_label: sample.audience_label,
+        audience_filter: { column: 'aud', op: '=', value: '1' },
+        answered_n: sample.file_n,
+        weight: {
+          column: 'proj_weight',
+          label: 'Projection weight (people)',
+          weight_aware: true,
+          unweighted_n: sample.file_n,
+          weighted_n: sample.file_w,
+        },
+        banner_columns: [
+          { id: 'total', label: 'Total' },
+          {
+            id: sample.bannerId,
+            label: sample.audience_label,
+            filter: { column: 'aud', op: '=', value: '1' },
+          },
+        ],
+        cells: [
+          {
+            stub_row_id: 'a',
+            banner_id: 'total',
+            bases: { column: { unweighted_n: sample.file_n, weighted_n: sample.file_w } },
+          },
+          {
+            stub_row_id: 'a',
+            banner_id: sample.bannerId,
+            bases: {
+              column: { unweighted_n: sample.audience_n, weighted_n: sample.audience_w },
+            },
+          },
+        ],
+      });
+      expect(view.baseDetail || '').toContain(
+        `base = ${sample.audience_n.toLocaleString('en-GB')}`
+      );
+      expect(view.baseDetail || '').not.toMatch(
+        new RegExp(`base = ${sample.file_n.toLocaleString('en-GB')}\\b`)
+      );
+    }
+  });
+
+  it('TEN-242: audience footnote does not restate its own filter', () => {
+    const cases = [
+      {
+        audience_label: 'UK high earners',
+        audience_description: 'Country of residence = United Kingdom and income band high',
+        filter_text: 'Country of residence = United Kingdom',
+      },
+      {
+        audience_label: 'City readers',
+        audience_description: 'Region is Metro',
+        filter_text: 'Region = Metro',
+      },
+      {
+        audience_label: 'Weekend travellers',
+        audience_description: 'Travelled abroad in the last 12 months',
+        filter_text: 'Travelled abroad in the last 12 months = Yes',
+      },
+    ];
+    for (const sample of cases) {
+      const view = resultViewFromToolResults({
+        audience_label: sample.audience_label,
+        audience_description: sample.audience_description,
+        audience_columns: ['segment'],
+        audience_filter: { column: 'segment', op: '=', value: '1' },
+        filter_text: sample.filter_text,
+        row_filters: [{ column: 'segment', op: '=', value: '1' }],
+      });
+      const foot = resultFootnote(view, '', 'Crosstab');
+      expect(foot).toContain(`Audience: ${sample.audience_label}`);
+      expect(foot).toContain(sample.audience_description);
+      expect(foot).not.toContain('Filter:');
+    }
+  });
+
+  it('TEN-242: effective base is a whole count', () => {
+    const cases = [
+      { ess: 15272.7, n: 16800, expect: '15,273' },
+      { ess: 88.4, n: 100, expect: '88' },
+      { ess: 1.8, n: 2, expect: '2' },
+    ];
+    for (const sample of cases) {
+      const view = resultViewFromToolResults({
+        weight: {
+          column: 'w',
+          label: 'Sample weight',
+          unweighted_n: sample.n,
+          weighted_n: sample.n,
+          kish_ess: sample.ess,
+        },
+        answered_n: sample.n,
+        respondent_n: sample.n,
+      });
+      expect(view.baseDetail || '').toContain(`effective base = ${sample.expect}`);
+      expect(view.baseDetail || '').not.toMatch(/effective base = \d[\d,]*\.\d/);
+    }
+  });
+
+  it('TEN-242: Kish ESS / Effective base metrics are whole counts', () => {
+    const cases = [
+      { label: 'Kish ESS', value: '751.058', expect: '751' },
+      { label: 'Effective base', value: '204.2', expect: '204' },
+      { label: 'Kish ESS', value: '15272.7', expect: '15,273' },
+    ];
+    for (const sample of cases) {
+      expect(shownMetric(sample.label, sample.value)).toBe(sample.expect);
+      expect(shownMetric(sample.label, sample.value)).not.toContain('.');
+    }
+  });
+
+  it('TEN-242: projection weighted base in the sample line uses thousands', () => {
+    const cases = [
+      {
+        weighted: 40_700_001,
+        unweighted: 10100,
+        universe: 40700,
+        expect: '40,700 thousand',
+        forbid: '40,700,001',
+      },
+      {
+        weighted: 6_299_999,
+        unweighted: 218,
+        universe: 6300,
+        expect: '6,300 thousand',
+        forbid: '6,299,999',
+      },
+      {
+        weighted: 210,
+        unweighted: 200,
+        universe: undefined,
+        expect: '210',
+        forbid: 'thousand',
+      },
+      // TEN-40: people-scale without universe meta still rounds to thousands.
+      {
+        weighted: 38_743_622,
+        unweighted: 9800,
+        universe: undefined,
+        expect: '38,744 thousand',
+        forbid: '38,743,622',
+      },
+    ];
+    for (const sample of cases) {
+      const view = resultViewFromToolResults({
+        weight: {
+          column: 'pop_w',
+          label: 'Population weight',
+          unweighted_n: sample.unweighted,
+          weighted_n: sample.weighted,
+          ...(sample.universe != null ? { universe_thousands: sample.universe } : {}),
+        },
+        banner_columns: [
+          {
+            id: 'total',
+            label: 'Total',
+            bases: {
+              column: {
+                unweighted_n: sample.unweighted,
+                weighted_n: sample.weighted,
+              },
+            },
+          },
+        ],
+        cells: [
+          {
+            banner_id: 'total',
+            percent: 41.2,
+            ...(sample.universe != null ? { projected_thousands: sample.weighted / 1000 } : {}),
+            bases: {
+              column: {
+                unweighted_n: sample.unweighted,
+                weighted_n: sample.weighted,
+              },
+            },
+          },
+        ],
+      });
+      expect(view.baseDetail || '').toContain(sample.expect);
+      expect(view.baseDetail || '').not.toContain(sample.forbid);
+    }
   });
 });

@@ -18,30 +18,44 @@ import { ChoiceSelect } from '@/components/ui/select';
 import { Table } from '@/components/ui/table';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { ApiRequestError, formatApiErrorMessage } from '@/lib/api-error';
 import { flowFetch, flowJson } from '@/lib/flow-api';
+import { resolveTablePayload } from '@/lib/tables-async';
 import { titledWithQuestions } from '@/lib/flow-report';
 import { loadOutputPreferences, saveOutputPreferences } from '@/lib/output-preferences';
 import { AgentThread } from '@/components/flow/agent-thread';
 import { SidePanel } from '@/components/flow/side-panel';
+import { sourceVersionTitle } from '@/components/flow/version-title';
 import { formatStat } from '@/lib/number-format';
 import { loadProjectTables, numberTables } from '@/components/flow/project-tables';
 import { isNonAnswerTheme } from '@/components/flow/coding-review-data';
 import {
+  isAdminField,
   isIdColumn,
   isInternalColumn,
+  isOtherSpecifyField,
+  isTableTextCategorical,
   openEndColumns,
   pickerColumns,
+  questionnaireOutline,
+  tableStubPickerOptions,
   themeColumns,
   type FlowColumn,
+  type OutlineQuestion,
+  type OutlineSetWithStructure,
 } from '@/lib/flow-columns';
 import { TableChart } from '@/components/flow/table-chart-panel';
 import { TableBars } from '@/components/flow/table-bars';
 import { NumberTracePopover } from '@/components/flow/number-trace-popover';
+import { VariablePreviewTrigger } from '@/components/flow/variable-preview-trigger';
 import { rememberTablePin, savePin } from '@/components/flow/report-pins';
 import { WeightPanel } from '@/components/flow/weight-modal';
 export { WeightPanel } from '@/components/flow/weight-modal';
 import { TableSignificancePanel } from '@/components/flow/table-significance-panel';
+import { TabSpecDialog } from '@/components/flow/tab-spec-dialog';
 import { TidyTablesDialog } from '@/components/flow/tidy-tables-dialog';
+import { TablesFirstRun } from '@/components/flow/tables-first-run';
+import { firstRunAgentPrompts, isTablesFirstRun } from '@/lib/tables-first-run';
 import {
   DEFAULT_TABLE_SIGNIFICANCE,
   arrowForCell,
@@ -62,6 +76,10 @@ import {
   chartSignificanceNote,
   codedStub,
   lettersFor,
+  formatGroupedNumber,
+  formatProjectedThousands,
+  extraCellStatLines,
+  mediaCellLines,
   mediaCellText,
   selectionFromCell,
   themeRead,
@@ -74,6 +92,18 @@ import {
 import { tableBaseCopy } from '@/components/flow/table-base';
 import { codingVersionStatus, type CodingFile } from '@/components/flow/coding-versions';
 import { isTableSourceChanged } from '@/components/flow/stale-table';
+import type { SavedAudience } from '@/components/flow/audience-panel';
+import { BannerAddPicker, bannerChipClass } from '@/components/flow/table-banner-picker';
+import { CellStatsPopover, type SummaryColumnKind } from '@/components/flow/cell-stats-popover';
+import {
+  bannerRefLabel,
+  bannerRefsFromSpec,
+  bannerRequestItems,
+  columnNamesFromBannerRefs,
+  tableBannerKey,
+  tableBannerKeys,
+  type TableBannerRef,
+} from '@/components/flow/table-banner-refs';
 
 type DatasetRow = {
   dataset_id?: string;
@@ -140,27 +170,91 @@ function columnNames(columns: { name?: string }[]): string[] {
   return columns.map(column => column.name || '').filter(Boolean);
 }
 
-/** A counts table shows the weighted count when a weight is applied, rounded like the export. */
+/**
+ * Counts prefer projected thousands when the book carries them (with separators).
+ * Otherwise the weighted people count, still with thousands separators.
+ */
 export function displayedCount(
   cell:
-    | { count?: number | null; weighted_n?: number | null; unweighted_n?: number | null }
+    | {
+        count?: number | null;
+        weighted_n?: number | null;
+        unweighted_n?: number | null;
+        projected_thousands?: number | null;
+      }
     | undefined,
   weighted: boolean
 ): string {
   if (!cell) return '—';
   if (weighted) {
+    const projected = cell.projected_thousands;
+    if (typeof projected === 'number' && Number.isFinite(projected)) {
+      // Dedicated counts / 000s column: whole thousands with separators (TEN-245).
+      const shown = formatProjectedThousands(projected);
+      const unweighted = cell.unweighted_n;
+      if (unweighted != null && !Number.isNaN(Number(unweighted))) {
+        return `${shown} (${formatGroupedNumber(Number(unweighted))})`;
+      }
+      return shown;
+    }
     const raw = cell.count ?? cell.weighted_n;
     if (raw == null || Number.isNaN(Number(raw))) return '—';
-    const weightedShown = String(Math.round(Number(raw)));
+    const weightedShown = formatGroupedNumber(Number(raw));
     const unweighted = cell.unweighted_n;
     if (unweighted != null && !Number.isNaN(Number(unweighted))) {
-      return `${weightedShown} (${Math.round(Number(unweighted))})`;
+      return `${weightedShown} (${formatGroupedNumber(Number(unweighted))})`;
     }
     return weightedShown;
   }
   const raw = cell.unweighted_n ?? cell.count;
   if (raw == null || Number.isNaN(Number(raw))) return '—';
-  return String(Math.round(Number(raw)));
+  return formatGroupedNumber(Number(raw));
+}
+
+/** Paper 5d default cell stats for a projection-weighted table with Total. */
+export function defaultProjectionStatistics(): string[] {
+  return ['column_proportion', 'projected_thousands', 'index', 'unweighted_base'];
+}
+
+function bareColumnPercentStats(selected: string[]): boolean {
+  const stats = selected.filter(Boolean);
+  if (!stats.length || (stats.length === 1 && stats[0] === 'column_proportion')) return true;
+  return stats.length === 2 && stats.includes('column_proportion') && stats.includes('column_mean');
+}
+
+/**
+ * Statistics sent for a table run. A bare column-% request on a weighted table
+ * expands to index (and projected 000s on a projection weight) so Tables, chat
+ * cards, and decks match. An explicit checklist selection is left as written.
+ * Drop Projected 000s when the active weight is not a projection.
+ */
+export function tableStatisticsForWeight(
+  selected: string[],
+  weighted: boolean,
+  isProjection = false
+): string[] {
+  const stats = selected.filter(Boolean);
+  if (!weighted) return stats.length ? stats : ['column_proportion'];
+  let base = stats.length ? [...stats] : ['column_proportion'];
+  if (bareColumnPercentStats(base)) {
+    const media = isProjection
+      ? defaultProjectionStatistics()
+      : ['column_proportion', 'index', 'unweighted_base'];
+    base = base.includes('column_mean') ? [...media, 'column_mean'] : [...media];
+  }
+  if (!isProjection) return base.filter(kind => kind !== 'projected_thousands');
+  return base;
+}
+
+/** Book weight block: projection weights carry is_projection / projection_unit. */
+export function bookIsProjection(
+  book: { weight?: { is_projection?: boolean; projection_unit?: string | null } | null } | null
+): boolean {
+  const weight = book?.weight;
+  if (!weight || typeof weight !== 'object') return false;
+  if (weight.is_projection === true) return true;
+  if (weight.is_projection === false) return false;
+  return Boolean(weight.projection_unit);
 }
 
 /** The footer says Saved only once the open table matches what was stored. */
@@ -184,13 +278,29 @@ export function savedTableMatches(
   );
 }
 
+export {
+  audienceBannerSizeLabel,
+  bannerRefsFromSpec,
+  bannerRequestItems,
+  tableBannerKey,
+} from '@/components/flow/table-banner-refs';
+export type { TableBannerRef } from '@/components/flow/table-banner-refs';
+
 const FILE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /** The name a person gave the file. A stored id is not a name. */
 export function datasetFileLabel(row: {
   original_filename?: string | null;
   source_filenames?: string[] | null;
+  parent_dataset_id?: string | null;
+  lineage_label?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
 }): string {
+  // Working versions use the same stamped title as Sources (operation · day time).
+  if (row.parent_dataset_id) {
+    return sourceVersionTitle(row);
+  }
   const names = [row.original_filename, ...(row.source_filenames || [])];
   for (const name of names) {
     const text = String(name || '').trim();
@@ -291,26 +401,115 @@ function cellFigure(
   cell: BannerCell | undefined,
   figure: CellFigure,
   digits: number,
-  weighted = false
+  weighted = false,
+  options?: { includeProjected?: boolean; includeIndex?: boolean }
 ): string {
   if (!cell) return '—';
   if (figure === 'count') return displayedCount(cell, weighted);
   if (figure === 'mean') {
     return cell.mean != null ? formatStat(cell.mean, 'mean', digits) : '—';
   }
-  return mediaCellText(cell, figure, digits);
+  return mediaCellText(cell, figure, digits, options);
 }
 
 function cellFigures(
   cell: BannerCell | undefined,
   figures: CellFigure[],
   digits: number,
-  weighted = false
+  weighted = false,
+  isProjection = false,
+  statistics: string[] = []
 ): string {
+  const hasCount = figures.includes('count');
   const parts = figures
-    .map(figure => cellFigure(cell, figure, digits, weighted))
+    .map(figure =>
+      cellFigure(cell, figure, digits, weighted, {
+        includeProjected:
+          isProjection &&
+          !hasCount &&
+          figure === 'percent' &&
+          statistics.includes('projected_thousands'),
+        includeIndex: figure === 'percent' && statistics.includes('index'),
+      })
+    )
     .filter(part => part && part !== '—');
   return parts.length ? parts.join(' · ') : '—';
+}
+
+/** Paper 5d: one statistic group per line so multi-stat cells do not collide. */
+function StackedCellFigures({
+  cell,
+  figures,
+  digits,
+  weighted,
+  letter,
+  isProjection = false,
+  statistics = [],
+}: {
+  cell: BannerCell | undefined;
+  figures: CellFigure[];
+  digits: number;
+  weighted: boolean;
+  letter?: string;
+  isProjection?: boolean;
+  statistics?: string[];
+}) {
+  const wantsPercent = figures.includes('percent');
+  const hasCount = figures.includes('count');
+  const extras = figures.filter(figure => figure !== 'percent');
+  const inferential = extraCellStatLines(cell, statistics, digits);
+  const showProjected = isProjection && !hasCount && statistics.includes('projected_thousands');
+  const showIndex = statistics.includes('index');
+  const showUnweighted =
+    !hasCount &&
+    (statistics.includes('unweighted_base') || statistics.includes('projected_thousands'));
+  const multi =
+    figures.length > 1 || showProjected || showIndex || showUnweighted || inferential.length > 0;
+  // Always stack when more than one figure is on (Row % used to overflow sideways).
+  if (!wantsPercent || !multi) {
+    const text = cellFigures(cell, figures, digits, weighted, isProjection, statistics);
+    return (
+      <span className="flow-cell-stack">
+        <span className="flow-cell-stack-primary">
+          {text}
+          {letter ? <span className="grid-letter"> {letter}</span> : null}
+        </span>
+        {inferential.map(text => (
+          <span key={text} className="flow-cell-stack-muted">
+            {text}
+          </span>
+        ))}
+      </span>
+    );
+  }
+  const lines = mediaCellLines(cell, digits, {
+    includeProjected: showProjected,
+    includeIndex: showIndex,
+    includeUnweighted: showUnweighted,
+  });
+  const extraText = extras
+    .map(figure => cellFigure(cell, figure, digits, weighted))
+    .filter(part => part && part !== '—');
+  return (
+    <span className="flow-cell-stack">
+      <span className="flow-cell-stack-primary">
+        {lines.percent}
+        {letter ? <span className="grid-letter"> {letter}</span> : null}
+      </span>
+      {lines.detail ? <span className="flow-cell-stack-muted">{lines.detail}</span> : null}
+      {lines.base ? <span className="flow-cell-stack-muted">{lines.base}</span> : null}
+      {extraText.map(text => (
+        <span key={text} className="flow-cell-stack-muted">
+          {text}
+        </span>
+      ))}
+      {inferential.map(text => (
+        <span key={text} className="flow-cell-stack-muted">
+          {text}
+        </span>
+      ))}
+    </span>
+  );
 }
 
 function bannerGroups(columns: BannerColumn[]): { label: string; span: number }[] {
@@ -366,10 +565,12 @@ export function BannerGrid({
   showNets = false,
   figure = 'percent',
   figures,
+  statistics = [],
   digits = 1,
   markLowBase = false,
   muted = false,
   columnLabels = [],
+  significance,
 }: {
   book: Record<string, unknown>;
   onSelectCell: (cell: SurveyCell) => void;
@@ -380,31 +581,57 @@ export function BannerGrid({
   showNets?: boolean;
   figure?: CellFigure;
   figures?: CellFigure[];
+  /** Full statistic kinds selected in the cell-stats popover. */
+  statistics?: string[];
   digits?: number;
   markLowBase?: boolean;
   muted?: boolean;
   columnLabels?: { name: string; label: string }[];
+  /** Live Tables significance settings so the footnote matches the panel. */
+  significance?: TableSignificanceSettings | null;
 }) {
   const shownFigures = figures?.length ? figures : [figure];
   const weighted = Boolean((book.weight as { weight_aware?: boolean } | undefined)?.weight_aware);
+  const isProjection = bookIsProjection(book);
+  const cellStatistics =
+    statistics.length > 0
+      ? statistics
+      : Array.isArray((book.spec as { statistics?: string[] } | undefined)?.statistics)
+        ? ((book.spec as { statistics?: string[] }).statistics as string[])
+        : [];
   const [picked, setPicked] = useState('');
   const columns = bannerColumns(book);
   const letters = (book.letters as SigLetter[]) || [];
   const lettersShown = String(book.significance_display || 'column_letters') === 'column_letters';
+  // Paired McNemar letters the stub rows; column slots would mislead (TEN-190).
+  const pairedStubLetters = Boolean(book.paired_within_items);
   const arrowsShown = String(book.significance_display || '') === 'cell_comparisons';
-  const notCoded = ((book.stubs as { not_coded?: { unweighted_n?: number } }[]) || [])[0]
-    ?.not_coded;
+  const stubMeta = ((book.stubs as {
+    not_coded?: { unweighted_n?: number };
+    source_text_column?: string | null;
+  }[]) || [])[0];
+  const notCoded = stubMeta?.not_coded;
   // Mean and SD stay with the scale for every cell measure, including Counts.
   // Nets hide only when the user has not asked for them on this table.
   const listed = ((book.rows as BannerRow[]) || []).filter(
     row => row.kind === 'mean' || row.kind === 'sd' || showNets || row.kind !== 'net'
   );
-  // A coded open end always ends on its "Not yet coded" row, in Themes and in Tables.
-  const rows = themeRows(listed, notCoded?.unweighted_n, showQuotes);
+  // "Not yet coded" is for open-end themes only (Themes, or a coded stub with source text).
+  // Multi-select dichotomies must not invent that row.
+  const codedOpenEnd = showQuotes || Boolean(String(stubMeta?.source_text_column || '').trim());
+  const rows = themeRows(listed, codedOpenEnd ? notCoded?.unweighted_n : null, showQuotes);
   if (!columns.length) return <p className="flow-muted">This table has no banner columns yet.</p>;
+  const cornerLabel = showQuotes
+    ? 'Theme'
+    : ((book.stubs as { label?: string; column?: string }[]) || []).length > 1
+      ? ''
+      : stubHeaderLabel(
+          ((book.stubs as { label?: string; column?: string }[]) || [])[0],
+          columnLabels
+        );
   const base = (
     <tr>
-      <th>Base</th>
+      <th title="Base">Base</th>
       {columns.map(column => {
         const sample = rows
           .flatMap(row => row.cells || [])
@@ -443,24 +670,21 @@ export function BannerGrid({
               </tr>
             ) : null}
             <tr>
-              <th>
-                {showQuotes
-                  ? 'Theme'
-                  : ((book.stubs as { label?: string; column?: string }[]) || []).length > 1
-                    ? ''
-                    : stubHeaderLabel(
-                        ((book.stubs as { label?: string; column?: string }[]) || [])[0],
-                        columnLabels
-                      )}
-              </th>
-              {columns.map(column => (
-                <th key={column.id}>
-                  {bannerHeading(column)}
-                  {column.letter_slot && lettersShown ? (
-                    <span className="grid-slot"> {column.letter_slot}</span>
-                  ) : null}
-                </th>
-              ))}
+              <th title={cornerLabel || undefined}>{cornerLabel}</th>
+              {columns.map(column => {
+                const audienceLabel = String(
+                  (book as { audience_label?: unknown }).audience_label || ''
+                ).trim();
+                const heading = bannerHeading(column, audienceLabel);
+                return (
+                  <th key={column.id} title={heading || undefined}>
+                    {heading}
+                    {column.letter_slot && lettersShown && !pairedStubLetters ? (
+                      <span className="grid-slot"> {column.letter_slot}</span>
+                    ) : null}
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody>
@@ -472,14 +696,19 @@ export function BannerGrid({
               if (row.kind === 'header') {
                 return (
                   <tr key={row.id} className="grid-stub-header">
-                    <th colSpan={columns.length + 1}>{row.label}</th>
+                    <th colSpan={columns.length + 1} title={row.label}>
+                      {row.label}
+                    </th>
                   </tr>
                 );
               }
               return (
                 <tr key={row.id}>
-                  <th>
+                  <th title={row.label}>
                     {row.label}
+                    {row.letter_slot && lettersShown ? (
+                      <span className="grid-slot"> {row.letter_slot}</span>
+                    ) : null}
                     {showQuotes && quotes != null ? (
                       <span className="flow-muted"> {quotes}</span>
                     ) : null}
@@ -490,7 +719,14 @@ export function BannerGrid({
                     if (row.kind === 'not_coded') {
                       return (
                         <td key={column.id} className="flow-muted">
-                          {cellFigures(cell, shownFigures, digits, weighted)}
+                          <StackedCellFigures
+                            cell={cell}
+                            figures={shownFigures}
+                            digits={digits}
+                            weighted={weighted}
+                            isProjection={isProjection}
+                            statistics={cellStatistics}
+                          />
                         </td>
                       );
                     }
@@ -527,9 +763,16 @@ export function BannerGrid({
                               type="button"
                               data-active={picked === cellKey}
                             >
-                              {cellFigures(cell, shownForRow, digits, weighted)}
+                              <StackedCellFigures
+                                cell={cell}
+                                figures={shownForRow}
+                                digits={digits}
+                                weighted={weighted}
+                                isProjection={isProjection}
+                                statistics={cellStatistics}
+                                letter={letter || undefined}
+                              />
                               {markLowBase && cell?.low_base ? ' *' : ''}
-                              {letter ? <span className="grid-letter"> {letter}</span> : null}
                               {arrowsShown && !letter
                                 ? (() => {
                                     const arrow = arrowForCell(book, row.id, column.id);
@@ -578,7 +821,9 @@ export function BannerGrid({
           </tbody>
         </Table>
       </div>
-      {bannerFootnote(book) ? <p className="flow-muted">{bannerFootnote(book)}</p> : null}
+      {bannerFootnote(book, significance) ? (
+        <p className="flow-muted">{bannerFootnote(book, significance)}</p>
+      ) : null}
     </div>
   );
 }
@@ -588,7 +833,7 @@ export function splitColumns<T extends { name: string; label: string }>(
   columns: T[],
   theme: string
 ): T[] {
-  const source = theme.replace(/_codes$/, '');
+  const source = theme.replace(/_codes$/, '').replace(/_themes$/, '');
   return pickerColumns(columns).filter(
     column =>
       column.name !== theme &&
@@ -621,7 +866,17 @@ export function ThemesPanel({
   const router = useRouter();
   const coding = codingVersionStatus(files, datasetId);
   const [columns, setColumns] = useState<
-    { name: string; label: string; type?: string; measure?: string }[]
+    {
+      name: string;
+      label: string;
+      type?: string;
+      measure?: string;
+      source_text_column?: string | null;
+      coded_multi?: boolean;
+      multi_response?: boolean;
+      code_delimiter?: string | null;
+      codeframe?: { source_text_column?: string | null } | null;
+    }[]
   >([]);
   const [stub, setStub] = useState(initialStub);
   const [banner, setBanner] = useState('');
@@ -638,7 +893,17 @@ export function ThemesPanel({
     }
     setColumnsReady(false);
     void flowJson<{
-      columns?: { name?: string; label?: string; type?: string; measure?: string }[];
+      columns?: {
+        name?: string;
+        label?: string;
+        type?: string;
+        measure?: string;
+        source_text_column?: string | null;
+        coded_multi?: boolean;
+        multi_response?: boolean;
+        code_delimiter?: string | null;
+        codeframe?: { source_text_column?: string | null } | null;
+      }[];
     }>(`/datasets/${datasetId}/metadata`)
       .then(meta => {
         setColumns(
@@ -648,6 +913,11 @@ export function ThemesPanel({
               label: column.label || column.name || '',
               type: column.type,
               measure: column.measure,
+              source_text_column: column.source_text_column,
+              coded_multi: column.coded_multi,
+              multi_response: column.multi_response,
+              code_delimiter: column.code_delimiter,
+              codeframe: column.codeframe,
             }))
             .filter(column => column.name)
         );
@@ -679,7 +949,7 @@ export function ThemesPanel({
     void flowJson<Record<string, unknown>>(`/datasets/${datasetId}/tables`, {
       method: 'POST',
       body: JSON.stringify({
-        stubs: [codedStub(stub)],
+        stubs: [codedStub(stub, stubColumn)],
         banner: banner ? [{ column: banner }] : [],
         statistics: ['column_proportion'],
         significance_display: 'column_letters',
@@ -852,7 +1122,7 @@ export function ThemesPanel({
                   void flowJson<Record<string, unknown>>(`/datasets/${datasetId}/tables`, {
                     method: 'POST',
                     body: JSON.stringify({
-                      stubs: [codedStub(stub)],
+                      stubs: [codedStub(stub, stubColumn)],
                       banner: banner ? [{ column: banner }] : [],
                       statistics: ['column_proportion'],
                       significance_display: 'column_letters',
@@ -944,12 +1214,10 @@ export function EvidencePanel({
   const [syntaxNote, setSyntaxNote] = useState('');
   useEffect(() => {
     setSyntaxNote('');
-    if (!datasetId || !cell?.bitset || !cell.textColumn) {
+    if (!datasetId || !cell?.textColumn) {
       setQuotes(null);
       setQuotePhase('idle');
       setEvidenceRespondents([]);
-      if (cell && !cell.bitset)
-        setError('This cell has no respondent bitset, so the verbatims cannot be listed.');
       return;
     }
     setError('');
@@ -957,17 +1225,50 @@ export function EvidencePanel({
     setQuotePhase('loading');
     setEvidenceRespondents([]);
     const controller = new AbortController();
-    void flowJson<Record<string, unknown>>(`/datasets/${datasetId}/quotes`, {
-      method: 'POST',
-      body: JSON.stringify({
-        text_column: cell.textColumn,
-        row_uid_bitset: cell.bitset,
-        page: 1,
-        page_size: 20,
-      }),
-      signal: controller.signal,
-    })
-      .then(page => {
+    const load = async () => {
+      let bitset = cell.bitset || '';
+      if (!bitset && cell.runId && cell.stubRowId && cell.bannerId) {
+        try {
+          const restored = await flowJson<{
+            provenance?: { row_uid_bitset?: string };
+          }>(
+            `/datasets/analysis-runs/${encodeURIComponent(cell.runId)}/cell-provenance` +
+              `?stub_row_id=${encodeURIComponent(cell.stubRowId)}` +
+              `&banner_id=${encodeURIComponent(cell.bannerId)}`,
+            { signal: controller.signal }
+          );
+          bitset = String(restored.provenance?.row_uid_bitset || '');
+        } catch (err) {
+          if (controller.signal.aborted) return;
+          setQuotes(null);
+          setQuotePhase('idle');
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'This cell has no respondent bitset, so the verbatims cannot be listed.'
+          );
+          return;
+        }
+      }
+      if (!bitset) {
+        setQuotes(null);
+        setQuotePhase('idle');
+        setEvidenceRespondents([]);
+        setError('This cell has no respondent bitset, so the verbatims cannot be listed.');
+        return;
+      }
+      try {
+        const page = await flowJson<Record<string, unknown>>(`/datasets/${datasetId}/quotes`, {
+          method: 'POST',
+          body: JSON.stringify({
+            text_column: cell.textColumn,
+            row_uid_bitset: bitset,
+            page: 1,
+            page_size: 20,
+          }),
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
         setQuotes(page);
         setQuotePhase('ready');
         const rows = (page.quotes as { respondent_id?: string; row_uid?: string }[]) || [];
@@ -977,13 +1278,14 @@ export function EvidencePanel({
             .map(value => String(value || ''))
             .filter(Boolean)
         );
-      })
-      .catch(err => {
+      } catch (err) {
         if (controller.signal.aborted) return;
         setQuotes(null);
         setQuotePhase('idle');
         setError(err instanceof Error ? err.message : 'Could not load verbatims');
-      });
+      }
+    };
+    void load();
     return () => controller.abort();
   }, [datasetId, cell]);
   if (!cell && variable && variable.rows.length) {
@@ -1502,12 +1804,12 @@ type TableColumn = {
   labels: Record<string, string>;
   type?: string;
   role?: string;
+  linked_set?: string;
   n_unique?: number | null;
   n_rows?: number | null;
 };
 
-/** Distinct values at or below this count stay stub/banner categories when unlabelled. */
-export const TABLE_TEXT_CATEGORY_MAX = 100;
+export { TABLE_TEXT_CATEGORY_MAX, isTableTextCategorical } from '@/lib/flow-columns';
 
 /** A weight column by role, name, or label. The weight menu lists these; stub/banner do not. */
 export function isTableWeightColumn(
@@ -1529,33 +1831,14 @@ export function isTableWeightColumn(
   return /\bweight\b/i.test(String(column.label || ''));
 }
 
-/** Unlabelled string with few distinct values: a category, not an open end. */
-export function isTableTextCategorical(
-  column: {
-    type?: string;
-    labels?: Record<string, string>;
-    n_unique?: number | null;
-    n_rows?: number | null;
-  },
-  nRows?: number | null
-): boolean {
-  const type = String(column.type || '').toLowerCase();
-  if (type === 'text') return false;
-  if (type !== 'string' && type !== 'categorical') return false;
-  if (Object.keys(column.labels || {}).length > 0) return true;
-  const nUnique = Number(column.n_unique);
-  if (!Number.isFinite(nUnique) || nUnique < 1) return false;
-  if (nUnique > TABLE_TEXT_CATEGORY_MAX) return false;
-  const rows = Number(nRows ?? column.n_rows);
-  if (Number.isFinite(rows) && rows >= 20 && nUnique >= rows / 2) return false;
-  return true;
-}
-
 /** Stub and banner choices. Ids, open text, and weight columns are not questions. */
 export function tablePickerColumns(columns: TableColumn[], weights: string[] = []): TableColumn[] {
   return columns.filter(column => {
     if (!column.name || isInternalColumn(column.name)) return false;
     if (isIdColumn(column.name) || isIdColumn(String(column.label || ''))) return false;
+    if (isAdminField(column.name, column.label)) return false;
+    if (isOtherSpecifyField(column.name, column.label)) return false;
+    if (column.linked_set) return false;
     if (isTableWeightColumn(column, weights)) return false;
     const labelled = Object.keys(column.labels || {}).length > 0;
     const type = String(column.type || '').toLowerCase();
@@ -1651,6 +1934,21 @@ export function weightOptionLabel(name: string, label: string): string {
   return clean;
 }
 
+/** Sentinel in weight ChoiceSelects: opens WeightPanel instead of selecting a column. */
+export const NEW_WEIGHT_OPTION = '__new_weight__';
+
+/** Append "New weight…" so Tables and Responses can open the weighting screen. */
+export function appendNewWeightOption(
+  options: { value: string; label: string }[]
+): { value: string; label: string }[] {
+  return [...options, { value: NEW_WEIGHT_OPTION, label: 'New weight…' }];
+}
+
+/** True when the select chose "New weight…". */
+export function isNewWeightChoice(value: string): boolean {
+  return value === NEW_WEIGHT_OPTION;
+}
+
 /** The question. A category such as Midlands is not the question's name. */
 export function columnChoiceLabel(column: { name: string; label: string }): string {
   const label = column.label.trim();
@@ -1658,12 +1956,7 @@ export function columnChoiceLabel(column: { name: string; label: string }): stri
 }
 
 function bannerNames(spec: { banners?: { column?: string; columns?: string[] }[] } | undefined) {
-  const names: string[] = [];
-  for (const banner of spec?.banners || []) {
-    if (banner.column) names.push(String(banner.column));
-    for (const column of banner.columns || []) names.push(String(column));
-  }
-  return names.filter((name, index) => name && names.indexOf(name) === index);
+  return tableBannerKeys(bannerRefsFromSpec(spec));
 }
 
 /** The banner book an agent turn produced, if any. */
@@ -1884,6 +2177,7 @@ export function TablesBuilder({
   const [weightOpen, setWeightOpen] = useState(false);
   const [weightRerake, setWeightRerake] = useState(false);
   const [tidyOpen, setTidyOpen] = useState(false);
+  const [tabSpecOpen, setTabSpecOpen] = useState(false);
   const [customNets, setCustomNets] = useState<{ label: string; values: string[] }[]>([]);
   const [netOpen, setNetOpen] = useState(false);
   const [netOptions, setNetOptions] = useState<string[]>([]);
@@ -1919,16 +2213,24 @@ export function TablesBuilder({
     if (!next.asProjectDefault && projectId) clearProjectSignificance(projectId);
   }
   const [columns, setColumns] = useState<TableColumn[]>([]);
+  const [variableSets, setVariableSets] = useState<OutlineSetWithStructure[]>([]);
   const [weightColumns, setWeightColumns] = useState<string[]>([]);
   const [weightNeedsRefresh, setWeightNeedsRefresh] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [specs, setSpecs] = useState<SavedSpec[]>([]);
   const [books, setBooks] = useState<SavedBook[]>([]);
   const [stub, setStub] = useState(initialStub);
-  const [banners, setBanners] = useState<string[]>(initialBanner ? [initialBanner] : []);
+  const [banners, setBanners] = useState<TableBannerRef[]>(
+    initialBanner ? [{ kind: 'column', column: initialBanner }] : []
+  );
+  const [audiences, setAudiences] = useState<SavedAudience[]>([]);
   const [weight, setWeight] = useState('');
   const activeWeightName = useRef('');
   const [statistics, setStatistics] = useState<string[]>(['column_proportion']);
+  const [summaryColumns, setSummaryColumns] = useState<SummaryColumnKind[]>([]);
+  const [cellStatsOpen, setCellStatsOpen] = useState(false);
+  const [selectedSpecIds, setSelectedSpecIds] = useState<string[]>([]);
+  const [batchBusy, setBatchBusy] = useState(false);
   const [digits, setDigits] = useState(0);
   const [significance, setSignificance] = useState<TableSignificanceSettings>(() => {
     const saved = loadProjectSignificance(projectId);
@@ -1946,6 +2248,7 @@ export function TablesBuilder({
   const [railReady, setRailReady] = useState(false);
   const [opening, setOpening] = useState(false);
   const [view, setView] = useState<'table' | 'chart'>('table');
+  const [summaryBusy, setSummaryBusy] = useState(false);
   const loadingSaved = useRef(false);
   const weightFromTable = useRef(false);
   const bookRef = useRef<Record<string, unknown> | null>(null);
@@ -1968,16 +2271,11 @@ export function TablesBuilder({
     } catch {
       pendingOpen = '';
     }
+    // Metadata only — never open_first (that tabulated on the list and hit the 29s gateway).
     const firstPage = pendingOpen
-      ? Promise.resolve({
+      ? Promise.resolve({ specs: [] as SavedSpec[] })
+      : flowJson<{ specs?: SavedSpec[] }>(`/datasets/${datasetId}/tables`).catch(() => ({
           specs: [] as SavedSpec[],
-          first: null as Record<string, unknown> | null,
-        })
-      : flowJson<{ specs?: SavedSpec[]; first?: Record<string, unknown> | null }>(
-          `/datasets/${datasetId}/tables?open_first=true`
-        ).catch(() => ({
-          specs: [] as SavedSpec[],
-          first: null as Record<string, unknown> | null,
         }));
     // Banner books are not needed to paint the rail or open the first table.
     void flowJson<{ books?: SavedBook[] }>(`/datasets/${datasetId}/banner-books`)
@@ -1989,12 +2287,12 @@ export function TablesBuilder({
       });
     void Promise.all([
       firstPage,
-      // The open file's list comes from the open_first call; the project list reads only this project's files.
+      // The open file's list and the project list; the file page is not fetched twice.
       loadProjectTables(projectId, datasetId, {
         fileIds: fileIdsRef.current,
         filePage: pendingOpen ? undefined : firstPage,
       }),
-    ]).then(async ([specPage, projectTables]) => {
+    ]).then(async ([, projectTables]) => {
       if (!live) return;
       const saved: SavedSpec[] = projectTables.map(table => ({
         spec_id: table.id,
@@ -2013,20 +2311,16 @@ export function TablesBuilder({
       );
       const firstHere = saved.find(item => !item.dataset_id || item.dataset_id === datasetId);
       const firstId = pendingOpen || liveHere[0]?.spec_id || liveHere[0]?.id;
-      const openedId = String(
-        (specPage.first as { spec?: { id?: string } } | null)?.spec?.id || ''
-      );
-      const openedLive = liveHere.some(item => (item.spec_id || item.id) === openedId);
       setRailReady(true);
-      if (specPage.first && !pendingOpen && openedLive) {
-        remember(specPage.first);
-      } else if (firstHere?.stale && !pendingOpen && !firstId) {
+      if (firstHere?.stale && !pendingOpen && !firstId) {
         setError(firstHere.detail || 'Rebuild this table on the current file.');
       } else if (firstId) {
         setOpening(true);
         const opened = await flowJson<Record<string, unknown>>(
           `/datasets/${datasetId}/tables/${firstId}`
-        ).catch(() => null);
+        )
+          .then(body => resolveTablePayload(body))
+          .catch(() => null);
         if (!live) return;
         if (opened) remember(opened);
         setOpening(false);
@@ -2038,10 +2332,13 @@ export function TablesBuilder({
         label?: string;
         type?: string;
         role?: string | null;
+        linked_set?: string | null;
         value_labels?: Record<string, string>;
         n_unique?: number | null;
         n_rows?: number | null;
       }[];
+      variable_sets?: OutlineSetWithStructure[] | null;
+      multiple_response_sets?: OutlineSetWithStructure[] | null;
       active_weight_column?: string | null;
       weight_columns?: string[];
       weight_vector?: { needs_refresh?: boolean } | null;
@@ -2069,6 +2366,12 @@ export function TablesBuilder({
           return current || chosen;
         });
         setWeightNeedsRefresh(Boolean(meta.weight_vector?.needs_refresh));
+        const sets = Array.isArray(meta.variable_sets)
+          ? meta.variable_sets
+          : Array.isArray(meta.multiple_response_sets)
+            ? meta.multiple_response_sets
+            : [];
+        setVariableSets(sets.filter(item => item && typeof item === 'object'));
         setColumns(
           (meta.columns || [])
             .map(column => ({
@@ -2077,13 +2380,25 @@ export function TablesBuilder({
               labels: column.value_labels || {},
               type: column.type,
               role: column.role || undefined,
+              linked_set: column.linked_set || undefined,
               n_unique: column.n_unique ?? null,
               n_rows: column.n_rows ?? null,
             }))
             .filter(column => column.name)
         );
       })
-      .catch(() => setColumns([]));
+      .catch(() => {
+        setColumns([]);
+        setVariableSets([]);
+      });
+    void flowJson<{ audiences?: SavedAudience[] }>(`/datasets/${datasetId}/audiences`)
+      .then(page => {
+        if (!live) return;
+        setAudiences(Array.isArray(page.audiences) ? page.audiences : []);
+      })
+      .catch(() => {
+        if (live) setAudiences([]);
+      });
     return () => {
       live = false;
     };
@@ -2091,11 +2406,58 @@ export function TablesBuilder({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [datasetId]);
 
+  const pickerColumnsMeta: FlowColumn[] = columns.map(column => ({
+    name: column.name,
+    label: column.label,
+    type: column.type,
+    role: column.role,
+    linked_set: column.linked_set,
+    value_labels: column.labels,
+    n_unique: column.n_unique,
+    n_rows: column.n_rows,
+  }));
+  const outlineQuestions: OutlineQuestion[] = questionnaireOutline(
+    pickerColumnsMeta,
+    variableSets,
+    { weightName: weightColumns.find(name => Boolean(name)) || '' }
+  );
+  const stubOptions = tableStubPickerOptions(pickerColumnsMeta, variableSets, weightColumns);
   const labelFor = (name: string) => {
+    const fromSet = stubOptions.find(item => item.value === name);
+    if (fromSet) return fromSet.label;
+    const set = variableSets.find(
+      item =>
+        String(item.name || '') === name ||
+        String(item.label || '') === name ||
+        String(item.id || '') === name
+    );
+    if (set) return String(set.label || set.name || name);
     const column = columns.find(item => item.name === name);
     return column ? columnChoiceLabel(column) : name;
   };
+  /** Stub payload: set names the API knows, else expand multi members client-side. */
+  const stubsForRun = (column: string, nets: { label: string; values: string[] }[]) => {
+    const knownSet = variableSets.some(
+      item =>
+        String(item.name || '') === column ||
+        String(item.label || '') === column ||
+        String(item.id || '') === column
+    );
+    if (knownSet) return [{ ...codedStub(column), nets }];
+    const unit = outlineQuestions.find(
+      item => item.stubValue === column || item.key === column || item.columns[0] === column
+    );
+    if (unit && unit.columns.length > 1 && (unit.kind === 'multi' || unit.kind === 'grid')) {
+      return unit.columns.map((name, index) => ({
+        column: name,
+        ...(index === 0 && nets.length ? { nets } : {}),
+      }));
+    }
+    return [{ ...codedStub(column), nets }];
+  };
   const questionText = (name: string) => {
+    const fromSet = stubOptions.find(item => item.value === name);
+    if (fromSet) return fromSet.label;
     const label = columns.find(column => column.name === name)?.label;
     return label && label !== name ? label : name;
   };
@@ -2135,7 +2497,14 @@ export function TablesBuilder({
           post_hoc_control?: string;
           filter?: { filters?: { column: string; op: string; value: string | string[] }[] } | null;
           stubs?: { column?: string; nets?: { label?: string; values?: unknown[] }[] }[];
-          banners?: { column?: string; columns?: string[]; nested?: unknown }[];
+          banners?: {
+            column?: string;
+            columns?: string[];
+            nested?: unknown;
+            filter?: { combine?: string; filters?: unknown[] };
+            audience?: string;
+            label?: string;
+          }[];
           weight?: { column?: string } | string | null;
         }
       | undefined;
@@ -2153,17 +2522,20 @@ export function TablesBuilder({
     setCustomNets(userNets(storedNets));
     setTop2(storedNets.some(net => /^top 2 box$/i.test(String(net.label || ''))));
     setBottom2(storedNets.some(net => /^bottom 2 box$/i.test(String(net.label || ''))));
-    const names = bannerNames(spec);
-    if (names.length) setBanners(names);
+    const refs = bannerRefsFromSpec(spec);
+    if (refs.length) setBanners(refs);
     setNest(Boolean(spec?.nest_banners));
-    const showKinds = ['count', 'column_proportion', 'row_proportion', 'total_proportion'] as const;
     const savedStats = Array.isArray(spec?.statistics)
-      ? spec.statistics.filter((kind): kind is (typeof showKinds)[number] =>
-          (showKinds as readonly string[]).includes(String(kind))
-        )
+      ? spec.statistics.map(String).filter(kind => kind && kind !== 'column_mean')
       : [];
     if (savedStats.length) setStatistics(savedStats);
     setMeanOn(Array.isArray(spec?.statistics) && spec.statistics.includes('column_mean'));
+    const savedSummaries = (
+      (spec as { summary_columns?: string[] } | undefined)?.summary_columns || []
+    )
+      .map(String)
+      .filter((kind): kind is SummaryColumnKind => kind === 'average' || kind === 'total');
+    setSummaryColumns(savedSummaries);
     const decimals = spec?.decimals;
     if (decimals && typeof decimals === 'object') {
       const first = Object.values(decimals).find(value => typeof value === 'number');
@@ -2213,7 +2585,9 @@ export function TablesBuilder({
     const saved = await flowJson<Record<string, unknown>>(`/datasets/${datasetId}/tables`, {
       method: 'POST',
       body: JSON.stringify(request),
-    }).catch(() => null);
+    })
+      .then(body => resolveTablePayload(body))
+      .catch(() => null);
     setOpening(false);
     if (!saved) {
       setError('The agent built the table, but it could not be saved. Try Save.');
@@ -2244,6 +2618,123 @@ export function TablesBuilder({
     void runTable(true);
   }
 
+  /** Paper 5d: apply cell stats (and optional summaries) to this table or every saved table. */
+  function applyCellStats(next: {
+    statistics: string[];
+    summaryColumns: SummaryColumnKind[];
+    scope: 'this' | 'all';
+  }) {
+    setStatistics(next.statistics.filter(kind => kind !== 'column_mean'));
+    setMeanOn(next.statistics.includes('column_mean') || meanOn);
+    setSummaryColumns(next.summaryColumns);
+    if (next.scope === 'this') {
+      setDirty(true);
+      return;
+    }
+    const targets =
+      selectedSpecIds.length >= 2
+        ? selectedSpecIds
+        : activeSpecs.map(spec => String(spec.spec_id || spec.id || '')).filter(Boolean);
+    void batchPatchSelected({
+      statistics: tableStatisticsForWeight(
+        next.statistics,
+        Boolean(weight),
+        bookIsProjection(book)
+      ),
+      summary_columns: next.summaryColumns,
+      ...(targets.length ? { onlyIds: targets } : {}),
+    });
+  }
+
+  /** Re-save several tables with shared weight / filter / banner / cell stats. */
+  async function batchPatchSelected(patch: {
+    weight?: string;
+    filter_ref?: { filters: { column: string; op: string; value: string | string[] }[] } | null;
+    banner?: ReturnType<typeof bannerRequestItems>;
+    statistics?: string[];
+    summary_columns?: SummaryColumnKind[];
+    onlyIds?: string[];
+  }) {
+    if (!datasetId) return;
+    const ids = patch.onlyIds?.length ? patch.onlyIds : selectedSpecIds;
+    if (ids.length < 1) return;
+    setBatchBusy(true);
+    setError('');
+    try {
+      for (const id of ids) {
+        const listed = activeSpecs.find(spec => (spec.spec_id || spec.id) === id);
+        const fileId = String(listed?.dataset_id || datasetId);
+        const existing = await flowJson<Record<string, unknown>>(
+          `/datasets/${fileId}/tables/${encodeURIComponent(id)}`
+        )
+          .then(body => resolveTablePayload(body))
+          .catch(() => null);
+        const spec = (existing?.spec || {}) as {
+          stubs?: { column?: string; nets?: { label: string; values: string[] }[] }[];
+          banners?: unknown[];
+          statistics?: string[];
+          nest_banners?: boolean;
+          decimals?: Record<string, number>;
+          weight?: { column?: string } | string | null;
+          filter?: { filters?: { column: string; op: string; value: string | string[] }[] } | null;
+          summary_columns?: string[];
+        };
+        const stubColumn = String(spec.stubs?.[0]?.column || stub || '');
+        if (!stubColumn) continue;
+        const bodyWeight =
+          patch.weight !== undefined
+            ? patch.weight
+            : storedWeightColumn(spec.weight) || weight || 'none';
+        await flowJson<Record<string, unknown>>(`/datasets/${fileId}/tables`, {
+          method: 'POST',
+          body: JSON.stringify({
+            stubs: spec.stubs?.length ? spec.stubs : stubsForRun(stubColumn, []),
+            banner:
+              patch.banner ||
+              bannerRequestItems(bannerRefsFromSpec({ banners: spec.banners as never })),
+            statistics:
+              patch.statistics ||
+              tableStatisticsForWeight(
+                shownStatistics(spec.statistics || statistics, meanOn),
+                Boolean(bodyWeight && bodyWeight !== 'none'),
+                bookIsProjection(existing)
+              ),
+            ...significanceRequestFields(significance),
+            nest_banners: Boolean(spec.nest_banners),
+            low_base_threshold: lowBase ? 30 : 0,
+            suppress_low_base: false,
+            decimals: spec.decimals || shownDecimals(statistics, digits, meanOn),
+            weight: bodyWeight || 'none',
+            ...(patch.summary_columns?.length || spec.summary_columns?.length
+              ? {
+                  summary_columns:
+                    patch.summary_columns ||
+                    (spec.summary_columns || []).filter(
+                      (kind): kind is SummaryColumnKind => kind === 'average' || kind === 'total'
+                    ),
+                }
+              : {}),
+            spec_id: id,
+            ...(patch.filter_ref !== undefined
+              ? patch.filter_ref?.filters?.length
+                ? { filter_ref: patch.filter_ref }
+                : {}
+              : spec.filter?.filters?.length
+                ? { filter_ref: { filters: spec.filter.filters } }
+                : {}),
+            save: true,
+          }),
+        }).then(body => resolveTablePayload(body));
+      }
+      setSelectedSpecIds([]);
+      setNote('Saved a new version of each selected table.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update the selected tables');
+    } finally {
+      setBatchBusy(false);
+    }
+  }
+
   const tableRequest = useRef(0);
   async function runTable(save: boolean) {
     const token = ++tableRequest.current;
@@ -2272,13 +2763,17 @@ export function TablesBuilder({
     if (token !== tableRequest.current) return;
     nets.push(...customNets);
     setError('');
-    const selectedStats = shownStatistics(statistics, meanOn);
+    const selectedStats = tableStatisticsForWeight(
+      shownStatistics(statistics, meanOn),
+      Boolean(weight),
+      bookIsProjection(book)
+    );
     const openId = String((book?.spec as { id?: string } | undefined)?.id || '');
     void flowJson<Record<string, unknown>>(`/datasets/${datasetId}/tables`, {
       method: 'POST',
       body: JSON.stringify({
-        stubs: [{ ...codedStub(stub), nets }],
-        banner: banners.map(columnName => ({ column: columnName })),
+        stubs: stubsForRun(stub, nets),
+        banner: bannerRequestItems(banners),
         statistics: selectedStats,
         ...significanceRequestFields(significance),
         nest_banners: nest,
@@ -2286,15 +2781,28 @@ export function TablesBuilder({
         suppress_low_base: false,
         decimals: shownDecimals(statistics, digits, meanOn),
         weight: weight || 'none',
+        ...(summaryColumns.length ? { summary_columns: summaryColumns } : {}),
         ...(openId ? { spec_id: openId } : {}),
         ...(tableFilter?.filters.length ? { filter_ref: tableFilter } : {}),
         save,
       }),
     })
+      .then(body => resolveTablePayload(body))
       .then(body => {
         if (token !== tableRequest.current) return;
         if (!save) {
           setBook(body);
+          // Keep the left list label in sync when the stub changes on a preview.
+          const previewId = String((body.spec as { id?: string } | undefined)?.id || '');
+          const stubMeta = ((body.stubs as { label?: string; column?: string }[]) || [])[0];
+          const listed = stubHeaderLabel(stubMeta, columns);
+          if (previewId && listed) {
+            setSpecs(current =>
+              current.map(item =>
+                (item.spec_id || item.id) === previewId ? { ...item, label: listed } : item
+              )
+            );
+          }
           return;
         }
         setDirty(false);
@@ -2306,11 +2814,14 @@ export function TablesBuilder({
       });
   }
 
+  const projectionFlag = bookIsProjection(book) ? '1' : '0';
   const optionsKey = [
     top2,
     bottom2,
     weight,
     statistics.join(','),
+    summaryColumns.join(','),
+    projectionFlag,
     digits,
     JSON.stringify(significanceRequestFields(significance)),
     nest,
@@ -2332,7 +2843,7 @@ export function TablesBuilder({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [optionsKey]);
   // Runs after the options effect in the same commit, so the flag covers exactly one update.
-  const shapeKey = `${stub}|${banners.join(',')}`;
+  const shapeKey = `${stub}|${tableBannerKeys(banners).join(',')}`;
   const lastShape = useRef(shapeKey);
   useEffect(() => {
     if (lastShape.current === shapeKey) return;
@@ -2362,7 +2873,13 @@ export function TablesBuilder({
   function matchesSaved(): boolean {
     const spec = currentSpec() as {
       stubs?: { column?: string }[];
-      banners?: { column?: string; columns?: string[] }[];
+      banners?: {
+        column?: string;
+        columns?: string[];
+        filter?: { combine?: string; filters?: unknown[] };
+        audience?: string;
+        label?: string;
+      }[];
     } | null;
     const id = String((book?.spec as { id?: string } | undefined)?.id || '');
     const listed = Boolean(id) && specs.some(item => (item.spec_id || item.id) === id);
@@ -2371,7 +2888,7 @@ export function TablesBuilder({
       String(spec?.stubs?.[0]?.column || ''),
       bannerNames(spec || undefined),
       stub,
-      banners
+      tableBannerKeys(banners)
     );
   }
 
@@ -2440,6 +2957,12 @@ export function TablesBuilder({
     );
   const activeSpecs = specs.filter(spec => !spec.parked);
   const parkedSpecs = specs.filter(spec => spec.parked);
+  const firstRun = isTablesFirstRun({
+    railReady,
+    savedCount: activeSpecs.length,
+    stub,
+  });
+  const agentPrompts = firstRun ? firstRunAgentPrompts(outlineQuestions, 3) : [];
 
   function reloadSpecs() {
     if (!datasetId) return;
@@ -2462,6 +2985,41 @@ export function TablesBuilder({
     );
   }
 
+  async function rebuildSavedTable(id: string): Promise<boolean> {
+    if (!datasetId || !id) return false;
+    try {
+      const result = await flowJson<{
+        ok?: boolean;
+        blocked?: boolean;
+        detail?: string;
+        dataset_id?: string;
+        weight_note?: string;
+      }>(`/datasets/${datasetId}/tables/${id}/rebuild`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      if (result.blocked) {
+        setError(result.detail || 'This file has a scale problem.');
+        return false;
+      }
+      if (result.weight_note) setError(result.weight_note);
+      else setError('');
+      // Reload the rail from classify so siblings keep their live state; do not
+      // invent stale flags client-side after one rebuild.
+      reloadSpecs();
+      const opened = await resolveTablePayload(
+        await flowJson<Record<string, unknown>>(
+          `/datasets/${result.dataset_id || datasetId}/tables/${id}`
+        )
+      );
+      remember(opened);
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not rebuild');
+      return false;
+    }
+  }
+
   function openSavedSpec(spec: SavedSpec) {
     const id = spec.spec_id || spec.id || '';
     if (dirty) {
@@ -2477,22 +3035,30 @@ export function TablesBuilder({
       onFile(spec.dataset_id);
       return;
     }
+    if (spec.stale) {
+      setOpening(true);
+      void rebuildSavedTable(id).finally(() => setOpening(false));
+      return;
+    }
+    setOpening(true);
     void flowJson<Record<string, unknown>>(`/datasets/${datasetId}/tables/${id}`)
-      .then(remember)
+      .then(body => resolveTablePayload(body))
+      .then(body => {
+        remember(body);
+      })
       .catch(err => {
         if (isTableSourceChanged(err)) {
-          setBook(null);
-          setError(
-            'Built on an older version of the data. Rebuild on current file from Report, or open the original version from Sources.'
-          );
+          // Spec fingerprint drifted: rebuild on this file instead of asking the user.
+          void rebuildSavedTable(id);
           return;
         }
         setError(err instanceof Error ? err.message : 'Could not open that table');
-      });
+      })
+      .finally(() => setOpening(false));
   }
   const title = book
     ? `${selectedNumber ? `T${selectedNumber} · ` : ''}${labelFor(stub)}${
-        banners.length ? ` by ${banners.map(labelFor).join(', ')}` : ''
+        banners.length ? ` by ${banners.map(ref => bannerRefLabel(ref, labelFor)).join(', ')}` : ''
       }`
     : 'Save a table';
   const baseCopy = tableBaseCopy(
@@ -2530,19 +3096,38 @@ export function TablesBuilder({
         ) : activeSpecs.length ? (
           activeSpecs.map(spec => {
             const id = spec.spec_id || spec.id || '';
+            const multiSelected = selectedSpecIds.includes(id);
             return (
               <Button
                 key={id}
                 className="tables-saved"
                 type="button"
-                data-active={id === specId}
-                onClick={() => openSavedSpec(spec)}
+                data-active={id === specId || multiSelected}
+                data-batch={multiSelected ? 'true' : undefined}
+                onClick={event => {
+                  if (event.shiftKey) {
+                    setSelectedSpecIds(current =>
+                      current.includes(id) ? current.filter(item => item !== id) : [...current, id]
+                    );
+                    return;
+                  }
+                  setSelectedSpecIds([]);
+                  openSavedSpec(spec);
+                }}
               >
                 <span>T{spec.number || ''}</span>
                 <span className="tables-saved-copy">
                   <span>{railLabel(spec)}</span>
                   {spec.stale ? (
-                    <span className="flow-muted">Rebuild</span>
+                    <span
+                      className="flow-muted"
+                      title={
+                        spec.detail ||
+                        'The file changed after this table was saved. Opening it re-runs the same stub and banners on the file in use.'
+                      }
+                    >
+                      Needs rebuild · file changed
+                    </span>
                   ) : spec.filename ? (
                     <span className="flow-muted">{spec.filename}</span>
                   ) : null}
@@ -2550,9 +3135,57 @@ export function TablesBuilder({
               </Button>
             );
           })
+        ) : firstRun ? (
+          <p className="tables-rail-hint">Tables you save show up here, one per question.</p>
         ) : (
           <p className="flow-muted">No saved tables yet</p>
         )}
+        {selectedSpecIds.length >= 2 ? (
+          <div className="tables-batch-bar" role="status">
+            <p className="tables-batch-count">{selectedSpecIds.length} tables selected</p>
+            <div className="tables-batch-actions">
+              <Button
+                type="button"
+                className="tables-batch-chip"
+                disabled={batchBusy || !weight}
+                onClick={() => void batchPatchSelected({ weight: weight || 'none' })}
+              >
+                Weight
+              </Button>
+              <Button
+                type="button"
+                className="tables-batch-chip"
+                disabled={batchBusy}
+                onClick={() =>
+                  void batchPatchSelected({
+                    filter_ref: tableFilter?.filters.length ? tableFilter : null,
+                  })
+                }
+              >
+                Filter
+              </Button>
+              <Button
+                type="button"
+                className="tables-batch-chip"
+                disabled={batchBusy}
+                onClick={() => setCellStatsOpen(true)}
+              >
+                Cell stats
+              </Button>
+              <Button
+                type="button"
+                className="tables-batch-chip"
+                disabled={batchBusy}
+                onClick={() => void batchPatchSelected({ banner: bannerRequestItems(banners) })}
+              >
+                Banner
+              </Button>
+            </div>
+            <p className="tables-batch-hint">
+              Shift-click tables in the list to select. Each change saves a new version.
+            </p>
+          </div>
+        ) : null}
         {parkedSpecs.length ? (
           <>
             <div className="tables-rail-head">
@@ -2599,7 +3232,7 @@ export function TablesBuilder({
             </p>
           ))
         ) : (
-          <p className="flow-muted">No banner books yet</p>
+          <p className="flow-muted">{firstRun ? 'None yet' : 'No banner books yet'}</p>
         )}
       </aside>
       {view === 'chart' && !chartSeriesFromBook(book).length ? (
@@ -2616,6 +3249,7 @@ export function TablesBuilder({
           onOpenTable={id => {
             setView('table');
             void flowJson<Record<string, unknown>>(`/datasets/${datasetId}/tables/${id}`)
+              .then(body => resolveTablePayload(body))
               .then(remember)
               .catch(() => undefined);
           }}
@@ -2623,563 +3257,763 @@ export function TablesBuilder({
       ) : (
         <>
           <section className="tables-main">
-            <div className="tables-tidy-bar">
-              <Button
-                className="tables-tidy-trigger"
-                type="button"
-                disabled={!datasetId || !railReady}
-                onClick={() => setTidyOpen(true)}
-              >
-                Tidy tables…
-              </Button>
-            </div>
-            <div className="tables-tools">
-              {tableFilter?.filters.length ? (
-                <div className="tables-line">
-                  <span>Filter</span>
-                  <Button
-                    className="tables-chip accent"
-                    type="button"
-                    onClick={() => setTableFilter(null)}
-                  >
-                    {tableFilter.filters
-                      .map(
-                        item =>
-                          `${item.column} ${item.op === 'in' ? 'is' : 'is not'} ${
-                            Array.isArray(item.value) ? item.value.join(', ') : item.value
-                          }`
+            {firstRun ? (
+              <TablesFirstRun
+                outline={outlineQuestions}
+                columns={columns}
+                questionCount={stubOptions.length}
+                onPickQuestion={value => {
+                  if (!value) return;
+                  setStub(value);
+                  setBanners(current =>
+                    current.filter(item => !(item.kind === 'column' && item.column === value))
+                  );
+                }}
+                selectedGroups={columnNamesFromBannerRefs(banners)}
+                onPickGroup={value => {
+                  if (!value || value === stub) return;
+                  setBanners(current => {
+                    const key = tableBannerKey({ kind: 'column', column: value });
+                    if (current.some(item => tableBannerKey(item) === key)) {
+                      return current.filter(item => tableBannerKey(item) !== key);
+                    }
+                    return [...current, { kind: 'column', column: value }];
+                  });
+                }}
+                onAskAgent={() => {
+                  const root = document.querySelector(
+                    '.tables-agent textarea, .tables-agent [contenteditable="true"]'
+                  );
+                  if (root instanceof HTMLElement) root.focus();
+                }}
+                onTabSpec={() => setTabSpecOpen(true)}
+                onSummaryTables={() => {
+                  if (!datasetId || summaryBusy) return;
+                  setSummaryBusy(true);
+                  setError('');
+                  void flowJson<{ n_tables?: number }>(
+                    `/datasets/${datasetId}/data-checks/summary-tables`,
+                    { method: 'POST', body: JSON.stringify({}) }
+                  )
+                    .then(result => {
+                      const n = result.n_tables ?? 0;
+                      setNote(
+                        n === 1
+                          ? 'Built 1 summary table.'
+                          : `Built ${n.toLocaleString('en-GB')} summary tables.`
+                      );
+                      reloadSpecs();
+                    })
+                    .catch(err =>
+                      setError(
+                        err instanceof Error ? err.message : 'Could not build summary tables'
                       )
-                      .join(' and ')}{' '}
-                    ×
-                  </Button>
-                </div>
-              ) : null}
-              {files.length ? (
+                    )
+                    .finally(() => setSummaryBusy(false));
+                }}
+                summaryBusy={summaryBusy}
+              />
+            ) : null}
+            {!firstRun ? (
+              <div className="tables-tidy-bar">
+                <Button
+                  className="tables-tidy-trigger"
+                  type="button"
+                  disabled={!datasetId || !railReady}
+                  onClick={() => setTabSpecOpen(true)}
+                >
+                  Build from a spec…
+                </Button>
+                <Button
+                  className="tables-tidy-trigger"
+                  type="button"
+                  disabled={!datasetId || !railReady}
+                  onClick={() => setTidyOpen(true)}
+                >
+                  Tidy tables…
+                </Button>
+              </div>
+            ) : null}
+            {!firstRun ? (
+              <div className="tables-tools">
+                {tableFilter?.filters.length ? (
+                  <div className="tables-line">
+                    <span>Filter</span>
+                    <Button
+                      className="tables-chip accent"
+                      type="button"
+                      onClick={() => setTableFilter(null)}
+                    >
+                      {tableFilter.filters
+                        .map(
+                          item =>
+                            `${item.column} ${item.op === 'in' ? 'is' : 'is not'} ${
+                              Array.isArray(item.value) ? item.value.join(', ') : item.value
+                            }`
+                        )
+                        .join(' and ')}{' '}
+                      ×
+                    </Button>
+                  </div>
+                ) : null}
+                {files.length ? (
+                  <div className="tables-line">
+                    <span>File</span>
+                    <ChoiceSelect
+                      className="flow-input tables-file"
+                      aria-label="Table file"
+                      value={datasetId || ''}
+                      onValueChange={value => onFile?.(value)}
+                      options={files.map(file => ({
+                        value: file.id,
+                        label: `${file.name}${file.inUse ? ' · in use' : ''}`,
+                      }))}
+                    />
+                  </div>
+                ) : null}
                 <div className="tables-line">
-                  <span>File</span>
+                  <span>Stub</span>
+                  {stub ? (
+                    <span className="tables-chip-wrap accent">
+                      <VariablePreviewTrigger
+                        datasetId={datasetId}
+                        projectId={projectId}
+                        column={stub}
+                        label={labelFor(stub)}
+                        memberColumns={
+                          variableSets.find(
+                            item =>
+                              String(item.name || '') === stub ||
+                              String(item.label || '') === stub ||
+                              String(item.id || '') === stub
+                          )?.columns ||
+                          outlineQuestions.find(
+                            item =>
+                              item.stubValue === stub ||
+                              item.key === stub ||
+                              item.label === stub ||
+                              item.columns[0] === stub
+                          )?.columns
+                        }
+                        fileName={
+                          files.find(file => file.id === datasetId)?.name ||
+                          datasets.find(row => (row.dataset_id || row.id) === datasetId)
+                            ?.original_filename ||
+                          ''
+                        }
+                      />
+                      <Button
+                        className="tables-chip-clear"
+                        type="button"
+                        aria-label={`Remove ${labelFor(stub)}`}
+                        onClick={() => setStub('')}
+                      >
+                        ×
+                      </Button>
+                    </span>
+                  ) : null}
                   <ChoiceSelect
-                    className="flow-input tables-file"
-                    aria-label="Table file"
-                    value={datasetId || ''}
-                    onValueChange={value => onFile?.(value)}
-                    options={files.map(file => ({
-                      value: file.id,
-                      label: `${file.name}${file.inUse ? ' · in use' : ''}`,
-                    }))}
+                    className="flow-input"
+                    aria-label="Table stub"
+                    searchable
+                    value=""
+                    onValueChange={value => {
+                      if (value) setStub(value);
+                    }}
+                    options={[
+                      { value: '', label: '+ Drop variable' },
+                      ...stubOptions
+                        .filter(
+                          item =>
+                            !banners.some(
+                              banner => banner.kind === 'column' && banner.column === item.value
+                            )
+                        )
+                        .map(item => ({
+                          value: item.value,
+                          label: item.label,
+                          ...(item.keywords ? { keywords: item.keywords } : {}),
+                        })),
+                    ]}
                   />
                 </div>
-              ) : null}
-              <div className="tables-line">
-                <span>Stub</span>
-                {stub ? (
-                  <Button className="tables-chip accent" type="button" onClick={() => setStub('')}>
-                    {labelFor(stub)} ×
-                  </Button>
-                ) : null}
-                <ChoiceSelect
-                  className="flow-input"
-                  aria-label="Table stub"
-                  value=""
-                  onValueChange={value => {
-                    if (value) setStub(value);
-                  }}
-                  options={[
-                    { value: '', label: '+ Drop variable' },
-                    ...tablePickerColumns(columns, weightColumns).map(column => ({
-                      value: column.name,
-                      label: columnChoiceLabel(column),
-                    })),
-                  ]}
-                />
-              </div>
-              <div className="tables-line">
-                <span>Banner</span>
-                {banners.map(name => (
+                <div className="tables-line">
+                  <span>Banner</span>
+                  {banners.map(ref => {
+                    const key = tableBannerKey(ref);
+                    const label = bannerRefLabel(ref, labelFor);
+                    return (
+                      <span key={key} className={bannerChipClass(ref)}>
+                        {ref.kind === 'column' ? (
+                          <VariablePreviewTrigger
+                            datasetId={datasetId}
+                            projectId={projectId}
+                            column={ref.column}
+                            label={label}
+                            fileName={
+                              files.find(file => file.id === datasetId)?.name ||
+                              datasets.find(row => (row.dataset_id || row.id) === datasetId)
+                                ?.original_filename ||
+                              ''
+                            }
+                          />
+                        ) : (
+                          <span className="tables-chip-label">{label}</span>
+                        )}
+                        <Button
+                          className="tables-chip-clear"
+                          type="button"
+                          aria-label={`Remove ${label}`}
+                          onClick={() =>
+                            setBanners(current =>
+                              current.filter(item => tableBannerKey(item) !== key)
+                            )
+                          }
+                        >
+                          ×
+                        </Button>
+                      </span>
+                    );
+                  })}
+                  <BannerAddPicker
+                    audiences={audiences}
+                    questions={stubOptions.map(item => ({
+                      value: item.value,
+                      label: item.label,
+                      ...(item.keywords ? { keywords: item.keywords } : {}),
+                    }))}
+                    selected={banners}
+                    stub={stub}
+                    onPick={ref => {
+                      const key = tableBannerKey(ref);
+                      if (ref.kind === 'column' && ref.column === stub) return;
+                      setBanners(current =>
+                        current.some(item => tableBannerKey(item) === key)
+                          ? current
+                          : [...current, ref]
+                      );
+                    }}
+                  />
+                </div>
+                <div className="tables-line wrap">
+                  <span>Show</span>
+                  <div className="tables-segment">
+                    {(
+                      [
+                        ['count', 'Counts'],
+                        ['column_proportion', 'Column %'],
+                        ['row_proportion', 'Row %'],
+                        ['total_proportion', 'Total %'],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <Button
+                        key={value}
+                        className="flow-btn"
+                        type="button"
+                        data-active={statistics.includes(value)}
+                        onClick={() => toggleStatistic(value)}
+                      >
+                        {label}
+                      </Button>
+                    ))}
+                  </div>
+                  <CellStatsPopover
+                    open={cellStatsOpen}
+                    onOpenChange={setCellStatsOpen}
+                    statistics={shownStatistics(statistics, meanOn)}
+                    isProjection={bookIsProjection(book)}
+                    meanOn={meanOn}
+                    summaryColumns={summaryColumns}
+                    tableCount={
+                      selectedSpecIds.length >= 2
+                        ? selectedSpecIds.length
+                        : Math.max(activeSpecs.length, 1)
+                    }
+                    preview={mediaCellLines(
+                      (
+                        ((book?.rows as BannerRow[] | undefined) || []).find(
+                          row => row.kind === 'value' || !row.kind
+                        )?.cells || []
+                      ).find(cell => cell.banner_id === 'total') ||
+                        (((book?.rows as BannerRow[] | undefined) || [])[0]?.cells || [])[0],
+                      Math.max(digits, 0),
+                      {
+                        includeProjected:
+                          bookIsProjection(book) &&
+                          shownStatistics(statistics, meanOn).includes('projected_thousands'),
+                        includeIndex: shownStatistics(statistics, meanOn).includes('index'),
+                        includeUnweighted: shownStatistics(statistics, meanOn).includes(
+                          'unweighted_base'
+                        ),
+                      }
+                    )}
+                    onApply={applyCellStats}
+                    trigger={
+                      <Button
+                        className="flow-btn"
+                        type="button"
+                        data-active={cellStatsOpen}
+                        aria-expanded={cellStatsOpen}
+                      >
+                        In each cell ▾
+                      </Button>
+                    }
+                  />
                   <Button
-                    key={name}
-                    className="tables-chip"
+                    className="flow-btn"
                     type="button"
-                    onClick={() => setBanners(current => current.filter(item => item !== name))}
+                    onClick={() =>
+                      setDigits(current => {
+                        const next = (current + 1) % 7;
+                        saveOutputPreferences({ ...loadOutputPreferences(), decimalPlaces: next });
+                        return next;
+                      })
+                    }
                   >
-                    {labelFor(name)} ×
+                    {digits} dp
                   </Button>
-                ))}
-                <ChoiceSelect
-                  className="flow-input"
-                  aria-label="Add banner"
-                  value=""
-                  onValueChange={value => {
-                    if (!value || value === stub || banners.includes(value)) return;
-                    setBanners(current => [...current, value]);
-                  }}
-                  options={[
-                    { value: '', label: '+' },
-                    ...tablePickerColumns(columns, weightColumns)
-                      .filter(column => column.name !== stub && !banners.includes(column.name))
-                      .map(column => ({ value: column.name, label: columnChoiceLabel(column) })),
-                  ]}
-                />
-              </div>
-              <div className="tables-line wrap">
-                <span>Show</span>
-                <div className="tables-segment">
-                  {(
-                    [
-                      ['count', 'Counts'],
-                      ['column_proportion', 'Column %'],
-                      ['row_proportion', 'Row %'],
-                      ['total_proportion', 'Total %'],
-                    ] as const
-                  ).map(([value, label]) => (
+                  <Button
+                    className="flow-btn"
+                    type="button"
+                    data-active={sigPanelOpen || significance.showAs !== 'off'}
+                    aria-expanded={sigPanelOpen}
+                    onClick={() => setSigPanelOpen(current => !current)}
+                  >
+                    {significanceToolbarLabel(significance)} ▾
+                  </Button>
+                  <Button
+                    className="flow-btn"
+                    type="button"
+                    onClick={() => setView(current => (current === 'chart' ? 'table' : 'chart'))}
+                  >
+                    {view === 'chart' ? 'Table' : 'Chart'}
+                  </Button>
+                  <Button
+                    className="flow-btn"
+                    type="button"
+                    data-active={nest}
+                    onClick={() => setNest(current => !current)}
+                  >
+                    Nest banners
+                  </Button>
+                  <Button
+                    className="flow-btn"
+                    type="button"
+                    data-active={lowBase}
+                    onClick={() => setLowBase(current => !current)}
+                  >
+                    Low base &lt; 30 *
+                  </Button>
+                  <ChoiceSelect
+                    className="flow-input tables-weight"
+                    aria-label="Table weight"
+                    value={weight}
+                    onValueChange={value => {
+                      if (isNewWeightChoice(value)) {
+                        setWeightRerake(false);
+                        setWeightOpen(true);
+                        return;
+                      }
+                      setWeight(value);
+                    }}
+                    options={appendNewWeightOption([
+                      { value: '', label: 'Unweighted' },
+                      ...weightColumns.map(name => {
+                        const label = labelFor(name);
+                        const shared = weightColumns.filter(other => labelFor(other) === label);
+                        return {
+                          value: name,
+                          label:
+                            shared.length > 1
+                              ? `${label} · ${name}`
+                              : weightOptionLabel(name, label),
+                        };
+                      }),
+                    ])}
+                  />
+                  <span className="flow-muted">Scale</span>
+                  <div className="tables-segment">
                     <Button
-                      key={value}
                       className="flow-btn"
                       type="button"
-                      data-active={statistics.includes(value)}
-                      onClick={() => toggleStatistic(value)}
+                      data-active={top2}
+                      onClick={() => setTop2(current => !current)}
                     >
-                      {label}
+                      Top 2 box
+                    </Button>
+                    <Button
+                      className="flow-btn"
+                      type="button"
+                      data-active={bottom2}
+                      onClick={() => setBottom2(current => !current)}
+                    >
+                      Bottom 2 box
+                    </Button>
+                    <Button
+                      className="flow-btn"
+                      type="button"
+                      data-active={meanOn}
+                      onClick={() => setMeanOn(current => !current)}
+                    >
+                      Mean
+                    </Button>
+                  </div>
+                  {customNets.map(net => (
+                    <Button
+                      key={net.label}
+                      className="tables-chip accent"
+                      type="button"
+                      title={net.values.join(', ')}
+                      onClick={() =>
+                        setCustomNets(current => current.filter(item => item.label !== net.label))
+                      }
+                    >
+                      {net.label} ×
                     </Button>
                   ))}
-                </div>
-                <Button
-                  className="flow-btn"
-                  type="button"
-                  onClick={() =>
-                    setDigits(current => {
-                      const next = (current + 1) % 7;
-                      saveOutputPreferences({ ...loadOutputPreferences(), decimalPlaces: next });
-                      return next;
-                    })
-                  }
-                >
-                  {digits} dp
-                </Button>
-                <Button
-                  className="flow-btn"
-                  type="button"
-                  data-active={sigPanelOpen || significance.showAs !== 'off'}
-                  aria-expanded={sigPanelOpen}
-                  onClick={() => setSigPanelOpen(current => !current)}
-                >
-                  {significanceToolbarLabel(significance)} ▾
-                </Button>
-                <Button
-                  className="flow-btn"
-                  type="button"
-                  onClick={() => setView(current => (current === 'chart' ? 'table' : 'chart'))}
-                >
-                  {view === 'chart' ? 'Table' : 'Chart'}
-                </Button>
-                <Button
-                  className="flow-btn"
-                  type="button"
-                  data-active={nest}
-                  onClick={() => setNest(current => !current)}
-                >
-                  Nest banners
-                </Button>
-                <Button
-                  className="flow-btn"
-                  type="button"
-                  data-active={lowBase}
-                  onClick={() => setLowBase(current => !current)}
-                >
-                  Low base &lt; 30 *
-                </Button>
-                <ChoiceSelect
-                  className="flow-input tables-weight"
-                  aria-label="Table weight"
-                  value={weight}
-                  onValueChange={setWeight}
-                  options={[
-                    { value: '', label: 'Unweighted' },
-                    ...weightColumns.map(name => {
-                      const label = labelFor(name);
-                      const shared = weightColumns.filter(other => labelFor(other) === label);
-                      return {
-                        value: name,
-                        label:
-                          shared.length > 1 ? `${label} · ${name}` : weightOptionLabel(name, label),
-                      };
-                    }),
-                  ]}
-                />
-                <span className="flow-muted">Scale</span>
-                <div className="tables-segment">
-                  <Button
-                    className="flow-btn"
-                    type="button"
-                    data-active={top2}
-                    onClick={() => setTop2(current => !current)}
+                  <Popover
+                    open={netOpen}
+                    onOpenChange={open => {
+                      setNetOpen(open);
+                      if (!open || !stub) return;
+                      setNetPicked([]);
+                      setNetLabel('');
+                      const labelled = Object.keys(
+                        columns.find(item => item.name === stub)?.labels || {}
+                      );
+                      if (labelled.length) {
+                        setNetOptions(labelled);
+                        return;
+                      }
+                      void flowJson<{ values?: string[] }>(
+                        `/datasets/${datasetId}/columns/${encodeURIComponent(stub)}/values`
+                      )
+                        .then(page => setNetOptions(page.values || []))
+                        .catch(() => setNetOptions([]));
+                    }}
                   >
-                    Top 2 box
-                  </Button>
-                  <Button
-                    className="flow-btn"
-                    type="button"
-                    data-active={bottom2}
-                    onClick={() => setBottom2(current => !current)}
-                  >
-                    Bottom 2 box
-                  </Button>
-                  <Button
-                    className="flow-btn"
-                    type="button"
-                    data-active={meanOn}
-                    onClick={() => setMeanOn(current => !current)}
-                  >
-                    Mean
+                    <PopoverTrigger asChild>
+                      <Button className="flow-btn" type="button" disabled={!stub}>
+                        + Net
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent align="start" className="tables-net">
+                      <p className="tables-net-head">Net codes of {labelFor(stub)}</p>
+                      <div className="tables-net-codes">
+                        {netOptions.map(code => {
+                          const label = columns.find(item => item.name === stub)?.labels?.[code];
+                          return (
+                            <label key={code} className="stack-file">
+                              <Checkbox
+                                checked={netPicked.includes(code)}
+                                onCheckedChange={checked =>
+                                  setNetPicked(current =>
+                                    checked === true
+                                      ? [...current, code]
+                                      : current.filter(item => item !== code)
+                                  )
+                                }
+                              />
+                              <span>{label ? `${label} (${code})` : code}</span>
+                            </label>
+                          );
+                        })}
+                        {netOptions.length === 0 ? (
+                          <p className="flow-muted">No codes found.</p>
+                        ) : null}
+                      </div>
+                      <Input
+                        aria-label="Net name"
+                        placeholder="Net name, e.g. Any agree"
+                        value={netLabel}
+                        onChange={event => setNetLabel(event.target.value)}
+                      />
+                      <Button
+                        className="flow-btn primary"
+                        type="button"
+                        disabled={netPicked.length < 2}
+                        onClick={() => {
+                          const label = netLabel.trim() || `Net ${netPicked.join('+')}`;
+                          setCustomNets(current => [
+                            ...current.filter(item => item.label !== label),
+                            { label, values: netPicked },
+                          ]);
+                          setNetOpen(false);
+                        }}
+                      >
+                        Add net
+                      </Button>
+                    </PopoverContent>
+                  </Popover>
+                  <span className="flow-muted">Nets kept on re-run</span>
+                  <Button className="flow-btn tables-run-book" type="button" onClick={runBook}>
+                    Run as banner book →
                   </Button>
                 </div>
-                {customNets.map(net => (
-                  <Button
-                    key={net.label}
-                    className="tables-chip accent"
-                    type="button"
-                    title={net.values.join(', ')}
-                    onClick={() =>
-                      setCustomNets(current => current.filter(item => item.label !== net.label))
-                    }
-                  >
-                    {net.label} ×
-                  </Button>
-                ))}
-                <Popover
-                  open={netOpen}
-                  onOpenChange={open => {
-                    setNetOpen(open);
-                    if (!open || !stub) return;
-                    setNetPicked([]);
-                    setNetLabel('');
-                    const labelled = Object.keys(
-                      columns.find(item => item.name === stub)?.labels || {}
-                    );
-                    if (labelled.length) {
-                      setNetOptions(labelled);
-                      return;
-                    }
-                    void flowJson<{ values?: string[] }>(
-                      `/datasets/${datasetId}/columns/${encodeURIComponent(stub)}/values`
-                    )
-                      .then(page => setNetOptions(page.values || []))
-                      .catch(() => setNetOptions([]));
-                  }}
-                >
-                  <PopoverTrigger asChild>
-                    <Button className="flow-btn" type="button" disabled={!stub}>
-                      + Net
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent align="start" className="tables-net">
-                    <p className="tables-net-head">Net codes of {labelFor(stub)}</p>
-                    <div className="tables-net-codes">
-                      {netOptions.map(code => {
-                        const label = columns.find(item => item.name === stub)?.labels?.[code];
-                        return (
-                          <label key={code} className="stack-file">
-                            <Checkbox
-                              checked={netPicked.includes(code)}
-                              onCheckedChange={checked =>
-                                setNetPicked(current =>
-                                  checked === true
-                                    ? [...current, code]
-                                    : current.filter(item => item !== code)
-                                )
-                              }
-                            />
-                            <span>{label ? `${label} (${code})` : code}</span>
-                          </label>
-                        );
-                      })}
-                      {netOptions.length === 0 ? (
-                        <p className="flow-muted">No codes found.</p>
-                      ) : null}
-                    </div>
-                    <Input
-                      aria-label="Net name"
-                      placeholder="Net name, e.g. Any agree"
-                      value={netLabel}
-                      onChange={event => setNetLabel(event.target.value)}
-                    />
-                    <Button
-                      className="flow-btn primary"
-                      type="button"
-                      disabled={netPicked.length < 2}
-                      onClick={() => {
-                        const label = netLabel.trim() || `Net ${netPicked.join('+')}`;
-                        setCustomNets(current => [
-                          ...current.filter(item => item.label !== label),
-                          { label, values: netPicked },
-                        ]);
-                        setNetOpen(false);
-                      }}
-                    >
-                      Add net
-                    </Button>
-                  </PopoverContent>
-                </Popover>
-                <span className="flow-muted">Nets kept on re-run</span>
-                <Button className="flow-btn tables-run-book" type="button" onClick={runBook}>
-                  Run as banner book →
-                </Button>
               </div>
-            </div>
+            ) : null}
             {error ? <p className="flow-error">{error}</p> : null}
             {note ? <p className="flow-muted">{note}</p> : null}
-            {weightNeedsRefresh ? (
-              <p className="flow-banner warn" role="status">
-                Made before a weighting fix · re-run
-                <Button
-                  className="flow-btn"
-                  type="button"
-                  onClick={() => {
-                    setWeightRerake(true);
-                    setWeightOpen(true);
-                  }}
-                >
-                  Re-rake
-                </Button>
-              </p>
-            ) : null}
-            <div
-              className={
-                sigPanelOpen ? 'tables-main-body tables-main-with-sig' : 'tables-main-body'
-              }
-            >
-              <div className="tables-sheet">
-                <div className="tables-title">
-                  <div>
-                    <h2>{title}</h2>
-                    <p className="flow-muted">
-                      {[questionText(stub), baseLine].filter(Boolean).join(' · ')}
-                    </p>
-                  </div>
-                  <div className="tables-title-actions">
-                    {stub && (dirty || !matchesSaved()) ? (
-                      <Button className="flow-btn primary" type="button" onClick={saveTable}>
-                        Save table
-                      </Button>
-                    ) : null}
-                    {dirty ? <span className="flow-muted">Unsaved changes</span> : null}
-                    <Button
-                      className="flow-btn"
-                      type="button"
-                      onClick={() => setView(current => (current === 'chart' ? 'table' : 'chart'))}
-                    >
-                      {view === 'chart' ? 'Table' : 'Chart'}
-                    </Button>
-                    <Button className="flow-btn" type="button" onClick={addToBook}>
-                      Add to book
-                    </Button>
+            {!firstRun ? (
+              <>
+                {weightNeedsRefresh ? (
+                  <p className="flow-banner warn" role="status">
+                    Made before a weighting fix · re-run
                     <Button
                       className="flow-btn"
                       type="button"
                       onClick={() => {
-                        if (!datasetId || !specId) {
-                          setError('Save the table before exporting.');
-                          return;
-                        }
-                        const title = String(openSaved?.label || 'table');
-                        const filename = `${title.replace(/[^\w.-]+/g, ' ').trim() || 'table'}.docx`;
-                        void downloadExport(
-                          `/datasets/${datasetId}/tables/${specId}/export.docx`,
-                          filename
-                        ).catch(err =>
-                          setError(
-                            err instanceof Error ? err.message : 'Could not export the table'
-                          )
-                        );
+                        setWeightRerake(true);
+                        setWeightOpen(true);
                       }}
                     >
-                      Export
+                      Re-rake
                     </Button>
-                  </div>
-                </div>
-                {!railReady || (opening && !book) ? (
-                  <div aria-busy="true">
-                    <Skeleton className="mb-2 h-8 w-full" />
-                    <Skeleton className="mb-2 h-8 w-full" />
-                    <Skeleton className="h-48 w-full" />
-                  </div>
-                ) : book ? (
-                  <>
-                    {openSaved?.stale ? (
-                      <div className="tables-stale">
-                        <p>
-                          {openSaved.detail || 'This table is on an older version of the data.'}
+                  </p>
+                ) : null}
+                <div className="tables-main-body">
+                  <div className="tables-sheet">
+                    <div className="tables-title">
+                      <div>
+                        <h2>{title}</h2>
+                        <p className="flow-muted">
+                          {[questionText(stub), baseLine].filter(Boolean).join(' · ')}
                         </p>
+                      </div>
+                      <div className="tables-title-actions">
+                        {stub && (dirty || !matchesSaved()) ? (
+                          <Button className="flow-btn primary" type="button" onClick={saveTable}>
+                            Save table
+                          </Button>
+                        ) : null}
+                        {dirty ? <span className="flow-muted">Unsaved changes</span> : null}
                         <Button
                           className="flow-btn"
                           type="button"
-                          onClick={() => {
-                            if (!datasetId || !specId) return;
-                            void flowJson<{
-                              ok?: boolean;
-                              blocked?: boolean;
-                              detail?: string;
-                              dataset_id?: string;
-                              weight_note?: string;
-                            }>(`/datasets/${datasetId}/tables/${specId}/rebuild`, {
-                              method: 'POST',
-                              body: JSON.stringify({}),
-                            })
-                              .then(async result => {
-                                if (result.blocked) {
-                                  setError(result.detail || 'This file has a scale problem.');
-                                  return;
-                                }
-                                setSpecs(current =>
-                                  current.map(item =>
-                                    (item.spec_id || item.id) === specId
-                                      ? { ...item, stale: false, detail: '' }
-                                      : item
-                                  )
-                                );
-                                setError(result.weight_note || '');
-                                const opened = await flowJson<Record<string, unknown>>(
-                                  `/datasets/${result.dataset_id || datasetId}/tables/${specId}`
-                                );
-                                remember(opened);
-                              })
-                              .catch(err =>
-                                setError(err instanceof Error ? err.message : 'Could not rebuild')
-                              );
-                          }}
+                          onClick={() =>
+                            setView(current => (current === 'chart' ? 'table' : 'chart'))
+                          }
                         >
-                          Rebuild
+                          {view === 'chart' ? 'Table' : 'Chart'}
+                        </Button>
+                        <Button className="flow-btn" type="button" onClick={addToBook}>
+                          Add to book
                         </Button>
                         <Button
                           className="flow-btn"
                           type="button"
                           onClick={() => {
-                            if (openSaved?.dataset_id) onFile?.(openSaved.dataset_id);
+                            if (!datasetId || !specId) {
+                              setError('Save the table before exporting.');
+                              return;
+                            }
+                            const title = String(openSaved?.label || 'table');
+                            const filename = `${title.replace(/[^\w.-]+/g, ' ').trim() || 'table'}.docx`;
+                            void downloadExport(
+                              `/datasets/${datasetId}/tables/${specId}/export.docx`,
+                              filename
+                            ).catch(err =>
+                              setError(
+                                err instanceof Error ? err.message : 'Could not export the table'
+                              )
+                            );
                           }}
                         >
-                          Open original version
+                          Export
                         </Button>
                       </div>
-                    ) : null}
-                    {view === 'chart' && chartSeriesFromBook(book).length ? (
-                      <TableBars
-                        series={chartSeriesFromBook(book)}
-                        title={title}
-                        significanceNote={chartSignificanceNote(book)}
-                        onAddToReport={
-                          projectId && datasetId && (book.run_id || specId)
-                            ? () => {
-                                const runId = book.run_id
-                                  ? String(book.run_id)
-                                  : specId
-                                    ? `table:${specId}`
-                                    : '';
-                                if (!runId) return;
-                                const series = chartSeriesFromBook(book);
-                                const pin = {
-                                  id: runId,
-                                  runId,
-                                  datasetId,
-                                  headline: String(book.title || labelFor(stub) || 'Chart'),
-                                  support: bannerFootnote(book),
-                                  citation: 'Chart',
-                                  afterId: '',
-                                  deck: true,
-                                  topline: true,
-                                  keepLive: true,
-                                  bars: series.flatMap(row =>
-                                    row.values.map(item => ({
-                                      label:
-                                        row.values.length > 1
-                                          ? `${row.label} · ${item.name}`
-                                          : row.label,
-                                      percent: item.value,
-                                    }))
-                                  ),
-                                };
-                                if (book.run_id) void savePin(projectId, datasetId, pin);
-                                else rememberTablePin(projectId, pin);
-                              }
-                            : undefined
-                        }
-                      />
+                    </div>
+                    {!railReady || (opening && !book) ? (
+                      <div aria-busy="true">
+                        <Skeleton className="mb-2 h-8 w-full" />
+                        <Skeleton className="mb-2 h-8 w-full" />
+                        <Skeleton className="h-48 w-full" />
+                      </div>
+                    ) : book ? (
+                      <>
+                        {openSaved?.stale ? (
+                          <div className="tables-stale">
+                            <p>
+                              {openSaved.detail ||
+                                'Rebuild means re-run this saved table on the file in use. The stub, banners and options stay the same; the numbers update.'}
+                            </p>
+                            <Button
+                              className="flow-btn"
+                              type="button"
+                              onClick={() => {
+                                if (!specId) return;
+                                void rebuildSavedTable(specId);
+                              }}
+                            >
+                              Rebuild now
+                            </Button>
+                            <Button
+                              className="flow-btn"
+                              type="button"
+                              onClick={() => {
+                                if (openSaved?.dataset_id) onFile?.(openSaved.dataset_id);
+                              }}
+                            >
+                              Open original version
+                            </Button>
+                          </div>
+                        ) : null}
+                        {view === 'chart' && chartSeriesFromBook(book).length ? (
+                          <TableBars
+                            series={chartSeriesFromBook(book)}
+                            title={title}
+                            significanceNote={chartSignificanceNote(book)}
+                            highlightAnswer={
+                              typeof book.highlight_answer === 'string'
+                                ? book.highlight_answer
+                                : undefined
+                            }
+                            onAddToReport={
+                              projectId && datasetId && (book.run_id || specId)
+                                ? () => {
+                                    const runId = book.run_id
+                                      ? String(book.run_id)
+                                      : specId
+                                        ? `table:${specId}`
+                                        : '';
+                                    if (!runId) return;
+                                    const series = chartSeriesFromBook(book);
+                                    const pin = {
+                                      id: runId,
+                                      runId,
+                                      datasetId,
+                                      headline: String(book.title || labelFor(stub) || 'Chart'),
+                                      support: bannerFootnote(book, significance),
+                                      citation: 'Chart',
+                                      afterId: '',
+                                      deck: true,
+                                      topline: true,
+                                      keepLive: true,
+                                      bars: series.flatMap(row =>
+                                        row.values.map(item => ({
+                                          label:
+                                            row.values.length > 1
+                                              ? `${row.label} · ${item.name}`
+                                              : row.label,
+                                          percent: item.value,
+                                        }))
+                                      ),
+                                    };
+                                    if (book.run_id) void savePin(projectId, datasetId, pin);
+                                    else rememberTablePin(projectId, pin);
+                                  }
+                                : undefined
+                            }
+                          />
+                        ) : (
+                          <BannerGrid
+                            book={book}
+                            onSelectCell={openCell}
+                            muted={Boolean(openSaved?.stale)}
+                            baseAtEnd
+                            showNets={
+                              top2 ||
+                              bottom2 ||
+                              ((book.rows as { kind?: string }[]) || []).some(
+                                row => row.kind === 'net'
+                              )
+                            }
+                            figures={figures}
+                            statistics={tableStatisticsForWeight(
+                              shownStatistics(statistics, meanOn),
+                              Boolean(weight),
+                              bookIsProjection(book)
+                            )}
+                            significance={significance}
+                            digits={digits}
+                            markLowBase={lowBase}
+                            columnLabels={columns.map(column => ({
+                              name: column.name,
+                              label: columnChoiceLabel(column),
+                            }))}
+                          />
+                        )}
+                      </>
                     ) : (
-                      <BannerGrid
-                        book={book}
-                        onSelectCell={openCell}
-                        muted={Boolean(openSaved?.stale)}
-                        baseAtEnd
-                        showNets={
-                          top2 ||
-                          bottom2 ||
-                          ((book.rows as { kind?: string }[]) || []).some(row => row.kind === 'net')
-                        }
-                        figures={figures}
-                        digits={digits}
-                        markLowBase={lowBase}
-                        columnLabels={columns.map(column => ({
-                          name: column.name,
-                          label: columnChoiceLabel(column),
-                        }))}
-                      />
+                      <p className="flow-muted">
+                        {stub && banners.length
+                          ? 'Building the preview.'
+                          : stub
+                            ? 'Choose a banner to preview the table.'
+                            : 'Choose a stub to preview the table.'}
+                      </p>
                     )}
-                  </>
-                ) : (
-                  <p className="flow-muted">
-                    {stub && banners.length
-                      ? 'Building the preview.'
-                      : stub
-                        ? 'Choose a banner to preview the table.'
-                        : 'Choose a stub to preview the table.'}
-                  </p>
-                )}
-              </div>
-              {sigPanelOpen ? (
-                <TableSignificancePanel
-                  settings={significance}
-                  onChange={applySignificance}
-                  controlOptions={banners.map(column => ({
-                    value: column,
-                    label: labelFor(column),
-                  }))}
-                />
-              ) : null}
-            </div>
-            <div className="tables-foot">
-              <span>{totalBase}</span>
-              <span>{tableFootStatus(Boolean(specId) && matchesSaved(), dirty)}</span>
-            </div>
+                  </div>
+                </div>
+                <div className="tables-foot">
+                  <span>{totalBase}</span>
+                  <span>{tableFootStatus(Boolean(specId) && matchesSaved(), dirty)}</span>
+                </div>
+              </>
+            ) : null}
           </section>
-          <SidePanel id="tables-agent" defaultWidth={320} className="tables-agent">
-            <div className="tables-agent-head">
-              <span className="tables-dot" />
-              <span>{book ? title.replace(/^T\d+ · /, '') : 'Table'}</span>
-            </div>
-            <AgentThread
-              projectId={projectId || ''}
-              datasetId={datasetId}
-              columnNames={columns.map(column => column.name)}
-              columnLabels={columns.map(column => ({
-                name: column.name,
-                label: column.label,
-                value_labels: column.labels,
+          {/* Paper 9b: significance is the right column (360px). Hide the agent while it is open
+              so the table is not squeezed between both panels. */}
+          {sigPanelOpen ? (
+            <TableSignificancePanel
+              settings={significance}
+              onChange={applySignificance}
+              onClose={() => setSigPanelOpen(false)}
+              controlOptions={columnNamesFromBannerRefs(banners).map(column => ({
+                value: column,
+                label: labelFor(column),
               }))}
-              placeholder="Ask, or tell it to change the table…"
-              projectHref={projectId ? `/flow/p/${projectId}` : '/flow'}
-              emptyTitle={selectedNumber ? `Ask about T${selectedNumber}` : 'Ask about this table'}
-              emptyDescription="Ask what moved, or tell it to change the table: add a banner, net the top two boxes, or weight it."
-              onFinished={result => {
-                const built = bookFromToolResults(result.tool_results);
-                const request = built
-                  ? tableBodyFromAgentBook(built)
-                  : tableBodyFromAgentRun(result.tool_results);
-                if (built) {
-                  setBook(built);
-                  setView('table');
-                }
-                if (request) void adoptAgentTable(request);
-              }}
             />
-          </SidePanel>
+          ) : (
+            <SidePanel id="tables-agent" defaultWidth={320} className="tables-agent">
+              <div className="tables-agent-head">
+                <span className="tables-dot" />
+                <span>
+                  {firstRun ? 'Ask the agent' : book ? title.replace(/^T\d+ · /, '') : 'Table'}
+                </span>
+              </div>
+              <AgentThread
+                projectId={projectId || ''}
+                datasetId={datasetId}
+                columnNames={columns.map(column => column.name)}
+                columnLabels={columns.map(column => ({
+                  name: column.name,
+                  label: column.label,
+                  value_labels: column.labels,
+                }))}
+                placeholder={
+                  firstRun
+                    ? 'Ask, or describe a table to build…'
+                    : 'Ask, or tell it to change the table…'
+                }
+                projectHref={projectId ? `/flow/p/${projectId}` : '/flow'}
+                emptyTitle={
+                  firstRun
+                    ? 'Not sure where to start?'
+                    : selectedNumber
+                      ? `Ask about T${selectedNumber}`
+                      : 'Ask about this table'
+                }
+                emptyDescription={
+                  firstRun
+                    ? 'Tell the agent what you want to know and it builds the table for you.'
+                    : 'Ask what moved, or tell it to change the table: add a banner, net the top two boxes, or weight it.'
+                }
+                emptySuggestions={agentPrompts}
+                onFinished={result => {
+                  const built = bookFromToolResults(result.tool_results);
+                  const request = built
+                    ? tableBodyFromAgentBook(built)
+                    : tableBodyFromAgentRun(result.tool_results);
+                  if (built) {
+                    setBook(built);
+                    setView('table');
+                  }
+                  if (request) void adoptAgentTable(request);
+                }}
+              />
+            </SidePanel>
+          )}
         </>
       )}
       {weightOpen ? (
@@ -3212,19 +4046,38 @@ export function TablesBuilder({
           reloadSpecs();
         }}
       />
+      <TabSpecDialog
+        datasetId={datasetId}
+        open={tabSpecOpen}
+        onOpenChange={setTabSpecOpen}
+        onBuilt={result => {
+          const n = result.n_built ?? 0;
+          setNote(n === 1 ? 'Built 1 table from the spec.' : `Built ${n} tables from the spec.`);
+          reloadSpecs();
+        }}
+      />
     </div>
   );
 }
 
 export async function downloadExport(path: string, filename: string, init?: RequestInit) {
   const response = await flowFetch(path, init);
-  if (!response.ok) throw new Error(await response.text());
+  if (!response.ok) {
+    const body = await response.text();
+    throw new Error(formatApiErrorMessage(new ApiRequestError(response.status, body)));
+  }
   const blob = await response.blob();
+  if (!blob.size) {
+    throw new Error('The download came back empty. Try again.');
+  }
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
   anchor.download = filename;
+  // Some browsers ignore click() unless the anchor is in the document.
+  document.body.appendChild(anchor);
   anchor.click();
+  document.body.removeChild(anchor);
   URL.revokeObjectURL(url);
 }
 

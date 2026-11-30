@@ -18,7 +18,7 @@ export class ApiRequestError extends Error {
   }
 }
 
-const SERVICE_UNAVAILABLE = 'The dataset service is starting up. Wait a few seconds and try again.';
+const SERVICE_UNAVAILABLE = "Couldn't reach Tensr, try again";
 
 const ASSISTANT_ROUTE_NOT_FOUND = 'The AI assistant could not be reached. Refresh and try again.';
 
@@ -52,9 +52,24 @@ const ASSISTANT_ERROR_MESSAGES: Record<string, string> = {
     'Your AI assistant request limit for this billing period is reached. Try again next month or upgrade your plan.',
 };
 
+const CLIENT_TIMEOUT_MESSAGE =
+  'This request timed out. Try a smaller table, or use Manage to run the analysis manually.';
+
+function isClientTimeoutError(error: Error): boolean {
+  if (error.name === 'TimeoutError' || error.name === 'AbortError') {
+    return true;
+  }
+  const raw = (error.message || '').trim();
+  return /signal timed out|the operation was aborted due to timeout|timed out/i.test(raw);
+}
+
 export function formatApiErrorMessage(error: unknown): string {
   if (!(error instanceof Error)) {
     return 'Something went wrong. Please try again.';
+  }
+
+  if (isClientTimeoutError(error) && !(error instanceof ApiRequestError)) {
+    return CLIENT_TIMEOUT_MESSAGE;
   }
 
   const raw = error.message || '';

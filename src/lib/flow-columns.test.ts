@@ -1,4 +1,12 @@
-import { dependentColumns, openEndColumns, questionnaireOutline } from './flow-columns';
+import {
+  cleanPersonLabel,
+  dependentColumns,
+  openEndColumns,
+  questionnaireOutline,
+  stripStructuralItemQualifiers,
+  stripSurveyCodeBrackets,
+  tableStubPickerOptions,
+} from './flow-columns';
 
 describe('ANOVA dependent columns', () => {
   it('keeps a numeric companion when the preview type is text and id is the only numeric type', () => {
@@ -91,6 +99,117 @@ describe('picker columns', () => {
     ]);
     expect(outline[0].kind).toBe('multi');
     expect(outline[0].columns).toEqual(['q_6_1', 'q_6_2', 'q_6_3']);
+    expect(outline[0].stubValue).toBe('Which types of media do you prefer?');
+  });
+
+  it('offers one stub choice per brand multi set, not each member column', () => {
+    const options = tableStubPickerOptions(
+      [
+        { name: 'r1', label: 'Read last month: Title A' },
+        { name: 'r2', label: 'Read last month: Title B' },
+        { name: 'r3', label: 'Read last month: Title C' },
+        { name: 'aud', label: 'Audience', value_labels: { '1': 'North', '2': 'South' } },
+        { name: 'w', label: 'Weight', role: 'weight' },
+      ],
+      [
+        {
+          id: 'read_last_month',
+          name: 'Read last month',
+          label: 'Read last month',
+          kind: 'multiple_response',
+          columns: ['r1', 'r2', 'r3'],
+        },
+      ],
+      ['w']
+    );
+    expect(options.map(item => ({ value: item.value, label: item.label }))).toEqual([
+      { value: 'Read last month', label: 'Read last month' },
+      { value: 'aud', label: 'Audience' },
+    ]);
+    expect(options[0].keywords).toMatch(/Title A/);
+  });
+
+  it('keeps unlabelled text categoricals on the stub list when n_unique is low', () => {
+    const options = tableStubPickerOptions(
+      [
+        {
+          name: 'gender',
+          label: 'What is your gender?',
+          type: 'string',
+          n_unique: 2,
+          n_rows: 400,
+        },
+        {
+          name: 'region',
+          label: 'Which region?',
+          type: 'string',
+          n_unique: 4,
+          n_rows: 400,
+        },
+        {
+          name: 'brand',
+          label: 'Which brand?',
+          type: 'string',
+          n_unique: 6,
+          n_rows: 400,
+        },
+        {
+          name: 'why',
+          label: 'Why that score?',
+          type: 'string',
+          n_unique: 180,
+          n_rows: 400,
+        },
+        {
+          name: 'rating',
+          label: 'How would you rate the product? (1-5)',
+          type: 'numeric',
+        },
+        {
+          name: 'spend',
+          label: 'How much did you spend?',
+          type: 'numeric',
+        },
+      ],
+      [],
+      []
+    );
+    expect(options.map(item => item.label)).toEqual([
+      'What is your gender?',
+      'Which region?',
+      'Which brand?',
+      'How would you rate the product? (1-5)',
+      'How much did you spend?',
+    ]);
+  });
+
+  it('groups shared Question - Option labels when sets are missing and hides admin / Other', () => {
+    const options = tableStubPickerOptions(
+      [
+        { name: 'SubmittedOn', label: 'Submitted On' },
+        {
+          name: 't1',
+          label: 'What food and nutrition topics do you keep informed about? - Obesity',
+        },
+        {
+          name: 't2',
+          label: 'What food and nutrition topics do you keep informed about? - Diabetes',
+        },
+        {
+          name: 't3',
+          label: 'What food and nutrition topics do you keep informed about? - Other Choice',
+          type: 'string',
+        },
+        { name: 'region', label: 'Region', value_labels: { '1': 'North', '2': 'South' } },
+      ],
+      [],
+      []
+    );
+    expect(options.map(item => item.label)).toEqual([
+      'What food and nutrition topics do you keep informed about?',
+      'Region',
+    ]);
+    expect(options[0].value).toBe('What food and nutrition topics do you keep informed about?');
   });
 
   it('keeps questionnaire order and groups open-end boxes as one open question', () => {
@@ -158,6 +277,212 @@ describe('picker columns', () => {
       { value: 'Q7_codes', label: 'Q7' },
     ]);
   });
+
+  it('offers agent-coded *_themes columns and metadata-coded frames', () => {
+    const { themeColumns, isCodedOpenEndColumn, sourceTextColumnFor } =
+      jest.requireActual('./flow-columns');
+    const columns = [
+      {
+        name: 'sat_reason_themes',
+        label: 'Why did you give that satisfaction score? themes',
+        source_text_column: 'sat_reason',
+        coded_multi: true,
+      },
+      { name: 'sat_reason', label: 'Why did you give that satisfaction score?' },
+      {
+        name: 'notes_coded',
+        label: 'Notes themes',
+        source_text_column: 'notes',
+        codeframe: { source_text_column: 'notes', codes: [] },
+      },
+      { name: 'region', label: 'Region' },
+    ];
+    expect(themeColumns(columns)).toEqual([
+      { value: 'sat_reason_themes', label: 'Why did you give that satisfaction score?' },
+      { value: 'notes_coded', label: 'Notes' },
+    ]);
+    expect(isCodedOpenEndColumn(columns[0])).toBe(true);
+    expect(isCodedOpenEndColumn(columns[3])).toBe(false);
+    expect(sourceTextColumnFor(columns[0], columns)).toBe('sat_reason');
+    expect(sourceTextColumnFor({ name: 'open_end_codes' }, columns)).toBe('open_end');
+  });
+
+  it('recognises main-theme columns by name or role label without coding flags', () => {
+    const { isCodedOpenEndColumn, isMainThemeColumnName, isCodedColumnName, themeColumns } =
+      jest.requireActual('./flow-columns');
+    // Slim preview omits source_text_column / codeframe — name and label must still count.
+    expect(isMainThemeColumnName('feedback_themes_main')).toBe(true);
+    expect(isMainThemeColumnName('nps_first_theme')).toBe(true);
+    expect(isCodedColumnName('feedback_themes_main')).toBe(false);
+    expect(isCodedColumnName('feedback_themes')).toBe(true);
+    expect(
+      isCodedOpenEndColumn({
+        name: 'feedback_themes_main',
+        label: 'What stood out? themes (main theme)',
+      })
+    ).toBe(true);
+    expect(
+      isCodedOpenEndColumn({
+        name: 'short_oe_themes',
+        label: 'Anything else? themes (all mentioned)',
+      })
+    ).toBe(true);
+    expect(
+      isCodedOpenEndColumn({
+        name: 'plain_score',
+        label: 'Overall score',
+      })
+    ).toBe(false);
+    const themes = themeColumns([
+      {
+        name: 'feedback_themes',
+        label: 'What stood out? themes (all mentioned)',
+        source_text_column: 'feedback',
+        coded_multi: true,
+      },
+      {
+        name: 'feedback_themes_main',
+        label: 'What stood out? themes (main theme)',
+        source_text_column: 'feedback',
+      },
+      {
+        name: 'nps_first_theme',
+        label: 'Why that score? themes (main theme)',
+        source_text_column: 'nps_reason',
+      },
+    ]);
+    expect(themes.map((item: { value: string }) => item.value)).toEqual([
+      'feedback_themes',
+      'feedback_themes_main',
+      'nps_first_theme',
+    ]);
+  });
+
+  it('gives single and multi theme columns distinct outline titles', () => {
+    const {
+      questionnaireOutline: outlineFn,
+      outlineCodedThemeLabel,
+      tableStubPickerOptions,
+      isCodedMultiThemeColumn,
+    } = jest.requireActual('./flow-columns');
+    const stem = 'Why did you give that satisfaction score?';
+    const shared = `${stem} themes`;
+    const bothAllMentioned = `${stem} themes (all mentioned)`;
+    expect(
+      outlineCodedThemeLabel({
+        name: 'sat_reason_themes',
+        label: shared,
+        coded_multi: true,
+        source_text_column: 'sat_reason',
+      })
+    ).toBe(`${stem} themes (all mentioned)`);
+    expect(
+      outlineCodedThemeLabel({
+        name: 'sat_reason_first_theme',
+        label: shared,
+        source_text_column: 'sat_reason',
+      })
+    ).toBe(`${stem} themes (main theme)`);
+    // Column type (kind) wins over a shared ``_themes`` name and a wrong stored label.
+    expect(
+      isCodedMultiThemeColumn(
+        {
+          name: 'feedback_themes',
+          label: bothAllMentioned,
+          source_text_column: 'feedback',
+        },
+        'single'
+      )
+    ).toBe(false);
+    expect(
+      outlineCodedThemeLabel(
+        {
+          name: 'feedback_themes',
+          label: 'What stood out? themes (all mentioned)',
+          source_text_column: 'feedback',
+        },
+        'single'
+      )
+    ).toBe('What stood out? themes (main theme)');
+    expect(
+      outlineCodedThemeLabel(
+        {
+          name: 'nps_comment_codes',
+          label: 'Any other comments? themes (all mentioned)',
+          coded_multi: true,
+          source_text_column: 'nps_comment',
+        },
+        'multi'
+      )
+    ).toBe('Any other comments? themes (all mentioned)');
+    expect(
+      outlineCodedThemeLabel(
+        {
+          name: 'brand_like_themes',
+          label: 'What do you like about the brand? themes',
+          source_text_column: 'brand_like',
+        },
+        'single'
+      )
+    ).toBe('What do you like about the brand? themes (main theme)');
+    const outline = outlineFn(
+      [
+        { name: 'sat_reason', label: stem, type: 'string' },
+        {
+          name: 'sat_reason_themes',
+          label: bothAllMentioned,
+          coded_multi: true,
+          multi_response: true,
+          source_text_column: 'sat_reason',
+        },
+        {
+          // Same ``_themes`` suffix and identical stored label; kind alone separates them.
+          name: 'sat_reason_themes_main',
+          label: bothAllMentioned,
+          source_text_column: 'sat_reason',
+        },
+      ],
+      [],
+      {
+        kinds: {
+          sat_reason: 'open',
+          sat_reason_themes: 'multi',
+          sat_reason_themes_main: 'single',
+        },
+      }
+    );
+    expect(outline.map((item: { label: string }) => item.label)).toEqual([
+      stem,
+      `${stem} themes (all mentioned)`,
+      `${stem} themes (main theme)`,
+    ]);
+    const themeLabels = { Price: 'Price', Taste: 'Taste', Service: 'Service' };
+    const stubs = tableStubPickerOptions(
+      [
+        {
+          name: 'sat_reason_themes',
+          label: bothAllMentioned,
+          coded_multi: true,
+          multi_response: true,
+          source_text_column: 'sat_reason',
+          value_labels: themeLabels,
+        },
+        {
+          name: 'sat_reason_themes_main',
+          label: bothAllMentioned,
+          source_text_column: 'sat_reason',
+          value_labels: themeLabels,
+        },
+      ],
+      [],
+      []
+    );
+    // Without explicit kinds, multi flags vs labelled single still separate the titles.
+    expect(stubs.map(item => item.label)).toEqual([
+      `${stem} themes (all mentioned)`,
+      `${stem} themes (main theme)`,
+    ]);
+  });
 });
 
 describe('question kind', () => {
@@ -173,8 +498,156 @@ describe('question kind', () => {
     expect(questionKind({ name: 'why', type: 'string' }, ['too dear', 'staff', 'slow'])).toBe(
       'open'
     );
+    expect(questionKind({ name: 'gender', type: 'string', n_unique: 2, n_rows: 400 }, [])).toBe(
+      'single'
+    );
+    expect(questionKind({ name: 'comment', type: 'string', n_unique: 180, n_rows: 400 }, [])).toBe(
+      'open'
+    );
     expect(questionKind({ name: 'q5_1', type: 'numeric' }, [1], new Set(['q5_1']))).toBe('multi');
     expect(questionKind({ name: 'weight', type: 'numeric' }, [0.8, 1.2, 1.1])).toBe('numeric');
+  });
+
+  it('keeps labelled nominals as single choice, not a rating scale', () => {
+    const { questionKind } = jest.requireActual('./flow-columns');
+    const regionLabels = {
+      '1': 'North',
+      '2': 'South',
+      '3': 'East',
+      '4': 'West',
+      '5': 'Central',
+    };
+    expect(
+      questionKind(
+        {
+          name: 'region',
+          type: 'numeric',
+          measure: 'nominal',
+          value_labels: regionLabels,
+        },
+        [1, 2, 3, 4, 5]
+      )
+    ).toBe('single');
+    expect(
+      questionKind(
+        {
+          name: 'region',
+          type: 'numeric',
+          measure: 'scale',
+          value_labels: regionLabels,
+        },
+        [1, 2, 3, 4, 5]
+      )
+    ).toBe('single');
+    expect(
+      questionKind(
+        {
+          name: 'profession',
+          type: 'numeric',
+          value_labels: {
+            '1': 'GP',
+            '2': 'Nurse',
+            '3': 'Pharmacist',
+            '4': 'Dietitian',
+            '5': 'Specialist',
+            '6': 'Other clinician',
+            '7': 'Prefer not to say',
+          },
+        },
+        [1, 2, 3, 4, 5, 6, 7]
+      )
+    ).toBe('single');
+    expect(
+      questionKind(
+        {
+          name: 'agree',
+          type: 'numeric',
+          measure: 'ordinal',
+          value_labels: {
+            '1': 'Strongly disagree',
+            '2': 'Disagree',
+            '3': 'Neither',
+            '4': 'Agree',
+            '5': 'Strongly agree',
+          },
+        },
+        [1, 2, 3, 4, 5]
+      )
+    ).toBe('scale 1-5');
+    expect(
+      questionKind(
+        { name: 'why', type: 'numeric', measure: 'nominal', n_unique: 200, n_rows: 300 },
+        []
+      )
+    ).not.toBe('numeric');
+  });
+
+  it('types unlabelled free-text open ends as open, not single, even with a sparse preview', () => {
+    const { questionKind } = jest.requireActual('./flow-columns');
+    expect(
+      questionKind(
+        {
+          name: 'sat_reason',
+          label: 'Why did you give that satisfaction score?',
+          type: 'string',
+          measure: 'nominal',
+          n_unique: 80,
+          n_rows: 200,
+        },
+        ['ok', 'ok', 'fine', 'ok']
+      )
+    ).toBe('open');
+    expect(
+      questionKind(
+        { name: 'gender', type: 'string', measure: 'nominal', n_unique: 2, n_rows: 200 },
+        ['a', 'b', 'a', 'b']
+      )
+    ).toBe('single');
+  });
+});
+
+describe('outline weights and multi stems', () => {
+  it('sets weight columns aside and does not list them as questions', () => {
+    const { questionnaireOutline: outlineFn, looksLikeWeightColumn } =
+      jest.requireActual('./flow-columns');
+    expect(looksLikeWeightColumn({ name: 'wgt', label: 'Design weight' })).toBe(true);
+    const outline = outlineFn(
+      [
+        { name: 'region', label: 'Region' },
+        { name: 'wgt', label: 'Design weight', type: 'numeric' },
+        { name: 'score', label: 'Score', type: 'numeric' },
+      ],
+      []
+    );
+    expect(outline.map((item: { label: string }) => item.label)).toEqual(['Region', 'Score']);
+  });
+
+  it('shows a proper multi-set stem with brands when the stored label is a fragment', () => {
+    const { questionnaireOutline: outlineFn } = jest.requireActual('./flow-columns');
+    const outline = outlineFn(
+      [
+        { name: 'a1', label: 'Have you heard of Brew & Co' },
+        { name: 'a2', label: 'Have you heard of Daily Grind' },
+        { name: 'a3', label: 'Have you heard of Bean There' },
+      ],
+      [
+        {
+          id: 'aware',
+          name: 'have you heard of',
+          label: 'have you heard of',
+          kind: 'multiple_response',
+          columns: ['a1', 'a2', 'a3'],
+          items: [
+            { column: 'a1', label: 'Brew & Co' },
+            { column: 'a2', label: 'Daily Grind' },
+            { column: 'a3', label: 'Bean There' },
+          ],
+        },
+      ]
+    );
+    expect(outline).toHaveLength(1);
+    expect(outline[0].kind).toBe('multi');
+    expect(outline[0].label).toBe('Have you heard of…? (Brew & Co, Daily Grind, Bean There)');
   });
 });
 
@@ -203,6 +676,36 @@ describe('id columns', () => {
 });
 
 describe('outline linked other-choice and full stems', () => {
+  it('hides Data Preparation flag columns from the questionnaire outline', () => {
+    const outline = questionnaireOutline(
+      [
+        { name: 'region', label: 'Region' },
+        {
+          name: 'prep_quality',
+          label: 'Share of quality checks failed',
+          role: 'helper',
+          folder: 'Data Preparation',
+        },
+        {
+          name: 'prep_decision',
+          label: 'Quality decision (keep, review, or remove)',
+          role: 'helper',
+          folder: 'Data Preparation',
+        },
+      ],
+      [
+        {
+          id: 'data_preparation',
+          name: 'Data Preparation',
+          label: 'Data Preparation',
+          kind: 'group',
+          columns: ['prep_quality', 'prep_decision'],
+        },
+      ]
+    );
+    expect(outline.map(item => item.label)).toEqual(['Region']);
+  });
+
   it('hides id columns and linked Other Choice text from the outline', () => {
     const outline = questionnaireOutline(
       [
@@ -245,5 +748,149 @@ describe('outline linked other-choice and full stems', () => {
       'Which of the following best describes your race and ethnic background?',
     ]);
     expect(outline[1].kind).toBe('multi');
+  });
+
+  it('infers brand-prefix grids from the shared question suffix, not each brand', () => {
+    const {
+      axisOrientation,
+      sharedAxisStem,
+      questionnaireOutline: outlineFn,
+    } = jest.requireActual('./flow-columns') as typeof import('./flow-columns');
+    const shared = 'read or used in the last 30 days (any platform)';
+    const labels = [`Alpha Brand: ${shared}`, `Beta Brand: ${shared}`, `Gamma Brand: ${shared}`];
+    expect(axisOrientation(labels)).toBe('right_stem');
+    expect(sharedAxisStem(labels)).toBe(shared);
+    const outline = outlineFn(
+      [
+        { name: 'read_alpha', label: labels[0] },
+        { name: 'read_beta', label: labels[1] },
+        { name: 'read_gamma', label: labels[2] },
+        { name: 'region', label: 'Region' },
+      ],
+      [],
+      { kinds: { region: 'single' } }
+    );
+    expect(outline.map(item => item.label)).toEqual([
+      'Read or used in the last 30 days (any platform)',
+      'Region',
+    ]);
+    expect(outline[0].kind).toBe('multi');
+    expect(outline[0].columns).toEqual(['read_alpha', 'read_beta', 'read_gamma']);
+  });
+
+  it('infers identical slash-joined brand labels as one multi stub (TEN-246)', () => {
+    const { questionnaireOutline: outlineFn, tableStubPickerOptions } = jest.requireActual(
+      './flow-columns'
+    ) as typeof import('./flow-columns');
+    const stem = 'Read or visited in last 30 days';
+    const brands = [
+      'Northern Herald',
+      'Coastal Courier',
+      'Prairie Post',
+      'Summit Tribune',
+      'Harbor Gazette',
+    ];
+    const slash = `${stem}: ${brands.join(' / ')}`;
+    const columns = brands.map((brand, index) => ({
+      name: `title_${index}`,
+      label: slash,
+    }));
+    const outline = outlineFn([...columns, { name: 'region', label: 'Region' }], [], {
+      kinds: { region: 'single' },
+    });
+    expect(outline.map(item => item.label)).toEqual([stem, 'Region']);
+    expect(outline[0].kind).toBe('multi');
+    expect(outline[0].columns).toEqual(columns.map(column => column.name));
+    const stubs = tableStubPickerOptions([...columns, { name: 'region', label: 'Region' }], []);
+    expect(stubs[0].value).toBe(stem);
+    expect(stubs[0].label).toBe(stem);
+    expect(stubs.map(item => item.label)).toContain(stem);
+    expect(stubs.length).toBe(1); // region alone without kinds may be open and dropped
+  });
+
+  it('groups tilde reach labels with bracket qualifiers and searches item labels (TEN-246)', () => {
+    const {
+      labelAxisParts,
+      questionnaireOutline: outlineFn,
+      tableStubPickerOptions,
+    } = jest.requireActual('./flow-columns') as typeof import('./flow-columns');
+    expect(labelAxisParts('Metro Ledger (Brand) (Total Reach) ~ Past 30 days reach')).toEqual([
+      'Metro Ledger (Brand) (Total Reach)',
+      'Past 30 days reach',
+    ]);
+    const titles = [
+      'Northern Herald (Total Reach) ~ Past 30 days reach',
+      'Coastal Courier (Total Reach) ~ Past 30 days reach',
+      'Prairie Post (Total Reach) ~ Past 30 days reach',
+      'Summit Tribune (Total Reach) ~ Past 30 days reach',
+      'Harbor Gazette (Total Reach) ~ Past 30 days reach',
+      'Metro Ledger (Brand) (Total Reach) ~ Past 30 days reach',
+      'Capital Wire (Digital, Markets, Businessweek) (Total Reach) ~ Past 30 days reach',
+      'River Times (Total Reach) ~ Past 30 days reach',
+      'Valley Journal (Total Reach) ~ Past 30 days reach',
+      'Sunday Harbor (Total Reach) ~ Past 30 days reach',
+      'Eastern Telegraph (Total Reach) ~ Past 30 days reach',
+      'Western Guardian (UK) (Total Reach) ~ Past 30 days reach',
+    ];
+    const columns = titles.map((label, index) => ({ name: `reach_${index}`, label }));
+    const outline = outlineFn(columns, []);
+    expect(outline).toHaveLength(1);
+    expect(outline[0].kind).toBe('multi');
+    expect(outline[0].columns).toHaveLength(12);
+    expect(outline[0].label.toLowerCase()).toContain('past 30 days reach');
+    expect(outline[0].keywords).toMatch(/Metro Ledger \(Brand\)/);
+    expect(outline[0].keywords).toMatch(/Western Guardian \(UK\)/);
+    const stubs = tableStubPickerOptions(columns, []);
+    expect(stubs).toHaveLength(1);
+    expect(stubs[0].keywords).toMatch(/Capital Wire \(Digital, Markets, Businessweek\)/);
+  });
+});
+
+describe('TEN-41 person-facing labels', () => {
+  it('strips survey codes from picker outline labels', () => {
+    expect(stripSurveyCodeBrackets('Job title (S4)')).toBe('Job title');
+    expect(stripSurveyCodeBrackets('Personal interests (I1)')).toBe('Personal interests');
+    expect(stripSurveyCodeBrackets('Own a luxury watch (L4)')).toBe('Own a luxury watch');
+    expect(stripSurveyCodeBrackets('Total (A)')).toBe('Total (A)');
+    expect(cleanPersonLabel('Outlook on finances (A5)')).toBe('Outlook on finances');
+
+    const outline = questionnaireOutline(
+      [
+        { name: 's4', label: 'Job title (S4)' },
+        { name: 'i1_golf', label: 'Golf ~ Personal interests (I1)' },
+        { name: 'l4', label: 'Own a luxury watch (L4)' },
+      ],
+      []
+    );
+    const labels = outline.map(item => item.label);
+    expect(labels).toContain('Job title');
+    expect(labels.some(label => label.includes('(S4)'))).toBe(false);
+    expect(labels.some(label => /\([A-Z]\d/.test(label))).toBe(false);
+  });
+
+  it('strips structural Brand / Total Reach tags from item wording', () => {
+    expect(stripStructuralItemQualifiers('Metro Ledger (Brand) (Total Reach)')).toBe(
+      'Metro Ledger'
+    );
+    expect(stripStructuralItemQualifiers('Western Guardian (UK) (Total Reach)')).toBe(
+      'Western Guardian (UK)'
+    );
+    expect(
+      stripStructuralItemQualifiers('Capital Wire (Digital, Markets, Businessweek) (Total Reach)')
+    ).toBe('Capital Wire (Digital, Markets, Businessweek)');
+    expect(cleanPersonLabel('Harbor Gazette (Brand) (Total Reach)')).toBe('Harbor Gazette');
+  });
+
+  it('strips period / reach tails from Brand ~ stem labels on pickers', () => {
+    expect(cleanPersonLabel('Aurora Daily (Brand) (Total Reach) ~ Past 30 days reach')).toBe(
+      'Aurora Daily'
+    );
+    expect(cleanPersonLabel('Not Harbor Wire (Total Reach) ~ Past 30 days reach')).toBe(
+      'Not Harbor Wire'
+    );
+    expect(cleanPersonLabel('Cedar Press ~ Last 7 days reach')).toBe('Cedar Press');
+    expect(cleanPersonLabel('Past 30 days reach, Beta Weekly (any platform)')).toBe('Beta Weekly');
+    // Non-period tilde stems stay (item ~ question), aside from survey codes.
+    expect(cleanPersonLabel('Golf ~ Personal interests (I1)')).toBe('Golf ~ Personal interests');
   });
 });

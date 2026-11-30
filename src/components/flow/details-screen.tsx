@@ -1,10 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useQueryClient } from '@tanstack/react-query';
 import { flowJson, type FlowProject } from '@/lib/flow-api';
 import { mapApiInvitation } from '@/lib/organization-invitations';
 import {
+  looksLikeWeightColumn,
   questionKind,
   questionnaireOutline,
   type FlowColumn,
@@ -29,9 +31,29 @@ import { AudiencePanel } from '@/components/flow/audience-panel';
 import { showDatasetVersionUndoToast } from '@/lib/dataset-version-undo';
 import {
   labelChangeLine,
+  labelsImportAppliedNote,
   labelsImportApplyLabel,
+  labelsImportPreviewNote,
+  unmatchedLabelLine,
   type LabelsImportPreview,
 } from '@/lib/label-workbook';
+import { ProjectAiSettingsPanel } from '@/components/flow/project-ai-settings';
+import { StudyBrief } from '@/components/flow/study-brief';
+import { isAiEnabled } from '@/lib/ai-controls';
+import { defaultTemplateName } from '@/lib/project-templates';
+import { formatApiErrorMessage } from '@/lib/api-error';
+import { labelledMeasure } from '@/lib/measure-level';
+import {
+  useDatasetColumns,
+  useDatasetPreview,
+  useMe,
+  useOrganizationDetail,
+  useOrganizationMembers,
+  useProjectAskerLog,
+  useProjectContextDocs,
+  useProjectMembers,
+} from '@/hooks/api/use-project-data';
+import { projectQueryKeys } from '@/lib/project-query-cache';
 
 type DetailFile = {
   dataset_id?: string;
@@ -54,17 +76,6 @@ type AskerTurn = {
   weight?: string;
   source?: string;
 };
-
-function labelledMeasure(labels: Record<string, string>): 'ordinal' | 'nominal' {
-  const codes = Object.keys(labels)
-    .map(key => Number(String(key).replace(/\.0$/, '')))
-    .filter(value => Number.isInteger(value));
-  if (codes.length !== Object.keys(labels).length || codes.length < 3) return 'nominal';
-  const unique = [...new Set(codes)].sort((a, b) => a - b);
-  if (unique.length < 3) return 'nominal';
-  const missing = unique[unique.length - 1] - unique[0] + 1 - unique.length;
-  return missing <= 1 ? 'ordinal' : 'nominal';
-}
 
 /** The measure and the reason, using the API's source when it sent one. */
 function displayedMeasure(column: FlowColumn): { measure: string; source: string } {
@@ -145,6 +156,22 @@ export function splitBrief(text: string): { objectives: string; audience: string
   return out;
 }
 
+/** Preview headers/rows must be arrays — a failed or odd preview must not crash Details. */
+export function previewColumns(preview: { headers?: unknown; rows?: unknown } | null | undefined): {
+  headers: string[];
+  rows: unknown[][];
+} {
+  const rawHeaders = preview?.headers;
+  const headers = Array.isArray(rawHeaders)
+    ? rawHeaders.map(header => String(header ?? ''))
+    : rawHeaders && typeof rawHeaders === 'object'
+      ? Object.values(rawHeaders as Record<string, unknown>).map(header => String(header ?? ''))
+      : [];
+  const rawRows = preview?.rows;
+  const rows = Array.isArray(rawRows) ? rawRows.map(row => (Array.isArray(row) ? row : [])) : [];
+  return { headers, rows };
+}
+
 export function joinBrief(objectives: string, audience: string, notes = ''): string {
   const values = [objectives, audience, notes];
   return BRIEF_SECTIONS.map((label, index) =>
@@ -181,17 +208,8 @@ function roleLabel(role?: string): string {
 }
 
 function columnKind(column: FlowColumn): string {
-  const name = column.name;
-  if (name.endsWith('_codes')) return 'open';
-  const type = String(column.type || '').toLowerCase();
-  const labels = Object.keys(column.value_labels || {});
-  if (labels.length >= 5 && labels.every(code => /^\d+(\.0)?$/.test(code))) {
-    return `scale ${Math.min(...labels.map(Number))}-${Math.max(...labels.map(Number))}`;
-  }
-  if (['string', 'text'].includes(type)) return labels.length ? 'single' : 'open';
-  if (['numeric', 'number', 'float', 'integer', 'double'].includes(type))
-    return labels.length ? 'single' : 'numeric';
-  return type || 'single';
+  // Same rules as the outline: labelled nominals stay single, not a rating scale.
+  return questionKind(column, []);
 }
 
 function editedLabel(value?: string): string {
@@ -208,96 +226,6 @@ function objectiveLines(text: string): string[] {
     .filter(Boolean);
 }
 
-function askerBucket(turn: AskerTurn): 'to_check' | 'checked' | 'not_in_data' {
-  if (
-    turn.status === 'not_in_data' ||
-    turn.answer.trim().toLowerCase().startsWith('not in this data')
-  ) {
-    return 'not_in_data';
-  }
-  if (turn.status === 'checked' || turn.checked) return 'checked';
-  return 'to_check';
-}
-
-function AskerLog({
-  turns,
-  onMark,
-}: {
-  turns: AskerTurn[];
-  onMark: (turnId: string, status?: 'checked' | 'flagged') => void;
-}) {
-  const [filter, setFilter] = useState<'to_check' | 'checked' | 'not_in_data' | 'all'>('to_check');
-  const [openId, setOpenId] = useState(turns[0]?.turn_id || '');
-  const shown = filter === 'all' ? turns : turns.filter(turn => askerBucket(turn) === filter);
-  const open = shown.find(turn => turn.turn_id === openId) || shown[0];
-  return (
-    <div className="details-questions">
-      <div className="flow-muted details-label">Can ask questions</div>
-      <div className="flow-row">
-        {(
-          [
-            ['to_check', 'To check'],
-            ['checked', 'Checked'],
-            ['not_in_data', 'Not in data'],
-            ['all', 'All'],
-          ] as const
-        ).map(([id, label]) => (
-          <Button
-            key={id}
-            type="button"
-            className="flow-btn"
-            aria-pressed={filter === id}
-            onClick={() => setFilter(id)}
-          >
-            {label}
-          </Button>
-        ))}
-      </div>
-      {shown.map(turn => (
-        <div key={turn.turn_id} className="details-member">
-          <Button type="button" className="flow-btn" onClick={() => setOpenId(turn.turn_id)}>
-            <span className="details-member-id">
-              <strong>{turn.question}</strong>
-              <span className="flow-muted">{turn.answer}</span>
-            </span>
-          </Button>
-          {askerBucket(turn) === 'checked' ? (
-            <span className="flow-muted">Checked</span>
-          ) : (
-            <span className="flow-row">
-              <Button type="button" onClick={() => onMark(turn.turn_id, 'checked')}>
-                Mark as checked
-              </Button>
-              <Button type="button" onClick={() => onMark(turn.turn_id, 'flagged')}>
-                Flag a problem
-              </Button>
-            </span>
-          )}
-        </div>
-      ))}
-      {shown.length ? null : <p className="flow-muted">Nothing in this list.</p>}
-      {open ? (
-        <div className="asker-worked">
-          <p>How it was worked out</p>
-          <p>
-            <span className="flow-muted">Audience</span>{' '}
-            {open.audience || 'The rows this answer used'}
-          </p>
-          <p>
-            <span className="flow-muted">Base</span> {open.base || 'The base on this answer'}
-          </p>
-          <p>
-            <span className="flow-muted">Weight</span> {open.weight || 'The weight on this answer'}
-          </p>
-          <p>
-            <span className="flow-muted">Source</span> {open.source || 'This project’s file'}
-          </p>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 export function DetailsScreen({
   project,
   datasets,
@@ -311,13 +239,99 @@ export function DetailsScreen({
   const files = datasets.filter(row => row.project_id === projectId);
   const active = files.find(row => datasetRowId(row) === project?.active_dataset_id) || files[0];
   const labelsFileRef = useRef<HTMLInputElement>(null);
-  const [docs, setDocs] = useState<BriefDoc[] | null>(null);
-  const [members, setMembers] = useState<Member[] | null>(null);
-  const [columns, setColumns] = useState<FlowColumn[] | null>(null);
-  const [variableSets, setVariableSets] = useState<OutlineSet[]>([]);
-  const [weightName, setWeightName] = useState('');
-  const [weightLabel, setWeightLabel] = useState('');
-  const [kinds, setKinds] = useState<Record<string, string>>({});
+  const queryClient = useQueryClient();
+  const docsQuery = useProjectContextDocs(projectId || null);
+  const membersQuery = useProjectMembers(projectId || null);
+  const askerQuery = useProjectAskerLog(projectId || null);
+  const meQuery = useMe();
+  const orgId = meQuery.data?.active_organization?.id || '';
+  const orgMembersQuery = useOrganizationMembers(orgId || null);
+  const orgDetailQuery = useOrganizationDetail(orgId || null);
+  const datasetId = active ? datasetRowId(active) : '';
+  const columnsQuery = useDatasetColumns(datasetId || null);
+  const previewQuery = useDatasetPreview(datasetId || null);
+
+  const docs = (docsQuery.data || null) as BriefDoc[] | null;
+  const members = (membersQuery.data || null) as Member[] | null;
+  const turns = (askerQuery.data || null) as AskerTurn[] | null;
+  const userId = meQuery.data?.user?.id || meQuery.data?.user_id || '';
+  const workspaceError = orgMembersQuery.isError ? 'Workspace members could not be loaded.' : null;
+  const workspace = useMemo(() => {
+    if (!orgId) return [] as WorkspacePerson[];
+    if (!orgMembersQuery.data) return null;
+    return orgMembersQuery.data.map(workspacePerson);
+  }, [orgId, orgMembersQuery.data]);
+  const orgAiEnabled = isAiEnabled(orgDetailQuery.data?.organization?.ai_enabled);
+
+  const meta = columnsQuery.data as
+    | {
+        columns?: FlowColumn[];
+        active_weight_column?: string | null;
+        variable_sets?: OutlineSet[] | null;
+        multiple_response_sets?:
+          | {
+              columns?: (string | { column?: string })[];
+              variables?: string[];
+            }[]
+          | null;
+      }
+    | undefined;
+  const preview = previewQuery.data;
+  const { columns, variableSets, weightName, weightLabel, kinds } = useMemo(() => {
+    if (!datasetId) {
+      return {
+        columns: [] as FlowColumn[],
+        variableSets: [] as OutlineSet[],
+        weightName: '',
+        weightLabel: '',
+        kinds: {} as Record<string, string>,
+      };
+    }
+    if (!meta) {
+      return {
+        columns: null as FlowColumn[] | null,
+        variableSets: [] as OutlineSet[],
+        weightName: '',
+        weightLabel: '',
+        kinds: {} as Record<string, string>,
+      };
+    }
+    const { headers, rows } = previewColumns(preview);
+    const multi = new Set(
+      (meta.multiple_response_sets || []).flatMap(set => [
+        ...(set.columns || []).map(entry =>
+          typeof entry === 'string' ? entry : String(entry.column || '')
+        ),
+        ...(set.variables || []),
+      ])
+    );
+    for (const set of meta.variable_sets || []) {
+      for (const column of set.columns || []) multi.add(String(column));
+    }
+    const nextKinds: Record<string, string> = {};
+    for (const column of meta.columns || []) {
+      const index = headers.findIndex(header => header === column.name || header === column.label);
+      nextKinds[column.name] = questionKind(
+        column,
+        index >= 0 ? rows.map(row => row[index]) : [],
+        multi
+      );
+    }
+    const activeWeight = meta.active_weight_column || '';
+    const listed = (meta.columns || []) as FlowColumn[];
+    const weightColumn =
+      listed.find(column => column.name === activeWeight) ||
+      listed.find(column => looksLikeWeightColumn(column));
+    const weightName = activeWeight || String(weightColumn?.name || '');
+    return {
+      columns: listed,
+      variableSets: (Array.isArray(meta.variable_sets) ? meta.variable_sets : []) as OutlineSet[],
+      weightName,
+      weightLabel: String(weightColumn?.label || '').trim() || weightName,
+      kinds: nextKinds,
+    };
+  }, [datasetId, meta, preview]);
+
   const [editing, setEditing] = useState(false);
   const [objectives, setObjectives] = useState('');
   const [audience, setAudience] = useState('');
@@ -330,164 +344,24 @@ export function DetailsScreen({
   const [showLabelChanges, setShowLabelChanges] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
-  const [orgId, setOrgId] = useState<string | null>(null);
-  const [workspace, setWorkspace] = useState<WorkspacePerson[] | null>(null);
-  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [picked, setPicked] = useState('');
   const [role, setRole] = useState('editor');
   const [inviteEmail, setInviteEmail] = useState('');
   const [memberError, setMemberError] = useState<string | null>(null);
   const [inviteNote, setInviteNote] = useState<string | null>(null);
-  const [userId, setUserId] = useState('');
-  const [turns, setTurns] = useState<AskerTurn[] | null>(null);
-
-  useEffect(() => {
-    if (!projectId) return;
-    let cancelled = false;
-    setDocs(null);
-    setMembers(null);
-    void flowJson<{ docs?: BriefDoc[] }>(`/api/projects/${projectId}/context-docs`)
-      .then(page => {
-        if (!cancelled) setDocs(page.docs || []);
-      })
-      .catch(() => {
-        if (!cancelled) setDocs([]);
-      });
-    void flowJson<{ members?: Member[] }>(`/api/projects/${projectId}/members`)
-      .then(page => {
-        if (!cancelled) setMembers(page.members || []);
-      })
-      .catch(() => {
-        if (!cancelled) setMembers([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [projectId]);
-
-  useEffect(() => {
-    if (!projectId) return;
-    let cancelled = false;
-    void flowJson<{ turns?: AskerTurn[] }>(`/api/projects/${projectId}/asker-log`)
-      .then(page => {
-        if (!cancelled) setTurns(page.turns || []);
-      })
-      .catch(() => {
-        if (!cancelled) setTurns([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [projectId]);
-
-  useEffect(() => {
-    let cancelled = false;
-    void flowJson<{ user?: { id?: string }; active_organization?: { id?: string } }>('/me')
-      .then(page => {
-        if (!cancelled) setUserId(page.user?.id || '');
-        const id = page.active_organization?.id || '';
-        if (cancelled) return;
-        setOrgId(id || null);
-        if (!id) {
-          setWorkspace([]);
-          return;
-        }
-        return flowJson<{ members?: Record<string, unknown>[] }>(
-          `/api/organizations/${id}/members`
-        ).then(body => {
-          if (!cancelled) setWorkspace((body.members || []).map(workspacePerson));
-        });
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setWorkspace([]);
-          setWorkspaceError('Workspace members could not be loaded.');
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const datasetId = active ? datasetRowId(active) : '';
-  useEffect(() => {
-    if (!datasetId) {
-      setColumns([]);
-      setVariableSets([]);
-      setWeightName('');
-      setWeightLabel('');
-      return;
-    }
-    let cancelled = false;
-    setColumns(null);
-    void Promise.all([
-      flowJson<{
-        columns?: FlowColumn[];
-        active_weight_column?: string | null;
-        variable_sets?: OutlineSet[] | null;
-        multiple_response_sets?:
-          | {
-              columns?: (string | { column?: string })[];
-              variables?: string[];
-            }[]
-          | null;
-      }>(`/datasets/${datasetId}/metadata`),
-      flowJson<{ rows?: unknown[][]; headers?: string[] }>(
-        `/datasets/${datasetId}/preview?limit=60&offset=0&slim=true`
-      ).catch(() => ({ rows: [], headers: [] })),
-    ])
-      .then(([meta, page]) => {
-        if (cancelled) return;
-        const headers = page.headers || [];
-        const rows = page.rows || [];
-        const multi = new Set(
-          (meta.multiple_response_sets || []).flatMap(set => [
-            ...(set.columns || []).map(entry =>
-              typeof entry === 'string' ? entry : String(entry.column || '')
-            ),
-            ...(set.variables || []),
-          ])
-        );
-        for (const set of meta.variable_sets || []) {
-          for (const column of set.columns || []) multi.add(String(column));
-        }
-        const kinds: Record<string, string> = {};
-        for (const column of meta.columns || []) {
-          const index = headers.findIndex(
-            header => header === column.name || header === column.label
-          );
-          kinds[column.name] = questionKind(
-            column,
-            index >= 0 ? rows.map(row => row[index]) : [],
-            multi
-          );
-        }
-        setKinds(kinds);
-        setColumns(meta.columns || []);
-        setVariableSets(Array.isArray(meta.variable_sets) ? meta.variable_sets : []);
-        const activeWeight = meta.active_weight_column || '';
-        const weightColumn = (meta.columns || []).find(column => column.name === activeWeight);
-        // Audience tags show the weight by its label, never the variable code.
-        setWeightName(activeWeight);
-        setWeightLabel(String(weightColumn?.label || '').trim() || activeWeight);
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setColumns([]);
-          setVariableSets([]);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [datasetId]);
+  const [templateBusy, setTemplateBusy] = useState(false);
+  const [templateNote, setTemplateNote] = useState<string | null>(null);
 
   const brief = (docs || [])
     .filter(doc => !doc.kind || doc.kind === 'brief')
     .sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')))[0];
   const briefText = savedText ?? brief?.text ?? brief?.excerpt ?? '';
   const parts = splitBrief(briefText);
-  const ready = docs !== null && members !== null && columns !== null;
+  // Cached data paints immediately on revisit — only the first load shows a skeleton.
+  const ready =
+    (docsQuery.isSuccess || docs !== null) &&
+    (membersQuery.isSuccess || members !== null) &&
+    (columnsQuery.isSuccess || columns !== null || !datasetId);
   const outline = questionnaireOutline(columns || [], variableSets, { weightName, kinds });
 
   const save = () => {
@@ -505,10 +379,12 @@ export function DetailsScreen({
     })
       .then(page => {
         setSavedText(text);
-        setDocs(current => [
-          page.doc || { text, kind: 'brief', updated_at: new Date().toISOString() },
-          ...(current || []),
-        ]);
+        const nextDoc =
+          page.doc || ({ text, kind: 'brief', updated_at: new Date().toISOString() } as BriefDoc);
+        queryClient.setQueryData(
+          projectQueryKeys.contextDocs(projectId),
+          (current: BriefDoc[] | undefined) => [nextDoc, ...(current || [])]
+        );
         setEditing(false);
       })
       .catch(err => setError(err instanceof Error ? err.message : 'The brief did not save.'))
@@ -538,6 +414,7 @@ export function DetailsScreen({
         flowJson<{
           labels_changed?: number;
           unmatched?: number;
+          unmatched_rows?: LabelsImportPreview['unmatched_rows'];
           code_changed?: number;
           changes?: LabelsImportPreview['changes'];
         }>(`/datasets/${datasetId}/labels/import`, {
@@ -548,14 +425,17 @@ export function DetailsScreen({
             apply: false,
           }),
         }).then(body => {
-          setLabelsPreview({
+          const preview: LabelsImportPreview = {
             filename: file.name,
             content_base64: content,
             labels_changed: Number(body.labels_changed || 0),
             unmatched: Number(body.unmatched || 0),
+            unmatched_rows: Array.isArray(body.unmatched_rows) ? body.unmatched_rows : [],
             code_changed: Number(body.code_changed || 0),
             changes: Array.isArray(body.changes) ? body.changes : [],
-          });
+          };
+          setLabelsPreview(preview);
+          setLabelsNote(labelsImportPreviewNote(preview));
         })
       )
       .catch(err => {
@@ -571,11 +451,12 @@ export function DetailsScreen({
   const applyLabelsImport = () => {
     if (!datasetId || !projectId || !labelsPreview || labelsBusy) return;
     if (labelsPreview.labels_changed < 1) {
-      setLabelsNote('No label changes to apply.');
+      setLabelsNote(labelsImportPreviewNote(labelsPreview));
       return;
     }
     const previousId = datasetId;
     const content = labelsPreview.content_base64;
+    const appliedCount = labelsPreview.labels_changed;
     if (!content) {
       setLabelsNote('Upload the labels file again, then apply.');
       return;
@@ -608,7 +489,7 @@ export function DetailsScreen({
             title: 'Labels saved as a new version',
             onRestored: () => onChanged?.(),
           });
-          setLabelsNote('Labels applied as a new version.');
+          setLabelsNote(labelsImportAppliedNote(appliedCount));
           onChanged?.();
         });
       })
@@ -630,7 +511,10 @@ export function DetailsScreen({
     })
       .then(page => {
         const member = page.member || { user_id: selected, role };
-        setMembers(current => [...(current || []), member]);
+        queryClient.setQueryData(
+          projectQueryKeys.members(projectId),
+          (current: Member[] | undefined) => [...(current || []), member]
+        );
         setPicked('');
         setAddOpen(false);
       })
@@ -651,7 +535,12 @@ export function DetailsScreen({
       `/api/organizations/${orgId}/invitations`,
       {
         method: 'POST',
-        body: JSON.stringify({ email, role: 'member' }),
+        body: JSON.stringify({
+          email,
+          role: 'member',
+          project_id: projectId,
+          project_role: role,
+        }),
       }
     )
       .then(page => {
@@ -666,6 +555,23 @@ export function DetailsScreen({
       .catch(err =>
         setMemberError(err instanceof Error ? err.message : 'The invitation was not sent.')
       );
+  };
+
+  const saveAsTemplate = () => {
+    if (!projectId || templateBusy) return;
+    const label = defaultTemplateName(project?.name);
+    setTemplateBusy(true);
+    setTemplateNote(null);
+    setError(null);
+    void flowJson<{ template?: { name?: string } }>(`/api/projects/${projectId}/save-as-template`, {
+      method: 'POST',
+      body: JSON.stringify({ name: label }),
+    })
+      .then(page => {
+        setTemplateNote(`Saved “${page.template?.name || label}” as a team template.`);
+      })
+      .catch(err => setError(formatApiErrorMessage(err)))
+      .finally(() => setTemplateBusy(false));
   };
 
   if (!ready) {
@@ -691,20 +597,6 @@ export function DetailsScreen({
 
   const mine = (members || []).find(member => member.user_id === userId);
   const asker = mine?.role === 'asker';
-  const markChecked = (turnId: string, status: 'checked' | 'flagged' = 'checked') => {
-    void flowJson<{ turn?: AskerTurn }>(`/api/projects/${projectId}/asker-log/${turnId}`, {
-      method: 'POST',
-      body: JSON.stringify({ checked: status === 'checked', status }),
-    })
-      .then(page => {
-        const saved = page.turn;
-        if (!saved) return;
-        setTurns(current =>
-          (current || []).map(turn => (turn.turn_id === saved.turn_id ? saved : turn))
-        );
-      })
-      .catch(() => setMemberError('Could not mark that answer checked.'));
-  };
   const lines = objectiveLines(parts.objectives);
   const startEdit = () => {
     setObjectives(parts.objectives);
@@ -741,19 +633,36 @@ export function DetailsScreen({
               </Button>
             </>
           ) : (
-            <Button className="flow-btn primary details-edit" type="button" onClick={startEdit}>
-              <PencilIcon /> Edit brief
-            </Button>
+            <>
+              <Button
+                className="flow-btn"
+                type="button"
+                disabled={templateBusy || asker}
+                onClick={saveAsTemplate}
+              >
+                {templateBusy ? 'Saving template…' : 'Save as template'}
+              </Button>
+              <Button className="flow-btn primary details-edit" type="button" onClick={startEdit}>
+                <PencilIcon /> Edit brief
+              </Button>
+            </>
           )}
         </div>
       </header>
+      {templateNote ? <p className="flow-muted details-template-note">{templateNote}</p> : null}
       <p className="details-explainer">
         <i />
         The agent reads this brief before every answer, so objectives, audience and notes shape what
         it runs and how it writes up results.
       </p>
+      {projectId ? (
+        <div className="details-ai-wrap">
+          <ProjectAiSettingsPanel projectId={projectId} lockedByWorkspace={!orgAiEnabled} />
+        </div>
+      ) : null}
       <div className="details-body">
         <div className="details-main">
+          {projectId ? <StudyBrief key={projectId} projectId={projectId} /> : null}
           <div className="details-split">
             <div>
               <div className="flow-muted details-label">Objectives</div>
@@ -927,11 +836,20 @@ export function DetailsScreen({
                     ))}
                   </ul>
                 ) : null}
+                {showLabelChanges && labelsPreview.unmatched_rows.length ? (
+                  <ul className="details-labels-changes">
+                    {labelsPreview.unmatched_rows.map((row, index) => (
+                      <li key={`unmatched-${row.name}-${row.code || ''}-${index}`}>
+                        {unmatchedLabelLine(row)}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
                 <div className="details-labels-import-actions">
                   <Button
                     type="button"
                     className="flow-btn"
-                    disabled={!labelsPreview.changes.length}
+                    disabled={!labelsPreview.changes.length && !labelsPreview.unmatched_rows.length}
                     onClick={() => setShowLabelChanges(open => !open)}
                   >
                     {showLabelChanges ? 'Hide changes' : 'See changes'}
@@ -969,7 +887,9 @@ export function DetailsScreen({
                       >
                         {kind}
                       </span>
-                      {setOnly || !column ? (
+                      {kind === 'open' ? (
+                        <span className="flow-muted">Text</span>
+                      ) : setOnly || !column ? (
                         <span className="flow-muted">
                           {question.columns.length > 1 ? `${question.columns.length} items` : '—'}
                         </span>
@@ -983,21 +903,28 @@ export function DetailsScreen({
                             { value: 'scale', label: 'Scale' },
                           ]}
                           onValueChange={measure => {
-                            setColumns(
-                              current =>
-                                current?.map(item =>
-                                  item.name === column.name
-                                    ? { ...item, measure, measure_source: 'override' }
-                                    : item
-                                ) || current
-                            );
-                            if (!datasetId) return;
-                            void flowJson(`/datasets/${datasetId}/metadata`, {
-                              method: 'PUT',
-                              body: JSON.stringify({
-                                columns: { [column.name]: { measure_override: measure } },
-                              }),
-                            });
+                            if (datasetId) {
+                              queryClient.setQueryData(
+                                projectQueryKeys.columns(datasetId),
+                                (current: { columns?: FlowColumn[] } | undefined) => {
+                                  if (!current) return current;
+                                  return {
+                                    ...current,
+                                    columns: (current.columns || []).map(item =>
+                                      item.name === column.name
+                                        ? { ...item, measure, measure_source: 'override' }
+                                        : item
+                                    ),
+                                  };
+                                }
+                              );
+                              void flowJson(`/datasets/${datasetId}/metadata`, {
+                                method: 'PUT',
+                                body: JSON.stringify({
+                                  columns: { [column.name]: { measure_override: measure } },
+                                }),
+                              });
+                            }
                           }}
                         />
                       )}
@@ -1072,8 +999,8 @@ export function DetailsScreen({
                 </Button>
               )}
             </div>
-            {members.length ? (
-              members.map(member => {
+            {(members || []).length ? (
+              (members || []).map(member => {
                 const person = (workspace || []).find(item => item.userId === member.user_id);
                 const label = person ? workspacePersonLabel(person) : member.user_id;
                 return (
@@ -1091,7 +1018,12 @@ export function DetailsScreen({
             ) : (
               <p className="flow-muted">No members yet.</p>
             )}
-            {asker || !turns?.length ? null : <AskerLog turns={turns} onMark={markChecked} />}
+            {asker || !turns?.length ? null : (
+              <p className="flow-muted">
+                Review Asker answers on{' '}
+                <a href={`/flow/p/${projectId}/asker-questions`}>Asker questions</a>.
+              </p>
+            )}
           </div>
         </SidePanel>
       </div>
@@ -1126,9 +1058,9 @@ export function DetailsScreen({
             value={role}
             onValueChange={setRole}
             options={[
-              { value: 'editor', label: 'Can edit' },
               { value: 'asker', label: 'Can ask' },
-              { value: 'viewer', label: 'Can view' },
+              { value: 'viewer', label: 'Viewer' },
+              { value: 'editor', label: 'Editor' },
             ]}
           />
           <div className="flow-row">

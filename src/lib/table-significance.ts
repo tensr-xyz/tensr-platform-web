@@ -17,7 +17,8 @@ export type TableSignificanceSettings = {
 export const DEFAULT_TABLE_SIGNIFICANCE: TableSignificanceSettings = {
   showAs: 'letters',
   confidence: 95,
-  multipleComparison: 'bonferroni',
+  // Displayr column comparisons default to no MCC (Q defaults to FDR).
+  multipleComparison: 'none',
   meansPostHoc: 'tukey',
   dunnettControl: '',
   asProjectDefault: false,
@@ -263,6 +264,40 @@ export function arrowForCell(
   return cellLevel > totalLevel ? '↑' : '↓';
 }
 
+/** Stricter uppercase cutoff for a two-level letter display (matches API defaults). */
+export function stricterLetterConfidence(confidence: SigConfidence): SigConfidence {
+  if (confidence === 90) return 95;
+  if (confidence === 99) return 99;
+  return 99;
+}
+
+/** Footnote key when lowercase and uppercase letters both appear (TEN-40). */
+export function letterCaseKeyLine(
+  book: Record<string, unknown> | null | undefined,
+  confidence: SigConfidence
+): string {
+  const levelsRaw =
+    typeof book?.letter_levels === 'number'
+      ? book.letter_levels
+      : typeof (book?.spec as { letter_levels?: number } | undefined)?.letter_levels === 'number'
+        ? (book?.spec as { letter_levels: number }).letter_levels
+        : 2;
+  if (levelsRaw <= 1) return '';
+  const upperRaw =
+    typeof book?.letter_upper_alpha === 'number'
+      ? book.letter_upper_alpha
+      : typeof (book?.spec as { letter_upper_alpha?: number } | undefined)?.letter_upper_alpha ===
+          'number'
+        ? (book?.spec as { letter_upper_alpha: number }).letter_upper_alpha
+        : null;
+  const upperConfidence =
+    upperRaw != null ? confidenceFromAlpha(upperRaw) : stricterLetterConfidence(confidence);
+  if (upperConfidence === confidence) {
+    return `Letters mark a difference at ${confidence}%.`;
+  }
+  return `Lowercase letters mark a difference at ${confidence}%; uppercase at ${upperConfidence}%.`;
+}
+
 /** Footnote line matching the 9b artboard tone. */
 export function significanceFootnoteLine(
   book: Record<string, unknown> | null | undefined,
@@ -275,7 +310,9 @@ export function significanceFootnoteLine(
       book.significance_display,
       (book.spec as { comparison_type?: string } | undefined)?.comparison_type
     );
-  if (showAs === 'off') return '';
+  const namedEarly = String(book.letter_test || '').trim();
+  const pairedEarly =
+    Boolean(book.paired_within_items) || namedEarly.toLowerCase().startsWith('paired');
   const alpha =
     settings != null
       ? alphaFromConfidence(settings.confidence)
@@ -286,6 +323,9 @@ export function significanceFootnoteLine(
           ? (book.spec as { significance_alpha: number }).significance_alpha
           : 0.05;
   const confidence = confidenceFromAlpha(alpha);
+  // Paired item tables always name McNemar, even when column-letter chrome is off
+  // or no lettered cell survived (TEN-190).
+  if (showAs === 'off' && !pairedEarly) return '';
   const mccRaw = String(
     settings?.multipleComparison ||
       (book.tests as { mcc?: { default?: string } } | undefined)?.mcc?.default ||
@@ -306,11 +346,8 @@ export function significanceFootnoteLine(
   const columns = ((book.banner_columns as { id?: string }[]) || []).filter(
     column => column.id && column.id !== 'total'
   ).length;
-  const named = String(book.letter_test || '').trim();
-  if (book.paired_within_items || named.toLowerCase().startsWith('paired')) {
-    return named || `Paired McNemar test at ${confidence}%`;
-  }
-  if (showAs === 'arrows') {
+  // Arrows vs total always describe the chosen confidence — never a stale McNemar line.
+  if (showAs === 'arrows' && !pairedEarly) {
     const correction =
       mcc === 'none'
         ? ''
@@ -319,11 +356,40 @@ export function significanceFootnoteLine(
           : ', FDR-corrected';
     return `Arrows: higher or lower than the total at ${confidence}%${correction}`;
   }
+  const named = namedEarly;
+  if (pairedEarly) {
+    // Rebuild from the live confidence so a hard-coded engine string cannot drift.
+    return `Paired McNemar test at ${confidence}%. A letter marks a value significantly higher than that column.`;
+  }
+  const previousWave =
+    String((book.significance_pairs as { mode?: string } | undefined)?.mode || '') ===
+      'previous_wave' ||
+    /previous wave/i.test(namedEarly) ||
+    /kish effective base/i.test(namedEarly);
+  // Engine already names independent wave tests + Kish base (TEN-150) — keep that line.
+  if (previousWave && namedEarly) {
+    return namedEarly;
+  }
+  // Prefer the engine letter_test when it already explains lowercase vs uppercase (TEN-40).
+  if (named && /lowercase letters mark/i.test(named)) {
+    return named;
+  }
   const correction =
     mcc === 'none'
       ? ''
       : mcc === 'bonferroni'
         ? `, Bonferroni-corrected${columns ? ` across ${columns} columns` : ''}`
         : ', FDR-corrected';
+  const caseKey = letterCaseKeyLine(book, confidence);
+  if (caseKey) {
+    const meansBit = ` · Means: ${meansPostHocLabel(means)}`;
+    const mccBit =
+      correction && mcc !== 'none'
+        ? mcc === 'bonferroni'
+          ? `, Bonferroni-corrected${columns ? ` across ${columns} columns` : ''}`
+          : ', FDR-corrected'
+        : '';
+    return `${caseKey.replace(/\.$/, '')}${mccBit}. A letter marks a value significantly higher than that column${meansBit}`;
+  }
   return `Letters: higher than that column at ${confidence}%${correction} · Means: ${meansPostHocLabel(means)}`;
 }

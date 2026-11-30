@@ -6,6 +6,7 @@ import {
   alignObjects,
   alignmentGuides,
   applyDefaultLabels,
+  applyPageTemplate,
   bringObjectForward,
   bringToFront,
   copyObjects,
@@ -13,12 +14,20 @@ import {
   deleteObject,
   deletePage,
   distributeObjects,
+  cssFontStack,
   documentFromPins,
   duplicateObject,
   duplicatePage,
+  upsertPinPage,
+  fitDocumentTextFrames,
+  fitPageTextFrames,
+  looksLikeDeckRequestBrief,
+  stripTrailingBaseFootnote,
   frameForSlot,
   groupPagesIntoSection,
   inchesFrame,
+  kindForLayoutSlot,
+  placeholderObjectsForLayout,
   hideTableRow,
   insertDynamicText,
   insertImage,
@@ -35,6 +44,9 @@ import {
   moveObject,
   normalizeReportDocument,
   listPageLinks,
+  objectAsStyleTemplate,
+  pageAsTemplate,
+  pageFromPin,
   pageHref,
   pagesForExport,
   parseReportReshapeRequest,
@@ -49,15 +61,20 @@ import {
   resizeObject,
   resolveTextHref,
   searchPages,
+  savePageAsTemplate,
   setDefaultLabels,
+  setDocumentTheme,
   setObjectHidden,
   setObjectText,
   setObjectTextStyle,
   setPageHidden,
+  setPageLayout,
   setTableRules,
   setTableStyle,
   snapFrameToGrid,
   sortPages,
+  tablePreviewFootnote,
+  tablePreviewTitle,
 } from './report-document';
 
 const pins = [
@@ -99,6 +116,38 @@ describe('report document page model', () => {
     expect(inchesFrame(title!).w).toBeGreaterThan(1);
   });
 
+  it('seeds headline and chart placeholders when adding a layout page', () => {
+    expect(kindForLayoutSlot('title_and_content', 'content')).toBe('chart');
+    expect(kindForLayoutSlot('title_only', 'content')).toBe('table');
+    const seeded = placeholderObjectsForLayout('title_and_content', { title: 'Finding A' });
+    expect(seeded.map(obj => [obj.slotId, obj.kind])).toEqual([
+      ['title', 'text'],
+      ['content', 'chart'],
+    ]);
+    expect(seeded[0]?.text).toBe('Finding A');
+    expect(seeded[0]?.frame).toEqual(frameForSlot('title_and_content', 'title'));
+    expect(seeded[1]?.frame).toEqual(frameForSlot('title_and_content', 'content'));
+
+    const doc = addPage(normalizeReportDocument({ pages: [] }), {
+      title: 'Finding A',
+      layoutId: 'title_and_content',
+    });
+    expect(doc.pages[0]?.objects.map(obj => obj.kind)).toEqual(['text', 'chart']);
+    expect(doc.pages[0]?.objects.map(obj => obj.slotId)).toEqual(['title', 'content']);
+
+    const blank = addPage(doc, { title: 'Empty', layoutId: 'blank' });
+    expect(blank.pages.at(-1)?.objects).toEqual([]);
+
+    const switched = setPageLayout(doc, doc.pages[0]!.id, 'two_content');
+    expect(switched.pages[0]?.layoutId).toBe('two_content');
+    expect(switched.pages[0]?.objects.filter(obj => obj.slotId === 'title')).toHaveLength(0);
+    expect(
+      switched.pages[0]?.objects
+        .filter(obj => obj.slotId === 'content_left' || obj.slotId === 'content_right')
+        .map(obj => obj.kind)
+    ).toEqual(['chart', 'chart']);
+  });
+
   it('builds live pages from pins and hides deck:false from export', () => {
     const doc = documentFromPins(pins);
     expect(doc.pages).toHaveLength(3);
@@ -107,8 +156,91 @@ describe('report document page model', () => {
     expect(doc.pages[0]?.objects[1]?.pinId).toBe('pin-alpha');
     expect(doc.pages[0]?.objects[1]?.runId).toBe('run-1');
     expect(pagesForExport(doc).map(page => page.title)).toEqual(['Alpha finding', 'Gamma finding']);
-    expect(doc.pages[1]?.objects.map(obj => obj.kind)).toEqual(['text', 'text']);
+    // No share bars → Headline + table bound to the run (not another finding's prose).
+    expect(doc.pages[1]?.layoutId).toBe('title_only');
+    expect(doc.pages[1]?.objects.map(obj => obj.kind)).toEqual(['text', 'table']);
+    expect(doc.pages[1]?.objects[0]?.text).toBe('Beta finding');
   });
+
+  it('upserts a pin slide onto an existing deck without dropping cover pages', () => {
+    const deck = addPage(normalizeReportDocument({}), {
+      title: 'Cover',
+      layoutId: 'title_page',
+    });
+    const { document: withPin, pageId } = upsertPinPage(deck, {
+      id: 'pin-spearman',
+      runId: 'run-spearman',
+      headline: 'Spearman correlation',
+      support: 'No real link between the pair.',
+      bars: [],
+      deck: true,
+    });
+    expect(withPin.pages).toHaveLength(2);
+    const page = withPin.pages.find(item => item.id === pageId);
+    expect(page?.title).toBe('No real link between the pair.');
+    expect(page?.layoutId).toBe('title_only');
+    expect(page?.objects.map(obj => obj.kind)).toEqual(['text', 'table']);
+    expect(page?.objects[0]?.text).toBe('No real link between the pair.');
+    expect(page?.objects[1]?.text).toBe('');
+    const { document: refreshed, pageId: sameId } = upsertPinPage(withPin, {
+      id: 'pin-spearman',
+      runId: 'run-spearman',
+      headline: 'Spearman correlation',
+      support: 'Updated finding for this run only.',
+      bars: [{ label: 'ρ', percent: 12 }],
+      deck: true,
+    });
+    expect(sameId).toBe(pageId);
+    expect(refreshed.pages).toHaveLength(2);
+    expect(refreshed.pages[0]?.title).toBe('Cover');
+    const again = refreshed.pages.find(item => item.id === pageId);
+    expect(again?.title).toBe('Updated finding for this run only.');
+    expect(again?.layoutId).toBe('title_and_content');
+    expect(again?.objects.map(obj => obj.kind)).toEqual(['text', 'chart']);
+  });
+
+  it('TEN-267: pin chart pages put base bars in the footer, not on the chart', () => {
+    const page = pageFromPin({
+      id: 'pin-reach',
+      runId: 'run-reach',
+      headline: 'Reach of NYT and WSJ',
+      support: 'NYT leads.',
+      bars: [
+        { label: 'The New York Times', percent: 53.3 },
+        { label: 'The Wall Street Journal', percent: 49.7 },
+        { label: 'Weighted base', percent: 4822587 },
+        { label: 'Unweighted base', percent: 218 },
+        { label: 'DEFF', percent: 1.1 },
+      ],
+      deck: true,
+    });
+    expect(page?.layoutId).toBe('title_and_content');
+    expect(page?.objects.map(obj => obj.kind)).toEqual(['text', 'chart', 'text']);
+    expect(page?.objects[2]?.text).toMatch(/^Base:/);
+    expect(page?.objects[2]?.text).toContain('n = 218');
+    expect(page?.objects[2]?.text).not.toMatch(/deff/i);
+    expect(page?.objects[2]?.textStyle.color).toBe('#6A6B66');
+  });
+
+  it.each(['correlation', 'partial_correlation', 'mann_whitney_u'] as const)(
+    'TEN-267: %s pins stay a table even when bars sneak in',
+    op => {
+      const page = pageFromPin({
+        id: `pin-${op}`,
+        runId: `run-${op}`,
+        op,
+        headline: 'Result',
+        support: 'Coefficients for the asked variables.',
+        bars: [
+          { label: 'Satisfaction', percent: 0.7 },
+          { label: 'Trust', percent: 0.1 },
+        ],
+        deck: true,
+      });
+      expect(page?.layoutId).toBe('title_only');
+      expect(page?.objects.map(obj => obj.kind)).toEqual(['text', 'table']);
+    }
+  );
 
   it('reorders, duplicates, groups, sorts, and moves objects', () => {
     const doc = documentFromPins(pins);
@@ -138,6 +270,54 @@ describe('report document page model', () => {
     expect(
       raised.pages[0]?.objects.find(obj => obj.id === chart.id)?.zIndex
     ).toBeGreaterThanOrEqual(3);
+  });
+
+  it('switches page layouts, remounts slots, and round-trips page templates', () => {
+    const doc = documentFromPins(pins.slice(0, 1));
+    const page = doc.pages[0]!;
+    const chart = page.objects.find(obj => obj.kind === 'chart')!;
+    const slotted = placeObjectInSlot(doc, page.id, chart.id, 'content');
+    const switched = setPageLayout(slotted, page.id, 'two_content');
+    expect(switched.pages[0]?.layoutId).toBe('two_content');
+    expect(switched.pages[0]?.objects.find(obj => obj.id === chart.id)?.slotId).toBeNull();
+    const remounted = placeObjectInSlot(switched, page.id, chart.id, 'content_left');
+    expect(remounted.pages[0]?.objects.find(obj => obj.id === chart.id)?.frame).toEqual(
+      frameForSlot('two_content', 'content_left')
+    );
+    expect(() => setPageLayout(doc, page.id, 'not-a-master')).toThrow(/Unknown page layout/);
+
+    const template = pageAsTemplate(remounted.pages[0]!);
+    expect(template.kind).toBe('page');
+    expect(template.layoutId).toBe('two_content');
+    expect(template.objects.every(obj => !obj.runId && !obj.pinId)).toBe(true);
+    const applied = applyPageTemplate(doc, template, { title: 'From template' });
+    expect(applied.pages.at(-1)?.title).toBe('From template');
+    expect(applied.pages.at(-1)?.layoutId).toBe('two_content');
+    expect(applied.pages.at(-1)?.objects).toHaveLength(template.objects.length);
+    expect(applied.pages.at(-1)?.id).not.toBe(remounted.pages[0]?.id);
+
+    const saved = savePageAsTemplate(remounted, remounted.pages[0]!.id, 'Audience profile page');
+    expect(saved.pageTemplates).toHaveLength(1);
+    expect(saved.pageTemplates[0]?.name).toBe('Audience profile page');
+    expect(saved.theme.name).toBeTruthy();
+    const themed = setDocumentTheme(saved, {
+      name: 'Team theme · Test',
+      fontFamily: 'Georgia',
+      headingFontFamily: 'Inter',
+      primaryColour: '#112233',
+      chartPalette: ['#112233', '#445566'],
+    });
+    expect(themed.theme.fontFamily).toBe('Georgia');
+    expect(themed.theme.headingFontFamily).toBe('Inter');
+    const api = reportDocumentForApi(themed);
+    expect((api.theme as { font_family: string }).font_family).toBe('Georgia');
+    expect((api.page_templates as { name: string }[])[0]?.name).toBe('Audience profile page');
+
+    const style = objectAsStyleTemplate(
+      remounted.pages[0]!.objects.find(obj => obj.id === chart.id)!
+    );
+    expect(style.kind).toBe('chart');
+    expect(() => objectAsStyleTemplate({ kind: 'text', text: 'Nope' })).toThrow(/chart or table/);
   });
 
   it('serialises snake_case for the deck export API', () => {
@@ -458,9 +638,67 @@ describe('reshapeReportDocument', () => {
     expect(originalIds.every(id => result.document.pages.some(page => page.id === id))).toBe(true);
     const board = result.document.pages.filter(page => page.section === 'Board');
     expect(board[0]?.id).toBe(result.document.pages[0]?.id);
-    expect(board.some(page => page.title === 'Recommendations')).toBe(true);
+    expect(board[0]?.layoutId).toBe('title_page');
+    expect(board.some(page => page.title === 'Implications')).toBe(true);
     expect(board.every(page => page.title !== 'How to read this report')).toBe(true);
-    expect(board.filter(page => page.title !== 'Recommendations')).toHaveLength(2);
+    expect(
+      board.filter(page => page.title !== 'Implications' && page.layoutId !== 'title_page')
+    ).toHaveLength(2);
+  });
+
+  it('picks strongest insights and skips title/exec for a board version', () => {
+    let doc = addPage(normalizeReportDocument({ pages: [] }), {
+      title: 'Audience Check',
+      layoutId: 'title_page',
+      section: 'Title',
+    });
+    doc = addPage(doc, {
+      title: 'Executive summary',
+      layoutId: 'title_and_content',
+      section: 'Executive summary',
+    });
+    doc = addPage(doc, {
+      title: 'United States share higher among female than male respondents (62.8% vs 60.8%)',
+      layoutId: 'title_and_content',
+      section: 'Insights',
+    });
+    doc = addPage(doc, {
+      title: 'UK reads Global Ledger more (35% vs 28%)',
+      layoutId: 'title_and_content',
+      section: 'Insights',
+    });
+    doc = addPage(doc, {
+      title: 'The Exchange over-indexes in Germany (22% vs 14%)',
+      layoutId: 'title_and_content',
+      section: 'Insights',
+    });
+    const chartPageIds = doc.pages
+      .filter(page => page.section === 'Insights' && !page.title.includes('62.8%'))
+      .map(page => page.id);
+    for (const pageId of chartPageIds) {
+      doc = insertTable(doc, pageId, { runId: `run-${pageId}`, tableSpecId: `spec-${pageId}` });
+    }
+
+    const result = reshapeReportDocument(doc, {
+      kind: 'board',
+      maxSlides: 5,
+      includeRecommendations: true,
+    });
+    const board = result.document.pages.filter(page => page.section === 'Board');
+    // Title + 2 strong findings + Implications (weak gap dropped, not used as padding).
+    expect(board).toHaveLength(4);
+    expect(board[0]?.layoutId).toBe('title_page');
+    expect(board[0]?.title).toBe('Audience Check');
+    expect(board[board.length - 1]?.title).toBe('Implications');
+    const findingTitles = board.slice(1, -1).map(page => page.title);
+    expect(findingTitles).toContain('UK reads Global Ledger more (35% vs 28%)');
+    expect(findingTitles).toContain('The Exchange over-indexes in Germany (22% vs 14%)');
+    expect(findingTitles.every(title => !title.includes('62.8%'))).toBe(true);
+    const implBody =
+      board[board.length - 1]?.objects.find(obj => obj.slotId === 'content')?.text || '';
+    expect(implBody).not.toContain('Focus on:');
+    expect(implBody).not.toContain('• •');
+    expect(implBody.trimStart().startsWith('• ')).toBe(false);
   });
 
   it('parses board and short reshape prompts', () => {
@@ -471,6 +709,14 @@ describe('reshapeReportDocument', () => {
     expect(board?.maxSlides).toBe(5);
     expect(board?.includeRecommendations).toBe(true);
     expect(board?.recommendationCount).toBe(3);
+
+    const qa = parseReportReshapeRequest(
+      'Make a 5 slide version of the findings for the board, one headline per slide, a chart on each, and the final slide with 3 recommendations. Keep the full report as it is.'
+    );
+    expect(qa?.kind).toBe('board');
+    expect(qa?.maxSlides).toBe(5);
+    expect(qa?.includeRecommendations).toBe(true);
+    expect(qa?.recommendationCount).toBe(3);
 
     const short = parseReportReshapeRequest('Build a short version of the report');
     expect(short?.kind).toBe('short');
@@ -547,5 +793,336 @@ describe('reshapeReportDocument', () => {
     expect(
       liveValueFromLabel(cell2.binding, refreshed.pages[0]!.objects, { pageTitle: 'Awareness' })
     ).toMatch(/T\d+ · Awareness/);
+  });
+
+  it('expands clipped commentary and keeps Inter from falling back to serif', () => {
+    const long =
+      'Culture shapes food and nutrition advice for 77.1% of respondents, while 22.9% say it does not (n = 380). This makes cultural context a routine part of recommendations rather than an exception across markets and care settings.';
+    const doc = normalizeReportDocument({
+      pages: [
+        {
+          id: 'page-clip',
+          title: 'Finding',
+          layout_id: 'title_and_content',
+          objects: [
+            {
+              id: 'comment',
+              kind: 'text',
+              frame: { x: 0.06, y: 0.2, w: 0.88, h: 0.12 },
+              text: long,
+              // Legacy decks used the 18pt default and clipped under a 0.12 frame.
+              text_style: { font_family: 'Inter', font_size_pt: 18 },
+              z_index: 1,
+            },
+            {
+              id: 'table',
+              kind: 'table',
+              table_spec_id: 'spec-1',
+              frame: { x: 0.06, y: 0.34, w: 0.88, h: 0.56 },
+              z_index: 2,
+            },
+          ],
+        },
+      ],
+    });
+    const fitted = fitDocumentTextFrames(doc);
+    const comment = fitted.pages[0]!.objects.find(obj => obj.id === 'comment')!;
+    const table = fitted.pages[0]!.objects.find(obj => obj.id === 'table')!;
+    expect(comment.frame.h).toBeGreaterThan(0.12);
+    expect(table.frame.y).toBeGreaterThanOrEqual(comment.frame.y + comment.frame.h + 0.03);
+    expect(cssFontStack('Inter')).toMatch(/^Inter, system-ui, sans-serif$/);
+    expect(cssFontStack('Inter')).not.toMatch(/(^|,\s*)serif\b/);
+  });
+
+  it('promotes insight tables on Headline + chart to charts and remounts other tables', () => {
+    const insight = normalizeReportDocument({
+      pages: [
+        {
+          id: 'page-chart',
+          title: 'Referral to Registered Dietitians',
+          section: 'Insights',
+          layout_id: 'title_and_content',
+          objects: [
+            {
+              id: 'title',
+              kind: 'text',
+              frame: { x: 0.06, y: 0.06, w: 0.88, h: 0.12 },
+              text: 'Referral to Registered Dietitians for specialist support.',
+              text_style: { font_family: 'Inter', font_size_pt: 22, bold: true },
+            },
+            {
+              id: 'comment',
+              kind: 'text',
+              frame: { x: 0.06, y: 0.2, w: 0.88, h: 0.08 },
+              text: 'Most respondents want specialist support.',
+              text_style: { font_family: 'Inter', font_size_pt: 14 },
+            },
+            {
+              id: 'grid',
+              kind: 'table',
+              table_spec_id: 'spec-referral',
+              frame: { x: 0.06, y: 0.3, w: 0.88, h: 0.5 },
+            },
+          ],
+        },
+      ],
+    });
+    const fittedInsight = fitDocumentTextFrames(insight);
+    const title = fittedInsight.pages[0]!.objects.find(obj => obj.id === 'title')!;
+    const comment = fittedInsight.pages[0]!.objects.find(obj => obj.id === 'comment')!;
+    const grid = fittedInsight.pages[0]!.objects.find(obj => obj.id === 'grid')!;
+    expect(fittedInsight.pages[0]!.layoutId).toBe('title_and_content');
+    expect(grid.kind).toBe('chart');
+    expect(comment.frame.y).toBeGreaterThanOrEqual(title.frame.y + title.frame.h + 0.03);
+    expect(grid.frame.y).toBeGreaterThanOrEqual(comment.frame.y + comment.frame.h + 0.03);
+
+    const evidence = normalizeReportDocument({
+      pages: [
+        {
+          id: 'page-table',
+          title: 'Evidence',
+          section: 'Evidence',
+          layout_id: 'title_and_content',
+          objects: [
+            {
+              id: 'grid',
+              kind: 'table',
+              table_spec_id: 'spec-ev',
+              frame: { x: 0.06, y: 0.3, w: 0.88, h: 0.5 },
+            },
+          ],
+        },
+      ],
+    });
+    const fittedEvidence = fitDocumentTextFrames(evidence);
+    expect(fittedEvidence.pages[0]!.layoutId).toBe('title_only');
+    expect(fittedEvidence.pages[0]!.objects.find(obj => obj.id === 'grid')!.kind).toBe('table');
+  });
+
+  it('hides Study pages that stored the chat request as the brief', () => {
+    expect(
+      looksLikeDeckRequestBrief(
+        'Executive summary, 10 to 15 insight slides with a clear narrative.'
+      )
+    ).toBe(true);
+    const doc = normalizeReportDocument({
+      pages: [
+        {
+          id: 'study',
+          title: 'Study',
+          section: 'Title',
+          objects: [
+            {
+              id: 'title',
+              kind: 'text',
+              text: 'Study',
+              text_style: { font_family: 'Inter', font_size_pt: 22, bold: true },
+            },
+            {
+              id: 'body',
+              kind: 'text',
+              text: 'Executive summary, 10 to 15 insight slides with a clear narrative.',
+              text_style: { font_family: 'Inter', font_size_pt: 14 },
+            },
+          ],
+        },
+        {
+          id: 'exec',
+          title: 'Executive summary',
+          section: 'Executive summary',
+          objects: [
+            {
+              id: 'exec-body',
+              kind: 'text',
+              text: '• Blue leads at 62%.',
+              text_style: { font_family: 'Inter', font_size_pt: 14 },
+            },
+          ],
+        },
+      ],
+    });
+    const fitted = fitDocumentTextFrames(doc);
+    // Empty opening brief (chat ask only) is removed; exec summary stays.
+    expect(fitted.pages.map(page => page.id)).toEqual(['exec']);
+  });
+
+  it('remints duplicate page ids so React keys stay unique', () => {
+    const doc = normalizeReportDocument({
+      pages: [
+        {
+          id: '8faf62c889f071704fa1893ab2b84cc9-NPR',
+          title: 'Insight A',
+          objects: [
+            { id: 'obj-dup', kind: 'text', text: 'A1' },
+            { id: 'obj-dup', kind: 'text', text: 'A2' },
+          ],
+        },
+        {
+          id: '8faf62c889f071704fa1893ab2b84cc9-NPR',
+          title: 'Insight B',
+          objects: [{ id: 'obj-b', kind: 'text', text: 'B' }],
+        },
+      ],
+    });
+    expect(doc.pages).toHaveLength(2);
+    expect(doc.pages[0]!.id).not.toBe(doc.pages[1]!.id);
+    expect(doc.pages[0]!.objects[0]!.id).not.toBe(doc.pages[0]!.objects[1]!.id);
+  });
+
+  it('clears a Title-section body that stored the deck chat request', () => {
+    const doc = normalizeReportDocument({
+      pages: [
+        {
+          id: 'title-page',
+          title: 'Ready meals study',
+          section: 'Title',
+          objects: [
+            {
+              id: 'title',
+              kind: 'text',
+              text: 'Ready meals study',
+              text_style: { font_family: 'Inter', font_size_pt: 22, bold: true },
+            },
+            {
+              id: 'body',
+              kind: 'text',
+              text: 'Executive summary, 10 to 15 insight slides with a clear narrative.',
+              text_style: { font_family: 'Inter', font_size_pt: 14 },
+            },
+          ],
+        },
+      ],
+    });
+    const fitted = fitDocumentTextFrames(doc);
+    const body = fitted.pages[0]!.objects.find(obj => obj.id === 'body')!;
+    expect(body.hidden).toBe(true);
+    expect(body.text).toBe('');
+    const title = fitted.pages[0]!.objects.find(obj => obj.id === 'title')!;
+    expect(title.hidden).toBe(false);
+    expect(title.text).toBe('Ready meals study');
+  });
+
+  it('pushes commentary under a tall title and strips Base footers above tables', () => {
+    expect(stripTrailingBaseFootnote('Lead at 54.2%. Base: Unweighted, n = 380')).toBe(
+      'Lead at 54.2%.'
+    );
+    const doc = normalizeReportDocument({
+      pages: [
+        {
+          id: 'page-overlap',
+          objects: [
+            {
+              id: 'title',
+              kind: 'text',
+              frame: { x: 0.06, y: 0.06, w: 0.88, h: 0.12 },
+              text: 'No leads at 54.2% among people who prefer print materials over digital channels for patient education yours?',
+              text_style: { font_family: 'Inter', font_size_pt: 22, bold: true },
+              z_index: 1,
+            },
+            {
+              id: 'comment',
+              kind: 'text',
+              frame: { x: 0.06, y: 0.2, w: 0.88, h: 0.1 },
+              text: 'No leads at 54.2% for print. Base: Unweighted, n = 380',
+              text_style: { font_family: 'Inter', font_size_pt: 14 },
+              z_index: 2,
+            },
+            {
+              id: 'table',
+              kind: 'table',
+              table_spec_id: 'spec-1',
+              frame: { x: 0.06, y: 0.34, w: 0.88, h: 0.5 },
+              z_index: 3,
+            },
+          ],
+        },
+      ],
+    });
+    const fitted = fitDocumentTextFrames(doc);
+    const title = fitted.pages[0]!.objects.find(obj => obj.id === 'title')!;
+    const comment = fitted.pages[0]!.objects.find(obj => obj.id === 'comment')!;
+    const table = fitted.pages[0]!.objects.find(obj => obj.id === 'table')!;
+    expect(title.frame.h).toBeGreaterThan(0.12);
+    expect(comment.frame.y).toBeGreaterThanOrEqual(title.frame.y + title.frame.h + 0.03);
+    expect(comment.text).toBe('No leads at 54.2% for print.');
+    expect(table.frame.y).toBeGreaterThanOrEqual(comment.frame.y + comment.frame.h + 0.03);
+  });
+
+  it('migrates browser serif defaults to Inter and keeps Times New Roman', () => {
+    const doc = normalizeReportDocument({
+      pages: [
+        {
+          id: 'p1',
+          objects: [
+            {
+              id: 'a',
+              kind: 'text',
+              text: 'House',
+              text_style: { font_family: 'serif' },
+            },
+            {
+              id: 'b',
+              kind: 'text',
+              text: 'Chosen',
+              text_style: { font_family: 'Times New Roman' },
+            },
+          ],
+        },
+      ],
+    });
+    expect(doc.pages[0]!.objects[0]!.textStyle.fontFamily).toBe('Inter');
+    expect(doc.pages[0]!.objects[1]!.textStyle.fontFamily).toBe('Times New Roman');
+    expect(cssFontStack('serif')).toMatch(/^Inter, system-ui, sans-serif$/);
+  });
+
+  it('fits only the named page so first paint stays cheap on large decks', () => {
+    const long =
+      'Culture shapes food and nutrition advice for 77.1% of respondents, while 22.9% say it does not.';
+    const doc = normalizeReportDocument({
+      pages: [
+        {
+          id: 'page-a',
+          objects: [
+            {
+              id: 'a',
+              kind: 'text',
+              frame: { x: 0.06, y: 0.2, w: 0.88, h: 0.08 },
+              text: long,
+              text_style: { font_family: 'Inter', font_size_pt: 18 },
+            },
+          ],
+        },
+        {
+          id: 'page-b',
+          objects: [
+            {
+              id: 'b',
+              kind: 'text',
+              frame: { x: 0.06, y: 0.2, w: 0.88, h: 0.08 },
+              text: long,
+              text_style: { font_family: 'Inter', font_size_pt: 18 },
+            },
+          ],
+        },
+      ],
+    });
+    const firstOnly = fitPageTextFrames(doc, 'page-a');
+    expect(firstOnly.pages[0]!.objects[0]!.frame.h).toBeGreaterThan(0.08);
+    expect(firstOnly.pages[1]!.objects[0]!.frame.h).toBe(0.08);
+  });
+
+  it('builds table preview title and footnote from the book, not house style', () => {
+    expect(tablePreviewTitle({ title: 'Frequency Table: Patient culture' })).toBe(
+      'Patient culture'
+    );
+    expect(
+      tablePreviewFootnote({
+        base_label: 'Base: all respondents (380)',
+        weight: { weight_aware: true, weighted_n: 380, unweighted_n: 380 },
+        significance_display: 'column_letters',
+        significance_alpha: 0.05,
+        letters: [{ row: 'Yes', col: 'Total', letters: 'a' }],
+      })
+    ).toBe('Base: all respondents (380) · Weighted · Letters: 95% vs column');
   });
 });

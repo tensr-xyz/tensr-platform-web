@@ -5,9 +5,16 @@ import {
   chartSeriesFromBook,
   chartSignificanceNote,
   codedStub,
+  concatenateLetters,
   efficiencyPercent,
+  formatProjectedK,
+  formatProjectedThousands,
+  formatUniverseThousands,
+  lettersFor,
+  mediaCellLines,
   mediaCellText,
   selectionFromCell,
+  stubRowHeading,
 } from './flow-survey';
 
 describe('flow survey grid', () => {
@@ -28,15 +35,26 @@ describe('flow survey grid', () => {
       multiple_response: true,
       value_delimiter: '|',
     });
+    expect(codedStub('sat_reason_themes')).toEqual({
+      column: 'sat_reason_themes',
+      multiple_response: true,
+      value_delimiter: '|',
+    });
+    expect(codedStub('custom_themes', { coded_multi: true, code_delimiter: '|' })).toEqual({
+      column: 'custom_themes',
+      multiple_response: true,
+      value_delimiter: '|',
+    });
     expect(codedStub('measure')).toEqual({ column: 'measure' });
   });
 
   it('keeps the cell percent, base, and n for the evidence drill', () => {
     const selected = selectionFromCell(
-      { resolved_weight: 'weight' },
+      { resolved_weight: 'weight', run_id: 'run-slim-1' },
       { id: 'row-1', label: 'Theme', source_text_column: 'open_end' },
       {
         banner_id: 'total',
+        stub_row_id: 'row-1',
         percent: 25,
         unweighted_n: 4,
         column_unweighted_n: 12,
@@ -52,6 +70,9 @@ describe('flow survey grid', () => {
       textColumn: 'open_end',
       bitset: 'bitset',
       letter: 'A',
+      runId: 'run-slim-1',
+      stubRowId: 'row-1',
+      bannerId: 'total',
     });
   });
 
@@ -101,11 +122,100 @@ describe('flow survey grid', () => {
     ).toBe('Member role');
   });
 
+  it('maps reach Selected / Not selected to reader labels and strips period stems', () => {
+    expect(
+      bannerHeading({
+        id: 'econ=1',
+        label: 'Selected',
+        column_label: 'Aurora Daily (Brand) (Total Reach) ~ Past 30 days reach',
+      })
+    ).toBe('Aurora Daily readers');
+    expect(
+      bannerHeading({
+        id: 'econ=0',
+        label: 'Not selected',
+        column_label: 'Aurora Daily (Brand) (Total Reach) ~ Past 30 days reach',
+      })
+    ).toBe('Non-readers');
+    expect(
+      bannerHeading({
+        id: 'beta=1',
+        label: 'Yes',
+        column_label: 'Past 30 days reach, Beta Weekly (any platform)',
+      })
+    ).toBe('Beta Weekly readers');
+    expect(
+      bannerHeading({
+        id: 'cedar=0',
+        label: 'No',
+        column_label: 'Cedar Press ~ Last 7 days reach',
+      })
+    ).toBe('Non-readers');
+  });
+
+  it('names a bare code-1 banner column by the variable label', () => {
+    expect(
+      bannerHeading({
+        id: 'inv=1',
+        label: '1',
+        column_label: 'Institutional investor',
+        letter_slot: 'A',
+      })
+    ).toBe('Institutional investor');
+    expect(
+      bannerHeading(
+        {
+          id: 'inv=1',
+          label: '1.0',
+          letter_slot: 'A',
+        },
+        'US institutional investors'
+      )
+    ).toBe('US institutional investors');
+    // Audience wording wins over a column_label that is still the variable name.
+    expect(
+      bannerHeading(
+        {
+          id: 'inv=1',
+          label: '1',
+          column_label: 'inv_institutional',
+          codes: [{ column: 'inv_institutional', code: '1' }],
+          letter_slot: 'A',
+        },
+        'US institutional investors'
+      )
+    ).toBe('US institutional investors');
+  });
+
   it('shows rake efficiency as a percent', () => {
     expect(efficiencyPercent(0.82)).toBe('82.0%');
   });
 
-  it('shows projected thousands and index beside the column percent', () => {
+  it('concatenates column letters in A–Z order and drops McNemar when mixed', () => {
+    expect(concatenateLetters(['C', 'a', 'A', 'B', 'e'])).toBe('ABCe');
+    expect(
+      lettersFor(
+        [
+          { stub_row_id: 'yes', banner_id: 'london', letter: 'A', comparison_type: 'column_pair' },
+          { stub_row_id: 'yes', banner_id: 'london', letter: 'e', comparison_type: 'column_pair' },
+          { stub_row_id: 'yes', banner_id: 'london', letter: 'B', comparison_type: 'paired_item' },
+          { stub_row_id: 'yes', banner_id: 'london', letter: 'C', comparison_type: 'column_pair' },
+        ],
+        'yes',
+        'london'
+      )
+    ).toBe('ACe');
+  });
+
+  it('formats projected thousands as whole 000s or compact k (TEN-245 / Paper 14b)', () => {
+    expect(formatProjectedThousands(24497.6)).toBe('24,498');
+    expect(formatProjectedThousands(19673.7)).toBe('19,674');
+    expect(formatProjectedK(24497.6)).toBe('24,498k');
+    expect(formatProjectedK(47.5)).toBe('47.5k');
+    expect(formatUniverseThousands(105700.0)).toBe('105,700k');
+  });
+
+  it('shows projected thousands and index beside the column percent only when toggled on', () => {
     expect(
       mediaCellText({
         banner_id: 'total',
@@ -113,7 +223,46 @@ describe('flow survey grid', () => {
         projected_thousands: 102.6,
         index: 131.2,
       })
-    ).toBe('39.4% · 102.6 (000s) · 131');
+    ).toBe('39.4%');
+    expect(
+      mediaCellText(
+        {
+          banner_id: 'total',
+          percent: 39.4,
+          projected_thousands: 102.6,
+          index: 131.2,
+        },
+        'percent',
+        1,
+        { includeProjected: true, includeIndex: true }
+      )
+    ).toBe('39.4% · 103k · idx 131');
+    expect(
+      mediaCellText(
+        {
+          banner_id: 'total',
+          percent: 69.0,
+          projected_thousands: 2678.957,
+          index: 100,
+        },
+        'percent',
+        1,
+        { includeProjected: true, includeIndex: true }
+      )
+    ).toBe('69.0% · 2,679k · idx 100');
+    expect(
+      mediaCellText(
+        {
+          banner_id: 'total',
+          percent: 69.0,
+          projected_thousands: 2678.957,
+          index: 100,
+        },
+        'percent',
+        1,
+        { includeProjected: false, includeIndex: false }
+      )
+    ).toBe('69.0%');
   });
 
   it('names the paired McNemar test when brands are compared inside a column', () => {
@@ -125,6 +274,100 @@ describe('flow survey grid', () => {
         letters: [{ stub_row_id: 'a:1', banner_id: 'total', letter: 'B' }],
       })
     ).toContain('Paired McNemar test at 95%');
+  });
+
+  it('still names Paired McNemar when no lettered cell survived and display is none', () => {
+    expect(
+      bannerFootnote({
+        paired_within_items: true,
+        letter_test: 'Paired McNemar test at 95%.',
+        significance_display: 'none',
+        letters: [],
+      })
+    ).toContain('Paired McNemar test at 95%');
+  });
+
+  it.each([
+    { labels: ['Alpha', 'Beta'], slots: ['A', 'B'] },
+    { labels: ['North Daily', 'Capital Press', 'Ledger', 'Metro'], slots: ['A', 'B', 'C', 'D'] },
+    {
+      labels: ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8'],
+      slots: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'],
+    },
+  ])(
+    'letters paired stub rows and drops column slots on charts ($labels.length items)',
+    ({ labels, slots }) => {
+      for (let index = 0; index < labels.length; index += 1) {
+        expect(
+          stubRowHeading({ id: `r${index}`, label: labels[index], letter_slot: slots[index] })
+        ).toBe(`${labels[index]} (${slots[index]})`);
+      }
+      const book = {
+        paired_within_items: true,
+        significance_display: 'column_letters',
+        letter_test:
+          'Paired McNemar test at 95%. A letter marks a value significantly higher than that row.',
+        banner_columns: [
+          { id: 'total', label: 'Total' },
+          { id: 'audience', label: 'Named audience', letter_slot: 'A' },
+        ],
+        rows: labels.map((label, index) => ({
+          id: `r${index}`,
+          label,
+          letter_slot: slots[index],
+          kind: 'value',
+          cells: [
+            { banner_id: 'total', percent: 10 + index },
+            { banner_id: 'audience', percent: 20 + index * 2 },
+          ],
+        })),
+        letters: [
+          { stub_row_id: 'r0', banner_id: 'audience', letter: 'B', comparison_type: 'paired_item' },
+        ],
+      };
+      const series = chartSeriesFromBook(book);
+      expect(series.map(item => item.label)).toEqual(
+        labels.map((label, index) => `${label} (${slots[index]})`)
+      );
+      for (const row of series) {
+        for (const value of row.values) {
+          expect(value.name).not.toMatch(/\([A-H]\)$/);
+        }
+      }
+    }
+  );
+
+  it('stacks reach cell lines like Paper 5d (percent, projected+index, n) when toggled', () => {
+    expect(
+      mediaCellLines(
+        {
+          banner_id: 'total',
+          percent: 42.0,
+          projected_thousands: 1014.2,
+          index: 105,
+          unweighted_n: 212,
+        },
+        1,
+        { includeProjected: true, includeIndex: true, includeUnweighted: true }
+      )
+    ).toEqual({
+      percent: '42.0%',
+      detail: '1,014k · idx 105',
+      base: 'n 212',
+    });
+    expect(
+      mediaCellLines({
+        banner_id: 'total',
+        percent: 42.0,
+        projected_thousands: 1014.2,
+        index: 105,
+        unweighted_n: 212,
+      })
+    ).toEqual({
+      percent: '42.0%',
+      detail: '',
+      base: '',
+    });
   });
 
   it('charts the same banner cells as grouped bars, and remaps to line or pie', () => {
@@ -195,9 +438,52 @@ describe('flow survey grid', () => {
     expect(chartFromBannerSeries(series, 'line')?.kind).toBe('line');
     expect(chartFromBannerSeries(series, 'area')?.kind).toBe('area');
 
+    expect(chartFromBannerSeries(series, 'stacked', { title: 'Awareness' })).toMatchObject({
+      kind: 'bar_stacked',
+      title: 'Awareness',
+      categories: ['East', 'North'],
+      series: [
+        { name: 'Yes', values: [60, 40] },
+        { name: 'No', values: [40, 60] },
+      ],
+    });
+    expect(chartFromBannerSeries(series, 'stacked_100')).toMatchObject({
+      kind: 'bar_stacked_100',
+      y_label: 'Percent',
+    });
+    expect(chartFromBannerSeries(series, 'horizontal')).toMatchObject({
+      kind: 'bar_horizontal',
+      x_label: 'Percent',
+      categories: ['East', 'North'],
+    });
+
+    const ranked = chartFromBannerSeries(series, 'ranked', {
+      title: 'Reach',
+      highlightAnswer: 'No',
+      accent: '#1E6B58',
+      muted: '#CFCFCB',
+    });
+    expect(ranked).toMatchObject({
+      kind: 'bar_horizontal',
+      title: 'Reach',
+      data_labels: true,
+      highlight_category: 'No',
+      // Sorted by East % descending: Yes 60, No 40 — highlight stays on No.
+      categories: ['Yes', 'No'],
+      series: [{ name: 'East', values: [60, 40] }],
+      category_fills: ['#CFCFCB', '#1E6B58'],
+    });
+
     const pie = chartFromBannerSeries(series, 'pie', { title: 'Awareness' });
     expect(pie).toEqual({
       kind: 'pie',
+      title: 'Awareness',
+      categories: ['Yes', 'No'],
+      values: [60, 40],
+    });
+
+    expect(chartFromBannerSeries(series, 'donut', { title: 'Awareness' })).toEqual({
+      kind: 'donut',
       title: 'Awareness',
       categories: ['Yes', 'No'],
       values: [60, 40],
@@ -212,7 +498,7 @@ describe('flow survey grid', () => {
     });
   });
 
-  it('carries the same column letters onto bar, line, area, and pie charts', () => {
+  it('carries the same column letters onto bar, stacked, horizontal, line, area, pie and donut charts', () => {
     const book = {
       significance_display: 'letters',
       letter_test: 'Column proportions test at 95%',
@@ -271,11 +557,37 @@ describe('flow survey grid', () => {
       series: [{ name: 'Yes', letters: ['B', ''] }, { name: 'No' }],
     });
 
+    expect(chartFromBannerSeries(series, 'stacked', { significanceNote: note })).toMatchObject({
+      kind: 'bar_stacked',
+      series: [{ name: 'Yes', letters: ['B', ''] }, { name: 'No' }],
+    });
+    expect(chartFromBannerSeries(series, 'horizontal', { significanceNote: note })).toMatchObject({
+      kind: 'bar_horizontal',
+      series: [{ name: 'Yes', letters: ['B', ''] }, { name: 'No' }],
+    });
+    expect(
+      chartFromBannerSeries(series, 'ranked', {
+        significanceNote: note,
+        highlightAnswer: 'Yes',
+      })
+    ).toMatchObject({
+      kind: 'bar_horizontal',
+      data_labels: true,
+      highlight_category: 'Yes',
+      series: [{ letters: ['B', ''] }],
+      significance_note: note,
+    });
+
     const pie = chartFromBannerSeries([series[0]!], 'pie', { significanceNote: note });
     expect(pie).toMatchObject({
       kind: 'pie',
       categories: ['East', 'North'],
       values: [60, 40],
+      letters: ['B', ''],
+      significance_note: note,
+    });
+    expect(chartFromBannerSeries([series[0]!], 'donut', { significanceNote: note })).toMatchObject({
+      kind: 'donut',
       letters: ['B', ''],
       significance_note: note,
     });

@@ -101,6 +101,55 @@ export async function savAndSyntax(datasetId: string, stem: string) {
   await exportDatasetSavAndSps(datasetId, stem);
 }
 
+/** Format cards on Report → Export (Paper 6i). */
+export type ReportExportFormatId = 'docx' | 'pptx' | 'xlsx' | 'pdf' | 'md' | 'sav';
+
+export function reportExportFormatMeta(): {
+  id: ReportExportFormatId;
+  ext: string;
+  label: string;
+  note: string;
+}[] {
+  return [
+    {
+      id: 'docx',
+      ext: '.DOCX',
+      label: 'Word',
+      note: 'Manuscript or topline, tables stay editable',
+    },
+    {
+      id: 'pptx',
+      ext: '.PPTX',
+      label: 'PowerPoint',
+      note: 'One slide per finding, chart or table',
+    },
+    {
+      id: 'xlsx',
+      ext: '.XLSX',
+      label: 'Excel banner book',
+      note: 'Every table, sig letters, real numbers',
+    },
+    {
+      id: 'pdf',
+      ext: '.PDF',
+      label: 'PDF',
+      note: 'Fixed layout, ready to send',
+    },
+    {
+      id: 'md',
+      ext: '.MD',
+      label: 'Markdown',
+      note: 'Plain text, figures as files',
+    },
+    {
+      id: 'sav',
+      ext: '.SAV + .SPS',
+      label: 'Data for SPSS',
+      note: 'Dataset with an .sps weight file',
+    },
+  ];
+}
+
 /** Spec ids from Report pages (exec → insights → appendix), in page order. */
 export function tableSpecIdsFromReportDocument(
   document: { pages?: unknown } | null | undefined
@@ -238,15 +287,198 @@ export async function deckBatchFromTables(
   );
 }
 
-/** Every saved table on the file as an Excel banner book. */
-export async function bannerBookFromTables(datasetId: string, stem: string) {
+/** Spec ids linked on Report pages, using the same page ids as the export picker. */
+export function tableSpecIdsFromReportPages(
+  document: { pages?: unknown } | null | undefined,
+  pageIds?: string[]
+): string[] {
+  const pages = pagesFromReportDocument(document);
+  const wanted = pageIds?.length
+    ? new Set(pageIds.map(id => String(id || '').trim()).filter(Boolean))
+    : null;
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const page of pages) {
+    if (wanted && !wanted.has(page.id)) continue;
+    const specId = String(page.tableSpecId || '').trim();
+    if (!specId || seen.has(specId)) continue;
+    seen.add(specId);
+    ids.push(specId);
+  }
+  return ids;
+}
+
+/** Unique non-empty spec ids, preserving first-seen order. */
+export function uniqueSpecIds(ids: Array<string | null | undefined>): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of ids) {
+    const id = String(raw || '').trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+/** Safe download stem from a project or book label — never an audience dialog pick. */
+export function bannerBookFileStem(label?: string | null, fallback = 'banner-book'): string {
+  const cleaned = String(label || '')
+    .trim()
+    .replace(/[^\w.-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+  return cleaned || fallback;
+}
+
+/**
+ * Overview Banner book card: always every saved table, stem from the project.
+ * Ignores which rows Overview opened or which audience the wave dialog last used.
+ */
+export function overviewBannerBookArgs(args: {
+  datasetId: string;
+  projectId?: string;
+  projectName?: string;
+}): { datasetId: string; stem: string; opts: { projectId?: string; everySaved: true } } {
+  return {
+    datasetId: args.datasetId,
+    stem: bannerBookFileStem(args.projectName),
+    opts: {
+      ...(args.projectId ? { projectId: args.projectId } : {}),
+      everySaved: true,
+    },
+  };
+}
+
+/**
+ * Origins written by automated deck / overview builds. Banner-book "every
+ * saved table" skips these so working intermediates never balloon the export.
+ * Report pages still pass explicit ids.
+ */
+export const AUTOMATED_TABLE_ORIGINS = new Set(['client_deck', 'audience_overview']);
+
+export type SavedTableListRow = {
+  spec_id?: string;
+  id?: string;
+  origin?: string | null;
+};
+
+/** True for Tables-tab / import saves; false for deck or overview working copies. */
+export function isUserSavedTableRow(row: SavedTableListRow | null | undefined): boolean {
+  const origin = String(row?.origin || '').trim();
+  return !AUTOMATED_TABLE_ORIGINS.has(origin);
+}
+
+/** Keep user-saved / imported rows; drop automated deck working copies. */
+export function filterUserSavedTableRows(
+  rows: SavedTableListRow[] | null | undefined
+): SavedTableListRow[] {
+  return (rows || []).filter(row => isUserSavedTableRow(row));
+}
+
+/**
+ * Banner-book membership for Overview: user-saved / imported rows, plus tables
+ * already on the Report. Deck and overview working copies stay out unless a
+ * Report page links them. Same set must drive the card count and Download.
+ */
+export function bannerBookMembershipIds(args: {
+  listRows?: SavedTableListRow[] | null;
+  reportDocument?: { pages?: unknown } | null;
+  reportSpecIds?: Array<string | null | undefined>;
+}): string[] {
+  const fromLists = filterUserSavedTableRows(args.listRows).map(row => row.spec_id || row.id);
+  const fromReport = args.reportSpecIds?.length
+    ? args.reportSpecIds
+    : tableSpecIdsFromReportDocument(args.reportDocument);
+  return uniqueSpecIds([...fromLists, ...fromReport]);
+}
+
+/**
+ * Every user-saved table id for a banner book, plus Report-linked ids.
+ * Dataset list first; project list when the dataset route fails or returns none.
+ * Does not depend on which tables Overview managed to open on screen.
+ */
+export async function everySavedTableSpecIds(
+  datasetId: string,
+  projectId?: string
+): Promise<string[]> {
+  if (!datasetId) return [];
+  let listRows: SavedTableListRow[] = [];
+  try {
+    const page = await flowJson<{ specs?: SavedTableListRow[] }>(`/datasets/${datasetId}/tables`);
+    listRows = page.specs || [];
+  } catch {
+    /* Try the project list when the dataset tables route fails. */
+  }
+  if (!filterUserSavedTableRows(listRows).length && projectId) {
+    try {
+      const page = await flowJson<{ specs?: SavedTableListRow[] }>(
+        `/api/projects/${projectId}/tables`
+      );
+      listRows = page.specs || [];
+    } catch {
+      /* Keep whatever the dataset list returned. */
+    }
+  }
+  let reportDocument: { pages?: unknown } | null = null;
+  try {
+    const stored = await flowJson<{
+      document?: { pages?: unknown } | null;
+      has_document?: boolean;
+    }>(`/datasets/${datasetId}/report/document`);
+    if (stored.has_document && stored.document) {
+      reportDocument = stored.document;
+    }
+  } catch {
+    /* Report is optional; user-saved rows alone are enough. */
+  }
+  return bannerBookMembershipIds({ listRows, reportDocument });
+}
+
+/** Banner book Excel: prefer Report page tables (selected pages), else every saved table. */
+export async function bannerBookFromTables(
+  datasetId: string,
+  stem: string,
+  opts?: {
+    pageIds?: string[];
+    specIds?: string[];
+    projectId?: string;
+    /** Skip Report pages and take every user-saved table (Overview "Every saved table"). */
+    everySaved?: boolean;
+    onProgress?: (message: string) => void;
+    download?: boolean;
+  }
+): Promise<{ exportId: string; filename: string }> {
   if (!datasetId) throw new Error('Open a file first.');
-  const page = await flowJson<{ specs?: { spec_id?: string; id?: string }[] }>(
-    `/datasets/${datasetId}/tables`
-  );
-  const specIds = (page.specs || []).map(spec => spec.spec_id || spec.id || '').filter(Boolean);
+  let specIds = uniqueSpecIds(opts?.specIds || []);
+  const pageIds = (opts?.pageIds || []).map(id => String(id || '').trim()).filter(Boolean);
+  if (!specIds.length && !opts?.everySaved) {
+    let reportDocument: Record<string, unknown> | null = null;
+    try {
+      const stored = await flowJson<{
+        document?: Record<string, unknown> | null;
+        has_document?: boolean;
+      }>(`/datasets/${datasetId}/report/document`);
+      if (stored.has_document && stored.document && Array.isArray(stored.document.pages)) {
+        reportDocument = stored.document;
+      }
+    } catch {
+      /* Fall back to saved tables when the document route fails. */
+    }
+    // Use picker page ids (pagesFromReportDocument) so missing raw page.id
+    // values still match the checkboxes in the Export dialog.
+    specIds = tableSpecIdsFromReportPages(reportDocument, pageIds.length ? pageIds : undefined);
+    if (!specIds.length) {
+      specIds = tableSpecIdsFromReportDocument(reportDocument);
+    }
+  }
   if (!specIds.length) {
-    throw new Error('Save a table in Tables first. The banner book has one sheet per saved table.');
+    specIds = await everySavedTableSpecIds(datasetId, opts?.projectId);
+  }
+  if (!specIds.length) {
+    throw new Error(
+      'Add Report pages with tables, or save a table in Tables, before building a banner book.'
+    );
   }
   const saved = await flowJson<{ book?: { id?: string } }>(`/datasets/${datasetId}/banner-books`, {
     method: 'POST',
@@ -254,13 +486,47 @@ export async function bannerBookFromTables(datasetId: string, stem: string) {
   });
   const bookId = saved.book?.id;
   if (!bookId) throw new Error('The banner book did not build. Try again.');
-  await downloadExport(
-    `/datasets/${datasetId}/banner-books/${bookId}/export.xlsx`,
-    `${stem}-banner-book.xlsx`,
+  const { exportBannerBookAndDownload } = await import('@/lib/banner-book-job');
+  return exportBannerBookAndDownload(
+    datasetId,
+    bookId,
+    stem,
+    { target_dataset_id: datasetId, mapping: {} },
+    { onProgress: opts?.onProgress, download: opts?.download }
+  );
+}
+
+/** One output's tables as an .xlsx (Paper 6g / 6h Excel download). */
+export async function workbookFromRunDocument(
+  document: RunDocument,
+  stem: string,
+  opts?: { datasetId?: string }
+) {
+  const { downloadReportXlsx } = await import('@/lib/report-export');
+  const tables = document.tables.map((table, index) => ({
+    id: `table_${index + 1}`,
+    title: table.title || `Table ${index + 1}`,
+    columns: table.columns,
+    rows: table.rows,
+  }));
+  if (!tables.length) {
+    throw new Error('This output has no table to put in Excel.');
+  }
+  await downloadReportXlsx(
     {
-      method: 'POST',
-      body: JSON.stringify({ target_dataset_id: datasetId, mapping: {} }),
-    }
+      meta: {
+        title: stem || document.title || 'Table',
+        subtitle: '',
+        analysis_key: document.op || 'table',
+        generated_at: new Date().toISOString(),
+        rows_dataset: 0,
+      },
+      summary: document.summary || '',
+      metrics: [],
+      tables,
+      trust: { notes: [], warnings: [] },
+    },
+    { datasetId: opts?.datasetId }
   );
 }
 
@@ -529,52 +795,78 @@ export function ExportDialog({
     const allPagesSelected =
       totalPageCount > 0 && selectedPageCount === totalPageCount && selectedPageCount > 0;
     const formats: {
-      id: string;
+      id: ReportExportFormatId;
       ext: string;
       label: string;
       note: string;
       soon?: boolean;
       run?: () => Promise<void> | void;
-    }[] = [
-      {
-        id: 'docx',
-        ext: '.DOCX',
-        label: 'Word',
-        note: 'Manuscript or topline',
-        run: () => serverFor('docx', `${stem}.docx`, chosenRuns),
-      },
-      {
-        id: 'pptx',
-        ext: '.PPTX',
-        label: 'PowerPoint',
-        note: datasetId
-          ? perGroup
-            ? 'One PowerPoint per group value'
-            : 'One slide per finding'
-          : 'Open a file to build a deck',
+    }[] = reportExportFormatMeta().map(meta => {
+      if (meta.id === 'docx') {
+        return {
+          ...meta,
+          run: () => serverFor('docx', `${stem}.docx`, chosenRuns),
+        };
+      }
+      if (meta.id === 'pptx') {
+        return {
+          ...meta,
+          note: datasetId
+            ? perGroup
+              ? 'One PowerPoint per group value'
+              : meta.note
+            : 'Open a file to build a deck',
+          soon: !datasetId,
+          run: () => {
+            if (perGroup) {
+              const values = Object.entries(pickedGroups)
+                .filter(([, on]) => on)
+                .map(([value]) => value);
+              return deckBatchFromTables(datasetId || '', stem, groupColumn, values);
+            }
+            return deckFromTables(datasetId || '', stem, {
+              pageIds: selectedPageIds,
+              onProgress: message => setBusy(message),
+            });
+          },
+        };
+      }
+      if (meta.id === 'xlsx') {
+        return {
+          ...meta,
+          note: datasetId ? meta.note : 'Open a file to build a banner book',
+          soon: !datasetId,
+          run: () =>
+            bannerBookFromTables(datasetId || '', stem, {
+              pageIds: selectedPageIds,
+              projectId,
+              onProgress: message => setBusy(message),
+            }),
+        };
+      }
+      if (meta.id === 'pdf') {
+        return {
+          ...meta,
+          soon: !chosenRuns.length,
+          note: chosenRuns.length ? meta.note : 'Pin a saved analysis to export PDF',
+          run: () => serverFor('pdf', `${stem}.pdf`, chosenRuns),
+        };
+      }
+      if (meta.id === 'md') {
+        return {
+          ...meta,
+          soon: !chosen.length,
+          note: chosen.length ? meta.note : 'Include at least one table or finding',
+          run: () => downloadText(`${stem}.md`, documentMarkdown(reportDoc), 'text/markdown'),
+        };
+      }
+      return {
+        ...meta,
         soon: !datasetId,
-        run: () => {
-          if (perGroup) {
-            const values = Object.entries(pickedGroups)
-              .filter(([, on]) => on)
-              .map(([value]) => value);
-            return deckBatchFromTables(datasetId || '', stem, groupColumn, values);
-          }
-          return deckFromTables(datasetId || '', stem, {
-            pageIds: selectedPageIds,
-            onProgress: message => setBusy(message),
-          });
-        },
-      },
-      {
-        id: 'xlsx',
-        ext: '.XLSX',
-        label: 'Excel',
-        note: datasetId ? 'Every table, real numbers' : 'Open a file to build a banner book',
-        soon: !datasetId,
-        run: () => bannerBookFromTables(datasetId || '', stem),
-      },
-    ];
+        note: datasetId ? meta.note : 'Open a file to export the dataset',
+        run: () => savAndSyntax(datasetId || '', stem),
+      };
+    });
     const format = formats.find(item => item.id === reportFormat) || formats[0];
     const headerBits = [
       title,
@@ -610,8 +902,8 @@ export function ExportDialog({
     };
     return (
       <Dialog open onOpenChange={open => !open && onClose()}>
-        <DialogContent className="export-dialog xr">
-          <DialogHeader className="xp-head">
+        <DialogContent className="export-dialog xr flow-modal">
+          <DialogHeader className="xp-head flow-modal-head">
             <p className="xp-eyebrow">{headerBits.join(' · ')}</p>
             <DialogTitle>Export report</DialogTitle>
             <DialogDescription className="sr-only">
@@ -904,7 +1196,7 @@ export function ExportDialog({
               </div>
             </div>
           </div>
-          <div className="xp-foot">
+          <div className="xp-foot flow-modal-foot">
             <div className="xp-help">
               {error ? (
                 <span className="flow-error">{error}</span>
@@ -915,8 +1207,16 @@ export function ExportDialog({
                   Figures export as editable charts.
                   {estimatedSeconds ? ` Estimated time about ${estimatedSeconds} seconds.` : ''}
                 </span>
+              ) : format.id === 'pdf' ? (
+                <span>Figures export at 300 dpi. Layout is fixed.</span>
+              ) : format.id === 'md' ? (
+                <span>Plain text, figures as files.</span>
+              ) : format.id === 'sav' ? (
+                <span>Downloads the open file as .sav with an .sps weight file.</span>
+              ) : format.id === 'xlsx' ? (
+                <span>Every table as a sheet, with real numbers and significance letters.</span>
               ) : (
-                <span>Tables stay editable in Word.</span>
+                <span>Figures export at 300 dpi. Tables stay editable in Word.</span>
               )}
             </div>
             <Button className="flow-btn" type="button" onClick={onClose}>
@@ -928,6 +1228,7 @@ export function ExportDialog({
               disabled={
                 busy !== '' ||
                 !format.run ||
+                Boolean(format.soon) ||
                 (format.id === 'pptx' &&
                   perGroup &&
                   (!groupColumn || !Object.values(pickedGroups).some(Boolean))) ||
@@ -935,9 +1236,10 @@ export function ExportDialog({
                   !perGroup &&
                   totalPageCount > 0 &&
                   selectedPageCount === 0) ||
-                (!chosen.length &&
-                  format.id !== 'pptx' &&
+                (format.id !== 'pptx' &&
                   format.id !== 'xlsx' &&
+                  format.id !== 'sav' &&
+                  !chosen.length &&
                   totalPageCount === 0)
               }
               onClick={() => format.run && save(format.label, format.run)}
@@ -952,7 +1254,9 @@ export function ExportDialog({
                     ? `Export .pptx · ${selectedPageCount || totalPageCount} of ${
                         totalPageCount || selectedPageCount || 0
                       } pages`
-                    : `Export ${format.ext.toLowerCase().split(' ')[0]}`}
+                    : format.id === 'sav'
+                      ? 'Export SPSS data'
+                      : `Export ${format.ext.toLowerCase().split(' ')[0]}`}
             </Button>
           </div>
         </DialogContent>
@@ -1015,7 +1319,14 @@ export function ExportDialog({
           }),
         }),
     },
-    { id: 'xlsx', label: 'Excel', ext: '.xlsx', note: 'Coming soon', soon: true },
+    {
+      id: 'xlsx',
+      label: 'Excel',
+      ext: '.xlsx',
+      note: current.tables.length ? 'Editable numbers' : 'No table on this output',
+      soon: !current.tables.length,
+      run: () => workbookFromRunDocument(current, stem, { datasetId }),
+    },
     { id: 'pdf', label: 'PDF', ext: '.pdf', run: () => server('pdf', `${stem}.pdf`) },
     { id: 'html', label: 'HTML', ext: '.html', run: () => server('html', `${stem}.html`) },
     ...(svg
