@@ -122,6 +122,37 @@ describe('flow survey grid', () => {
     ).toBe('Member role');
   });
 
+  it('maps reach Selected / Not selected to reader labels and strips period stems', () => {
+    expect(
+      bannerHeading({
+        id: 'econ=1',
+        label: 'Selected',
+        column_label: 'Aurora Daily (Brand) (Total Reach) ~ Past 30 days reach',
+      })
+    ).toBe('Aurora Daily readers');
+    expect(
+      bannerHeading({
+        id: 'econ=0',
+        label: 'Not selected',
+        column_label: 'Aurora Daily (Brand) (Total Reach) ~ Past 30 days reach',
+      })
+    ).toBe('Non-readers');
+    expect(
+      bannerHeading({
+        id: 'beta=1',
+        label: 'Yes',
+        column_label: 'Past 30 days reach, Beta Weekly (any platform)',
+      })
+    ).toBe('Beta Weekly readers');
+    expect(
+      bannerHeading({
+        id: 'cedar=0',
+        label: 'No',
+        column_label: 'Cedar Press ~ Last 7 days reach',
+      })
+    ).toBe('Non-readers');
+  });
+
   it('names a bare code-1 banner column by the variable label', () => {
     expect(
       bannerHeading({
