@@ -2214,6 +2214,76 @@ describe('funnelHeadline', () => {
     }
   });
 
+  it('TEN-253: drops quality-scan Changes beside a primary analysis', () => {
+    // A scan Changes table is sidecar tooling — not part of the analysis card.
+    const cases = [
+      {
+        primary: 'frequencies',
+        primaryTable: {
+          title: 'Reasons mentioned',
+          columns: ['Label', 'Count', '% of respondents'],
+          rows: [
+            ['Price', '40', '40'],
+            ['Base', '100', '100'],
+          ],
+          multiple_response: true,
+        },
+      },
+      {
+        primary: 'banner_table',
+        primaryTable: {
+          title: 'Trust by market',
+          columns: ['', 'US', 'UK'],
+          rows: [['Mean', '4.1', '3.8']],
+        },
+      },
+      {
+        primary: 'descriptives',
+        primaryTable: {
+          title: 'Means',
+          columns: ['Stat', 'Value'],
+          rows: [['Mean', '4.2']],
+        },
+      },
+    ];
+    const changes = {
+      title: 'Changes',
+      columns: ['Item', 'Before', 'After'],
+      rows: [
+        ['Likely bot or copy-pasted answers', '20', '—'],
+        ['Small theme answers', '23', '—'],
+      ],
+    };
+    for (const sample of cases) {
+      const view = resultViewFromToolResults([
+        {
+          procedure: 'data_quality_scan',
+          summary: { line: 'Score 82.', table: [changes] },
+        },
+        {
+          procedure: sample.primary,
+          summary: { line: `${sample.primary}.`, table: [sample.primaryTable] },
+        },
+      ]);
+      const titles = view.tables.map(table => table.title);
+      expect(titles).not.toContain('Changes');
+      expect(titles.some(title => title === sample.primaryTable.title)).toBe(true);
+      expect(
+        view.tables.some(table =>
+          table.rows.some(row => row.includes('Likely bot or copy-pasted answers'))
+        )
+      ).toBe(false);
+    }
+    // A lone quality scan still shows its Changes table.
+    const scanOnly = resultViewFromToolResults([
+      {
+        procedure: 'data_quality_scan',
+        summary: { line: 'Score 82.', table: [changes] },
+      },
+    ]);
+    expect(scanOnly.tables.map(table => table.title)).toContain('Changes');
+  });
+
   it('TEN-192: prefers the audience column base over the full-file weight block', () => {
     const cases = [
       {
