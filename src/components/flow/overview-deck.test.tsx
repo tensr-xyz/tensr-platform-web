@@ -7,6 +7,7 @@ import {
   WaveRefresh,
   overviewDeckPayload,
   overviewMarketBatchPayload,
+  preferMarketGroupColumn,
   refreshDecksBatchPayload,
   supportedOverviewSlideCount,
   withOverviewSlideSupport,
@@ -55,7 +56,91 @@ jest.mock('@/lib/flow-api', () => ({
 import { appendResultToDeck, exportResultAsPptx } from '@/lib/output-pptx';
 import { workbookFromRunDocument } from '@/components/flow/export-dialog';
 
+describe('preferMarketGroupColumn', () => {
+  it('picks market-like columns over wave / first categorical for varied labels', () => {
+    expect(
+      preferMarketGroupColumn([
+        { value: 'wave', label: 'Survey wave' },
+        { value: 'q_country', label: 'Country of residence' },
+        { value: 'gender', label: 'Gender' },
+      ])
+    ).toBe('q_country');
+    expect(
+      preferMarketGroupColumn([
+        { value: 'seg', label: 'Segment' },
+        { value: 'mkt', label: 'Market' },
+        { value: 'period', label: 'Fieldwork period' },
+      ])
+    ).toBe('mkt');
+    expect(
+      preferMarketGroupColumn([
+        { value: 'geo1', label: 'Geography' },
+        { value: 'wave', label: 'Wave' },
+      ])
+    ).toBe('geo1');
+    expect(
+      preferMarketGroupColumn([
+        { value: 'loc', label: 'Location' },
+        { value: 'income', label: 'Income band' },
+      ])
+    ).toBe('loc');
+    expect(
+      preferMarketGroupColumn([
+        { value: 'first', label: 'Favourite colour' },
+        { value: 'second', label: 'Favourite animal' },
+      ])
+    ).toBe('first');
+    expect(preferMarketGroupColumn([])).toBe('');
+  });
+});
+
 describe('the deck and refresh screens', () => {
+  it('defaults the market column to a country / market label on open', async () => {
+    const { flowJson } = jest.requireMock('@/lib/flow-api') as { flowJson: jest.Mock };
+    const prior = flowJson.getMockImplementation();
+    flowJson.mockImplementation(async (path: string) => {
+      if (String(path).includes('/metadata')) {
+        return {
+          columns: [
+            { name: 'wave', label: 'Survey wave', measure: 'nominal' },
+            { name: 'country_res', label: 'Country of residence', measure: 'nominal' },
+            { name: 'gender', label: 'Gender', measure: 'nominal' },
+            { name: 'weight', label: 'Weight', measure: 'numeric' },
+          ],
+          active_weight_label: 'Projection weight (people)',
+          original_filename: 'tracker_w2.sav',
+        };
+      }
+      if (String(path).includes('/values')) {
+        return {
+          values: ['UK', 'US', 'DE'],
+          value_labels: { UK: 'United Kingdom', US: 'United States', DE: 'Germany' },
+          counts: { UK: 200, US: 180, DE: 90 },
+          weighted_counts: { UK: 400000, US: 380000, DE: 150000 },
+          audience_counts: { UK: 40, US: 0, DE: 0 },
+        };
+      }
+      return {};
+    });
+    try {
+      render(
+        <OverviewDeck
+          audience="Weekday readers"
+          datasetId="ds-country"
+          dataLabel="tracker_w2.sav"
+          onBuild={async () => undefined}
+          onClose={() => undefined}
+        />
+      );
+      expect(await screen.findByText('United Kingdom')).toBeTruthy();
+      // Country of residence is selected — not blank "Choose a column" / Build 0.
+      expect(screen.getByRole('button', { name: 'Build 1 deck' })).toBeTruthy();
+      expect(screen.queryByText('Choose a column first.')).toBeNull();
+    } finally {
+      if (prior) flowJson.mockImplementation(prior);
+    }
+  });
+
   it('greys the audience profile and size slides when no audience is selected', () => {
     const slides = withOverviewSlideSupport(OVERVIEW_SLIDES, 'Total sample');
     const profile = slides.find(slide => slide.id === 'profile');

@@ -1,10 +1,29 @@
 import {
   estimateOfficeDeckSeconds,
+  exportOverviewDeckAndDownload,
   groupReportExportPages,
   isExportableReportPage,
+  officeDeckJobIsLive,
+  officeDeckProgressFingerprint,
+  officeDeckStuckMessage,
   pagesFromReportDocument,
   reportPageGroupKey,
+  waitForOfficeDeckJob,
 } from '@/lib/office-deck-job';
+
+jest.mock('@/lib/flow-api', () => ({
+  flowJson: jest.fn(),
+}));
+
+jest.mock('@/components/flow/survey-screens', () => ({
+  downloadExport: jest.fn(async () => undefined),
+}));
+
+import { flowJson } from '@/lib/flow-api';
+import { downloadExport } from '@/components/flow/survey-screens';
+
+const mockFlowJson = flowJson as jest.Mock;
+const mockDownload = downloadExport as jest.Mock;
 
 describe('reportPageGroupKey', () => {
   it('maps executive summary, insights and appendix sections', () => {
@@ -87,5 +106,100 @@ describe('estimateOfficeDeckSeconds', () => {
     expect(estimateOfficeDeckSeconds(0)).toBe(15);
     expect(estimateOfficeDeckSeconds(39)).toBeGreaterThanOrEqual(20);
     expect(estimateOfficeDeckSeconds(39)).toBeLessThanOrEqual(180);
+  });
+});
+
+describe('office deck stuck detection', () => {
+  beforeEach(() => {
+    mockFlowJson.mockReset();
+    mockDownload.mockClear();
+  });
+
+  it('fingerprints progress across markets, tables and message', () => {
+    const a = officeDeckProgressFingerprint({
+      status: 'running',
+      markets_done: 0,
+      markets_total: 3,
+      message: 'Building North · 1 of 3',
+    });
+    const b = officeDeckProgressFingerprint({
+      status: 'running',
+      markets_done: 1,
+      markets_total: 3,
+      message: 'Building South · 2 of 3',
+    });
+    const c = officeDeckProgressFingerprint({
+      status: 'running',
+      tables_done: 2,
+      tables_total: 7,
+      message: 'Building tables',
+    });
+    expect(a).not.toEqual(b);
+    expect(a).not.toEqual(c);
+    expect(officeDeckStuckMessage({ markets_done: 0, markets_total: 4 })).toMatch(
+      /0 of 4 markets/i
+    );
+    expect(officeDeckStuckMessage({ tables_done: 1, tables_total: 9 })).toMatch(/1 of 9 tables/i);
+    expect(officeDeckStuckMessage({})).toMatch(/PowerPoint export made no progress/i);
+  });
+
+  it('treats a recent updated_at as live for three stamp shapes', () => {
+    const now = Date.now();
+    expect(officeDeckJobIsLive({ updated_at: new Date(now - 10_000).toISOString() }, now)).toBe(
+      true
+    );
+    expect(
+      officeDeckJobIsLive(
+        { updated_at: new Date(now - 10_000).toISOString().replace(/\.\d{3}Z$/, 'Z') },
+        now
+      )
+    ).toBe(true);
+    expect(officeDeckJobIsLive({ created_at: new Date(now - 90_000).toISOString() }, now)).toBe(
+      false
+    );
+  });
+
+  it('fails the poll when the job stays pending with no progress', async () => {
+    const staleStamp = new Date(Date.now() - 130_000).toISOString();
+    mockFlowJson.mockResolvedValue({
+      status: 'pending',
+      job_id: 'job-stuck',
+      message: 'Building overview tables',
+      markets_done: 0,
+      markets_total: 1,
+      updated_at: staleStamp,
+      created_at: staleStamp,
+    });
+    const job = await waitForOfficeDeckJob('ds-1', 'job-stuck', {
+      intervalMs: 25,
+      attempts: 8,
+      noProgressMs: 40,
+    });
+    expect(job?.status).toBe('failed');
+    expect(String(job?.error || '')).toMatch(/no progress|still running after five minutes/i);
+  });
+
+  it('throws a clear timeout from exportOverviewDeckAndDownload', async () => {
+    // Server reclaim (or client no-progress) surfaces as failed on poll.
+    mockFlowJson
+      .mockResolvedValueOnce({
+        status: 'pending',
+        job_id: 'job-hang',
+        message: 'Building overview tables',
+      })
+      .mockResolvedValue({
+        status: 'failed',
+        job_id: 'job-hang',
+        message:
+          'The PowerPoint export made no progress for two minutes (still 0 of 1 markets). Try again.',
+        error:
+          'The PowerPoint export made no progress for two minutes (still 0 of 1 markets). Try again.',
+        markets_done: 0,
+        markets_total: 1,
+      });
+    await expect(
+      exportOverviewDeckAndDownload('ds-1', 'overview', { audience: 'Readers' })
+    ).rejects.toThrow(/no progress/i);
+    expect(mockDownload).not.toHaveBeenCalled();
   });
 });

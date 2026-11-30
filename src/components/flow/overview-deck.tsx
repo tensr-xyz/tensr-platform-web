@@ -99,6 +99,34 @@ export function supportedOverviewSlideCount(slides: OverviewSlide[]): number {
   return slides.filter(slide => !slide.unsupported).length;
 }
 
+/**
+ * Prefer a market / country / region column for one-copy-per-group decks.
+ * Matches labels and variable names generally (residence, geography, …) — never
+ * a specific survey wording.
+ */
+const MARKET_GROUP_COLUMN_RE =
+  /\b(market|region|country|area|geo|geography|territory|nation|state|zone|residence|location|province|county|dma|metro)\b/i;
+
+export function preferMarketGroupColumn(options: { value: string; label: string }[]): string {
+  if (!options.length) return '';
+  const scored = options
+    .map((option, index) => {
+      const hay = `${option.label} ${option.value}`;
+      const marketLike = MARKET_GROUP_COLUMN_RE.test(hay);
+      // Prefer explicit market/country over wave/date-like categoricals.
+      const waveLike = /\b(wave|survey\s*wave|field(work)?|period|quarter|month|year)\b/i.test(hay);
+      let score = 0;
+      if (marketLike) score += 10;
+      if (waveLike) score -= 5;
+      if (/\b(country|market|region)\b/i.test(hay)) score += 2;
+      return { value: option.value, score, index };
+    })
+    .sort((a, b) => b.score - a.score || a.index - b.index);
+  const best = scored[0];
+  if (best && best.score > 0) return best.value;
+  return options[0]?.value || '';
+}
+
 export type OverviewBuildRequest = {
   audience: string;
   slides: OverviewSlide[];
@@ -355,6 +383,14 @@ export function OverviewDeck({
   const [pickedGroups, setPickedGroups] = useState<Record<string, boolean>>({});
   const [metaWeightLabel, setMetaWeightLabel] = useState('');
   const [metaDataLabel, setMetaDataLabel] = useState('');
+  // Auto-pick once when metadata arrives; do not re-bind to groupColumn or a
+  // late fetch can leave the picker on "Choose a column" after a cancelled run.
+  const autoPickedGroup = useRef(false);
+  useEffect(() => {
+    autoPickedGroup.current = false;
+    setGroupColumn('');
+    setGroupOptions([]);
+  }, [datasetId]);
   useEffect(() => {
     if (!datasetId) return;
     let live = true;
@@ -378,14 +414,12 @@ export function OverviewDeck({
             label: String(col.label || col.name || '').trim() || String(col.name || ''),
           }));
         setGroupOptions(next);
-        if (!groupColumn && next[0]) {
-          // Prefer a Market / Region / Country column over Survey wave etc.
-          const marketLike = next.find(option =>
-            /\b(market|region|country|area|geo|territory|nation)\b/i.test(
-              `${option.label} ${option.value}`
-            )
-          );
-          setGroupColumn(marketLike?.value || next[0].value);
+        if (!autoPickedGroup.current) {
+          const preferred = preferMarketGroupColumn(next);
+          if (preferred) {
+            autoPickedGroup.current = true;
+            setGroupColumn(preferred);
+          }
         }
         const weight = String(body.active_weight_label || '').trim();
         if (weight) setMetaWeightLabel(weight);
@@ -398,7 +432,7 @@ export function OverviewDeck({
     return () => {
       live = false;
     };
-  }, [datasetId, groupColumn]);
+  }, [datasetId]);
   useEffect(() => {
     if (!datasetId || !perMarket || !groupColumn) {
       setGroupValues(null);
