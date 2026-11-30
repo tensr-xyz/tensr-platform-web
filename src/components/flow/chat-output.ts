@@ -177,6 +177,26 @@ export function isInvalidContractLead(text: string): boolean {
   return false;
 }
 
+/** First-person commitment / present-continuous intent (TEN-242; not a verb list). */
+function isPlanOrIntentSentence(folded: string): boolean {
+  if (
+    /(?:^|[\s,;:])(?:i(?:'|’)?ll|i will|i shall|let me|i(?:'|’)?m going to|i am going to|i need to|i(?:'|’)?d like to)\b/i.test(
+      folded
+    )
+  ) {
+    return true;
+  }
+  const progressive = folded.match(/(?:^|[\s,;:])(?:i(?:'|’)?m|i am)\s+(\w+)\b/i);
+  if (!progressive) return false;
+  const word = (progressive[1] || '').toLowerCase();
+  if (
+    /^(sure|sorry|afraid|happy|glad|fine|ready|aware|confident|unclear|confused|not)$/.test(word)
+  ) {
+    return false;
+  }
+  return /ing$/.test(word) && !/^(nothing|something|anything|everything)$/.test(word);
+}
+
 /** Deferred promise / pending status is not chat prose once a result exists (TEN-192). */
 export function isDeferredResultProse(text: string): boolean {
   const raw = String(text || '').trim();
@@ -189,10 +209,15 @@ export function isDeferredResultProse(text: string): boolean {
     return true;
   }
   // TEN-192: denial drafts written before the banner landed are not a reply.
-  // TEN-242: present-continuous / bare "rerunning with…" plan prose is not a reply.
-  return /still building|table is still pending|is still pending|pull (?:the body|its figures)|has not returned|was not returned|no projected|no figures|engine has not|once it finishes|current status:\s*pending|no column percentages|re-?running|running it again|running again with|retrying (?:it|with)|i(?:'|’)?m (?:re-?)?runn(?:ing)?|i am (?:re-?)?runn(?:ing)?|i(?:'|’)?m (?:checking|looking|retrying|verifying)|i am (?:checking|looking|retrying|verifying)/i.test(
-    low
-  );
+  if (
+    /still building|table is still pending|is still pending|pull (?:the body|its figures)|has not returned|was not returned|no projected|no figures|engine has not|once it finishes|current status:\s*pending|no column percentages|re-?running|running it again|running again with|retrying (?:it|with)/i.test(
+      low
+    )
+  ) {
+    return true;
+  }
+  // TEN-242: any plan/intent sentence is unfinished, whatever the wording.
+  return isPlanOrIntentSentence(low);
 }
 
 /** The statistic line from the result, else the one sentence of the answer that carries it. */
@@ -466,6 +491,13 @@ export function readableTurnAnswer(
 export function keptModelAnswer(streamed: string, finalText: string): string {
   const live = withoutResultTokens(streamed).trim();
   const done = withoutResultTokens(finalText).trim();
+  // TEN-242: never prefer a streamed plan/intent sentence over the finished text.
+  if (live && isDeferredResultProse(live)) {
+    if (!done || done === EMPTY_TURN_ANSWER || isDeferredResultProse(done)) {
+      return done || EMPTY_TURN_ANSWER;
+    }
+    return done;
+  }
   if (!done) return live;
   if (!live || /\{\{|\}\}/.test(streamed)) return done;
   if (isBlandAnswer(done) && !isBlandAnswer(live)) return live;
@@ -487,21 +519,6 @@ const STDERR_MARKS = [
   'typeerror:',
   'valueerror:',
   'r script failed',
-];
-const PROMISE_MARKS = [
-  'check',
-  'look',
-  'verify',
-  'confirm',
-  'retry',
-  'rerun',
-  're-run',
-  'rerunning',
-  're-running',
-  'retrying',
-  'investigate',
-  'running it again',
-  'running again with',
 ];
 const CORRECTION_MARKS = [
   'earlier reply',
@@ -549,17 +566,8 @@ function dropUserSentence(part: string): boolean {
   if (/re-?running|running it again|running again with|retrying (?:it|with)/i.test(folded)) {
     return true;
   }
-  const opening =
-    folded.startsWith("i'll ") ||
-    folded.startsWith('i will ') ||
-    folded.startsWith('let me ') ||
-    folded.startsWith("i'm ") ||
-    folded.startsWith('i’m ') ||
-    folded.startsWith('i am ') ||
-    folded.includes(" i'm ") ||
-    folded.includes(' i’m ') ||
-    folded.includes(' i am ');
-  return opening && PROMISE_MARKS.some(mark => folded.includes(mark));
+  // TEN-242: drop plan/intent by grammar, not a verb list.
+  return isPlanOrIntentSentence(folded);
 }
 
 function withoutOtherRuns(text: string): string {
