@@ -70,9 +70,22 @@ export async function waitForBannerBookJob(
   return null;
 }
 
+export type BannerBookExportReady = {
+  exportId: string;
+  filename: string;
+};
+
+/** Card / dialog copy after a finished job — file is ready even if the click-download was blocked. */
+export function bannerBookReadyLine(filename?: string | null): string {
+  const name = String(filename || '').trim();
+  return name ? `Ready · ${name}` : 'Ready · Download';
+}
+
 /**
  * POST banner-book export.xlsx. When the gateway returns a pending job, poll
  * until the file is ready (or failed / timed out with a clear reason).
+ * Returns the ready export so the card can keep a Ready · Download state when
+ * a long poll means the browser blocks the automatic download.
  */
 export async function exportBannerBookAndDownload(
   datasetId: string,
@@ -84,8 +97,10 @@ export async function exportBannerBookAndDownload(
     /** Test-only: shrink the poll window. */
     pollIntervalMs?: number;
     pollAttempts?: number;
+    /** When false, leave the file ready without starting a browser download. */
+    download?: boolean;
   }
-): Promise<void> {
+): Promise<BannerBookExportReady> {
   opts?.onProgress?.('Preparing the banner book');
   const created = await flowJson<{
     export_id?: string;
@@ -140,5 +155,19 @@ export async function exportBannerBookAndDownload(
       String(created.message || created.detail || 'The banner book did not build. Try again.')
     );
   }
-  await downloadExport(`/exports/${exportId}`, filename || `${stem}-banner-book.xlsx`);
+  const ready: BannerBookExportReady = {
+    exportId,
+    filename: filename || `${stem}-banner-book.xlsx`,
+  };
+  opts?.onProgress?.(bannerBookReadyLine(ready.filename));
+  if (opts?.download !== false) {
+    try {
+      await downloadExport(`/exports/${ready.exportId}`, ready.filename);
+    } catch {
+      // Long polls lose the user-gesture; browsers often block the automatic
+      // save. The file is still ready — Overview keeps Ready · Download so a
+      // second click can fetch the same export_id.
+    }
+  }
+  return ready;
 }

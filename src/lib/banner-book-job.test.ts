@@ -1,5 +1,6 @@
 import {
   bannerBookProgressLine,
+  bannerBookReadyLine,
   exportBannerBookAndDownload,
   waitForBannerBookJob,
 } from '@/lib/banner-book-job';
@@ -24,6 +25,14 @@ describe('bannerBookProgressLine', () => {
       'Building tables 4 of 12'
     );
     expect(bannerBookProgressLine({})).toBe('Preparing the banner book');
+  });
+});
+
+describe('bannerBookReadyLine', () => {
+  it('names the ready file or falls back to Download', () => {
+    expect(bannerBookReadyLine('study-banner-book.xlsx')).toBe('Ready · study-banner-book.xlsx');
+    expect(bannerBookReadyLine('')).toBe('Ready · Download');
+    expect(bannerBookReadyLine(null)).toBe('Ready · Download');
   });
 });
 
@@ -62,7 +71,7 @@ describe('exportBannerBookAndDownload', () => {
       filename: 'study-banner-book.xlsx',
     });
     const progress: string[] = [];
-    await exportBannerBookAndDownload(
+    const ready = await exportBannerBookAndDownload(
       'ds-1',
       'book-1',
       'study',
@@ -71,6 +80,8 @@ describe('exportBannerBookAndDownload', () => {
     );
     expect(downloadExport).toHaveBeenCalledWith('/exports/exp-ready', 'study-banner-book.xlsx');
     expect(progress[0]).toBe('Preparing the banner book');
+    expect(progress.some(line => /Ready ·/.test(line))).toBe(true);
+    expect(ready).toEqual({ exportId: 'exp-ready', filename: 'study-banner-book.xlsx' });
   });
 
   it('polls a pending job then downloads the finished export', async () => {
@@ -97,7 +108,7 @@ describe('exportBannerBookAndDownload', () => {
         tables_total: 12,
       });
     const progress: string[] = [];
-    await exportBannerBookAndDownload(
+    const ready = await exportBannerBookAndDownload(
       'ds-wide',
       'book-12',
       'wide',
@@ -106,6 +117,43 @@ describe('exportBannerBookAndDownload', () => {
     );
     expect(downloadExport).toHaveBeenCalledWith('/exports/exp-done', 'wide-banner-book.xlsx');
     expect(progress.some(line => /4 of 12/.test(line))).toBe(true);
+    expect(ready).toEqual({ exportId: 'exp-done', filename: 'wide-banner-book.xlsx' });
+  });
+
+  it('keeps Ready export info when the browser blocks the automatic download', async () => {
+    flowJson.mockResolvedValueOnce({
+      status: 'complete',
+      export_id: 'exp-blocked',
+      filename: 'blocked-banner-book.xlsx',
+    });
+    downloadExport.mockRejectedValueOnce(new Error('blocked'));
+    const progress: string[] = [];
+    const ready = await exportBannerBookAndDownload(
+      'ds-1',
+      'book-1',
+      'blocked',
+      { target_dataset_id: 'ds-1', mapping: {} },
+      { onProgress: line => progress.push(line) }
+    );
+    expect(ready).toEqual({ exportId: 'exp-blocked', filename: 'blocked-banner-book.xlsx' });
+    expect(progress.some(line => line === 'Ready · blocked-banner-book.xlsx')).toBe(true);
+  });
+
+  it('can finish without starting a browser download', async () => {
+    flowJson.mockResolvedValueOnce({
+      status: 'complete',
+      export_id: 'exp-nodl',
+      filename: 'nodl-banner-book.xlsx',
+    });
+    const ready = await exportBannerBookAndDownload(
+      'ds-1',
+      'book-1',
+      'nodl',
+      { target_dataset_id: 'ds-1', mapping: {} },
+      { download: false }
+    );
+    expect(ready.exportId).toBe('exp-nodl');
+    expect(downloadExport).not.toHaveBeenCalled();
   });
 
   it('throws a clear timeout when the job stays pending', async () => {
