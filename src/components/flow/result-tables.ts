@@ -1770,21 +1770,42 @@ function procedureOfRecord(value: unknown): string {
   return typeof name === 'string' ? name : '';
 }
 
-/** A funnel or crosstab card does not keep the frequency tables that ran beside it. */
+/** Procedures that are not themselves the answer card (sidecar tooling). */
+const SIDE_CAR_PROCEDURES = new Set([
+  'data_quality_scan',
+  'compute',
+  'set_weight',
+  'set_routing',
+  'read_data',
+  'read_text',
+  '',
+]);
+
+/** A funnel or crosstab card does not keep the frequency tables that ran beside it.
+ *  A frequency (or other analysis) card likewise drops a sidecar quality-scan
+ *  Changes table — those before/after rows are not the ask (TEN-253). */
 function focusRun(results: unknown): unknown {
   if (!Array.isArray(results)) return results;
   const names = results.map(procedureOfRecord);
-  const drop =
+  const drop = new Set<string>();
+  if (
     names.includes('brand_duplication') ||
     names.includes('paired_brand_test') ||
     names.includes('standout_stats')
-      ? new Set(['frequencies', 'descriptives', 'compute', 'banner_table', 'funnel'])
-      : names.includes('funnel')
-        ? new Set(['frequencies', 'descriptives', 'compute', 'banner_table'])
-        : names.includes('banner_table')
-          ? new Set(['frequencies', 'descriptives', 'compute'])
-          : null;
-  if (!drop) return results;
+  ) {
+    for (const name of ['frequencies', 'descriptives', 'compute', 'banner_table', 'funnel']) {
+      drop.add(name);
+    }
+  } else if (names.includes('funnel')) {
+    for (const name of ['frequencies', 'descriptives', 'compute', 'banner_table']) drop.add(name);
+  } else if (names.includes('banner_table')) {
+    for (const name of ['frequencies', 'descriptives', 'compute']) drop.add(name);
+  }
+  const hasPrimary = names.some(name => name && !SIDE_CAR_PROCEDURES.has(name));
+  if (hasPrimary && names.includes('data_quality_scan')) {
+    drop.add('data_quality_scan');
+  }
+  if (!drop.size) return results;
   return results.filter(item => !drop.has(procedureOfRecord(item)));
 }
 

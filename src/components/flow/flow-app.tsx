@@ -4151,21 +4151,43 @@ function ResponsesScreen({
   }, [datasetId, sheetPhase, activeLabel, activeType]);
   const codedColumn = (() => {
     if (frameName) {
+      const resolvedFrame = resolveDatasetColumnName(frameName, columns);
       const match = columns.find(
         column =>
-          (column.name === frameName || column.label === frameName) && isCodedOpenEndColumn(column)
+          (column.name === frameName ||
+            column.label === frameName ||
+            column.name === resolvedFrame ||
+            column.label === resolvedFrame) &&
+          isCodedOpenEndColumn(column)
       );
       if (match) return match;
       // ThemesPanel has full metadata; slim preview may omit coding flags. Name suffix is enough.
-      if (isCodedColumnName(frameName) || isMainThemeColumnName(frameName)) {
+      if (
+        isCodedColumnName(resolvedFrame) ||
+        isMainThemeColumnName(resolvedFrame) ||
+        isCodedColumnName(frameName) ||
+        isMainThemeColumnName(frameName)
+      ) {
+        const name =
+          isCodedColumnName(resolvedFrame) || isMainThemeColumnName(resolvedFrame)
+            ? resolvedFrame
+            : frameName;
         return {
-          name: frameName,
-          label: columns.find(column => column.name === frameName)?.label || frameName,
+          name,
+          label: columns.find(column => column.name === name)?.label || name,
         } as FlowColumn;
       }
     }
+    const resolvedActive = resolveDatasetColumnName(activeName, columns, {
+      variableNames,
+      headerIndex: activeIndex,
+    });
     return columns.find(column => {
-      const matches = column.name === activeName || column.label === activeName;
+      const matches =
+        column.name === activeName ||
+        column.label === activeName ||
+        column.name === resolvedActive ||
+        column.label === resolvedActive;
       return matches && isCodedOpenEndColumn(column);
     });
   })();
@@ -4176,7 +4198,14 @@ function ResponsesScreen({
   const columnValues = (column?: FlowColumn) => {
     if (!column) return [];
     const index = names.findIndex(name => name === column.name || name === column.label);
-    if (index < 0) return [];
+    if (index < 0) {
+      // Headers are labels; fall back to the parquet name from variable_names.
+      const byName = variableNames.findIndex(name => name === column.name);
+      if (byName < 0) return [];
+      return preview.map(row =>
+        row[byName] == null || row[byName] === 'null' ? '' : String(row[byName])
+      );
+    }
     return preview.map(row =>
       row[index] == null || row[index] === 'null' ? '' : String(row[index])
     );
@@ -4184,11 +4213,16 @@ function ResponsesScreen({
   const activeValues = preview.map(row =>
     row[activeIndex] == null || row[activeIndex] === 'null' ? '' : String(row[activeIndex])
   );
-  // Preview headers are labels; /columns/.../values needs the parquet name (TEN-148).
-  const variableName = resolveDatasetColumnName(activeName, columns, {
-    variableNames,
-    headerIndex: activeIndex,
-  });
+  // Preview headers are labels; theme set stems are not columns. Prefer the coded
+  // member name (main / all-mentioned), then variable_names, never the set title.
+  const variableName = resolveDatasetColumnName(
+    codedColumn?.name || frameName || activeName,
+    columns,
+    {
+      variableNames,
+      headerIndex: codedColumn?.name || frameName ? undefined : activeIndex,
+    }
+  );
   const fileKey = `${datasetId}:${variableName}`;
   const fetched = columnCounts[fileKey];
   const filePage = isFileWideColumnPage(fetched) ? fetched : undefined;

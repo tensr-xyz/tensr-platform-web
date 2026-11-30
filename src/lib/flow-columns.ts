@@ -70,12 +70,14 @@ export function dependentColumns(columns: FlowColumn[]): string[] {
 /** Agent and apply coding store themes as `*_codes` or `*_themes`. */
 export function isCodedColumnName(name: string): boolean {
   const trimmed = String(name || '').trim();
+  // `*_themes_main` is the single-code sibling — not an all-mentioned column.
+  if (/_themes_main$/i.test(trimmed)) return false;
   return trimmed.endsWith('_codes') || trimmed.endsWith('_themes');
 }
 
-/** Single-code first-theme columns from open-end coding. */
+/** Single-code first-theme / main-theme columns from open-end coding. */
 export function isMainThemeColumnName(name: string): boolean {
-  return /_first_theme$/i.test(String(name || '').trim());
+  return /(_first_theme|_themes_main)$/i.test(String(name || '').trim());
 }
 
 const THEME_LABEL_SUFFIX_RE =
@@ -163,7 +165,10 @@ export function isCodedOpenEndColumn(
   const name = String(column.name || '').trim();
   if (!name) return false;
   if (isCodedColumnName(name) || isMainThemeColumnName(name)) return true;
-  if (String(column.label || '').startsWith('Codes for')) return true;
+  const label = String(column.label || '');
+  if (label.startsWith('Codes for')) return true;
+  // Slim preview drops coding flags; role suffixes on the label still mark a themes column.
+  if (THEME_LABEL_SUFFIX_RE.test(label)) return true;
   if (String(column.source_text_column || '').trim()) return true;
   if (column.coded_multi || column.multi_response) return true;
   const frame = column.codeframe;

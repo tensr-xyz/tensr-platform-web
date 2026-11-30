@@ -307,6 +307,57 @@ describe('picker columns', () => {
     expect(sourceTextColumnFor({ name: 'open_end_codes' }, columns)).toBe('open_end');
   });
 
+  it('recognises main-theme columns by name or role label without coding flags', () => {
+    const { isCodedOpenEndColumn, isMainThemeColumnName, isCodedColumnName, themeColumns } =
+      jest.requireActual('./flow-columns');
+    // Slim preview omits source_text_column / codeframe — name and label must still count.
+    expect(isMainThemeColumnName('feedback_themes_main')).toBe(true);
+    expect(isMainThemeColumnName('nps_first_theme')).toBe(true);
+    expect(isCodedColumnName('feedback_themes_main')).toBe(false);
+    expect(isCodedColumnName('feedback_themes')).toBe(true);
+    expect(
+      isCodedOpenEndColumn({
+        name: 'feedback_themes_main',
+        label: 'What stood out? themes (main theme)',
+      })
+    ).toBe(true);
+    expect(
+      isCodedOpenEndColumn({
+        name: 'short_oe_themes',
+        label: 'Anything else? themes (all mentioned)',
+      })
+    ).toBe(true);
+    expect(
+      isCodedOpenEndColumn({
+        name: 'plain_score',
+        label: 'Overall score',
+      })
+    ).toBe(false);
+    const themes = themeColumns([
+      {
+        name: 'feedback_themes',
+        label: 'What stood out? themes (all mentioned)',
+        source_text_column: 'feedback',
+        coded_multi: true,
+      },
+      {
+        name: 'feedback_themes_main',
+        label: 'What stood out? themes (main theme)',
+        source_text_column: 'feedback',
+      },
+      {
+        name: 'nps_first_theme',
+        label: 'Why that score? themes (main theme)',
+        source_text_column: 'nps_reason',
+      },
+    ]);
+    expect(themes.map((item: { value: string }) => item.value)).toEqual([
+      'feedback_themes',
+      'feedback_themes_main',
+      'nps_first_theme',
+    ]);
+  });
+
   it('gives single and multi theme columns distinct outline titles', () => {
     const {
       questionnaireOutline: outlineFn,
