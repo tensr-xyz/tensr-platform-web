@@ -1899,6 +1899,9 @@ export function resultViewFromToolResults(results: unknown): ResultView {
           : typeof summary.audience_n === 'number'
             ? summary.audience_n
             : undefined,
+      audience_people:
+        typeof source.audience_people === 'number' ? source.audience_people : undefined,
+      audience_matched: source.audience_matched === true || summary.audience_matched === true,
       comparison_label: cell(source.comparison_label) || undefined,
       weight_phrase: cell(source.weight_phrase) || cell(summary.weight_phrase) || undefined,
       n_stats: typeof source.n_stats === 'number' ? source.n_stats : undefined,

@@ -28,6 +28,8 @@ export type StandoutPanelData = {
   audience_label?: string;
   audience_definition?: string;
   audience_n?: number;
+  audience_people?: number;
+  audience_matched?: boolean;
   comparison_label?: string;
   weight_phrase?: string;
   n_stats?: number;
@@ -81,13 +83,39 @@ function indexLine(stat: StandoutStatItem): string {
   return formatStandoutIndexPhrase(stat.index);
 }
 
+function formatPeopleShort(people: number | undefined): string {
+  if (typeof people !== 'number' || !Number.isFinite(people) || people <= 0) return '';
+  if (people >= 1_000_000) {
+    const shown = (people / 1_000_000).toFixed(1).replace(/\.0$/, '');
+    return `${shown}m`;
+  }
+  if (people >= 1_000) {
+    const shown = (people / 1_000).toFixed(1).replace(/\.0$/, '');
+    return `${shown}k`;
+  }
+  return people.toLocaleString('en-GB');
+}
+
 function metaLine(panel: StandoutPanelData): string {
   const audience = (panel.audience_label || 'Audience').trim();
   const comparison = (panel.comparison_label || 'all respondents').trim();
-  const vs = comparison.toLowerCase() === 'total' ? 'all respondents' : comparison;
-  const bits = [`${audience} vs ${vs}`];
+  const vs =
+    comparison.toLowerCase() === 'total' || comparison.toLowerCase() === 'all respondents'
+      ? 'all respondents'
+      : comparison;
+  const bits: string[] = [];
+  if (panel.audience_matched) {
+    const definition = String(panel.audience_definition || audience).trim();
+    bits.push(`Using your saved audience ${definition}`);
+  }
+  bits.push(`${audience} vs ${vs}`);
   if (typeof panel.audience_n === 'number' && Number.isFinite(panel.audience_n)) {
-    bits.push(`n = ${panel.audience_n.toLocaleString('en-GB')}`);
+    const people = formatPeopleShort(panel.audience_people);
+    bits.push(
+      people
+        ? `n = ${panel.audience_n.toLocaleString('en-GB')} (${people})`
+        : `n = ${panel.audience_n.toLocaleString('en-GB')}`
+    );
   }
   const weight = String(panel.weight_phrase || '')
     .replace(/\.$/, '')
