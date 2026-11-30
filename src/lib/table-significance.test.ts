@@ -107,11 +107,60 @@ describe('table significance settings', () => {
       significanceFootnoteLine({
         ...book,
         significance_display: 'column_letters',
+        letter_levels: 2,
+        letter_upper_alpha: 0.01,
         letters: [{ stub_row_id: 'row1', banner_id: 'a', letter: 'c' }],
+      })
+    ).toBe(
+      'Lowercase letters mark a difference at 95%; uppercase at 99%, Bonferroni-corrected across 2 columns. A letter marks a value significantly higher than that column · Means: Tukey HSD'
+    );
+    expect(
+      significanceFootnoteLine({
+        ...book,
+        significance_display: 'column_letters',
+        letter_levels: 1,
+        letters: [{ stub_row_id: 'row1', banner_id: 'a', letter: 'C' }],
       })
     ).toBe(
       'Letters: higher than that column at 95%, Bonferroni-corrected across 2 columns · Means: Tukey HSD'
     );
+  });
+
+  it('explains lowercase vs uppercase letter levels across confidences', () => {
+    const cases: Array<{
+      alpha: number;
+      upper: number;
+      levels: number;
+      expectLower: string;
+      expectUpper?: string;
+    }> = [
+      { alpha: 0.05, upper: 0.01, levels: 2, expectLower: '95%', expectUpper: '99%' },
+      { alpha: 0.1, upper: 0.05, levels: 2, expectLower: '90%', expectUpper: '95%' },
+      {
+        alpha: 0.05,
+        upper: 0.01,
+        levels: 1,
+        expectLower: 'Letters: higher than that column at 95%',
+      },
+    ];
+    for (const item of cases) {
+      const line = significanceFootnoteLine({
+        significance_display: 'column_letters',
+        significance_alpha: item.alpha,
+        letter_levels: item.levels,
+        letter_upper_alpha: item.upper,
+        mcc: 'none',
+        means_post_hoc: 'tukey',
+        banner_columns: [{ id: 'a' }, { id: 'b' }],
+        letters: [{ stub_row_id: 'row1', banner_id: 'a', letter: 'c' }],
+      });
+      expect(line).toContain(item.expectLower);
+      if (item.expectUpper) {
+        expect(line).toContain(item.expectUpper);
+        expect(line.toLowerCase()).toContain('lowercase');
+        expect(line.toLowerCase()).toContain('uppercase');
+      }
+    }
   });
 
   it('keeps Paired McNemar on item tables even when chrome is set to arrows', () => {

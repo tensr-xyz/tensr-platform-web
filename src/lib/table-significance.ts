@@ -264,6 +264,40 @@ export function arrowForCell(
   return cellLevel > totalLevel ? '↑' : '↓';
 }
 
+/** Stricter uppercase cutoff for a two-level letter display (matches API defaults). */
+export function stricterLetterConfidence(confidence: SigConfidence): SigConfidence {
+  if (confidence === 90) return 95;
+  if (confidence === 99) return 99;
+  return 99;
+}
+
+/** Footnote key when lowercase and uppercase letters both appear (TEN-40). */
+export function letterCaseKeyLine(
+  book: Record<string, unknown> | null | undefined,
+  confidence: SigConfidence
+): string {
+  const levelsRaw =
+    typeof book?.letter_levels === 'number'
+      ? book.letter_levels
+      : typeof (book?.spec as { letter_levels?: number } | undefined)?.letter_levels === 'number'
+        ? (book?.spec as { letter_levels: number }).letter_levels
+        : 2;
+  if (levelsRaw <= 1) return '';
+  const upperRaw =
+    typeof book?.letter_upper_alpha === 'number'
+      ? book.letter_upper_alpha
+      : typeof (book?.spec as { letter_upper_alpha?: number } | undefined)?.letter_upper_alpha ===
+          'number'
+        ? (book?.spec as { letter_upper_alpha: number }).letter_upper_alpha
+        : null;
+  const upperConfidence =
+    upperRaw != null ? confidenceFromAlpha(upperRaw) : stricterLetterConfidence(confidence);
+  if (upperConfidence === confidence) {
+    return `Letters mark a difference at ${confidence}%.`;
+  }
+  return `Lowercase letters mark a difference at ${confidence}%; uppercase at ${upperConfidence}%.`;
+}
+
 /** Footnote line matching the 9b artboard tone. */
 export function significanceFootnoteLine(
   book: Record<string, unknown> | null | undefined,
@@ -336,11 +370,26 @@ export function significanceFootnoteLine(
   if (previousWave && namedEarly) {
     return namedEarly;
   }
+  // Prefer the engine letter_test when it already explains lowercase vs uppercase (TEN-40).
+  if (named && /lowercase letters mark/i.test(named)) {
+    return named;
+  }
   const correction =
     mcc === 'none'
       ? ''
       : mcc === 'bonferroni'
         ? `, Bonferroni-corrected${columns ? ` across ${columns} columns` : ''}`
         : ', FDR-corrected';
+  const caseKey = letterCaseKeyLine(book, confidence);
+  if (caseKey) {
+    const meansBit = ` · Means: ${meansPostHocLabel(means)}`;
+    const mccBit =
+      correction && mcc !== 'none'
+        ? mcc === 'bonferroni'
+          ? `, Bonferroni-corrected${columns ? ` across ${columns} columns` : ''}`
+          : ', FDR-corrected'
+        : '';
+    return `${caseKey.replace(/\.$/, '')}${mccBit}. A letter marks a value significantly higher than that column${meansBit}`;
+  }
   return `Letters: higher than that column at ${confidence}%${correction} · Means: ${meansPostHocLabel(means)}`;
 }
