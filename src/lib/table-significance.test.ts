@@ -157,4 +157,29 @@ describe('table significance settings', () => {
       )
     ).toBe('Arrows: higher or lower than the total at 90%');
   });
+
+  it('keeps the engine previous-wave / Kish footnote instead of the generic letters line', () => {
+    const named =
+      'Independent column proportions vs previous wave at 95% (Kish effective base). A letter marks a significant change from the previous wave.';
+    expect(
+      significanceFootnoteLine({
+        significance_display: 'column_letters',
+        significance_alpha: 0.05,
+        significance_pairs: { mode: 'previous_wave' },
+        letter_test: named,
+        mcc: 'fdr',
+        banner_columns: [{ id: 'w1' }, { id: 'w2' }, { id: 'total' }],
+        letters: [{ stub_row_id: 'row1', banner_id: 'w2', letter: 'a', vs: 'w1' }],
+      })
+    ).toBe(named);
+    expect(
+      significanceFootnoteLine({
+        significance_display: 'column_letters',
+        significance_alpha: 0.05,
+        letter_test: named,
+        banner_columns: [{ id: 'w1' }, { id: 'w2' }],
+        letters: [{ stub_row_id: 'row1', banner_id: 'w2', letter: 'a' }],
+      })
+    ).toBe(named);
+  });
 });

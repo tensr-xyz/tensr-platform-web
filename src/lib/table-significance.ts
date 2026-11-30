@@ -327,6 +327,15 @@ export function significanceFootnoteLine(
     // Rebuild from the live confidence so a hard-coded engine string cannot drift.
     return `Paired McNemar test at ${confidence}%. A letter marks a value significantly higher than that column.`;
   }
+  const previousWave =
+    String((book.significance_pairs as { mode?: string } | undefined)?.mode || '') ===
+      'previous_wave' ||
+    /previous wave/i.test(namedEarly) ||
+    /kish effective base/i.test(namedEarly);
+  // Engine already names independent wave tests + Kish base (TEN-150) — keep that line.
+  if (previousWave && namedEarly) {
+    return namedEarly;
+  }
   const correction =
     mcc === 'none'
       ? ''
