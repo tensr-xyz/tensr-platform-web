@@ -177,10 +177,10 @@ describe('report document page model', () => {
     });
     expect(withPin.pages).toHaveLength(2);
     const page = withPin.pages.find(item => item.id === pageId);
-    expect(page?.title).toBe('Spearman correlation');
+    expect(page?.title).toBe('No real link between the pair.');
     expect(page?.layoutId).toBe('title_only');
     expect(page?.objects.map(obj => obj.kind)).toEqual(['text', 'table']);
-    expect(page?.objects[0]?.text).toBe('Spearman correlation');
+    expect(page?.objects[0]?.text).toBe('No real link between the pair.');
     expect(page?.objects[1]?.text).toBe('');
     const { document: refreshed, pageId: sameId } = upsertPinPage(withPin, {
       id: 'pin-spearman',
@@ -194,6 +194,7 @@ describe('report document page model', () => {
     expect(refreshed.pages).toHaveLength(2);
     expect(refreshed.pages[0]?.title).toBe('Cover');
     const again = refreshed.pages.find(item => item.id === pageId);
+    expect(again?.title).toBe('Updated finding for this run only.');
     expect(again?.layoutId).toBe('title_and_content');
     expect(again?.objects.map(obj => obj.kind)).toEqual(['text', 'chart']);
   });

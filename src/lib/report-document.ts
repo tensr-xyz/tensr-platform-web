@@ -1313,9 +1313,23 @@ const BASE_CHART_LABEL =
 const DEFF_LABEL = /^deff$/i;
 const TABLE_SLIDE_OPS =
   /^(correlation|correlations|partial_correlation|canonical_correlation|spearman|pearson|kendall|ttest|ttest_indep|ttest_paired|mann_whitney|mann_whitney_u|wilcoxon|kruskal|anova|anova_oneway|anova_twoway|chi_square|chi_square_goodness|regression|linear_regression|logistic_regression|reliability|factor|pca|canonical)$/i;
+const GENERIC_ANALYSIS_TITLE =
+  /^(bivariate\s+correlations?|(pearson|spearman|kendall)\s+correlations?|partial\s+correlation|canonical\s+correlations?|frequencies?|frequency\s+table|descriptives?|custom\s+tables?|crosstab|banner|one-?way\s+anova|two-?way\s+anova|independent-?samples?\s+t\s*test|paired-?samples?\s+t\s*test|mann-?whitney(?:\s+u)?|chi-?square|linear\s+regression|reliability(?:\s+analysis)?|analysis)$/i;
 
 function isBaseChartLabel(label: string): boolean {
   return BASE_CHART_LABEL.test(label.trim());
+}
+
+/** Prefer a finding sentence over a generic analysis-type title on the slide. */
+export function pinFindingHeadline(pin: PinLike): string {
+  const headline = String(pin.headline || pin.title || '').trim();
+  const support = String(pin.support || '').trim();
+  if (headline && !GENERIC_ANALYSIS_TITLE.test(headline)) return headline;
+  if (support) {
+    const first = support.split(/(?<=[.!?])\s+/)[0]?.trim() || '';
+    if (first && !GENERIC_ANALYSIS_TITLE.test(first)) return first;
+  }
+  return headline || support;
 }
 
 function isDeffLabel(label: string): boolean {
@@ -1462,7 +1476,7 @@ function pinObjectShell(
 
 /** One slide for a report pin: finding on the title, chart/table/finding body in content. */
 export function pageFromPin(pin: PinLike, options?: { pageId?: string }): ReportPage | null {
-  const headline = String(pin.headline || pin.title || '').trim();
+  const headline = pinFindingHeadline(pin);
   if (!headline) return null;
   const plan = pinPagePlan(pin);
   const { baseFooter: fromBars } = sanitizePinBars(pin.bars);

@@ -395,6 +395,44 @@ describe('labelledPageTableFromRunTables', () => {
     expect(labelled?.rows.flat().some(cell => /^[0-9]+$/.test(cell))).toBe(false);
   });
 
+  it.each([
+    {
+      name: 'star spacer columns',
+      columns: ['', 'Satisfaction', '*', 'Trust', '*'],
+      rows: [
+        ['Satisfaction', '1', '', '0.09', ''],
+        ['Trust', '0.09', '', '1', ''],
+      ],
+      expectHeader: ['', 'Satisfaction', 'Trust'],
+    },
+    {
+      name: 'blank corner kept',
+      columns: ['', 'Aroma', 'Taste'],
+      rows: [
+        ['Aroma', '1.000', '0.420\np=0.010\nn=310'],
+        ['Taste', '0.420\np=0.010\nn=310', '1.000'],
+      ],
+      expectHeader: ['', 'Aroma', 'Taste'],
+    },
+    {
+      name: 'short peer axes',
+      columns: ['', 'Brew often', 'Aroma', 'Spend'],
+      rows: [
+        ['Brew often', '1', '0.61\np=0.002\nn=220', '0.20\np=0.100\nn=220'],
+        ['Aroma', '0.61\np=0.002\nn=220', '1', '0.15\np=0.200\nn=220'],
+        ['Spend', '0.20\np=0.100\nn=220', '0.15\np=0.200\nn=220', '1'],
+      ],
+      expectHeader: ['', 'Brew often', 'Aroma', 'Spend'],
+    },
+  ])('TEN-267: slide matrix $name drops empty star headers', ({ columns, rows, expectHeader }) => {
+    const labelled = labelledPageTableFromRunTables([
+      { title: 'Spearman correlations', columns, rows },
+    ]);
+    expect(labelled?.rows[0]).toEqual(expectHeader);
+    expect(labelled?.rows[0]?.includes('*')).toBe(false);
+    expect(labelled?.rows.some(row => row.includes('\n') || row[0] === expectHeader[1])).toBe(true);
+  });
+
   it('page tables carry the question label above the grid, never a frequency code', () => {
     expect(tablePreviewTitle({ title: 'Frequency Table: Prompted awareness by age' })).toBe(
       'Prompted awareness by age'

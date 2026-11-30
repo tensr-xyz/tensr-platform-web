@@ -3083,7 +3083,8 @@ function ChatScreen({
         id: `pin-${runId}`,
         runId,
         datasetId,
-        headline: title,
+        // Finding lead — never the generic analysis-type card title.
+        headline: (lead || title || '').trim() || title,
         support: takeaway,
         citation: kind,
         afterId: '',

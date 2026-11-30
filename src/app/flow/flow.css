@@ -16792,6 +16792,12 @@ button.audience-op {
   white-space: nowrap;
 }
 
+.report-editor-table-preview td[data-multiline='true'] {
+  white-space: pre-line;
+  text-overflow: clip;
+  overflow: visible;
+}
+
 .report-editor-table-preview[data-preset='compact'] td {
   border-width: 0;
   border-bottom: 1px solid var(--color-line);

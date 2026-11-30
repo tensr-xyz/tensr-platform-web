@@ -2049,7 +2049,7 @@ export function AgentThreadColumn({
                               id: `pin-${runId}`,
                               runId,
                               datasetId,
-                              headline: thread.title,
+                              headline: (thread.lead || thread.title || '').trim() || thread.title,
                               support: thread.takeaway,
                               citation: thread.kind,
                               afterId: '',

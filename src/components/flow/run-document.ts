@@ -29,8 +29,18 @@ function text(value: unknown): string {
 
 function tableFromReport(value: unknown): RunTable | null {
   if (!value || typeof value !== 'object') return null;
-  const record = value as { title?: unknown; columns?: unknown; rows?: unknown };
-  const columns = Array.isArray(record.columns) ? record.columns.map(text).filter(Boolean) : [];
+  const record = value as {
+    title?: unknown;
+    columns?: unknown;
+    rows?: unknown;
+    superseded?: unknown;
+  };
+  // Engine copies marked superseded must not become the slide preview.
+  if (record.superseded) return null;
+  // Keep a blank corner cell (correlation matrices) — do not drop empty headers.
+  const columns = Array.isArray(record.columns)
+    ? record.columns.map(cell => (cell == null ? '' : String(cell)))
+    : [];
   const rows = Array.isArray(record.rows)
     ? record.rows.filter(row => Array.isArray(row)).map(row => (row as unknown[]).map(text))
     : [];
@@ -400,6 +410,96 @@ function looksLikeCorrelationTable(table: RunTable | undefined): boolean {
   return false;
 }
 
+/** SPSS-style analysis titles — never a finding a reader should pin as the slide headline. */
+const GENERIC_ANALYSIS_TITLE =
+  /^(bivariate\s+correlations?|(pearson|spearman|kendall)\s+correlations?|partial\s+correlation|canonical\s+correlations?|frequencies?|frequency\s+table|descriptives?|custom\s+tables?|crosstab|banner|one-?way\s+anova|two-?way\s+anova|independent-?samples?\s+t\s*test|paired-?samples?\s+t\s*test|mann-?whitney(?:\s+u)?|chi-?square|linear\s+regression|reliability(?:\s+analysis)?|analysis)$/i;
+
+export function isGenericAnalysisTitle(title: string): boolean {
+  return GENERIC_ANALYSIS_TITLE.test(String(title || '').trim());
+}
+
+function firstFindingSentence(text: string): string {
+  const cleaned = String(text || '').trim();
+  if (!cleaned) return '';
+  const sentence = cleaned.split(/(?<=[.!?])\s+/)[0]?.trim() || cleaned;
+  return sentence.length > 180 ? `${sentence.slice(0, 177).trim()}…` : sentence;
+}
+
+/** Prefer the finding over a generic analysis-type title for the slide headline. */
+export function pinFindingHeadline(document: RunDocument, pinHeadline?: string): string {
+  const fromSummary = firstFindingSentence(document.summary);
+  const fromPin = String(pinHeadline || '').trim();
+  const fromTitle = String(document.title || '').trim();
+  if (fromSummary && !isGenericAnalysisTitle(fromSummary)) return fromSummary;
+  if (fromPin && !isGenericAnalysisTitle(fromPin)) return fromPin;
+  if (fromTitle && !isGenericAnalysisTitle(fromTitle)) return fromTitle;
+  return fromSummary || fromPin || fromTitle || 'Finding';
+}
+
+/** Pairwise / table n for coefficient slides (never the full survey base alone). */
+export function pairwiseNFromTables(tables: RunTable[]): number | null {
+  for (const table of tables) {
+    if (!looksLikeCorrelationTable(table) && !looksLikeTestStatTable(table)) continue;
+    const headers = table.columns.map(column => column.trim().toLowerCase());
+    const nAt = headers.findIndex(column => column === 'n' || column === 'n_used');
+    if (nAt >= 0) {
+      for (const row of table.rows) {
+        const raw = String(row[nAt] || '')
+          .replace(/,/g, '')
+          .trim();
+        const number = Number(raw);
+        if (Number.isFinite(number) && number > 0) return Math.round(number);
+      }
+    }
+    for (const row of table.rows) {
+      // Partial / statistic tables store n on a stub row: ["n", "500"].
+      if (/^n$/i.test(String(row[0] || '').trim())) {
+        const number = Number(
+          String(row[1] || '')
+            .replace(/,/g, '')
+            .trim()
+        );
+        if (Number.isFinite(number) && number > 0) return Math.round(number);
+      }
+      for (const cell of row.slice(1)) {
+        const match = String(cell || '').match(/(?:^|\n)n\s*=\s*([\d,]+)/i);
+        if (!match) continue;
+        const number = Number(String(match[1]).replace(/,/g, ''));
+        if (Number.isFinite(number) && number > 0) return Math.round(number);
+      }
+    }
+  }
+  return null;
+}
+
+function weightLabelFromText(text: string): string {
+  const match = String(text || '').match(
+    /(?:weight(?:ed)?(?:\s+by)?|weight:)\s*([^.;,\n]{2,60}?)(?:\s*;|\s*\.|$)/i
+  );
+  const label = match?.[1]?.trim() || '';
+  if (!label || /^(unweighted|none|null)$/i.test(label)) return '';
+  return label.replace(/\s*\(.*?\)\s*$/, '').trim();
+}
+
+/** Client footer for coefficient / test slides when the grid has no base rows. */
+export function coefficientBaseFooter(
+  document: RunDocument,
+  options?: { weightLabel?: string }
+): string {
+  const n = pairwiseNFromTables(document.tables);
+  const useN =
+    n != null && n > 0 ? n : document.base != null && document.base > 0 ? document.base : null;
+  if (useN == null) return '';
+  const weight =
+    String(options?.weightLabel || '').trim() ||
+    weightLabelFromText(document.summary) ||
+    weightLabelFromText(document.checks.join(' '));
+  const bits: string[] = [];
+  if (weight) bits.push(weight);
+  bits.push(`n = ${Math.round(useN).toLocaleString('en-GB')}`);
+  return `Base: ${bits.join(', ')}`;
+}
+
 function looksLikeTestStatTable(table: RunTable | undefined): boolean {
   if (!table) return false;
   const title = table.title.trim().toLowerCase();
@@ -511,12 +611,13 @@ export function pinStory(document: RunDocument): {
     /(?:among|for|audience[:\s]+)\s*([^.(]{3,80}?)(?:\.|,|$)/i
   );
   const audienceLabel = audienceMatch?.[1]?.trim() || '';
-  const baseFooter = clientBaseFooterFromTable(table, { audienceLabel });
+  let baseFooter = clientBaseFooterFromTable(table, { audienceLabel });
   if (
     pinUsesTableSlide(document.op) ||
     looksLikeCorrelationTable(table) ||
     looksLikeTestStatTable(table)
   ) {
+    if (!baseFooter) baseFooter = coefficientBaseFooter(document);
     return { support: document.summary.trim(), bars: [], baseFooter };
   }
   const series = table ? shareSeriesIndexes(table) : [];
@@ -537,7 +638,7 @@ export function pinStory(document: RunDocument): {
  */
 export function enrichPinFromRunDocument(pin: ReportPin, document: RunDocument): ReportPin {
   const story = pinStory(document);
-  const headline = (document.title || '').trim() || pin.headline;
+  const headline = pinFindingHeadline(document, pin.headline);
   const support = story.support || pin.support;
   const forceTable = pinUsesTableSlide(document.op) || story.bars.length === 0;
   const bars = forceTable
