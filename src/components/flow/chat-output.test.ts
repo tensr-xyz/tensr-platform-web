@@ -877,6 +877,25 @@ describe('chat output panel', () => {
     ).toContain('71.1%');
   });
 
+  it('TEN-242: present-continuous rerun plans salvage the finished table lead', () => {
+    const finding = 'Brand Alpha leads at 71.1%.';
+    const plans = [
+      "Reach came back as totals only, so I'm rerunning it with job function as the banner.",
+      'The first break was too coarse, so I am retrying with age band across the top.',
+      'Rerunning with region as the banner so the shares split by market.',
+    ];
+    for (const draft of plans) {
+      expect(isDeferredResultProse(draft)).toBe(true);
+      const kept = readableTurnAnswer('ok', draft, [
+        { procedure: 'banner_table', summary: { line: finding } },
+      ]);
+      expect(kept).toContain('71.1%');
+      expect(kept.toLowerCase()).not.toMatch(/rerunn|retrying/);
+    }
+    expect(isDeferredResultProse('Ops leads at 42.1% among the filtered group.')).toBe(false);
+    expect(isDeferredResultProse('Which definition of high net worth should I use?')).toBe(false);
+  });
+
   it('TEN-40: a reply that names a pending run id is deferred prose', () => {
     const leaked =
       'Run 7b5bf2b3-af60-4794-8cac-ce83b7d42756 is still pending: it has no column percentages.';

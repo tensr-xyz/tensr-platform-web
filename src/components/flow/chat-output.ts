@@ -189,7 +189,8 @@ export function isDeferredResultProse(text: string): boolean {
     return true;
   }
   // TEN-192: denial drafts written before the banner landed are not a reply.
-  return /still building|table is still pending|is still pending|pull (?:the body|its figures)|has not returned|was not returned|no projected|no figures|engine has not|once it finishes|current status:\s*pending|no column percentages/i.test(
+  // TEN-242: present-continuous / bare "rerunning with…" plan prose is not a reply.
+  return /still building|table is still pending|is still pending|pull (?:the body|its figures)|has not returned|was not returned|no projected|no figures|engine has not|once it finishes|current status:\s*pending|no column percentages|re-?running|running it again|running again with|retrying (?:it|with)|i(?:'|’)?m (?:re-?)?runn(?:ing)?|i am (?:re-?)?runn(?:ing)?|i(?:'|’)?m (?:checking|looking|retrying|verifying)|i am (?:checking|looking|retrying|verifying)/i.test(
     low
   );
 }
@@ -487,7 +488,21 @@ const STDERR_MARKS = [
   'valueerror:',
   'r script failed',
 ];
-const PROMISE_MARKS = ['check', 'look', 'verify', 'confirm', 'retry', 'rerun', 'investigate'];
+const PROMISE_MARKS = [
+  'check',
+  'look',
+  'verify',
+  'confirm',
+  'retry',
+  'rerun',
+  're-run',
+  'rerunning',
+  're-running',
+  'retrying',
+  'investigate',
+  'running it again',
+  'running again with',
+];
 const CORRECTION_MARKS = [
   'earlier reply',
   'previous reply',
@@ -531,8 +546,19 @@ function dropUserSentence(part: string): boolean {
     return true;
   }
   if (CORRECTION_MARKS.some(mark => folded.includes(mark))) return true;
+  if (/re-?running|running it again|running again with|retrying (?:it|with)/i.test(folded)) {
+    return true;
+  }
   const opening =
-    folded.startsWith("i'll ") || folded.startsWith('i will ') || folded.startsWith('let me ');
+    folded.startsWith("i'll ") ||
+    folded.startsWith('i will ') ||
+    folded.startsWith('let me ') ||
+    folded.startsWith("i'm ") ||
+    folded.startsWith('i’m ') ||
+    folded.startsWith('i am ') ||
+    folded.includes(" i'm ") ||
+    folded.includes(' i’m ') ||
+    folded.includes(' i am ');
   return opening && PROMISE_MARKS.some(mark => folded.includes(mark));
 }
 

@@ -373,6 +373,8 @@ function RunTableGrid({
                     color: isHeader ? style.headerColor : style.bodyColor,
                     borderColor: style.borderColor,
                     fontWeight: isHeader ? 600 : 400,
+                    // Correlation cells put p and n under r; keep short labels readable.
+                    whiteSpace: String(cell || '').includes('\n') ? 'pre-line' : undefined,
                   }}
                 >
                   {cell}
@@ -417,13 +419,23 @@ export function labelledPageTableFromRunTables(
     const trimmed = text.trim();
     return keyMap.get(trimmed) || text;
   };
-  const resolved = {
+  const resolvedRaw = {
     title: String(primary.title || '').trim(),
     columns: (primary.columns || []).map(resolve),
     rows: (primary.rows || []).map(row => {
       if (!Array.isArray(row) || !row.length) return [] as string[];
       return [resolve(row[0]), ...row.slice(1).map(cell => (cell == null ? '' : String(cell)))];
     }),
+  };
+  // Drop empty / "*" significance spacer columns from legacy engine matrices.
+  const keepIndexes = resolvedRaw.columns
+    .map((column, index) => ({ column, index }))
+    .filter(({ column, index }) => index === 0 || (column.trim() !== '' && column.trim() !== '*'))
+    .map(({ index }) => index);
+  const resolved = {
+    title: resolvedRaw.title,
+    columns: keepIndexes.map(index => resolvedRaw.columns[index] || ''),
+    rows: resolvedRaw.rows.map(row => keepIndexes.map(index => row[index] || '')),
   };
   const hasBaseRows = resolved.rows.some(row => isBaseChartLabel((row[0] || '').trim()));
   const shareHeaders = resolved.columns.filter(

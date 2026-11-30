@@ -3083,7 +3083,8 @@ function ChatScreen({
         id: `pin-${runId}`,
         runId,
         datasetId,
-        headline: title,
+        // Finding lead — never the generic analysis-type card title.
+        headline: (lead || title || '').trim() || title,
         support: takeaway,
         citation: kind,
         afterId: '',
@@ -5765,10 +5766,33 @@ function ReportScreen({
       const runs = (overview.runs || []) as Parameters<typeof pinsFromRuns>[0];
       rememberReportRuns(projectId, runs);
       applyServerPins(projectId, pinsFromRuns(runs));
+      // Banner book card count must match Download: user-saved / imported, plus
+      // Report-linked ids — never bare deck/overview working copies.
+      const { bannerBookMembershipIds, tableSpecIdsFromReportDocument } =
+        await import('@/components/flow/export-dialog');
+      let reportSpecIds: string[] = [];
+      if (datasetId) {
+        try {
+          const stored = await flowJson<{
+            document?: { pages?: unknown } | null;
+            has_document?: boolean;
+          }>(`/datasets/${datasetId}/report/document`);
+          if (stored.has_document && stored.document) {
+            reportSpecIds = tableSpecIdsFromReportDocument(stored.document);
+          }
+        } catch {
+          /* Count still uses user-saved rows when the document route fails. */
+        }
+      }
+      if (!live) return;
       setSavedTotal(
-        savedTableTotal([
-          overview.tables.map(row => ({ id: String(row.spec_id || '') })).filter(row => row.id),
-        ])
+        bannerBookMembershipIds({
+          listRows: overview.tables.map(row => ({
+            spec_id: String(row.spec_id || ''),
+            origin: (row as { origin?: string | null }).origin,
+          })),
+          reportSpecIds,
+        }).length
       );
       const staleRows = overview.tables.filter(row => row.stale);
       const liveRows = overview.tables.filter(row => row.spec_id && !row.stale);
@@ -6806,8 +6830,7 @@ function ReportScreen({
               <div className="report-tags">
                 <span>.XLSX</span>
                 <span>
-                  {Math.max(savedTotal, savedCount)} table
-                  {Math.max(savedTotal, savedCount) === 1 ? '' : 's'}
+                  {savedTotal} table{savedTotal === 1 ? '' : 's'}
                 </span>
               </div>
               <div>

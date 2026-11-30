@@ -1,10 +1,14 @@
 import {
   baseFooterFromTable,
   clientBaseFooterFromTable,
+  coefficientBaseFooter,
   documentApa,
   documentCsv,
   documentMarkdown,
   enrichPinFromRunDocument,
+  isGenericAnalysisTitle,
+  pairwiseNFromTables,
+  pinFindingHeadline,
   pinIsThin,
   pinStory,
   placePins,
@@ -198,7 +202,8 @@ describe('saved run document', () => {
     );
     expect(enriched.support).toBe('First is the largest group.');
     expect(enriched.bars?.map(bar => bar.percent)).toEqual([30.1, 12]);
-    expect(enriched.headline).toBe('Group');
+    // Finding sentence wins over a generic / short analysis title.
+    expect(enriched.headline).toBe('First is the largest group.');
   });
 
   it('TEN-267: crosstab base rows become the footer, never chart bars', () => {
@@ -417,6 +422,122 @@ describe('saved run document', () => {
       expect(story.baseFooter).not.toMatch(/deff/i);
     }
   );
+
+  it.each([
+    {
+      name: 'spearman pair finding',
+      title: 'Bivariate Correlations',
+      summary: 'No real link between satisfaction and trust, ρ = 0.09, p = 0.099. n = 500.',
+      columns: ['Variables', 'r', 'p', 'n'],
+      rows: [['Satisfaction with Trust', '0.09', '0.099', '500']],
+      op: 'correlation',
+      expectHeadline: 'No real link between satisfaction and trust, ρ = 0.09, p = 0.099.',
+      expectN: 500,
+    },
+    {
+      name: 'pearson matrix finding',
+      title: 'Pearson correlations',
+      summary:
+        'Aroma and Taste move together. Pearson r = 0.42, p = 0.010, unlikely to be chance. n = 310.',
+      columns: ['', 'Aroma', 'Taste', 'Spend'],
+      rows: [
+        ['Aroma', '1.000', '0.420\np=0.010\nn=310', '0.100\np=0.200\nn=310'],
+        ['Taste', '0.420\np=0.010\nn=310', '1.000', '0.200\np=0.100\nn=310'],
+        ['Spend', '0.100\np=0.200\nn=310', '0.200\np=0.100\nn=310', '1.000'],
+      ],
+      op: 'correlation',
+      expectHeadline: 'Aroma and Taste move together.',
+      expectN: 310,
+    },
+    {
+      name: 'partial correlation finding',
+      title: 'Partial Correlation',
+      summary: 'Spend with Visits controlling for Age: ρ = -0.18, p = 0.040. n = 88.',
+      columns: ['Statistic', 'Value'],
+      rows: [
+        ['Spend with Visits', '-0.18'],
+        ['p', '0.040'],
+        ['n', '88'],
+      ],
+      op: 'partial_correlation',
+      expectHeadline: 'Spend with Visits controlling for Age: ρ = -0.18, p = 0.040.',
+      expectN: 88,
+    },
+  ])(
+    'TEN-267: $name pins the finding headline and pairwise base footer',
+    ({ title, summary, columns, rows, op, expectHeadline, expectN }) => {
+      expect(isGenericAnalysisTitle(title)).toBe(true);
+      const document = runDocument({
+        op,
+        report: {
+          summary,
+          answer: summary,
+          answer_from_result: true,
+          meta: { title },
+          tables: [{ title, columns, rows }],
+        },
+        result: { n_used: 800 },
+      });
+      expect(pinFindingHeadline(document, title)).toBe(expectHeadline);
+      expect(pairwiseNFromTables(document.tables)).toBe(expectN);
+      const footer = coefficientBaseFooter(document, { weightLabel: 'Design weight' });
+      expect(footer).toMatch(/^Base:/);
+      expect(footer).toContain(`n = ${expectN.toLocaleString('en-GB')}`);
+      expect(footer).toContain('Design weight');
+      expect(footer).not.toContain('n = 800');
+      const enriched = enrichPinFromRunDocument(
+        {
+          id: 'pin-coeff',
+          runId: 'run-coeff',
+          headline: title,
+          support: 'Other commentary.',
+          citation: 'Correlation',
+          afterId: '',
+          deck: true,
+          topline: true,
+          keepLive: true,
+        },
+        document
+      );
+      expect(enriched.headline).toBe(expectHeadline);
+      expect(enriched.baseFooter).toContain(`n = ${expectN.toLocaleString('en-GB')}`);
+      expect(enriched.bars).toEqual([]);
+    }
+  );
+
+  it('TEN-267: skips superseded engine matrix when building the pin story', () => {
+    const document = runDocument({
+      op: 'correlation',
+      report: {
+        summary: 'No real link between Aroma and Taste.',
+        answer: 'No real link between Aroma and Taste. n = 220.',
+        answer_from_result: true,
+        meta: { title: 'Bivariate Correlations' },
+        tables: [
+          {
+            title: 'Spearman correlation matrix',
+            superseded: true,
+            columns: ['', 'aroma', '*', 'taste', '*'],
+            rows: [
+              ['aroma', '1', '', '0.09', ''],
+              ['taste', '0.09', '', '1', ''],
+            ],
+          },
+          {
+            title: 'Spearman correlation',
+            columns: ['Variables', 'r', 'p', 'n'],
+            rows: [['Aroma with Taste', '0.09', '0.099', '220']],
+          },
+        ],
+      },
+      result: {},
+    });
+    expect(document.tables.map(table => table.title)).toEqual(['Spearman correlation']);
+    expect(pairwiseNFromTables(document.tables)).toBe(220);
+    expect(pinFindingHeadline(document, 'Bivariate Correlations')).toBe(
+      'No real link between Aroma and Taste.'
+    );
+  });
 
   it.each([
     { ess: '204.2', expect: '204' },

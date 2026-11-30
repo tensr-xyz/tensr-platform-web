@@ -1,6 +1,7 @@
 import {
   bannerBookFileStem,
   bannerBookFromTables,
+  bannerBookMembershipIds,
   deckBatchPayload,
   everySavedTableSpecIds,
   filterUserSavedTableRows,
@@ -198,21 +199,78 @@ describe('isUserSavedTableRow / filterUserSavedTableRows', () => {
   });
 });
 
+describe('bannerBookMembershipIds', () => {
+  it('unions user-saved rows with report-linked ids across three list shapes', () => {
+    // Weighted reach list: deck working copies drop; report-linked deck id stays.
+    expect(
+      bannerBookMembershipIds({
+        listRows: [
+          { spec_id: 'reach-total' },
+          { spec_id: 'deck-tmp', origin: 'client_deck' },
+          { spec_id: 'reach-uk', origin: 'tab_spec' },
+        ],
+        reportSpecIds: ['deck-on-report', 'reach-total'],
+      })
+    ).toEqual(['reach-total', 'reach-uk', 'deck-on-report']);
+
+    // Demog list with overview working copies only — report supplies the book.
+    expect(
+      bannerBookMembershipIds({
+        listRows: [
+          { spec_id: 'ov-age', origin: 'audience_overview' },
+          { spec_id: 'ov-gender', origin: 'audience_overview' },
+        ],
+        reportDocument: {
+          pages: [
+            {
+              objects: [{ table_spec_id: 'report-age' }, { tableSpecId: 'report-gender' }],
+            },
+          ],
+        },
+      })
+    ).toEqual(['report-age', 'report-gender']);
+
+    // Mixed balloon: many automated rows, a few user saves, no report.
+    expect(
+      bannerBookMembershipIds({
+        listRows: Array.from({ length: 40 }, (_, i) => ({
+          spec_id: `deck-${i}`,
+          origin: 'client_deck',
+        })).concat(
+          [{ spec_id: 'save-a' }, { id: 'save-b', origin: 'tab_spec' }],
+          Array.from({ length: 20 }, (_, i) => ({
+            spec_id: `ov-${i}`,
+            origin: 'audience_overview',
+          }))
+        ),
+      })
+    ).toEqual(['save-a', 'save-b']);
+  });
+});
+
+function mockTablesThenReport(
+  tables: unknown,
+  report: unknown = { has_document: false, document: null }
+) {
+  flowJson.mockResolvedValueOnce(tables).mockResolvedValueOnce(report);
+}
+
 describe('everySavedTableSpecIds', () => {
   beforeEach(() => {
     flowJson.mockReset();
   });
 
   it('returns every user-saved dataset table id when the list route works', async () => {
-    flowJson.mockResolvedValueOnce({
+    mockTablesThenReport({
       specs: [{ spec_id: 't1' }, { id: 't2' }, { spec_id: 't1' }, { spec_id: '' }],
     });
     await expect(everySavedTableSpecIds('ds-1', 'proj-1')).resolves.toEqual(['t1', 't2']);
     expect(flowJson).toHaveBeenCalledWith('/datasets/ds-1/tables');
+    expect(flowJson).toHaveBeenCalledWith('/datasets/ds-1/report/document');
   });
 
   it('drops deck and overview working copies across three list shapes', async () => {
-    flowJson.mockResolvedValueOnce({
+    mockTablesThenReport({
       specs: [
         { spec_id: 'user-reach' },
         { spec_id: 'deck-insight-1', origin: 'client_deck' },
@@ -227,7 +285,7 @@ describe('everySavedTableSpecIds', () => {
     ]);
 
     flowJson.mockReset();
-    flowJson.mockResolvedValueOnce({
+    mockTablesThenReport({
       specs: Array.from({ length: 80 }, (_, i) => ({
         spec_id: `deck-${i}`,
         origin: 'client_deck',
@@ -242,13 +300,16 @@ describe('everySavedTableSpecIds', () => {
     await expect(everySavedTableSpecIds('ds-balloon')).resolves.toEqual(['only-user']);
 
     flowJson.mockReset();
-    flowJson.mockRejectedValueOnce(new Error('500')).mockResolvedValueOnce({
-      specs: [
-        { spec_id: 'proj-user', origin: '' },
-        { spec_id: 'proj-deck', origin: 'client_deck' },
-        { id: 'proj-tab', origin: 'tab_spec' },
-      ],
-    });
+    flowJson
+      .mockRejectedValueOnce(new Error('500'))
+      .mockResolvedValueOnce({
+        specs: [
+          { spec_id: 'proj-user', origin: '' },
+          { spec_id: 'proj-deck', origin: 'client_deck' },
+          { id: 'proj-tab', origin: 'tab_spec' },
+        ],
+      })
+      .mockResolvedValueOnce({ has_document: false, document: null });
     await expect(everySavedTableSpecIds('ds-1', 'proj-1')).resolves.toEqual([
       'proj-user',
       'proj-tab',
@@ -256,17 +317,23 @@ describe('everySavedTableSpecIds', () => {
   });
 
   it('falls back to the project list when the dataset route fails', async () => {
-    flowJson.mockRejectedValueOnce(new Error('500')).mockResolvedValueOnce({
-      specs: [{ spec_id: 'p1' }, { spec_id: 'p2' }, { id: 'p3' }],
-    });
+    flowJson
+      .mockRejectedValueOnce(new Error('500'))
+      .mockResolvedValueOnce({
+        specs: [{ spec_id: 'p1' }, { spec_id: 'p2' }, { id: 'p3' }],
+      })
+      .mockResolvedValueOnce({ has_document: false, document: null });
     await expect(everySavedTableSpecIds('ds-1', 'proj-1')).resolves.toEqual(['p1', 'p2', 'p3']);
     expect(flowJson).toHaveBeenCalledWith('/api/projects/proj-1/tables');
   });
 
   it('falls back to the project list when the dataset list is empty', async () => {
-    flowJson.mockResolvedValueOnce({ specs: [] }).mockResolvedValueOnce({
-      specs: [{ spec_id: 'only-project' }],
-    });
+    flowJson
+      .mockResolvedValueOnce({ specs: [] })
+      .mockResolvedValueOnce({
+        specs: [{ spec_id: 'only-project' }],
+      })
+      .mockResolvedValueOnce({ has_document: false, document: null });
     await expect(everySavedTableSpecIds('ds-1', 'proj-1')).resolves.toEqual(['only-project']);
   });
 
@@ -280,8 +347,36 @@ describe('everySavedTableSpecIds', () => {
       })
       .mockResolvedValueOnce({
         specs: [{ spec_id: 'project-saved' }],
-      });
+      })
+      .mockResolvedValueOnce({ has_document: false, document: null });
     await expect(everySavedTableSpecIds('ds-1', 'proj-1')).resolves.toEqual(['project-saved']);
+  });
+
+  it('keeps report-linked deck tables when the list is only automated copies', async () => {
+    flowJson
+      .mockResolvedValueOnce({
+        specs: [
+          { spec_id: 'deck-a', origin: 'client_deck' },
+          { spec_id: 'deck-b', origin: 'client_deck' },
+          { spec_id: 'ov-1', origin: 'audience_overview' },
+        ],
+      })
+      .mockResolvedValueOnce({
+        specs: [
+          { spec_id: 'deck-a', origin: 'client_deck' },
+          { spec_id: 'deck-b', origin: 'client_deck' },
+        ],
+      })
+      .mockResolvedValueOnce({
+        has_document: true,
+        document: {
+          pages: [
+            { objects: [{ table_spec_id: 'deck-a' }] },
+            { objects: [{ tableSpecId: 'deck-b' }] },
+          ],
+        },
+      });
+    await expect(everySavedTableSpecIds('ds-1', 'proj-1')).resolves.toEqual(['deck-a', 'deck-b']);
   });
 });
 
@@ -324,7 +419,7 @@ describe('bannerBookFromTables', () => {
     expect(downloadExport).toHaveBeenCalledWith('/exports/exp-1', 'audience-banner-book.xlsx');
   });
 
-  it('skips Report pages and posts every user-saved table when everySaved is set', async () => {
+  it('posts every user-saved table when everySaved is set (drops deck working copies)', async () => {
     flowJson
       .mockResolvedValueOnce({
         specs: [
@@ -340,6 +435,7 @@ describe('bannerBookFromTables', () => {
           { spec_id: 'ov-y', origin: 'audience_overview' },
         ],
       })
+      .mockResolvedValueOnce({ has_document: false, document: null })
       .mockResolvedValueOnce({ book: { id: 'book-all' } })
       .mockResolvedValueOnce({
         status: 'complete',
@@ -365,7 +461,8 @@ describe('bannerBookFromTables', () => {
   it('throws when there are no tables to export', async () => {
     flowJson
       .mockResolvedValueOnce({ has_document: false, document: null })
-      .mockResolvedValueOnce({ specs: [] });
+      .mockResolvedValueOnce({ specs: [] })
+      .mockResolvedValueOnce({ has_document: false, document: null });
     await expect(bannerBookFromTables('ds-1', 'empty')).rejects.toThrow(/save a table/i);
     expect(downloadExport).not.toHaveBeenCalled();
   });

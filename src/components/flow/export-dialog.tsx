@@ -377,7 +377,24 @@ export function filterUserSavedTableRows(
 }
 
 /**
- * Every user-saved table id for a banner book (never deck/overview working copies).
+ * Banner-book membership for Overview: user-saved / imported rows, plus tables
+ * already on the Report. Deck and overview working copies stay out unless a
+ * Report page links them. Same set must drive the card count and Download.
+ */
+export function bannerBookMembershipIds(args: {
+  listRows?: SavedTableListRow[] | null;
+  reportDocument?: { pages?: unknown } | null;
+  reportSpecIds?: Array<string | null | undefined>;
+}): string[] {
+  const fromLists = filterUserSavedTableRows(args.listRows).map(row => row.spec_id || row.id);
+  const fromReport = args.reportSpecIds?.length
+    ? args.reportSpecIds
+    : tableSpecIdsFromReportDocument(args.reportDocument);
+  return uniqueSpecIds([...fromLists, ...fromReport]);
+}
+
+/**
+ * Every user-saved table id for a banner book, plus Report-linked ids.
  * Dataset list first; project list when the dataset route fails or returns none.
  * Does not depend on which tables Overview managed to open on screen.
  */
@@ -386,24 +403,36 @@ export async function everySavedTableSpecIds(
   projectId?: string
 ): Promise<string[]> {
   if (!datasetId) return [];
+  let listRows: SavedTableListRow[] = [];
   try {
     const page = await flowJson<{ specs?: SavedTableListRow[] }>(`/datasets/${datasetId}/tables`);
-    const ids = uniqueSpecIds(
-      filterUserSavedTableRows(page.specs).map(spec => spec.spec_id || spec.id)
-    );
-    if (ids.length) return ids;
+    listRows = page.specs || [];
   } catch {
     /* Try the project list when the dataset tables route fails. */
   }
-  if (!projectId) return [];
-  try {
-    const page = await flowJson<{ specs?: SavedTableListRow[] }>(
-      `/api/projects/${projectId}/tables`
-    );
-    return uniqueSpecIds(filterUserSavedTableRows(page.specs).map(spec => spec.spec_id || spec.id));
-  } catch {
-    return [];
+  if (!filterUserSavedTableRows(listRows).length && projectId) {
+    try {
+      const page = await flowJson<{ specs?: SavedTableListRow[] }>(
+        `/api/projects/${projectId}/tables`
+      );
+      listRows = page.specs || [];
+    } catch {
+      /* Keep whatever the dataset list returned. */
+    }
   }
+  let reportDocument: { pages?: unknown } | null = null;
+  try {
+    const stored = await flowJson<{
+      document?: { pages?: unknown } | null;
+      has_document?: boolean;
+    }>(`/datasets/${datasetId}/report/document`);
+    if (stored.has_document && stored.document) {
+      reportDocument = stored.document;
+    }
+  } catch {
+    /* Report is optional; user-saved rows alone are enough. */
+  }
+  return bannerBookMembershipIds({ listRows, reportDocument });
 }
 
 /** Banner book Excel: prefer Report page tables (selected pages), else every saved table. */
