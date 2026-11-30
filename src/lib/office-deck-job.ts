@@ -4,6 +4,10 @@ import { downloadExport } from '@/components/flow/survey-screens';
 const OFFICE_DECK_POLL_MS = 1500;
 /** ~5 minutes for large report-ordered decks on the 180s worker. */
 const OFFICE_DECK_POLL_LIMIT = 200;
+/** Fail when markets/tables/message have not moved (matches API ~2 min reclaim). */
+const OFFICE_DECK_NO_PROGRESS_MS = 120_000;
+/** Never call a job stalled while the server wrote within this window. */
+const OFFICE_DECK_LIVE_FLOOR_MS = 60_000;
 
 export type OfficeDeckJobSnapshot = {
   ok?: boolean;
@@ -20,8 +24,65 @@ export type OfficeDeckJobSnapshot = {
   export_id?: string;
   filename?: string;
   error?: string;
+  created_at?: string;
+  updated_at?: string;
+  age_seconds?: number;
   result?: Record<string, unknown>;
 };
+
+/** Progress fingerprint so silent "Building…" lines still count as stuck. */
+export function officeDeckProgressFingerprint(
+  job: OfficeDeckJobSnapshot | null | undefined
+): string {
+  if (!job) return '';
+  return [
+    String(job.status || ''),
+    String(job.stage || ''),
+    String(job.tables_done || 0),
+    String(job.tables_total || 0),
+    String(job.markets_done || 0),
+    String(job.markets_total || 0),
+    String(job.market_value || ''),
+    String(job.message || ''),
+    String(job.updated_at || ''),
+  ].join('|');
+}
+
+/** True when the job record was written recently enough that stall claims are wrong. */
+export function officeDeckJobIsLive(
+  job: OfficeDeckJobSnapshot | null | undefined,
+  nowMs = Date.now()
+): boolean {
+  if (!job) return false;
+  const updated = String(job.updated_at || job.created_at || '').trim();
+  if (!updated) return false;
+  const stamp = Date.parse(updated.endsWith('Z') ? updated : `${updated}Z`);
+  if (!Number.isFinite(stamp)) return false;
+  return nowMs - stamp < OFFICE_DECK_LIVE_FLOOR_MS;
+}
+
+export function officeDeckStuckMessage(job: OfficeDeckJobSnapshot | null | undefined): string {
+  const marketsTotal = Number(job?.markets_total || 0);
+  const marketsDone = Number(job?.markets_done || 0);
+  if (marketsTotal > 0) {
+    return (
+      `The PowerPoint export made no progress for two minutes ` +
+      `(still ${marketsDone} of ${marketsTotal} markets). Try again.`
+    );
+  }
+  const tablesTotal = Number(job?.tables_total || 0);
+  const tablesDone = Number(job?.tables_done || 0);
+  if (tablesTotal > 0) {
+    return (
+      `The PowerPoint export made no progress for two minutes ` +
+      `(still ${tablesDone} of ${tablesTotal} tables). Try again.`
+    );
+  }
+  return (
+    'The PowerPoint export made no progress for two minutes ' +
+    '(the worker may have timed out, or another export was still running). Try again.'
+  );
+}
 
 export type OverviewDeckProgress = {
   message: string;
@@ -190,22 +251,64 @@ export async function waitForOfficeDeckJob(
   opts?: {
     intervalMs?: number;
     attempts?: number;
+    noProgressMs?: number;
     onProgress?: (message: string) => void;
+    onJob?: (job: OfficeDeckJobSnapshot) => void;
   }
 ): Promise<OfficeDeckJobSnapshot | null> {
   const intervalMs = opts?.intervalMs ?? OFFICE_DECK_POLL_MS;
   const attempts = opts?.attempts ?? OFFICE_DECK_POLL_LIMIT;
+  const noProgressMs = opts?.noProgressMs ?? OFFICE_DECK_NO_PROGRESS_MS;
   let last = '';
+  let lastFingerprint = '';
+  let lastProgressAt = Date.now();
   for (let i = 0; i < attempts; i += 1) {
     const job = await fetchOfficeDeckJob(datasetId, jobId);
+    if (job) opts?.onJob?.(job);
     const status = String(job?.status || 'pending');
     const line = String(job?.message || 'Building the PowerPoint file');
     if (line && line !== last) {
       opts?.onProgress?.(line);
       last = line;
     }
+    const fingerprint = officeDeckProgressFingerprint(job);
+    if (fingerprint && fingerprint !== lastFingerprint) {
+      lastFingerprint = fingerprint;
+      lastProgressAt = Date.now();
+    } else if (
+      job &&
+      (status === 'pending' || status === 'running') &&
+      !officeDeckJobIsLive(job) &&
+      Date.now() - lastProgressAt >= noProgressMs
+    ) {
+      const stuck = officeDeckStuckMessage(job);
+      const failed: OfficeDeckJobSnapshot = {
+        ...job,
+        status: 'failed',
+        error: stuck,
+        message: stuck,
+      };
+      opts?.onJob?.(failed);
+      opts?.onProgress?.(stuck);
+      return failed;
+    }
     if (job && status !== 'pending' && status !== 'running') return job;
-    if (i + 1 >= attempts) return job;
+    if (i + 1 >= attempts) {
+      if (job && (status === 'pending' || status === 'running')) {
+        const timedOut =
+          'The PowerPoint export is still running after five minutes with no finish. Try again.';
+        const failed: OfficeDeckJobSnapshot = {
+          ...job,
+          status: 'failed',
+          error: timedOut,
+          message: timedOut,
+        };
+        opts?.onJob?.(failed);
+        opts?.onProgress?.(timedOut);
+        return failed;
+      }
+      return job;
+    }
     await new Promise(resolve => setTimeout(resolve, intervalMs));
   }
   return null;
@@ -396,35 +499,27 @@ export async function exportOverviewDeckAndDownload(
     });
     opts?.onProgress?.(String(created.message || 'Building overview tables'));
 
-    const intervalMs = OFFICE_DECK_POLL_MS;
-    const attempts = OFFICE_DECK_POLL_LIMIT;
-    let last = '';
-    let live: OfficeDeckJobSnapshot | null = null;
-    for (let i = 0; i < attempts; i += 1) {
-      live = await fetchOfficeDeckJob(datasetId, jobId);
-      const status = String(live?.status || 'pending');
-      const line = String(live?.message || 'Building the PowerPoint file');
-      if (line && line !== last) {
-        opts?.onProgress?.(line);
-        last = line;
-      }
-      opts?.onOverviewProgress?.({
-        message: line,
-        marketsDone: live?.markets_done,
-        marketsTotal: live?.markets_total,
-        marketValue: live?.market_value,
-        marketLabel: live?.market_label,
-        stage: live?.stage,
-      });
-      if (live && status !== 'pending' && status !== 'running') break;
-      if (i + 1 >= attempts) break;
-      await new Promise(resolve => setTimeout(resolve, intervalMs));
-    }
+    const live = await waitForOfficeDeckJob(datasetId, jobId, {
+      onProgress: message => opts?.onProgress?.(message),
+      onJob: job => {
+        opts?.onOverviewProgress?.({
+          message: String(job.message || 'Building the PowerPoint file'),
+          marketsDone: job.markets_done,
+          marketsTotal: job.markets_total,
+          marketValue: job.market_value,
+          marketLabel: job.market_label,
+          stage: job.stage,
+        });
+      },
+    });
     if (!live) {
       throw new Error('The overview deck timed out. Try again.');
     }
     if (String(live.status || '') === 'failed') {
       throw new Error(String(live.error || live.message || 'Building the overview deck failed.'));
+    }
+    if (String(live.status || '') === 'pending' || String(live.status || '') === 'running') {
+      throw new Error(officeDeckStuckMessage(live));
     }
     const fromResult =
       live.result && typeof live.result === 'object'

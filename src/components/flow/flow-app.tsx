@@ -5627,6 +5627,10 @@ function ReportScreen({
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState('');
+  /** Finished banner-book export kept for Ready · Download when auto-save is blocked. */
+  const [bannerReady, setBannerReady] = useState<{ exportId: string; filename: string } | null>(
+    null
+  );
   const router = useRouter();
   const searchParams = useSearchParams();
   const paneParam = searchParams.get('pane');
@@ -5727,7 +5731,8 @@ function ReportScreen({
       setFindingsPhase('loading');
       return;
     }
-    setError('');
+    // Do not clear deliverable errors (banner book timeout / failure) when
+    // overview refetches — that wiped the card back to idle with no message.
     const overview = overviewQuery.data;
     void (async () => {
       if (!live || !overview?.ok || !Array.isArray(overview.tables)) {
@@ -6213,9 +6218,9 @@ function ReportScreen({
   };
 
   const bannerBook = async () => {
-    // Card copy is "Every saved table": always the full saved list by id, never
-    // the Overview open/picked subset (ready rows only) and never the wave
-    // dialog's last audience name as the file stem.
+    // Card copy is "Every saved table": user-saved / imported tables by id —
+    // never deck or overview working copies, never the Overview open/picked
+    // subset, and never the wave dialog's last audience name as the file stem.
     const exportDatasetId =
       selected[0]?.datasetId || specs[0]?.datasetId || staleTables[0]?.datasetId || datasetId;
     if (!exportDatasetId) {
@@ -6223,18 +6228,28 @@ function ReportScreen({
       return;
     }
     setError('');
+    setBannerReady(null);
     setNote('Preparing the banner book');
     const { bannerBookFromTables, overviewBannerBookArgs } =
       await import('@/components/flow/export-dialog');
+    const { bannerBookReadyLine } = await import('@/lib/banner-book-job');
     const request = overviewBannerBookArgs({
       datasetId: exportDatasetId,
       projectId,
       projectName: project?.name,
     });
-    await bannerBookFromTables(request.datasetId, request.stem, {
+    const ready = await bannerBookFromTables(request.datasetId, request.stem, {
       ...request.opts,
       onProgress: message => setNote(message),
     });
+    setBannerReady(ready);
+    setNote(bannerBookReadyLine(ready.filename));
+  };
+
+  const downloadReadyBannerBook = async () => {
+    if (!bannerReady) return;
+    setError('');
+    await downloadExport(`/exports/${bannerReady.exportId}`, bannerReady.filename);
     setNote('Banner book downloaded.');
   };
 
@@ -6797,14 +6812,30 @@ function ReportScreen({
               </div>
               <div>
                 <h3>Banner book</h3>
-                <p>{busy === 'banner' && note ? note : 'Every saved table'}</p>
+                <p>
+                  {busy === 'banner' && note
+                    ? note
+                    : error && !busy
+                      ? error
+                      : bannerReady
+                        ? note || 'Ready · Download'
+                        : 'Every saved table'}
+                </p>
               </div>
               <Button
                 type="button"
                 disabled={busy !== ''}
-                onClick={() => run('banner', bannerBook)}
+                onClick={() =>
+                  bannerReady && !busy
+                    ? run('banner-ready', downloadReadyBannerBook)
+                    : run('banner', bannerBook)
+                }
               >
-                {busy === 'banner' ? 'Preparing…' : 'Download'}
+                {busy === 'banner'
+                  ? 'Preparing…'
+                  : busy === 'banner-ready'
+                    ? 'Downloading…'
+                    : 'Download'}
               </Button>
             </Card>
             <Card>

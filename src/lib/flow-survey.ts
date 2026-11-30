@@ -161,6 +161,7 @@ export function bannerHeading(column: BannerColumn, audienceLabel = ''): string 
     ''
   ).trim();
   // Affirmative 0/1 codes ("1", "1.0", Selected, Yes) show the item label, not the code.
+  // Reach dichotomies become "{brand} readers" / "Non-readers" (TEN-41).
   const affirmative = isAffirmativeBannerToken(value);
   const negative =
     generic === 'not selected' ||
@@ -177,7 +178,12 @@ export function bannerHeading(column: BannerColumn, audienceLabel = ''): string 
     variable.toLowerCase() !== 'not selected'
   ) {
     const item = variable.includes(':') ? variable.split(':').slice(1).join(':').trim() : variable;
-    const shown = negative ? `Not ${item || variable}` : item || variable;
+    const brand = cleanPersonLabel(item || variable) || item || variable;
+    const reach = /\b(reach|readership|readers|past\s+\d+|last\s+\d+)\b/i.test(variable);
+    if (reach && brand) {
+      return negative ? 'Non-readers' : `${brand} readers`;
+    }
+    const shown = negative ? `Not ${brand}` : brand;
     return cleanPersonLabel(shown) || shown;
   }
   const label = value;

@@ -351,7 +351,33 @@ export function overviewBannerBookArgs(args: {
 }
 
 /**
- * Every saved table id for a banner book.
+ * Origins written by automated deck / overview builds. Banner-book "every
+ * saved table" skips these so working intermediates never balloon the export.
+ * Report pages still pass explicit ids.
+ */
+export const AUTOMATED_TABLE_ORIGINS = new Set(['client_deck', 'audience_overview']);
+
+export type SavedTableListRow = {
+  spec_id?: string;
+  id?: string;
+  origin?: string | null;
+};
+
+/** True for Tables-tab / import saves; false for deck or overview working copies. */
+export function isUserSavedTableRow(row: SavedTableListRow | null | undefined): boolean {
+  const origin = String(row?.origin || '').trim();
+  return !AUTOMATED_TABLE_ORIGINS.has(origin);
+}
+
+/** Keep user-saved / imported rows; drop automated deck working copies. */
+export function filterUserSavedTableRows(
+  rows: SavedTableListRow[] | null | undefined
+): SavedTableListRow[] {
+  return (rows || []).filter(row => isUserSavedTableRow(row));
+}
+
+/**
+ * Every user-saved table id for a banner book (never deck/overview working copies).
  * Dataset list first; project list when the dataset route fails or returns none.
  * Does not depend on which tables Overview managed to open on screen.
  */
@@ -361,20 +387,20 @@ export async function everySavedTableSpecIds(
 ): Promise<string[]> {
   if (!datasetId) return [];
   try {
-    const page = await flowJson<{ specs?: { spec_id?: string; id?: string }[] }>(
-      `/datasets/${datasetId}/tables`
+    const page = await flowJson<{ specs?: SavedTableListRow[] }>(`/datasets/${datasetId}/tables`);
+    const ids = uniqueSpecIds(
+      filterUserSavedTableRows(page.specs).map(spec => spec.spec_id || spec.id)
     );
-    const ids = uniqueSpecIds((page.specs || []).map(spec => spec.spec_id || spec.id));
     if (ids.length) return ids;
   } catch {
     /* Try the project list when the dataset tables route fails. */
   }
   if (!projectId) return [];
   try {
-    const page = await flowJson<{ specs?: { spec_id?: string; id?: string }[] }>(
+    const page = await flowJson<{ specs?: SavedTableListRow[] }>(
       `/api/projects/${projectId}/tables`
     );
-    return uniqueSpecIds((page.specs || []).map(spec => spec.spec_id || spec.id));
+    return uniqueSpecIds(filterUserSavedTableRows(page.specs).map(spec => spec.spec_id || spec.id));
   } catch {
     return [];
   }
@@ -388,11 +414,12 @@ export async function bannerBookFromTables(
     pageIds?: string[];
     specIds?: string[];
     projectId?: string;
-    /** Skip Report pages and take every saved table (Overview "Every saved table"). */
+    /** Skip Report pages and take every user-saved table (Overview "Every saved table"). */
     everySaved?: boolean;
     onProgress?: (message: string) => void;
+    download?: boolean;
   }
-) {
+): Promise<{ exportId: string; filename: string }> {
   if (!datasetId) throw new Error('Open a file first.');
   let specIds = uniqueSpecIds(opts?.specIds || []);
   const pageIds = (opts?.pageIds || []).map(id => String(id || '').trim()).filter(Boolean);
@@ -431,12 +458,12 @@ export async function bannerBookFromTables(
   const bookId = saved.book?.id;
   if (!bookId) throw new Error('The banner book did not build. Try again.');
   const { exportBannerBookAndDownload } = await import('@/lib/banner-book-job');
-  await exportBannerBookAndDownload(
+  return exportBannerBookAndDownload(
     datasetId,
     bookId,
     stem,
     { target_dataset_id: datasetId, mapping: {} },
-    { onProgress: opts?.onProgress }
+    { onProgress: opts?.onProgress, download: opts?.download }
   );
 }
 

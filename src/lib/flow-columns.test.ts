@@ -838,6 +838,7 @@ describe('TEN-41 person-facing labels', () => {
       'Not Harbor Wire'
     );
     expect(cleanPersonLabel('Cedar Press ~ Last 7 days reach')).toBe('Cedar Press');
+    expect(cleanPersonLabel('Past 30 days reach, Beta Weekly (any platform)')).toBe('Beta Weekly');
     // Non-period tilde stems stay (item ~ question), aside from survey codes.
     expect(cleanPersonLabel('Golf ~ Personal interests (I1)')).toBe('Golf ~ Personal interests');
   });

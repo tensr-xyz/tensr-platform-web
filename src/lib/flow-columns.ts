@@ -552,7 +552,14 @@ export function cleanPersonLabel(label: string, code = ''): string {
   if (text.includes(' ~ ')) {
     const [left, right] = text.split(' ~ ', 2).map(part => part.trim());
     if (left && right && PERIOD_OR_REACH_STEM.test(right) && left.split(/\s+/).length <= 6) {
-      text = left;
+      return left;
+    }
+  } else if (text.includes(', ')) {
+    // Comma-form: "Past 30 days reach, Brand (any platform)" → Brand.
+    const [left, right] = text.split(', ', 2).map(part => part.trim());
+    if (left && right && PERIOD_OR_REACH_STEM.test(left)) {
+      const trimmed = right.replace(/\s*\([^)]*\)\s*$/, '').trim() || right;
+      if (trimmed && trimmed.length < text.length) return trimmed;
     }
   }
   return text;

@@ -123,7 +123,8 @@ export function ChoiceSelect({
 
   return (
     <Select
-      value={current}
+      // Radix treats value="" as a stuck controlled value; omit it for the placeholder.
+      value={current || undefined}
       onValueChange={next => onValueChange(next === EMPTY ? '' : next)}
       disabled={disabled}
     >
