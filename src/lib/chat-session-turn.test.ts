@@ -106,3 +106,64 @@ describe('restoredChatAnswer', () => {
     ).toBe(EMPTY_TURN_ANSWER);
   });
 });
+
+describe('TEN-277 mid-lookup saved turns', () => {
+  it.each([
+    {
+      name: 'empty answer with Looking up variables',
+      turn: {
+        user: 'Reach among CFOs',
+        answer: '',
+        steps: [{ name: 'search_variables', message: 'Looking up variables' }],
+      },
+    },
+    {
+      name: 'did-not-finish after lookup',
+      turn: {
+        user: 'Index for Beta among buyers',
+        answer: EMPTY_TURN_ANSWER,
+        steps: [{ name: 'search_variables', message: 'Looking up variables' }],
+        tool_results: [{ name: 'search_variables', procedure: 'search_variables' }],
+      },
+    },
+    {
+      name: 'continuing stub with no table',
+      turn: {
+        user: 'Share who read Gamma',
+        answer: 'This turn is still running. Nothing has been reported yet.',
+        steps: [{ name: 'model', message: 'Reading the request' }],
+      },
+    },
+  ])('$name is not treated as a finished answer', ({ turn }) => {
+    expect(savedChatTurn([turn], turn.user!, 'agent', 0, { session_id: 'sess-mid' })).toBeNull();
+  });
+
+  it('resumes a stored unfinished answer when it somehow still matches', () => {
+    // If a finished-analysis gate is bypassed, still return continuing not ok+EMPTY.
+    const saved = savedChatTurn(
+      [
+        {
+          user: 'Reach among CFOs',
+          answer: EMPTY_TURN_ANSWER,
+          tool_results: [
+            {
+              name: 'banner_table',
+              procedure: 'banner_table',
+              summary: { line: '' },
+            } as never,
+          ],
+        },
+      ],
+      'Reach among CFOs',
+      'agent',
+      0,
+      { session_id: 'sess-mid-2' }
+    );
+    // Empty summary line is not finished analysis — either null or continuing.
+    if (saved) {
+      expect(saved.status).toBe('continuing');
+      expect(saved.answer_markdown.toLowerCase()).not.toContain('did not finish');
+      expect(saved.session_id).toBe('sess-mid-2');
+    }
+  });
+});

@@ -449,6 +449,111 @@ describe('streamAgentLoop', () => {
     expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    {
+      name: 'lookup-only tool_results',
+      first:
+        'data: {"type":"result","response":{"status":"ok","mode":"agent","session_id":"sess-lookup","answer_markdown":"The reply did not finish. Ask again.","tool_results":[{"name":"search_variables","procedure":"search_variables"}]}}\n\n',
+      second:
+        'data: {"type":"result","response":{"status":"ok","mode":"agent","session_id":"sess-lookup","answer_markdown":"Alpha reaches 44% among CFOs."}}\n\n',
+      sessionId: 'sess-lookup' as string | null,
+    },
+    {
+      name: 'tools-ran denial without a table',
+      first:
+        'data: {"type":"result","response":{"status":"ok","mode":"agent","session_id":"sess-denial","answer_markdown":"That did not produce a usable answer from the steps that ran. Ask again, or name the columns to use."}}\n\n',
+      second:
+        'data: {"type":"result","response":{"status":"ok","mode":"agent","session_id":"sess-denial","answer_markdown":"Beta reaches 31% (index 160)."}}\n\n',
+      sessionId: 'sess-denial' as string | null,
+    },
+    {
+      name: 'session only from SSE event',
+      first:
+        'data: {"type":"session","session_id":"sess-from-event"}\n\n' +
+        'data: {"type":"progress","step":"search_variables","message":"Looking up variables"}\n\n' +
+        'data: {"type":"result","response":{"status":"error","mode":"agent","answer_markdown":"The reply did not finish. Ask again."}}\n\n',
+      second:
+        'data: {"type":"result","response":{"status":"ok","mode":"agent","session_id":"sess-from-event","answer_markdown":"Gamma reaches 19% among buyers."}}\n\n',
+      sessionId: null,
+    },
+  ])('TEN-277: $name resumes instead of did-not-finish', async ({ first, second, sessionId }) => {
+    const onProgress = jest.fn();
+    const onSession = jest.fn();
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce(sseFetchResponse(first))
+      .mockResolvedValueOnce(sseFetchResponse(second));
+
+    const result = await streamAgentLoop(
+      {
+        message: 'Reach table for the named audience.',
+        mode: 'agent',
+        agentVersion: 'v2',
+        sessionId,
+      },
+      { onProgress, onSession }
+    );
+
+    expect(result.answer_markdown.toLowerCase()).not.toContain('did not finish');
+    expect(result.answer_markdown).toMatch(/\d+%/);
+    expect(onProgress).toHaveBeenCalledWith(expect.objectContaining({ message: 'Still working…' }));
+    const secondBody = JSON.parse(String((global.fetch as jest.Mock).mock.calls[1][1].body));
+    expect(secondBody.resume).toBe(true);
+    expect(String(secondBody.session_id || '')).not.toBe('');
+  });
+
+  it('TEN-277: quiet recover of lookup-only unfinished stub does not finish as did-not-finish', async () => {
+    jest.useFakeTimers();
+    let recoverCalls = 0;
+    const recover = jest.fn(async () => {
+      recoverCalls += 1;
+      if (recoverCalls === 1) {
+        return {
+          status: 'ok' as const,
+          mode: 'agent' as const,
+          answer_markdown: 'The reply did not finish. Ask again.',
+          tool_results: [{ name: 'search_variables', procedure: 'search_variables' }],
+        };
+      }
+      return {
+        status: 'ok' as const,
+        mode: 'agent' as const,
+        answer_markdown: 'Reach lands at 27%.',
+      };
+    });
+    (global.fetch as jest.Mock).mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'Content-Type': 'text/event-stream' }),
+      body: {
+        getReader() {
+          return {
+            read() {
+              return new Promise(() => undefined);
+            },
+            releaseLock() {},
+            async cancel() {},
+          };
+        },
+      },
+    });
+
+    const pending = streamAgentLoop(
+      {
+        message: 'Share who read the title among CFOs.',
+        mode: 'agent',
+        agentVersion: 'v2',
+        sessionId: 'sess-quiet-lookup',
+      },
+      { recover }
+    );
+    await jest.advanceTimersByTimeAsync(STREAM_QUIET_MS);
+    expect(recover).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(STREAM_QUIET_MS);
+    await expect(pending).resolves.toMatchObject({ answer_markdown: 'Reach lands at 27%.' });
+    expect(recover).toHaveBeenCalledTimes(2);
+    jest.useRealTimers();
+  });
+
   it('reads the saved session when the stream stays quiet', async () => {
     jest.useFakeTimers();
     const recover = jest.fn(async () => ({

@@ -1,4 +1,8 @@
-import { EMPTY_TURN_ANSWER, resultLead } from '@/components/flow/chat-output';
+import {
+  CONTINUING_TURN_ANSWER,
+  EMPTY_TURN_ANSWER,
+  resultLead,
+} from '@/components/flow/chat-output';
 import type { AgentLoopResponse } from '@/lib/run-agent-loop';
 
 export type StoredChatTurn = {
@@ -17,8 +21,34 @@ export type StoredChatSession = {
   answer_markdown?: string;
 };
 
+function isUnfinishedStoredAnswer(answer: string): boolean {
+  const text = answer.trim();
+  if (!text) return true;
+  if (text === EMPTY_TURN_ANSWER || text === CONTINUING_TURN_ANSWER) return true;
+  return /the reply did not finish|still running|nothing has been reported yet/i.test(text);
+}
+
+function turnHasFinishedAnalysis(turn: StoredChatTurn): boolean {
+  return (turn.tool_results || []).some(item => {
+    const row = item as {
+      procedure?: unknown;
+      analysis_type?: unknown;
+      name?: unknown;
+      summary?: { line?: unknown } | null;
+      result?: { summary?: { line?: unknown } | null } | null;
+    };
+    const procedure = String(row.procedure || row.analysis_type || row.name || '').trim();
+    if (!procedure || procedure === 'search_variables') return false;
+    return Boolean(String(row.summary?.line || row.result?.summary?.line || '').trim());
+  });
+}
+
 function turnHasAnswer(turn: StoredChatTurn): boolean {
-  return Boolean((turn.answer || '').trim() || turn.tool_results?.length);
+  // TEN-277: steps-only / "did not finish" / continuing stubs are not finished answers.
+  if (turnHasFinishedAnalysis(turn)) return true;
+  const answer = (turn.answer || '').trim();
+  if (!answer || isUnfinishedStoredAnswer(answer)) return false;
+  return true;
 }
 
 /**
@@ -52,7 +82,10 @@ export function savedChatTurn(
   question: string,
   mode: AgentLoopResponse['mode'],
   alreadyAnswered = 0,
-  session?: Pick<StoredChatSession, 'status' | 'pending_approvals' | 'answer_markdown'> | null
+  session?: Pick<
+    StoredChatSession,
+    'session_id' | 'status' | 'pending_approvals' | 'answer_markdown'
+  > | null
 ): AgentLoopResponse | null {
   const asked = question.trim();
   if (!asked) return null;
@@ -96,11 +129,23 @@ export function savedChatTurn(
       tool_trace: steps,
     };
   }
+  const answer = restoredChatAnswer(match);
+  // TEN-277: mid-lookup saves must resume, not land as ok + "did not finish".
+  if (isUnfinishedStoredAnswer(answer) && !turnHasFinishedAnalysis(match)) {
+    return {
+      status: 'continuing',
+      mode,
+      answer_markdown: CONTINUING_TURN_ANSWER,
+      session_id: session?.session_id,
+      tool_results: results,
+      tool_trace: steps,
+    };
+  }
   return {
     status: 'ok',
     mode,
-    answer_markdown: restoredChatAnswer(match),
-    session_id: undefined,
+    answer_markdown: answer,
+    session_id: session?.session_id,
     tool_results: results,
     tool_trace: steps,
   };
