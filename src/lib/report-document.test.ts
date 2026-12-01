@@ -49,6 +49,7 @@ import {
   pageFromPin,
   pageHref,
   pagesForExport,
+  asksNewClientDeckBuild,
   parseReportReshapeRequest,
   pasteObjects,
   placeObjectInSlot,
@@ -723,6 +724,30 @@ describe('reshapeReportDocument', () => {
     expect(short?.includeRecommendations).toBe(false);
 
     expect(parseReportReshapeRequest('What does region mean?')).toBeNull();
+  });
+
+  it.each([
+    'Build a short client deck on the Heavy buyers segment: size, media, and why Brand A wins on index',
+    'Create a PowerPoint presentation using the Weekend travellers audience — who they are and what they read',
+    'Export a .pptx deck for an advertiser pitch about our Urban professionals saved audience',
+    'Put together a short client-deck for a retail media pitch on Weekend shoppers: profile, title reach, and Brand Z vs total with index',
+    'Generate a slide deck that sells the Metro professionals audience to a luxury advertiser',
+  ])('does not treat a new deck / PowerPoint ask as reshape: %s', message => {
+    expect(asksNewClientDeckBuild(message)).toBe(true);
+    expect(parseReportReshapeRequest(message)).toBeNull();
+  });
+
+  it.each([
+    ['Build a short version of the report', 'short'],
+    [
+      'Make a 5 slide version of the findings for the board, one headline per slide, keep the full report as it is',
+      'board',
+    ],
+    ['Refine for a different audience', 'audience'],
+  ] as const)('still parses explicit reshape asks: %s', (message, kind) => {
+    expect(asksNewClientDeckBuild(message)).toBe(false);
+    const parsed = parseReportReshapeRequest(message);
+    expect(parsed?.kind).toBe(kind);
   });
 
   it('refreshes sample-size, page-number and cell-bound live text', () => {
