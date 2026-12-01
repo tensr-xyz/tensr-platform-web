@@ -6,6 +6,7 @@ import {
   outputChecks,
   isInvalidContractLead,
   isDeferredResultProse,
+  isToolsRanDenial,
   isProcedurePlaceholder,
   hasSummaryTable,
   analysisFailureMessage,
@@ -894,6 +895,77 @@ describe('chat output panel', () => {
     }
     expect(isDeferredResultProse('Ops leads at 42.1% among the filtered group.')).toBe(false);
     expect(isDeferredResultProse('Which definition of high net worth should I use?')).toBe(false);
+  });
+
+  it('TEN-242: tools-ran denial salvages a landed table/standout/deck lead', () => {
+    const denial =
+      'That did not produce a usable answer from the steps that ran. Ask again, or name the columns to use.';
+    expect(isToolsRanDenial(denial)).toBe(true);
+    expect(isDeferredResultProse(denial)).toBe(true);
+    const cases = [
+      {
+        name: 'banner_line',
+        finding: 'Title West leads at 43.2% among Ops leads.',
+        results: [
+          {
+            procedure: 'banner_table',
+            summary: { line: 'Title West leads at 43.2% among Ops leads.' },
+          },
+        ],
+        expect: '43.2',
+      },
+      {
+        name: 'frequencies_table_rows',
+        finding: '',
+        results: [
+          {
+            procedure: 'frequencies',
+            summary: {
+              table: [
+                {
+                  title: 'Aware',
+                  columns: ['', 'Percent'],
+                  rows: [
+                    ['Yes', '61.0%'],
+                    ['No', '39.0%'],
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+        expect: '61',
+      },
+      {
+        name: 'standout_lead',
+        finding: '',
+        results: [
+          {
+            procedure: 'standout_stats',
+            result: {
+              kind: 'standout_stats',
+              analysis_type: 'standout_stats',
+              lead: 'Buyers are 1.8× the average on weekly reach of Title South.',
+            },
+          },
+        ],
+        expect: '1.8',
+      },
+    ];
+    for (const sample of cases) {
+      const kept = readableTurnAnswer('ok', denial, sample.results);
+      expect(kept.toLowerCase()).not.toContain('usable answer');
+      expect(kept).toContain(sample.expect);
+      const lead = resultLead(denial, sample.results);
+      expect(lead.toLowerCase()).not.toContain('usable answer');
+      expect(lead).toContain(sample.expect);
+    }
+    // No result surface: denial stays unfinished / empty stub, never blank.
+    expect(readableTurnAnswer('ok', denial, [])).toBe(EMPTY_TURN_ANSWER);
+    expect(visibleTurnAnswer('ok', '')).toBe(EMPTY_TURN_ANSWER);
+    expect(visibleTurnAnswer('ok', "I'll look up the spend question next.")).toBe(
+      EMPTY_TURN_ANSWER
+    );
   });
 
   it('TEN-242: any plan or intent sentence is unfinished, not a verb list', () => {
