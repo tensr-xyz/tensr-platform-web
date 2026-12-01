@@ -904,6 +904,10 @@ describe('chat output panel', () => {
       "I'm gathering the filter columns for the heavy-user segment next.",
       'Let me pull the satisfaction scores for each region before I summarise.',
       "I'm going to re-cut the weighted table with tenure across the top.",
+      // Mixed failure + future-tense retry (class of "I'll …" after a failed tool).
+      "The first call failed because I passed the reach set name as a stub column. I'll retry with the full set name.",
+      "I'll search for the spend question by its value label and other wordings.",
+      'That banner ignored the region filter, so I will rerun it with the weight applied.',
     ];
     for (const draft of plans) {
       expect(isDeferredResultProse(draft)).toBe(true);
@@ -914,7 +918,7 @@ describe('chat output panel', () => {
       ]);
       expect(salvaged).toContain('38.4%');
       expect(salvaged.toLowerCase()).not.toMatch(
-        /i(?:'|’)ll start|i will locate|i(?:'|’)m gathering|let me pull|i(?:'|’)m going to/
+        /i(?:'|’)ll start|i will locate|i(?:'|’)m gathering|let me pull|i(?:'|’)m going to|i(?:'|’)ll retry|i(?:'|’)ll search|i will rerun/
       );
     }
     expect(isDeferredResultProse('Ops leads at 42.1% among the filtered group.')).toBe(false);
