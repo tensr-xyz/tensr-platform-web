@@ -38,4 +38,8 @@ describe('visibleAgentStep', () => {
       'Compared the two groups on the open file.'
     );
   });
+
+  it('TEN-277: keeps Still working… while a hop is alive', () => {
+    expect(visibleAgentStep('keepalive', 'Still working…')).toBe('Still working…');
+  });
 });

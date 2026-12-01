@@ -50,7 +50,7 @@ describe('agent chat chrome', () => {
   });
 
   it('TEN-269: building card is for in-flight scans only (Paper 14b)', () => {
-    expect(isBuildingTableProgress(['Building the table', '42s still working'])).toBe(true);
+    expect(isBuildingTableProgress(['Building the table', '42s · Still working…'])).toBe(true);
     expect(isBuildingTableProgress(['Building standout stats', 'Scanning questions'])).toBe(true);
     // Finished reply lines are not building progress.
     expect(
