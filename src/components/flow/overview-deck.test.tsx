@@ -224,6 +224,37 @@ describe('the deck and refresh screens', () => {
     expect(OVERVIEW_SLIDES.some(slide => slide.id === 'market')).toBe(false);
   });
 
+  it('shows highlight and competitive-set pickers for three reach title sets', async () => {
+    const cases = [
+      ['Alpha Daily', 'Beta Weekly', 'Gamma Review'],
+      ['Ledger One', 'Coastal Post'],
+      ['Delta Wire', 'Echo Press', 'Harbour Note'],
+    ];
+    for (const titles of cases) {
+      const onBuild = jest.fn(async () => undefined);
+      const { unmount } = render(
+        <OverviewDeck
+          audience="Segment readers"
+          reachTitles={titles}
+          projectHighlight={titles[0]}
+          onBuild={onBuild}
+          onClose={() => undefined}
+        />
+      );
+      expect(screen.getByText('Reach and profile')).toBeTruthy();
+      expect(screen.getByText('Highlight title')).toBeTruthy();
+      expect(screen.getByText('Competitive set')).toBeTruthy();
+      expect(screen.getByText('Defaults to every title in the reach set')).toBeTruthy();
+      for (const title of titles.slice(1)) {
+        expect(screen.getByText(title)).toBeTruthy();
+      }
+      fireEvent.click(screen.getByRole('button', { name: /Build \d+ slides/ }));
+      await waitFor(() => expect(onBuild).toHaveBeenCalled());
+      expect(onBuild.mock.calls[0][0].highlightAnswer).toBe(titles[0]);
+      unmount();
+    }
+  });
+
   it('lists the template slides, the low-base flag, and the saved recipe', async () => {
     const onBuild = jest.fn(async () => undefined);
     render(
