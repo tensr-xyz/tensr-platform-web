@@ -197,6 +197,16 @@ function isPlanOrIntentSentence(folded: string): boolean {
   return /ing$/.test(word) && !/^(nothing|something|anything|everything)$/.test(word);
 }
 
+/** Tools ran but the reply is the post-tools failure stub (TEN-242). */
+export function isToolsRanDenial(text: string): boolean {
+  const low = String(text || '')
+    .trim()
+    .toLowerCase();
+  if (!low) return false;
+  if (low.includes('usable answer') && low.includes('steps that ran')) return true;
+  return /that did not produce a usable answer/i.test(low);
+}
+
 /** Deferred promise / pending status is not chat prose once a result exists (TEN-192). */
 export function isDeferredResultProse(text: string): boolean {
   const raw = String(text || '').trim();
@@ -216,6 +226,8 @@ export function isDeferredResultProse(text: string): boolean {
   ) {
     return true;
   }
+  // TEN-242: "usable answer from the steps that ran" is unfinished when a table may have landed.
+  if (isToolsRanDenial(raw)) return true;
   // TEN-242: any plan/intent sentence is unfinished, whatever the wording.
   return isPlanOrIntentSentence(low);
 }
@@ -478,6 +490,7 @@ export function readableTurnAnswer(
     kept === UNFINISHED_TURN_ANSWER ||
     /\{\{|\}\}/.test(kept) ||
     isDeferredResultProse(kept) ||
+    isToolsRanDenial(kept) ||
     /model call failed|this turn stopped/i.test(kept);
   if (!unfinished) return kept;
   const salvaged = resultLead(kept, results).trim();
@@ -603,6 +616,7 @@ export function resultLead(
   if (unfinishedStub) prose = '';
   const finding = withoutOtherRuns(answerWithoutBase(summaryLine(results))).trim();
   const deniesTheTable =
+    isToolsRanDenial(prose) ||
     /not returned|was not returned|can.?t give|cannot give|could not (?:give|return|show)|was not run/i.test(
       prose
     );
@@ -610,6 +624,7 @@ export function resultLead(
   // TEN-188 / TEN-40 / TEN-192: pending / deferred / failed-model prose must not beat a finished result line.
   const pendingOrFailedProse =
     isDeferredResultProse(prose) ||
+    isToolsRanDenial(prose) ||
     /flags:\s*\w|reports?\s+(?:banner_table|brand_duplication)|model call failed|this turn stopped/i.test(
       prose
     );
@@ -961,6 +976,8 @@ function summaryLine(
     const summary = item?.summary || nestedSummary;
     if (typeof summary?.line === 'string') push(summary.line);
     if (typeof summary?.statistic === 'string') push(summary.statistic);
+    // Standout / duplication cards stamp a lead even when summary.line is empty.
+    if (nested && typeof nested.lead === 'string') push(String(nested.lead));
     // Finished client decks stamp Done · N slides on answer_markdown; salvage it
     // when the model reply failed and summary.line was still mid-build.
     if (

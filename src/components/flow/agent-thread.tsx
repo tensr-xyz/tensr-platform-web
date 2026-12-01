@@ -1337,15 +1337,22 @@ export function useAgentThread({
       )
     )
   );
-  // Never leave a pending/deferred / "did not finish" stub as the chat body (TEN-242).
-  const prose =
+  const lead = resultLead(answer, toolResults, resultTables);
+  const hasLandedOutput =
+    Boolean(lead) ||
+    structuredTables.length > 0 ||
+    resultCharts.length > 0 ||
+    Boolean(resultView.duplication) ||
+    Boolean(resultView.standout);
+  // Never leave a pending/deferred / "did not finish" stub as the chat body when a
+  // table or lead already landed. When nothing landed, keep the failure text so the
+  // turn never ends blank (TEN-242 travel / plan-stripped ask).
+  const stubProse =
     proseRaw === EMPTY_TURN_ANSWER ||
     proseRaw === CONTINUING_TURN_ANSWER ||
     proseRaw === UNFINISHED_TURN_ANSWER ||
-    isDeferredResultProse(proseRaw)
-      ? ''
-      : proseRaw;
-  const lead = resultLead(answer, toolResults, resultTables);
+    isDeferredResultProse(proseRaw);
+  const prose = stubProse ? (hasLandedOutput ? '' : proseRaw || EMPTY_TURN_ANSWER) : proseRaw;
   const footnote = resultFootnote(
     { ...resultView, weight: resultView.weight || String(ledger.weight || '') },
     baseNote,
