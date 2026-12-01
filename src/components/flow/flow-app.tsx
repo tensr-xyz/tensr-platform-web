@@ -94,7 +94,14 @@ import {
   ensureProjectDetail,
   ensureProjectMembers,
   ensureWorkspaceDatasets,
+  fetchColumnDependencies,
+  fetchColumnValues,
+  fetchDatasetMetadata,
+  fetchProjectSessions,
+  fetchTableBook,
   seedProjectOutputs,
+  seedTableBook,
+  splitCachedTableBooks,
   useDatasetColumns,
   useMe,
   usePrefetchProjectTab,
@@ -104,6 +111,7 @@ import {
 } from '@/hooks/api/use-project-data';
 import {
   invalidateDatasetSheetPages,
+  invalidateDatasetTables,
   invalidateProjectOverview,
   invalidateReportDocument,
   projectQueryKeys,
@@ -3892,11 +3900,11 @@ function ResponsesScreen({
       return;
     }
     let cancelled = false;
-    void flowJson<{
+    void fetchDatasetMetadata<{
       columns?: { name?: string; label?: string; role?: string | null }[];
       weight_columns?: string[];
       active_weight_column?: string | null;
-    }>(`/datasets/${datasetId}/metadata`)
+    }>(queryClient, datasetId)
       .then(meta => {
         if (cancelled) return;
         const listed = tableWeightChoices(meta.weight_columns, meta.active_weight_column || '');
@@ -3929,8 +3937,8 @@ function ResponsesScreen({
   }, [datasetId]);
   useEffect(() => {
     if (!project) return;
-    void flowJson<{ sessions?: FlowSession[] }>(`/api/projects/${project.id}/sessions`)
-      .then(page => setSessions(sortSessionsByRecency(page.sessions || [])))
+    void fetchProjectSessions(queryClient, project.id)
+      .then(rows => setSessions(sortSessionsByRecency((rows || []) as FlowSession[])))
       .catch(() => setSessions([]));
   }, [project]);
   const projectFileIds = datasets
@@ -3943,7 +3951,7 @@ function ResponsesScreen({
     // Prefer the named-file path; skip the owner scan while files are still loading.
     if (!projectFileIds && !ready) return;
     const fileIds = projectFileIds ? projectFileIds.split(',') : [];
-    void loadProjectTables(project.id, datasetId, { fileIds })
+    void loadProjectTables(project.id, datasetId, { fileIds, client: queryClient })
       .then(rows =>
         setSpecs(
           rows.map(row => ({
@@ -4240,14 +4248,20 @@ function ResponsesScreen({
     const timers: number[] = [];
     const load = () => {
       attempt += 1;
-      void flowJson<{
+      void fetchColumnValues<{
         counts?: Record<string, number>;
         value_labels?: Record<string, string>;
         missing?: number;
         n?: number;
-      }>(columnValuesRequestPath(datasetId, variableName))
+      }>(queryClient, datasetId, variableName, columnValuesRequestPath(datasetId, variableName))
         .then(page => {
           if (cancelled) return;
+          if (!shouldAcceptColumnValuesPage(page)) {
+            // A soft-failed page must not stay cached: the retry has to hit the API.
+            queryClient.removeQueries({
+              queryKey: projectQueryKeys.columnValues(datasetId, variableName),
+            });
+          }
           if (shouldAcceptColumnValuesPage(page)) {
             fileWideLoadedKeys.current.add(fileKey);
             setColumnCounts(current => ({
@@ -4282,9 +4296,7 @@ function ResponsesScreen({
       return;
     }
     let cancelled = false;
-    void flowJson<ColumnDependencies>(
-      `/datasets/${datasetId}/columns/${encodeURIComponent(variableName)}/dependencies`
-    )
+    void fetchColumnDependencies<ColumnDependencies>(queryClient, datasetId, variableName)
       .then(page => {
         if (!cancelled) setColumnDeps(page);
       })
@@ -5826,13 +5838,13 @@ function ReportScreen({
       // Paint the Report editor shell before tabulating every live spec.
       // Unbounded parallel GETs were keeping the skeleton up for 40s+.
       setPhase('ready');
-      const meta = await flowJson<{
+      const meta = await fetchDatasetMetadata<{
         columns?: {
           name?: string;
           label?: string;
           value_labels?: Record<string, string> | null;
         }[];
-      }>(`/datasets/${datasetId}/metadata`).catch(() => ({ columns: [] }));
+      }>(queryClient, datasetId).catch(() => ({ columns: [] }));
       if (!live) return;
       const questions = (meta.columns || []).map(column => ({
         name: column.name || '',
@@ -5857,7 +5869,17 @@ function ReportScreen({
         }))
       );
       let openFailed = false;
-      const opened = liveRows.length
+      // Books already in the shared cache (fresh, not invalidated) cost no request; only
+      // the rest go to tables/open, and what comes back is cached per file + spec.
+      const { cached: cachedBooks, missing: uncachedRows } = splitCachedTableBooks(
+        queryClient,
+        liveRows.map(row => ({
+          ...row,
+          specId: String(row.spec_id || ''),
+          datasetId: String(row.dataset_id || datasetId),
+        }))
+      );
+      const opened = uncachedRows.length
         ? await flowJson<{
             tables?: {
               ok?: boolean;
@@ -5868,7 +5890,7 @@ function ReportScreen({
           }>(`/datasets/projects/${projectId}/tables/open`, {
             method: 'POST',
             body: JSON.stringify({
-              tables: liveRows.map(row => ({
+              tables: uncachedRows.map(row => ({
                 spec_id: row.spec_id,
                 dataset_id: row.dataset_id,
               })),
@@ -5885,11 +5907,14 @@ function ReportScreen({
           .filter(item => item.stale && item.spec_id)
           .map(item => String(item.spec_id))
       );
-      const byId = new Map(
-        (opened?.tables || [])
-          .filter(item => item.ok && item.book && item.spec_id)
-          .map(item => [String(item.spec_id), item.book as Record<string, unknown>])
-      );
+      const byId = new Map<string, Record<string, unknown>>(cachedBooks);
+      for (const item of opened?.tables || []) {
+        if (!item.ok || !item.book || !item.spec_id) continue;
+        const specId = String(item.spec_id);
+        byId.set(specId, item.book as Record<string, unknown>);
+        const source = uncachedRows.find(row => row.specId === specId);
+        if (source) seedTableBook(queryClient, source.datasetId, specId, item.book);
+      }
       const rows = liveRows
         .filter(row => !staleFromOpen.has(String(row.spec_id || '')))
         .map(row => ({
@@ -5904,12 +5929,7 @@ function ReportScreen({
         row => {
           const cached = byId.get(row.id);
           if (cached) return Promise.resolve(cached);
-          return flowJson<Record<string, unknown>>(`/datasets/${row.datasetId}/tables/${row.id}`, {
-            signal: AbortSignal.timeout(30_000),
-          }).then(async body => {
-            const { resolveTablePayload } = await import('@/lib/tables-async');
-            return resolveTablePayload(body);
-          });
+          return fetchTableBook(queryClient, row.datasetId, row.id, { timeoutMs: 30_000 });
         },
         { concurrency: 4 }
       );
@@ -5996,7 +6016,9 @@ function ReportScreen({
 
   useEffect(() => {
     if (!refreshKey) return;
-    void invalidateProjectOverview(queryClient, projectId);
+    // An explicit refresh also drops the cached table books, so the one refetch is current.
+    if (datasetId) void invalidateDatasetTables(queryClient, datasetId, { projectId });
+    else void invalidateProjectOverview(queryClient, projectId);
     if (datasetId) void invalidateReportDocument(queryClient, datasetId);
   }, [refreshKey, queryClient, projectId, datasetId]);
 

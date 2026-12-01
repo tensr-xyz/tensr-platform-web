@@ -1,6 +1,7 @@
 'use client';
 
-import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useContext } from 'react';
+import { QueryClient, QueryClientContext, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   applyServerPins,
   pinsFromRuns,
@@ -11,7 +12,7 @@ import {
 import { outputRuns, uniqueRuns, type OutputRun } from '@/components/flow/report-output-runs';
 import { previewPageUrl } from '@/lib/dataset-open';
 import { flowJson } from '@/lib/flow-api';
-import { PROJECT_STALE_MS, projectQueryKeys } from '@/lib/project-query-cache';
+import { getFreshQueryData, PROJECT_STALE_MS, projectQueryKeys } from '@/lib/project-query-cache';
 import { getSessionMe } from '@/lib/session-me-cache';
 
 export type DatasetColumnsPayload = {
@@ -149,6 +150,174 @@ export function usePageTableBook(
   });
 }
 
+let standaloneClient: QueryClient | null = null;
+
+/**
+ * The shared client when a provider is mounted; a private one otherwise (isolated
+ * renders), so a read never throws for lack of a provider.
+ */
+export function useOptionalQueryClient(): QueryClient {
+  const client = useContext(QueryClientContext);
+  if (client) return client;
+  standaloneClient ||= new QueryClient();
+  return standaloneClient;
+}
+
+/** Whole-file column metadata (GET /datasets/:id/metadata). Callers narrow T to what they read. */
+export type DatasetMetadataPayload = DatasetColumnsPayload & Record<string, unknown>;
+
+/**
+ * Cached reads for the Tables and Report tabs. Each goes through fetchQuery, so a fresh
+ * entry costs no request, two callers share one in-flight request, and an invalidated
+ * entry refetches. Errors are rethrown as-is (never cached).
+ */
+export function fetchDatasetMetadata<T = DatasetMetadataPayload>(
+  client: QueryClient,
+  datasetId: string
+): Promise<T> {
+  return client.fetchQuery({
+    queryKey: projectQueryKeys.columns(datasetId),
+    queryFn: () => flowJson<T>(`/datasets/${datasetId}/metadata`),
+    staleTime: PROJECT_STALE_MS.columns,
+    retry: false,
+  }) as Promise<T>;
+}
+
+export function fetchDatasetTableList<T = { specs?: Record<string, unknown>[] }>(
+  client: QueryClient,
+  datasetId: string
+): Promise<T> {
+  return client.fetchQuery({
+    queryKey: projectQueryKeys.tableList(datasetId),
+    queryFn: () => flowJson<T>(`/datasets/${datasetId}/tables`),
+    staleTime: PROJECT_STALE_MS.tables,
+    retry: false,
+  }) as Promise<T>;
+}
+
+export function fetchDatasetBannerBooks<T = { books?: unknown[] }>(
+  client: QueryClient,
+  datasetId: string
+): Promise<T> {
+  return client.fetchQuery({
+    queryKey: projectQueryKeys.bannerBooks(datasetId),
+    queryFn: () => flowJson<T>(`/datasets/${datasetId}/banner-books`),
+    staleTime: PROJECT_STALE_MS.tables,
+    retry: false,
+  }) as Promise<T>;
+}
+
+export function fetchDatasetAudiencesCached(
+  client: QueryClient,
+  datasetId: string
+): Promise<DatasetAudiencesPayload> {
+  return client.fetchQuery({
+    queryKey: projectQueryKeys.audiences(datasetId),
+    queryFn: () => fetchDatasetAudiences(datasetId),
+    staleTime: PROJECT_STALE_MS.details,
+    retry: false,
+  });
+}
+
+/** Distinct values of one column; shared by nets, filters, value pickers and previews. */
+export function fetchColumnValues<T = { values?: string[] }>(
+  client: QueryClient,
+  datasetId: string,
+  column: string,
+  path?: string
+): Promise<T> {
+  return client.fetchQuery({
+    queryKey: projectQueryKeys.columnValues(datasetId, column),
+    queryFn: () =>
+      flowJson<T>(path || `/datasets/${datasetId}/columns/${encodeURIComponent(column)}/values`),
+    staleTime: PROJECT_STALE_MS.columns,
+    retry: false,
+  }) as Promise<T>;
+}
+
+export function fetchColumnDependencies<T = Record<string, unknown>>(
+  client: QueryClient,
+  datasetId: string,
+  column: string
+): Promise<T> {
+  return client.fetchQuery({
+    queryKey: projectQueryKeys.columnDependencies(datasetId, column),
+    queryFn: () =>
+      flowJson<T>(`/datasets/${datasetId}/columns/${encodeURIComponent(column)}/dependencies`),
+    staleTime: PROJECT_STALE_MS.columns,
+    retry: false,
+  }) as Promise<T>;
+}
+
+/** One saved table's tabulated book, cached per file + spec. */
+export function fetchTableBook(
+  client: QueryClient,
+  datasetId: string,
+  specId: string,
+  options: { timeoutMs?: number } = {}
+): Promise<Record<string, unknown>> {
+  return client.fetchQuery({
+    queryKey: projectQueryKeys.tableBook(datasetId, specId),
+    queryFn: async () => {
+      const { resolveTablePayload } = await import('@/lib/tables-async');
+      const body = await flowJson<Record<string, unknown>>(
+        `/datasets/${datasetId}/tables/${encodeURIComponent(specId)}`,
+        options.timeoutMs ? { signal: AbortSignal.timeout(options.timeoutMs) } : undefined
+      );
+      return resolveTablePayload(body);
+    },
+    staleTime: PROJECT_STALE_MS.tables,
+    retry: false,
+  });
+}
+
+/** Chat sessions for one project (the rail). Shares the key with useProjectSessions. */
+export function fetchProjectSessions(
+  client: QueryClient,
+  projectId: string
+): Promise<ChatSessionRow[]> {
+  return client.fetchQuery({
+    queryKey: projectQueryKeys.sessions(projectId),
+    queryFn: async () => {
+      const page = await flowJson<{ sessions?: ChatSessionRow[] }>(
+        `/api/projects/${projectId}/sessions`,
+        { signal: AbortSignal.timeout(15000) }
+      );
+      return page.sessions || [];
+    },
+    staleTime: PROJECT_STALE_MS.sessions,
+    retry: false,
+  });
+}
+
+/** Books already cached and fresh for these specs; the rest still need a request. */
+export function splitCachedTableBooks<T extends { datasetId: string; specId: string }>(
+  client: QueryClient,
+  rows: T[]
+): { cached: Map<string, Record<string, unknown>>; missing: T[] } {
+  const cached = new Map<string, Record<string, unknown>>();
+  const missing: T[] = [];
+  for (const row of rows) {
+    const book = getFreshQueryData<Record<string, unknown>>(
+      client,
+      projectQueryKeys.tableBook(row.datasetId, row.specId),
+      PROJECT_STALE_MS.tables
+    );
+    if (book) cached.set(row.specId, book);
+    else missing.push(row);
+  }
+  return { cached, missing };
+}
+
+export function seedTableBook(
+  client: QueryClient,
+  datasetId: string,
+  specId: string,
+  book: Record<string, unknown>
+): void {
+  client.setQueryData(projectQueryKeys.tableBook(datasetId, specId), book);
+}
+
 /** Prefetch the heavy reads a tab needs so a hover/switch paints from cache. */
 export async function prefetchProjectTab(
   client: QueryClient,
@@ -158,7 +327,13 @@ export async function prefetchProjectTab(
   const { projectId, datasetId, fileKey = '' } = args;
   if (!projectId) return;
   const jobs: Promise<unknown>[] = [];
-  if (tab === 'chat' || tab === 'details' || tab === 'responses' || tab === 'tables') {
+  if (
+    tab === 'chat' ||
+    tab === 'details' ||
+    tab === 'responses' ||
+    tab === 'tables' ||
+    tab === 'report'
+  ) {
     if (datasetId) {
       jobs.push(
         client.prefetchQuery({
@@ -233,6 +408,25 @@ export async function prefetchProjectTab(
       })
     );
   }
+  if (tab === 'tables' && datasetId) {
+    jobs.push(
+      client.prefetchQuery({
+        queryKey: projectQueryKeys.tableList(datasetId),
+        queryFn: () => flowJson(`/datasets/${datasetId}/tables`),
+        staleTime: PROJECT_STALE_MS.tables,
+      }),
+      client.prefetchQuery({
+        queryKey: projectQueryKeys.bannerBooks(datasetId),
+        queryFn: () => flowJson(`/datasets/${datasetId}/banner-books`),
+        staleTime: PROJECT_STALE_MS.tables,
+      }),
+      client.prefetchQuery({
+        queryKey: projectQueryKeys.audiences(datasetId),
+        queryFn: () => fetchDatasetAudiences(datasetId),
+        staleTime: PROJECT_STALE_MS.details,
+      })
+    );
+  }
   if (tab === 'report' || tab === 'tables') {
     jobs.push(
       client.prefetchQuery({
@@ -284,6 +478,48 @@ export async function prefetchProjectTab(
     );
   }
   await Promise.all(jobs);
+  if (tab === 'report' && datasetId) {
+    // Overview is in cache now: open the live tables so the Report paints them at once.
+    await prefetchReportTableBooks(client, projectId, fileKey, datasetId);
+  }
+}
+
+/** Max tables opened by a hover prefetch; the Report itself loads the rest. */
+const PREFETCH_BOOK_LIMIT = 12;
+
+export async function prefetchReportTableBooks(
+  client: QueryClient,
+  projectId: string,
+  fileKey: string,
+  datasetId: string
+): Promise<void> {
+  const overview = client.getQueryData<ProjectOverviewPayload>(
+    projectQueryKeys.overview(projectId, fileKey)
+  );
+  if (!overview?.ok || !Array.isArray(overview.tables)) return;
+  const live = overview.tables
+    .filter(row => row.spec_id && !row.stale)
+    .map(row => ({
+      specId: String(row.spec_id),
+      datasetId: String(row.dataset_id || datasetId),
+    }));
+  const { missing } = splitCachedTableBooks(client, live);
+  const batch = missing.slice(0, PREFETCH_BOOK_LIMIT);
+  if (!batch.length) return;
+  const opened = await flowJson<{
+    tables?: { ok?: boolean; spec_id?: string; book?: Record<string, unknown>; stale?: boolean }[];
+  }>(`/datasets/projects/${projectId}/tables/open`, {
+    method: 'POST',
+    body: JSON.stringify({
+      tables: batch.map(row => ({ spec_id: row.specId, dataset_id: row.datasetId })),
+    }),
+    signal: AbortSignal.timeout(45_000),
+  }).catch(() => null);
+  for (const item of opened?.tables || []) {
+    if (!item.ok || item.stale || !item.book || !item.spec_id) continue;
+    const source = batch.find(row => row.specId === String(item.spec_id));
+    if (source) seedTableBook(client, source.datasetId, source.specId, item.book);
+  }
 }
 
 export function usePrefetchProjectTab() {

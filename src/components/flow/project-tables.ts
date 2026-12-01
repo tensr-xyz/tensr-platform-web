@@ -1,5 +1,7 @@
+import type { QueryClient } from '@tanstack/react-query';
 import { flowJson } from '@/lib/flow-api';
 import { shareRequest } from '@/components/flow/report-pins';
+import { PROJECT_STALE_MS, projectQueryKeys } from '@/lib/project-query-cache';
 
 /** A saved table, with the file it was built on. */
 export type ProjectTable = {
@@ -86,20 +88,41 @@ export async function loadProjectTables(
     fileIds?: string[];
     /** The open file's table list when the screen already asked for it, so it is not fetched twice. */
     filePage?: Promise<{ specs?: RawRow[] } | null>;
+    /** The shared query cache: lists already read for this project/file cost no request. */
+    client?: QueryClient;
   } = {}
 ): Promise<ProjectTable[]> {
   // Both lists, merged: the project's (every file) and the open file's own, so a gap in one never empties the rail.
   const fileIds = options.fileIds || [];
+  const { client } = options;
+  const readFilePage = (id: string) =>
+    client
+      ? client.fetchQuery({
+          queryKey: projectQueryKeys.tableList(id),
+          queryFn: () => flowJson<{ specs?: RawRow[] }>(`/datasets/${id}/tables`),
+          staleTime: PROJECT_STALE_MS.tables,
+          retry: false,
+        })
+      : flowJson<{ specs?: RawRow[] }>(`/datasets/${id}/tables`);
   const filePagePromise =
     options.filePage ||
-    (datasetId
-      ? flowJson<{ specs?: RawRow[] }>(`/datasets/${datasetId}/tables`).catch(() => null)
-      : Promise.resolve(null));
+    (datasetId ? readFilePage(datasetId).catch(() => null) : Promise.resolve(null));
   const tablesPath = projectId ? projectTablesPath(projectId, fileIds) : '';
+  const readProjectPage = () =>
+    shareRequest(tablesPath, () =>
+      flowJson<{ specs?: RawRow[]; stamps_pending?: boolean }>(tablesPath)
+    );
   const projectPage = tablesPath
-    ? await shareRequest(tablesPath, () =>
-        flowJson<{ specs?: RawRow[]; stamps_pending?: boolean }>(tablesPath).catch(() => null)
-      )
+    ? await (
+        client && projectId
+          ? client.fetchQuery({
+              queryKey: projectQueryKeys.projectTables(projectId, fileIds.slice().sort().join(',')),
+              queryFn: readProjectPage,
+              staleTime: PROJECT_STALE_MS.tables,
+              retry: false,
+            })
+          : readProjectPage()
+      ).catch(() => null)
     : null;
   const filePage = await filePagePromise;
   return numberTables(

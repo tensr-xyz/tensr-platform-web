@@ -11,7 +11,11 @@ import {
   useProjectMembers,
   useProjectSessions,
 } from '@/hooks/api/use-project-data';
-import { invalidateProjectSessions, projectQueryKeys } from '@/lib/project-query-cache';
+import {
+  invalidateAfterAgentTurn,
+  invalidateProjectSessions,
+  projectQueryKeys,
+} from '@/lib/project-query-cache';
 import {
   Empty,
   EmptyDescription,
@@ -821,6 +825,11 @@ export function useAgentThread({
         });
         if (result.status !== 'awaiting_approval' && aliveRef.current) {
           onFinishedRef.current?.(shownTurn || result);
+          void invalidateAfterAgentTurn(queryClient, {
+            projectId,
+            datasetId: datasetIdRef.current,
+            toolsRan: Boolean((shownTurn || result).tool_results?.length),
+          });
           if (reportPagesFromResult(shownTurn || result) > 0) onReportUpdatedRef.current?.();
           if (notifyFinishedTurn(shownTurn || result, startedAt)) {
             shown(() => setAwayNote(true));
@@ -1027,6 +1036,11 @@ export function useAgentThread({
         });
         if (result.status !== 'awaiting_approval' && aliveRef.current) {
           onFinishedRef.current?.(result);
+          void invalidateAfterAgentTurn(queryClient, {
+            projectId,
+            datasetId: datasetIdRef.current,
+            toolsRan: Boolean(result.tool_results?.length),
+          });
           if (reportPagesFromResult(result) > 0) onReportUpdatedRef.current?.();
           if (notifyFinishedTurn(result, startedAt)) {
             shown(() => setAwayNote(true));
@@ -1544,6 +1558,7 @@ export function AgentThreadColumn({
   const inReport = Boolean(
     thread.runIds[0] && reportPins.some(pin => pin.runId === thread.runIds[0])
   );
+  const tableQueryClient = useQueryClient();
   const saveTable = () => {
     if (!thread.datasetId) return;
     void import('@/components/flow/survey-screens').then(({ tableBodyFromAgentRun }) => {
@@ -1556,7 +1571,14 @@ export function AgentThreadColumn({
         method: 'POST',
         body: JSON.stringify(request),
       })
-        .then(() => thread.setStatus('Saved to Tables.'))
+        .then(() => {
+          void invalidateAfterAgentTurn(tableQueryClient, {
+            projectId: thread.projectId,
+            datasetId: thread.datasetId,
+            toolsRan: true,
+          });
+          thread.setStatus('Saved to Tables.');
+        })
         .catch(() => thread.setStatus('That table could not be saved.'));
     });
   };
