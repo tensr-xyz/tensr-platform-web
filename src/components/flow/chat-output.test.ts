@@ -897,6 +897,40 @@ describe('chat output panel', () => {
     expect(isDeferredResultProse('Which definition of high net worth should I use?')).toBe(false);
   });
 
+  it('TEN-276: standout lead is not pushed twice when summary.line already opens with it', () => {
+    const lead = 'Coastal buyers are 1.6× the average on weekly reach of Title North.';
+    const answer = `${lead}\n\nStandout stats for **Coastal buyers** vs Total (base n=40).\n\n### Media\n1. Title North is high`;
+    const results = [
+      {
+        procedure: 'standout_stats',
+        summary: { line: lead },
+        result: {
+          kind: 'standout_stats',
+          analysis_type: 'standout_stats',
+          procedure: 'standout_stats',
+          lead,
+          answer_markdown: answer,
+        },
+      },
+    ];
+    const card = resultLead(answer, results);
+    expect(card).toBe(lead);
+    expect(card.toLowerCase().split('1.6×').length - 1).toBe(1);
+    // Near-duplicate: summary.line already carries the lead — do not glue it again.
+    const again = resultLead('', [
+      {
+        procedure: 'standout_stats',
+        summary: { line: answer },
+        result: {
+          analysis_type: 'standout_stats',
+          lead,
+          answer_markdown: answer,
+        },
+      },
+    ]);
+    expect(again.toLowerCase().split('coastal buyers are 1.6').length - 1).toBe(1);
+  });
+
   it('TEN-242: tools-ran denial salvages a landed table/standout/deck lead', () => {
     const denial =
       'That did not produce a usable answer from the steps that ran. Ask again, or name the columns to use.';

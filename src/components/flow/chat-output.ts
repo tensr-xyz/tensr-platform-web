@@ -991,7 +991,19 @@ function summaryLine(
     if (typeof summary?.line === 'string') push(summary.line);
     if (typeof summary?.statistic === 'string') push(summary.statistic);
     // Standout / duplication cards stamp a lead even when summary.line is empty.
-    if (nested && typeof nested.lead === 'string') push(String(nested.lead));
+    // Skip when that lead is already the opening of summary.line (TEN-276).
+    if (nested && typeof nested.lead === 'string') {
+      const lead = String(nested.lead).trim();
+      const line = typeof summary?.line === 'string' ? String(summary.line).trim() : '';
+      if (
+        lead &&
+        (!line ||
+          (!line.startsWith(lead) &&
+            !line.toLowerCase().includes(lead.toLowerCase().slice(0, Math.min(lead.length, 48)))))
+      ) {
+        push(lead);
+      }
+    }
     // Finished client decks stamp Done · N slides on answer_markdown; salvage it
     // when the model reply failed and summary.line was still mid-build.
     if (
