@@ -4,6 +4,7 @@ import {
   groupReportExportPages,
   isExportableReportPage,
   officeDeckJobIsLive,
+  officeDeckJobIsQueued,
   officeDeckProgressFingerprint,
   officeDeckStuckMessage,
   pagesFromReportDocument,
@@ -177,6 +178,80 @@ describe('office deck stuck detection', () => {
     });
     expect(job?.status).toBe('failed');
     expect(String(job?.error || '')).toMatch(/no progress|still running after five minutes/i);
+  });
+
+  it('keeps polling while queued behind three sibling kinds', async () => {
+    const staleStamp = new Date(Date.now() - 130_000).toISOString();
+    const shapes = [
+      {
+        message: 'Queued behind banner book · place 2',
+        blocked_by_label: 'banner book',
+        queue_position: 2,
+      },
+      {
+        message: 'Queued behind client deck · place 3',
+        blocked_by_label: 'client deck',
+        queue_position: 3,
+      },
+      {
+        message: 'Queued behind PowerPoint export · place 2',
+        blocked_by_label: 'PowerPoint export',
+        queue_position: 2,
+      },
+    ];
+    for (const shape of shapes) {
+      expect(
+        officeDeckJobIsQueued({
+          stage: 'queued',
+          queue_position: shape.queue_position,
+          message: shape.message,
+        })
+      ).toBe(true);
+      expect(
+        officeDeckStuckMessage({
+          stage: 'queued',
+          queue_position: shape.queue_position,
+          blocked_by_label: shape.blocked_by_label,
+          message: shape.message,
+        })
+      ).toMatch(/Queued behind/i);
+    }
+
+    mockFlowJson
+      .mockResolvedValueOnce({
+        status: 'pending',
+        stage: 'queued',
+        job_id: 'job-queued',
+        message: 'Queued behind banner book · place 2',
+        queue_position: 2,
+        blocked_by_label: 'banner book',
+        updated_at: staleStamp,
+        created_at: staleStamp,
+      })
+      .mockResolvedValueOnce({
+        status: 'pending',
+        stage: 'queued',
+        job_id: 'job-queued',
+        message: 'Queued behind banner book · place 2',
+        queue_position: 2,
+        blocked_by_label: 'banner book',
+        updated_at: new Date().toISOString(),
+        created_at: staleStamp,
+      })
+      .mockResolvedValue({
+        status: 'complete',
+        job_id: 'job-queued',
+        export_id: 'exp-1',
+        filename: 'overview.pptx',
+        message: 'PowerPoint export complete',
+      });
+    const job = await waitForOfficeDeckJob('ds-1', 'job-queued', {
+      intervalMs: 20,
+      attempts: 10,
+      noProgressMs: 40,
+    });
+    expect(job?.status).toBe('complete');
+    expect(job?.export_id).toBe('exp-1');
   });
 
   it('throws a clear timeout from exportOverviewDeckAndDownload', async () => {

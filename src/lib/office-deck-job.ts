@@ -21,6 +21,10 @@ export type OfficeDeckJobSnapshot = {
   markets_total?: number;
   market_value?: string;
   market_label?: string;
+  queue_position?: number;
+  queue_total?: number;
+  blocked_by_label?: string;
+  blocked_by_kind?: string;
   export_id?: string;
   filename?: string;
   error?: string;
@@ -29,6 +33,13 @@ export type OfficeDeckJobSnapshot = {
   age_seconds?: number;
   result?: Record<string, unknown>;
 };
+
+/** True when the job is waiting behind another export on the shared worker. */
+export function officeDeckJobIsQueued(job: OfficeDeckJobSnapshot | null | undefined): boolean {
+  if (!job) return false;
+  if (String(job.stage || '').toLowerCase() === 'queued') return true;
+  return Number(job.queue_position || 0) > 1;
+}
 
 /** Progress fingerprint so silent "Building…" lines still count as stuck. */
 export function officeDeckProgressFingerprint(
@@ -43,6 +54,7 @@ export function officeDeckProgressFingerprint(
     String(job.markets_done || 0),
     String(job.markets_total || 0),
     String(job.market_value || ''),
+    String(job.queue_position || 0),
     String(job.message || ''),
     String(job.updated_at || ''),
   ].join('|');
@@ -62,6 +74,12 @@ export function officeDeckJobIsLive(
 }
 
 export function officeDeckStuckMessage(job: OfficeDeckJobSnapshot | null | undefined): string {
+  if (officeDeckJobIsQueued(job)) {
+    const place = Number(job?.queue_position || 0);
+    const label = String(job?.blocked_by_label || 'export').trim() || 'export';
+    if (place > 1) return `Queued behind ${label} · place ${place}`;
+    return String(job?.message || 'Queued behind another export');
+  }
   const marketsTotal = Number(job?.markets_total || 0);
   const marketsDone = Number(job?.markets_done || 0);
   if (marketsTotal > 0) {
@@ -91,6 +109,9 @@ export type OverviewDeckProgress = {
   marketValue?: string;
   marketLabel?: string;
   stage?: string;
+  queuePosition?: number;
+  queueTotal?: number;
+  blockedByLabel?: string;
 };
 
 export type ReportExportPage = {
@@ -278,6 +299,7 @@ export async function waitForOfficeDeckJob(
     } else if (
       job &&
       (status === 'pending' || status === 'running') &&
+      !officeDeckJobIsQueued(job) &&
       !officeDeckJobIsLive(job) &&
       Date.now() - lastProgressAt >= noProgressMs
     ) {
@@ -359,6 +381,9 @@ async function resolveOfficeDeckExport(
       marketValue: job?.market_value,
       marketLabel: job?.market_label,
       stage: job?.stage,
+      queuePosition: job?.queue_position,
+      queueTotal: job?.queue_total,
+      blockedByLabel: job?.blocked_by_label,
     });
   };
 
@@ -509,6 +534,9 @@ export async function exportOverviewDeckAndDownload(
           marketValue: job.market_value,
           marketLabel: job.market_label,
           stage: job.stage,
+          queuePosition: job.queue_position,
+          queueTotal: job.queue_total,
+          blockedByLabel: job.blocked_by_label,
         });
       },
     });
