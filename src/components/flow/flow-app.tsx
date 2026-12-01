@@ -5800,24 +5800,9 @@ function ReportScreen({
       const runs = (overview.runs || []) as Parameters<typeof pinsFromRuns>[0];
       rememberReportRuns(projectId, runs);
       applyServerPins(projectId, pinsFromRuns(runs));
-      // Banner book card count must match Download: user-saved / imported, plus
-      // Report-linked ids — never bare deck/overview working copies.
-      const { bannerBookMembershipIds, tableSpecIdsFromReportDocument } =
-        await import('@/components/flow/export-dialog');
-      let reportSpecIds: string[] = [];
-      if (datasetId) {
-        try {
-          const stored = await flowJson<{
-            document?: { pages?: unknown } | null;
-            has_document?: boolean;
-          }>(`/datasets/${datasetId}/report/document`);
-          if (stored.has_document && stored.document) {
-            reportSpecIds = tableSpecIdsFromReportDocument(stored.document);
-          }
-        } catch {
-          /* Count still uses user-saved rows when the document route fails. */
-        }
-      }
+      // Banner book card count must match Download: user-saved / imported only.
+      // Report pages are ignored — deck builds put scratch tables there.
+      const { bannerBookMembershipIds } = await import('@/components/flow/export-dialog');
       if (!live) return;
       setSavedTotal(
         bannerBookMembershipIds({
@@ -5825,7 +5810,6 @@ function ReportScreen({
             spec_id: String(row.spec_id || ''),
             origin: (row as { origin?: string | null }).origin,
           })),
-          reportSpecIds,
         }).length
       );
       const staleRows = overview.tables.filter(row => row.stale);

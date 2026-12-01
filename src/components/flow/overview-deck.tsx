@@ -127,6 +127,25 @@ export function preferMarketGroupColumn(options: { value: string; label: string 
   return options[0]?.value || '';
 }
 
+/** Named audiences that already live in one market should not open "one copy per market". */
+export function isTotalSampleAudience(audience: string | null | undefined): boolean {
+  const text = String(audience || '').trim();
+  if (!text) return true;
+  return /^total(\s+sample)?$/i.test(text);
+}
+
+/**
+ * When a named audience has at most one ready market (or the file has one),
+ * default the per-market switch off — copies would be identical.
+ */
+export function shouldDefaultPerMarketOff(args: {
+  audience: string | null | undefined;
+  readyMarketCount: number;
+}): boolean {
+  if (isTotalSampleAudience(args.audience)) return false;
+  return Math.max(0, Math.floor(Number(args.readyMarketCount) || 0)) <= 1;
+}
+
 export type OverviewBuildRequest = {
   audience: string;
   slides: OverviewSlide[];
@@ -386,8 +405,13 @@ export function OverviewDeck({
   // Auto-pick once when metadata arrives; do not re-bind to groupColumn or a
   // late fetch can leave the picker on "Choose a column" after a cancelled run.
   const autoPickedGroup = useRef(false);
+  // Auto-off once for a single-market named audience; never fight a manual toggle.
+  const autoOffSingleMarket = useRef(false);
+  const perMarketTouched = useRef(false);
   useEffect(() => {
     autoPickedGroup.current = false;
+    autoOffSingleMarket.current = false;
+    perMarketTouched.current = false;
     setGroupColumn('');
     setGroupOptions([]);
   }, [datasetId]);
@@ -515,6 +539,18 @@ export function OverviewDeck({
   const selectedMarkets = visibleMarkets.filter(
     row => !row.lowBase && !row.noAudience && pickedGroups[row.value] !== false
   );
+  useEffect(() => {
+    // After market values load: named audiences with one ready market should not
+    // sit on "one copy per market" by default (copies would be identical).
+    if (!datasetId || !perMarket || !groupValues) return;
+    if (perMarketTouched.current || autoOffSingleMarket.current) return;
+    const ready = marketRows.filter(row => !row.lowBase && !row.noAudience).length;
+    if (!shouldDefaultPerMarketOff({ audience: chosenAudience, readyMarketCount: ready })) {
+      return;
+    }
+    autoOffSingleMarket.current = true;
+    setPerMarket(false);
+  }, [datasetId, perMarket, groupValues, marketRows, chosenAudience]);
   const move = (index: number, direction: -1 | 1) => {
     const next = index + direction;
     if (next < 0 || next >= order.length) return;
@@ -740,6 +776,7 @@ export function OverviewDeck({
             <Switch
               checked={perMarket}
               onCheckedChange={on => {
+                perMarketTouched.current = true;
                 setPerMarket(on);
                 setSaved(false);
               }}

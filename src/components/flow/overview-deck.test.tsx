@@ -9,6 +9,7 @@ import {
   overviewMarketBatchPayload,
   preferMarketGroupColumn,
   refreshDecksBatchPayload,
+  shouldDefaultPerMarketOff,
   supportedOverviewSlideCount,
   withOverviewSlideSupport,
 } from './overview-deck';
@@ -55,6 +56,25 @@ jest.mock('@/lib/flow-api', () => ({
 
 import { appendResultToDeck, exportResultAsPptx } from '@/lib/output-pptx';
 import { workbookFromRunDocument } from '@/components/flow/export-dialog';
+
+describe('shouldDefaultPerMarketOff', () => {
+  it('turns off for named single-market audiences across three shapes', () => {
+    expect(shouldDefaultPerMarketOff({ audience: 'UK HNW travellers', readyMarketCount: 1 })).toBe(
+      true
+    );
+    expect(shouldDefaultPerMarketOff({ audience: 'West coast buyers', readyMarketCount: 0 })).toBe(
+      true
+    );
+    expect(shouldDefaultPerMarketOff({ audience: 'Segment A', readyMarketCount: 1 })).toBe(true);
+    expect(shouldDefaultPerMarketOff({ audience: 'Total sample', readyMarketCount: 1 })).toBe(
+      false
+    );
+    expect(shouldDefaultPerMarketOff({ audience: 'Total', readyMarketCount: 12 })).toBe(false);
+    expect(
+      shouldDefaultPerMarketOff({ audience: 'Multi-market readers', readyMarketCount: 3 })
+    ).toBe(false);
+  });
+});
 
 describe('preferMarketGroupColumn', () => {
   it('picks market-like columns over wave / first categorical for varied labels', () => {
@@ -117,7 +137,8 @@ describe('the deck and refresh screens', () => {
           value_labels: { UK: 'United Kingdom', US: 'United States', DE: 'Germany' },
           counts: { UK: 200, US: 180, DE: 90 },
           weighted_counts: { UK: 400000, US: 380000, DE: 150000 },
-          audience_counts: { UK: 40, US: 0, DE: 0 },
+          // Two ready markets so per-market stays on (not the single-market auto-off).
+          audience_counts: { UK: 40, US: 35, DE: 0 },
         };
       }
       return {};
@@ -134,11 +155,29 @@ describe('the deck and refresh screens', () => {
       );
       expect(await screen.findByText('United Kingdom')).toBeTruthy();
       // Country of residence is selected — not blank "Choose a column" / Build 0.
-      expect(screen.getByRole('button', { name: 'Build 1 deck' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Build 2 decks' })).toBeTruthy();
       expect(screen.queryByText('Choose a column first.')).toBeNull();
     } finally {
       if (prior) flowJson.mockImplementation(prior);
     }
+  });
+
+  it('defaults one copy per market off for a single-market named audience', async () => {
+    render(
+      <OverviewDeck
+        audience="Weekday readers"
+        datasetId="ds-1"
+        dataLabel="audience_w2.sav"
+        onBuild={async () => undefined}
+        onClose={() => undefined}
+      />
+    );
+    // Values load under per-market, then auto-off leaves a single-deck build.
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Build \d+ slides/i })).toBeTruthy()
+    );
+    expect(screen.queryByTestId('overview-per-market')).toBeNull();
+    expect(screen.getByLabelText('One copy per market')).toBeTruthy();
   });
 
   it('greys the audience profile and size slides when no audience is selected', () => {
@@ -230,7 +269,7 @@ describe('the deck and refresh screens', () => {
     };
     render(
       <OverviewDeck
-        audience="Weekday readers"
+        audience="Total sample"
         datasetId="ds-1"
         dataLabel="audience_w2.sav"
         onBuild={onBuild}
@@ -241,28 +280,23 @@ describe('the deck and refresh screens', () => {
     expect(await screen.findByTestId('overview-per-market')).toBeTruthy();
     expect(await screen.findByText('North')).toBeTruthy();
     expect(screen.getByText('Base under 50 · skipped')).toBeTruthy();
-    expect(screen.getAllByText('No audience in this market').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Respondents')).toBeTruthy();
     expect(screen.getByText('Audience (people)')).toBeTruthy();
-    // Prefer Market over Survey wave when both are categorical.
     await waitFor(() => expect(onBuild).not.toHaveBeenCalled());
-    // Only North has audience people; South is "No audience", Tiny is low base.
-    fireEvent.click(screen.getByRole('button', { name: 'Build 1 deck' }));
+    // Total sample: North + South ready; Tiny is low base.
+    fireEvent.click(screen.getByRole('button', { name: 'Build 2 decks' }));
     await waitFor(() => expect(onBuild).toHaveBeenCalled());
     expect(onBuild.mock.calls[0][0].perMarket).toEqual({
       groupColumn: 'region',
-      values: ['North'],
+      values: ['North', 'South'],
     });
     expect(
       flowJson.mock.calls.some(
-        (args: unknown[]) =>
-          typeof args[0] === 'string' &&
-          String(args[0]).includes('/values') &&
-          String(args[0]).includes('audience=Weekday%20readers')
+        (args: unknown[]) => typeof args[0] === 'string' && String(args[0]).includes('/values')
       )
     ).toBe(true);
     expect(
-      await screen.findByText(/Downloaded 1 deck for Weekday readers\. Saved one recipe per market/)
+      await screen.findByText(/Downloaded 2 decks for Total sample\. Saved one recipe per market/)
     ).toBeTruthy();
   });
 
@@ -275,7 +309,7 @@ describe('the deck and refresh screens', () => {
       ) =>
         new Promise<void>((_resolve, reject) => {
           opts?.onProgress?.({
-            message: 'Building North · 1 of 1',
+            message: 'Building North · 1 of 2',
             marketValue: 'North',
           });
           rejectBuild = reject;
@@ -283,7 +317,7 @@ describe('the deck and refresh screens', () => {
     );
     render(
       <OverviewDeck
-        audience="Weekday readers"
+        audience="Total sample"
         datasetId="ds-1"
         dataLabel="audience_w2.sav"
         onBuild={onBuild}
@@ -291,7 +325,7 @@ describe('the deck and refresh screens', () => {
       />
     );
     expect(await screen.findByText('North')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Build 1 deck' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Build 2 decks' }));
     expect(await screen.findByText('Building…')).toBeTruthy();
     expect(await screen.findByTestId('overview-deck-progress')).toBeTruthy();
     rejectBuild(new Error('The overview timed out on a large file.'));

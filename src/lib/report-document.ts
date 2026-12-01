@@ -3558,10 +3558,48 @@ export function reshapeReportDocument(
   };
 }
 
+/**
+ * True when chat asks to build a deck from the survey, not reshape a stored report.
+ * ``short`` / ``deck`` / ``audience`` overlap both products — reshape must not win
+ * on those words alone when the ask is a new PowerPoint / client deck.
+ */
+export function asksNewClientDeckBuild(message: string): boolean {
+  const folded = String(message || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  if (!folded) return false;
+  if (
+    /\bversion of (?:the )?(?:report|findings|deck)\b/.test(folded) ||
+    /\bboard version\b/.test(folded) ||
+    /\baudience version\b/.test(folded) ||
+    /\bshort version\b/.test(folded) ||
+    /\bcondensed version\b/.test(folded) ||
+    /\bbrief version\b/.test(folded) ||
+    /\brefine for\b/.test(folded) ||
+    /\bkeep (?:the )?full report\b/.test(folded) ||
+    /\b(?:of|from) (?:the )?existing report\b/.test(folded)
+  ) {
+    return false;
+  }
+  return (
+    /\bclient[- ]?deck\b/.test(folded) ||
+    /\b(?:power\s*point|powerpoint)\b/.test(folded) ||
+    /\b\.?pptx\b/.test(folded) ||
+    /\b(?:make|build|create|export|generate)\b.{0,48}\b(?:presentation|slide deck)\b/.test(folded)
+  );
+}
+
 export function parseReportReshapeRequest(message: string): ReportReshapeRequest | null {
   const text = String(message || '').trim();
   if (!text) return null;
   const folded = text.toLowerCase().replace(/\s+/g, ' ');
+
+  // New client-deck / PowerPoint builds must reach the agent (build_client_deck).
+  // Do not treat "short client deck" or "deck … audience" as a report reshape —
+  // the chat interceptor would otherwise POST /report/reshape and refuse on an
+  // empty report instead of building a deck.
+  if (asksNewClientDeckBuild(folded)) return null;
 
   const boardHit =
     /\b(board|exec|executive|c[-\s]?suite)\b.{0,40}\b(version|deck|slides?|report)\b/.test(
@@ -3575,9 +3613,12 @@ export function parseReportReshapeRequest(message: string): ReportReshapeRequest
     /\bfindings?\b.{0,40}\bfor (?:the )?board\b/.test(folded) ||
     /\bboard version\b/.test(folded);
 
+  // Prefer version/slides/report — bare "… deck" used to steal "short client deck"
+  // builds. New-deck exclusion above is the primary guard; this keeps short
+  // reshape tied to report/findings wording.
   const shortHit =
-    /\b(short|shorter|condensed|brief)\b.{0,30}\b(version|deck|slides?|report)\b/.test(folded) ||
-    /\b(version|deck|slides?|report)\b.{0,30}\b(short|shorter|condensed|brief)\b/.test(folded);
+    /\b(short|shorter|condensed|brief)\b.{0,30}\b(version|slides?|report)\b/.test(folded) ||
+    /\b(version|slides?|report)\b.{0,30}\b(short|shorter|condensed|brief)\b/.test(folded);
 
   const audienceHit =
     /\bfor (?:a |the )?(?:different |new )?audience\b/.test(folded) ||
