@@ -51,7 +51,9 @@ function loadedColumnProgress(lines: string[]): { loaded: number; total: number 
 }
 
 function formatElapsedHint(elapsedSec: number): string {
-  const usual = elapsedSec < 20 ? 'usually under 30s' : 'still working';
+  // Paper 14b / TEN-277: short hops say "usually under 30s"; a live run past that
+  // stays "Still working…" with the step list — never "did not finish".
+  const usual = elapsedSec < 20 ? 'usually under 30s' : 'Still working…';
   return `${elapsedSec}s · ${usual}`;
 }
 

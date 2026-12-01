@@ -345,6 +345,110 @@ describe('streamAgentLoop', () => {
     expect(recover).toHaveBeenCalledTimes(1);
   });
 
+  it('TEN-277: unfinished stub resumes and returns the stored result, never keeps did-not-finish', async () => {
+    const onProgress = jest.fn();
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce(
+        sseFetchResponse(
+          'data: {"type":"progress","step":"keepalive","message":"Still working…"}\n\n' +
+            'data: {"type":"result","response":{"status":"error","mode":"agent","session_id":"sess-alive","answer_markdown":"The reply did not finish. Ask again."}}\n\n'
+        )
+      )
+      .mockResolvedValueOnce(
+        sseFetchResponse(
+          'data: {"type":"result","response":{"status":"ok","mode":"agent","session_id":"sess-alive","answer_markdown":"Beta reaches 38% (index 210)."}}\n\n'
+        )
+      );
+
+    const result = await streamAgentLoop(
+      {
+        message: 'Reach of Beta among finance leads, percent and index.',
+        mode: 'agent',
+        agentVersion: 'v2',
+        sessionId: 'sess-alive',
+      },
+      { onProgress }
+    );
+
+    expect(result.answer_markdown).toContain('38%');
+    expect(result.answer_markdown.toLowerCase()).not.toContain('did not finish');
+    expect(onProgress).toHaveBeenCalledWith(expect.objectContaining({ message: 'Still working…' }));
+    const secondBody = JSON.parse(String((global.fetch as jest.Mock).mock.calls[1][1].body));
+    expect(secondBody).toMatchObject({ resume: true, session_id: 'sess-alive', message: '' });
+  });
+
+  it('TEN-277: empty stream close with a session id resumes instead of throwing AgentStreamClosed', async () => {
+    const onProgress = jest.fn();
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'Content-Type': 'text/event-stream' }),
+        text: async () => '',
+        body: {
+          getReader() {
+            return {
+              async read() {
+                return { done: true, value: undefined };
+              },
+              releaseLock() {},
+              async cancel() {},
+            };
+          },
+        },
+      })
+      .mockResolvedValueOnce(
+        sseFetchResponse(
+          'data: {"type":"result","response":{"status":"ok","mode":"agent","session_id":"sess-empty-close","answer_markdown":"Gamma reaches 22% among CFOs."}}\n\n'
+        )
+      );
+
+    const result = await streamAgentLoop(
+      {
+        message: 'Share who read Gamma among CFOs.',
+        mode: 'agent',
+        agentVersion: 'v2',
+        sessionId: 'sess-empty-close',
+      },
+      { onProgress }
+    );
+
+    expect(result.answer_markdown).toContain('22%');
+    expect(result.answer_markdown.toLowerCase()).not.toContain('did not finish');
+    expect(onProgress).toHaveBeenCalledWith(expect.objectContaining({ message: 'Still working…' }));
+  });
+
+  it('TEN-277: recover of a finished turn beats an unfinished stream stub', async () => {
+    const recover = jest.fn(async () => ({
+      status: 'ok' as const,
+      mode: 'agent' as const,
+      answer_markdown: 'Delta leads at 55% (index 190).',
+      tool_results: [
+        { procedure: 'banner_table', summary: { line: 'Delta leads at 55% (index 190).' } },
+      ],
+    }));
+    (global.fetch as jest.Mock).mockResolvedValueOnce(
+      sseFetchResponse(
+        'data: {"type":"result","response":{"status":"error","mode":"agent","session_id":"sess-recover","answer_markdown":"The reply did not finish. Ask again."}}\n\n'
+      )
+    );
+
+    const result = await streamAgentLoop(
+      {
+        message: 'Index for Delta among buyers.',
+        mode: 'agent',
+        agentVersion: 'v2',
+        sessionId: 'sess-recover',
+      },
+      { recover }
+    );
+
+    expect(result.answer_markdown).toContain('55%');
+    expect(result.answer_markdown.toLowerCase()).not.toContain('did not finish');
+    expect(recover).toHaveBeenCalled();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('reads the saved session when the stream stays quiet', async () => {
     jest.useFakeTimers();
     const recover = jest.fn(async () => ({

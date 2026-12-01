@@ -403,14 +403,58 @@ export async function streamAgentLoop(
     };
   }
 
+  // TEN-277: a soft "did not finish" envelope (or empty close) means the hop is
+  // still alive — recover the saved turn or resume the same session. Never keep
+  // that stub while the run can still land.
+  if (acc.result && isUnfinishedStreamStub(acc.result)) {
+    const saved = await readSavedTurn(handlers);
+    if (saved && !isUnfinishedStreamStub(saved)) {
+      acc.result = saved;
+    } else if (params.agentVersion === 'v2') {
+      const sessionId = acc.result.session_id ?? params.sessionId ?? undefined;
+      if (sessionId) {
+        handlers.onProgress?.({
+          type: 'progress',
+          step: 'keepalive',
+          message: 'Still working…',
+        });
+        acc.result = {
+          status: 'continuing',
+          mode: params.mode,
+          session_id: sessionId,
+          answer_markdown: CONTINUING_TURN_ANSWER,
+          tool_results: acc.result.tool_results ?? saved?.tool_results,
+        };
+      }
+    }
+  }
+
   if (!acc.result) {
     if (isColdStartStatus(upstreamBusy)) {
       captureStreamStatus(upstreamBusy, params.sessionId, distinctId);
       throw new ApiRequestError(upstreamBusy, 'Service Unavailable');
     }
-    const closed = new Error('The reply did not finish. Ask again.');
-    closed.name = 'AgentStreamClosed';
-    throw closed;
+    const saved = await readSavedTurn(handlers);
+    if (saved && !isUnfinishedStreamStub(saved)) {
+      acc.result = saved;
+    } else if (params.agentVersion === 'v2' && (params.sessionId || saved?.session_id)) {
+      handlers.onProgress?.({
+        type: 'progress',
+        step: 'keepalive',
+        message: 'Still working…',
+      });
+      acc.result = {
+        status: 'continuing',
+        mode: params.mode,
+        session_id: params.sessionId ?? saved?.session_id ?? undefined,
+        answer_markdown: CONTINUING_TURN_ANSWER,
+        tool_results: saved?.tool_results,
+      };
+    } else {
+      const closed = new Error('The reply did not finish. Ask again.');
+      closed.name = 'AgentStreamClosed';
+      throw closed;
+    }
   }
 
   // Proxy maps a hard 502/503/504 into a fake "continuing" SSE. Treat that as
@@ -436,8 +480,9 @@ export async function streamAgentLoop(
     handlers.onDelta?.('\n\n');
     handlers.onProgress?.({
       type: 'progress',
-      step: 'resume',
-      message: 'Continuing this turn',
+      // Not "resume" — that step is hidden in the chat step list.
+      step: 'keepalive',
+      message: 'Still working…',
     });
     return streamAgentLoop(
       {
@@ -453,6 +498,14 @@ export async function streamAgentLoop(
   }
 
   return withVisibleAnswer(acc.result);
+}
+
+function isUnfinishedStreamStub(result: AgentLoopResponse): boolean {
+  if (result.status === 'continuing') return false;
+  if (result.tool_results?.length) return false;
+  const answer = (result.answer_markdown || '').trim();
+  if (!answer) return result.status === 'error';
+  return /the reply did not finish/i.test(answer);
 }
 
 function isGatewayBusyPlaceholder(result: AgentLoopResponse): boolean {

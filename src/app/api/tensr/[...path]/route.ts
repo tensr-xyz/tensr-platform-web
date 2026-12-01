@@ -336,8 +336,12 @@ async function proxyRequest(req: NextRequest, pathSegments: string[]): Promise<N
 }
 
 export const dynamic = 'force-dynamic';
-/** Stay above the 29s API Gateway cap so Vercel does not 500 first. */
-export const maxDuration = 60;
+/**
+ * TEN-277: agent-loop SSE can outlive a single model+tool hop. Keep the Next
+ * proxy open under the stream Lambda timeout (240s) so a quiet stretch ends as
+ * continuing/keepalive rather than a cut connection at 60s.
+ */
+export const maxDuration = 300;
 
 type RouteContext = { params: Promise<{ path: string[] }> };
 
