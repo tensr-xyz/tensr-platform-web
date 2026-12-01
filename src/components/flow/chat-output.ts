@@ -461,6 +461,12 @@ export const UNFINISHED_TURN_ANSWER =
 export function visibleTurnAnswer(status: string | undefined, text: string): string {
   const raw = String(text || '').trim();
   if (status === 'awaiting_approval') return '';
+  // TEN-242: keep the tools-ran denial so readableTurnAnswer can salvage a landed
+  // table, or show the denial when nothing landed — never rewrite it to
+  // "did not finish" first (that hid lookup-only endings after 12t).
+  if (isToolsRanDenial(raw)) {
+    return raw;
+  }
   // Placeholders / progress stubs are not a finished reply (TEN-40).
   if (/\{\{|\}\}/.test(raw) || isDeferredResultProse(raw)) {
     return status === 'continuing' ? CONTINUING_TURN_ANSWER : EMPTY_TURN_ANSWER;
@@ -495,6 +501,14 @@ export function readableTurnAnswer(
   if (!unfinished) return kept;
   const salvaged = resultLead(kept, results).trim();
   if (salvaged && salvaged !== EMPTY_TURN_ANSWER && !/\{\{|\}\}/.test(salvaged)) {
+    // resultLead may fall back to the first sentence of a tools-ran denial when
+    // no table landed — that is not a lead. Keep the full denial instead.
+    if (
+      isToolsRanDenial(kept) &&
+      (isToolsRanDenial(salvaged) || /usable answer|steps that ran/i.test(salvaged))
+    ) {
+      return kept;
+    }
     return salvaged;
   }
   return kept;

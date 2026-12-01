@@ -38,30 +38,19 @@ export type OverviewSlide = {
 export const OVERVIEW_SLIDES: OverviewSlide[] = [
   { id: 'title', title: 'Title', note: 'Title layout · audience definition as subtitle' },
   {
-    id: 'size',
-    title: 'Audience size',
-    note: 'People count, share of total, share of market',
-  },
-  {
     id: 'reach',
-    title: 'Reach comparison',
-    note: 'Ranked bars · highlighted title · index vs total',
+    title: 'Competitive reach',
+    note: 'Ranked bars · highlighted title · index vs the audience market',
   },
   {
     id: 'demographics',
-    title: 'Demographics: age, gender, income',
-    note: 'Audience vs total · index',
+    title: 'Demographics',
+    note: 'Optional · audience vs total · index',
   },
-  { id: 'seniority', title: 'Seniority, role and sector', note: 'Audience vs total · index' },
   {
     id: 'profile',
     title: 'Audience profile',
-    note: '2–3 themed columns of standout stats vs total',
-  },
-  {
-    id: 'market',
-    title: 'Reach by market',
-    note: 'A group under the base is shown with a low-base note',
+    note: '1–2 slides · themed standout stats vs total',
   },
 ];
 

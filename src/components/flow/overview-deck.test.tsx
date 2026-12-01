@@ -180,24 +180,24 @@ describe('the deck and refresh screens', () => {
     expect(screen.getByLabelText('One copy per market')).toBeTruthy();
   });
 
-  it('greys the audience profile and size slides when no audience is selected', () => {
+  it('greys the audience profile slide when no audience is selected', () => {
     const slides = withOverviewSlideSupport(OVERVIEW_SLIDES, 'Total sample');
     const profile = slides.find(slide => slide.id === 'profile');
-    const size = slides.find(slide => slide.id === 'size');
     expect(profile?.unsupported).toBe(true);
     expect(profile?.reason).toMatch(/audience/i);
-    expect(size?.unsupported).toBe(true);
-    expect(size?.reason).toMatch(/audience/i);
+    const withSize = withOverviewSlideSupport(
+      [...OVERVIEW_SLIDES, { id: 'size', title: 'Audience size', note: 'People count' }],
+      'Total sample'
+    );
+    expect(withSize.find(slide => slide.id === 'size')?.unsupported).toBe(true);
     const ready = withOverviewSlideSupport(OVERVIEW_SLIDES, 'Weekday readers');
     expect(ready.find(slide => slide.id === 'profile')?.unsupported).toBeFalsy();
-    expect(ready.find(slide => slide.id === 'size')?.unsupported).toBeFalsy();
   });
 
-  it('keeps size and profile when one copy per market (market is the audience)', () => {
+  it('keeps profile when one copy per market (market is the audience)', () => {
     const slides = withOverviewSlideSupport(OVERVIEW_SLIDES, 'Total sample', {
       perMarket: true,
     });
-    expect(slides.find(slide => slide.id === 'size')?.unsupported).toBeFalsy();
     expect(slides.find(slide => slide.id === 'profile')?.unsupported).toBeFalsy();
     expect(supportedOverviewSlideCount(slides)).toBe(OVERVIEW_SLIDES.length);
   });
@@ -215,13 +215,13 @@ describe('the deck and refresh screens', () => {
     expect(screen.queryByText(/\+ 21 more/)).not.toBeInTheDocument();
   });
 
-  it('lists Audience size and Reach comparison in the default slide set', () => {
-    expect(OVERVIEW_SLIDES.some(slide => slide.id === 'size' && /size/i.test(slide.title))).toBe(
-      true
-    );
+  it('lists competitive reach and audience profile in the default slide set', () => {
     expect(
-      OVERVIEW_SLIDES.some(slide => slide.id === 'reach' && /reach comparison/i.test(slide.title))
+      OVERVIEW_SLIDES.some(slide => slide.id === 'reach' && /competitive reach/i.test(slide.title))
     ).toBe(true);
+    expect(OVERVIEW_SLIDES.some(slide => slide.id === 'profile')).toBe(true);
+    expect(OVERVIEW_SLIDES.some(slide => slide.id === 'size')).toBe(false);
+    expect(OVERVIEW_SLIDES.some(slide => slide.id === 'market')).toBe(false);
   });
 
   it('lists the template slides, the low-base flag, and the saved recipe', async () => {
@@ -232,7 +232,7 @@ describe('the deck and refresh screens', () => {
         templateName="Client.potx"
         templateSummary="9 layouts · theme colours found"
         slides={OVERVIEW_SLIDES.map(slide =>
-          slide.id === 'market'
+          slide.id === 'demographics'
             ? {
                 ...slide,
                 lowBase: true,
@@ -248,7 +248,7 @@ describe('the deck and refresh screens', () => {
     expect(screen.getByText('Client.potx')).toBeTruthy();
     expect(screen.getByText('9 layouts · theme colours found')).toBeTruthy();
     expect(screen.getByText('Saved as a recipe')).toBeTruthy();
-    expect(screen.getByText('Reach by market')).toBeTruthy();
+    expect(screen.getByText('Competitive reach')).toBeTruthy();
     expect(screen.getByText('Audience profile')).toBeTruthy();
     expect(screen.getByText(/base of 38/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: `Build ${OVERVIEW_SLIDES.length} slides` }));

@@ -960,8 +960,9 @@ describe('chat output panel', () => {
       expect(lead.toLowerCase()).not.toContain('usable answer');
       expect(lead).toContain(sample.expect);
     }
-    // No result surface: denial stays unfinished / empty stub, never blank.
-    expect(readableTurnAnswer('ok', denial, [])).toBe(EMPTY_TURN_ANSWER);
+    // No result surface: keep the denial (readable), never rewrite to "did not finish".
+    expect(visibleTurnAnswer('ok', denial)).toBe(denial);
+    expect(readableTurnAnswer('ok', denial, [])).toBe(denial);
     expect(visibleTurnAnswer('ok', '')).toBe(EMPTY_TURN_ANSWER);
     expect(visibleTurnAnswer('ok', "I'll look up the spend question next.")).toBe(
       EMPTY_TURN_ANSWER

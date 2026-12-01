@@ -3558,10 +3558,41 @@ export function reshapeReportDocument(
   };
 }
 
+/** FT: update-in-place is out of scope — chat says so instead of reshaping or building. */
+export const POWERPOINT_UPDATE_NOT_YET =
+  'Updating an existing PowerPoint in place is not available yet. Export a fresh deck from Report, or upload a template when you build a new deck.';
+
+/**
+ * True when chat asks to push new figures into a deck the client already has.
+ * Do not invent a review UI; say it is not available yet.
+ */
+export function asksPowerpointUpdateInPlace(message: string): boolean {
+  const folded = String(message || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  if (!folded) return false;
+  if (!/\b(?:power\s*point|powerpoint|\.?pptx|deck)\b/.test(folded)) return false;
+  return (
+    /\bpowerpoint update\b/.test(folded) ||
+    /\bupdate in place\b/.test(folded) ||
+    /\bupdate (?:an? |the )?(?:existing |exported |uploaded |client(?:'s)? )?(?:powerpoint|power\s*point|\.pptx|pptx|deck)\b/.test(
+      folded
+    ) ||
+    /\b(?:push|refresh|replace)\b.{0,48}\b(?:numbers?|figures?|data|wave)\b.{0,40}\b(?:into|in)\b.{0,24}\b(?:deck|powerpoint|power\s*point|pptx)\b/.test(
+      folded
+    ) ||
+    /\b(?:new |latest )?wave (?:numbers?|figures?)\b.{0,40}\b(?:into|in)\b.{0,24}\b(?:existing |exported |uploaded )?(?:deck|powerpoint|pptx)\b/.test(
+      folded
+    )
+  );
+}
+
 /**
  * True when chat asks to build a deck from the survey, not reshape a stored report.
  * ``short`` / ``deck`` / ``audience`` overlap both products — reshape must not win
  * on those words alone when the ask is a new PowerPoint / client deck.
+ * Update-in-place asks are not new builds (see asksPowerpointUpdateInPlace).
  */
 export function asksNewClientDeckBuild(message: string): boolean {
   const folded = String(message || '')
@@ -3569,6 +3600,7 @@ export function asksNewClientDeckBuild(message: string): boolean {
     .toLowerCase()
     .replace(/\s+/g, ' ');
   if (!folded) return false;
+  if (asksPowerpointUpdateInPlace(folded)) return false;
   if (
     /\bversion of (?:the )?(?:report|findings|deck)\b/.test(folded) ||
     /\bboard version\b/.test(folded) ||
@@ -3578,7 +3610,8 @@ export function asksNewClientDeckBuild(message: string): boolean {
     /\bbrief version\b/.test(folded) ||
     /\brefine for\b/.test(folded) ||
     /\bkeep (?:the )?full report\b/.test(folded) ||
-    /\b(?:of|from) (?:the )?existing report\b/.test(folded)
+    /\b(?:of|from) (?:the )?existing report\b/.test(folded) ||
+    /\bboard deck\b/.test(folded)
   ) {
     return false;
   }
@@ -3586,7 +3619,9 @@ export function asksNewClientDeckBuild(message: string): boolean {
     /\bclient[- ]?deck\b/.test(folded) ||
     /\b(?:power\s*point|powerpoint)\b/.test(folded) ||
     /\b\.?pptx\b/.test(folded) ||
-    /\b(?:make|build|create|export|generate)\b.{0,48}\b(?:presentation|slide deck)\b/.test(folded)
+    /\b(?:make|build|create|export|generate|put together)\b.{0,64}\b(?:presentation|slide deck|(?:a |an |the )?(?:short )?deck)\b/.test(
+      folded
+    )
   );
 }
 

@@ -32,6 +32,12 @@ import { answerIsNotInData, stripNotInDataLead } from '@/components/flow/asker-a
 import { FlowComposer, readChatAttachments } from '@/components/flow/chat-composer';
 import { AnalysisResult } from '@/components/flow/analysis-result';
 import {
+  pickStandoutCompareAudience,
+  standoutAddProfileSlidePrompt,
+  standoutAudienceForFollowUp,
+  standoutComparePrompt,
+} from '@/components/flow/standout-stats-panel';
+import {
   answerTables,
   answerWithoutBase,
   answerWithoutTables,
@@ -110,6 +116,8 @@ import { ChatTurnChangesPanel } from '@/components/flow/chat-turn-changes';
 import { DATASET_VERSION_RESTORED_NOTE } from '@/lib/dataset-version-undo';
 import { keepFirstSessionTitle, sortSessionsByRecency } from '@/components/flow/chat-sessions';
 import {
+  POWERPOINT_UPDATE_NOT_YET,
+  asksPowerpointUpdateInPlace,
   documentFromPins,
   parseReportReshapeRequest,
   reportDocumentForApi,
@@ -548,10 +556,33 @@ export function useAgentThread({
           ? 1
           : 0);
       const recover = () => loadSavedTurn(text, nextMode, alreadyAnswered);
-      const reshapeAsk = parseReportReshapeRequest(text);
+      const updateDeckAsk = asksPowerpointUpdateInPlace(text);
+      const reshapeAsk = updateDeckAsk ? null : parseReportReshapeRequest(text);
       const reshapeFileId = datasetIdRef.current;
       const reshapePins = reportPinsRef.current;
       try {
+        // FT: update-in-place is out of scope — say so, do not reshape or invent UI.
+        if (updateDeckAsk) {
+          shown(() => {
+            setAnswer(POWERPOINT_UPDATE_NOT_YET);
+            setApproving(false);
+            setPlan(null);
+            setTurn(null);
+            setSteps([]);
+            setNextSteps([]);
+            setDownloads([]);
+            setAttachments([]);
+            setStatus(null);
+          });
+          publish({
+            running: false,
+            status: null,
+            answer: POWERPOINT_UPDATE_NOT_YET,
+            steps: [],
+            sessionId: sessionRef.current,
+          });
+          return true;
+        }
         // Always intercept reshape asks — never fall through to the agent
         // (which would start a headline scan). The API prefers the stored report.
         if (reshapeAsk) {
@@ -1481,7 +1512,8 @@ export function AgentThreadColumn({
   const userId = meQuery.data?.user_id || meQuery.data?.user?.id || '';
   const asker =
     (membersQuery.data || []).find(member => member.user_id === userId)?.role === 'asker';
-  const audiencesQuery = useDatasetAudiences(asker ? thread.datasetId || null : null);
+  // Load saved audiences for asker chips and for Paper 14a standout compare labels.
+  const audiencesQuery = useDatasetAudiences(thread.datasetId || null);
   const audiences = (audiencesQuery.data?.audiences || [])
     .map(item => ({
       name: String(item.name || '').trim(),
@@ -1489,6 +1521,17 @@ export function AgentThreadColumn({
       description: String(item.description || '').trim(),
     }))
     .filter(item => item.label);
+  const standoutAudience = standoutAudienceForFollowUp(thread.resultView.standout);
+  const standoutCompareAudience = pickStandoutCompareAudience(
+    standoutAudience,
+    audiences.map(item => item.label)
+  );
+  const sendStandoutProfileSlide = () => {
+    thread.send(standoutAddProfileSlidePrompt(standoutAudience));
+  };
+  const sendStandoutCompare = () => {
+    thread.send(standoutComparePrompt(standoutAudience, standoutCompareAudience || undefined));
+  };
   const notInData =
     asker &&
     Boolean(thread.answer) &&
@@ -1751,6 +1794,11 @@ export function AgentThreadColumn({
               duplication={thread.resultView.duplication}
               standout={thread.resultView.standout}
               audience={thread.resultView.audience}
+              onStandoutAddProfileSlide={
+                thread.resultView.standout ? sendStandoutProfileSlide : undefined
+              }
+              onStandoutCompare={thread.resultView.standout ? sendStandoutCompare : undefined}
+              standoutCompareAudienceLabel={standoutCompareAudience || undefined}
             />
           ) : thread.prose || thread.lead ? (
             thread.prose ? (

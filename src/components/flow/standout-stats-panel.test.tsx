@@ -2,6 +2,11 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import {
   StandoutStatsPanel,
   formatStandoutIndexPhrase,
+  pickStandoutCompareAudience,
+  standoutAddProfileSlidePrompt,
+  standoutAudienceForFollowUp,
+  standoutCompareActionLabel,
+  standoutComparePrompt,
   standoutMetaLine,
 } from './standout-stats-panel';
 import { resultViewFromToolResults } from './result-tables';
@@ -71,6 +76,83 @@ describe('StandoutStatsPanel', () => {
     expect(screen.getByRole('button', { name: /Show all 34 above average/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Show all 34 above average/i }));
     expect(screen.getByRole('button', { name: /Show top standouts/i })).toBeInTheDocument();
+  });
+
+  it('TEN-269: action chips call chat follow-up handlers and name a compare audience', () => {
+    const onAdd = jest.fn();
+    const onCompare = jest.fn();
+    render(
+      <StandoutStatsPanel
+        panel={panel}
+        onAddProfileSlide={onAdd}
+        onCompare={onCompare}
+        compareAudienceLabel="Weekday readers"
+      />
+    );
+    const add = screen.getByRole('button', { name: /Add profile slide to deck/i });
+    const compare = screen.getByRole('button', { name: /Compare with Weekday readers/i });
+    expect(add).not.toBeDisabled();
+    expect(compare).not.toBeDisabled();
+    fireEvent.click(add);
+    fireEvent.click(compare);
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    expect(onCompare).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('standout follow-up prompts (TEN-269 Paper 14a actions)', () => {
+  it('builds profile-slide prompts for varied audience labels', () => {
+    const cases = ['North affluent', 'C-suite decision makers', 'Heavy weekend shoppers'];
+    for (const audience of cases) {
+      const prompt = standoutAddProfileSlidePrompt(audience);
+      expect(prompt).toContain(audience);
+      expect(prompt.toLowerCase()).toMatch(/profile slide/);
+      expect(prompt.toLowerCase()).toMatch(/deck/);
+      expect(prompt).not.toMatch(/\bQ\d+\b/);
+    }
+    expect(standoutAddProfileSlidePrompt('')).toMatch(/this audience/);
+  });
+
+  it('builds compare prompts with and without a named other audience', () => {
+    const named = standoutComparePrompt('City professionals', 'Suburban families');
+    expect(named).toContain('City professionals');
+    expect(named).toContain('Suburban families');
+    expect(named.toLowerCase()).toMatch(/standout/);
+
+    const open = standoutComparePrompt('Early adopters');
+    expect(open).toContain('Early adopters');
+    expect(open.toLowerCase()).toMatch(/another audience/);
+
+    const blank = standoutComparePrompt('');
+    expect(blank).toMatch(/this audience/);
+    expect(blank.toLowerCase()).toMatch(/another audience/);
+  });
+
+  it('labels the compare chip and picks a contrasting saved audience', () => {
+    expect(standoutCompareActionLabel('Regional buyers')).toBe('Compare with Regional buyers');
+    expect(standoutCompareActionLabel('')).toBe('Compare with another audience');
+    expect(standoutCompareActionLabel(undefined)).toBe('Compare with another audience');
+
+    expect(
+      pickStandoutCompareAudience('North affluent', [
+        'North affluent',
+        'South buyers',
+        'Weekend travellers',
+      ])
+    ).toBe('South buyers');
+    expect(pickStandoutCompareAudience('Weekend travellers', ['Weekend travellers'])).toBe('');
+    expect(pickStandoutCompareAudience('Segment A', ['Segment B', 'Segment C'])).toBe('Segment B');
+
+    expect(
+      standoutAudienceForFollowUp({
+        themes: [],
+        audience_label: '  Mid-market  managers ',
+      })
+    ).toBe('Mid-market managers');
+    expect(standoutAudienceForFollowUp({ themes: [], audience_definition: 'Top spenders' })).toBe(
+      'Top spenders'
+    );
+    expect(standoutAudienceForFollowUp({ themes: [] })).toBe('this audience');
   });
 });
 

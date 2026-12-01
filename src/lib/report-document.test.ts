@@ -49,7 +49,9 @@ import {
   pageFromPin,
   pageHref,
   pagesForExport,
+  POWERPOINT_UPDATE_NOT_YET,
   asksNewClientDeckBuild,
+  asksPowerpointUpdateInPlace,
   parseReportReshapeRequest,
   pasteObjects,
   placeObjectInSlot,
@@ -732,9 +734,26 @@ describe('reshapeReportDocument', () => {
     'Export a .pptx deck for an advertiser pitch about our Urban professionals saved audience',
     'Put together a short client-deck for a retail media pitch on Weekend shoppers: profile, title reach, and Brand Z vs total with index',
     'Generate a slide deck that sells the Metro professionals audience to a luxury advertiser',
+    'Make me a deck for an advertiser pitch about our high-net-worth travellers: size, titles, and what sets them apart',
+    'Put together a deck on the Weekend shoppers audience: who they are and what they read',
+    'Build me a deck that sells Urban professionals to a luxury advertiser with brand index',
   ])('does not treat a new deck / PowerPoint ask as reshape: %s', message => {
     expect(asksNewClientDeckBuild(message)).toBe(true);
+    expect(asksPowerpointUpdateInPlace(message)).toBe(false);
     expect(parseReportReshapeRequest(message)).toBeNull();
+  });
+
+  it.each([
+    'Update the existing PowerPoint with the new wave numbers',
+    'Push the latest figures into our exported client deck',
+    'PowerPoint Update for this report keeping the client edits',
+    'Update in place the uploaded .pptx and refresh every chart',
+    'Refresh numbers in the existing deck the client already has',
+  ])('treats update-in-place asks as out of scope, not reshape: %s', message => {
+    expect(asksPowerpointUpdateInPlace(message)).toBe(true);
+    expect(asksNewClientDeckBuild(message)).toBe(false);
+    expect(parseReportReshapeRequest(message)).toBeNull();
+    expect(POWERPOINT_UPDATE_NOT_YET.toLowerCase()).toContain('not available yet');
   });
 
   it.each([
@@ -746,6 +765,7 @@ describe('reshapeReportDocument', () => {
     ['Refine for a different audience', 'audience'],
   ] as const)('still parses explicit reshape asks: %s', (message, kind) => {
     expect(asksNewClientDeckBuild(message)).toBe(false);
+    expect(asksPowerpointUpdateInPlace(message)).toBe(false);
     const parsed = parseReportReshapeRequest(message);
     expect(parsed?.kind).toBe(kind);
   });
