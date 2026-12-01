@@ -116,6 +116,8 @@ import { ChatTurnChangesPanel } from '@/components/flow/chat-turn-changes';
 import { DATASET_VERSION_RESTORED_NOTE } from '@/lib/dataset-version-undo';
 import { keepFirstSessionTitle, sortSessionsByRecency } from '@/components/flow/chat-sessions';
 import {
+  POWERPOINT_UPDATE_NOT_YET,
+  asksPowerpointUpdateInPlace,
   documentFromPins,
   parseReportReshapeRequest,
   reportDocumentForApi,
@@ -554,10 +556,33 @@ export function useAgentThread({
           ? 1
           : 0);
       const recover = () => loadSavedTurn(text, nextMode, alreadyAnswered);
-      const reshapeAsk = parseReportReshapeRequest(text);
+      const updateDeckAsk = asksPowerpointUpdateInPlace(text);
+      const reshapeAsk = updateDeckAsk ? null : parseReportReshapeRequest(text);
       const reshapeFileId = datasetIdRef.current;
       const reshapePins = reportPinsRef.current;
       try {
+        // FT: update-in-place is out of scope — say so, do not reshape or invent UI.
+        if (updateDeckAsk) {
+          shown(() => {
+            setAnswer(POWERPOINT_UPDATE_NOT_YET);
+            setApproving(false);
+            setPlan(null);
+            setTurn(null);
+            setSteps([]);
+            setNextSteps([]);
+            setDownloads([]);
+            setAttachments([]);
+            setStatus(null);
+          });
+          publish({
+            running: false,
+            status: null,
+            answer: POWERPOINT_UPDATE_NOT_YET,
+            steps: [],
+            sessionId: sessionRef.current,
+          });
+          return true;
+        }
         // Always intercept reshape asks — never fall through to the agent
         // (which would start a headline scan). The API prefers the stored report.
         if (reshapeAsk) {
