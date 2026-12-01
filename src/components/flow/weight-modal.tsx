@@ -20,6 +20,7 @@ import {
   buildCombineWeightsBody,
   buildScreenRakeBody,
   categoryMeanWeight,
+  formatEffectiveBase,
   marginFor,
   PREVIOUS_WEIGHT,
   resolveWeightedTotal,
@@ -719,11 +720,7 @@ export function WeightPanel({
           <div>
             <span>Effective base</span>
             <strong>
-              {Number.isFinite(Number(preview?.effective_base ?? diagnostics?.kish_ess))
-                ? Number(preview?.effective_base ?? diagnostics?.kish_ess).toLocaleString('en-GB', {
-                    maximumFractionDigits: 1,
-                  })
-                : '—'}
+              {formatEffectiveBase(preview?.effective_base ?? diagnostics?.kish_ess) || '—'}
             </strong>
           </div>
           <div>

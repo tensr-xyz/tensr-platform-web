@@ -50,6 +50,13 @@ export function categoryMeanWeight(achieved: number, count: number): string {
   return (achieved / count).toFixed(2);
 }
 
+/** Kish / effective base shown on the weighting screen — always a whole count. */
+export function formatEffectiveBase(value: unknown): string {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return '';
+  return Math.round(number).toLocaleString('en-GB');
+}
+
 export function marginFor(
   margins: WeightMargin[] | undefined,
   column: string,

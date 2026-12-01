@@ -4,6 +4,7 @@ import {
   buildScreenRakeBody,
   categoryMeanWeight,
   countsFromPercents,
+  formatEffectiveBase,
   marginFor,
   PREVIOUS_WEIGHT,
   resolveWeightedTotal,
@@ -100,5 +101,12 @@ describe('weight modal', () => {
       columns: ['design_wt', 'nr_wt'],
       total: 1204,
     });
+  });
+
+  it('shows effective base as a whole count across fractional inputs', () => {
+    expect(formatEffectiveBase(751.058)).toBe('751');
+    expect(formatEffectiveBase(204.2)).toBe('204');
+    expect(formatEffectiveBase(15272.7)).toBe('15,273');
+    expect(formatEffectiveBase('not-a-number')).toBe('');
   });
 });
