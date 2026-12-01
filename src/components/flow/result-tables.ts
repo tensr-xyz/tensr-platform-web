@@ -163,8 +163,9 @@ export function formatDecimalText(value: string, places: number, header = ''): s
           ? Math.max(0, Math.min(6, Math.trunc(places)))
           : 0;
   let shown = number.toFixed(digits);
-  if (kind === 'percent' || kind === 'median')
-    shown = shown.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+  // Percents keep the project decimals (23.0% next to 53.3%, not mixed 23% / 53.3%).
+  // Medians still drop trailing zeros so a whole median reads as 4, not 4.0.
+  if (kind === 'median') shown = shown.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
   // Whole counts keep thousands separators after rounding (1221043.0 → 1,221,043).
   if (kind === 'whole' && Math.abs(number) >= 1000) {
     const whole = Number(shown);

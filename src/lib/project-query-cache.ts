@@ -28,7 +28,9 @@ export const projectQueryKeys = {
   overview: (projectId: string, fileKey: string) =>
     [...projectQueryKeys.root, 'overview', projectId, fileKey] as const,
   sessions: (projectId: string) => [...projectQueryKeys.root, 'sessions', projectId] as const,
-  outputs: (projectId: string) => [...projectQueryKeys.root, 'outputs', projectId] as const,
+  /** Outputs pane list; fileKey is the joined dataset ids for that project. */
+  outputs: (projectId: string, fileKey = '') =>
+    [...projectQueryKeys.root, 'outputs', projectId, fileKey] as const,
   reportDocument: (datasetId: string) =>
     [...projectQueryKeys.root, 'reportDocument', datasetId] as const,
   /** Chart/table payload for one report page object (keyed by page + table spec). */
@@ -36,6 +38,12 @@ export const projectQueryKeys = {
     [...projectQueryKeys.root, 'pageTable', datasetId, pageId, specId] as const,
   tableBook: (datasetId: string, specId: string) =>
     [...projectQueryKeys.root, 'tableBook', datasetId, specId] as const,
+  /**
+   * Responses sheet grid page. pageKey encodes offset + filters + limit so
+   * paging and filter changes stay separate cache entries.
+   */
+  sheetPage: (datasetId: string, pageKey: string) =>
+    [...projectQueryKeys.root, 'sheetPage', datasetId, pageKey] as const,
   contextDocs: (projectId: string) => [...projectQueryKeys.root, 'contextDocs', projectId] as const,
   members: (projectId: string) => [...projectQueryKeys.root, 'members', projectId] as const,
   askerLog: (projectId: string) => [...projectQueryKeys.root, 'askerLog', projectId] as const,
@@ -69,6 +77,7 @@ export function invalidateProjectData(
         kind === 'reportDocument' ||
         kind === 'tableBook' ||
         kind === 'pageTable' ||
+        kind === 'sheetPage' ||
         kind === 'preview' ||
         kind === 'audiences'
       ) {
@@ -123,4 +132,34 @@ export function invalidateProjectSessions(client: QueryClient, projectId: string
 
 export function invalidateDatasetColumns(client: QueryClient, datasetId: string): Promise<void> {
   return client.invalidateQueries({ queryKey: projectQueryKeys.columns(datasetId) });
+}
+
+/** After a Responses sheet edit (new version): drop every cached page for that file. */
+export function invalidateDatasetSheetPages(client: QueryClient, datasetId: string): Promise<void> {
+  return client.invalidateQueries({
+    predicate: query => {
+      const key = query.queryKey;
+      return (
+        Array.isArray(key) &&
+        key[0] === projectQueryKeys.root[0] &&
+        key[1] === 'sheetPage' &&
+        key[2] === datasetId
+      );
+    },
+  });
+}
+
+/** After a new analysis run or pin change: refresh the Outputs list for one project. */
+export function invalidateProjectOutputs(client: QueryClient, projectId: string): Promise<void> {
+  return client.invalidateQueries({
+    predicate: query => {
+      const key = query.queryKey;
+      return (
+        Array.isArray(key) &&
+        key[0] === projectQueryKeys.root[0] &&
+        key[1] === 'outputs' &&
+        key[2] === projectId
+      );
+    },
+  });
 }

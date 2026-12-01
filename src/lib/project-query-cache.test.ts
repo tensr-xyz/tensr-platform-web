@@ -1,7 +1,9 @@
 import { QueryClient } from '@tanstack/react-query';
 import {
   invalidateDatasetColumns,
+  invalidateDatasetSheetPages,
   invalidateProjectData,
+  invalidateProjectOutputs,
   invalidateProjectOverview,
   invalidateProjectSessions,
   invalidateReportDocument,
@@ -37,6 +39,7 @@ describe('projectQueryKeys', () => {
     expect(PROJECT_STALE_MS.report).toBe(10_000);
     expect(PROJECT_STALE_MS.page).toBe(60_000);
     expect(PROJECT_STALE_MS.details).toBe(60_000);
+    expect(PROJECT_STALE_MS.outputs).toBe(30_000);
     expect(PROJECT_STALE_MS.session).toBe(Number.POSITIVE_INFINITY);
   });
 
@@ -52,9 +55,32 @@ describe('projectQueryKeys', () => {
     expect(projectQueryKeys.workspaceDatasets()).toEqual(['project-data', 'workspaceDatasets']);
   });
 
+  it('keys Outputs and Responses sheet pages under the shared root', () => {
+    expect(projectQueryKeys.outputs('study-a')).toEqual(['project-data', 'outputs', 'study-a', '']);
+    expect(projectQueryKeys.outputs('study-b', 'ds-1,ds-2')).toEqual([
+      'project-data',
+      'outputs',
+      'study-b',
+      'ds-1,ds-2',
+    ]);
+    expect(projectQueryKeys.sheetPage('wave-1', '0:50:[]')).toEqual([
+      'project-data',
+      'sheetPage',
+      'wave-1',
+      '0:50:[]',
+    ]);
+    expect(projectQueryKeys.sheetPage('wave-2', '100:50:[{"op":"eq"}]')).toEqual([
+      'project-data',
+      'sheetPage',
+      'wave-2',
+      '100:50:[{"op":"eq"}]',
+    ]);
+  });
+
   it('matches a project id anywhere in the key', () => {
     expect(matchesProjectId(projectQueryKeys.sessions('study'), 'study')).toBe(true);
     expect(matchesProjectId(projectQueryKeys.columns('ds'), 'study')).toBe(false);
+    expect(matchesProjectId(projectQueryKeys.outputs('study', 'a,b'), 'study')).toBe(true);
   });
 });
 
@@ -69,6 +95,12 @@ describe('project query invalidation', () => {
     client.setQueryData(projectQueryKeys.pageTable('d1', 'page-a', 'spec-1'), { rows: [] });
     client.setQueryData(projectQueryKeys.pageTable('d1', 'page-b', 'spec-2'), { rows: [] });
     client.setQueryData(projectQueryKeys.tableBook('d1', 'spec-1'), { ok: true });
+    client.setQueryData(projectQueryKeys.outputs('p1', 'd1'), { runs: [] });
+    client.setQueryData(projectQueryKeys.outputs('p1', 'd1,d2'), { runs: [] });
+    client.setQueryData(projectQueryKeys.outputs('p2', 'd9'), { runs: [] });
+    client.setQueryData(projectQueryKeys.sheetPage('d1', '0:50:[]'), { rows: [] });
+    client.setQueryData(projectQueryKeys.sheetPage('d1', '50:50:[]'), { rows: [] });
+    client.setQueryData(projectQueryKeys.sheetPage('d2', '0:50:[]'), { rows: [] });
   }
 
   it('invalidates one project and its listed datasets only', async () => {
@@ -79,6 +111,12 @@ describe('project query invalidation', () => {
     expect(client.getQueryState(projectQueryKeys.sessions('p1'))?.isInvalidated).toBe(true);
     expect(client.getQueryState(projectQueryKeys.columns('d1'))?.isInvalidated).toBe(true);
     expect(client.getQueryState(projectQueryKeys.reportDocument('d1'))?.isInvalidated).toBe(true);
+    expect(client.getQueryState(projectQueryKeys.sheetPage('d1', '0:50:[]'))?.isInvalidated).toBe(
+      true
+    );
+    expect(
+      client.getQueryState(projectQueryKeys.sheetPage('d2', '0:50:[]'))?.isInvalidated
+    ).toBeFalsy();
     expect(client.getQueryState(projectQueryKeys.overview('p2', 'd9'))?.isInvalidated).toBeFalsy();
   });
 
@@ -112,5 +150,31 @@ describe('project query invalidation', () => {
     expect(client.getQueryState(projectQueryKeys.overview('p2', 'd9'))?.isInvalidated).toBeFalsy();
     expect(client.getQueryState(projectQueryKeys.sessions('p1'))?.isInvalidated).toBe(true);
     expect(client.getQueryState(projectQueryKeys.columns('d1'))?.isInvalidated).toBe(true);
+  });
+
+  it('invalidates every Outputs fileKey for one project only', async () => {
+    const client = new QueryClient();
+    seed(client);
+    await invalidateProjectOutputs(client, 'p1');
+    expect(client.getQueryState(projectQueryKeys.outputs('p1', 'd1'))?.isInvalidated).toBe(true);
+    expect(client.getQueryState(projectQueryKeys.outputs('p1', 'd1,d2'))?.isInvalidated).toBe(true);
+    expect(client.getQueryState(projectQueryKeys.outputs('p2', 'd9'))?.isInvalidated).toBeFalsy();
+    expect(client.getQueryState(projectQueryKeys.sessions('p1'))?.isInvalidated).toBeFalsy();
+  });
+
+  it('invalidates every Responses sheet page for one dataset only', async () => {
+    const client = new QueryClient();
+    seed(client);
+    await invalidateDatasetSheetPages(client, 'd1');
+    expect(client.getQueryState(projectQueryKeys.sheetPage('d1', '0:50:[]'))?.isInvalidated).toBe(
+      true
+    );
+    expect(client.getQueryState(projectQueryKeys.sheetPage('d1', '50:50:[]'))?.isInvalidated).toBe(
+      true
+    );
+    expect(
+      client.getQueryState(projectQueryKeys.sheetPage('d2', '0:50:[]'))?.isInvalidated
+    ).toBeFalsy();
+    expect(client.getQueryState(projectQueryKeys.columns('d1'))?.isInvalidated).toBeFalsy();
   });
 });
