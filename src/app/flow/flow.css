@@ -15921,6 +15921,20 @@ button.audience-op {
   color: var(--color-ink);
 }
 
+.deck-setup-label {
+  margin: 8px 0 0;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--color-muted);
+}
+
+.deck-competitive-set {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .deck-setup-field {
   display: flex;
   align-items: center;

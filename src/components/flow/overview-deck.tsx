@@ -142,6 +142,10 @@ export type OverviewBuildRequest = {
   footnote: boolean;
   hideLow: boolean;
   lowBaseThreshold: number;
+  /** Highlight brand/title on the reach slide (Paper 8a). */
+  highlightAnswer?: string;
+  /** Competitive set for the reach slide; empty = every title (Paper 8a). */
+  competitiveSet?: string[];
   /** When set, build one PowerPoint recipe per selected group value. */
   perMarket?: { groupColumn: string; values: string[] };
 };
@@ -329,6 +333,8 @@ export function OverviewDeck({
   projectLabel,
   dataLabel,
   weightLabel,
+  reachTitles,
+  projectHighlight,
   onReplaceTemplate,
   onBuild,
   onClose,
@@ -347,6 +353,10 @@ export function OverviewDeck({
   dataLabel?: string;
   /** Active weight label, when the project has one. */
   weightLabel?: string;
+  /** Reach-set title labels for the competitive-set picker (Paper 8a). */
+  reachTitles?: string[];
+  /** Project highlighted answer, used as the default highlight title. */
+  projectHighlight?: string;
   onReplaceTemplate?: () => void;
   onBuild?: (
     request: OverviewBuildRequest,
@@ -372,6 +382,42 @@ export function OverviewDeck({
   const [footnote, setFootnote] = useState(true);
   const [hideLow, setHideLow] = useState(false);
   const [perMarket, setPerMarket] = useState(Boolean(datasetId));
+  const [loadedReachTitles, setLoadedReachTitles] = useState<string[]>([]);
+  const titleOptions = useMemo(
+    () =>
+      [...(reachTitles || []), ...loadedReachTitles]
+        .map(label => String(label || '').trim())
+        .filter(Boolean)
+        .filter((label, index, all) => all.indexOf(label) === index),
+    [reachTitles, loadedReachTitles]
+  );
+  const [highlightAnswer, setHighlightAnswer] = useState(() =>
+    String(projectHighlight || '').trim()
+  );
+  const [competitivePicked, setCompetitivePicked] = useState<Record<string, boolean>>({});
+  const [competitiveTouched, setCompetitiveTouched] = useState(false);
+  useEffect(() => {
+    if (!highlightAnswer && projectHighlight) {
+      setHighlightAnswer(String(projectHighlight).trim());
+    }
+  }, [projectHighlight, highlightAnswer]);
+  useEffect(() => {
+    if (competitiveTouched || !titleOptions.length) return;
+    // Default: every title in the reach set is selected (Paper 8a).
+    const next: Record<string, boolean> = {};
+    titleOptions.forEach(label => {
+      next[label] = true;
+    });
+    setCompetitivePicked(next);
+  }, [titleOptions, competitiveTouched]);
+  const competitiveSet = useMemo(() => {
+    if (!titleOptions.length) return [] as string[];
+    if (!competitiveTouched) return [] as string[];
+    const selected = titleOptions.filter(label => competitivePicked[label] !== false);
+    // Empty selection or all selected → API treats as the full set.
+    if (!selected.length || selected.length === titleOptions.length) return [];
+    return selected;
+  }, [titleOptions, competitivePicked, competitiveTouched]);
   const initial = useMemo(
     () =>
       withOverviewSlideSupport(slides || OVERVIEW_SLIDES, audience || '', {
@@ -437,6 +483,20 @@ export function OverviewDeck({
         const weight = String(body.active_weight_label || '').trim();
         if (weight) setMetaWeightLabel(weight);
         const file = String(body.original_filename || body.filename || '').trim();
+        const reachLike =
+          /\b(reach|readership|past\s+\d+\s+days|last\s+\d+\s+days|read or used|titles?\s+read|brand)\b/i;
+        const titles = (body.columns || [])
+          .map(col => String(col.label || col.name || '').trim())
+          .filter(label => label && reachLike.test(label))
+          .map(label => {
+            // Prefer the brand/title before a shared stem ("Alpha Daily · Past 30 days…").
+            const cut = label.split(/\s*[·|~]\s*|\s+[-–—]\s+/)[0]?.trim() || label;
+            const short = cut.replace(/\s*\([^)]*(?:reach|brand|total)[^)]*\)\s*/gi, '').trim();
+            return short || cut || label;
+          })
+          .filter((label, index, all) => all.indexOf(label) === index)
+          .slice(0, 24);
+        if (titles.length) setLoadedReachTitles(titles);
         if (file) setMetaDataLabel(file);
       })
       .catch(() => {
@@ -584,6 +644,10 @@ export function OverviewDeck({
           footnote,
           hideLow,
           lowBaseThreshold: LOW_BASE_THRESHOLD,
+          ...((highlightAnswer.trim() || titleOptions[0] || '').trim()
+            ? { highlightAnswer: (highlightAnswer.trim() || titleOptions[0] || '').trim() }
+            : {}),
+          ...(competitiveSet.length ? { competitiveSet } : {}),
           ...(perMarket ? { perMarket: { groupColumn, values } } : {}),
         },
         {
@@ -720,6 +784,68 @@ export function OverviewDeck({
           Each slide uses the template&apos;s own layout and placeholders. Charts and tables stay
           editable in PowerPoint.
         </p>
+      </section>
+      <section className="deck-setup-section">
+        <h3>Reach and profile</h3>
+        <label className="deck-setup-label" htmlFor="overview-highlight-title">
+          Highlight title
+        </label>
+        {titleOptions.length ? (
+          <ChoiceSelect
+            aria-label="Highlight title"
+            className="flow-input deck-setup-field"
+            value={highlightAnswer || titleOptions[0] || ''}
+            onValueChange={value => {
+              setHighlightAnswer(value);
+              setSaved(false);
+            }}
+            options={titleOptions.map(label => ({ value: label, label }))}
+          />
+        ) : (
+          <Input
+            aria-label="Highlight title"
+            className="flow-input deck-setup-field"
+            value={highlightAnswer}
+            placeholder="Highest reach title (default)"
+            onChange={event => {
+              setHighlightAnswer(event.target.value);
+              setSaved(false);
+            }}
+          />
+        )}
+        <p className="flow-muted">
+          {projectHighlight && highlightAnswer === projectHighlight
+            ? 'From project · change'
+            : 'Defaults to the highest-reach title when blank'}
+        </p>
+        <p className="deck-setup-label">Competitive set</p>
+        {titleOptions.length ? (
+          <div className="deck-competitive-set">
+            {titleOptions
+              .filter(label => label !== (highlightAnswer || titleOptions[0]))
+              .map(label => (
+                <label key={label} className="deck-check">
+                  <Checkbox
+                    checked={competitivePicked[label] !== false}
+                    onCheckedChange={on => {
+                      setCompetitiveTouched(true);
+                      setCompetitivePicked(current => ({
+                        ...current,
+                        [label]: on === true,
+                      }));
+                      setSaved(false);
+                    }}
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            <p className="flow-muted">Defaults to every title in the reach set</p>
+          </div>
+        ) : (
+          <p className="flow-muted">Defaults to every title in the reach set</p>
+        )}
+        <p className="deck-setup-label">Profile themes</p>
+        <p className="flow-muted">Auto-picked from the strongest significant sections</p>
       </section>
       <section className="deck-setup-section">
         <h3>On every slide</h3>

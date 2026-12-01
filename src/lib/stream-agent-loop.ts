@@ -75,6 +75,8 @@ function processSseLine(
     result: AgentLoopResponse | null;
     timeout: AgentLoopResponse | null;
     draft: { text: string; status: string } | null;
+    /** Session id from the SSE `session` event — needed when the hop cuts before a result. */
+    sessionId?: string | null;
   }
 ) {
   const trimmed = line.trim();
@@ -102,6 +104,7 @@ function processSseLine(
   }
 
   if (payload.type === 'session' && payload.session_id) {
+    acc.sessionId = payload.session_id;
     handlers.onSession?.(payload.session_id);
     return;
   }
@@ -318,10 +321,12 @@ export async function streamAgentLoop(
     result: AgentLoopResponse | null;
     timeout: AgentLoopResponse | null;
     draft: { text: string; status: string } | null;
+    sessionId?: string | null;
   } = {
     result: null,
     timeout: null,
     draft: null,
+    sessionId: params.sessionId ?? null,
   };
 
   try {
@@ -330,8 +335,12 @@ export async function streamAgentLoop(
       if (!pending) pending = reader.read();
       const winner = await nextStreamRead(pending, handlers.recover ? STREAM_QUIET_MS : 0);
       if (winner === 'quiet') {
+        // TEN-277: a mid-lookup / steps-only save is not finished — keep the hop
+        // open for keepalives instead of cancelling on "did not finish".
         const saved = await readSavedTurn(handlers);
-        if (saved) acc.result = saved;
+        if (saved && !isUnfinishedStreamStub(saved) && saved.status !== 'continuing') {
+          acc.result = saved;
+        }
         continue;
       }
       pending = null;
@@ -403,15 +412,18 @@ export async function streamAgentLoop(
     };
   }
 
+  const liveSessionId = acc.sessionId || params.sessionId || acc.result?.session_id || undefined;
+
   // TEN-277: a soft "did not finish" envelope (or empty close) means the hop is
   // still alive — recover the saved turn or resume the same session. Never keep
-  // that stub while the run can still land.
+  // that stub while the run can still land. Lookup-only tool_results / steps do
+  // not count as finished (Looking up variables with no table).
   if (acc.result && isUnfinishedStreamStub(acc.result)) {
     const saved = await readSavedTurn(handlers);
     if (saved && !isUnfinishedStreamStub(saved)) {
       acc.result = saved;
     } else if (params.agentVersion === 'v2') {
-      const sessionId = acc.result.session_id ?? params.sessionId ?? undefined;
+      const sessionId = acc.result.session_id ?? liveSessionId ?? saved?.session_id ?? undefined;
       if (sessionId) {
         handlers.onProgress?.({
           type: 'progress',
@@ -437,7 +449,10 @@ export async function streamAgentLoop(
     const saved = await readSavedTurn(handlers);
     if (saved && !isUnfinishedStreamStub(saved)) {
       acc.result = saved;
-    } else if (params.agentVersion === 'v2' && (params.sessionId || saved?.session_id)) {
+    } else if (
+      params.agentVersion === 'v2' &&
+      (liveSessionId || saved?.session_id || params.sessionId)
+    ) {
       handlers.onProgress?.({
         type: 'progress',
         step: 'keepalive',
@@ -446,7 +461,7 @@ export async function streamAgentLoop(
       acc.result = {
         status: 'continuing',
         mode: params.mode,
-        session_id: params.sessionId ?? saved?.session_id ?? undefined,
+        session_id: liveSessionId ?? saved?.session_id ?? params.sessionId ?? undefined,
         answer_markdown: CONTINUING_TURN_ANSWER,
         tool_results: saved?.tool_results,
       };
@@ -490,7 +505,7 @@ export async function streamAgentLoop(
         message: '',
         resume: true,
         approvedBatch: null,
-        sessionId: acc.result.session_id ?? params.sessionId,
+        sessionId: acc.result.session_id ?? liveSessionId ?? params.sessionId,
         resumeHops: hops,
       },
       handlers
@@ -500,12 +515,38 @@ export async function streamAgentLoop(
   return withVisibleAnswer(acc.result);
 }
 
+function hasFinishedAnalysisResult(result: AgentLoopResponse): boolean {
+  return (result.tool_results || []).some(item => {
+    const row = item as {
+      procedure?: unknown;
+      analysis_type?: unknown;
+      name?: unknown;
+      summary?: { line?: unknown } | null;
+      result?: { summary?: { line?: unknown } | null } | null;
+    };
+    const procedure = String(row.procedure || row.analysis_type || row.name || '').trim();
+    if (!procedure || procedure === 'search_variables') return false;
+    const line = String(row.summary?.line || row.result?.summary?.line || '').trim();
+    return Boolean(line);
+  });
+}
+
 function isUnfinishedStreamStub(result: AgentLoopResponse): boolean {
   if (result.status === 'continuing') return false;
-  if (result.tool_results?.length) return false;
+  // Finished analysis rows beat an unfinished stub; lookup-only hits do not.
+  if (hasFinishedAnalysisResult(result)) return false;
   const answer = (result.answer_markdown || '').trim();
-  if (!answer) return result.status === 'error';
-  return /the reply did not finish/i.test(answer);
+  if (!answer) return result.status === 'error' || result.status === 'ok';
+  if (/the reply did not finish/i.test(answer)) return true;
+  if (/still running|nothing has been reported yet/i.test(answer)) return true;
+  // Lookup / tools-ran denial with no table is still resumable mid-turn.
+  if (
+    /usable answer from the steps that ran|did not produce a usable answer/i.test(answer) &&
+    !hasFinishedAnalysisResult(result)
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function isGatewayBusyPlaceholder(result: AgentLoopResponse): boolean {

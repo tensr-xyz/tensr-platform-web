@@ -6103,6 +6103,8 @@ function ReportScreen({
         footnote: recipe.footnote,
         hide_low: recipe.hideLow,
         low_base_threshold: recipe.lowBaseThreshold,
+        ...(recipe.highlightAnswer ? { highlight_answer: recipe.highlightAnswer } : {}),
+        ...(recipe.competitiveSet?.length ? { competitive_set: recipe.competitiveSet } : {}),
       };
       const { exportOverviewDeckAndDownload } = await import('@/lib/office-deck-job');
       const stem =
