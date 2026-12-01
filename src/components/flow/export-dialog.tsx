@@ -378,9 +378,9 @@ export function filterUserSavedTableRows(
 
 /**
  * Spec ids known to be automated deck / overview working copies on the list.
- * Report pages that only link these must not inflate the banner book — deck
- * builds write every insight into the Report document, and those scratch
- * tables are not "user saved" membership.
+ * Kept for callers that need the scratch set; membership itself no longer
+ * unions Report pages (deck builds write every insight into the Report, and
+ * unmatched report ids were re-admitting those scratch tables).
  */
 export function automatedTableSpecIds(listRows?: SavedTableListRow[] | null): Set<string> {
   const out = new Set<string>();
@@ -393,27 +393,21 @@ export function automatedTableSpecIds(listRows?: SavedTableListRow[] | null): Se
 }
 
 /**
- * Banner-book membership for Overview: user-saved / imported rows, plus Report
- * pages that are not deck/overview working copies. Same set drives the card
- * count and Download. Automated origins stay out even when a deck put them on
- * the Report.
+ * Banner-book membership for Overview: user-saved / imported rows only.
+ * Same set drives the card count and Download. Report pages are ignored —
+ * deck/overview builds put scratch tables on the Report, and admitting
+ * report-only ids (or ids whose origin marker was missing) ballooned the book.
  */
 export function bannerBookMembershipIds(args: {
   listRows?: SavedTableListRow[] | null;
+  /** Ignored: Report links are not membership (deck scratch lives there). */
   reportDocument?: { pages?: unknown } | null;
+  /** Ignored: kept so older call sites still type-check. */
   reportSpecIds?: Array<string | null | undefined>;
 }): string[] {
-  const fromLists = filterUserSavedTableRows(args.listRows).map(row => row.spec_id || row.id);
-  const scratch = automatedTableSpecIds(args.listRows);
-  const fromReport = (
-    args.reportSpecIds?.length
-      ? args.reportSpecIds
-      : tableSpecIdsFromReportDocument(args.reportDocument)
-  ).filter(id => {
-    const key = String(id || '').trim();
-    return Boolean(key) && !scratch.has(key);
-  });
-  return uniqueSpecIds([...fromLists, ...fromReport]);
+  void args.reportDocument;
+  void args.reportSpecIds;
+  return uniqueSpecIds(filterUserSavedTableRows(args.listRows).map(row => row.spec_id || row.id));
 }
 
 /** Merge table lists so origin markers from either source still exclude scratch. */
@@ -440,11 +434,10 @@ export function mergeSavedTableListRows(
 }
 
 /**
- * Every user-saved table id for a banner book, plus Report-linked ids that are
- * not deck/overview scratch. Dataset list first; project list when the dataset
- * route fails or returns no user saves. Origin markers from both lists are
- * kept so Report pages written by a deck cannot balloon the book after a
- * project-list fallback.
+ * Every user-saved table id for a banner book. Dataset list first; project list
+ * when the dataset route fails or returns no user saves. Origin markers from
+ * both lists are merged so deck/overview scratch never counts. Report pages are
+ * not consulted — they are written by automated builds and are not membership.
  */
 export async function everySavedTableSpecIds(
   datasetId: string,
@@ -470,19 +463,7 @@ export async function everySavedTableSpecIds(
     }
   }
   const listRows = mergeSavedTableListRows(datasetRows, projectRows);
-  let reportDocument: { pages?: unknown } | null = null;
-  try {
-    const stored = await flowJson<{
-      document?: { pages?: unknown } | null;
-      has_document?: boolean;
-    }>(`/datasets/${datasetId}/report/document`);
-    if (stored.has_document && stored.document) {
-      reportDocument = stored.document;
-    }
-  } catch {
-    /* Report is optional; user-saved rows alone are enough. */
-  }
-  return bannerBookMembershipIds({ listRows, reportDocument });
+  return bannerBookMembershipIds({ listRows });
 }
 
 /** Banner book Excel: prefer Report page tables (selected pages), else every saved table. */
