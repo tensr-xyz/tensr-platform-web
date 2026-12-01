@@ -96,11 +96,19 @@ describe('decimal display', () => {
   it('uses the project decimals for percents, and whole numbers for counts, means at 2 dp, weighted n at 0', () => {
     expect(formatDecimalText('31.400%', 1, 'Valid Percent')).toBe('31.4%');
     expect(formatDecimalText('31.400', 1, 'Valid %')).toBe('31.4');
-    expect(formatDecimalText('12.000', 1, 'Percent')).toBe('12');
-    expect(formatDecimalText('12.000', 1, '%')).toBe('12');
+    // Percents keep project decimals so 23.0% sits next to 53.3%, not mixed precision.
+    expect(formatDecimalText('12.000', 1, 'Percent')).toBe('12.0');
+    expect(formatDecimalText('12.000', 1, '%')).toBe('12.0');
     expect(formatDecimalText('28.200', 1, '% promoters')).toBe('28.2');
+    expect(formatDecimalText('23.0%', 1, 'Reach')).toBe('23.0%');
+    expect(formatDecimalText('53.3%', 1, 'Incremental')).toBe('53.3%');
+    expect(formatDecimalText('87.0%', 1, 'Reach')).toBe('87.0%');
     expect(formatDecimalText('57.000', 1, 'Frequency')).toBe('57');
     expect(formatDecimalText('57.000', 1, 'Count')).toBe('57');
+    // TURF mean frequency is a mean, not a count Frequency column.
+    expect(formatDecimalText('1.539', 1, 'Mean frequency')).toBe('1.54');
+    expect(formatDecimalText('0.550', 1, 'Mean frequency')).toBe('0.55');
+    expect(formatDecimalText('1.200', 1, 'Mean frequency')).toBe('1.20');
     expect(formatDecimalText('3.534', 1, 'Mean')).toBe('3.53');
     expect(formatDecimalText('1.100', 1, 'SD')).toBe('1.10');
     expect(formatDecimalText('251.200', 1, 'Weighted n')).toBe('251');
