@@ -1178,7 +1178,20 @@ function bannerRecord(record: Record<string, unknown>): boolean {
   );
 }
 
-/** Turn a banner book into the same column grid the chat summary.screen carries. */
+/** True when a banner leaf is the universe Total column (not an audience or demo). */
+function isTotalBannerLeaf(column: { id?: unknown; label?: unknown }): boolean {
+  const id = cell(column.id).toLowerCase();
+  const label = cell(column.label).toLowerCase();
+  return id === 'total' || label === 'total';
+}
+
+/**
+ * Chat grid for a banner book (Paper 14b): every leaf gets a % column first,
+ * then 000s / Index after those shares. Total never carries 000s or Index
+ * (universe belongs in the footnote; Total index is always 100). A single
+ * non-Total leaf uses short headers "000s" / "Index"; several named leaves
+ * keep the leaf label on those extra columns.
+ */
 function bannerBookTable(record: Record<string, unknown>): RunTable | null {
   const columns = Array.isArray(record.banner_columns)
     ? record.banner_columns.filter(
@@ -1201,14 +1214,13 @@ function bannerBookTable(record: Record<string, unknown>): RunTable | null {
   for (const row of valueRows) {
     for (const item of Array.isArray(row.cells) ? row.cells : []) {
       if (!item || typeof item !== 'object') continue;
-      const cell = item as Record<string, unknown>;
-      if (typeof cell.projected_thousands === 'number') hasProjected = true;
-      if (typeof cell.index === 'number') hasIndex = true;
+      const cellItem = item as Record<string, unknown>;
+      if (typeof cellItem.projected_thousands === 'number') hasProjected = true;
+      if (typeof cellItem.index === 'number') hasIndex = true;
     }
   }
   const audienceLabel = cell(record.audience_label);
-  const headers = ['Item'];
-  for (const column of columns) {
+  const leafMeta = columns.map(column => {
     const banner = column as {
       id?: unknown;
       label?: unknown;
@@ -1225,12 +1237,44 @@ function bannerBookTable(record: Record<string, unknown>): RunTable | null {
         },
         audienceLabel
       ) || 'Total';
-    headers.push(columns.length === 1 && heading.toLowerCase() === 'total' ? '%' : `${heading} %`);
+    return {
+      id: cell(banner.id) || 'total',
+      heading,
+      isTotal: isTotalBannerLeaf(banner),
+    };
+  });
+  const nonTotal = leafMeta.filter(leaf => !leaf.isTotal);
+  // 000s / Index ride on non-Total leaves; lone Total still shows them (single-column reach).
+  const statLeaves = nonTotal.length ? nonTotal : leafMeta;
+  const shortStatHeaders = nonTotal.length === 1;
+  const headers = ['Item'];
+  for (const leaf of leafMeta) {
+    headers.push(
+      leafMeta.length === 1 && leaf.heading.toLowerCase() === 'total' ? '%' : `${leaf.heading} %`
+    );
+  }
+  type StatCol = { leafId: string; kind: 'projected' | 'index' };
+  const statCols: StatCol[] = [];
+  for (const leaf of statLeaves) {
     if (hasProjected) {
-      headers.push(columns.length === 1 ? 'People (000s)' : `${heading} (000s)`);
+      headers.push(
+        shortStatHeaders
+          ? '000s'
+          : leafMeta.length === 1
+            ? 'People (000s)'
+            : `${leaf.heading} (000s)`
+      );
+      statCols.push({ leafId: leaf.id, kind: 'projected' });
     }
     if (hasIndex) {
-      headers.push(columns.length === 1 ? 'Index vs total' : `${heading} index`);
+      headers.push(
+        shortStatHeaders
+          ? 'Index'
+          : leafMeta.length === 1
+            ? 'Index vs total'
+            : `${leaf.heading} index`
+      );
+      statCols.push({ leafId: leaf.id, kind: 'index' });
     }
   }
   const blank = Array.from({ length: headers.length - 1 }, () => '');
@@ -1255,22 +1299,24 @@ function bannerBookTable(record: Record<string, unknown>): RunTable | null {
       : [];
     const byId = new Map(cells.map(item => [cell(item.banner_id), item]));
     const line = [label];
-    columns.forEach((column, index) => {
-      const item = byId.get(cell(column.id)) || cells[index] || {};
+    leafMeta.forEach((leaf, index) => {
+      const item = byId.get(leaf.id) || cells[index] || {};
       const percent =
         typeof item.percent === 'number' && Number.isFinite(item.percent)
           ? `${item.percent.toFixed(1)}%`
           : '—';
       line.push(percent);
-      if (hasProjected) {
+    });
+    for (const stat of statCols) {
+      const item = byId.get(stat.leafId) || {};
+      if (stat.kind === 'projected') {
         const projected = item.projected_thousands;
         line.push(
           typeof projected === 'number' && Number.isFinite(projected)
             ? formatProjectedThousands(projected)
             : '—'
         );
-      }
-      if (hasIndex) {
+      } else {
         const indexValue = item.index;
         line.push(
           typeof indexValue === 'number' && Number.isFinite(indexValue)
@@ -1278,7 +1324,7 @@ function bannerBookTable(record: Record<string, unknown>): RunTable | null {
             : '—'
         );
       }
-    });
+    }
     matrix.push(line);
   }
   if (!matrix.length) return null;

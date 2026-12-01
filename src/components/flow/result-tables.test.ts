@@ -1095,6 +1095,81 @@ describe('result tables', () => {
     expect(fromMultiStub.tables[0].rows[0].slice(1)).toEqual(['', '']);
   });
 
+  it('TEN-192 / Paper 14b: chat grid puts all % first, then 000s/Index off Total', () => {
+    // Three shapes: Total+audience, lone Total, Total+several role leaves.
+    const cases = [
+      {
+        name: 'total+audience',
+        audience_label: 'Board buyers',
+        banner_columns: [
+          { id: 'total', label: 'Total' },
+          { id: 'audience', label: 'Board buyers' },
+        ],
+        cells: [
+          { banner_id: 'total', percent: 14.2, projected_thousands: 105700, index: 100 },
+          { banner_id: 'audience', percent: 53.3, projected_thousands: 2569.9, index: 230.4 },
+        ],
+        expectColumns: ['Item', 'Total %', 'Board buyers %', '000s', 'Index'],
+        expectRow: ['North Press', '14.2%', '53.3%', '2,570', '230'],
+      },
+      {
+        name: 'lone total',
+        audience_label: '',
+        banner_columns: [{ id: 'total', label: 'Total' }],
+        cells: [{ banner_id: 'total', percent: 41.2, projected_thousands: 102.6, index: 100 }],
+        expectColumns: ['Item', '%', 'People (000s)', 'Index vs total'],
+        expectRow: ['Harbour Daily', '41.2%', '103', '100'],
+      },
+      {
+        name: 'total+role leaves',
+        audience_label: '',
+        banner_columns: [
+          { id: 'total', label: 'Total' },
+          { id: 'role:c', label: 'C-suite' },
+          { id: 'role:b', label: 'Decision makers' },
+        ],
+        cells: [
+          { banner_id: 'total', percent: 12.0, projected_thousands: 900, index: 100 },
+          { banner_id: 'role:c', percent: 28.5, projected_thousands: 410.2, index: 238 },
+          { banner_id: 'role:b', percent: 19.1, projected_thousands: 220.4, index: 159 },
+        ],
+        expectColumns: [
+          'Item',
+          'Total %',
+          'C-suite %',
+          'Decision makers %',
+          'C-suite (000s)',
+          'C-suite index',
+          'Decision makers (000s)',
+          'Decision makers index',
+        ],
+        expectRow: ['Cedar Weekly', '12.0%', '28.5%', '19.1%', '410', '238', '220', '159'],
+      },
+    ] as const;
+
+    for (const sample of cases) {
+      const view = resultViewFromToolResults({
+        op: 'banner_table',
+        result: {
+          title: `Reach · ${sample.name}`,
+          audience_label: sample.audience_label || undefined,
+          banner_columns: sample.banner_columns,
+          rows: [
+            {
+              kind: 'value',
+              label: `${sample.expectRow[0]} ~ Past 30 days reach`,
+              cells: sample.cells,
+            },
+          ],
+        },
+      });
+      expect(view.tables[0].columns).toEqual([...sample.expectColumns]);
+      expect(view.tables[0].rows[0]).toEqual([...sample.expectRow]);
+      expect(view.tables[0].columns.some(column => /^Total \(000s\)$/i.test(column))).toBe(false);
+      expect(view.tables[0].columns.some(column => /^Total index$/i.test(column))).toBe(false);
+    }
+  });
+
   it('shows the new column and not a preview of the whole file', () => {
     const view = resultViewFromToolResults({
       derived: {
