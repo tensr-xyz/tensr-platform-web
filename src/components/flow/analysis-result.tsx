@@ -52,6 +52,7 @@ export function AnalysisResult({
   audience,
   onStandoutAddProfileSlide,
   onStandoutCompare,
+  standoutCompareAudienceLabel,
 }: {
   lead?: string;
   tables: RunTable[];
@@ -71,6 +72,7 @@ export function AnalysisResult({
   audience?: string;
   onStandoutAddProfileSlide?: () => void;
   onStandoutCompare?: () => void;
+  standoutCompareAudienceLabel?: string;
 }) {
   const [places, setPlaces] = useState(() =>
     typeof window === 'undefined' ? 1 : loadOutputPreferences().decimalPlaces
@@ -359,6 +361,7 @@ export function AnalysisResult({
             panel={standout}
             onAddProfileSlide={onStandoutAddProfileSlide}
             onCompare={onStandoutCompare}
+            compareAudienceLabel={standoutCompareAudienceLabel}
           />
         </div>
       ) : null}

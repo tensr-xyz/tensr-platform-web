@@ -129,10 +129,13 @@ export function StandoutStatsPanel({
   panel,
   onAddProfileSlide,
   onCompare,
+  compareAudienceLabel,
 }: {
   panel: StandoutPanelData;
   onAddProfileSlide?: () => void;
   onCompare?: () => void;
+  /** When set, the compare chip names that audience (Paper 14a "Compare with …"). */
+  compareAudienceLabel?: string;
 }) {
   const [showAll, setShowAll] = useState(false);
   const themes = useMemo(() => {
@@ -209,7 +212,7 @@ export function StandoutStatsPanel({
             onClick={() => onCompare?.()}
             disabled={!onCompare}
           >
-            Compare with another audience
+            {standoutCompareActionLabel(compareAudienceLabel)}
           </Button>
         </div>
       </div>
@@ -219,4 +222,69 @@ export function StandoutStatsPanel({
 
 export function standoutMetaLine(panel: StandoutPanelData): string {
   return metaLine(panel);
+}
+
+/** Audience label for follow-up prompts — never empty, never a code. */
+export function standoutAudienceForFollowUp(panel: StandoutPanelData | undefined | null): string {
+  const fromPanel = String(panel?.audience_label || panel?.audience_definition || '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  return fromPanel || 'this audience';
+}
+
+/**
+ * Paper 14a "Add profile slide to deck" → chat follow-up (TEN-269 / TEN-206).
+ * General wording; the agent builds the overview profile slide for this audience.
+ */
+export function standoutAddProfileSlidePrompt(audienceLabel: string): string {
+  const audience = String(audienceLabel || '').trim() || 'this audience';
+  return `Add a profile slide for ${audience} to the deck, using the standout stats we just found.`;
+}
+
+/**
+ * Paper 14a compare action → chat follow-up. When another audience label is
+ * known (e.g. a saved audience), name it; otherwise ask the person to pick one.
+ */
+export function standoutComparePrompt(audienceLabel: string, compareWith?: string): string {
+  const audience = String(audienceLabel || '').trim() || 'this audience';
+  const other = String(compareWith || '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  if (other) {
+    return `Compare ${audience} with ${other}: show standout stats for both and the biggest differences.`;
+  }
+  return `Compare ${audience} with another audience: ask which audience to use, then show standout stats for both and the biggest differences.`;
+}
+
+/** Button label matching Paper 14a ("Compare with UK HNW" when named). */
+export function standoutCompareActionLabel(compareWith?: string): string {
+  const other = String(compareWith || '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  return other ? `Compare with ${other}` : 'Compare with another audience';
+}
+
+/**
+ * Pick a contrasting saved-audience label for the compare chip. Skips the
+ * current standout audience (by label or definition stem).
+ */
+export function pickStandoutCompareAudience(
+  currentAudience: string,
+  savedLabels: string[]
+): string {
+  const current = String(currentAudience || '')
+    .trim()
+    .toLowerCase();
+  for (const raw of savedLabels) {
+    const label = String(raw || '')
+      .trim()
+      .replace(/\s+/g, ' ');
+    if (!label) continue;
+    const key = label.toLowerCase();
+    if (current && (key === current || current.includes(key) || key.includes(current))) {
+      continue;
+    }
+    return label;
+  }
+  return '';
 }
