@@ -1,7 +1,15 @@
 'use client';
 
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { shareRequest } from '@/components/flow/report-pins';
+import {
+  applyServerPins,
+  pinsFromRuns,
+  rememberReportRuns,
+  shareRequest,
+  type RunSummary,
+} from '@/components/flow/report-pins';
+import { outputRuns, uniqueRuns, type OutputRun } from '@/components/flow/report-output-runs';
+import { previewPageUrl } from '@/lib/dataset-open';
 import { flowJson } from '@/lib/flow-api';
 import { PROJECT_STALE_MS, projectQueryKeys } from '@/lib/project-query-cache';
 import { getSessionMe } from '@/lib/session-me-cache';
@@ -234,6 +242,24 @@ export async function prefetchProjectTab(
         retry: shouldRetryProjectQuery,
       })
     );
+    jobs.push(
+      client.prefetchQuery({
+        queryKey: projectQueryKeys.outputs(projectId, fileKey),
+        queryFn: async () => {
+          const files = fileKey
+            ? fileKey
+                .split(',')
+                .filter(Boolean)
+                .map(id => ({ id, name: id }))
+            : [];
+          const payload = await fetchProjectOutputs(projectId, files);
+          rememberReportRuns(projectId, payload.raw);
+          applyServerPins(projectId, pinsFromRuns(payload.raw));
+          return payload;
+        },
+        staleTime: PROJECT_STALE_MS.outputs,
+      })
+    );
     if (datasetId) {
       jobs.push(
         client.prefetchQuery({
@@ -246,6 +272,16 @@ export async function prefetchProjectTab(
         })
       );
     }
+  }
+  if (tab === 'responses' && datasetId) {
+    const pageKey = responsesSheetPageKey(0, 50);
+    jobs.push(
+      client.prefetchQuery({
+        queryKey: projectQueryKeys.sheetPage(datasetId, pageKey),
+        queryFn: () => fetchResponsesSheetPage(datasetId, 0, 50),
+        staleTime: PROJECT_STALE_MS.columns,
+      })
+    );
   }
   await Promise.all(jobs);
 }
@@ -524,4 +560,186 @@ export function useDatasetPreview(datasetId: string | undefined | null) {
     staleTime: PROJECT_STALE_MS.columns,
     refetchOnMount: false,
   });
+}
+
+export type ResponsesSheetPagePayload = {
+  columns: {
+    name?: string;
+    label?: string | null;
+    value_labels?: Record<string, string> | null;
+    measure?: string;
+    role?: string | null;
+    [key: string]: unknown;
+  }[];
+  headers: string[];
+  variableNames: string[];
+  rows: unknown[][];
+  n: number;
+};
+
+/** Stable page slot for the Responses sheet grid (offset + filter set + page size). */
+export function responsesSheetPageKey(offset: number, limit: number, filtersKey = '[]'): string {
+  return `${Math.max(0, offset)}:${Math.max(1, limit)}:${filtersKey}`;
+}
+
+export async function fetchResponsesSheetPage(
+  datasetId: string,
+  offset: number,
+  limit: number
+): Promise<ResponsesSheetPagePayload> {
+  const page = await flowJson<{
+    rows?: unknown[][];
+    headers?: string[];
+    variable_names?: string[];
+    n_rows?: number;
+    columns?: ResponsesSheetPagePayload['columns'];
+  }>(previewPageUrl(datasetId, offset, limit));
+  return {
+    columns: page.columns || [],
+    headers: page.headers || [],
+    variableNames: page.variable_names || [],
+    rows: page.rows || [],
+    n: page.n_rows || 0,
+  };
+}
+
+/**
+ * Responses sheet grid pages. Cached by dataset + page slot so tab switches and
+ * revisits paint from the shared query cache instead of a module Map.
+ */
+export function useResponsesSheetPage(
+  datasetId: string | undefined | null,
+  offset: number,
+  limit: number,
+  filtersKey = '[]',
+  enabled = true
+) {
+  const pageKey = responsesSheetPageKey(offset, limit, filtersKey);
+  return useQuery({
+    queryKey: projectQueryKeys.sheetPage(datasetId || '', pageKey),
+    queryFn: () => fetchResponsesSheetPage(datasetId || '', offset, limit),
+    enabled: Boolean(datasetId) && enabled,
+    staleTime: PROJECT_STALE_MS.columns,
+    refetchOnMount: false,
+    retry: (failureCount, error) => shouldRetryProjectQuery(failureCount, error),
+    retryDelay: attempt => (attempt === 0 ? 1200 : 2000),
+  });
+}
+
+export type ProjectOutputsPayload = {
+  raw: RunSummary[];
+  runs: OutputRun[];
+};
+
+export type ProjectOutputFile = { id: string; name: string };
+
+/** Joined dataset ids — same shape as the Report overview fileKey. */
+export function projectOutputsFileKey(files: ProjectOutputFile[]): string {
+  return files
+    .map(file => file.id)
+    .filter(Boolean)
+    .join(',');
+}
+
+/**
+ * Load the Outputs list once per project+files set. Prefer overview runs; fall
+ * back to per-file /runs when overview has none.
+ */
+export async function fetchProjectOutputs(
+  projectId: string,
+  files: ProjectOutputFile[]
+): Promise<ProjectOutputsPayload> {
+  const fileIds = files.map(file => file.id).filter(Boolean);
+  const nameById = new Map(files.map(file => [file.id, file.name]));
+  const overviewUrl = `/api/projects/${projectId}/overview${
+    fileIds.length ? `?dataset_ids=${encodeURIComponent(fileIds.join(','))}` : ''
+  }`;
+
+  const labelRuns = (raw: RunSummary[]): ProjectOutputsPayload => {
+    const labeled = outputRuns(raw).map(run => ({
+      ...run,
+      file: run.file || nameById.get(run.datasetId || '') || run.file,
+    }));
+    const runs = uniqueRuns(labeled).sort((left, right) =>
+      right.created_at.localeCompare(left.created_at)
+    );
+    return { raw, runs };
+  };
+
+  const loadPerFile = async (): Promise<ProjectOutputsPayload> => {
+    const rawRuns: RunSummary[] = [];
+    const pages = await Promise.all(
+      files.map(async file => {
+        const page = await flowJson<{ runs?: unknown[] }>(`/datasets/${file.id}/runs`);
+        rawRuns.push(...((page.runs || []) as RunSummary[]));
+        return outputRuns(page.runs || []).map(run => ({ ...run, file: file.name }));
+      })
+    );
+    const runs = uniqueRuns(pages.flat()).sort((left, right) =>
+      right.created_at.localeCompare(left.created_at)
+    );
+    return { raw: rawRuns, runs };
+  };
+
+  try {
+    const overview = await shareRequest(overviewUrl, () =>
+      flowJson<{ ok?: boolean; runs?: unknown[] }>(overviewUrl, {
+        signal: AbortSignal.timeout(30_000),
+      })
+    );
+    if (overview?.ok && Array.isArray(overview.runs) && overview.runs.length) {
+      return labelRuns(overview.runs as RunSummary[]);
+    }
+    return await loadPerFile();
+  } catch {
+    return await loadPerFile();
+  }
+}
+
+/** Seed / read the Outputs list under projectQueryKeys.outputs. */
+export function useProjectOutputs(
+  projectId: string | undefined | null,
+  files: ProjectOutputFile[],
+  enabled = true
+) {
+  const fileKey = projectOutputsFileKey(files);
+  return useQuery({
+    queryKey: projectQueryKeys.outputs(projectId || '', fileKey),
+    queryFn: async () => {
+      const payload = await fetchProjectOutputs(projectId || '', files);
+      if (projectId) {
+        rememberReportRuns(projectId, payload.raw);
+        applyServerPins(projectId, pinsFromRuns(payload.raw));
+      }
+      return payload;
+    },
+    enabled: Boolean(projectId) && enabled,
+    staleTime: PROJECT_STALE_MS.outputs,
+    refetchOnMount: false,
+    retry: shouldRetryProjectQuery,
+  });
+}
+
+/** Write overview runs into the Outputs query slot so the pane opens from cache. */
+export function seedProjectOutputs(
+  client: QueryClient,
+  projectId: string,
+  fileKey: string,
+  raw: RunSummary[],
+  files: ProjectOutputFile[] = []
+): ProjectOutputsPayload {
+  const nameById = new Map(files.map(file => [file.id, file.name]));
+  const labeled = outputRuns(raw).map(run => ({
+    ...run,
+    file: run.file || nameById.get(run.datasetId || '') || run.file,
+  }));
+  const payload: ProjectOutputsPayload = {
+    raw,
+    runs: uniqueRuns(labeled).sort((left, right) =>
+      right.created_at.localeCompare(left.created_at)
+    ),
+  };
+  client.setQueryData(projectQueryKeys.outputs(projectId, fileKey), payload);
+  rememberReportRuns(projectId, raw);
+  return payload;
 }

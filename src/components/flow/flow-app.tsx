@@ -94,12 +94,15 @@ import {
   ensureProjectDetail,
   ensureProjectMembers,
   ensureWorkspaceDatasets,
+  seedProjectOutputs,
   useDatasetColumns,
   useMe,
   usePrefetchProjectTab,
   useProjectOverview,
+  useResponsesSheetPage,
 } from '@/hooks/api/use-project-data';
 import {
+  invalidateDatasetSheetPages,
   invalidateProjectOverview,
   invalidateReportDocument,
   projectQueryKeys,
@@ -114,7 +117,6 @@ import {
   DATASET_VERSION_RESTORED_NOTE,
   showDatasetVersionUndoToast,
 } from '@/lib/dataset-version-undo';
-import { previewPageUrl } from '@/lib/dataset-open';
 import {
   codingDerivedDatasetIdFromToolResults,
   toolResultsSavedWorkingVersion,
@@ -3727,16 +3729,6 @@ function SidePanel({ datasetId }: { datasetId?: string }) {
   );
 }
 
-type CachedSheet = {
-  columns: FlowColumn[];
-  headers: string[];
-  variableNames: string[];
-  rows: unknown[][];
-  n: number;
-};
-
-const sheetPages = new Map<string, CachedSheet>();
-
 function fileChoices(
   rows: {
     dataset_id?: string;
@@ -3766,6 +3758,7 @@ function ResponsesScreen({
   onChanged?: () => void;
 }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [chosenId, setChosenId] = useState<string | null>(null);
   const projectKey = project?.id || '';
   const fallback = datasets.find(row => row.project_id === project?.id);
@@ -3819,6 +3812,8 @@ function ResponsesScreen({
   // The theme last reviewed reopens with its new counts once the coded version is in use.
   const [reopenTheme, setReopenTheme] = useState('');
   const filtersKey = JSON.stringify(filters);
+  const sheetOffset = filters.length ? 0 : pageOffset;
+  const sheetLimit = filters.length ? 1000 : pageSize;
   const sheetKey = `${datasetId || ''}:${pageOffset}:${filtersKey}`;
   const [valueFilter, setValueFilter] = useState<string | null>(null);
   const [anovaOpen, setAnovaOpen] = useState(false);
@@ -3841,6 +3836,13 @@ function ResponsesScreen({
   const sheetRef = useRef<HTMLDivElement>(null);
   const focusApplied = useRef('');
   const lineageRef = useRef<HTMLDivElement>(null);
+  const sheetQuery = useResponsesSheetPage(
+    datasetId,
+    sheetOffset,
+    sheetLimit,
+    filtersKey,
+    Boolean(datasetId) && (ready || Boolean(projectKey))
+  );
   useEffect(() => {
     if (surveyCell) setSide('evidence');
   }, [surveyCell]);
@@ -3850,61 +3852,38 @@ function ResponsesScreen({
   }, [evidenceSheet.focus]);
   useEffect(() => {
     if (!datasetId) {
+      setColumns([]);
+      setHeaders([]);
+      setVariableNames([]);
+      setPreview([]);
+      setRowTotal(0);
       setSheetPhase(ready && projectKey ? 'empty' : 'loading');
       return;
     }
-    let cancelled = false;
-    const cached = sheetPages.get(sheetKey);
-    if (cached) {
-      setColumns(cached.columns);
-      setHeaders(cached.headers);
-      setVariableNames(cached.variableNames);
-      setPreview(cached.rows);
-      setRowTotal(cached.n);
+    if (sheetQuery.data) {
+      const next = sheetQuery.data;
+      setColumns(next.columns as FlowColumn[]);
+      setHeaders(next.headers);
+      setVariableNames(next.variableNames);
+      setPreview(next.rows);
+      setRowTotal(next.n);
       setSheetPhase('ready');
-    } else {
-      setSheetPhase('loading');
+      return;
     }
-    const load = () =>
-      flowJson<{
-        rows?: unknown[][];
-        headers?: string[];
-        variable_names?: string[];
-        n_rows?: number;
-        columns?: FlowColumn[];
-      }>(
-        previewPageUrl(datasetId, filters.length ? 0 : pageOffset, filters.length ? 1000 : pageSize)
-      ).then(page => [{ columns: page.columns || [] }, page] as const);
-    const wait = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms));
-    void load()
-      .catch(() => wait(1200).then(load))
-      .then(([meta, page]) => {
-        if (cancelled) return;
-        const next = {
-          columns: meta.columns || [],
-          headers: page.headers || [],
-          variableNames: page.variable_names || [],
-          rows: page.rows || [],
-          n: page.n_rows || 0,
-        };
-        sheetPages.set(sheetKey, next);
-        setColumns(next.columns);
-        setHeaders(next.headers);
-        setVariableNames(next.variableNames);
-        setPreview(next.rows);
-        setRowTotal(next.n);
-        setSheetPhase('ready');
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setPreview([]);
-        setHeaders([]);
-        setSheetPhase('error');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [datasetId, pageOffset, ready, projectKey, sheetAttempt, filtersKey, sheetKey]);
+    if (sheetQuery.isError) {
+      setPreview([]);
+      setHeaders([]);
+      setSheetPhase('error');
+      return;
+    }
+    setSheetPhase('loading');
+  }, [datasetId, ready, projectKey, sheetQuery.data, sheetQuery.isError, sheetQuery.dataUpdatedAt]);
+  useEffect(() => {
+    if (!sheetAttempt) return;
+    void sheetQuery.refetch();
+    // sheetAttempt is the retry trigger; refetch identity is stable enough here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheetAttempt]);
   useEffect(() => {
     if (!datasetId) {
       setWeightColumns([]);
@@ -3992,7 +3971,8 @@ function ResponsesScreen({
     if (!nextId || !project?.id) return;
     setChosenId(nextId);
     setSheetNote(note);
-    sheetPages.clear();
+    void invalidateDatasetSheetPages(queryClient, previousId);
+    void invalidateDatasetSheetPages(queryClient, nextId);
     void flowJson(`/api/projects/${project.id}`, {
       method: 'PATCH',
       body: JSON.stringify({ active_dataset_id: nextId }),
@@ -4005,7 +3985,7 @@ function ResponsesScreen({
         onRestored: id => {
           setChosenId(id);
           setSheetNote(DATASET_VERSION_RESTORED_NOTE);
-          sheetPages.clear();
+          void invalidateDatasetSheetPages(queryClient, id);
           onChanged?.();
         },
       });
@@ -5800,6 +5780,16 @@ function ReportScreen({
       const runs = (overview.runs || []) as Parameters<typeof pinsFromRuns>[0];
       rememberReportRuns(projectId, runs);
       applyServerPins(projectId, pinsFromRuns(runs));
+      seedProjectOutputs(
+        queryClient,
+        projectId,
+        reportFileKey,
+        runs,
+        datasets
+          .filter(row => row.project_id === projectId)
+          .map(row => ({ id: datasetRowId(row), name: datasetFileLabel(row) }))
+          .filter(file => file.id)
+      );
       // Banner book card count must match Download: user-saved / imported only.
       // Report pages are ignored — deck builds put scratch tables there.
       const { bannerBookMembershipIds } = await import('@/components/flow/export-dialog');

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { SidePanel } from '@/components/flow/side-panel';
 import { Input } from '@/components/ui/input';
@@ -9,15 +10,7 @@ import { Skeleton } from '@/components/ui/rest';
 import { flowJson } from '@/lib/flow-api';
 import { AnalysisResult } from '@/components/flow/analysis-result';
 import { OutputPage } from '@/components/flow/output-page';
-import {
-  applyServerPins,
-  cachedReportRuns,
-  pinsFromRuns,
-  savePin,
-  shareRequest,
-  useProjectPins,
-  type RunSummary,
-} from '@/components/flow/report-pins';
+import { savePin, useProjectPins } from '@/components/flow/report-pins';
 import { downloadExport } from '@/components/flow/survey-screens';
 import {
   documentApa,
@@ -35,13 +28,13 @@ import {
   metricLines,
   outputCounts,
   outputKindLabel,
-  outputRuns,
-  uniqueRuns,
   summaryText,
   weightedBaseLabel,
   type OutputRun,
 } from '@/components/flow/report-output-runs';
 import { REPORT_VIEW_OPTIONS, type ReportView } from '@/components/flow/report-view';
+import { useProjectOutputs } from '@/hooks/api/use-project-data';
+import { invalidateProjectOutputs } from '@/lib/project-query-cache';
 
 function downloadText(filename: string, contents: string, type: string) {
   const url = URL.createObjectURL(new Blob([contents], { type }));
@@ -87,9 +80,7 @@ export function ReportOutputs({
   refreshKey?: number;
   ready?: boolean;
 }) {
-  const [runs, setRuns] = useState<OutputRun[]>([]);
-  const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [error, setError] = useState('');
+  const queryClient = useQueryClient();
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('all');
   const [oldest, setOldest] = useState(false);
@@ -100,6 +91,26 @@ export function ReportOutputs({
   const [opened, setOpened] = useState(false);
   const fileKey = files.map(file => `${file.id}:${file.name}`).join('|');
   const filesRef = useMemo(() => files, [fileKey]);
+  const outputsQuery = useProjectOutputs(
+    projectId,
+    filesRef,
+    Boolean(projectId) && filesRef.length > 0
+  );
+  const runs = !filesRef.length ? [] : outputsQuery.data?.runs || [];
+  const phase: 'loading' | 'ready' | 'error' = !filesRef.length
+    ? ready
+      ? 'ready'
+      : 'loading'
+    : outputsQuery.isError
+      ? 'error'
+      : outputsQuery.data
+        ? 'ready'
+        : 'loading';
+  const error = outputsQuery.isError
+    ? outputsQuery.error instanceof Error
+      ? outputsQuery.error.message
+      : 'Could not load saved analyses'
+    : '';
 
   const detailTables = useMemo(
     () => (detail ? resultViewFromToolResults([detail]).tables : []),
@@ -107,91 +118,20 @@ export function ReportOutputs({
   );
 
   useEffect(() => {
-    if (!filesRef.length) {
-      if (!ready) {
-        setPhase('loading');
-        return;
-      }
-      setRuns([]);
-      setPhase('ready');
+    if (!refreshKey) return;
+    void invalidateProjectOutputs(queryClient, projectId);
+  }, [refreshKey, queryClient, projectId]);
+
+  useEffect(() => {
+    if (phase !== 'ready') return;
+    if (openRunId) {
+      setSelectedId(openRunId);
+      setOpened(true);
       return;
     }
-    let live = true;
-    setPhase('loading');
-    setError('');
-    const applyRuns = (next: OutputRun[], raw: RunSummary[]) => {
-      if (!live) return;
-      if (raw.length) applyServerPins(projectId, pinsFromRuns(raw));
-      setRuns(next);
-      if (openRunId) {
-        setSelectedId(openRunId);
-        setOpened(true);
-      } else {
-        setSelectedId(current =>
-          next.some(run => run.id === current) ? current : next[0]?.id || ''
-        );
-      }
-      setPhase('ready');
-    };
-    const cached = refreshKey ? null : cachedReportRuns(projectId);
-    if (cached) {
-      const next = uniqueRuns(outputRuns(cached)).sort((left, right) =>
-        right.created_at.localeCompare(left.created_at)
-      );
-      applyRuns(next, cached);
-      return () => {
-        live = false;
-      };
-    }
-    const fileIds = filesRef.map(file => file.id).filter(Boolean);
-    const loadPerFile = () => {
-      const rawRuns: RunSummary[] = [];
-      return Promise.all(
-        filesRef.map(async file => {
-          const page = await flowJson<{ runs?: unknown[] }>(`/datasets/${file.id}/runs`);
-          rawRuns.push(...((page.runs || []) as RunSummary[]));
-          return outputRuns(page.runs || []).map(run => ({ ...run, file: file.name }));
-        })
-      ).then(pages => {
-        const sorted = uniqueRuns(pages.flat()).sort((left, right) =>
-          right.created_at.localeCompare(left.created_at)
-        );
-        applyRuns(sorted, rawRuns);
-      });
-    };
-    const overviewUrl = `/api/projects/${projectId}/overview${
-      fileIds.length ? `?dataset_ids=${encodeURIComponent(fileIds.join(','))}` : ''
-    }`;
-    // Same key as useProjectOverview so Report Overview and Outputs share one in-flight GET.
-    void shareRequest(overviewUrl, () =>
-      flowJson<{ ok?: boolean; runs?: unknown[] }>(overviewUrl, {
-        signal: AbortSignal.timeout(30_000),
-      })
-    )
-      .then(overview => {
-        if (!live) return;
-        if (overview?.ok && Array.isArray(overview.runs) && overview.runs.length) {
-          const next = uniqueRuns(outputRuns(overview.runs)).sort((left, right) =>
-            right.created_at.localeCompare(left.created_at)
-          );
-          applyRuns(next, overview.runs as RunSummary[]);
-          return;
-        }
-        return loadPerFile();
-      })
-      .catch(err => {
-        if (!live) return;
-        return loadPerFile().catch(() => {
-          if (!live) return;
-          setRuns([]);
-          setError(err instanceof Error ? err.message : 'Could not load saved analyses');
-          setPhase('error');
-        });
-      });
-    return () => {
-      live = false;
-    };
-  }, [fileKey, filesRef, projectId, refreshKey, openRunId, ready]);
+    if (!runs.length) return;
+    setSelectedId(current => (runs.some(run => run.id === current) ? current : runs[0]?.id || ''));
+  }, [phase, runs, openRunId, refreshKey]);
 
   useEffect(() => {
     if (!openRunId) return;
