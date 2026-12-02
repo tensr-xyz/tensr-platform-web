@@ -46,6 +46,7 @@ import { ResponseQualityPanel } from '@/components/flow/response-quality-panel';
 import { ConnectSurveyDialog } from '@/components/flow/connect-survey-dialog';
 import { RefreshSurveyDialog } from '@/components/flow/refresh-survey-dialog';
 import { connectorLabel } from '@/lib/survey-connectors';
+import { refreshLinkedDataset } from '@/lib/data-import';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
 import { showDatasetVersionUndoToast, useDatasetVersion } from '@/lib/dataset-version-undo';
 import {
@@ -76,6 +77,8 @@ export type SourceFile = {
     survey_name?: string;
     last_pulled_at?: string;
   } | null;
+  /** A file brought in from a link or cloud drive; Refresh fetches it again. */
+  linked_source?: { label?: string; provider?: string } | null;
 };
 
 /** Newest version first. The list is every version of one upload, not only the latest edit. */
@@ -240,6 +243,8 @@ export function sourceFileNote(file: SourceFile): string {
   if (file.parent_dataset_id) return file.lineage_label || 'New version';
   const connector = file.survey_connector;
   if (connector?.label) return connector.label;
+  if (file.linked_source?.label) return file.linked_source.label;
+  if (file.lineage_label && file.producing_operation === 'upload') return file.lineage_label;
   const fromOperation = SURVEY_PLATFORM_CHIPS.find(id => file.producing_operation === `${id}_pull`);
   const platform = connector?.platform || fromOperation;
   if (platform) {
@@ -331,6 +336,7 @@ export function SourcesScreen({
     platform: string;
     label: string;
   } | null>(null);
+  const [refreshingLink, setRefreshingLink] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [importNote, setImportNote] = useState<{ fileName: string; note: ImportNote } | null>(null);
   const [preparing, setPreparing] = useState(false);
@@ -409,6 +415,29 @@ export function SourcesScreen({
       .then(() => onChanged())
       .catch(err => setError(err instanceof Error ? err.message : 'The file did not upload.'))
       .finally(() => setUploading(false));
+  };
+
+  const refreshLink = async (target: SourceFile) => {
+    const token = getStytchBearerForTensrApi();
+    if (!token) {
+      setError('Sign in again to refresh this file.');
+      return;
+    }
+    setRefreshingLink(true);
+    setError(null);
+    try {
+      const result = await refreshLinkedDataset(token, datasetRowId(target));
+      await moveDatasetToProject(projectId, result.dataset_id);
+      await flowJson(`/api/projects/${projectId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ active_dataset_id: result.dataset_id }),
+      });
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The refresh did not finish.');
+    } finally {
+      setRefreshingLink(false);
+    }
   };
 
   const saveDoc = () => {
@@ -595,7 +624,7 @@ export function SourcesScreen({
                 setConnectOpen(true);
               }}
             >
-              Add from a survey platform
+              Add data from elsewhere
             </Button>
             <Button
               className="sources-ink"
@@ -662,8 +691,20 @@ export function SourcesScreen({
               {uploads.map(file =>
                 fileRow(
                   file,
-                  file.survey_connector ? sourceFileNote(file) : 'Uploaded',
+                  file.survey_connector || file.linked_source || file.lineage_label
+                    ? sourceFileNote(file)
+                    : 'Uploaded',
                   <>
+                    {file.linked_source ? (
+                      <Button
+                        className="flow-btn"
+                        type="button"
+                        disabled={uploading || refreshingLink}
+                        onClick={() => void refreshLink(refreshTarget(files, file))}
+                      >
+                        {refreshingLink ? 'Refreshing…' : 'Refresh'}
+                      </Button>
+                    ) : null}
                     {file.survey_connector?.platform ? (
                       <Button
                         className="flow-btn"

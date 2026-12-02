@@ -13,6 +13,8 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
 import { PERSONAL_ACCOUNT_KEY } from '@/lib/active-organisation';
+import { OtherPlacesPanel } from '@/components/flow/other-places-panel';
+import { OTHER_PLACES, type OtherPlaceId } from '@/lib/data-import';
 import {
   fetchSurveyConnectors,
   listPlatformSurveys,
@@ -32,7 +34,7 @@ export function ConnectSurveyDialog({
   open,
   onOpenChange,
   onPulled,
-  title = 'Add data from a survey platform',
+  title = 'Add data',
   initialMode = 'platform',
   initialPlatform = 'qualtrics',
 }: {
@@ -44,6 +46,7 @@ export function ConnectSurveyDialog({
   initialPlatform?: string;
 }) {
   const [mode, setMode] = useState<ConnectMode>(initialMode);
+  const [place, setPlace] = useState<Exclude<OtherPlaceId, 'database'> | null>(null);
   const [catalog, setCatalog] = useState<SurveyConnector[]>(() => pullableConnectors(null));
   const [platformId, setPlatformId] = useState(initialPlatform);
   const [values, setValues] = useState<Record<string, string>>({});
@@ -78,6 +81,7 @@ export function ConnectSurveyDialog({
 
   const reset = () => {
     setMode(initialMode);
+    setPlace(null);
     setPlatformId(initialPlatform);
     setValues({});
     setSurveys([]);
@@ -91,6 +95,7 @@ export function ConnectSurveyDialog({
   };
 
   const choosePlatform = (id: string) => {
+    setPlace(null);
     if (id === platformId) return;
     setPlatformId(id);
     setValues({});
@@ -252,8 +257,8 @@ export function ConnectSurveyDialog({
                   key={row.id}
                   type="button"
                   className="sources-platform"
-                  data-active={row.id === platform?.id}
-                  aria-pressed={row.id === platform?.id}
+                  data-active={!place && row.id === platform?.id}
+                  aria-pressed={!place && row.id === platform?.id}
                   onClick={() => choosePlatform(row.id)}
                 >
                   <strong>{row.label}</strong>
@@ -266,74 +271,112 @@ export function ConnectSurveyDialog({
               ))}
             </div>
 
-            {fields.map(field => (
-              <label key={field.key} className="new-project-field">
-                <span>{field.label}</span>
-                <Input
-                  type={field.secret ? 'password' : 'text'}
-                  value={values[field.key] || ''}
-                  onChange={event => {
-                    const next = event.target.value;
-                    setValues(current => ({ ...current, [field.key]: next }));
+            <strong className="sources-group-label">Other places</strong>
+            <div className="sources-platforms" role="group" aria-label="Other places">
+              {OTHER_PLACES.map(row => (
+                <Button
+                  key={row.id}
+                  type="button"
+                  className="sources-platform"
+                  data-active={place === row.id}
+                  aria-pressed={place === row.id}
+                  disabled={!row.available}
+                  onClick={() => {
+                    if (row.id === 'database') return;
+                    setPlace(row.id);
+                    setError('');
+                    setMessage('');
                   }}
-                  aria-label={`${platform?.label} ${field.label}`}
-                  placeholder={field.placeholder}
-                  autoComplete="off"
-                />
-              </label>
-            ))}
-
-            {showSurveys ? (
-              <div
-                className="sources-surveys"
-                role="radiogroup"
-                aria-label={`${platform?.label} surveys`}
-              >
-                <strong>{platform?.label} · pick a survey</strong>
-                {surveys.map(row => {
-                  const note = surveyStatusNote(row);
-                  return (
-                    <Button
-                      key={row.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={row.id === surveyId}
-                      className="sources-survey"
-                      data-active={row.id === surveyId}
-                      onClick={() => setSurveyId(row.id)}
-                    >
-                      <span>{row.name}</span>
-                      {note ? <span className="flow-muted">{note}</span> : null}
-                    </Button>
-                  );
-                })}
-              </div>
-            ) : null}
-
-            <div className="flow-row sources-connect-actions">
-              <Button className="flow-btn" type="button" onClick={() => onOpenChange(false)}>
-                Cancel
-              </Button>
-              {showSurveys ? (
-                <Button
-                  className="flow-btn primary"
-                  type="button"
-                  disabled={busy || !surveyId}
-                  onClick={() => void pull()}
                 >
-                  {busy ? 'Importing…' : 'Import survey'}
+                  <strong>{row.label}</strong>
+                  {row.available ? null : <span>Coming soon</span>}
                 </Button>
-              ) : (
-                <Button
-                  className="flow-btn primary"
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void loadSurveys()}
-                >
-                  {busy ? 'Listing…' : 'List surveys'}
-                </Button>
-              )}
+              ))}
             </div>
+
+            {place ? (
+              <OtherPlacesPanel
+                key={place}
+                place={place}
+                onCancel={() => setPlace(null)}
+                onImported={async result => {
+                  await onPulled(result);
+                  onOpenChange(false);
+                  reset();
+                }}
+              />
+            ) : (
+              <>
+                {fields.map(field => (
+                  <label key={field.key} className="new-project-field">
+                    <span>{field.label}</span>
+                    <Input
+                      type={field.secret ? 'password' : 'text'}
+                      value={values[field.key] || ''}
+                      onChange={event => {
+                        const next = event.target.value;
+                        setValues(current => ({ ...current, [field.key]: next }));
+                      }}
+                      aria-label={`${platform?.label} ${field.label}`}
+                      placeholder={field.placeholder}
+                      autoComplete="off"
+                    />
+                  </label>
+                ))}
+
+                {showSurveys ? (
+                  <div
+                    className="sources-surveys"
+                    role="radiogroup"
+                    aria-label={`${platform?.label} surveys`}
+                  >
+                    <strong>{platform?.label} · pick a survey</strong>
+                    {surveys.map(row => {
+                      const note = surveyStatusNote(row);
+                      return (
+                        <Button
+                          key={row.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={row.id === surveyId}
+                          className="sources-survey"
+                          data-active={row.id === surveyId}
+                          onClick={() => setSurveyId(row.id)}
+                        >
+                          <span>{row.name}</span>
+                          {note ? <span className="flow-muted">{note}</span> : null}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+
+                <div className="flow-row sources-connect-actions">
+                  <Button className="flow-btn" type="button" onClick={() => onOpenChange(false)}>
+                    Cancel
+                  </Button>
+                  {showSurveys ? (
+                    <Button
+                      className="flow-btn primary"
+                      type="button"
+                      disabled={busy || !surveyId}
+                      onClick={() => void pull()}
+                    >
+                      {busy ? 'Importing…' : 'Import survey'}
+                    </Button>
+                  ) : (
+                    <Button
+                      className="flow-btn primary"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void loadSurveys()}
+                    >
+                      {busy ? 'Listing…' : 'List surveys'}
+                    </Button>
+                  )}
+                </div>
+              </>
+            )}
           </div>
         ) : (
           <div className="sources-connect-fields">

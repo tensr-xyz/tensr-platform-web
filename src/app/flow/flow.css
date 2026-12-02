@@ -19132,3 +19132,18 @@ button.audience-op {
   color: var(--color-warn);
   font-size: 12px;
 }
+
+.sources-group-label {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.sources-other-panel textarea {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+}
+
+.sources-platforms .sources-platform:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
