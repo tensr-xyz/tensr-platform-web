@@ -6057,7 +6057,9 @@ function ReportScreen({
     try {
       const page = await flowJson<{ decks?: MarketDeckRow[] }>(`/datasets/${exportFileId}/decks`);
       setMarketDecks(
-        (page.decks || []).filter(row => Boolean(row.family_id || row.group_label || row.new_data))
+        (page.decks || []).filter(row =>
+          Boolean(row.family_id || row.group_label || row.new_data || row.overview)
+        )
       );
     } catch {
       setMarketDecks([]);
@@ -6105,6 +6107,7 @@ function ReportScreen({
         low_base_threshold: recipe.lowBaseThreshold,
         ...(recipe.highlightAnswer ? { highlight_answer: recipe.highlightAnswer } : {}),
         ...(recipe.competitiveSet?.length ? { competitive_set: recipe.competitiveSet } : {}),
+        ...(recipe.compareTo ? { compare_to: recipe.compareTo } : {}),
       };
       const { exportOverviewDeckAndDownload } = await import('@/lib/office-deck-job');
       const stem =
@@ -6713,6 +6716,17 @@ function ReportScreen({
           {note ? <p className="flow-muted">{note}</p> : null}
           <MarketDecksPanel
             decks={marketDecks}
+            onDownload={async deck => {
+              if (!deck.export_id) return;
+              const stem = (deck.group_label || deck.name || 'audience-overview')
+                .replace(/[^\w\s-]+/g, '')
+                .trim()
+                .replace(/\s+/g, '-');
+              await downloadExport(
+                `/exports/${deck.export_id}`,
+                `${stem || 'audience-overview'}.pptx`
+              );
+            }}
             busy={busy === 'refresh-decks'}
             onRefresh={() =>
               new Promise<void>((resolve, reject) => {

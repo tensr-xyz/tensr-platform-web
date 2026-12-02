@@ -4,6 +4,7 @@ import {
   MarketDecksPanel,
   OverviewDeck,
   OVERVIEW_SLIDES,
+  compareToFromChoice,
   WaveRefresh,
   overviewDeckPayload,
   overviewMarketBatchPayload,
@@ -537,5 +538,69 @@ describe('the deck and refresh screens', () => {
     expect(document.tables[0].rows).toEqual([['Alpha', '40.0%']]);
     expect(stem).toBe('Reach');
     expect(options).toEqual({ datasetId: 'ds-1' });
+  });
+});
+
+describe('compareToFromChoice', () => {
+  const rows = [
+    { value: 'N', label: 'Northland' },
+    { value: 'W', label: 'Westport' },
+    { value: 'S', label: 'Southbay' },
+  ];
+  it('maps the picker to the index base for three market columns', () => {
+    for (const [column, pick] of [
+      ['region', 'W'],
+      ['country', 'N'],
+      ['market', 'S'],
+    ]) {
+      const hit = rows.find(row => row.value === pick)!;
+      expect(compareToFromChoice(`value:${pick}`, column, rows)).toEqual({
+        mode: 'column',
+        column,
+        value: pick,
+        label: hit.label,
+      });
+    }
+    expect(compareToFromChoice('total', 'region', rows)).toEqual({ mode: 'total' });
+    expect(compareToFromChoice('auto', 'region', rows)).toBeUndefined();
+    expect(compareToFromChoice('value:missing', 'region', rows)).toBeUndefined();
+    expect(compareToFromChoice('value:N', '', rows)).toBeUndefined();
+  });
+});
+
+describe('the Index against picker and the single-deck card', () => {
+  it('offers automatic, total sample and every market, and sends nothing when automatic', async () => {
+    for (const audience of ['Segment readers', 'Frequent travellers', 'Senior buyers']) {
+      const onBuild = jest.fn(async () => undefined);
+      const { unmount } = render(
+        <OverviewDeck
+          audience={audience}
+          datasetId="ds-1"
+          onBuild={onBuild}
+          onClose={() => undefined}
+        />
+      );
+      expect(screen.getByText('Index against')).toBeTruthy();
+      expect(screen.getByText("The audience's market total (automatic)")).toBeTruthy();
+      unmount();
+    }
+  });
+
+  it('lists a single audience overview with a Download link, for three deck names', () => {
+    for (const name of ['Audience overview · Readers', 'Audience overview · Buyers', 'Overview']) {
+      const onDownload = jest.fn(async () => undefined);
+      const { unmount } = render(
+        <MarketDecksPanel
+          decks={[{ id: 'd1', name, export_id: 'e1', overview: true }]}
+          onRefresh={async () => undefined}
+          onDownload={onDownload}
+        />
+      );
+      expect(screen.getByText(name)).toBeTruthy();
+      expect(screen.queryByText(/one per/i)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: `Download ${name}` }));
+      expect(onDownload).toHaveBeenCalledWith(expect.objectContaining({ export_id: 'e1' }));
+      unmount();
+    }
   });
 });

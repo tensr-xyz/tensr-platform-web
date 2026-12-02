@@ -146,9 +146,30 @@ export type OverviewBuildRequest = {
   highlightAnswer?: string;
   /** Competitive set for the reach slide; empty = every title (Paper 8a). */
   competitiveSet?: string[];
+  /** What index columns compare against; unset = automatic (the audience's market total). */
+  compareTo?: OverviewCompareTo;
   /** When set, build one PowerPoint recipe per selected group value. */
   perMarket?: { groupColumn: string; values: string[] };
 };
+
+/** Index base for the deck: the full total, or any one value of the market column. */
+export type OverviewCompareTo =
+  | { mode: 'total' }
+  | { mode: 'column'; column: string; value: string; label: string };
+
+/** Picker value → API `compare_to`. 'auto' (and unknown values) send nothing. */
+export function compareToFromChoice(
+  choice: string,
+  column: string,
+  rows: { value: string; label: string }[]
+): OverviewCompareTo | undefined {
+  if (choice === 'total') return { mode: 'total' };
+  if (!choice.startsWith('value:') || !column) return undefined;
+  const value = choice.slice('value:'.length);
+  const hit = rows.find(row => row.value === value);
+  if (!hit) return undefined;
+  return { mode: 'column', column, value: hit.value, label: hit.label };
+}
 
 /** Body for /export/deck/overview — auto-builds tables from a saved audience. */
 export function overviewDeckPayload(args: {
@@ -221,6 +242,8 @@ export type MarketDeckRow = {
   group_column_label?: string | null;
   new_data?: boolean;
   export_id?: string | null;
+  /** True for any saved audience overview, including a single copy. */
+  overview?: boolean;
   n_versions?: number;
   n_slides?: number | null;
   wave_label?: string | null;
@@ -234,15 +257,19 @@ export function MarketDecksPanel({
   busy,
   newWaveLabel,
   onRefresh,
+  onDownload,
 }: {
   decks: MarketDeckRow[];
   busy?: boolean;
+  /** Download the latest built file for a deck (single copies have no other card). */
+  onDownload?: (deck: MarketDeckRow) => Promise<void> | void;
   /** Label for the wave that just landed, when known (e.g. "Q4"). */
   newWaveLabel?: string;
   onRefresh: () => Promise<void> | void;
 }) {
   if (!decks.length) return null;
   const newCount = decks.filter(row => row.new_data).length;
+  const isFamily = decks.some(row => row.family_id || row.group_label);
   const columnLabel =
     decks.find(row => row.group_column_label)?.group_column_label ||
     decks.find(row => row.group_label)?.group_label ||
@@ -259,7 +286,9 @@ export function MarketDecksPanel({
   })();
   return (
     <div className="market-decks" data-testid="market-decks">
-      <p className="market-decks-eyebrow">Audience overview · one per {columnLabel}</p>
+      <p className="market-decks-eyebrow">
+        {isFamily ? `Audience overview · one per ${columnLabel}` : 'Audience overview'}
+      </p>
       {newCount ? (
         <div className="market-decks-banner" role="status">
           New data
@@ -277,6 +306,19 @@ export function MarketDecksPanel({
               <span className="flow-muted">
                 {wave ? `${wave} · ` : ''}
                 {slides} slide{slides === 1 ? '' : 's'}
+                {onDownload && deck.export_id ? (
+                  <>
+                    {' · '}
+                    <button
+                      type="button"
+                      className="flow-link"
+                      aria-label={`Download ${deck.group_label || deck.name}`}
+                      onClick={() => void onDownload(deck)}
+                    >
+                      Download
+                    </button>
+                  </>
+                ) : null}
               </span>
             </li>
           );
@@ -307,8 +349,9 @@ export function MarketDecksPanel({
         </>
       ) : (
         <p className="flow-muted market-decks-note">
-          One overview copy per {columnLabel}. When a new wave is uploaded this set shows New data
-          and a single Refresh button.
+          {isFamily
+            ? `One overview copy per ${columnLabel}. When a new wave is uploaded this set shows New data and a single Refresh button.`
+            : 'Saved as a recipe. When a new wave is uploaded this deck shows New data and a Refresh button.'}
         </p>
       )}
     </div>
@@ -435,6 +478,7 @@ export function OverviewDeck({
   const [weightedCounts, setWeightedCounts] = useState<Record<string, number>>({});
   const [audienceCounts, setAudienceCounts] = useState<Record<string, number>>({});
   const [pickedGroups, setPickedGroups] = useState<Record<string, boolean>>({});
+  const [compareChoice, setCompareChoice] = useState('auto');
   const [metaWeightLabel, setMetaWeightLabel] = useState('');
   const [metaDataLabel, setMetaDataLabel] = useState('');
   // Auto-pick once when metadata arrives; do not re-bind to groupColumn or a
@@ -507,7 +551,10 @@ export function OverviewDeck({
     };
   }, [datasetId]);
   useEffect(() => {
-    if (!datasetId || !perMarket || !groupColumn) {
+    const wantsValues =
+      perMarket ||
+      (Boolean(chosenAudience?.trim()) && !/^total(\s+sample)?$/i.test(chosenAudience.trim()));
+    if (!datasetId || !wantsValues || !groupColumn) {
       setGroupValues(null);
       setWeightedCounts({});
       setAudienceCounts({});
@@ -583,6 +630,17 @@ export function OverviewDeck({
       };
     });
   }, [groupValues, weightedCounts, audienceCounts, audienceSelected]);
+  const compareRows = useMemo(
+    () =>
+      marketRows
+        .filter(row => !row.noAudience)
+        .map(row => ({ value: row.value, label: row.label })),
+    [marketRows]
+  );
+  const compareTo = useMemo(
+    () => compareToFromChoice(compareChoice, groupColumn, compareRows),
+    [compareChoice, groupColumn, compareRows]
+  );
   // Low-base rows can be hidden; "no audience" rows stay listed so the status is readable.
   const visibleMarkets = hideLow ? marketRows.filter(row => !row.lowBase) : marketRows;
   const selectedMarkets = visibleMarkets.filter(
@@ -648,6 +706,7 @@ export function OverviewDeck({
             ? { highlightAnswer: (highlightAnswer.trim() || titleOptions[0] || '').trim() }
             : {}),
           ...(competitiveSet.length ? { competitiveSet } : {}),
+          ...(compareTo ? { compareTo } : {}),
           ...(perMarket ? { perMarket: { groupColumn, values } } : {}),
         },
         {
@@ -844,6 +903,30 @@ export function OverviewDeck({
         ) : (
           <p className="flow-muted">Defaults to every title in the reach set</p>
         )}
+        <label className="deck-setup-label" htmlFor="overview-compare-to">
+          Index against
+        </label>
+        <ChoiceSelect
+          aria-label="Index against"
+          className="flow-input deck-setup-field"
+          value={compareChoice}
+          onValueChange={value => {
+            setCompareChoice(value);
+            setSaved(false);
+          }}
+          options={[
+            { value: 'auto', label: "The audience's market total (automatic)" },
+            { value: 'total', label: 'Total sample, all markets' },
+            ...compareRows.map(row => ({
+              value: `value:${row.value}`,
+              label: `${groupColumnLabel}: ${row.label}`,
+            })),
+          ]}
+        />
+        <p className="flow-muted">
+          Automatic indexes a one-market audience against that market&apos;s total, and any other
+          audience against the total sample.
+        </p>
         <p className="deck-setup-label">Profile themes</p>
         <p className="flow-muted">Auto-picked from the strongest significant sections</p>
       </section>
