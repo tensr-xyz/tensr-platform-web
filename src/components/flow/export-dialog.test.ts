@@ -200,67 +200,93 @@ describe('isUserSavedTableRow / filterUserSavedTableRows', () => {
 });
 
 describe('bannerBookMembershipIds', () => {
-  it('keeps user saves only and ignores Report pages across three list shapes', () => {
-    // Weighted reach: Report-linked deck scratch and orphan report ids stay out.
+  it('counts every report table, not only user saves, across three project shapes', () => {
+    // Deck-only project: key findings are all deck tables, none user-saved.
+    const deckOnly = ['Reach by market', 'Reach by age', 'Sector by seniority'].map((label, i) => ({
+      spec_id: `deck-${i}`,
+      origin: 'client_deck',
+      label,
+      table_number: i + 1,
+    }));
+    expect(bannerBookMembershipIds({ listRows: deckOnly })).toEqual(['deck-0', 'deck-1', 'deck-2']);
+
+    // Overview + saved mix: saved tables stay, overview tables count too.
     expect(
       bannerBookMembershipIds({
         listRows: [
-          { spec_id: 'reach-total' },
-          { spec_id: 'deck-tmp', origin: 'client_deck' },
-          { spec_id: 'reach-uk', origin: 'tab_spec' },
+          { spec_id: 'ov-age', origin: 'audience_overview', label: 'Age by gender' },
+          { spec_id: 'saved-a', origin: 'tab_spec', label: 'Spend bands' },
+          { id: 'saved-b', label: 'Awareness' },
         ],
-        reportSpecIds: ['deck-tmp', 'reach-total', 'deck-on-report'],
       })
-    ).toEqual(['reach-total', 'reach-uk']);
+    ).toEqual(['ov-age', 'saved-a', 'saved-b']);
 
-    // Demog: overview working copies and report-only ghosts never count.
+    // Weighted set table on a Report page, no origin marker at all.
+    expect(
+      bannerBookMembershipIds({
+        listRows: [{ spec_id: 'set-1', label: 'Titles read' }, { spec_id: '' }],
+        reportDocument: { pages: [{ objects: [{ table_spec_id: 'set-1' }] }] },
+      })
+    ).toEqual(['set-1']);
+    expect(bannerBookMembershipIds({ listRows: [] })).toEqual([]);
+    expect(bannerBookMembershipIds({})).toEqual([]);
+  });
+
+  it('keeps one current copy per title when a deck was rebuilt', () => {
+    // Later run (higher T) wins; title match ignores case and spacing.
+    const rows = [
+      ...Array.from({ length: 6 }, (_, i) => ({
+        spec_id: `old-${i}`,
+        origin: 'client_deck',
+        label: `Question ${i}`,
+        table_number: i + 1,
+      })),
+      ...Array.from({ length: 6 }, (_, i) => ({
+        spec_id: `new-${i}`,
+        origin: 'client_deck',
+        label: `  QUESTION   ${i} `,
+        table_number: i + 20,
+      })),
+    ];
+    expect(bannerBookMembershipIds({ listRows: rows })).toEqual(
+      Array.from({ length: 6 }, (_, i) => `new-${i}`)
+    );
+
+    // The copy linked on a Report page beats a higher-numbered one that is not.
+    expect(
+      bannerBookMembershipIds({
+        listRows: rows,
+        reportDocument: { pages: [{ objects: [{ table_spec_id: 'old-3' }] }] },
+      })
+    ).toEqual(
+      ['new-0', 'new-1', 'new-2', 'old-3', 'new-4', 'new-5'].sort(
+        (x, y) => rows.findIndex(r => r.spec_id === x) - rows.findIndex(r => r.spec_id === y)
+      )
+    );
+
+    // A saved table is never dropped for an automated copy with its title,
+    // and unlabelled automated rows are kept (nothing to match them on).
     expect(
       bannerBookMembershipIds({
         listRows: [
-          { spec_id: 'ov-age', origin: 'audience_overview' },
-          { spec_id: 'ov-gender', origin: 'audience_overview' },
-          { spec_id: 'age-saved', origin: 'tab_spec' },
-        ],
-        reportDocument: {
-          pages: [
-            {
-              objects: [
-                { table_spec_id: 'ov-age' },
-                { tableSpecId: 'report-age' },
-                { table_spec_id: 'ov-gender' },
-              ],
-            },
-          ],
-        },
-      })
-    ).toEqual(['age-saved']);
-
-    // Balloon: dozens of deck/overview rows on Report + a few saves.
-    expect(
-      bannerBookMembershipIds({
-        listRows: Array.from({ length: 40 }, (_, i) => ({
-          spec_id: `deck-${i}`,
-          origin: 'client_deck',
-        })).concat(
-          [{ spec_id: 'save-a' }, { id: 'save-b', origin: 'tab_spec' }],
-          Array.from({ length: 20 }, (_, i) => ({
-            spec_id: `ov-${i}`,
-            origin: 'audience_overview',
-          }))
-        ),
-        reportSpecIds: [
-          ...Array.from({ length: 40 }, (_, i) => `deck-${i}`),
-          ...Array.from({ length: 20 }, (_, i) => `ov-${i}`),
-          'save-a',
-          'ghost-report',
+          { spec_id: 'saved', origin: 'tab_spec', label: 'Brand reach' },
+          { spec_id: 'deck-same', origin: 'client_deck', label: 'brand reach', table_number: 9 },
+          { spec_id: 'deck-blank', origin: 'client_deck', label: '' },
         ],
       })
-    ).toEqual(['save-a', 'save-b']);
+    ).toEqual(['saved', 'deck-blank']);
   });
 });
 
-function mockTablesList(tables: unknown) {
-  flowJson.mockResolvedValueOnce(tables);
+function mockRoutes(routes: Record<string, unknown>) {
+  flowJson.mockImplementation(async (path: string) => {
+    if (path in routes) {
+      const value = routes[path];
+      if (value instanceof Error) throw value;
+      return value;
+    }
+    throw new Error(`unmocked ${path}`);
+  });
 }
 
 describe('everySavedTableSpecIds', () => {
@@ -268,132 +294,89 @@ describe('everySavedTableSpecIds', () => {
     flowJson.mockReset();
   });
 
-  it('returns every user-saved dataset table id when the list route works', async () => {
-    mockTablesList({
-      specs: [{ spec_id: 't1' }, { id: 't2' }, { spec_id: 't1' }, { spec_id: '' }],
+  it('returns every dataset table id and reads the Report document', async () => {
+    mockRoutes({
+      '/datasets/ds-1/tables': {
+        specs: [{ spec_id: 't1' }, { id: 't2' }, { spec_id: 't1' }, { spec_id: '' }],
+      },
+      '/datasets/ds-1/report/document': { has_document: false },
     });
     await expect(everySavedTableSpecIds('ds-1', 'proj-1')).resolves.toEqual(['t1', 't2']);
     expect(flowJson).toHaveBeenCalledWith('/datasets/ds-1/tables');
-    expect(flowJson).not.toHaveBeenCalledWith('/datasets/ds-1/report/document');
   });
 
-  it('drops deck and overview working copies across three list shapes', async () => {
-    mockTablesList({
-      specs: [
-        { spec_id: 'user-reach' },
-        { spec_id: 'deck-insight-1', origin: 'client_deck' },
-        { spec_id: 'deck-insight-2', origin: 'client_deck' },
-        { spec_id: 'user-demog', origin: 'tab_spec' },
-        { spec_id: 'ov-market', origin: 'audience_overview' },
-      ],
+  it('includes deck key-finding tables and drops older copies across three shapes', async () => {
+    mockRoutes({
+      '/datasets/ds-media/tables': {
+        specs: [
+          { spec_id: 'user-reach', label: 'Reach' },
+          { spec_id: 'deck-1', origin: 'client_deck', label: 'Market', table_number: 2 },
+          { spec_id: 'deck-1-old', origin: 'client_deck', label: 'Market', table_number: 1 },
+          { spec_id: 'ov-age', origin: 'audience_overview', label: 'Age', table_number: 3 },
+        ],
+      },
+      '/datasets/ds-media/report/document': new Error('404'),
     });
     await expect(everySavedTableSpecIds('ds-media', 'proj-1')).resolves.toEqual([
       'user-reach',
-      'user-demog',
+      'deck-1',
+      'ov-age',
     ]);
 
-    flowJson.mockReset();
-    mockTablesList({
-      specs: Array.from({ length: 80 }, (_, i) => ({
-        spec_id: `deck-${i}`,
-        origin: 'client_deck',
-      })).concat(
-        Array.from({ length: 10 }, (_, i) => ({
-          spec_id: `ov-${i}`,
-          origin: 'audience_overview',
+    mockRoutes({
+      '/datasets/ds-deck/tables': {
+        specs: Array.from({ length: 12 }, (_, i) => ({
+          spec_id: `d${i}`,
+          origin: 'client_deck',
+          label: `Table ${i}`,
+          table_number: i + 1,
         })),
-        [{ spec_id: 'only-user' }]
-      ),
+      },
+      '/datasets/ds-deck/report/document': { has_document: false },
     });
-    await expect(everySavedTableSpecIds('ds-balloon')).resolves.toEqual(['only-user']);
+    await expect(everySavedTableSpecIds('ds-deck')).resolves.toHaveLength(12);
 
-    flowJson.mockReset();
-    flowJson.mockRejectedValueOnce(new Error('500')).mockResolvedValueOnce({
-      specs: [
-        { spec_id: 'proj-user', origin: '' },
-        { spec_id: 'proj-deck', origin: 'client_deck' },
-        { id: 'proj-tab', origin: 'tab_spec' },
-      ],
+    mockRoutes({
+      '/datasets/ds-1/tables': new Error('500'),
+      '/api/projects/proj-1/tables': {
+        specs: [
+          { spec_id: 'proj-user', origin: '', label: 'A' },
+          { spec_id: 'proj-deck', origin: 'client_deck', label: 'B' },
+          { id: 'proj-tab', origin: 'tab_spec', label: 'C' },
+        ],
+      },
+      '/datasets/ds-1/report/document': { has_document: false },
     });
     await expect(everySavedTableSpecIds('ds-1', 'proj-1')).resolves.toEqual([
       'proj-user',
+      'proj-deck',
       'proj-tab',
     ]);
   });
 
-  it('falls back to the project list when the dataset route fails', async () => {
-    flowJson.mockRejectedValueOnce(new Error('500')).mockResolvedValueOnce({
-      specs: [{ spec_id: 'p1' }, { spec_id: 'p2' }, { id: 'p3' }],
+  it('prefers the Report-linked copy of a title', async () => {
+    mockRoutes({
+      '/datasets/ds-1/tables': {
+        specs: [
+          { spec_id: 'a-old', origin: 'client_deck', label: 'Reach', table_number: 1 },
+          { spec_id: 'a-new', origin: 'client_deck', label: 'Reach', table_number: 9 },
+        ],
+      },
+      '/datasets/ds-1/report/document': {
+        has_document: true,
+        document: { pages: [{ objects: [{ table_spec_id: 'a-old' }] }] },
+      },
     });
-    await expect(everySavedTableSpecIds('ds-1', 'proj-1')).resolves.toEqual(['p1', 'p2', 'p3']);
-    expect(flowJson).toHaveBeenCalledWith('/api/projects/proj-1/tables');
+    await expect(everySavedTableSpecIds('ds-1')).resolves.toEqual(['a-old']);
   });
 
   it('falls back to the project list when the dataset list is empty', async () => {
-    flowJson.mockResolvedValueOnce({ specs: [] }).mockResolvedValueOnce({
-      specs: [{ spec_id: 'only-project' }],
+    mockRoutes({
+      '/datasets/ds-1/tables': { specs: [] },
+      '/api/projects/proj-1/tables': { specs: [{ spec_id: 'only-project' }] },
+      '/datasets/ds-1/report/document': { has_document: false },
     });
     await expect(everySavedTableSpecIds('ds-1', 'proj-1')).resolves.toEqual(['only-project']);
-  });
-
-  it('falls back when the dataset list is only automated working copies', async () => {
-    flowJson
-      .mockResolvedValueOnce({
-        specs: [
-          { spec_id: 'd1', origin: 'client_deck' },
-          { spec_id: 'o1', origin: 'audience_overview' },
-        ],
-      })
-      .mockResolvedValueOnce({
-        specs: [{ spec_id: 'project-saved' }],
-      });
-    await expect(everySavedTableSpecIds('ds-1', 'proj-1')).resolves.toEqual(['project-saved']);
-  });
-
-  it('ignores Report-linked deck scratch across three project shapes', async () => {
-    // Deck wrote insight pages into the Report; membership is list-only.
-    const shapes = [
-      {
-        dataset: [
-          { spec_id: 'deck-a', origin: 'client_deck' },
-          { spec_id: 'deck-b', origin: 'client_deck' },
-          { spec_id: 'ov-1', origin: 'audience_overview' },
-        ],
-        project: [
-          { spec_id: 'deck-a', origin: 'client_deck' },
-          { spec_id: 'deck-b', origin: 'client_deck' },
-        ],
-        expect: [] as string[],
-      },
-      {
-        dataset: Array.from({ length: 60 }, (_, i) => ({
-          spec_id: `insight-${i}`,
-          origin: 'client_deck' as const,
-        })),
-        project: [{ spec_id: 'user-reach', origin: 'tab_spec' }],
-        expect: ['user-reach'],
-      },
-      {
-        dataset: [{ spec_id: 'ov-age', origin: 'audience_overview' }, { spec_id: 'saved-demog' }],
-        project: [{ spec_id: 'saved-demog' }],
-        expect: ['saved-demog'],
-      },
-    ];
-
-    for (const shape of shapes) {
-      flowJson.mockReset();
-      const needsProjectFallback = !shape.dataset.some(
-        row => !row.origin || row.origin === 'tab_spec' || row.origin === ''
-      );
-      if (needsProjectFallback) {
-        flowJson
-          .mockResolvedValueOnce({ specs: shape.dataset })
-          .mockResolvedValueOnce({ specs: shape.project });
-      } else {
-        flowJson.mockResolvedValueOnce({ specs: shape.dataset });
-      }
-      await expect(everySavedTableSpecIds('ds-1', 'proj-1')).resolves.toEqual(shape.expect);
-    }
   });
 });
 
@@ -436,39 +419,35 @@ describe('bannerBookFromTables', () => {
     expect(downloadExport).toHaveBeenCalledWith('/exports/exp-1', 'audience-banner-book.xlsx');
   });
 
-  it('posts every user-saved table when everySaved is set (drops deck working copies)', async () => {
-    flowJson
-      .mockResolvedValueOnce({
+  it('posts every report table when everySaved is set (saved plus key findings)', async () => {
+    mockRoutes({
+      '/datasets/ds-1/tables': {
         specs: [
-          { spec_id: 't1' },
-          { spec_id: 't2' },
-          { id: 't3' },
-          { spec_id: 't4' },
-          { spec_id: 't5' },
-          { spec_id: 't6' },
-          { spec_id: 't7' },
-          { spec_id: 't8' },
-          { spec_id: 'deck-x', origin: 'client_deck' },
-          { spec_id: 'ov-y', origin: 'audience_overview' },
+          { spec_id: 't1', label: 'One' },
+          { id: 't2', label: 'Two' },
+          { spec_id: 'deck-x', origin: 'client_deck', label: 'Market', table_number: 4 },
+          { spec_id: 'deck-x-old', origin: 'client_deck', label: 'Market', table_number: 2 },
+          { spec_id: 'ov-y', origin: 'audience_overview', label: 'Age', table_number: 5 },
         ],
-      })
-      .mockResolvedValueOnce({ book: { id: 'book-all' } })
-      .mockResolvedValueOnce({
+      },
+      '/datasets/ds-1/report/document': { has_document: false },
+      '/datasets/ds-1/banner-books': { book: { id: 'book-all' } },
+      '/datasets/ds-1/banner-books/book-all/export.xlsx': {
         status: 'complete',
         export_id: 'exp-all',
         filename: 'overview-banner-book.xlsx',
-      });
+      },
+    });
     const ready = await bannerBookFromTables('ds-1', 'overview', {
       projectId: 'proj-1',
       everySaved: true,
     });
     expect(flowJson).toHaveBeenCalledWith('/datasets/ds-1/tables');
-    expect(flowJson).not.toHaveBeenCalledWith('/datasets/ds-1/report/document');
     expect(flowJson).toHaveBeenCalledWith('/datasets/ds-1/banner-books', {
       method: 'POST',
       body: JSON.stringify({
         name: 'Banner book',
-        spec_ids: ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8'],
+        spec_ids: ['t1', 't2', 'deck-x', 'ov-y'],
       }),
     });
     expect(downloadExport).toHaveBeenCalledWith('/exports/exp-all', 'overview-banner-book.xlsx');

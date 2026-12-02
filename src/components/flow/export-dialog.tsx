@@ -361,6 +361,8 @@ export type SavedTableListRow = {
   spec_id?: string;
   id?: string;
   origin?: string | null;
+  label?: string | null;
+  table_number?: number | null;
 };
 
 /** True for Tables-tab / import saves; false for deck or overview working copies. */
@@ -392,22 +394,82 @@ export function automatedTableSpecIds(listRows?: SavedTableListRow[] | null): Se
   return out;
 }
 
+function tableLabelKey(row: SavedTableListRow): string {
+  return String(row.label || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+function tableRowId(row: SavedTableListRow): string {
+  return String(row.spec_id || row.id || '').trim();
+}
+
 /**
- * Banner-book membership for Overview: user-saved / imported rows only.
- * Same set drives the card count and Download. Report pages are ignored —
- * deck/overview builds put scratch tables on the Report, and admitting
- * report-only ids (or ids whose origin marker was missing) ballooned the book.
+ * Banner-book membership, same rule on the Overview card count and Download
+ * (the API applies it again on save). A book holds every table the report
+ * shows: tables the user saved, plus deck / overview tables listed as key
+ * findings or linked on Report pages. A rebuilt deck writes a second copy of
+ * each table, so automated tables collapse to one current version per title:
+ * the one linked on a Report page, else the highest T number. A saved table is
+ * never dropped for an automated copy with the same title.
  */
 export function bannerBookMembershipIds(args: {
   listRows?: SavedTableListRow[] | null;
-  /** Ignored: Report links are not membership (deck scratch lives there). */
+  /** Stored Report document; its linked tables win when a title has copies. */
   reportDocument?: { pages?: unknown } | null;
-  /** Ignored: kept so older call sites still type-check. */
   reportSpecIds?: Array<string | null | undefined>;
 }): string[] {
-  void args.reportDocument;
-  void args.reportSpecIds;
-  return uniqueSpecIds(filterUserSavedTableRows(args.listRows).map(row => row.spec_id || row.id));
+  const linked = new Set(
+    uniqueSpecIds([
+      ...tableSpecIdsFromReportPages(args.reportDocument),
+      ...(args.reportSpecIds || []),
+    ])
+  );
+  const rows = (args.listRows || []).filter(row => tableRowId(row));
+  const savedTitles = new Set(
+    rows
+      .filter(row => isUserSavedTableRow(row))
+      .map(tableLabelKey)
+      .filter(Boolean)
+  );
+  const rank = (row: SavedTableListRow): [number, number] => [
+    linked.has(tableRowId(row)) ? 1 : 0,
+    Number(row.table_number) || 0,
+  ];
+  const current = new Map<string, SavedTableListRow | null>();
+  for (const row of rows) {
+    if (isUserSavedTableRow(row)) continue;
+    const key = tableLabelKey(row);
+    if (!key) continue;
+    if (savedTitles.has(key)) {
+      current.set(key, null);
+      continue;
+    }
+    const prior = current.get(key);
+    if (prior === null) continue;
+    if (prior === undefined) {
+      current.set(key, row);
+      continue;
+    }
+    const [linkedNow, numberNow] = rank(row);
+    const [linkedPrior, numberPrior] = rank(prior);
+    if (linkedNow > linkedPrior || (linkedNow === linkedPrior && numberNow > numberPrior)) {
+      current.set(key, row);
+    }
+  }
+  const keepAutomated = new Set(
+    [...current.values()].filter((row): row is SavedTableListRow => Boolean(row)).map(tableRowId)
+  );
+  return uniqueSpecIds(
+    rows
+      .filter(row => {
+        if (isUserSavedTableRow(row)) return true;
+        const key = tableLabelKey(row);
+        return !key || keepAutomated.has(tableRowId(row));
+      })
+      .map(tableRowId)
+  );
 }
 
 /** Merge table lists so origin markers from either source still exclude scratch. */
@@ -434,14 +496,14 @@ export function mergeSavedTableListRows(
 }
 
 /**
- * Every user-saved table id for a banner book. Dataset list first; project list
- * when the dataset route fails or returns no user saves. Origin markers from
- * both lists are merged so deck/overview scratch never counts. Report pages are
- * not consulted — they are written by automated builds and are not membership.
+ * Every table id for a banner book (`bannerBookMembershipIds`): the dataset's
+ * list first, the project list when the dataset route fails or is empty, and
+ * the stored Report document so Report-linked copies are the ones kept.
  */
 export async function everySavedTableSpecIds(
   datasetId: string,
-  projectId?: string
+  projectId?: string,
+  known?: { reportDocument?: { pages?: unknown } | null }
 ): Promise<string[]> {
   if (!datasetId) return [];
   let datasetRows: SavedTableListRow[] = [];
@@ -452,7 +514,7 @@ export async function everySavedTableSpecIds(
     /* Try the project list when the dataset tables route fails. */
   }
   let projectRows: SavedTableListRow[] = [];
-  if (!filterUserSavedTableRows(datasetRows).length && projectId) {
+  if (!datasetRows.length && projectId) {
     try {
       const page = await flowJson<{ specs?: SavedTableListRow[] }>(
         `/api/projects/${projectId}/tables`
@@ -462,8 +524,20 @@ export async function everySavedTableSpecIds(
       /* Keep whatever the dataset list returned. */
     }
   }
+  let reportDocument = known?.reportDocument ?? null;
+  if (!reportDocument) {
+    try {
+      const stored = await flowJson<{
+        document?: Record<string, unknown> | null;
+        has_document?: boolean;
+      }>(`/datasets/${datasetId}/report/document`);
+      if (stored.has_document && stored.document) reportDocument = stored.document;
+    } catch {
+      /* No stored Report: membership is the table list alone. */
+    }
+  }
   const listRows = mergeSavedTableListRows(datasetRows, projectRows);
-  return bannerBookMembershipIds({ listRows });
+  return bannerBookMembershipIds({ listRows, reportDocument });
 }
 
 /** Banner book Excel: prefer Report page tables (selected pages), else every saved table. */
@@ -474,7 +548,7 @@ export async function bannerBookFromTables(
     pageIds?: string[];
     specIds?: string[];
     projectId?: string;
-    /** Skip Report pages and take every user-saved table (Overview "Every saved table"). */
+    /** Skip the picked pages and take every table in the book (Overview card). */
     everySaved?: boolean;
     onProgress?: (message: string) => void;
     download?: boolean;
