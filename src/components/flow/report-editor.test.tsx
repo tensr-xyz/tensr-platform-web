@@ -575,6 +575,35 @@ describe('ReportEditor formatting', () => {
     expect(await screen.findByDisplayValue('New text')).toBeTruthy();
   });
 
+  it('puts font, size, align and link controls on the toolbar for a selected text box', async () => {
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    const toolbar = await screen.findByRole('toolbar', { name: 'Report formatting' });
+    for (const name of ['Font family', 'Font size', 'Align and spacing', 'Hyperlink']) {
+      expect(within(toolbar).getByRole('button', { name }).hasAttribute('disabled')).toBe(true);
+    }
+    fireEvent.click(await screen.findByText('Awareness is up'));
+    await waitFor(() =>
+      expect(
+        within(toolbar).getByRole('button', { name: 'Font family' }).hasAttribute('disabled')
+      ).toBe(false)
+    );
+    expect(within(toolbar).getByRole('button', { name: 'Font size' }).textContent).toContain(
+      '22 pt'
+    );
+    expect(
+      within(toolbar).getByRole('button', { name: 'Hyperlink' }).hasAttribute('disabled')
+    ).toBe(false);
+  });
+
+  it('renames built-in table labels on the canvas from the report labels', async () => {
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    expect(await screen.findByText('62%')).toBeTruthy();
+    expect(screen.getAllByText('Total').length).toBeGreaterThan(0);
+    fireEvent.change(screen.getByDisplayValue('Total'), { target: { value: 'All adults' } });
+    expect(await screen.findAllByText('All adults')).toBeTruthy();
+    expect(await screen.findByText(/Preview: NET · All adults/)).toBeTruthy();
+  });
+
   it('styles a table, adds rules, and edits rows from the 9a chrome', async () => {
     renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
 

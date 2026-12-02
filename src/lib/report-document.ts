@@ -1,5 +1,6 @@
 /** Report document: pages with positioned live objects (slide editor engine). */
 
+import { DEFAULT_OUTPUT_LANGUAGE, normalizeOutputLanguage } from '@/lib/output-labels';
 import {
   getPageLayout,
   normalizeReportTheme,
@@ -108,6 +109,8 @@ export type ReportObject = {
   tableStyle: TableStyle;
   tableRules: TableRule[];
   tableEdits: TableEdits;
+  /** Table-only language override for built-in labels; blank follows the report. */
+  outputLanguage?: string;
   keepLive: boolean;
 };
 
@@ -136,6 +139,8 @@ export type ReportDocument = {
   pageHeightIn: number;
   aspect: typeof PAGE_ASPECT;
   defaultLabels: DefaultLabels;
+  /** Language for every built-in label (NET, Total, Base, statistic names). */
+  outputLanguage: string;
   theme: ReportTheme;
   pageTemplates: SavedPageTemplate[];
   pages: ReportPage[];
@@ -1197,6 +1202,10 @@ function normalizeObject(raw: unknown, layoutId: string): ReportObject | null {
     tableStyle: kind === 'table' ? tableStyle : normalizeTableStyle({}),
     tableRules: kind === 'table' ? tableRules : [],
     tableEdits: kind === 'table' ? tableEdits : normalizeTableEdits({}),
+    outputLanguage:
+      kind === 'table'
+        ? normalizeOutputLanguage(source.output_language ?? source.outputLanguage, true)
+        : '',
     keepLive: source.keep_live !== false && source.keepLive !== false,
   };
 }
@@ -1275,6 +1284,7 @@ export function normalizeReportDocument(raw: unknown): ReportDocument {
     pageHeightIn: PAGE_HEIGHT_IN,
     aspect: PAGE_ASPECT,
     defaultLabels: normalizeDefaultLabels(source.default_labels || source.defaultLabels),
+    outputLanguage: normalizeOutputLanguage(source.output_language ?? source.outputLanguage),
     theme: normalizeReportTheme(source.theme ?? source.reportTheme ?? source.report_theme),
     pageTemplates,
     pages,
@@ -2755,6 +2765,8 @@ export function presentTableObject(
     style: obj.tableStyle,
     rules: obj.tableRules,
     edits: obj.tableEdits,
+    defaultLabels: doc.defaultLabels,
+    outputLanguage: tableOutputLanguage(doc, obj),
   });
 }
 
@@ -2863,6 +2875,47 @@ export function setDefaultLabels(
 ): ReportDocument {
   const doc = normalizeReportDocument(document);
   return { ...doc, defaultLabels: normalizeDefaultLabels(labels) };
+}
+
+export function setOutputLanguage(
+  document: ReportDocument | unknown,
+  language: unknown
+): ReportDocument {
+  const doc = normalizeReportDocument(document);
+  return { ...doc, outputLanguage: normalizeOutputLanguage(language) };
+}
+
+/** Override the report language for one table. Blank goes back to the report language. */
+export function setTableOutputLanguage(
+  document: ReportDocument | unknown,
+  pageId: string,
+  objectId: string,
+  language: unknown
+): ReportDocument {
+  const doc = normalizeReportDocument(document);
+  return {
+    ...doc,
+    pages: doc.pages.map(page =>
+      page.id !== String(pageId)
+        ? page
+        : {
+            ...page,
+            objects: page.objects.map(obj =>
+              obj.id === String(objectId) && obj.kind === 'table'
+                ? { ...obj, outputLanguage: normalizeOutputLanguage(language, true) }
+                : obj
+            ),
+          }
+    ),
+  };
+}
+
+/** The language a table shows: its own override, else the report language. */
+export function tableOutputLanguage(
+  document: Pick<ReportDocument, 'outputLanguage'>,
+  obj: Pick<ReportObject, 'outputLanguage'>
+): string {
+  return obj.outputLanguage || document.outputLanguage || DEFAULT_OUTPUT_LANGUAGE;
 }
 
 export function copyObjects(
@@ -3733,6 +3786,7 @@ export function reportDocumentForApi(document: ReportDocument | unknown): Record
       net: doc.defaultLabels.net,
       total: doc.defaultLabels.total,
     },
+    output_language: doc.outputLanguage,
     theme: reportThemeForApi(doc.theme),
     page_templates: doc.pageTemplates.map(template => ({
       id: template.id,
@@ -3793,6 +3847,7 @@ export function reportDocumentForApi(document: ReportDocument | unknown): Record
         table_style: tableStyleForApi(obj.tableStyle),
         table_rules: tableRulesForApi(obj.tableRules),
         table_edits: tableEditsForApi(obj.tableEdits),
+        output_language: obj.outputLanguage || '',
         keep_live: obj.keepLive,
       })),
     })),

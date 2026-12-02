@@ -14,6 +14,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
+import { OUTPUT_LANGUAGES, localiseGrid, localiseLabel } from '@/lib/output-labels';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -66,6 +67,9 @@ import {
   sendObjectBackward,
   sendToBack,
   setDefaultLabels,
+  setOutputLanguage,
+  setTableOutputLanguage,
+  tableOutputLanguage,
   setDocumentTheme,
   setObjectHidden,
   setObjectBinding,
@@ -161,7 +165,30 @@ const COLOURS = [
   { label: 'Warn', value: '#A15C12' },
 ];
 
-const FONT_FAMILIES = ['Inter', 'System Sans-Serif', 'Times New Roman'];
+const FONT_FAMILIES = [
+  'Inter',
+  'System Sans-Serif',
+  'Times New Roman',
+  'System Monospace',
+  'JetBrains Mono',
+  'Menlo',
+];
+
+const FONT_SIZES = [10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 44];
+
+const LINE_SPACINGS = [1, 1.15, 1.5, 2];
+
+const ALIGN_OPTIONS: { value: TextAlign; label: string }[] = [
+  { value: 'left', label: 'Align left' },
+  { value: 'center', label: 'Align centre' },
+  { value: 'right', label: 'Align right' },
+];
+
+const VERTICAL_ALIGN_OPTIONS: { value: VerticalAlign; label: string }[] = [
+  { value: 'top', label: 'Align top' },
+  { value: 'middle', label: 'Align middle' },
+  { value: 'bottom', label: 'Align bottom' },
+];
 
 function emptyDocument(): ReportDocument {
   return addPage(normalizeReportDocument({}), { title: 'Page 1', layoutId: 'title_and_content' });
@@ -384,7 +411,8 @@ export function previewGridFromBannerBook(
 /** Apply object rules/edits then build the page preview grid. */
 export function previewGridForTableObject(
   book: Record<string, unknown> | null | undefined,
-  obj: Pick<ReportObject, 'tableStyle' | 'tableRules' | 'tableEdits'>
+  obj: Pick<ReportObject, 'tableStyle' | 'tableRules' | 'tableEdits'>,
+  labels?: { defaultLabels?: DefaultLabels; outputLanguage?: string }
 ): string[][] {
   if (!book || typeof book !== 'object') return [];
   return previewGridFromBannerBook(
@@ -392,6 +420,8 @@ export function previewGridForTableObject(
       style: obj.tableStyle,
       rules: obj.tableRules,
       edits: obj.tableEdits,
+      defaultLabels: labels?.defaultLabels,
+      outputLanguage: labels?.outputLanguage,
     })
   );
 }
@@ -528,12 +558,16 @@ function AnalysisRunTablePreview({
   banded,
   minimal,
   pinFooter,
+  defaultLabels,
+  outputLanguage,
 }: {
   runId: string;
   style: ReportObject['tableStyle'];
   banded: boolean;
   minimal: boolean;
   pinFooter?: string;
+  defaultLabels?: DefaultLabels;
+  outputLanguage?: string;
 }) {
   const [rows, setRows] = useState<string[][] | null>(null);
   const [title, setTitle] = useState('');
@@ -594,7 +628,12 @@ function AnalysisRunTablePreview({
   return (
     <div className="report-editor-table-preview" data-preset={style.preset} data-phase="ready">
       {title ? <p className="report-editor-table-title">{title}</p> : null}
-      <RunTableGrid rows={rows} style={style} banded={banded} minimal={minimal} />
+      <RunTableGrid
+        rows={localiseGrid(rows, { language: outputLanguage, renames: defaultLabels })}
+        style={style}
+        banded={banded}
+        minimal={minimal}
+      />
       {caption ? <p className="report-editor-chart-footer">{caption}</p> : null}
     </div>
   );
@@ -735,11 +774,15 @@ function TableObjectPreview({
   datasetId,
   pageId,
   pins,
+  defaultLabels,
+  outputLanguage,
 }: {
   obj: ReportObject;
   datasetId: string | null;
   pageId: string;
   pins?: PinLike[];
+  defaultLabels?: DefaultLabels;
+  outputLanguage?: string;
 }) {
   const style = obj.tableStyle;
   const banded = style.preset === 'banded';
@@ -760,8 +803,17 @@ function TableObjectPreview({
   const tableQuery = usePageTableBook(datasetId, pageId, specId);
   const rows = useMemo(() => {
     if (!tableQuery.data) return [] as string[][];
-    return previewGridForTableObject(tableQuery.data, obj);
-  }, [tableQuery.data, obj.tableRules, obj.tableEdits, obj.tableStyle]);
+    return previewGridForTableObject(tableQuery.data, obj, { defaultLabels, outputLanguage });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    tableQuery.data,
+    obj.tableRules,
+    obj.tableEdits,
+    obj.tableStyle,
+    defaultLabels?.net,
+    defaultLabels?.total,
+    outputLanguage,
+  ]);
   const questionTitle = useMemo(
     () => (tableQuery.data ? tablePreviewTitle(tableQuery.data) : ''),
     [tableQuery.data]
@@ -779,6 +831,8 @@ function TableObjectPreview({
         banded={banded}
         minimal={minimal}
         pinFooter={pinFooter}
+        defaultLabels={defaultLabels}
+        outputLanguage={outputLanguage}
       />
     );
   }
@@ -828,6 +882,8 @@ function CanvasObjectView({
   datasetId,
   pageId,
   pins,
+  defaultLabels,
+  outputLanguage,
   frame,
   onSelect,
   onPointerDown,
@@ -839,6 +895,8 @@ function CanvasObjectView({
   datasetId: string | null;
   pageId: string;
   pins: PinLike[];
+  defaultLabels?: DefaultLabels;
+  outputLanguage?: string;
   /** Live frame while dragging or resizing; the saved frame otherwise. */
   frame?: ReportFrame;
   onSelect: () => void;
@@ -852,7 +910,11 @@ function CanvasObjectView({
   const listPrefix =
     style.listStyle === 'bullet' ? '• ' : style.listStyle === 'number' ? '1. ' : '';
   const indent = Math.max(0, style.listIndent) * 16;
-  const deco = [style.underline ? 'underline' : '', style.strikethrough ? 'line-through' : '']
+  const linked = obj.kind === 'text' && Boolean(objectHref(obj));
+  const deco = [
+    style.underline || linked ? 'underline' : '',
+    style.strikethrough ? 'line-through' : '',
+  ]
     .filter(Boolean)
     .join(' ');
   const isText = obj.kind === 'text';
@@ -865,6 +927,7 @@ function CanvasObjectView({
       data-selected={selected}
       data-paint={paintArmed}
       data-live={binding ? binding.kind : undefined}
+      data-linked={linked ? 'true' : undefined}
       data-stale={binding?.stale ? 'true' : undefined}
       style={{
         left: `${box.x * 100}%`,
@@ -925,7 +988,14 @@ function CanvasObjectView({
           )}
         </span>
       ) : obj.kind === 'table' ? (
-        <TableObjectPreview obj={obj} datasetId={datasetId} pageId={pageId} pins={pins} />
+        <TableObjectPreview
+          obj={obj}
+          datasetId={datasetId}
+          pageId={pageId}
+          pins={pins}
+          defaultLabels={defaultLabels}
+          outputLanguage={outputLanguage}
+        />
       ) : obj.kind === 'chart' ? (
         <ChartObjectPreview obj={obj} pins={pins} datasetId={datasetId} pageId={pageId} />
       ) : obj.kind === 'shape' ? (
@@ -2024,12 +2094,40 @@ export function ReportEditor({
                 {preset.label}
               </DropdownMenuItem>
             ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              className="report-editor-chip quiet"
+              aria-label="Font family"
+              disabled={!selected}
+            >
+              {selected?.textStyle.fontFamily || 'Font'} ▾
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
             {FONT_FAMILIES.map(font => (
               <DropdownMenuItem key={font} onSelect={() => patchStyle({ fontFamily: font })}>
-                {font}
+                <span style={{ fontFamily: cssFontStack(font) }}>{font}</span>
               </DropdownMenuItem>
             ))}
-            {[11, 14, 18, 22, 28].map(size => (
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              className="report-editor-chip quiet"
+              aria-label="Font size"
+              disabled={!selected}
+            >
+              {selected ? `${selected.textStyle.fontSizePt} pt` : 'Size'} ▾
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            {FONT_SIZES.map(size => (
               <DropdownMenuItem key={size} onSelect={() => patchStyle({ fontSizePt: size })}>
                 {size} pt
               </DropdownMenuItem>
@@ -2130,6 +2228,120 @@ export function ReportEditor({
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              className="report-editor-chip quiet"
+              aria-label="Align and spacing"
+              disabled={!selected}
+            >
+              Align ▾
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            {ALIGN_OPTIONS.map(option => (
+              <DropdownMenuItem
+                key={option.value}
+                onSelect={() => patchStyle({ align: option.value })}
+              >
+                {selected?.textStyle.align === option.value ? '✓ ' : ''}
+                {option.label}
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            {VERTICAL_ALIGN_OPTIONS.map(option => (
+              <DropdownMenuItem
+                key={option.value}
+                onSelect={() => patchStyle({ verticalAlign: option.value })}
+              >
+                {selected?.textStyle.verticalAlign === option.value ? '✓ ' : ''}
+                {option.label}
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            {LINE_SPACINGS.map(value => (
+              <DropdownMenuItem key={value} onSelect={() => patchStyle({ lineSpacing: value })}>
+                {selected?.textStyle.lineSpacing === value ? '✓ ' : ''}
+                Line spacing {value}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button
+              type="button"
+              className="report-editor-chip quiet"
+              data-active={Boolean(selected && objectHref(selected))}
+              aria-label="Hyperlink"
+              disabled={!selected || selected.kind !== 'text'}
+            >
+              Link
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="report-image-popover">
+            <label className="report-editor-field">
+              <span>Web address</span>
+              <Input
+                value={linkDraft}
+                aria-label="Link web address"
+                placeholder="https://"
+                onChange={event => setLinkDraft(event.target.value)}
+                onKeyDown={event => {
+                  if (event.key !== 'Enter') return;
+                  applyLink(linkDraft.trim() || null);
+                  setLinkPageId('');
+                }}
+              />
+            </label>
+            <label className="report-editor-field">
+              <span>Page in this report</span>
+              <ChoiceSelect
+                className="report-editor-select"
+                aria-label="Link to page"
+                value={linkPageId}
+                onValueChange={nextId => {
+                  setLinkPageId(nextId);
+                  setLinkDraft('');
+                  applyLink(nextId ? pageHref(nextId) : null);
+                }}
+                options={[
+                  { value: '', label: 'None' },
+                  ...document.pages.map((item, index) => ({
+                    value: item.id,
+                    label: `Page ${index + 1}${item.title ? ` · ${item.title}` : ''}`,
+                  })),
+                ]}
+              />
+            </label>
+            <div className="report-editor-row">
+              <Button
+                type="button"
+                className="flow-btn primary"
+                onClick={() => {
+                  applyLink(linkDraft.trim() || null);
+                  setLinkPageId('');
+                }}
+              >
+                Apply link
+              </Button>
+              {selected && objectHref(selected) ? (
+                <Button
+                  type="button"
+                  className="flow-btn"
+                  onClick={() => {
+                    setLinkDraft('');
+                    setLinkPageId('');
+                    applyLink(null);
+                  }}
+                >
+                  Remove link
+                </Button>
+              ) : null}
+            </div>
+          </PopoverContent>
+        </Popover>
         <Button
           type="button"
           className="report-editor-chip quiet"
@@ -2497,6 +2709,8 @@ export function ReportEditor({
                       datasetId={datasetId}
                       pageId={page?.id || ''}
                       pins={pins}
+                      defaultLabels={document.defaultLabels}
+                      outputLanguage={tableOutputLanguage(document, obj)}
                       frame={preview?.[obj.id]}
                       onSelect={() => {
                         if (Date.now() - pointerHandledAt.current < 400) return;
@@ -2643,6 +2857,23 @@ export function ReportEditor({
                   </Button>
                 ))}
               </div>
+              <h3>Language</h3>
+              <label className="report-editor-field">
+                <span>Built-in labels</span>
+                <ChoiceSelect
+                  className="report-editor-select"
+                  aria-label="Table language"
+                  value={selectedTable.outputLanguage || ''}
+                  onValueChange={code => {
+                    if (!page) return;
+                    commit(setTableOutputLanguage(document, page.id, selectedTable.id, code));
+                  }}
+                  options={[
+                    { value: '', label: 'Same as report' },
+                    ...OUTPUT_LANGUAGES.map(item => ({ value: item.code, label: item.label })),
+                  ]}
+                />
+              </label>
               <h3>Rules</h3>
               <div className="report-editor-rules">
                 {selectedTable.tableRules.length === 0 ? (
@@ -3181,9 +3412,32 @@ export function ReportEditor({
                 onChange={labels => commit(setDefaultLabels(document, labels))}
               />
               <p className="report-editor-preview flow-muted">
-                Preview: {applyDefaultLabels('NET', document.defaultLabels)} ·{' '}
-                {applyDefaultLabels('Total', document.defaultLabels)}
+                Preview:{' '}
+                {localiseLabel('NET', {
+                  language: document.outputLanguage,
+                  renames: document.defaultLabels,
+                })}{' '}
+                ·{' '}
+                {localiseLabel('Total', {
+                  language: document.outputLanguage,
+                  renames: document.defaultLabels,
+                })}
               </p>
+              <h3>Output language</h3>
+              <p className="flow-muted">
+                Translates NET, Total, Base and statistic names in every table and export. A table
+                can use its own language.
+              </p>
+              <label className="report-editor-field">
+                <span>Language</span>
+                <ChoiceSelect
+                  className="report-editor-select"
+                  aria-label="Report language"
+                  value={document.outputLanguage}
+                  onValueChange={code => commit(setOutputLanguage(document, code))}
+                  options={OUTPUT_LANGUAGES.map(item => ({ value: item.code, label: item.label }))}
+                />
+              </label>
             </>
           ) : null}
         </aside>

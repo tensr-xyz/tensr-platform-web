@@ -1,5 +1,7 @@
 /** Table styling, persistent rules, and in-table edits (Displayr-style presentation). */
 
+import { localiseBook } from '@/lib/output-labels';
+
 export const TABLE_STYLE_PRESETS = [
   'default',
   'banded',
@@ -1122,6 +1124,10 @@ export function applyTablePresentation(
     style?: unknown;
     rules?: unknown;
     edits?: unknown;
+    /** Report-wide NET / Total renames. */
+    defaultLabels?: { net?: string; total?: string } | null;
+    /** Language for the built-in labels (NET, Total, Base, statistic names). */
+    outputLanguage?: string;
   }
 ): PresentedBook {
   const out = deepClone(book && typeof book === 'object' ? book : {}) as BannerBookLike;
@@ -1540,6 +1546,15 @@ export function applyTablePresentation(
   }
 
   out.rows = rows;
+  if (options?.defaultLabels || options?.outputLanguage) {
+    const localised = localiseBook(out as Record<string, unknown>, {
+      language: options.outputLanguage,
+      renames: options.defaultLabels,
+    });
+    out.banner_columns = (localised as BannerBookLike).banner_columns;
+    out.rows = (localised as BannerBookLike).rows;
+    rows = out.rows as typeof rows;
+  }
   const flat: Array<Record<string, unknown>> = [];
   for (const row of rows) {
     for (const cell of (Array.isArray(row.cells) ? row.cells : []) as Array<
