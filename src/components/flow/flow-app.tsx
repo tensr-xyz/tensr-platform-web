@@ -43,6 +43,7 @@ import {
 } from '@/components/flow/project-tables';
 import { loadTablesSettled, type StaleTable } from '@/components/flow/stale-table';
 import { PaletteNoMatch } from '@/components/flow/palette-no-match';
+import { SurveyAnalysisChat, SurveyAnalysisDialog } from '@/components/flow/survey-analysis';
 import {
   isCodedColumnName,
   isCodedOpenEndColumn,
@@ -461,12 +462,16 @@ function editedLabel(value?: string | null): string {
 
 const PROJECT_PAGE = 24;
 
+/** ⌘K entry that opens the one-click survey job form (Paper 11c). */
+const FULL_SURVEY_ANALYSIS = 'Full survey analysis';
+
 export function FlowApp({ slug }: { slug: string[] }) {
   const router = useRouter();
   const pathname = usePathname();
   const { isAuthReady, isAuthenticated } = useAuth();
   const projectQueryClient = useQueryClient();
   const [palette, setPalette] = useState(false);
+  const [surveyOpen, setSurveyOpen] = useState(false);
   const [sideCollapsed, setSideCollapsed] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
   const [projectCursor, setProjectCursor] = useState<string | null>(null);
@@ -1148,6 +1153,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
             datasetId={openDatasetId}
             datasets={datasets}
             onClose={() => setPalette(false)}
+            onSurvey={() => setSurveyOpen(true)}
             onAsk={name => {
               setPalette(false);
               setPendingAsk(name);
@@ -1155,6 +1161,18 @@ export function FlowApp({ slug }: { slug: string[] }) {
             }}
           />
         ) : null}
+        <SurveyAnalysisDialog
+          datasetId={openDatasetId || undefined}
+          fileName={datasets.find(row => datasetRowId(row) === openDatasetId)?.original_filename}
+          nRows={datasets.find(row => datasetRowId(row) === openDatasetId)?.n_rows}
+          projectHref={projectId ? `/flow/p/${projectId}` : undefined}
+          open={surveyOpen && Boolean(openDatasetId)}
+          onOpenChange={setSurveyOpen}
+          onAsk={prompt => {
+            setPendingAsk(prompt);
+            if (projectId) router.push(`/flow/p/${projectId}/chat`);
+          }}
+        />
         <NewProjectDialog
           open={newOpen}
           onOpenChange={setNewOpen}
@@ -2307,11 +2325,13 @@ function Palette({
   datasets,
   onClose,
   onAsk,
+  onSurvey,
 }: {
   datasetId?: string;
   datasets: DatasetRow[];
   onClose: () => void;
   onAsk: (name: string) => void;
+  onSurvey: () => void;
 }) {
   const items = useMemo(() => getAllAnalysisItems(), []);
   const [query, setQuery] = useState('');
@@ -2421,6 +2441,10 @@ function Palette({
     recordRecentPaletteAction(item.name);
     setRecentTick(tick => tick + 1);
     onClose();
+    if (item.name === FULL_SURVEY_ANALYSIS) {
+      onSurvey();
+      return;
+    }
     const store = useAnalysisSetupStore.getState();
     if (isDialogMenuItem(item.name)) {
       store.openDialog(item.name);
@@ -2774,18 +2798,21 @@ function StarterIcon({ index }: { index: number }) {
   );
 }
 
-function chatStarters(file: DatasetRow): { title: string; detail: string; prompt: string }[] {
+type ChatStarter = { title: string; detail: string; prompt: string; survey?: boolean };
+
+function chatStarters(file: DatasetRow): ChatStarter[] {
   const name = file.original_filename || 'this file';
   return [
+    {
+      title: 'Analyse this survey',
+      detail: 'Tables, charts and a draft deck · 3 quick questions',
+      prompt: 'Analyse this survey',
+      survey: true,
+    },
     {
       title: `Summarise ${name}`,
       detail: 'Row count and the columns in this file',
       prompt: `Summarise ${name}.`,
-    },
-    {
-      title: 'Which columns are categorical?',
-      detail: 'A short list from this file',
-      prompt: `Which columns in ${name} are categorical?`,
     },
     {
       title: 'Find the open-end columns',
@@ -2824,9 +2851,13 @@ function EmptyChat({
   onAttach,
   onRemoveAttachment,
   attachError,
+  datasetId,
+  projectHref,
 }: {
   file?: DatasetRow;
   ready: boolean;
+  datasetId?: string;
+  projectHref: string;
   question: string;
   setQuestion: (value: string) => void;
   mode: 'ask' | 'plan' | 'agent';
@@ -2840,6 +2871,18 @@ function EmptyChat({
   attachError: string | null;
 }) {
   const name = file?.original_filename || 'this file';
+  const [surveyChat, setSurveyChat] = useState(false);
+  if (surveyChat && datasetId) {
+    return (
+      <SurveyAnalysisChat
+        datasetId={datasetId}
+        fileName={name}
+        nQuestions={file?.n_cols || undefined}
+        projectHref={projectHref}
+        onAsk={send}
+      />
+    );
+  }
   return (
     <section className="flow-thread chat-stage">
       {!ready ? (
@@ -2870,7 +2913,9 @@ function EmptyChat({
                   key={starter.prompt}
                   className="chat-starter whitespace-normal items-start h-auto"
                   type="button"
-                  onClick={() => send(starter.prompt)}
+                  data-featured={starter.survey ? 'true' : undefined}
+                  disabled={starter.survey && !datasetId}
+                  onClick={() => (starter.survey ? setSurveyChat(true) : send(starter.prompt))}
                 >
                   <span className="chat-starter-mark">
                     <StarterIcon index={index} />
@@ -3689,6 +3734,8 @@ function ChatScreen({
           setMode={setMode}
           send={send}
           sourcesHref={`${projectHref}/sources`}
+          datasetId={datasetId}
+          projectHref={projectHref}
           columns={columns}
           attachments={attachments}
           onAttach={attachFiles}

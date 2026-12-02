@@ -145,6 +145,7 @@ export const PRODUCTION_MENU_ITEMS: MenuItems = {
         'Conjoint individual utilities',
       ],
       'Survey techniques': [
+        'Full survey analysis',
         'TURF',
         'Driver Analysis',
         'Correspondence Analysis',

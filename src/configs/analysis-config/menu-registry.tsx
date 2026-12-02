@@ -2,6 +2,7 @@ import { lazy, Suspense, type ReactNode } from 'react';
 import { createAnalysisLauncher } from '@/components/templates/analysis/analysis-launcher';
 import type { AnalysisKey } from '@/lib/analysis-definitions';
 import { PRODUCTION_ANALYSIS_LABELS } from './production-menu';
+import { FullSurveyAnalysisMenuDialog } from '@/components/flow/survey-analysis';
 
 type AnalysisComponent = ({ children }: { children: ReactNode }) => React.JSX.Element | null;
 
@@ -122,6 +123,7 @@ const DIALOG_MENU: Record<string, AnalysisComponent> = {
   'Save as recipe': SaveAsRecipeDialog,
   Recipes: RecipesDialog,
   'Batch Tables': BatchTablesDialog,
+  'Full survey analysis': FullSurveyAnalysisMenuDialog,
   'Open-text coding': OpenTextCodingDialog,
   TURF: TurfDialog,
   'Driver Analysis': DriversDialog,

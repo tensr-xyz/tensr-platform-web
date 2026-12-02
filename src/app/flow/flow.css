@@ -18465,3 +18465,263 @@ button.audience-op {
   padding-top: 4px;
   border-top: 1px solid var(--color-line);
 }
+
+/* TEN-130: "Analyse this survey" (Paper 11a to 11c). */
+.chat-starter[data-featured='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.survey-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 32px 0;
+}
+
+.survey-user {
+  align-self: flex-end;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: var(--color-well);
+  color: var(--color-ink);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.survey-agent {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.survey-agent-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: var(--weight-medium);
+}
+
+.survey-agent-name i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-accent);
+}
+
+.survey-lead {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.survey-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.survey-q {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: var(--color-canvas);
+}
+
+.survey-q > label,
+.survey-q > p {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 13px;
+  font-weight: var(--weight-medium);
+}
+
+.survey-hint {
+  color: var(--color-accent);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.survey-about {
+  min-height: 56px;
+  font-size: 13px;
+}
+
+.survey-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.survey-chip {
+  height: auto;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--color-line);
+  background: var(--color-canvas);
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: normal;
+  text-align: left;
+}
+
+.survey-chip[data-on='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.survey-chip-more {
+  border-style: dashed;
+}
+
+.survey-run-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.survey-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+}
+
+.survey-steps ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.survey-steps li {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 13px;
+}
+
+.survey-steps li[data-state='done'] .survey-step-mark {
+  color: var(--color-accent);
+}
+
+.survey-steps li[data-state='failed'] .survey-step-mark,
+.survey-steps li[data-state='failed'] .survey-step-detail {
+  color: var(--color-warn);
+}
+
+.survey-step-detail {
+  color: var(--color-muted);
+  font-size: 12px;
+  max-width: 320px;
+}
+
+.survey-follow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.survey-error {
+  margin: 0;
+  color: var(--color-warn);
+  font-size: 13px;
+}
+
+.survey-dialog {
+  width: min(640px, calc(100vw - 32px));
+  max-width: 640px;
+  padding: 0;
+  gap: 0;
+  border-radius: 14px;
+  border: 1px solid var(--color-line);
+  background: var(--color-canvas);
+}
+
+.survey-dialog-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20px 24px 0;
+}
+
+.survey-dialog-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: var(--weight-medium);
+}
+
+.survey-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 8px 24px 20px;
+}
+
+.survey-dialog-body .survey-q {
+  padding: 0;
+  border: 0;
+}
+
+.survey-dialog-copy {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.survey-include {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.survey-include label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.survey-include em {
+  color: var(--color-muted);
+  font-style: normal;
+}
+
+.survey-dialog-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 14px 24px;
+  border-top: 1px solid var(--color-line);
+  background: var(--color-well);
+}
+
+.survey-dialog-where {
+  margin-right: auto;
+  color: var(--color-muted);
+  font-size: 12px;
+}
