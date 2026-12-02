@@ -52,6 +52,28 @@ export function sharedIdOptions(
   return options;
 }
 
+/**
+ * The two files the Join dialog starts on. The dialog can open before the file list has loaded,
+ * so a missing or stale pick is replaced by the first listed file that isn't already the other side.
+ */
+export function defaultJoinPicks(
+  ids: string[],
+  left: string,
+  right: string,
+  preferredLeft?: string | null
+): { left: string; right: string } {
+  const nextLeft = ids.includes(left)
+    ? left
+    : ids.includes(preferredLeft || '')
+      ? preferredLeft!
+      : ids[0] || '';
+  const nextRight =
+    right && right !== nextLeft && ids.includes(right)
+      ? right
+      : ids.find(id => id !== nextLeft) || '';
+  return { left: nextLeft, right: nextRight };
+}
+
 export function JoinFiles({
   projectId,
   datasets,
@@ -74,6 +96,20 @@ export function JoinFiles({
   const [report, setReport] = useState<MergeReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const fileIdKey = files.map(file => datasetRowId(file)).join('|');
+  useEffect(() => {
+    const picks = defaultJoinPicks(
+      fileIdKey ? fileIdKey.split('|') : [],
+      leftId,
+      rightId,
+      activeDatasetId
+    );
+    if (picks.left !== leftId) setLeftId(picks.left);
+    if (picks.right !== rightId) setRightId(picks.right);
+    // leftId/rightId are the values being repaired; the file list is the trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fileIdKey]);
 
   const fileOptions = files.map(file => ({
     value: datasetRowId(file),
