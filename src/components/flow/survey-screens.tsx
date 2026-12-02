@@ -4067,7 +4067,14 @@ export function TablesBuilder({
         onOpenChange={setTabSpecOpen}
         onBuilt={result => {
           const n = result.n_built ?? 0;
-          setNote(n === 1 ? 'Built 1 table from the spec.' : `Built ${n} tables from the spec.`);
+          const changed = result.changes?.length ?? 0;
+          const built =
+            n === 1 ? 'Built 1 table from the spec.' : `Built ${n} tables from the spec.`;
+          setNote(
+            changed
+              ? `${built} ${changed} ${changed === 1 ? 'change' : 'changes'} since the saved plan.`
+              : built
+          );
           reloadSpecs();
         }}
       />

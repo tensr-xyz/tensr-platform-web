@@ -1,12 +1,42 @@
 /** Helpers for Paper 10h · Tables → Build from a spec. */
 
-export type TabSpecStatus = 'matched' | 'needs_question' | string;
+export type TabSpecStatus = 'matched' | 'check_match' | 'needs_question' | string;
 
 export type TabSpecRefusal = {
   code?: string;
   reason?: string;
   hand_work?: string;
   raw?: string;
+};
+
+export type TabSpecCandidate = {
+  column: string;
+  label: string;
+  confidence?: number;
+};
+
+/** One question or banner column Tensr matched from the words on the plan. */
+export type TabSpecMatch = {
+  text?: string;
+  column?: string | null;
+  label?: string;
+  confidence?: number;
+  method?: string;
+  candidates?: TabSpecCandidate[];
+  hint?: string;
+  ambiguous?: boolean;
+};
+
+/** A pick made in the review step, sent back on build. */
+export type TabSpecChoice = {
+  stub_columns?: string[];
+  banner_columns?: string[];
+};
+
+export type TabSpecChange = {
+  kind: 'added' | 'removed' | 'changed' | string;
+  title: string;
+  detail?: string;
 };
 
 export type TabSpecRow = {
@@ -16,6 +46,9 @@ export type TabSpecRow = {
   status: TabSpecStatus;
   status_label?: string;
   stub_text?: string;
+  confidence?: number;
+  stub_matches?: TabSpecMatch[];
+  banner_matches?: TabSpecMatch[];
   stub_column?: string | null;
   banner_columns?: string[];
   refusal?: TabSpecRefusal | null;
@@ -30,14 +63,28 @@ export type TabSpecReport = {
   n_banners?: number;
   n_matched?: number;
   n_needs_you?: number;
+  n_check?: number;
+  nothing_to_build?: boolean;
+  variables?: TabSpecCandidate[];
+  ignored_columns?: string[];
+  changes?: TabSpecChange[];
+  saved_plan?: TabSpecSavedPlan | null;
   tables?: TabSpecRow[];
   status_labels?: Record<string, string>;
   summary_line?: string;
   file_line?: string;
 };
 
+export type TabSpecSavedPlan = {
+  filename?: string;
+  saved_at?: string | null;
+  n_tables?: number;
+};
+
 export type TabSpecBuildResult = {
   ok?: boolean;
+  changes?: TabSpecChange[];
+  saved_plan?: TabSpecSavedPlan | null;
   n_built?: number;
   n_skipped?: number;
   built?: Array<{ index?: number; title?: string; spec_id?: string }>;
@@ -67,6 +114,7 @@ export function tabSpecSummaryLine(report: TabSpecReport | null | undefined): st
 export function tabSpecStatusLabel(row: TabSpecRow): string {
   if (row.status_label) return row.status_label;
   if (row.status === 'matched') return 'Matched';
+  if (row.status === 'check_match') return 'Check match';
   if (row.status === 'needs_question') return 'Pick question';
   return String(row.status || 'Unknown');
 }
@@ -93,6 +141,163 @@ export function tabSpecPreviewRows(
   const reviewOnly = Boolean(options?.reviewOnly);
   const limit = options?.limit ?? 8;
   const rows = report?.tables || [];
+  // Review lists every row that was not matched outright, even once a pick settles it.
   const filtered = reviewOnly ? rows.filter(row => !tabSpecIsMatched(row)) : rows;
   return filtered.slice(0, Math.max(1, limit));
+}
+
+/** "98%" for a match. Empty when the row has no match to score. */
+export function tabSpecConfidenceLabel(confidence: number | undefined | null): string {
+  if (typeof confidence !== 'number' || !Number.isFinite(confidence) || confidence <= 0) return '';
+  return `${Math.round(confidence * 100)}%`;
+}
+
+/** Pieces of a row (rows or columns) that still need a person: unmatched or not confident. */
+export function tabSpecOpenMatches(matches: TabSpecMatch[] | undefined): TabSpecMatch[] {
+  return (matches || []).filter(
+    match => !match.column || (match.confidence ?? 0) < 0.85 || Boolean(match.ambiguous)
+  );
+}
+
+/** The suggestion for a piece: its best candidate, or the column it matched. */
+export function tabSpecSuggestion(match: TabSpecMatch): string {
+  if (match.column) return match.column;
+  return match.candidates?.[0]?.column || '';
+}
+
+/** Picks made in the review step. Keys come from `tabSpecPickKey`. */
+export type TabSpecPicks = Record<string, string>;
+
+/** The "no columns" choice in a banner picker. */
+export const TAB_SPEC_TOTAL_ONLY = '__total__';
+
+export function tabSpecPickKey(index: number, kind: 'stub' | 'banner', position: number): string {
+  return `${index}:${kind}:${position}`;
+}
+
+function openPositions(matches: TabSpecMatch[] | undefined, blank: boolean): number[] {
+  const list = matches || [];
+  if (!list.length) return blank ? [0] : [];
+  return list.flatMap((match, position) =>
+    !match.column || (match.confidence ?? 0) < 0.85 || match.ambiguous ? [position] : []
+  );
+}
+
+function bannerIsBlank(row: TabSpecRow): boolean {
+  return !(row.banner_matches || []).length && (!row.banner_label || row.banner_label === '—');
+}
+
+/** A banner written as code cannot be re-picked column by column; it is fixed on the plan. */
+function bannerPickable(row: TabSpecRow): boolean {
+  return !(row.banner_matches || []).some(match => match.method === 'banner code');
+}
+
+/** Which pieces of a row the review step lets a person pick. */
+export function tabSpecPickable(row: TabSpecRow): { stub: number[]; banner: number[] } {
+  if (tabSpecIsMatched(row)) return { stub: [], banner: [] };
+  return {
+    stub: openPositions(row.stub_matches, !(row.stub_matches || []).length),
+    banner: bannerPickable(row) ? openPositions(row.banner_matches, bannerIsBlank(row)) : [],
+  };
+}
+
+/** The choice to send for a row, or undefined until every open piece has a pick. */
+export function tabSpecChoiceFor(row: TabSpecRow, picks: TabSpecPicks): TabSpecChoice | undefined {
+  const open = tabSpecPickable(row);
+  if (!open.stub.length && !open.banner.length) return undefined;
+  const choice: TabSpecChoice = {};
+  if (open.stub.length) {
+    const matches = row.stub_matches || [];
+    const length = Math.max(matches.length, 1);
+    const columns: string[] = [];
+    for (let position = 0; position < length; position += 1) {
+      const picked = picks[tabSpecPickKey(row.index, 'stub', position)];
+      const column = open.stub.includes(position) ? picked : matches[position]?.column || '';
+      if (!column) return undefined;
+      columns.push(column);
+    }
+    choice.stub_columns = columns;
+  }
+  if (open.banner.length) {
+    const matches = row.banner_matches || [];
+    const length = Math.max(matches.length, 1);
+    const columns: string[] = [];
+    for (let position = 0; position < length; position += 1) {
+      const picked = picks[tabSpecPickKey(row.index, 'banner', position)];
+      const column = open.banner.includes(position) ? picked : matches[position]?.column || '';
+      if (!column) return undefined;
+      if (column !== TAB_SPEC_TOTAL_ONLY) columns.push(column);
+    }
+    choice.banner_columns = columns;
+  }
+  return choice;
+}
+
+/** Has the person settled this row? Matched rows are always settled. */
+export function tabSpecRowReady(row: TabSpecRow, picks: TabSpecPicks): boolean {
+  if (tabSpecIsMatched(row)) return true;
+  return Boolean(tabSpecChoiceFor(row, picks));
+}
+
+/** Every pick that is complete, by row number, ready to send on build. */
+export function tabSpecChoices(
+  report: TabSpecReport | null | undefined,
+  picks: TabSpecPicks
+): Record<string, TabSpecChoice> {
+  const out: Record<string, TabSpecChoice> = {};
+  for (const row of report?.tables || []) {
+    const choice = tabSpecChoiceFor(row, picks);
+    if (choice) out[String(row.index)] = choice;
+  }
+  return out;
+}
+
+/** Fill every open piece of a row with Tensr's best suggestion. */
+export function tabSpecSuggestedPicks(row: TabSpecRow): TabSpecPicks {
+  const out: TabSpecPicks = {};
+  const open = tabSpecPickable(row);
+  open.stub.forEach(position => {
+    const match = (row.stub_matches || [])[position];
+    const column = match ? tabSpecSuggestion(match) : '';
+    if (column) out[tabSpecPickKey(row.index, 'stub', position)] = column;
+  });
+  open.banner.forEach(position => {
+    const match = (row.banner_matches || [])[position];
+    const column = match ? tabSpecSuggestion(match) : '';
+    if (column) out[tabSpecPickKey(row.index, 'banner', position)] = column;
+  });
+  return out;
+}
+
+/** How many tables the Build button will make once picks are counted. */
+export function tabSpecBuildableCount(
+  report: TabSpecReport | null | undefined,
+  picks: TabSpecPicks
+): number {
+  return (report?.tables || []).filter(row => tabSpecRowReady(row, picks)).length;
+}
+
+/** Rows still waiting on a person once picks are counted. */
+export function tabSpecOpenCount(
+  report: TabSpecReport | null | undefined,
+  picks: TabSpecPicks
+): number {
+  return (report?.tables || []).length - tabSpecBuildableCount(report, picks);
+}
+
+/** Variable options for a picker: the row's own candidates first, then everything else. */
+export function tabSpecPickerOptions(
+  report: TabSpecReport | null | undefined,
+  match: TabSpecMatch | undefined
+): TabSpecCandidate[] {
+  const first = (match?.candidates || []).filter(item => item.column);
+  const seen = new Set(first.map(item => item.column));
+  const rest = (report?.variables || []).filter(item => !seen.has(item.column));
+  return [...first, ...rest];
+}
+
+export function tabSpecChangeLine(change: TabSpecChange): string {
+  const verb =
+    change.kind === 'added' ? 'Added' : change.kind === 'removed' ? 'Removed' : 'Changed';
+  return change.detail ? `${verb}: ${change.title}. ${change.detail}` : `${verb}: ${change.title}`;
 }

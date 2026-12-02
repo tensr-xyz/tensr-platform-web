@@ -18112,3 +18112,54 @@ button.audience-op {
   padding-top: 6px;
   border-top: 1px solid var(--color-line);
 }
+
+/* Paper 10h · review step: confidence, pickers, changes */
+.tab-spec-confidence {
+  color: var(--color-muted);
+}
+
+.tab-spec-review {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--color-line);
+  background: var(--color-well);
+}
+
+.tab-spec-pick {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--color-ink);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.tab-spec-select {
+  width: 320px;
+  max-width: 60%;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--color-line);
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.tab-spec-changes {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--color-ink);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.tab-spec-dialog .flow-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
