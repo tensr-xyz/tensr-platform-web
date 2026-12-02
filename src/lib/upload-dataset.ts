@@ -139,13 +139,18 @@ export async function waitForFinishedUpload(
       status?: string;
       message?: string;
       prep?: Record<string, unknown>;
+      import_note?: Record<string, unknown>;
     } | null;
     if (job?.status === 'failed') {
       throw new Error(job.message || 'The file could not be prepared.');
     }
     if (job?.status === 'ready') {
       onProgress?.(100);
-      return job.prep ? { dataset_id: datasetId, prep: job.prep } : { dataset_id: datasetId };
+      return {
+        dataset_id: datasetId,
+        ...(job.prep ? { prep: job.prep } : {}),
+        ...(job.import_note ? { import_note: job.import_note } : {}),
+      };
     }
   }
   return null;

@@ -14820,6 +14820,42 @@ body:has(.flow) :is([role='dialog'], [data-radix-popper-content-wrapper]) :where
   gap: 6px;
 }
 
+/* What an uploaded file brought across (Paper 10c: labels, codes and structure come across). */
+.import-note {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--color-well);
+  font-size: 13px;
+}
+
+.import-note-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.import-note-head p {
+  margin: 2px 0 0;
+}
+
+.import-note-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.import-note-gap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .sources-none {
   margin: 0;
   font-size: 13px;

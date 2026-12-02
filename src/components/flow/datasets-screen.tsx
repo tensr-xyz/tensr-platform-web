@@ -14,7 +14,13 @@ import { DatasetMenu } from '@/components/flow/dataset-actions';
 import { shellDatasetId, type ShellDataset } from '@/components/flow/flow-shell';
 import { MoveToProjectDialog } from '@/components/flow/move-dataset';
 import { downloadExport } from '@/components/flow/survey-screens';
-import { ACCEPTED_UPLOAD_ACCEPT, isAcceptedUploadExtension } from '@/lib/accepted-upload-types';
+import {
+  ACCEPTED_UPLOAD_ACCEPT,
+  isAcceptedUploadExtension,
+  uploadRejectionMessage,
+} from '@/lib/accepted-upload-types';
+import { importNoteFrom, type ImportNote } from '@/lib/import-note';
+import { ImportNoteCard } from '@/components/flow/import-note-card';
 import {
   exportDatasetFormat,
   exportDatasetSavAndSps,
@@ -189,6 +195,7 @@ export function DatasetsScreen({
   const [moving, setMoving] = useState<ShellDataset | null>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
+  const [importNote, setImportNote] = useState<{ fileName: string; note: ImportNote } | null>(null);
   const [names, setNames] = useState<Record<string, string>>({});
 
   const projectById = useMemo(() => new Map(projects.map(item => [item.id, item])), [projects]);
@@ -329,7 +336,7 @@ export function DatasetsScreen({
 
   const upload = (file: File) => {
     if (!isAcceptedUploadExtension(file.name)) {
-      setError('Use a .sav, .zsav, .dta, CSV, TSV, Excel, Triple-S, or Parquet file.');
+      setError(uploadRejectionMessage(file.name));
       return;
     }
     const token = getStytchBearerForTensrApi();
@@ -339,8 +346,13 @@ export function DatasetsScreen({
     }
     setUploading(true);
     setError('');
+    setImportNote(null);
     void uploadDatasetFile(file, token, 'workspace')
-      .then(() => onChanged())
+      .then(result => {
+        const note = importNoteFrom(result.import_note);
+        if (note) setImportNote({ fileName: file.name, note });
+        return onChanged();
+      })
       .catch(err => setError(err instanceof Error ? err.message : 'The file did not upload.'))
       .finally(() => setUploading(false));
   };
@@ -397,6 +409,15 @@ export function DatasetsScreen({
           }
         >
           Export as CSV (names)
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() =>
+            downloadAs(row, () =>
+              exportDatasetFormat(shellDatasetId(row), exportStemFromVersion(row), 'xlsx')
+            )
+          }
+        >
+          Export as Excel (.xlsx)
         </DropdownMenuItem>
         <DropdownMenuItem
           onSelect={() =>
@@ -501,6 +522,13 @@ export function DatasetsScreen({
         ) : null}
       </div>
 
+      {importNote ? (
+        <ImportNoteCard
+          fileName={importNote.fileName}
+          note={importNote.note}
+          onDismiss={() => setImportNote(null)}
+        />
+      ) : null}
       {error ? <p className="ds-error">{error}</p> : null}
 
       {phase === 'loading' ? (

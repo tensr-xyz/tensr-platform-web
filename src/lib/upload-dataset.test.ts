@@ -75,6 +75,28 @@ describe('waitForFinishedUpload', () => {
     expect(urls.every(url => url.includes('/datasets/file-9/upload-status'))).toBe(true);
   });
 
+  it.each([
+    [{ prep: { questions: 4 } }, { prep: { questions: 4 } }],
+    [
+      { import_note: { headline: 'Read 2 tables.' } },
+      { import_note: { headline: 'Read 2 tables.' } },
+    ],
+    [
+      { prep: { questions: 1 }, import_note: { headline: 'Read 9 responses.' } },
+      { prep: { questions: 1 }, import_note: { headline: 'Read 9 responses.' } },
+    ],
+  ])('carries what the finish stored with the ready file (%#)', async (stored, expected) => {
+    jest
+      .spyOn(global, 'fetch')
+      .mockImplementation(
+        async () => ({ ok: true, json: async () => ({ status: 'ready', ...stored }) }) as Response
+      );
+    await expect(waitForFinishedUpload('file-3', 'token', {}, undefined, 2, 0)).resolves.toEqual({
+      dataset_id: 'file-3',
+      ...expected,
+    });
+  });
+
   it.each(messages)('shows the job message when the finish failed: %s', async message => {
     const urls: string[] = [];
     jest.spyOn(global, 'fetch').mockImplementation(async input => {

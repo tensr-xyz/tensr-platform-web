@@ -20,7 +20,14 @@ import { moveDatasetToProject } from '@/components/flow/move-dataset';
 import { StackWaves } from '@/components/flow/stack-waves';
 import { JoinFiles } from '@/components/flow/join-files';
 import { DatasetMenu } from '@/components/flow/dataset-actions';
-import { ACCEPTED_UPLOAD_ACCEPT, isAcceptedUploadExtension } from '@/lib/accepted-upload-types';
+import {
+  ACCEPTED_UPLOAD_ACCEPT,
+  ACCEPTED_UPLOAD_SHORT_LABEL,
+  isAcceptedUploadExtension,
+  uploadRejectionMessage,
+} from '@/lib/accepted-upload-types';
+import { importNoteFrom, type ImportNote } from '@/lib/import-note';
+import { ImportNoteCard } from '@/components/flow/import-note-card';
 import {
   exportDatasetFormat,
   exportDatasetSavAndSps,
@@ -303,6 +310,7 @@ export function SourcesScreen({
   const [connectOpen, setConnectOpen] = useState(false);
   const [connectMode, setConnectMode] = useState<'qualtrics' | 'request'>('qualtrics');
   const [error, setError] = useState<string | null>(null);
+  const [importNote, setImportNote] = useState<{ fileName: string; note: ImportNote } | null>(null);
   const [preparing, setPreparing] = useState(false);
   const [proposal, setProposal] = useState<{ id: string; prep: PrepProposal } | null>(null);
   const activeId = project?.active_dataset_id || '';
@@ -355,7 +363,7 @@ export function SourcesScreen({
 
   const upload = (file: File) => {
     if (!isAcceptedUploadExtension(file.name)) {
-      setError('Use a .sav, .zsav, .dta, CSV, TSV, Excel, Triple-S, or Parquet file.');
+      setError(uploadRejectionMessage(file.name));
       return;
     }
     const token = getStytchBearerForTensrApi();
@@ -365,8 +373,11 @@ export function SourcesScreen({
     }
     setUploading(true);
     setError(null);
+    setImportNote(null);
     void uploadDatasetFile(file, token, 'workspace')
       .then(result => {
+        const note = importNoteFrom(result.import_note);
+        if (note) setImportNote({ fileName: file.name, note });
         const prep = result.prep;
         if (prep && typeof prep === 'object') {
           setProposal({ id: result.dataset_id, prep: prep as PrepProposal });
@@ -476,6 +487,11 @@ export function SourcesScreen({
             }
           >
             Export as CSV (names)
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() => exportFile(file, () => exportDatasetFormat(id, stem, 'xlsx'))}
+          >
+            Export as Excel (.xlsx)
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={() => exportFile(file, () => exportDatasetFormat(id, stem, 'dta'))}
@@ -672,7 +688,7 @@ export function SourcesScreen({
               onClick={() => fileInput.current?.click()}
             >
               <strong>{uploading ? 'Uploading…' : 'Upload your first file'}</strong>
-              <span className="flow-muted">.sav .zsav .dta CSV TSV Excel Triple-S Parquet</span>
+              <span className="flow-muted">{ACCEPTED_UPLOAD_SHORT_LABEL}</span>
             </Button>
           )}
           <Input
@@ -688,6 +704,14 @@ export function SourcesScreen({
             }}
           />
         </div>
+
+        {importNote ? (
+          <ImportNoteCard
+            fileName={importNote.fileName}
+            note={importNote.note}
+            onDismiss={() => setImportNote(null)}
+          />
+        ) : null}
 
         <div className="sources-block">
           <div className="sources-block-head">

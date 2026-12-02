@@ -32,7 +32,14 @@ import { moveDatasetToProject } from '@/components/flow/move-dataset';
 import { UploadPrepCard } from '@/components/flow/upload-prep-card';
 import type { PrepProposal } from '@/components/flow/upload-prep';
 import { ConnectQualtricsDialog } from '@/components/flow/connect-qualtrics-dialog';
-import { ACCEPTED_UPLOAD_ACCEPT, isAcceptedUploadExtension } from '@/lib/accepted-upload-types';
+import {
+  ACCEPTED_UPLOAD_ACCEPT,
+  ACCEPTED_UPLOAD_SHORT_LABEL,
+  isAcceptedUploadExtension,
+  uploadRejectionMessage,
+} from '@/lib/accepted-upload-types';
+import { importNoteFrom, type ImportNote } from '@/lib/import-note';
+import { ImportNoteCard } from '@/components/flow/import-note-card';
 import { flowJson, type FlowProject } from '@/lib/flow-api';
 import {
   applyUploadPrep,
@@ -747,6 +754,7 @@ export function NewProjectDialog({
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [proposal, setProposal] = useState<{ id: string; prep: PrepProposal } | null>(null);
+  const [importNote, setImportNote] = useState<{ fileName: string; note: ImportNote } | null>(null);
   const [qualtricsOpen, setQualtricsOpen] = useState(false);
   const [startKey, setStartKey] = useState('blank');
   const [startOptions, setStartOptions] = useState<ProjectStartOption[]>([BLANK_START_OPTION]);
@@ -813,6 +821,7 @@ export function NewProjectDialog({
     setError('');
     setProgress(null);
     setProposal(null);
+    setImportNote(null);
     setQualtricsOpen(false);
     setStartKey('blank');
     setCopySetupOpen(false);
@@ -874,7 +883,7 @@ export function NewProjectDialog({
       if (choice === 'upload') {
         if (!file) throw new Error('Choose a file to upload, or skip for now.');
         if (!isAcceptedUploadExtension(file.name)) {
-          throw new Error('Use a .sav, .zsav, .dta, CSV, TSV, Excel, Triple-S, or Parquet file.');
+          throw new Error(uploadRejectionMessage(file.name));
         }
       }
       if (choice === 'existing' && !existing) throw new Error('Pick a dataset, or skip for now.');
@@ -895,6 +904,8 @@ export function NewProjectDialog({
           if (!token) throw new Error('Sign in again to upload a file.');
           const uploaded = await uploadDatasetFile(file, token, 'workspace', setProgress);
           datasetId = uploaded.dataset_id;
+          const note = importNoteFrom(uploaded.import_note);
+          if (note) setImportNote({ fileName: file.name, note });
           if (uploaded.prep && typeof uploaded.prep === 'object') {
             uploadedPrep = uploaded.prep as PrepProposal;
           }
@@ -1065,53 +1076,60 @@ export function NewProjectDialog({
                 {templateNote ? <p className="flow-muted">{templateNote}</p> : null}
               </div>
             ) : proposal ? (
-              <UploadPrepCard
-                proposal={proposal.prep}
-                fileName={file?.name || ''}
-                applying={busy}
-                onApply={kept => {
-                  const bearer = getStytchBearerForTensrApi();
-                  const projectId = createdProjectId.current;
-                  if (!bearer || !projectId) {
-                    setError('Sign in again to prepare the file.');
-                    return;
-                  }
-                  setBusy(true);
-                  void applyUploadPrep(proposal.id, bearer, kept)
-                    .then(saved =>
-                      moveDatasetToProject(projectId, saved.dataset_id).then(() => saved.dataset_id)
-                    )
-                    .then(async datasetId => {
-                      await flowJson(`/api/projects/${projectId}`, {
-                        method: 'PATCH',
-                        body: JSON.stringify({ active_dataset_id: datasetId }),
-                      });
-                      await onCreated();
-                      onOpenChange(false);
-                      reset();
-                      router.push(`/flow/p/${projectId}/sources`);
-                    })
-                    .catch(err => setError(formatApiErrorMessage(err)))
-                    .finally(() => setBusy(false));
-                }}
-                onSkip={() => {
-                  const bearer = getStytchBearerForTensrApi();
-                  const projectId = createdProjectId.current;
-                  if (bearer) void skipUploadPrep(proposal.id, bearer);
-                  onOpenChange(false);
-                  reset();
-                  if (projectId) router.push(`/flow/p/${projectId}/sources`);
-                }}
-              />
+              <>
+                {importNote ? (
+                  <ImportNoteCard
+                    fileName={importNote.fileName}
+                    note={importNote.note}
+                    onDismiss={() => setImportNote(null)}
+                  />
+                ) : null}
+                <UploadPrepCard
+                  proposal={proposal.prep}
+                  fileName={file?.name || ''}
+                  applying={busy}
+                  onApply={kept => {
+                    const bearer = getStytchBearerForTensrApi();
+                    const projectId = createdProjectId.current;
+                    if (!bearer || !projectId) {
+                      setError('Sign in again to prepare the file.');
+                      return;
+                    }
+                    setBusy(true);
+                    void applyUploadPrep(proposal.id, bearer, kept)
+                      .then(saved =>
+                        moveDatasetToProject(projectId, saved.dataset_id).then(
+                          () => saved.dataset_id
+                        )
+                      )
+                      .then(async datasetId => {
+                        await flowJson(`/api/projects/${projectId}`, {
+                          method: 'PATCH',
+                          body: JSON.stringify({ active_dataset_id: datasetId }),
+                        });
+                        await onCreated();
+                        onOpenChange(false);
+                        reset();
+                        router.push(`/flow/p/${projectId}/sources`);
+                      })
+                      .catch(err => setError(formatApiErrorMessage(err)))
+                      .finally(() => setBusy(false));
+                  }}
+                  onSkip={() => {
+                    const bearer = getStytchBearerForTensrApi();
+                    const projectId = createdProjectId.current;
+                    if (bearer) void skipUploadPrep(proposal.id, bearer);
+                    onOpenChange(false);
+                    reset();
+                    if (projectId) router.push(`/flow/p/${projectId}/sources`);
+                  }}
+                />
+              </>
             ) : (
               <div className="new-project-data">
                 {(
                   [
-                    [
-                      'upload',
-                      'Upload a file',
-                      '.sav, .zsav, .dta, CSV, TSV, Excel, Triple-S or Parquet',
-                    ],
+                    ['upload', 'Upload a file', ACCEPTED_UPLOAD_SHORT_LABEL.replaceAll(' ', ', ')],
                     [
                       'qualtrics',
                       'Connect Qualtrics',
