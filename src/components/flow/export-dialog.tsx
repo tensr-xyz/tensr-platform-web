@@ -17,6 +17,7 @@ import { ChoiceSelect } from '@/components/ui/select';
 import { downloadExport } from '@/components/flow/survey-screens';
 import { exportDatasetSavAndSps } from '@/lib/dataset-data-export';
 import { flowJson } from '@/lib/flow-api';
+import { fetchDatasetMetadata, useOptionalQueryClient } from '@/hooks/api/use-project-data';
 import {
   isIdColumn,
   isInternalColumn,
@@ -743,6 +744,8 @@ export function ExportDialog({
   datasetId?: string;
   projectId?: string;
 }) {
+  // The file's columns are usually already held by the screen behind the dialog.
+  const queryClient = useOptionalQueryClient();
   const [error, setError] = useState('');
   const [note, setNote] = useState(document.summary);
   const [caption, setCaption] = useState(title);
@@ -816,7 +819,7 @@ export function ExportDialog({
         n_rows: 0,
         n_cols: 0,
       })),
-      flowJson<{
+      fetchDatasetMetadata<{
         columns?: {
           name?: string;
           label?: string;
@@ -827,7 +830,7 @@ export function ExportDialog({
         variable_sets?: unknown[];
         multiple_response_sets?: unknown[];
         weight_variable?: string;
-      }>(`/datasets/${datasetId}/metadata`).catch(
+      }>(queryClient, datasetId).catch(
         (): {
           columns?: {
             name?: string;
@@ -886,9 +889,9 @@ export function ExportDialog({
   useEffect(() => {
     if (!datasetId || kind !== 'report' || reportFormat !== 'pptx' || !perGroup) return;
     let live = true;
-    void flowJson<{
+    void fetchDatasetMetadata<{
       columns?: { name?: string; label?: string; measure?: string }[];
-    }>(`/datasets/${datasetId}/metadata`)
+    }>(queryClient, datasetId)
       .then(body => {
         if (!live) return;
         const next = (body.columns || [])

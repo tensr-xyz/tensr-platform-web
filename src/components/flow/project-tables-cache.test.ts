@@ -44,6 +44,29 @@ describe('loadProjectTables on the shared cache', () => {
     expect(mockFlowJson).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    [
+      ['a', 'b'],
+      ['b', 'a'],
+    ],
+    [
+      ['x', 'y', 'z'],
+      ['z', 'x', 'y', 'x'],
+    ],
+    [['only'], ['only']],
+  ])('screens that race on %j and %j share one project request', async (first, second) => {
+    const client = new QueryClient();
+    const [one, two] = await Promise.all([
+      loadProjectTables('p1', first[0], { fileIds: first, client }),
+      loadProjectTables('p1', first[0], { fileIds: second, client }),
+    ]);
+    expect(two).toEqual(one);
+    const projectReads = mockFlowJson.mock.calls.filter(call =>
+      String(call[0]).startsWith('/api/projects/')
+    );
+    expect(projectReads).toHaveLength(1);
+  });
+
   it('keeps the old uncached behaviour without a client', async () => {
     await loadProjectTables('p1', 'dA', { fileIds: ['dA'] });
     await loadProjectTables('p1', 'dA', { fileIds: ['dA'] });

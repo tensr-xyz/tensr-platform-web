@@ -93,7 +93,8 @@ export async function loadProjectTables(
   } = {}
 ): Promise<ProjectTable[]> {
   // Both lists, merged: the project's (every file) and the open file's own, so a gap in one never empties the rail.
-  const fileIds = options.fileIds || [];
+  // Same files in any order, with repeats, are one request.
+  const fileIds = [...new Set((options.fileIds || []).filter(Boolean))].sort();
   const { client } = options;
   const readFilePage = (id: string) =>
     client
@@ -116,7 +117,7 @@ export async function loadProjectTables(
     ? await (
         client && projectId
           ? client.fetchQuery({
-              queryKey: projectQueryKeys.projectTables(projectId, fileIds.slice().sort().join(',')),
+              queryKey: projectQueryKeys.projectTables(projectId, fileIds.join(',')),
               queryFn: readProjectPage,
               staleTime: PROJECT_STALE_MS.tables,
               retry: false,

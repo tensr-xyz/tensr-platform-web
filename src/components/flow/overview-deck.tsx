@@ -16,6 +16,7 @@ import {
 import { ChoiceSelect } from '@/components/ui/select';
 import { valueLabel, type ColumnValues } from '@/components/flow/filters-panel-logic';
 import { flowJson } from '@/lib/flow-api';
+import { fetchDatasetMetadata, useOptionalQueryClient } from '@/hooks/api/use-project-data';
 import { isIdColumn, isInternalColumn } from '@/lib/flow-columns';
 import type { OverviewDeckProgress } from '@/lib/office-deck-job';
 import { matchWave, type WaveColumn } from '@/lib/wave-match';
@@ -407,6 +408,7 @@ export function OverviewDeck({
   ) => Promise<void> | void;
   onClose: () => void;
 }) {
+  const queryClient = useOptionalQueryClient();
   const [chosenAudience, setChosenAudience] = useState(audience || '');
   const [saved, setSaved] = useState(false);
   const [downloadNote, setDownloadNote] = useState('');
@@ -497,12 +499,12 @@ export function OverviewDeck({
   useEffect(() => {
     if (!datasetId) return;
     let live = true;
-    void flowJson<{
+    void fetchDatasetMetadata<{
       columns?: { name?: string; label?: string; measure?: string }[];
       active_weight_label?: string;
       original_filename?: string;
       filename?: string;
-    }>(`/datasets/${datasetId}/metadata`)
+    }>(queryClient, datasetId)
       .then(body => {
         if (!live) return;
         const next = (body.columns || [])
