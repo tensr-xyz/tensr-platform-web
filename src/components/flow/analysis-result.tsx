@@ -53,6 +53,7 @@ export function AnalysisResult({
   onStandoutAddProfileSlide,
   onStandoutCompare,
   standoutCompareAudienceLabel,
+  askOnly = false,
 }: {
   lead?: string;
   tables: RunTable[];
@@ -73,6 +74,8 @@ export function AnalysisResult({
   onStandoutAddProfileSlide?: () => void;
   onStandoutCompare?: () => void;
   standoutCompareAudienceLabel?: string;
+  /** Can ask members download answers but cannot append to a saved deck. */
+  askOnly?: boolean;
 }) {
   const [places, setPlaces] = useState(() =>
     typeof window === 'undefined' ? 1 : loadOutputPreferences().decimalPlaces
@@ -277,27 +280,31 @@ export function AnalysisResult({
                   ? `On ${templateName.replace(/\.(pptx|potx)$/i, '')} · editable chart`
                   : 'On the template chosen for this project · editable chart'}
               </p>
-              <Button
-                type="button"
-                className="flow-btn"
-                role="menuitem"
-                disabled={Boolean(exportBusy) || !datasetId}
-                onClick={() =>
-                  runExport('deck', () =>
-                    appendResultToDeck({
-                      datasetId: datasetId || '',
-                      lead: leadText,
-                      tables,
-                      footnote,
-                      templateBase64,
-                      templateName,
-                    })
-                  )
-                }
-              >
-                Add to a deck…
-              </Button>
-              <p className="flow-muted">Append to a saved deck in Report</p>
+              {askOnly ? null : (
+                <>
+                  <Button
+                    type="button"
+                    className="flow-btn"
+                    role="menuitem"
+                    disabled={Boolean(exportBusy) || !datasetId}
+                    onClick={() =>
+                      runExport('deck', () =>
+                        appendResultToDeck({
+                          datasetId: datasetId || '',
+                          lead: leadText,
+                          tables,
+                          footnote,
+                          templateBase64,
+                          templateName,
+                        })
+                      )
+                    }
+                  >
+                    Add to a deck…
+                  </Button>
+                  <p className="flow-muted">Append to a saved deck in Report</p>
+                </>
+              )}
               {tables.length ? (
                 <Button
                   type="button"

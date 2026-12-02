@@ -449,9 +449,9 @@ export function ShareDialog({
                     value={role}
                     onValueChange={setRole}
                     options={[
+                      { value: 'editor', label: 'Can edit' },
                       { value: 'asker', label: 'Can ask' },
                       { value: 'viewer', label: 'Can view' },
-                      { value: 'editor', label: 'Can edit' },
                     ]}
                   />
                 </div>
@@ -460,9 +460,15 @@ export function ShareDialog({
                 </Button>
               </div>
               <p className="share-roles">
-                <span>Can view · reads outputs</span>
-                <span>Can ask · asks questions, can&apos;t edit</span>
-                <span>Can edit · runs and edits</span>
+                <span>Can edit · change data, weights, tables and reports</span>
+                <span>
+                  Can ask · ask questions and download answers. Can&apos;t change data, weights or
+                  saved work
+                </span>
+                <span>Can view · see shared reports only</span>
+                <span>
+                  Answers always use the project&apos;s weight and the definitions your team set up.
+                </span>
               </p>
               <span className="share-label">People with access · {count}</span>
               {people === null ? <Skeleton className="h-16" /> : null}

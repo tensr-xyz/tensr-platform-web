@@ -33,6 +33,7 @@ import {
   subscribeLiveChatRun,
 } from '@/components/flow/chat-live-run';
 import { answerIsNotInData, stripNotInDataLead } from '@/components/flow/asker-answer';
+import { AskerAnswerActions } from '@/components/flow/asker-answer-actions';
 import { FlowComposer, readChatAttachments } from '@/components/flow/chat-composer';
 import { AnalysisResult } from '@/components/flow/analysis-result';
 import {
@@ -1523,7 +1524,6 @@ export function AgentThreadColumn({
 }) {
   const router = useRouter();
   const [stepsOpen, setStepsOpen] = useState(true);
-  const [askedOwner, setAskedOwner] = useState(false);
   const meQuery = useMe(Boolean(thread.projectId));
   const membersQuery = useProjectMembers(thread.projectId || null);
   const userId = meQuery.data?.user_id || meQuery.data?.user?.id || '';
@@ -1625,6 +1625,35 @@ export function AgentThreadColumn({
         </p>
       </div>
     </aside>
+  ) : null;
+
+  const askerAnswerReady =
+    asker && Boolean(thread.answer) && (!thread.plan || thread.approving) && !notInData;
+  // Can ask answer actions (Paper 10i). Nothing here changes the project.
+  const askerActions = askerAnswerReady ? (
+    <AskerAnswerActions
+      answer={thread.answer}
+      lead={thread.lead || thread.takeaway}
+      footnote={thread.footnote}
+      tables={thread.structuredTables}
+      runId={thread.runIds[0]}
+      projectId={thread.projectId || undefined}
+      facts={[
+        [
+          'Audience',
+          thread.resultView.audienceDefinition ||
+            thread.resultView.audience ||
+            thread.resultView.filter ||
+            '',
+        ],
+        ['Base', thread.resultView.base || thread.resultView.baseDetail || ''],
+        ['Weight', thread.resultView.weight || ''],
+        ['Wave', thread.resultView.wave || ''],
+        ['Source', thread.resultView.source || ''],
+        ['Test', thread.resultView.test || ''],
+      ]}
+      setStatus={thread.setStatus}
+    />
   ) : null;
 
   const mainBody = (
@@ -1824,6 +1853,7 @@ export function AgentThreadColumn({
               }
               onStandoutCompare={thread.resultView.standout ? sendStandoutCompare : undefined}
               standoutCompareAudienceLabel={standoutCompareAudience || undefined}
+              askOnly={asker}
             />
           ) : thread.prose || thread.lead ? (
             thread.prose ? (
@@ -1842,67 +1872,7 @@ export function AgentThreadColumn({
             )
           ) : null
         ) : null}
-        {asker && thread.answer && !notInData && (!thread.plan || thread.approving) ? (
-          <div className="asker-chips" aria-label="How this answer was worked out">
-            {(
-              [
-                [
-                  'Audience',
-                  thread.resultView.audienceDefinition ||
-                    thread.resultView.audience ||
-                    thread.resultView.filter,
-                ],
-                ['Base', thread.resultView.base || thread.resultView.baseDetail],
-                ['Weight', thread.resultView.weight],
-                ['Wave', thread.resultView.wave],
-                ['Source', thread.resultView.source],
-                ['Test', thread.resultView.test],
-              ] as const
-            )
-              .filter(([, value]) => Boolean(value))
-              .map(([label, value]) => (
-                <span key={label} className="asker-chip">
-                  <span className="flow-muted">{label}</span> {value}
-                </span>
-              ))}
-          </div>
-        ) : null}
-        {asker && thread.answer && (!thread.plan || thread.approving) && !thread.outputReady ? (
-          <div className="chat-result-actions asker-answer-actions">
-            <span className="output-badge">Asker · ask questions only</span>
-            <Button
-              className="flow-btn"
-              type="button"
-              onClick={() => {
-                void navigator.clipboard?.writeText(thread.answer);
-              }}
-            >
-              Copy answer
-            </Button>
-            {notInData ? null : (
-              <Button
-                className="flow-btn"
-                type="button"
-                disabled={askedOwner || !thread.projectId}
-                onClick={() => {
-                  if (!thread.projectId) return;
-                  void flowJson(`/api/projects/${thread.projectId}/asker-log/request-check`, {
-                    method: 'POST',
-                    body: '{}',
-                  })
-                    .then(() => {
-                      setAskedOwner(true);
-                      thread.setStatus('Sent to the owner to check.');
-                    })
-                    .catch(() => thread.setStatus('Could not ask the owner to check that answer.'));
-                }}
-              >
-                Ask owner to check
-              </Button>
-            )}
-            {askedOwner ? <span className="flow-muted">Not checked yet</span> : null}
-          </div>
-        ) : null}
+        {askerActions}
         {showLiveChanges ? (
           <ChatTurnChangesPanel
             projectId={thread.projectId}
@@ -1976,63 +1946,6 @@ export function AgentThreadColumn({
               </ul>
             ) : null}
             <div className="chat-result-actions">
-              {asker ? (
-                <>
-                  <span className="output-badge">Asker · ask questions only</span>
-                  <Button
-                    className="flow-btn"
-                    type="button"
-                    onClick={() => {
-                      const text = [thread.lead || thread.answer, thread.footnote]
-                        .filter(Boolean)
-                        .join('\n');
-                      void navigator.clipboard?.writeText(text);
-                    }}
-                  >
-                    Copy answer
-                  </Button>
-                  <Button
-                    className="flow-btn"
-                    type="button"
-                    onClick={() => {
-                      const text = thread.structuredTables
-                        .map(table =>
-                          [table.columns.join('\t'), ...table.rows.map(row => row.join('\t'))].join(
-                            '\n'
-                          )
-                        )
-                        .join('\n\n');
-                      void navigator.clipboard?.writeText(text);
-                    }}
-                  >
-                    Copy table
-                  </Button>
-                  {notInData ? null : (
-                    <Button
-                      className="flow-btn"
-                      type="button"
-                      disabled={askedOwner || !thread.projectId}
-                      onClick={() => {
-                        if (!thread.projectId) return;
-                        void flowJson(`/api/projects/${thread.projectId}/asker-log/request-check`, {
-                          method: 'POST',
-                          body: '{}',
-                        })
-                          .then(() => {
-                            setAskedOwner(true);
-                            thread.setStatus('Sent to the owner to check.');
-                          })
-                          .catch(() =>
-                            thread.setStatus('Could not ask the owner to check that answer.')
-                          );
-                      }}
-                    >
-                      Ask owner to check
-                    </Button>
-                  )}
-                  {askedOwner ? <span className="flow-muted">Not checked yet</span> : null}
-                </>
-              ) : null}
               {thread.clientDeck ? (
                 <>
                   <Link className="flow-btn primary" href={clientDeckReportHref(projectHref)}>
@@ -2236,6 +2149,11 @@ export function AgentThreadColumn({
         }
         attachError={thread.attachError}
       />
+      {asker ? (
+        <p className="asker-footnote flow-muted">
+          Asking can&apos;t change the data. Edits, recodes and weights are hidden for this role.
+        </p>
+      ) : null}
     </>
   );
 

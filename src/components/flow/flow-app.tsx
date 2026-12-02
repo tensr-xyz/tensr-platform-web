@@ -924,9 +924,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
                 </Button>
                 <div className="proj-actions">
                   <ProjectPresenceAvatars view={presenceView} />
-                  {myRole === 'asker' ? (
-                    <span className="output-badge">Asker · ask questions only</span>
-                  ) : null}
+                  {myRole === 'asker' ? <span className="output-badge">Can ask</span> : null}
                   {findReplaceAllowed && myRole !== 'asker' ? (
                     <Button
                       className="flow-btn"
@@ -3406,7 +3404,7 @@ function ChatScreen({
               projectHref={projectHref}
               placeholder={
                 asker
-                  ? 'Ask about reach, profile or how titles compare…'
+                  ? 'Ask about reach, profiles or comparisons…'
                   : 'Ask a follow-up... Type @ to point at a column.'
               }
             />

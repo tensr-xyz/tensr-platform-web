@@ -13233,7 +13233,8 @@ a.chat-result-top {
 
 .share-roles {
   display: flex;
-  gap: 16px;
+  flex-direction: column;
+  gap: 4px;
   margin: 0;
   color: var(--color-muted);
   font-size: 11px;
@@ -16055,6 +16056,14 @@ button.audience-op {
 
 .asker-answer-actions {
   margin: 8px 0 12px;
+  flex-wrap: wrap;
+}
+
+.asker-footnote {
+  margin: 6px 0 0;
+  padding: 0 4px;
+  font-size: 12px;
+  line-height: 16px;
 }
 
 .asker-log-page {
