@@ -585,6 +585,8 @@ export type DataChecksReport = {
     column_labels: string[];
     straightline_count: number;
     respondent_pct: number;
+    /** True when the grid was inferred from same-scale ratings, not a saved group. */
+    inferred?: boolean;
     message: string;
   }>;
   summary_tables: Array<{
@@ -614,6 +616,26 @@ export type SummaryTablesResult = {
   analysis_type?: string;
   provenance?: Record<string, unknown>;
 };
+
+export type SaveSummaryTablesResult = {
+  ok: boolean;
+  n_saved: number;
+  truncated: boolean;
+  limit?: number;
+  saved: Array<{ spec_id: string; title: string; stub_column: string }>;
+};
+
+export function saveDatasetSummaryTables(
+  datasetId: string,
+  payload: { columns?: string[]; weight_column?: string; limit?: number } = {},
+  token?: string | null
+) {
+  return authedJson<SaveSummaryTablesResult>(
+    `/datasets/${datasetId}/data-checks/summary-tables/save`,
+    payload,
+    token
+  );
+}
 
 export async function fetchDataChecksReport(datasetId: string, token?: string | null) {
   const res = await fetch(tensrApiUrl(`/datasets/${datasetId}/data-checks`), {

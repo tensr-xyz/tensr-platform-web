@@ -5,6 +5,7 @@ import {
   firstRunQuestionTypeLabel,
   firstRunSuggestedQuestions,
   isTablesFirstRun,
+  summaryTablesNote,
 } from './tables-first-run';
 import type { OutlineQuestion } from '@/lib/flow-columns';
 
@@ -130,5 +131,23 @@ describe('filterFirstRunQuestions', () => {
     const hits = filterFirstRunQuestions(outline, 'trust');
     expect(hits).toEqual([{ value: 'q7', label: 'Trust in brand', typeLabel: 'Rating scale' }]);
     expect(filterFirstRunQuestions(outline, '')).toHaveLength(4);
+  });
+});
+
+describe('summaryTablesNote', () => {
+  it.each([
+    [{ n_saved: 0 }, 'No questions here are ready for a summary table.'],
+    [{ n_saved: 1 }, 'Saved 1 summary table.'],
+    [{ n_saved: 12 }, 'Saved 12 summary tables.'],
+    [{ n_saved: 1200 }, 'Saved 1,200 summary tables.'],
+    [{}, 'No questions here are ready for a summary table.'],
+  ])('says what was saved for %j', (result, expected) => {
+    expect(summaryTablesNote(result)).toBe(expected);
+  });
+
+  it('says so when the cap cut the run short', () => {
+    expect(summaryTablesNote({ n_saved: 80, truncated: true, limit: 80 })).toBe(
+      'Saved 80 summary tables. Stopped at 80; ask the agent for the rest.'
+    );
   });
 });

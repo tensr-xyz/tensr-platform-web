@@ -67,7 +67,7 @@ import { TabSpecDialog } from '@/components/flow/tab-spec-dialog';
 import { TableCheckDialog } from '@/components/flow/table-check-dialog';
 import { TidyTablesDialog } from '@/components/flow/tidy-tables-dialog';
 import { TablesFirstRun } from '@/components/flow/tables-first-run';
-import { firstRunAgentPrompts, isTablesFirstRun } from '@/lib/tables-first-run';
+import { firstRunAgentPrompts, isTablesFirstRun, summaryTablesNote } from '@/lib/tables-first-run';
 import {
   DEFAULT_TABLE_SIGNIFICANCE,
   arrowForCell,
@@ -3309,17 +3309,12 @@ export function TablesBuilder({
                   if (!datasetId || summaryBusy) return;
                   setSummaryBusy(true);
                   setError('');
-                  void flowJson<{ n_tables?: number }>(
-                    `/datasets/${datasetId}/data-checks/summary-tables`,
+                  void flowJson<{ n_saved?: number; truncated?: boolean; limit?: number }>(
+                    `/datasets/${datasetId}/data-checks/summary-tables/save`,
                     { method: 'POST', body: JSON.stringify({}) }
                   )
                     .then(result => {
-                      const n = result.n_tables ?? 0;
-                      setNote(
-                        n === 1
-                          ? 'Built 1 summary table.'
-                          : `Built ${n.toLocaleString('en-GB')} summary tables.`
-                      );
+                      setNote(summaryTablesNote(result));
                       reloadSpecs();
                     })
                     .catch(err =>
