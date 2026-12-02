@@ -92,3 +92,23 @@ export function rowsFromFileWideCounts(
     .sort((a, b) => b.count - a.count)
     .slice(0, limit);
 }
+
+/**
+ * How many distinct codes a variable has across the whole file. The share rows
+ * are capped for display, so their length is never the code count.
+ */
+export function fileWideCodeCount(
+  page: Pick<FileWideColumnPage, 'counts' | 'value_labels'> | null | undefined,
+  fallback = 0
+): number {
+  if (!page?.counts) return fallback;
+  const labels = page.value_labels || {};
+  const seen = new Set<string>();
+  for (const code of Object.keys(page.counts)) {
+    const label = labels[code] || code;
+    if (!label || label === '—') continue;
+    seen.add(label);
+  }
+  const labelled = new Set(Object.values(labels).filter(label => label && label !== '—'));
+  return Math.max(seen.size, labelled.size);
+}

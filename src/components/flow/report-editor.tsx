@@ -1,5 +1,6 @@
 'use client';
 
+import { shownCount } from '@/components/flow/result-tables';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
@@ -424,7 +425,11 @@ export function labelledPageTableFromRunTables(
     columns: (primary.columns || []).map(resolve),
     rows: (primary.rows || []).map(row => {
       if (!Array.isArray(row) || !row.length) return [] as string[];
-      return [resolve(row[0]), ...row.slice(1).map(cell => (cell == null ? '' : String(cell)))];
+      // Counts arrive as engine text: 6.07651e+06 reads as 6,076,510 on the page.
+      return [
+        resolve(row[0]),
+        ...row.slice(1).map(cell => (cell == null ? '' : shownCount(String(cell)))),
+      ];
     }),
   };
   // Drop empty / "*" significance spacer columns from legacy engine matrices.

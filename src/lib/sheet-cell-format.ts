@@ -25,10 +25,14 @@ export function sheetColumnHint(
   meta?: {
     type?: string | null;
     measure?: string | null;
+    value_labels?: Record<string, string> | null;
   } | null
 ): string {
   const type = String(meta?.type || '').toLowerCase();
   const measure = String(meta?.measure || '').toLowerCase();
+  const labelled = Object.keys(meta?.value_labels || {}).length >= 2;
+  // A choice question stores numbers but reads as words: it is never "123".
+  if (measure === 'nominal' || (measure === 'ordinal' && labelled)) return 'abc';
   if (
     ['numeric', 'number', 'float', 'integer', 'double', 'int'].includes(type) ||
     measure === 'scale'
@@ -36,7 +40,6 @@ export function sheetColumnHint(
     return '123';
   }
   if (
-    measure === 'nominal' ||
     measure === 'ordinal' ||
     ['categorical', 'string', 'text', 'boolean', 'id', 'date'].includes(type)
   ) {

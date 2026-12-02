@@ -9,6 +9,7 @@ import {
   fetchColumnValues,
   useOptionalQueryClient,
 } from '@/hooks/api/use-project-data';
+import { fileWideCodeCount } from '@/lib/file-wide-column-shares';
 import { variablePanelKind } from '@/lib/sheet-cell-format';
 import { VariablePreviewCard, type PreviewBar } from '@/components/flow/variable-preview-card';
 import {
@@ -140,7 +141,7 @@ export function VariablePreviewTrigger({
             {
               value_labels: page?.value_labels || null,
             },
-            nextBars.length
+            page ? fileWideCodeCount(page, nextBars.length) : nextBars.length
           )
         );
       }

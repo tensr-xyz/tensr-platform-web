@@ -29,10 +29,33 @@ describe('sheetColumnHint', () => {
   it('never prints measure words — only abc or 123', () => {
     expect(sheetColumnHint({ measure: 'scale', type: 'numeric' })).toBe('123');
     expect(sheetColumnHint({ measure: 'nominal', type: 'categorical' })).toBe('abc');
-    expect(sheetColumnHint({ measure: 'ordinal', type: 'numeric' })).toBe('123');
     expect(sheetColumnHint({ measure: 'ordinal', type: 'categorical' })).toBe('abc');
     expect(sheetColumnHint({ type: 'string' })).toBe('abc');
     expect(sheetColumnHint({ type: 'id' })).toBe('abc');
+  });
+
+  it('a choice question stored as numbers still reads abc', () => {
+    expect(sheetColumnHint({ measure: 'nominal', type: 'numeric' })).toBe('abc');
+    expect(
+      sheetColumnHint({
+        measure: 'nominal',
+        type: 'numeric',
+        value_labels: { '1': 'Male', '2': 'Female' },
+      })
+    ).toBe('abc');
+    expect(
+      sheetColumnHint({
+        measure: 'ordinal',
+        type: 'numeric',
+        value_labels: { '1': 'Low', '2': 'Mid', '3': 'High' },
+      })
+    ).toBe('abc');
+  });
+
+  it('unlabelled numbers and scales stay 123', () => {
+    expect(sheetColumnHint({ measure: 'ordinal', type: 'numeric' })).toBe('123');
+    expect(sheetColumnHint({ measure: 'scale', type: 'numeric' })).toBe('123');
+    expect(sheetColumnHint({ type: 'integer' })).toBe('123');
   });
 });
 

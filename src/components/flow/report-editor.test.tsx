@@ -325,6 +325,27 @@ describe('previewGridFromBannerBook', () => {
 });
 
 describe('labelledPageTableFromRunTables', () => {
+  it.each([
+    ['6.07651e+06', '6,076,510'],
+    ['1.057e+08', '105,700,000'],
+    ['2.5e+03', '2,500'],
+    ['1234567', '1,234,567'],
+  ])('shows the count %s as plain digits', (raw, shown) => {
+    const labelled = labelledPageTableFromRunTables([
+      {
+        title: 'Frequency Table: Job function',
+        columns: ['Label', 'Count', '%'],
+        rows: [
+          ['Manager', raw, '42.5%'],
+          ['Other', '12', '3'],
+        ],
+      },
+    ]);
+    expect(labelled?.rows[1]?.[1]).toBe(shown);
+    expect(labelled?.rows[1]?.[2]).toBe('42.5%');
+    expect(labelled?.rows[2]?.[1]).toBe('12');
+  });
+
   it('keeps long Spearman axis labels instead of indexes', () => {
     const labelled = labelledPageTableFromRunTables([
       {

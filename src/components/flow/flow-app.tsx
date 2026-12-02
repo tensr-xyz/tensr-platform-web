@@ -307,6 +307,7 @@ import {
   missingRowsCaption,
   percentOfBase,
   rowsFromFileWideCounts,
+  fileWideCodeCount,
   shouldAcceptColumnValuesPage,
   variableShareCaption,
   type FileWideColumnPage,
@@ -5327,7 +5328,10 @@ function ResponsesScreen({
             {side === 'variable' && !codedColumn ? (
               <div className="output-body variable-panel">
                 <div className="flow-muted">
-                  {variablePanelKind(columnMeta(activeName), counts.length)}
+                  {variablePanelKind(
+                    columnMeta(activeName),
+                    filePage ? fileWideCodeCount(filePage, counts.length) : counts.length
+                  )}
                 </div>
                 <h2>{columnMeta(activeName)?.name || activeName}</h2>
                 {columnMeta(activeName)?.label &&
