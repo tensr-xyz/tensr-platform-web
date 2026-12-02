@@ -6,10 +6,14 @@ import { ChoiceSelect } from '@/components/ui/select';
 import { ReportChart } from '@/components/molecules/report-chart';
 import {
   BANNER_CHART_KINDS,
+  BANNER_CHART_SORTS,
   type BannerChartKind,
   type BannerChartSeries,
+  type BannerChartSort,
   chartFromBannerSeries,
   rankedHighlightCategoryLabels,
+  smallMultipleSeries,
+  styleBannerChart,
 } from '@/lib/flow-survey';
 import { CHART_COLOURBLIND_SAFE } from '@/lib/chart-theme';
 
@@ -21,11 +25,23 @@ const KIND_PATH: Record<BannerChartKind, string> = {
   ranked: 'M2 3h11M2 7h8M2 11h5',
   line: 'M2 11l3-4 3 2 4-6',
   area: 'M2 12l3-5 3 2 4-6v9H2z',
+  area_stacked: 'M2 12l3-3 3 1 4-3v5H2zM2 8l3-3 3 1 4-3',
+  area_stacked_100: 'M2 12V2h10v10H2zM2 7l3-1 3 1 4-1',
+  funnel: 'M2 3h10M3.5 7h7M5 11h4',
+  heatmap: 'M2 2h4v4H2zM8 2h4v4H8zM2 8h4v4H2zM8 8h4v4H8z',
   pie: 'M7 2a5 5 0 1 1 0 10A5 5 0 0 1 7 2zm0 0v5l4 2',
   donut: 'M7 2a5 5 0 1 1 0 10A5 5 0 0 1 7 2zm0 2.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
 };
 
-const FILL_KINDS = new Set<BannerChartKind>(['area', 'pie', 'donut', 'stacked', 'stacked_100']);
+const FILL_KINDS = new Set<BannerChartKind>([
+  'area',
+  'area_stacked',
+  'pie',
+  'donut',
+  'stacked',
+  'stacked_100',
+  'heatmap',
+]);
 
 type PaletteMode = 'default' | 'colourblind';
 
@@ -48,6 +64,14 @@ export function TableBars({
   const [kind, setKind] = useState<BannerChartKind>('bar');
   const [added, setAdded] = useState(false);
   const [palette, setPalette] = useState<PaletteMode>('default');
+  const [sort, setSort] = useState<BannerChartSort>('table');
+  /** null = the kind's own default (on for ranked, funnel and heatmap). */
+  const [dataLabels, setDataLabels] = useState<boolean | null>(null);
+  const [legend, setLegend] = useState(true);
+  const [multiples, setMultiples] = useState(false);
+  const panels = useMemo(() => smallMultipleSeries(series), [series]);
+  const canSplit = panels.length > 1;
+  const splitting = multiples && canSplit;
   const rankedLabels = useMemo(() => rankedHighlightCategoryLabels(series), [series]);
   const [highlight, setHighlight] = useState(() =>
     String(highlightAnswer || rankedLabels[0] || '').trim()
@@ -58,14 +82,42 @@ export function TableBars({
         ? highlight
         : String(highlightAnswer || rankedLabels[0] || '').trim()
       : undefined;
+  const chartStyle = useMemo(
+    () => ({
+      sort,
+      legend,
+      ...(dataLabels === null ? {} : { dataLabels }),
+    }),
+    [sort, legend, dataLabels]
+  );
   const chart = useMemo(
     () =>
-      chartFromBannerSeries(series, kind, {
-        title,
-        significanceNote,
-        highlightAnswer: activeHighlight,
-      }),
-    [series, kind, title, significanceNote, activeHighlight]
+      styleBannerChart(
+        chartFromBannerSeries(series, kind, {
+          title,
+          significanceNote,
+          highlightAnswer: activeHighlight,
+        }),
+        chartStyle
+      ),
+    [series, kind, title, significanceNote, activeHighlight, chartStyle]
+  );
+  const panelCharts = useMemo(
+    () =>
+      splitting
+        ? panels.map(panel => ({
+            label: panel.label,
+            chart: styleBannerChart(
+              chartFromBannerSeries(panel.series, kind, {
+                title: panel.label,
+                significanceNote,
+                highlightAnswer: activeHighlight,
+              }),
+              { ...chartStyle, legend: false }
+            ),
+          }))
+        : [],
+    [splitting, panels, kind, significanceNote, activeHighlight, chartStyle]
   );
   const seriesColors =
     kind === 'ranked' || palette === 'default' ? undefined : [...CHART_COLOURBLIND_SAFE];
@@ -149,7 +201,71 @@ export function TableBars({
           ) : null}
         </div>
       </div>
-      {chart ? (
+      <div className="table-chart-tools" role="group" aria-label="Chart styling">
+        <label className="table-chart-highlight">
+          <span>Order</span>
+          <ChoiceSelect
+            className="flow-input"
+            aria-label="Chart order"
+            value={sort}
+            onValueChange={value => setSort(value as BannerChartSort)}
+            options={BANNER_CHART_SORTS.map(option => ({
+              value: option.value,
+              label: option.label,
+            }))}
+            placeholder="Order"
+          />
+        </label>
+        <Button
+          className="flow-btn"
+          type="button"
+          data-active={dataLabels ?? (kind === 'ranked' || kind === 'funnel' || kind === 'heatmap')}
+          aria-pressed={
+            dataLabels ?? (kind === 'ranked' || kind === 'funnel' || kind === 'heatmap')
+          }
+          onClick={() =>
+            setDataLabels(
+              !(dataLabels ?? (kind === 'ranked' || kind === 'funnel' || kind === 'heatmap'))
+            )
+          }
+        >
+          Data labels
+        </Button>
+        <Button
+          className="flow-btn"
+          type="button"
+          data-active={legend}
+          aria-pressed={legend}
+          onClick={() => setLegend(!legend)}
+        >
+          Legend
+        </Button>
+        <Button
+          className="flow-btn"
+          type="button"
+          data-active={splitting}
+          aria-pressed={splitting}
+          disabled={!canSplit}
+          title={canSplit ? 'One chart per group' : 'Needs two or more rows and two or more groups'}
+          onClick={() => setMultiples(!multiples)}
+        >
+          Small multiples
+        </Button>
+      </div>
+      {splitting ? (
+        <div className="table-chart-multiples" data-small-multiples={panelCharts.length}>
+          {panelCharts.map(panel =>
+            panel.chart ? (
+              <ReportChart
+                key={panel.label}
+                chart={panel.chart}
+                density="inline"
+                seriesColors={seriesColors}
+              />
+            ) : null
+          )}
+        </div>
+      ) : chart ? (
         <ReportChart chart={chart} density="comfortable" seriesColors={seriesColors} />
       ) : null}
     </div>

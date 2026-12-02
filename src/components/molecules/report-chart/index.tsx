@@ -258,6 +258,13 @@ function AxisFrame({
   );
 }
 
+function formatPercentLabel(value: number): string {
+  if (!Number.isFinite(value)) return '';
+  return Math.abs(value - Math.round(value)) < 0.05
+    ? `${Math.round(value)}%`
+    : `${value.toFixed(1)}%`;
+}
+
 function ChartTitle({ layout, title }: { layout: ChartLayout; title: string }) {
   const maxChars = Math.max(
     24,
@@ -731,7 +738,8 @@ function ChartBody({
     const showDataLabels = Boolean(chart.data_labels);
     const highlightCategory = String(chart.highlight_category || '').trim();
     const hasLetters = series.some(s => s.letters?.some(letter => String(letter || '').trim()));
-    const hideLegend = Boolean(categoryFills?.length) && series.length === 1;
+    const hideLegend =
+      chart.show_legend === false || (Boolean(categoryFills?.length) && series.length === 1);
     // Grouped horizontal: each series is a parallel bar; use max absolute for scale.
     const ySamples = series.flatMap(s =>
       s.values.flatMap((value, index) => {
@@ -791,12 +799,7 @@ function ChartBody({
     const footnoteLineH = layout.fontSize + 4;
     const footnoteH = footnoteLines.length ? footnoteLines.length * footnoteLineH + 6 : 0;
     const letterSize = Math.max(9, layout.fontSize - 1);
-    const formatDataLabel = (value: number) => {
-      if (!Number.isFinite(value)) return '';
-      return Math.abs(value - Math.round(value)) < 0.05
-        ? `${Math.round(value)}%`
-        : `${value.toFixed(1)}%`;
-    };
+    const formatDataLabel = formatPercentLabel;
 
     return (
       <svg
@@ -826,8 +829,7 @@ function ChartBody({
               '#4F81BD';
             const labelFill = isHighlight ? fill : '#71717a';
             const valueAnchor = Math.max(xVal, xZero) + 6;
-            const letterX =
-              valueAnchor + (showDataLabels && si === 0 ? Math.max(28, letterSize * 2.4) : 0);
+            const letterX = valueAnchor + (showDataLabels ? Math.max(28, letterSize * 2.4) : 0);
             return (
               <g key={`${gi}-${si}`}>
                 <rect
@@ -838,7 +840,7 @@ function ChartBody({
                   fill={fill}
                   rx={1}
                 />
-                {showDataLabels && si === 0 ? (
+                {showDataLabels ? (
                   <text
                     data-chart-data-label
                     x={valueAnchor}
@@ -885,7 +887,7 @@ function ChartBody({
           yAxisLabel={chart.y_label}
         />
         {hideLegend ? null : (
-          <g transform={`translate(${padL + plotW + 10} ${padT + 4})`}>
+          <g transform={`translate(${padL + plotW + 10} ${padT + 4})`} data-chart-legend="series">
             {series.map((ser, si) => (
               <g key={ser.name} transform={`translate(0 ${si * (layout.fontSize + 4)})`}>
                 <rect width={8} height={8} fill={seriesFill[si % seriesFill.length]} rx={1} />
@@ -918,11 +920,17 @@ function ChartBody({
     chart.kind === 'bar_stacked_100' ||
     chart.kind === 'line' ||
     chart.kind === 'bar' ||
-    chart.kind === 'area'
+    chart.kind === 'area' ||
+    chart.kind === 'area_stacked' ||
+    chart.kind === 'area_stacked_100'
   ) {
     const { categories, series } = chart;
-    const isStacked = chart.kind === 'bar_stacked' || chart.kind === 'bar_stacked_100';
-    const isPercentStack = chart.kind === 'bar_stacked_100';
+    const isStackedArea = chart.kind === 'area_stacked' || chart.kind === 'area_stacked_100';
+    const isStacked =
+      chart.kind === 'bar_stacked' || chart.kind === 'bar_stacked_100' || isStackedArea;
+    const isPercentStack = chart.kind === 'bar_stacked_100' || chart.kind === 'area_stacked_100';
+    const showLabels = Boolean(chart.data_labels);
+    const showLegend = chart.show_legend !== false;
     const stackTotals = categories.map((_, gi) =>
       series.reduce((sum, ser) => sum + Math.max(0, ser.values[gi] ?? 0), 0)
     );
@@ -933,6 +941,12 @@ function ChartBody({
         const total = stackTotals[gi] || 0;
         return total > 0 ? (raw / total) * 100 : 0;
       })
+    );
+    // Running top edge of each series when areas stack on each other.
+    const stackedTops = stackedValues.map((_, si) =>
+      categories.map((__, gi) =>
+        stackedValues.slice(0, si + 1).reduce((sum, row) => sum + (row[gi] ?? 0), 0)
+      )
     );
     const ySamples = isStacked
       ? isPercentStack
@@ -950,7 +964,7 @@ function ChartBody({
     const minV = Math.min(0, dataMin);
     const maxRaw = isPercentStack ? 100 : Math.max(dataMax, minV === 0 ? 1 : 0);
     // Leave room above the tallest bar/point for column letters.
-    const maxV = hasLetters ? maxRaw + Math.max(0.5, (maxRaw - minV) * 0.1) : maxRaw;
+    const maxV = hasLetters || showLabels ? maxRaw + Math.max(0.5, (maxRaw - minV) * 0.1) : maxRaw;
     const catsAreDates =
       chart.x_scale === 'datetime' ||
       (chart.x_scale !== 'category' && valuesLookLikeDatetime(categories));
@@ -958,10 +972,9 @@ function ChartBody({
     const dateRes = inferDateResolution(catDates);
     const legendMax = baseLayout.density === 'comfortable' ? 28 : 16;
     // Reserve right gutter so legend text isn't clipped by the viewBox edge.
-    const legendGutter = Math.min(
-      160,
-      Math.max(72, Math.round(legendMax * baseLayout.fontSize * 0.6 + 20))
-    );
+    const legendGutter = showLegend
+      ? Math.min(160, Math.max(72, Math.round(legendMax * baseLayout.fontSize * 0.6 + 20)))
+      : 0;
     const layoutForCats = {
       ...baseLayout,
       padR: Math.max(baseLayout.padR, legendGutter),
@@ -991,7 +1004,7 @@ function ChartBody({
     const inner = groupW * 0.88;
     const barW = isStacked ? inner : inner / Math.max(1, ns);
     const gap = groupW * 0.06;
-    const isArea = chart.kind === 'area';
+    const isArea = chart.kind === 'area' || isStackedArea;
     const isLine = chart.kind === 'line' || isArea;
     const yTicks = ticksInDomain(minV, maxV, layout.maxTicksY).map(v => ({ value: v, y: sy(v) }));
     const xs = categories.map((_, i) => padL + i * groupW + groupW / 2);
@@ -1006,34 +1019,47 @@ function ChartBody({
         data-chart-kind={chart.kind}
         data-error-bars={errorBarFootnoteLines(chart).length ? 'on' : undefined}
         data-significance={hasLetters ? 'on' : undefined}
+        data-data-labels={showLabels ? 'on' : undefined}
         viewBox={`0 0 ${layout.width} ${layout.height + footnoteH}`}
         className="h-auto w-full max-w-full"
         aria-hidden
       >
         <ChartTitle layout={layout} title={chart.title} />
         {isLine
-          ? series.map((ser, si) => {
-              const pts = categories
-                .map((_, gi) => {
-                  const v = ser.values[gi] ?? 0;
-                  return `${xs[gi]},${sy(v)}`;
-                })
+          ? (isStackedArea ? [...series.keys()].reverse() : [...series.keys()]).map(si => {
+              const ser = series[si]!;
+              // Stacked areas plot each series on top of the ones before it.
+              const topOf = (gi: number) =>
+                isStackedArea ? (stackedTops[si]?.[gi] ?? 0) : (ser.values[gi] ?? 0);
+              const baseOf = (gi: number) =>
+                isStackedArea && si > 0 ? (stackedTops[si - 1]?.[gi] ?? 0) : 0;
+              const pts = categories.map((_, gi) => `${xs[gi]},${sy(topOf(gi))}`).join(' ');
+              const floor = categories
+                .map((_, gi) => `${xs[gi]},${sy(baseOf(gi))}`)
+                .reverse()
                 .join(' ');
               const color = seriesFill[si % seriesFill.length];
               return (
                 <g key={ser.name}>
                   {isArea && categories.length ? (
                     <polygon
-                      points={`${xs[0]},${yZero} ${pts} ${xs[xs.length - 1]},${yZero}`}
+                      points={
+                        isStackedArea
+                          ? `${pts} ${floor}`
+                          : `${xs[0]},${yZero} ${pts} ${xs[xs.length - 1]},${yZero}`
+                      }
                       fill={color}
-                      fillOpacity={0.28}
+                      fillOpacity={isStackedArea ? 0.85 : 0.28}
                     />
                   ) : null}
                   <polyline points={pts} fill="none" stroke={color} strokeWidth={2} />
                   {categories.map((_, gi) => {
-                    const v = ser.values[gi] ?? 0;
-                    const error = ser.errors?.[gi];
+                    const v = isStackedArea ? topOf(gi) : (ser.values[gi] ?? 0);
+                    const error = isStackedArea ? undefined : ser.errors?.[gi];
                     const letter = String(ser.letters?.[gi] || '').trim();
+                    const labelValue = isPercentStack
+                      ? (stackedValues[si]?.[gi] ?? 0)
+                      : (ser.values[gi] ?? 0);
                     return (
                       <g key={`${ser.name}-${gi}`}>
                         {error ? (
@@ -1059,6 +1085,18 @@ function ChartBody({
                           r={layout.density === 'comfortable' ? 3.2 : 2.5}
                           fill={seriesFill[si % seriesFill.length]}
                         />
+                        {showLabels ? (
+                          <text
+                            data-chart-data-label
+                            x={xs[gi]}
+                            y={sy(v) - 6 - (letter ? letterSize + 2 : 0)}
+                            textAnchor="middle"
+                            fill="#52525b"
+                            style={{ fontSize: letterSize, fontWeight: 450 }}
+                          >
+                            {formatPercentLabel(labelValue)}
+                          </text>
+                        ) : null}
                         {letter ? (
                           <text
                             data-chart-letter
@@ -1099,6 +1137,18 @@ function ChartBody({
                         fill={seriesFill[si % seriesFill.length]}
                         rx={si === ns - 1 || si === 0 ? 1 : 0}
                       />
+                      {showLabels && v > 0 && segH >= letterSize + 2 ? (
+                        <text
+                          data-chart-data-label
+                          x={xMid}
+                          y={(yTop + yBottom) / 2 + letterSize * 0.35 - (letter ? letterSize : 0)}
+                          textAnchor="middle"
+                          fill="#18181b"
+                          style={{ fontSize: letterSize, fontWeight: 450 }}
+                        >
+                          {formatPercentLabel(isPercentStack ? v : (ser.values[gi] ?? 0))}
+                        </text>
+                      ) : null}
                       {letter && segH >= letterSize + 2 ? (
                         <text
                           data-chart-letter
@@ -1163,6 +1213,18 @@ function ChartBody({
                           />
                         </g>
                       ) : null}
+                      {showLabels ? (
+                        <text
+                          data-chart-data-label
+                          x={xMid}
+                          y={letterY - (letter ? letterSize + 2 : 0)}
+                          textAnchor="middle"
+                          fill="#52525b"
+                          style={{ fontSize: letterSize, fontWeight: 450 }}
+                        >
+                          {formatPercentLabel(v)}
+                        </text>
+                      ) : null}
                       {letter ? (
                         <text
                           data-chart-letter
@@ -1197,22 +1259,267 @@ function ChartBody({
           yAxisLabel={chart.y_label}
           categoryLabels={{ labels: displayLabels, xs, plan }}
         />
-        <g transform={`translate(${padL + plotW + 10} ${padT + 4})`}>
-          {series.map((ser, si) => (
-            <g key={ser.name} transform={`translate(0 ${si * (layout.fontSize + 4)})`}>
-              <rect width={8} height={8} fill={seriesFill[si % seriesFill.length]} rx={1} />
-              <text x={12} y={7} fill="#52525b" style={{ fontSize: layout.fontSize }}>
-                {truncateLabel(ser.name, legendMax)}
-              </text>
-            </g>
-          ))}
-        </g>
+        {showLegend ? (
+          <g transform={`translate(${padL + plotW + 10} ${padT + 4})`} data-chart-legend="series">
+            {series.map((ser, si) => (
+              <g key={ser.name} transform={`translate(0 ${si * (layout.fontSize + 4)})`}>
+                <rect width={8} height={8} fill={seriesFill[si % seriesFill.length]} rx={1} />
+                <text x={12} y={7} fill="#52525b" style={{ fontSize: layout.fontSize }}>
+                  {truncateLabel(ser.name, legendMax)}
+                </text>
+              </g>
+            ))}
+          </g>
+        ) : null}
         {footnoteLines.map((line, index) => (
           <text
             key={line}
             data-chart-footnote
             x={padL}
             y={layout.height + 2 + (index + 1) * footnoteLineH}
+            fill="#71717a"
+            style={{ fontSize: layout.fontSize }}
+          >
+            {line}
+          </text>
+        ))}
+      </svg>
+    );
+  }
+
+  if (chart.kind === 'funnel') {
+    const layout = baseLayout;
+    const stages = chart.stages;
+    const labelChars = layout.density === 'comfortable' ? 28 : 18;
+    const labelPad = Math.min(
+      180,
+      Math.max(
+        72,
+        Math.round(
+          Math.max(0, ...stages.map(c => Math.min(c.length, labelChars))) * layout.fontSize * 0.55 +
+            16
+        )
+      )
+    );
+    const hasLetters = (chart.letters || []).some(letter => String(letter || '').trim());
+    const padL = Math.max(layout.padL, labelPad);
+    const plotW = layout.width - padL - layout.padR;
+    const maxV = Math.max(0, ...chart.values.map(v => Math.max(0, v)));
+    const rowH = Math.max(
+      layout.fontSize + 12,
+      Math.min(56, (layout.height - layout.padT - 16) / Math.max(1, stages.length))
+    );
+    const barH = rowH * 0.82;
+    const bodyH = layout.padT + stages.length * rowH + 8;
+    const footnoteLines = chartFootnoteLines(chart);
+    const footnoteLineH = layout.fontSize + 4;
+    const footnoteH = footnoteLines.length ? footnoteLines.length * footnoteLineH + 6 : 0;
+    const letterSize = Math.max(9, layout.fontSize - 1);
+    const cx = padL + plotW / 2;
+    return (
+      <svg
+        data-chart-kind="funnel"
+        data-significance={hasLetters ? 'on' : undefined}
+        data-data-labels={chart.data_labels !== false ? 'on' : undefined}
+        viewBox={`0 0 ${layout.width} ${bodyH + footnoteH}`}
+        className="h-auto w-full max-w-full"
+        aria-hidden
+      >
+        <ChartTitle layout={layout} title={chart.title} />
+        {stages.map((stage, i) => {
+          const v = Math.max(0, chart.values[i] ?? 0);
+          const w = maxV > 0 ? Math.max(2, (v / maxV) * plotW * 0.78) : 2;
+          const y = layout.padT + i * rowH + (rowH - barH) / 2;
+          const letter = String(chart.letters?.[i] || '').trim();
+          const prev = i > 0 ? Math.max(0, chart.values[i - 1] ?? 0) : 0;
+          const step = i > 0 && prev > 0 ? (v / prev) * 100 : null;
+          return (
+            <g key={`${stage}-${i}`}>
+              <rect
+                data-funnel-stage
+                x={cx - w / 2}
+                y={y}
+                width={w}
+                height={barH}
+                fill={seriesFill[0]}
+                fillOpacity={Math.max(0.35, 1 - i * (0.55 / Math.max(1, stages.length - 1)))}
+                rx={2}
+              />
+              <text
+                x={padL - 8}
+                y={y + barH / 2 + layout.fontSize * 0.35}
+                textAnchor="end"
+                fill="#52525b"
+                style={{ fontSize: layout.fontSize }}
+              >
+                {truncateLabel(stage, labelChars)}
+              </text>
+              {chart.data_labels !== false ? (
+                <text
+                  data-chart-data-label
+                  x={cx}
+                  y={y + barH / 2 + layout.fontSize * 0.35}
+                  textAnchor="middle"
+                  fill={w > 56 ? '#ffffff' : '#18181b'}
+                  style={{ fontSize: layout.fontSize, fontWeight: 500 }}
+                >
+                  {formatPercentLabel(v)}
+                </text>
+              ) : null}
+              {step != null ? (
+                <text
+                  data-funnel-step
+                  x={cx + w / 2 + 8}
+                  y={y + barH / 2 + layout.fontSize * 0.35}
+                  textAnchor="start"
+                  fill="#71717a"
+                  style={{ fontSize: letterSize }}
+                >
+                  {`${Math.round(step)}% of previous`}
+                </text>
+              ) : null}
+              {letter ? (
+                <text
+                  data-chart-letter
+                  x={cx - w / 2 - 6}
+                  y={y + barH / 2 + letterSize * 0.35}
+                  textAnchor="end"
+                  fill="#27272a"
+                  style={{ fontSize: letterSize, fontWeight: 600 }}
+                >
+                  {letter}
+                </text>
+              ) : null}
+            </g>
+          );
+        })}
+        {footnoteLines.map((line, index) => (
+          <text
+            key={line}
+            data-chart-footnote
+            x={padL}
+            y={bodyH + 2 + (index + 1) * footnoteLineH}
+            fill="#71717a"
+            style={{ fontSize: layout.fontSize }}
+          >
+            {line}
+          </text>
+        ))}
+      </svg>
+    );
+  }
+
+  if (chart.kind === 'heatmap') {
+    const layout = baseLayout;
+    const labelChars = layout.density === 'comfortable' ? 28 : 18;
+    const labelPad = Math.min(
+      180,
+      Math.max(
+        72,
+        Math.round(
+          Math.max(0, ...chart.rows.map(c => Math.min(c.length, labelChars))) *
+            layout.fontSize *
+            0.55 +
+            16
+        )
+      )
+    );
+    const padL = Math.max(layout.padL, labelPad);
+    const plotW = layout.width - padL - layout.padR;
+    const nCols = Math.max(1, chart.columns.length);
+    const cellW = plotW / nCols;
+    const headerH = layout.fontSize + 14;
+    const cellH = Math.max(
+      layout.fontSize + 10,
+      Math.min(44, (layout.height - layout.padT - headerH) / Math.max(1, chart.rows.length))
+    );
+    const gridTop = layout.padT + headerH;
+    const bodyH = gridTop + chart.rows.length * cellH + 8;
+    const flat = chart.values.flat().filter(v => Number.isFinite(v));
+    const lo = flat.length ? Math.min(...flat) : 0;
+    const hi = flat.length ? Math.max(...flat) : 1;
+    const span = hi - lo || 1;
+    const hasLetters = (chart.letters || []).some(row => row.some(l => String(l || '').trim()));
+    const showLabels = chart.data_labels !== false;
+    const colChars = Math.max(4, Math.floor(cellW / (layout.fontSize * 0.55)));
+    const footnoteLines = chartFootnoteLines(chart);
+    const footnoteLineH = layout.fontSize + 4;
+    const footnoteH = footnoteLines.length ? footnoteLines.length * footnoteLineH + 6 : 0;
+    return (
+      <svg
+        data-chart-kind="heatmap"
+        data-significance={hasLetters ? 'on' : undefined}
+        data-data-labels={showLabels ? 'on' : undefined}
+        viewBox={`0 0 ${layout.width} ${bodyH + footnoteH}`}
+        className="h-auto w-full max-w-full"
+        aria-hidden
+      >
+        <ChartTitle layout={layout} title={chart.title} />
+        {chart.columns.map((name, ci) => (
+          <text
+            key={`col-${name}-${ci}`}
+            x={padL + ci * cellW + cellW / 2}
+            y={layout.padT + headerH - 6}
+            textAnchor="middle"
+            fill="#52525b"
+            style={{ fontSize: layout.fontSize }}
+          >
+            {truncateLabel(name, colChars)}
+          </text>
+        ))}
+        {chart.rows.map((rowLabel, ri) => (
+          <g key={`row-${rowLabel}-${ri}`}>
+            <text
+              x={padL - 8}
+              y={gridTop + ri * cellH + cellH / 2 + layout.fontSize * 0.35}
+              textAnchor="end"
+              fill="#52525b"
+              style={{ fontSize: layout.fontSize }}
+            >
+              {truncateLabel(rowLabel, labelChars)}
+            </text>
+            {chart.columns.map((name, ci) => {
+              const v = chart.values[ri]?.[ci] ?? 0;
+              const t = (v - lo) / span;
+              const letter = String(chart.letters?.[ri]?.[ci] || '').trim();
+              return (
+                <g key={`cell-${ri}-${ci}`}>
+                  <rect
+                    data-heatmap-cell
+                    x={padL + ci * cellW + 1}
+                    y={gridTop + ri * cellH + 1}
+                    width={Math.max(1, cellW - 2)}
+                    height={Math.max(1, cellH - 2)}
+                    fill={seriesFill[0]}
+                    fillOpacity={0.08 + 0.87 * t}
+                    rx={2}
+                  >
+                    <title>{`${rowLabel} · ${name}: ${formatPercentLabel(v)}`}</title>
+                  </rect>
+                  {showLabels || letter ? (
+                    <text
+                      data-chart-data-label={showLabels ? '' : undefined}
+                      data-chart-letter={letter ? '' : undefined}
+                      x={padL + ci * cellW + cellW / 2}
+                      y={gridTop + ri * cellH + cellH / 2 + layout.fontSize * 0.35}
+                      textAnchor="middle"
+                      fill={t > 0.55 ? '#ffffff' : '#18181b'}
+                      style={{ fontSize: layout.fontSize, fontWeight: letter ? 600 : 450 }}
+                    >
+                      {[showLabels ? formatPercentLabel(v) : '', letter].filter(Boolean).join(' ')}
+                    </text>
+                  ) : null}
+                </g>
+              );
+            })}
+          </g>
+        ))}
+        {footnoteLines.map((line, index) => (
+          <text
+            key={line}
+            data-chart-footnote
+            x={padL}
+            y={bodyH + 2 + (index + 1) * footnoteLineH}
             fill="#71717a"
             style={{ fontSize: layout.fontSize }}
           >
@@ -1486,9 +1793,16 @@ function ChartBody({
     const layout = baseLayout;
     const isDonut = chart.kind === 'donut';
     const total = chart.values.reduce((sum, value) => sum + Math.max(0, value), 0);
-    const cx = layout.padL + layout.plotW / 2;
+    const showLegend = chart.show_legend !== false && chart.categories.length > 0;
+    const showLabels = Boolean(chart.data_labels);
+    const legendMax = layout.density === 'comfortable' ? 28 : 16;
+    const legendGutter = showLegend
+      ? Math.min(180, Math.max(88, Math.round(legendMax * layout.fontSize * 0.6 + 20)))
+      : 0;
+    const pieW = Math.max(60, layout.plotW - legendGutter);
+    const cx = layout.padL + pieW / 2;
     const cy = layout.padT + layout.plotH / 2;
-    const r = Math.max(8, Math.min(layout.plotW, layout.plotH) / 2 - 8);
+    const r = Math.max(8, Math.min(pieW, layout.plotH) / 2 - 8);
     const innerR = isDonut ? r * 0.55 : 0;
     const hasLetters = (chart.letters || []).some(letter => String(letter || '').trim());
     const footnoteLines = chartFootnoteLines(chart);
@@ -1529,14 +1843,19 @@ function ChartBody({
         label,
         fill: seriesFill[i % seriesFill.length],
         letter,
+        share: total > 0 ? (value / total) * 100 : 0,
         lx: cx + labelR * Math.cos(mid),
         ly: cy + labelR * Math.sin(mid),
+        // Share labels sit inside the slice (halfway out on a pie, mid-ring on a donut).
+        sx: cx + (isDonut ? (r + innerR) / 2 : r * 0.62) * Math.cos(mid),
+        sy: cy + (isDonut ? (r + innerR) / 2 : r * 0.62) * Math.sin(mid),
       };
     });
     return (
       <svg
         data-chart-kind={chart.kind}
         data-significance={hasLetters ? 'on' : undefined}
+        data-data-labels={showLabels ? 'on' : undefined}
         viewBox={`0 0 ${layout.width} ${layout.height + footnoteH}`}
         className="h-auto w-full max-w-full"
         aria-hidden
@@ -1545,6 +1864,42 @@ function ChartBody({
         {slices.map((slice, i) =>
           slice.d ? <path key={`${slice.label}-${i}`} d={slice.d} fill={slice.fill} /> : null
         )}
+        {showLabels
+          ? slices.map((slice, i) =>
+              slice.d && slice.share >= 4 ? (
+                <text
+                  key={`share-${slice.label}-${i}`}
+                  data-chart-data-label
+                  x={slice.sx}
+                  y={slice.sy - (slice.letter ? layout.fontSize * 0.6 : 0)}
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                  fill="#ffffff"
+                  style={{ fontSize: Math.max(9, layout.fontSize - 1), fontWeight: 500 }}
+                >
+                  {formatPercentLabel(slice.share)}
+                </text>
+              ) : null
+            )
+          : null}
+        {showLegend ? (
+          <g
+            transform={`translate(${layout.padL + pieW + 10} ${layout.padT + 4})`}
+            data-chart-legend="categories"
+          >
+            {slices.map((slice, i) => (
+              <g
+                key={`${slice.label}-${i}`}
+                transform={`translate(0 ${i * (layout.fontSize + 4)})`}
+              >
+                <rect width={8} height={8} fill={slice.fill} rx={1} />
+                <text x={12} y={7} fill="#52525b" style={{ fontSize: layout.fontSize }}>
+                  {truncateLabel(slice.label, legendMax)}
+                </text>
+              </g>
+            ))}
+          </g>
+        ) : null}
         {slices.map((slice, i) =>
           slice.letter ? (
             <text
