@@ -83,6 +83,8 @@ export type AgentLoopResponse = {
   execution_trace?: string;
   /** Compact memory of this turn when tools ran. */
   turn_state?: Record<string, unknown>;
+  /** Recipes the assistant followed this turn: the team house style and any recipe picked. */
+  recipes_used?: Array<{ recipe_id: string; version?: number; name: string; role?: string }>;
   /** Next steps the server chose for this turn (e.g. clean-ups after a prep check). */
   next_steps?: Array<{ label?: string; prompt?: string }>;
   session_id?: string;
@@ -114,6 +116,8 @@ export type RunAgentLoopParams = {
   approvedToolCalls?: AgentLoopApprovedToolCall[] | null;
   attachments?: AgentLoopAttachment[] | null;
   agentVersion?: 'v1' | 'v2';
+  /** A saved recipe picked for this turn; its instructions guide the answer. */
+  recipeId?: string | null;
   sessionId?: string | null;
   resume?: boolean;
   approvedBatch?: { batch: unknown; mac: string } | null;
@@ -193,6 +197,7 @@ export async function runAgentLoop(params: RunAgentLoopParams): Promise<AgentLoo
           approvedToolCalls: params.approvedToolCalls ?? null,
           attachments: params.attachments ?? null,
           agentVersion: params.agentVersion,
+          recipeId: params.recipeId ?? null,
           sessionId: liveSessionId,
           resume: params.resume,
           approvedBatch: params.approvedBatch,

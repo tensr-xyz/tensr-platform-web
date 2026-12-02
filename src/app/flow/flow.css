@@ -19225,3 +19225,15 @@ button.audience-op {
   opacity: 0.6;
   cursor: default;
 }
+
+/* TEN-139. Which recipe an answer followed, and starter recipes in the rail. */
+.chat-recipe-used {
+  margin: 8px 0 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.flow-rail .chat-recipe-starter > span:first-child {
+  color: var(--color-muted);
+}

@@ -40,10 +40,71 @@ export function normalizeRecipeReferenceFiles(raw: unknown): RecipeReferenceFile
   return out;
 }
 
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const row = value as Record<string, unknown>;
+    return `{${Object.keys(row)
+      .sort()
+      .map(key => `${JSON.stringify(key)}:${stableJson(row[key])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+/**
+ * Replayable steps from the saved runs of a chat. One question often saves the same
+ * table twice (the weighted and the unweighted view, or a re-run). A step that repeats
+ * an earlier one adds nothing when the recipe runs, so it is kept once.
+ */
+export function recipeOpsFromRuns(
+  runs: Array<{ op?: string; body?: Record<string, unknown> } | null | undefined>
+): Array<{
+  op: 'analysis';
+  analysis_type: string;
+  input: 'survey';
+  body: Record<string, unknown>;
+}> {
+  const seen = new Set<string>();
+  const ops: ReturnType<typeof recipeOpsFromRuns> = [];
+  for (const run of runs) {
+    if (!run || !run.op) continue;
+    const body = Object.fromEntries(
+      Object.entries(run.body || {}).filter(([key]) => key !== 'dataset_id')
+    );
+    const key = `${run.op}:${stableJson(body)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    ops.push({ op: 'analysis', analysis_type: run.op, input: 'survey', body });
+  }
+  return ops;
+}
+
+function stepIsWeighted(step: Record<string, unknown>): boolean {
+  const body =
+    step.body && typeof step.body === 'object' ? (step.body as Record<string, unknown>) : {};
+  const weight = body.weight_column ?? body.weight ?? step.weight_column;
+  return typeof weight === 'string' && weight.trim().length > 0;
+}
+
 /** User-facing step lines for the recipe editor. Skips import; never shows codes. */
 export function recipeStepLabels(ops: unknown): string[] {
   if (!Array.isArray(ops)) return [];
   const labels: string[] = [];
+  const analyses = ops.filter(
+    item =>
+      item &&
+      typeof item === 'object' &&
+      String((item as Record<string, unknown>).op || '') === 'analysis'
+  ) as Array<Record<string, unknown>>;
+  const typeCounts = new Map<string, number>();
+  for (const step of analyses) {
+    const type = String(step.analysis_type || '');
+    typeCounts.set(type, (typeCounts.get(type) || 0) + 1);
+  }
+  const mixedWeights = (type: string) =>
+    new Set(analyses.filter(step => String(step.analysis_type || '') === type).map(stepIsWeighted))
+      .size > 1;
   for (const item of ops) {
     if (!item || typeof item !== 'object') continue;
     const step = item as Record<string, unknown>;
@@ -61,7 +122,15 @@ export function recipeStepLabels(ops: unknown): string[] {
 
     if (op === 'analysis') {
       const analysisType = String(step.analysis_type || '').trim();
-      labels.push(analysisType ? analysisDisplayName(analysisType) : 'Analysis');
+      const name = analysisType ? analysisDisplayName(analysisType) : 'Analysis';
+      // Two steps of one kind that differ only by weight need telling apart.
+      const qualifier =
+        (typeCounts.get(analysisType) || 0) > 1 && mixedWeights(analysisType)
+          ? stepIsWeighted(step)
+            ? ' (weighted)'
+            : ' (unweighted)'
+          : '';
+      labels.push(`${name}${qualifier}`);
       continue;
     }
 
@@ -91,4 +160,31 @@ export function standingInstructionsBlock(
     parts.push(`Reference files: ${refs.map(ref => ref.label).join(', ')}.`);
   }
   return parts.join('\n\n');
+}
+
+export type RecipeUsed = {
+  recipe_id: string;
+  version?: number;
+  name: string;
+  role?: 'house_style' | 'chosen' | string;
+};
+
+/** Lines under an answer saying which recipes the assistant followed. Labels only. */
+export function recipesUsedLines(used: unknown): string[] {
+  if (!Array.isArray(used)) return [];
+  const lines: string[] = [];
+  for (const item of used) {
+    if (!item || typeof item !== 'object') continue;
+    const row = item as Record<string, unknown>;
+    const name = typeof row.name === 'string' ? row.name.trim() : '';
+    if (!name) continue;
+    lines.push(row.role === 'house_style' ? `House style: ${name}` : `Recipe used: ${name}`);
+  }
+  return lines;
+}
+
+/** What a recipe run asks the assistant once the steps have replayed on the open file. */
+export function recipeRunMessage(name: string): string {
+  const label = name.trim() || 'this recipe';
+  return `Run “${label}” on this file and follow its instructions.`;
 }

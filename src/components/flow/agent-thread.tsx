@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { MessageSquare } from 'lucide-react';
+import { recipesUsedLines } from '@/lib/recipe-instructions';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -321,6 +322,8 @@ export function useAgentThread({
   noteRef.current = attachedNote;
   const askedRef = useRef<string | null>(null);
   const sendingRef = useRef(false);
+  /** A recipe picked for the next turn only; its instructions guide that answer. */
+  const recipeRef = useRef<string | null>(null);
   const approvingRef = useRef(false);
   const turnTokenRef = useRef(0);
   const streamedRef = useRef('');
@@ -536,6 +539,8 @@ export function useAgentThread({
         attachErrorRef.current ? [attachErrorRef.current] : []
       );
       const agentText = refusedNote ? `${text}\n\n${refusedNote}` : text;
+      const turnRecipeId = recipeRef.current;
+      recipeRef.current = null;
       if (refusedNote) setAttachError(null);
       setPast(current =>
         archiveChatTurn(
@@ -729,6 +734,7 @@ export function useAgentThread({
           projectId: projectId || null,
           attachments: turnFiles,
           agentVersion: 'v2',
+          recipeId: turnRecipeId,
           sessionId: sessionRef.current,
           // Wide banners often exceed two minutes; keep the stream open (TEN-242).
           signal: AbortSignal.timeout(300_000),
@@ -937,6 +943,13 @@ export function useAgentThread({
   }, [pendingAsk, projectId, sendText]);
 
   const send = (text?: string) => void sendText(text ?? question);
+  /** Ask with a saved recipe: its instructions apply to this one turn. */
+  const sendWithRecipe = (text: string, recipeId: string) => {
+    recipeRef.current = recipeId;
+    void sendText(text).then(started => {
+      if (!started) recipeRef.current = null;
+    });
+  };
 
   const approve = () => {
     if (!plan || !sent || approvingRef.current || sendingRef.current) return;
@@ -1462,6 +1475,7 @@ export function useAgentThread({
     attachFiles,
     sendText,
     send,
+    sendWithRecipe,
     approve,
     clearChat,
     openChat,
@@ -2125,6 +2139,11 @@ export function AgentThreadColumn({
               Open the check
             </Button>
           </div>
+        ) : null}
+        {recipesUsedLines(thread.turn?.recipes_used).length && thread.status !== 'Thinking…' ? (
+          <p className="chat-recipe-used" aria-label="Recipes used">
+            {recipesUsedLines(thread.turn?.recipes_used).join(' · ')}
+          </p>
         ) : null}
         {thread.status === 'Thinking…' || thread.status === AGENT_LOOP_RETRYING_MESSAGE ? (
           <p className="flow-status">{thread.status}</p>

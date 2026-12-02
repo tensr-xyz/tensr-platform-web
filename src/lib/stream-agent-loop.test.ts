@@ -52,6 +52,29 @@ describe('streamAgentLoop', () => {
     jest.useRealTimers();
   });
 
+  it.each([
+    ['a picked recipe', 'recipe-1', 'recipe-1'],
+    ['no recipe', undefined, null],
+    ['an empty pick', null, null],
+  ])('sends %s with a v2 turn and returns which recipes were used', async (_name, picked, sent) => {
+    (global.fetch as jest.Mock).mockResolvedValue(
+      sseFetchResponse(
+        'data: {"type":"result","response":{"status":"ok","mode":"agent","answer_markdown":"Done.","recipes_used":[{"recipe_id":"recipe-1","name":"Wave update","role":"chosen"}]}}\n\n'
+      )
+    );
+
+    const result = await streamAgentLoop(
+      { message: 'go', mode: 'agent', agentVersion: 'v2', recipeId: picked },
+      {}
+    );
+
+    const body = JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body);
+    expect(body.recipe_id).toBe(sent);
+    expect(result.recipes_used).toEqual([
+      { recipe_id: 'recipe-1', name: 'Wave update', role: 'chosen' },
+    ]);
+  });
+
   it('surfaces a v2 tool event as panel progress', async () => {
     const onProgress = jest.fn();
     (global.fetch as jest.Mock).mockResolvedValue(

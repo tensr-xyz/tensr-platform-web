@@ -152,6 +152,7 @@ import { bannerBookMembershipIds, ExportDialog } from '@/components/flow/export-
 import { FindReplaceDialog } from '@/components/flow/find-replace-dialog';
 import { VersionHistoryDialog } from '@/components/flow/version-history-dialog';
 import { RecipeEditorDialog } from '@/components/flow/recipe-editor-dialog';
+import { recipeOpsFromRuns, recipeRunMessage } from '@/lib/recipe-instructions';
 import { ProjectPresenceAvatars, useProjectPresence } from '@/components/flow/project-presence';
 import {
   documentApa,
@@ -3105,6 +3106,7 @@ function ChatScreen({
     mode,
     setMode,
     send,
+    sendWithRecipe,
     attachments,
     setAttachments,
     attachError,
@@ -3227,6 +3229,46 @@ function ChatScreen({
     return () => recipesAbort.current?.abort();
   }, [loadRecipes]);
 
+  const [starters, setStarters] = useState<{ key: string; name: string; description: string }[]>(
+    []
+  );
+  useEffect(() => {
+    let cancelled = false;
+    void flowJson<{ starters?: { key: string; name: string; description: string }[] }>(
+      '/datasets/recipes/starters'
+    )
+      .then(page => {
+        if (!cancelled) setStarters(page.starters || []);
+      })
+      .catch(() => {
+        if (!cancelled) setStarters([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const addStarter = async (key: string, name: string) => {
+    if (!project) return;
+    setRecipeBusy(`starter:${key}`);
+    setRecipeNote(null);
+    try {
+      await flowJson(`/datasets/recipes/starters/${key}`, {
+        method: 'POST',
+        body: JSON.stringify({ project_id: project.id }),
+      });
+      setRecipeNote({ text: `Added “${name}”. Edit it to fit your team.` });
+      loadRecipes();
+    } catch (err) {
+      setRecipeNote({
+        text: err instanceof Error ? err.message : 'The recipe did not save.',
+        error: true,
+      });
+    } finally {
+      setRecipeBusy('');
+    }
+  };
+
   const saveRecipe = async (name: string, ids: string[]) => {
     if (!project) return;
     if (!ids.length) {
@@ -3241,16 +3283,7 @@ function ChatScreen({
           flowJson<{ op?: string; body?: Record<string, unknown> }>(`/datasets/analysis-runs/${id}`)
         )
       );
-      const ops = runs
-        .filter(run => run.op)
-        .map(run => ({
-          op: 'analysis',
-          analysis_type: run.op,
-          input: 'survey',
-          body: Object.fromEntries(
-            Object.entries(run.body || {}).filter(([key]) => key !== 'dataset_id')
-          ),
-        }));
+      const ops = recipeOpsFromRuns(runs);
       if (!ops.length) throw new Error('This run has no steps Tensr can replay.');
       await flowJson('/datasets/recipes', {
         method: 'POST',
@@ -3282,15 +3315,28 @@ function ChatScreen({
     setRecipeBusy(recipe.recipe_id);
     setRecipeNote(null);
     try {
-      const out = await flowJson<{ run_ids?: string[]; dataset_id?: string }>(
-        `/datasets/recipes/${recipe.recipe_id}/versions/${recipe.version || 1}/run`,
-        { method: 'POST', body: JSON.stringify({ dataset_id: datasetId }) }
-      );
+      const out = await flowJson<{
+        run_ids?: string[];
+        dataset_id?: string;
+        has_instructions?: boolean;
+      }>(`/datasets/recipes/${recipe.recipe_id}/versions/${recipe.version || 1}/run`, {
+        method: 'POST',
+        body: JSON.stringify({ dataset_id: datasetId }),
+      });
       const count = out.run_ids?.length || 0;
+      const label = recipe.name || 'Recipe';
+      // The steps replay the same way every time. Its instructions are for the
+      // assistant, so it is asked to follow them in the chat on this file.
+      const followsInstructions = Boolean(out.has_instructions && recipe.recipe_id);
+      if (followsInstructions && recipe.recipe_id) {
+        sendWithRecipe(recipeRunMessage(label), recipe.recipe_id);
+      }
       setRecipeNote({
-        text: count
-          ? `Ran “${recipe.name || 'Recipe'}” on ${file?.original_filename || 'the open file'}. ${count} output${count === 1 ? '' : 's'} saved.`
-          : `Ran “${recipe.name || 'Recipe'}”. The new working version is on Sources.`,
+        text: followsInstructions
+          ? `Ran “${label}” on ${file?.original_filename || 'the open file'}${count ? `. ${count} output${count === 1 ? '' : 's'} saved` : ''}. Tensr is now following its instructions in the chat.`
+          : count
+            ? `Ran “${label}” on ${file?.original_filename || 'the open file'}. ${count} output${count === 1 ? '' : 's'} saved.`
+            : `Ran “${label}”. The new working version is on Sources.`,
         outputs: count > 0,
       });
     } catch (err) {
@@ -3405,6 +3451,30 @@ function ChatScreen({
                 instructions.
               </p>
             ) : null}
+            {starters
+              .filter(
+                starter =>
+                  !recipes.some(
+                    recipe =>
+                      (recipe.name || '').trim().toLowerCase() === starter.name.toLowerCase()
+                  )
+              )
+              .map(starter => (
+                <Button
+                  key={starter.key}
+                  className="chat-recipe chat-recipe-starter"
+                  type="button"
+                  disabled={Boolean(recipeBusy) || !project}
+                  title={starter.description}
+                  aria-label={`Add the ${starter.name} starter recipe`}
+                  onClick={() => void addStarter(starter.key, starter.name)}
+                >
+                  <span>{starter.name}</span>
+                  <span className="chat-recipe-steps">
+                    {recipeBusy === `starter:${starter.key}` ? 'Adding…' : 'Starter · Add'}
+                  </span>
+                </Button>
+              ))}
           </>
         )}
         {recipeNote ? (
