@@ -102,3 +102,33 @@ describe('share viewer controls', () => {
     ).toEqual([{ id: 'v1', name: 'North view', values: { region: 'N' } }]);
   });
 });
+
+describe('weighting and variable controls', () => {
+  it.each([
+    { type: 'weighting', column: '', values: ['wt', 'none'], ok: true, column2: '' },
+    {
+      type: 'variable_swap',
+      column: 'brand',
+      values: ['brand', 'channel'],
+      ok: true,
+      column2: 'brand',
+    },
+    { type: 'variable', column: 'brand', values: [], ok: false, column2: '' },
+    { type: 'variable', column: '', values: ['a'], ok: false, column2: '' },
+    { type: 'weight', column: '', values: [], ok: false, column2: '' },
+  ])('$type with $values', ({ type, column, values, ok, column2 }) => {
+    const control = normalizeControl({ type, column, values });
+    if (!ok) {
+      expect(control).toBeNull();
+      return;
+    }
+    expect(control?.column).toBe(column2);
+    expect(control?.values).toEqual(values);
+  });
+
+  it('names the weighting switch for people', () => {
+    const control = normalizeControl({ type: 'weight', values: ['wt'] });
+    expect(control?.label).toBe('Weighting');
+    expect(control?.allLabel).toBe('(Saved weighting)');
+  });
+});

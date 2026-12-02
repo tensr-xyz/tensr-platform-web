@@ -51,8 +51,13 @@ export type PublicSharePayload = {
     updated_at?: string;
   };
   run?: Record<string, unknown>;
+  /** A published report refilter: outputs by id, plus those hidden and why. */
+  runs?: Record<string, Record<string, unknown>>;
+  hidden?: Record<string, string>;
+  unfiltered?: Record<string, string>;
   viewer?: {
     explore_mode?: boolean;
+    min_base?: number;
     controls?: PublicViewerControl[];
     saved_views?: SavedViewerView[];
   };
@@ -186,4 +191,26 @@ export function formatShareUpdated(iso?: string | null): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
   return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+
+/**
+ * Fold a published-report refilter into the report the page is showing.
+ * Refiltered outputs replace the originals. An output that was hidden (too few
+ * respondents) is removed so its unfiltered numbers never show under a filter.
+ */
+export function applyReportRefilter(
+  report: NonNullable<PublicSharePayload['report']>,
+  refilter: Pick<PublicSharePayload, 'runs' | 'hidden'>
+): { report: NonNullable<PublicSharePayload['report']>; hidden: Record<string, string> } {
+  const hidden = refilter.hidden || {};
+  const next: Record<string, Record<string, unknown>> = {};
+  for (const [runId, run] of Object.entries(report.runs || {})) {
+    if (runId in hidden) continue;
+    next[runId] = run;
+  }
+  for (const [runId, run] of Object.entries(refilter.runs || {})) {
+    if (runId in hidden) continue;
+    next[runId] = run;
+  }
+  return { report: { ...report, runs: next }, hidden };
 }
