@@ -82,6 +82,8 @@ export type AgentLoopResponse = {
   execution_trace?: string;
   /** Compact memory of this turn when tools ran. */
   turn_state?: Record<string, unknown>;
+  /** Next steps the server chose for this turn (e.g. clean-ups after a prep check). */
+  next_steps?: Array<{ label?: string; prompt?: string }>;
   session_id?: string;
 };
 

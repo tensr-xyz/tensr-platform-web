@@ -7,6 +7,7 @@ import {
   notifyChatRunFinished,
   numberedNextStepsFromTurn,
   resolveNumberedNextStep,
+  serverNextSteps,
   summarizeChatSteps,
 } from './chat-turn-parity';
 
@@ -131,6 +132,57 @@ describe('numberedNextStepsFromTurn', () => {
       'Refine for an audience',
     ]);
   });
+});
+
+describe('serverNextSteps', () => {
+  it('numbers the steps the server chose and drops unusable rows', () => {
+    const steps = serverNextSteps([
+      { label: 'Merge small answers into Other', prompt: 'Merge the small answers at 5% or less.' },
+      { label: '  ', prompt: 'no label' },
+      { label: 'Merge small answers into Other', prompt: 'duplicate label' },
+      { label: "Set don't know as missing", prompt: "Set don't know as missing." },
+      null,
+      { label: 'Hide open-end text columns', prompt: 'Hide the open-end text columns.' },
+      { label: 'Fourth', prompt: 'Not shown, three at most.' },
+    ]);
+    expect(steps.map(step => step.n)).toEqual([1, 2, 3]);
+    expect(steps.map(step => step.label)).toEqual([
+      'Merge small answers into Other',
+      "Set don't know as missing",
+      'Hide open-end text columns',
+    ]);
+  });
+
+  it('returns nothing for a missing or malformed list so the client falls back', () => {
+    expect(serverNextSteps(undefined)).toEqual([]);
+    expect(serverNextSteps('steps')).toEqual([]);
+    expect(serverNextSteps([{ label: 'Only a label' }])).toEqual([]);
+  });
+
+  it('resolves a typed number to the server prompt', () => {
+    const steps = serverNextSteps([
+      { label: 'One', prompt: 'Do one.' },
+      { label: 'Two', prompt: 'Do two.' },
+    ]);
+    expect(resolveNumberedNextStep('2', steps)).toBe('Do two.');
+  });
+});
+
+describe('prep edits count as chat edits', () => {
+  it.each(['clear_missing_value', 'relabel_other', 'complete_cases_filter', 'split_sample'])(
+    'lists %s in the change list',
+    operation => {
+      const changes = chatTurnChangesFromToolResults([
+        {
+          name: 'data_edit',
+          args: { operation },
+          result: { ok: true, executed: true, operation, answer_markdown: 'Done.' },
+        },
+      ]);
+      expect(changes).toHaveLength(1);
+      expect(changes[0]?.operation).toBe(operation);
+    }
+  );
 });
 
 describe('resolveNumberedNextStep', () => {
