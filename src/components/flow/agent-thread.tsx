@@ -1,7 +1,10 @@
 'use client';
 
+import { saveProjectOutputStyle } from '@/lib/output-preferences';
+import { outputStyleSwitchedNote, parseOutputStyleRequest } from '@/lib/output-styles';
 import Link from 'next/link';
 import { MessageSquare } from 'lucide-react';
+import { recipesUsedLines } from '@/lib/recipe-instructions';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -11,7 +14,11 @@ import {
   useProjectMembers,
   useProjectSessions,
 } from '@/hooks/api/use-project-data';
-import { invalidateProjectSessions, projectQueryKeys } from '@/lib/project-query-cache';
+import {
+  invalidateAfterAgentTurn,
+  invalidateProjectSessions,
+  projectQueryKeys,
+} from '@/lib/project-query-cache';
 import {
   Empty,
   EmptyDescription,
@@ -29,6 +36,7 @@ import {
   subscribeLiveChatRun,
 } from '@/components/flow/chat-live-run';
 import { answerIsNotInData, stripNotInDataLead } from '@/components/flow/asker-answer';
+import { AskerAnswerActions } from '@/components/flow/asker-answer-actions';
 import { FlowComposer, readChatAttachments } from '@/components/flow/chat-composer';
 import { AnalysisResult } from '@/components/flow/analysis-result';
 import {
@@ -108,11 +116,14 @@ import {
   ensureChatNotificationPermission,
   notifyChatRunFinished,
   numberedNextStepsFromTurn,
+  serverNextSteps,
   resolveNumberedNextStep,
   summarizeChatSteps,
   type NumberedNextStep,
 } from '@/lib/chat-turn-parity';
 import { ChatTurnChangesPanel } from '@/components/flow/chat-turn-changes';
+import { TableCheckDialog } from '@/components/flow/table-check-dialog';
+import { refusedAttachmentNote } from '@/lib/accepted-upload-types';
 import { DATASET_VERSION_RESTORED_NOTE } from '@/lib/dataset-version-undo';
 import { keepFirstSessionTitle, sortSessionsByRecency } from '@/components/flow/chat-sessions';
 import {
@@ -211,6 +222,8 @@ function nextStepsForResult(
   columnLabels: ColumnLabels[],
   hasReportPins = false
 ): NumberedNextStep[] {
+  const fromServer = serverNextSteps(result.next_steps);
+  if (fromServer.length) return fromServer;
   return numberedNextStepsFromTurn({
     toolResults: result.tool_results,
     steps: replyLines(result),
@@ -292,6 +305,8 @@ export function useAgentThread({
   const [openSessionId, setOpenSessionId] = useState<string | null>(null);
   const attachmentsRef = useRef<AgentLoopAttachment[]>([]);
   attachmentsRef.current = attachments;
+  const attachErrorRef = useRef<string | null>(null);
+  attachErrorRef.current = attachError;
   const sessionRef = useRef<string | null>(null);
   const sentRef = useRef('');
   const questionRef = useRef('');
@@ -309,6 +324,8 @@ export function useAgentThread({
   noteRef.current = attachedNote;
   const askedRef = useRef<string | null>(null);
   const sendingRef = useRef(false);
+  /** A recipe picked for the next turn only; its instructions guide that answer. */
+  const recipeRef = useRef<string | null>(null);
   const approvingRef = useRef(false);
   const turnTokenRef = useRef(0);
   const streamedRef = useRef('');
@@ -518,6 +535,15 @@ export function useAgentThread({
       };
       publish({ answer: '', steps: [], status: 'Thinking…', running: true });
       const turnFiles = attachmentsRef.current;
+      // Files the composer refused never reach the agent. Say so, so it never answers
+      // "nothing is attached" without naming what was turned away.
+      const refusedNote = refusedAttachmentNote(
+        attachErrorRef.current ? [attachErrorRef.current] : []
+      );
+      const agentText = refusedNote ? `${text}\n\n${refusedNote}` : text;
+      const turnRecipeId = recipeRef.current;
+      recipeRef.current = null;
+      if (refusedNote) setAttachError(null);
       setPast(current =>
         archiveChatTurn(
           current,
@@ -533,7 +559,12 @@ export function useAgentThread({
       );
       setSent(text);
       setAttachedNote(
-        turnFiles.length ? `Attached: ${turnFiles.map(item => item.filename).join(', ')}` : ''
+        [
+          turnFiles.length ? `Attached: ${turnFiles.map(item => item.filename).join(', ')}` : '',
+          refusedNote,
+        ]
+          .filter(Boolean)
+          .join('\n')
       );
       setQuestion('');
       if (projectId) window.sessionStorage.removeItem(draftKey(projectId));
@@ -556,11 +587,36 @@ export function useAgentThread({
           ? 1
           : 0);
       const recover = () => loadSavedTurn(text, nextMode, alreadyAnswered);
+      const styleAsk = parseOutputStyleRequest(text);
       const updateDeckAsk = asksPowerpointUpdateInPlace(text);
       const reshapeAsk = updateDeckAsk ? null : parseReportReshapeRequest(text);
       const reshapeFileId = datasetIdRef.current;
       const reshapePins = reportPinsRef.current;
       try {
+        // A style switch changes how results print. It never re-runs an analysis or reaches the model.
+        if (styleAsk) {
+          saveProjectOutputStyle(styleAsk, projectId || null);
+          const switched = outputStyleSwitchedNote(styleAsk);
+          shown(() => {
+            setAnswer(switched);
+            setApproving(false);
+            setPlan(null);
+            setTurn(null);
+            setSteps([]);
+            setNextSteps([]);
+            setDownloads([]);
+            setAttachments([]);
+            setStatus(null);
+          });
+          publish({
+            running: false,
+            status: null,
+            answer: switched,
+            steps: [],
+            sessionId: sessionRef.current,
+          });
+          return true;
+        }
         // FT: update-in-place is out of scope — say so, do not reshape or invent UI.
         if (updateDeckAsk) {
           shown(() => {
@@ -699,12 +755,13 @@ export function useAgentThread({
 
         let previewResults: AgentLoopResponse['tool_results'] | undefined;
         const result = await runAgentLoop({
-          message: text,
+          message: agentText,
           mode: nextMode,
           datasetId: datasetId || null,
           projectId: projectId || null,
           attachments: turnFiles,
           agentVersion: 'v2',
+          recipeId: turnRecipeId,
           sessionId: sessionRef.current,
           // Wide banners often exceed two minutes; keep the stream open (TEN-242).
           signal: AbortSignal.timeout(300_000),
@@ -821,6 +878,11 @@ export function useAgentThread({
         });
         if (result.status !== 'awaiting_approval' && aliveRef.current) {
           onFinishedRef.current?.(shownTurn || result);
+          void invalidateAfterAgentTurn(queryClient, {
+            projectId,
+            datasetId: datasetIdRef.current,
+            toolsRan: Boolean((shownTurn || result).tool_results?.length),
+          });
           if (reportPagesFromResult(shownTurn || result) > 0) onReportUpdatedRef.current?.();
           if (notifyFinishedTurn(shownTurn || result, startedAt)) {
             shown(() => setAwayNote(true));
@@ -908,6 +970,13 @@ export function useAgentThread({
   }, [pendingAsk, projectId, sendText]);
 
   const send = (text?: string) => void sendText(text ?? question);
+  /** Ask with a saved recipe: its instructions apply to this one turn. */
+  const sendWithRecipe = (text: string, recipeId: string) => {
+    recipeRef.current = recipeId;
+    void sendText(text).then(started => {
+      if (!started) recipeRef.current = null;
+    });
+  };
 
   const approve = () => {
     if (!plan || !sent || approvingRef.current || sendingRef.current) return;
@@ -1027,6 +1096,11 @@ export function useAgentThread({
         });
         if (result.status !== 'awaiting_approval' && aliveRef.current) {
           onFinishedRef.current?.(result);
+          void invalidateAfterAgentTurn(queryClient, {
+            projectId,
+            datasetId: datasetIdRef.current,
+            toolsRan: Boolean(result.tool_results?.length),
+          });
           if (reportPagesFromResult(result) > 0) onReportUpdatedRef.current?.();
           if (notifyFinishedTurn(result, startedAt)) {
             shown(() => setAwayNote(true));
@@ -1428,6 +1502,7 @@ export function useAgentThread({
     attachFiles,
     sendText,
     send,
+    sendWithRecipe,
     approve,
     clearChat,
     openChat,
@@ -1506,7 +1581,7 @@ export function AgentThreadColumn({
 }) {
   const router = useRouter();
   const [stepsOpen, setStepsOpen] = useState(true);
-  const [askedOwner, setAskedOwner] = useState(false);
+  const [tableCheckOpen, setTableCheckOpen] = useState(false);
   const meQuery = useMe(Boolean(thread.projectId));
   const membersQuery = useProjectMembers(thread.projectId || null);
   const userId = meQuery.data?.user_id || meQuery.data?.user?.id || '';
@@ -1544,6 +1619,7 @@ export function AgentThreadColumn({
   const inReport = Boolean(
     thread.runIds[0] && reportPins.some(pin => pin.runId === thread.runIds[0])
   );
+  const tableQueryClient = useQueryClient();
   const saveTable = () => {
     if (!thread.datasetId) return;
     void import('@/components/flow/survey-screens').then(({ tableBodyFromAgentRun }) => {
@@ -1556,7 +1632,14 @@ export function AgentThreadColumn({
         method: 'POST',
         body: JSON.stringify(request),
       })
-        .then(() => thread.setStatus('Saved to Tables.'))
+        .then(() => {
+          void invalidateAfterAgentTurn(tableQueryClient, {
+            projectId: thread.projectId,
+            datasetId: thread.datasetId,
+            toolsRan: true,
+          });
+          thread.setStatus('Saved to Tables.');
+        })
         .catch(() => thread.setStatus('That table could not be saved.'));
     });
   };
@@ -1600,6 +1683,35 @@ export function AgentThreadColumn({
         </p>
       </div>
     </aside>
+  ) : null;
+
+  const askerAnswerReady =
+    asker && Boolean(thread.answer) && (!thread.plan || thread.approving) && !notInData;
+  // Can ask answer actions (Paper 10i). Nothing here changes the project.
+  const askerActions = askerAnswerReady ? (
+    <AskerAnswerActions
+      answer={thread.answer}
+      lead={thread.lead || thread.takeaway}
+      footnote={thread.footnote}
+      tables={thread.structuredTables}
+      runId={thread.runIds[0]}
+      projectId={thread.projectId || undefined}
+      facts={[
+        [
+          'Audience',
+          thread.resultView.audienceDefinition ||
+            thread.resultView.audience ||
+            thread.resultView.filter ||
+            '',
+        ],
+        ['Base', thread.resultView.base || thread.resultView.baseDetail || ''],
+        ['Weight', thread.resultView.weight || ''],
+        ['Wave', thread.resultView.wave || ''],
+        ['Source', thread.resultView.source || ''],
+        ['Test', thread.resultView.test || ''],
+      ]}
+      setStatus={thread.setStatus}
+    />
   ) : null;
 
   const mainBody = (
@@ -1799,6 +1911,7 @@ export function AgentThreadColumn({
               }
               onStandoutCompare={thread.resultView.standout ? sendStandoutCompare : undefined}
               standoutCompareAudienceLabel={standoutCompareAudience || undefined}
+              askOnly={asker}
             />
           ) : thread.prose || thread.lead ? (
             thread.prose ? (
@@ -1817,67 +1930,7 @@ export function AgentThreadColumn({
             )
           ) : null
         ) : null}
-        {asker && thread.answer && !notInData && (!thread.plan || thread.approving) ? (
-          <div className="asker-chips" aria-label="How this answer was worked out">
-            {(
-              [
-                [
-                  'Audience',
-                  thread.resultView.audienceDefinition ||
-                    thread.resultView.audience ||
-                    thread.resultView.filter,
-                ],
-                ['Base', thread.resultView.base || thread.resultView.baseDetail],
-                ['Weight', thread.resultView.weight],
-                ['Wave', thread.resultView.wave],
-                ['Source', thread.resultView.source],
-                ['Test', thread.resultView.test],
-              ] as const
-            )
-              .filter(([, value]) => Boolean(value))
-              .map(([label, value]) => (
-                <span key={label} className="asker-chip">
-                  <span className="flow-muted">{label}</span> {value}
-                </span>
-              ))}
-          </div>
-        ) : null}
-        {asker && thread.answer && (!thread.plan || thread.approving) && !thread.outputReady ? (
-          <div className="chat-result-actions asker-answer-actions">
-            <span className="output-badge">Asker · ask questions only</span>
-            <Button
-              className="flow-btn"
-              type="button"
-              onClick={() => {
-                void navigator.clipboard?.writeText(thread.answer);
-              }}
-            >
-              Copy answer
-            </Button>
-            {notInData ? null : (
-              <Button
-                className="flow-btn"
-                type="button"
-                disabled={askedOwner || !thread.projectId}
-                onClick={() => {
-                  if (!thread.projectId) return;
-                  void flowJson(`/api/projects/${thread.projectId}/asker-log/request-check`, {
-                    method: 'POST',
-                    body: '{}',
-                  })
-                    .then(() => {
-                      setAskedOwner(true);
-                      thread.setStatus('Sent to the owner to check.');
-                    })
-                    .catch(() => thread.setStatus('Could not ask the owner to check that answer.'));
-                }}
-              >
-                Ask owner to check
-              </Button>
-            )}
-            {askedOwner ? <span className="flow-muted">Not checked yet</span> : null}
-          </div>
-        ) : null}
+        {askerActions}
         {showLiveChanges ? (
           <ChatTurnChangesPanel
             projectId={thread.projectId}
@@ -1951,63 +2004,6 @@ export function AgentThreadColumn({
               </ul>
             ) : null}
             <div className="chat-result-actions">
-              {asker ? (
-                <>
-                  <span className="output-badge">Asker · ask questions only</span>
-                  <Button
-                    className="flow-btn"
-                    type="button"
-                    onClick={() => {
-                      const text = [thread.lead || thread.answer, thread.footnote]
-                        .filter(Boolean)
-                        .join('\n');
-                      void navigator.clipboard?.writeText(text);
-                    }}
-                  >
-                    Copy answer
-                  </Button>
-                  <Button
-                    className="flow-btn"
-                    type="button"
-                    onClick={() => {
-                      const text = thread.structuredTables
-                        .map(table =>
-                          [table.columns.join('\t'), ...table.rows.map(row => row.join('\t'))].join(
-                            '\n'
-                          )
-                        )
-                        .join('\n\n');
-                      void navigator.clipboard?.writeText(text);
-                    }}
-                  >
-                    Copy table
-                  </Button>
-                  {notInData ? null : (
-                    <Button
-                      className="flow-btn"
-                      type="button"
-                      disabled={askedOwner || !thread.projectId}
-                      onClick={() => {
-                        if (!thread.projectId) return;
-                        void flowJson(`/api/projects/${thread.projectId}/asker-log/request-check`, {
-                          method: 'POST',
-                          body: '{}',
-                        })
-                          .then(() => {
-                            setAskedOwner(true);
-                            thread.setStatus('Sent to the owner to check.');
-                          })
-                          .catch(() =>
-                            thread.setStatus('Could not ask the owner to check that answer.')
-                          );
-                      }}
-                    >
-                      Ask owner to check
-                    </Button>
-                  )}
-                  {askedOwner ? <span className="flow-muted">Not checked yet</span> : null}
-                </>
-              ) : null}
               {thread.clientDeck ? (
                 <>
                   <Link className="flow-btn primary" href={clientDeckReportHref(projectHref)}>
@@ -2160,6 +2156,22 @@ export function AgentThreadColumn({
             </div>
           </div>
         ) : null}
+        {thread.turn?.table_check?.reports?.length ? (
+          <div className="chat-result-actions">
+            <Button
+              className="flow-btn primary"
+              type="button"
+              onClick={() => setTableCheckOpen(true)}
+            >
+              Open the check
+            </Button>
+          </div>
+        ) : null}
+        {recipesUsedLines(thread.turn?.recipes_used).length && thread.status !== 'Thinking…' ? (
+          <p className="chat-recipe-used" aria-label="Recipes used">
+            {recipesUsedLines(thread.turn?.recipes_used).join(' · ')}
+          </p>
+        ) : null}
         {thread.status === 'Thinking…' || thread.status === AGENT_LOOP_RETRYING_MESSAGE ? (
           <p className="flow-status">{thread.status}</p>
         ) : null}
@@ -2211,6 +2223,18 @@ export function AgentThreadColumn({
         }
         attachError={thread.attachError}
       />
+      <TableCheckDialog
+        datasetId={thread.turn?.table_check?.dataset_id}
+        datasetName={thread.turn?.table_check?.dataset_name}
+        open={tableCheckOpen && Boolean(thread.turn?.table_check?.reports?.length)}
+        onOpenChange={setTableCheckOpen}
+        initialReports={thread.turn?.table_check?.reports}
+      />
+      {asker ? (
+        <p className="asker-footnote flow-muted">
+          Asking can&apos;t change the data. Edits, recodes and weights are hidden for this role.
+        </p>
+      ) : null}
     </>
   );
 

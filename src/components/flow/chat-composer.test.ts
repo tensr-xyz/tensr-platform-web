@@ -19,4 +19,17 @@ describe('chat composer', () => {
     expect(result.rejected.join(' ')).toContain('run.exe');
     expect(result.rejected.join(' ')).toContain('larger than 8 MB');
   });
+
+  it('takes a deck and a Word report, and says what it refused', async () => {
+    const deck = new File(['deck'], 'client deck.pptx');
+    const report = new File(['doc'], 'findings.docx');
+    const pdf = new File(['pdf'], 'slides.pdf');
+    const result = await readChatAttachments([deck, report, pdf]);
+    expect(result.accepted.map(item => item.filename)).toEqual([
+      'client deck.pptx',
+      'findings.docx',
+    ]);
+    expect(result.rejected).toHaveLength(1);
+    expect(result.rejected[0]).toMatch(/^slides\.pdf must be .*PowerPoint \(\.pptx\)/);
+  });
 });

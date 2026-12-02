@@ -153,6 +153,7 @@ function PageLink({
 
 export function PublicShareViewer({
   token,
+  embedded = false,
   payload,
   controls,
   savedViews,
@@ -164,6 +165,8 @@ export function PublicShareViewer({
   onApplyView,
 }: {
   token: string;
+  /** Opened inside an iframe (`?embed=1`): no sign-in or print actions around the report. */
+  embedded?: boolean;
   payload: PublicSharePayload;
   controls: PublicViewerControl[];
   savedViews: SavedViewerView[];
@@ -213,7 +216,7 @@ export function PublicShareViewer({
   };
 
   return (
-    <div className="pv">
+    <div className="pv" data-embedded={embedded ? 'true' : 'false'}>
       <header className="pv-header">
         <div className="pv-brand">
           <span className="pv-logo" aria-hidden="true" />
@@ -228,12 +231,16 @@ export function PublicShareViewer({
           </span>
         </div>
         <div className="pv-actions">
-          <Button type="button" className="pv-btn" onClick={() => window.print()}>
-            Download PDF
-          </Button>
-          <Link className="pv-btn" href={loginHref}>
-            Sign in to comment
-          </Link>
+          {embedded ? null : (
+            <>
+              <Button type="button" className="pv-btn" onClick={() => window.print()}>
+                Download PDF
+              </Button>
+              <Link className="pv-btn" href={loginHref}>
+                Sign in to comment
+              </Link>
+            </>
+          )}
           <span className="pv-made">Made with Tensr</span>
         </div>
       </header>

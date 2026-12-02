@@ -68,6 +68,10 @@ type ChartAxisHints = {
   unweighted_n?: number;
   /** Same column-letter test as the table; drawn on the chart when letters are present. */
   significance_note?: string;
+  /** Draw the value on bars, points, slices and cells. */
+  data_labels?: boolean;
+  /** Set false to hide the legend (default shows it when there is more than one series). */
+  show_legend?: boolean;
 };
 
 /** Category series used by bar / line / area charts (optional errors and column letters). */
@@ -154,7 +158,7 @@ export type AnalysisReportChart =
       highlight_category?: string;
     } & ChartAxisHints)
   | ({
-      kind: 'line' | 'bar' | 'area';
+      kind: 'line' | 'bar' | 'area' | 'area_stacked' | 'area_stacked_100';
       title: string;
       x_label: string;
       y_label: string;
@@ -197,6 +201,28 @@ export type AnalysisReportChart =
       categories: string[];
       values: number[];
       /** Per-slice column letters from the same test as the table. */
+      letters?: string[];
+    } & ChartAxisHints)
+  | ({
+      kind: 'heatmap';
+      title: string;
+      x_label: string;
+      y_label: string;
+      /** Column headings (left to right). */
+      columns: string[];
+      /** Row headings (top to bottom). */
+      rows: string[];
+      /** values[row][column] */
+      values: number[][];
+      /** letters[row][column] from the same test as the table. */
+      letters?: string[][];
+    } & ChartAxisHints)
+  | ({
+      kind: 'funnel';
+      title: string;
+      /** Stages in order, widest first when the data falls away. */
+      stages: string[];
+      values: number[];
       letters?: string[];
     } & ChartAxisHints)
   | ({

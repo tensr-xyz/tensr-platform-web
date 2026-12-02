@@ -1,5 +1,6 @@
 import {
   contentTypeForDatasetUpload,
+  uploadDatasetFile,
   pendingUploadPrep,
   rememberedDatasetId,
   resolveUploadTarget,
@@ -73,6 +74,28 @@ describe('waitForFinishedUpload', () => {
     const result = await waitForFinishedUpload('file-9', 'token', {}, undefined, 5, 0);
     expect(result).toEqual({ dataset_id: 'file-9' });
     expect(urls.every(url => url.includes('/datasets/file-9/upload-status'))).toBe(true);
+  });
+
+  it.each([
+    [{ prep: { questions: 4 } }, { prep: { questions: 4 } }],
+    [
+      { import_note: { headline: 'Read 2 tables.' } },
+      { import_note: { headline: 'Read 2 tables.' } },
+    ],
+    [
+      { prep: { questions: 1 }, import_note: { headline: 'Read 9 responses.' } },
+      { prep: { questions: 1 }, import_note: { headline: 'Read 9 responses.' } },
+    ],
+  ])('carries what the finish stored with the ready file (%#)', async (stored, expected) => {
+    jest
+      .spyOn(global, 'fetch')
+      .mockImplementation(
+        async () => ({ ok: true, json: async () => ({ status: 'ready', ...stored }) }) as Response
+      );
+    await expect(waitForFinishedUpload('file-3', 'token', {}, undefined, 2, 0)).resolves.toEqual({
+      dataset_id: 'file-3',
+      ...expected,
+    });
   });
 
   it.each(messages)('shows the job message when the finish failed: %s', async message => {
@@ -151,5 +174,188 @@ describe('rememberedDatasetId', () => {
   it('uploads again when the file bytes changed', () => {
     const [first, second] = files;
     expect(rememberedDatasetId({ ...first, datasetId: 'kept-first' }, second)).toBeNull();
+  });
+});
+
+describe('uploadDatasetFile in parts', () => {
+  const MB = 1024 * 1024;
+  const realFetch = global.fetch;
+
+  function bigFile(name: string, size: number) {
+    const file = new File(['x'], name, { type: 'application/octet-stream', lastModified: 42 });
+    Object.defineProperty(file, 'size', { value: size });
+    return file;
+  }
+
+  function route(handlers: Record<string, (body: Record<string, unknown>) => Response>) {
+    const calls: { path: string; body: Record<string, unknown> }[] = [];
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+        .replace(/^.*\/datasets/, '/datasets')
+        .split('?')[0];
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      calls.push({ path, body });
+      const key = Object.keys(handlers).find(k => path.endsWith(k));
+      if (!key) throw new Error(`unexpected ${path}`);
+      return handlers[key](body);
+    }) as unknown as typeof fetch;
+    return calls;
+  }
+
+  const json = (body: unknown, status = 200) =>
+    ({
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => body,
+      text: async () => JSON.stringify(body),
+    }) as unknown as Response;
+
+  const partPlan = (count: number, held: number[] = []) => ({
+    mode: 's3_multipart',
+    dataset_id: 'd9',
+    s3_key: 'incoming/d9/wave.sav',
+    upload_id: 'u9',
+    part_size: 64 * MB,
+    part_count: count,
+    uploaded: held.map(n => ({ part_number: n, size: 64 * MB })),
+    parts: Array.from({ length: count }, (_, i) => i + 1)
+      .filter(n => !held.includes(n))
+      .map(n => ({ part_number: n, url: `https://s3/p${n}` })),
+  });
+
+  beforeEach(() => window.localStorage.clear());
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+
+  it.each([
+    ['wave.sav', 130 * MB, 3],
+    ['big wave.csv', 700 * MB, 11],
+    ['x.zsav', 2048 * MB, 32],
+  ])(
+    'declares the size, sends %s in parts, and joins them on finish',
+    async (name, size, count) => {
+      const calls = route({
+        '/upload-url': () => json(partPlan(count)),
+        '/complete-upload': () => json({ dataset_id: 'd9', n_rows: 5 }),
+      });
+      const urls: string[] = [];
+      const progress: number[] = [];
+      const result = await uploadDatasetFile(
+        bigFile(name, size),
+        'tok',
+        'personal',
+        pct => progress.push(pct),
+        undefined,
+        async (url, body, onProgress) => {
+          urls.push(url);
+          onProgress(body.size);
+        }
+      );
+      expect(result.dataset_id).toBe('d9');
+      expect(calls[0].body).toMatchObject({ filename: name, size });
+      expect(urls).toHaveLength(count);
+      const finish = calls.find(c => c.path.endsWith('/complete-upload'));
+      expect(finish?.body).toMatchObject({ upload_id: 'u9', part_count: count });
+      expect(progress.at(-1)).toBe(100);
+      expect(window.localStorage.length).toBe(0);
+    }
+  );
+
+  it('picks an interrupted upload up from the parts storage holds', async () => {
+    let attempt = 0;
+    const calls = route({
+      '/upload-url': () => json(partPlan(4)),
+      '/multipart/resume': () => json(partPlan(4, attempt === 0 ? [] : [1, 2, 3])),
+      '/complete-upload': () => json({ dataset_id: 'd9' }),
+    });
+    const file = bigFile('wave.sav', 4 * 64 * MB);
+    const failing = async (url: string, body: Blob, onProgress: (n: number) => void) => {
+      if (!url.endsWith('p4')) {
+        onProgress(body.size);
+        return;
+      }
+      throw new Error('connection dropped');
+    };
+    await expect(
+      uploadDatasetFile(file, 'tok', 'personal', undefined, undefined, failing)
+    ).rejects.toThrow(/continue where it stopped/);
+    expect(window.localStorage.length).toBe(1);
+
+    attempt = 1;
+    const sent: string[] = [];
+    const result = await uploadDatasetFile(
+      file,
+      'tok',
+      'personal',
+      undefined,
+      undefined,
+      async (url, body, onProgress) => {
+        sent.push(url);
+        onProgress(body.size);
+      }
+    );
+    expect(result.dataset_id).toBe('d9');
+    expect(sent).toEqual(['https://s3/p4']);
+    expect(calls.filter(c => c.path.endsWith('/upload-url'))).toHaveLength(1);
+    expect(window.localStorage.length).toBe(0);
+  });
+
+  it('starts again when the remembered upload has expired', async () => {
+    const calls = route({
+      '/multipart/resume': () => json({ detail: 'gone' }, 404),
+      '/upload-url': () => json(partPlan(2)),
+      '/complete-upload': () => json({ dataset_id: 'd9' }),
+    });
+    const file = bigFile('wave.sav', 100 * MB);
+    window.localStorage.setItem(
+      'tensr.multipart.v1:personal:wave.sav:' + 100 * MB + ':42',
+      JSON.stringify({
+        dataset_id: 'old',
+        upload_id: 'stale',
+        s3_key: 'incoming/old/wave.sav',
+        scope: 'personal',
+        saved_at: Date.now(),
+      })
+    );
+    const sent: string[] = [];
+    await uploadDatasetFile(
+      file,
+      'tok',
+      'personal',
+      undefined,
+      undefined,
+      async (url, body, onProgress) => {
+        sent.push(url);
+        onProgress(body.size);
+      }
+    );
+    expect(calls.map(c => c.path.split('/').pop())).toEqual([
+      'resume',
+      'upload-url',
+      'complete-upload',
+    ]);
+    expect(sent).toHaveLength(2);
+  });
+
+  it('shows the plan limit message from the server and sends nothing', async () => {
+    route({
+      '/upload-url': () =>
+        json(
+          {
+            detail: {
+              error: 'file_too_large',
+              message:
+                'This file is 300 MB. The free plan allows files up to 100 MB. Save SPSS data as .zsav, or zip the file, and upload that. Paid plans allow files up to 2 GB. [Upgrade](/settings/billing)',
+            },
+          },
+          413
+        ),
+    });
+    const put = jest.fn();
+    await expect(
+      uploadDatasetFile(bigFile('wave.sav', 300 * MB), 'tok', 'personal', undefined, undefined, put)
+    ).rejects.toThrow(/free plan allows files up to 100 MB.*\.zsav.*zip/);
+    expect(put).not.toHaveBeenCalled();
   });
 });

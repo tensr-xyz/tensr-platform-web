@@ -10,7 +10,8 @@ import { Popover, PopoverContent, PopoverTrigger, Skeleton, Switch } from '@/com
 import { flowJson } from '@/lib/flow-api';
 import { pickerColumns } from '@/lib/flow-columns';
 import { ExportDialog } from '@/components/flow/export-dialog';
-import { fitLabel, linearFit } from '@/components/flow/table-chart';
+import { chartExplainInput, fitLabel, linearFit } from '@/components/flow/table-chart';
+import { ExplainThisPanel } from '@/components/flow/explain-this-panel';
 import { runDocument } from '@/components/flow/run-document';
 
 type ChartColumn = { name: string; label: string };
@@ -165,6 +166,18 @@ export function TableChart({
 
   const labelOf = (name: string) => columns.find(column => column.name === name)?.label || name;
 
+  const explain = chartExplainInput({
+    title: `${labelOf(y) || 'y'} by ${labelOf(x) || 'x'}`,
+    xLabel: labelOf(x) || 'x',
+    yLabel: labelOf(y) || 'y',
+    kind,
+    base: page?.n_rows_filtered ?? null,
+    rows: page?.n_rows ?? null,
+    points: points.length,
+    weighted: chart?.weighting === 'weighted',
+    fit,
+  });
+
   const reset = () => {
     setKind('scatter');
     setX(columns[0]?.name || '');
@@ -205,6 +218,16 @@ export function TableChart({
             </div>
           </div>
         </div>
+        {phase === 'loading' ? null : (
+          <ExplainThisPanel
+            title={explain.title}
+            lead={explain.lead}
+            footnote={explain.footnote}
+            checks={explain.checks}
+            projectId={projectId}
+            datasetId={datasetId}
+          />
+        )}
         <div className="chart-legend">
           <span>
             <i /> {chart?.weighting === 'weighted' ? 'Weighted points' : 'Points'}

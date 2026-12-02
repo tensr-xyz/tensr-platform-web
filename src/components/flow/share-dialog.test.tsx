@@ -89,9 +89,12 @@ describe('ShareDialog', () => {
       <ShareDialog projectId="p1" projectName="Brand tracker" onClose={() => undefined} />
     );
     expect(await screen.findByText('Share Brand tracker')).toBeInTheDocument();
-    expect(screen.getByText(/Can view · reads outputs/)).toBeInTheDocument();
-    expect(screen.getByText(/Can ask · asks questions/)).toBeInTheDocument();
-    expect(screen.getByText(/Can edit · runs and edits/)).toBeInTheDocument();
+    const copy = document.querySelector('.share-roles')?.textContent || '';
+    expect(copy.indexOf('Can edit')).toBeGreaterThanOrEqual(0);
+    expect(copy.indexOf('Can ask')).toBeGreaterThan(copy.indexOf('Can edit'));
+    expect(copy.indexOf('Can view')).toBeGreaterThan(copy.indexOf('Can ask'));
+    expect(screen.getByText(/Can ask · ask questions and download answers/)).toBeInTheDocument();
+    expect(screen.getByText(/always use the project's weight/)).toBeInTheDocument();
   });
 
   it('lists pending project invites with role, resend and revoke', async () => {
@@ -259,7 +262,53 @@ describe('ShareDialog', () => {
     expect(screen.getByLabelText('Embed code')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy embed' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Unpublish' })).toBeInTheDocument();
-    expect(screen.getByText('Viewer filters')).toBeInTheDocument();
+    expect(screen.getByText('Viewers can change filters')).toBeInTheDocument();
+    expect(screen.getByText('Not opened yet')).toBeInTheDocument();
+  });
+
+  it('shows how often the published link was opened and whether viewers can filter', async () => {
+    const { flowJson } = jest.requireMock('@/lib/flow-api') as {
+      flowJson: jest.Mock;
+    };
+    flowJson.mockImplementation((path: string) => {
+      if (path === '/api/me') {
+        return Promise.resolve({ active_organization: { id: 'org-1' } });
+      }
+      if (path.includes('/members') && path.includes('/projects/')) {
+        return Promise.resolve({ members: [] });
+      }
+      if (path.includes('/organizations/')) {
+        return Promise.resolve({ members: [], invitations: [] });
+      }
+      if (path.includes('/shares')) {
+        return Promise.resolve({
+          shares: [
+            {
+              id: 'share-1',
+              token: 'tok-abc',
+              kind: 'project_link',
+              password_required: true,
+              viewer_controls: [{ label: 'Region' }, { label: 'Age group' }],
+              usage: { opens: 12, embedded_opens: 5, last_opened_at: new Date().toISOString() },
+            },
+          ],
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    renderShare(
+      <ShareDialog projectId="p1" projectName="Brand tracker" onClose={() => undefined} />
+    );
+    expect(await screen.findByText('Live')).toBeInTheDocument();
+    expect(screen.getByLabelText('Link usage').textContent).toBe(
+      'Opened 12 times · 5 embedded · last just now'
+    );
+    expect(screen.getByText('On')).toBeInTheDocument();
+    expect(screen.getByText('On the shared page: Region, Age group')).toBeInTheDocument();
+    expect((screen.getByLabelText('Embed code') as HTMLTextAreaElement).value).toContain(
+      '/s/tok-abc?embed=1'
+    );
   });
 
   it('keeps Done outside the scroll body so the action stays pinned', async () => {

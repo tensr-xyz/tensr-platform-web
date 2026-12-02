@@ -173,6 +173,27 @@ export function numberedNextStepsFromTurn(opts: {
   }));
 }
 
+/**
+ * Next steps the server picked for this turn (a prep check offers the clean-ups,
+ * not deck chips). Empty when the server sent none, so the client falls back.
+ */
+export function serverNextSteps(raw: unknown): NumberedNextStep[] {
+  if (!Array.isArray(raw)) return [];
+  const out: Array<{ label: string; prompt: string }> = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const label = String((item as { label?: unknown }).label ?? '').trim();
+    const prompt = String((item as { prompt?: unknown }).prompt ?? '').trim();
+    if (!label || !prompt) continue;
+    const key = label.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ label, prompt });
+  }
+  return out.slice(0, 3).map((item, index) => ({ n: index + 1, ...item }));
+}
+
 /** Expand a lone "1" / "2." / "3)" into the matching next-step prompt. */
 export function resolveNumberedNextStep(input: string, steps: NumberedNextStep[]): string | null {
   const trimmed = input.trim();
@@ -196,6 +217,10 @@ const EDIT_PROCEDURES = new Set([
   'merge_small_categories',
   'set_dont_know_missing',
   'hide_questions',
+  'clear_missing_value',
+  'relabel_other',
+  'complete_cases_filter',
+  'split_sample',
   'set_nets',
   'set_routing',
   'confirm_loop',

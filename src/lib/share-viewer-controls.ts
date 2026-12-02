@@ -1,6 +1,9 @@
 /** Viewer filters and saved views on a shared output (published-report controls). */
 
-export type ViewerControlType = 'dropdown' | 'listbox' | 'date' | 'text';
+export type ViewerControlType = 'dropdown' | 'listbox' | 'date' | 'text' | 'weight' | 'variable';
+
+/** Fewer respondents than this and a viewer's filtered result is hidden. */
+export const MIN_VIEWER_BASE = 30;
 
 export type ViewerControl = {
   id: string;
@@ -41,7 +44,14 @@ export type ShareViewerConfig = {
 
 export const DEFAULT_ALL_LABEL = '(All)';
 
-const CONTROL_TYPES = new Set<ViewerControlType>(['dropdown', 'listbox', 'date', 'text']);
+const CONTROL_TYPES = new Set<ViewerControlType>([
+  'dropdown',
+  'listbox',
+  'date',
+  'text',
+  'weight',
+  'variable',
+]);
 
 function cleanText(value: unknown, limit = 200): string {
   return String(value ?? '')
@@ -86,11 +96,21 @@ export function normalizeControl(raw: unknown): ViewerControl | null {
   else if (['list', 'list_box', 'listbox', 'multi_select'].includes(kind)) kind = 'listbox';
   else if (['date_range', 'daterange'].includes(kind)) kind = 'date';
   else if (['textbox', 'text_box', 'string'].includes(kind)) kind = 'text';
+  else if (['weighting', 'weight_switch', 'weight_picker'].includes(kind)) kind = 'weight';
+  else if (['variable_swap', 'swap', 'variable_picker', 'variable_switch'].includes(kind))
+    kind = 'variable';
   if (!CONTROL_TYPES.has(kind as ViewerControlType)) return null;
-  const column = cleanText(source.column || source.variable || source.field, 120);
-  if (!column) return null;
-  const label = cleanText(source.label || source.title || column, 120) || column;
-  const allLabel = cleanText(source.all_label || source.allLabel, 80) || DEFAULT_ALL_LABEL;
+  let column = cleanText(source.column || source.variable || source.field, 120);
+  const choices = asStringList(source.values || source.options);
+  if (!column && kind !== 'weight') return null;
+  // A swap or weighting switch is only useful with the choices a viewer may pick.
+  if ((kind === 'variable' || kind === 'weight') && choices.length === 0) return null;
+  if (kind === 'weight') column = '';
+  const defaultLabel = kind === 'weight' ? 'Weighting' : column;
+  const label = cleanText(source.label || source.title || defaultLabel, 120) || defaultLabel;
+  const allLabel =
+    cleanText(source.all_label || source.allLabel, 80) ||
+    (kind === 'weight' ? '(Saved weighting)' : DEFAULT_ALL_LABEL);
   const valueLabelsRaw = (source.value_labels || source.valueLabels) as
     | Record<string, string>
     | undefined;

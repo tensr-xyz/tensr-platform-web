@@ -115,3 +115,17 @@ export function filterFirstRunQuestions(
   if (!needle) return rows;
   return rows.filter(item => item.label.toLowerCase().includes(needle));
 }
+
+/** One line after "Run all summary tables": how many were saved, and when the cap cut it short. */
+export function summaryTablesNote(result: {
+  n_saved?: number;
+  truncated?: boolean;
+  limit?: number;
+}): string {
+  const n = Math.max(0, Math.floor(Number(result.n_saved) || 0));
+  if (n === 0) return 'No questions here are ready for a summary table.';
+  const base =
+    n === 1 ? 'Saved 1 summary table.' : `Saved ${n.toLocaleString('en-GB')} summary tables.`;
+  if (!result.truncated) return base;
+  return `${base} Stopped at ${n.toLocaleString('en-GB')}; ask the agent for the rest.`;
+}

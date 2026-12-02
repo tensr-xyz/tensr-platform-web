@@ -51,14 +51,31 @@ export type PublicSharePayload = {
     updated_at?: string;
   };
   run?: Record<string, unknown>;
+  /** A published report refilter: outputs by id, plus those hidden and why. */
+  runs?: Record<string, Record<string, unknown>>;
+  hidden?: Record<string, string>;
+  unfiltered?: Record<string, string>;
   viewer?: {
     explore_mode?: boolean;
+    min_base?: number;
     controls?: PublicViewerControl[];
     saved_views?: SavedViewerView[];
   };
 };
 
 const PASSWORD_HEADER = 'X-Share-Password';
+
+/** `?embed=1` marks an open that came from an iframe, so the owner sees embedded opens. */
+function embedQuery(embedded?: boolean): string {
+  return embedded ? '?embed=1' : '';
+}
+
+/** True when the page was opened inside an embed (`?embed=1`). Browser only. */
+export function isEmbeddedOpen(search?: string): boolean {
+  const raw = search ?? (typeof window === 'undefined' ? '' : window.location.search);
+  const value = new URLSearchParams(raw).get('embed');
+  return value === '1' || value === 'true';
+}
 
 function passwordHeaders(password?: string): HeadersInit {
   const cleaned = (password || '').trim();
@@ -78,22 +95,29 @@ async function readShareResponse(response: Response): Promise<PublicSharePayload
 /** Read a share without a session. Used by /s/[token]. */
 export async function fetchPublicShare(
   token: string,
-  password?: string
+  password?: string,
+  options?: { embedded?: boolean }
 ): Promise<PublicSharePayload> {
-  const response = await fetch(tensrApiUrl(`/api/public/shares/${encodeURIComponent(token)}`), {
-    method: 'GET',
-    headers: { Accept: 'application/json', ...passwordHeaders(password) },
-  });
+  const response = await fetch(
+    tensrApiUrl(`/api/public/shares/${encodeURIComponent(token)}${embedQuery(options?.embedded)}`),
+    {
+      method: 'GET',
+      headers: { Accept: 'application/json', ...passwordHeaders(password) },
+    }
+  );
   return readShareResponse(response);
 }
 
 /** Unlock a password-protected published link. */
 export async function unlockPublicShare(
   token: string,
-  password: string
+  password: string,
+  options?: { embedded?: boolean }
 ): Promise<PublicSharePayload> {
   const response = await fetch(
-    tensrApiUrl(`/api/public/shares/${encodeURIComponent(token)}/unlock`),
+    tensrApiUrl(
+      `/api/public/shares/${encodeURIComponent(token)}/unlock${embedQuery(options?.embedded)}`
+    ),
     {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
@@ -158,7 +182,8 @@ export function publicShareUrl(token: string): string {
 
 /** iframe snippet for embedding a published report in another page. */
 export function publicShareEmbedSnippet(token: string, title?: string): string {
-  const src = typeof window === 'undefined' ? publicSharePath(token) : publicShareUrl(token);
+  const base = typeof window === 'undefined' ? publicSharePath(token) : publicShareUrl(token);
+  const src = `${base}?embed=1`;
   const label = (title || 'Published report').replace(/"/g, '&quot;');
   return `<iframe src="${src}" title="${label}" width="100%" height="800" style="border:0;border-radius:8px;" loading="lazy" allowfullscreen></iframe>`;
 }
@@ -186,4 +211,61 @@ export function formatShareUpdated(iso?: string | null): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
   return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+
+/**
+ * Fold a published-report refilter into the report the page is showing.
+ * Refiltered outputs replace the originals. An output that was hidden (too few
+ * respondents) is removed so its unfiltered numbers never show under a filter.
+ */
+export function applyReportRefilter(
+  report: NonNullable<PublicSharePayload['report']>,
+  refilter: Pick<PublicSharePayload, 'runs' | 'hidden'>
+): { report: NonNullable<PublicSharePayload['report']>; hidden: Record<string, string> } {
+  const hidden = refilter.hidden || {};
+  const next: Record<string, Record<string, unknown>> = {};
+  for (const [runId, run] of Object.entries(report.runs || {})) {
+    if (runId in hidden) continue;
+    next[runId] = run;
+  }
+  for (const [runId, run] of Object.entries(refilter.runs || {})) {
+    if (runId in hidden) continue;
+    next[runId] = run;
+  }
+  return { report: { ...report, runs: next }, hidden };
+}
+
+export type ShareUsage = {
+  opens?: number;
+  embedded_opens?: number;
+  last_opened_at?: string | null;
+};
+
+/** "2 hours ago", "yesterday", "3 days ago". Empty when the time cannot be read. */
+export function relativeTimeLabel(iso?: string | null, now: number = Date.now()): string {
+  if (!iso) return '';
+  const then = Date.parse(iso);
+  if (Number.isNaN(then)) return '';
+  const seconds = Math.max(0, Math.floor((now - then) / 1000));
+  if (seconds < 60) return 'just now';
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return minutes === 1 ? '1 minute ago' : `${minutes} minutes ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return hours === 1 ? '1 hour ago' : `${hours} hours ago`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return 'yesterday';
+  if (days < 60) return `${days} days ago`;
+  return formatShareUpdated(iso);
+}
+
+/** Owner-facing line under the published link: "Opened 46 times · last 2 hours ago". */
+export function shareUsageLabel(usage?: ShareUsage | null, now: number = Date.now()): string {
+  const opens = Math.max(0, Math.floor(Number(usage?.opens) || 0));
+  if (!opens) return 'Not opened yet';
+  const embedded = Math.min(opens, Math.max(0, Math.floor(Number(usage?.embedded_opens) || 0)));
+  const parts = [`Opened ${opens === 1 ? 'once' : `${opens} times`}`];
+  if (embedded) parts.push(`${embedded} embedded`);
+  const last = relativeTimeLabel(usage?.last_opened_at, now);
+  if (last) parts.push(`last ${last}`);
+  return parts.join(' · ');
 }

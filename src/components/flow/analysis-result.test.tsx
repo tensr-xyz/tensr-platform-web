@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { AnalysisResult, quoteColumnFit } from './analysis-result';
 
 jest.mock('next/navigation', () => ({
@@ -90,5 +90,27 @@ describe('theme table columns', () => {
     );
     expect(screen.getByText(/Universe 105,700k/)).toBeTruthy();
     expect(screen.queryByText(/R check running/)).toBeNull();
+  });
+});
+
+describe('export menu for Can ask members', () => {
+  const tables = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      title: `Table ${i + 1}`,
+      columns: ['Item', 'Share %'],
+      rows: [['A', '10']],
+    }));
+
+  it.each([1, 2, 3])('keeps the slide download but hides "Add to a deck" (%i tables)', count => {
+    render(<AnalysisResult tables={tables(count)} datasetId="d1" askOnly />);
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    expect(screen.getByRole('menuitem', { name: 'PowerPoint slide' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: /Add to a deck/ })).toBeNull();
+  });
+
+  it.each([1, 2])('still offers "Add to a deck" to everyone else (%i tables)', count => {
+    render(<AnalysisResult tables={tables(count)} datasetId="d1" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    expect(screen.getByRole('menuitem', { name: /Add to a deck/ })).toBeTruthy();
   });
 });

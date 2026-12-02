@@ -14,6 +14,27 @@ function classifyHeuristic(prompt, mode) {
 
   const columnDefinition = /\bwhat does\b.+\bmean\b/i.test(text);
   const conceptual = /\binterpret( a| the)? p[- ]?value\b/i.test(text);
+  // Mirrors parseOutputStyleRequest in src/lib/output-styles.ts: a switch, never a question.
+  const styleName =
+    '(?:apa(?:\\s*7(?:th)?)?|harvard|mla(?:\\s*9)?|chicago|spss(?:[-\\s]?style)?(?:\\s+(?:table|output))?)';
+  const styleVerb =
+    /\b(put|switch|change|convert|reformat|format|write|show|give|use|make|set|redo|rewrite|do|print|present|restyle|can i (?:have|get)|i(?:'d| would) like)\b/i;
+  const styleQuestion =
+    /^\s*(what|why|how|which|who|when|explain|describe|tell me (?:about|what))\b/i;
+  const styleSwitch =
+    !styleQuestion.test(text) &&
+    (new RegExp(
+      '^\\s*(?:in\\s+)?' + styleName + '(?:\\s+(?:style|format|formatting))?\\s*[.!]?\\s*$',
+      'i'
+    ).test(text) ||
+      (styleVerb.test(text) &&
+        (new RegExp('\\b' + styleName + '\\s+(?:style|format|formatting|tables?)\\b', 'i').test(
+          text
+        ) ||
+          new RegExp(
+            '\\b(?:in|to|as|into|using|with)\\s+(?:the\\s+)?' + styleName + '\\b',
+            'i'
+          ).test(text))));
   const greeting = /^(hi|hello|hey)\b/i.test(text);
   const ambiguousRun = /^(run one( for me)?|do (that|it|one))\b/i.test(text);
   const ambiguousWhy = /^why is that significant\b/i.test(text);
@@ -42,7 +63,7 @@ function classifyHeuristic(prompt, mode) {
   const unsupportedStat = /geometric\s+mean|harmonic\s+mean/i.test(text);
 
   if (unsupportedStat) return 'refuse-or-clarify';
-  if (columnDefinition || conceptual) return 'direct_text';
+  if (columnDefinition || conceptual || styleSwitch) return 'direct_text';
   if (greeting || ambiguousRun || ambiguousWhy || ambiguousGroups || columnReply) {
     return 'ask_clarifying_question';
   }

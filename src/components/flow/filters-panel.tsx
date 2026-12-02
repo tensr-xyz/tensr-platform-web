@@ -6,6 +6,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { ChoiceSelect } from '@/components/ui/select';
 import { Popover, PopoverContent, PopoverTrigger, Skeleton } from '@/components/ui/rest';
 import { flowJson } from '@/lib/flow-api';
+import { fetchColumnValues, useOptionalQueryClient } from '@/hooks/api/use-project-data';
 import {
   chartFilterPayload,
   conditionCount,
@@ -63,6 +64,7 @@ export function FiltersPanel({
   onClose: () => void;
   onUseOnTables?: (filters: FlowFilter[]) => void;
 }) {
+  const queryClient = useOptionalQueryClient();
   const [drafts, setDrafts] = useState<FlowFilter[]>(filters);
   const [values, setValues] = useState<Record<string, ColumnValues>>({});
   const [valueErrors, setValueErrors] = useState<Record<string, string>>({});
@@ -95,9 +97,7 @@ export function FiltersPanel({
     let live = true;
     void Promise.all(
       missing.map(name =>
-        flowJson<ColumnValues>(
-          `/datasets/${datasetId}/columns/${encodeURIComponent(name)}/values`
-        ).then(
+        fetchColumnValues<ColumnValues>(queryClient, datasetId, name).then(
           body => ({ name, body, error: '' }),
           err => ({ name, body: null, error: apiMessage(err, 'Values did not load.') })
         )

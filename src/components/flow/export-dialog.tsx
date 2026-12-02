@@ -14,9 +14,24 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { ChoiceSelect } from '@/components/ui/select';
+import { tableToStyledHtml } from '@/utils/apa-clipboard';
+import { loadOutputStyle, saveProjectOutputStyle } from '@/lib/output-preferences';
+import {
+  OUTPUT_STYLES,
+  OUTPUT_STYLE_ORDER,
+  getOutputStyle,
+  referenceSection,
+  reportedResultFromMetrics,
+  resolveOutputStyleId,
+  restyleProseP,
+  styleChartSvg,
+  tableCaption,
+  type OutputStyleId,
+} from '@/lib/output-styles';
 import { downloadExport } from '@/components/flow/survey-screens';
 import { exportDatasetSavAndSps } from '@/lib/dataset-data-export';
 import { flowJson } from '@/lib/flow-api';
+import { fetchDatasetMetadata, useOptionalQueryClient } from '@/hooks/api/use-project-data';
 import {
   isIdColumn,
   isInternalColumn,
@@ -31,10 +46,12 @@ import {
   isAppendixExportPage,
   isSummaryExportPage,
   pagesFromReportDocument,
+  reportPageGroupKey,
   type ReportExportPage,
 } from '@/lib/office-deck-job';
 import {
-  documentApa,
+  documentStyled,
+  styledTable,
   documentCsv,
   documentMarkdown,
   type RunDocument,
@@ -53,11 +70,26 @@ export function pipelineExportPayload(args: {
 }): string {
   return JSON.stringify({
     run_ids: args.runIds,
-    style: args.style || 'apa',
+    style: args.style || 'apa7',
     include_methods: args.includeMethods !== false,
     live_link: args.liveLink || '',
     project_id: args.projectId || '',
   });
+}
+
+/** The style picker's options: the five academic styles, then the house templates. */
+function styleOptions(houseTemplates: boolean): { value: string; label: string }[] {
+  const academicOptions = OUTPUT_STYLE_ORDER.map(id => ({
+    value: id,
+    label: OUTPUT_STYLES[id].label,
+  }));
+  return houseTemplates
+    ? [
+        ...academicOptions,
+        { value: 'client', label: 'Client template' },
+        { value: 'plain', label: 'Plain' },
+      ]
+    : academicOptions;
 }
 
 function downloadText(filename: string, contents: string, type: string) {
@@ -243,13 +275,35 @@ export function deckBatchPayload(args: {
   groupColumn: string;
   values: string[];
   name?: string;
+  /** Rewrite each slide's commentary for its group (on by default). */
+  commentary?: boolean;
 }): string {
   return JSON.stringify({
     spec_ids: args.specIds,
     group_column: args.groupColumn,
     values: args.values,
     name: args.name || 'deck',
+    options: { headline: args.commentary !== false },
   });
+}
+
+/** A group with fewer people than this starts unticked and is marked small base. */
+export const SMALL_GROUP_BASE = 50;
+
+export function isSmallGroup(count: number | undefined): boolean {
+  return typeof count === 'number' && count < SMALL_GROUP_BASE;
+}
+
+/** Ticked groups for a new column: everything except small bases. */
+export function defaultPickedGroups(
+  values: string[],
+  counts?: Record<string, number>
+): Record<string, boolean> {
+  return Object.fromEntries(values.map(value => [value, !isSmallGroup(counts?.[value])]));
+}
+
+export function makeCopiesLabel(count: number): string {
+  return count === 1 ? 'Make 1 copy' : `Make ${count} copies`;
 }
 
 /** One PowerPoint per selected group value (zip when there are several). */
@@ -257,7 +311,8 @@ export async function deckBatchFromTables(
   datasetId: string,
   stem: string,
   groupColumn: string,
-  values: string[]
+  values: string[],
+  commentary = true
 ) {
   if (!groupColumn.trim()) throw new Error('Choose a column to make one copy per group.');
   if (!values.length) throw new Error('Choose at least one group value.');
@@ -277,6 +332,7 @@ export async function deckBatchFromTables(
         groupColumn,
         values,
         name: stem,
+        commentary,
       }),
     }
   );
@@ -540,6 +596,81 @@ export async function everySavedTableSpecIds(
   return bannerBookMembershipIds({ listRows, reportDocument });
 }
 
+export type ExcelLayout = 'sheet_per_table' | 'sheet_per_section' | 'one_sheet';
+
+/** Excel choices on Report → Export (contents page, layout, rows, letters, headings). */
+export type ExcelExportOptions = {
+  contents: boolean;
+  layout: ExcelLayout;
+  hideNetSumRows: boolean;
+  significanceLetters: boolean;
+  repeatHeadings: boolean;
+};
+
+export const DEFAULT_EXCEL_OPTIONS: ExcelExportOptions = {
+  contents: true,
+  layout: 'sheet_per_table',
+  hideNetSumRows: false,
+  significanceLetters: true,
+  repeatHeadings: true,
+};
+
+export const EXCEL_LAYOUT_CHOICES: { id: ExcelLayout; label: string }[] = [
+  { id: 'sheet_per_table', label: 'Sheet per table' },
+  { id: 'sheet_per_section', label: 'Sheet per section' },
+  { id: 'one_sheet', label: 'One sheet' },
+];
+
+/** Report page groups as Excel sections: the page's own section, else its picker group. */
+export function excelSectionsFromReportDocument(
+  document: { pages?: unknown } | null | undefined,
+  pageIds?: string[]
+): { title: string; spec_ids: string[] }[] {
+  const wanted = pageIds?.length
+    ? new Set(pageIds.map(id => String(id || '').trim()).filter(Boolean))
+    : null;
+  const order: string[] = [];
+  const bySection = new Map<string, string[]>();
+  for (const page of pagesFromReportDocument(document)) {
+    if (wanted && !wanted.has(page.id)) continue;
+    const specId = String(page.tableSpecId || '').trim();
+    if (!specId) continue;
+    const key = reportPageGroupKey(page.section, page.title);
+    const title =
+      page.section.trim() ||
+      (key === 'summary'
+        ? 'Summary'
+        : key === 'insights'
+          ? 'Insights'
+          : key === 'appendix'
+            ? 'Appendix'
+            : 'Other pages');
+    const ids = bySection.get(title);
+    if (ids) {
+      if (!ids.includes(specId)) ids.push(specId);
+    } else {
+      bySection.set(title, [specId]);
+      order.push(title);
+    }
+  }
+  return order.map(title => ({ title, spec_ids: bySection.get(title) || [] }));
+}
+
+/** Body field for the banner-book export route. */
+export function excelOptionsPayload(
+  options: ExcelExportOptions,
+  sections: { title: string; spec_ids: string[] }[] = []
+): Record<string, unknown> {
+  return {
+    contents: options.contents,
+    layout: options.layout,
+    hide_net_sum_rows: options.hideNetSumRows,
+    significance_letters: options.significanceLetters,
+    repeat_headings: options.repeatHeadings,
+    ...(options.layout === 'sheet_per_section' ? { sections } : {}),
+  };
+}
+
 /** Banner book Excel: prefer Report page tables (selected pages), else every saved table. */
 export async function bannerBookFromTables(
   datasetId: string,
@@ -550,6 +681,8 @@ export async function bannerBookFromTables(
     projectId?: string;
     /** Skip the picked pages and take every table in the book (Overview card). */
     everySaved?: boolean;
+    /** Excel layout choices from the Export dialog. */
+    excel?: ExcelExportOptions;
     onProgress?: (message: string) => void;
     download?: boolean;
   }
@@ -557,8 +690,8 @@ export async function bannerBookFromTables(
   if (!datasetId) throw new Error('Open a file first.');
   let specIds = uniqueSpecIds(opts?.specIds || []);
   const pageIds = (opts?.pageIds || []).map(id => String(id || '').trim()).filter(Boolean);
+  let reportDocument: Record<string, unknown> | null = null;
   if (!specIds.length && !opts?.everySaved) {
-    let reportDocument: Record<string, unknown> | null = null;
     try {
       const stored = await flowJson<{
         document?: Record<string, unknown> | null;
@@ -596,7 +729,18 @@ export async function bannerBookFromTables(
     datasetId,
     bookId,
     stem,
-    { target_dataset_id: datasetId, mapping: {} },
+    {
+      target_dataset_id: datasetId,
+      mapping: {},
+      ...(opts?.excel
+        ? {
+            excel_options: excelOptionsPayload(
+              opts.excel,
+              excelSectionsFromReportDocument(reportDocument, pageIds.length ? pageIds : undefined)
+            ),
+          }
+        : {}),
+    },
     { onProgress: opts?.onProgress, download: opts?.download }
   );
 }
@@ -639,11 +783,13 @@ export function ExportDialog({
   kind,
   title,
   document,
-  svg,
+  svg: rawSvg,
   runIds,
   onClose,
   datasetId,
   projectId,
+  initialStyle,
+  styleProjectId,
 }: {
   kind: ExportKind;
   title: string;
@@ -653,20 +799,49 @@ export function ExportDialog({
   onClose: () => void;
   datasetId?: string;
   projectId?: string;
+  /** The style this result is already shown in. Falls back to the project's style. */
+  initialStyle?: OutputStyleId;
+  /** Project whose style is read and saved, when the export must not load that project's brief. */
+  styleProjectId?: string;
 }) {
+  // The file's columns are usually already held by the screen behind the dialog.
+  const queryClient = useOptionalQueryClient();
   const [error, setError] = useState('');
   const [note, setNote] = useState(document.summary);
   const [caption, setCaption] = useState(title);
   const [busy, setBusy] = useState('');
   const [saved, setSaved] = useState('');
-  const [choice, setChoice] = useState(kind === 'chart' && svg ? 'copy-image' : 'copy-table');
-  const [style, setStyle] = useState<'apa' | 'client' | 'plain'>('apa');
+  const [choice, setChoice] = useState(kind === 'chart' && rawSvg ? 'copy-image' : 'copy-table');
+  const [academic, setAcademic] = useState<OutputStyleId>(
+    () => initialStyle ?? loadOutputStyle(styleProjectId ?? projectId)
+  );
+  const [projectStyle, setProjectStyle] = useState<OutputStyleId>(() =>
+    loadOutputStyle(styleProjectId ?? projectId)
+  );
+  const [template, setTemplate] = useState<'apa' | 'client' | 'plain'>('apa');
+  const [decimals, setDecimals] = useState<number | null>(null);
+  const [grayscale, setGrayscale] = useState(false);
+  // The style the file is written in: an academic style, or the client or plain house template.
+  const style: string = template === 'apa' ? academic : template;
+  const st = template === 'apa' ? getOutputStyle(academic) : null;
+  const svg = rawSvg && st ? styleChartSvg(rawSvg, st, { grayscale }) : rawSvg;
+  const pickStyle = (value: string) => {
+    const id = resolveOutputStyleId(value);
+    if (id) {
+      setAcademic(id);
+      setTemplate('apa');
+      setItalics(OUTPUT_STYLES[id].italicSymbols);
+    } else {
+      setTemplate(value === 'client' ? 'client' : 'plain');
+    }
+  };
   const [number, setNumber] = useState('1');
   const [italics, setItalics] = useState(true);
   const [withNote, setWithNote] = useState(kind === 'chart' || Boolean(document.summary));
   const [methodsOn, setMethodsOn] = useState(true);
   const [liveOn, setLiveOn] = useState(false);
   const [reportFormat, setReportFormat] = useState('docx');
+  const [excel, setExcel] = useState<ExcelExportOptions>(DEFAULT_EXCEL_OPTIONS);
   const [included, setIncluded] = useState<Record<number, boolean>>({});
   const [perGroup, setPerGroup] = useState(false);
   const [groupColumn, setGroupColumn] = useState('');
@@ -726,7 +901,7 @@ export function ExportDialog({
         n_rows: 0,
         n_cols: 0,
       })),
-      flowJson<{
+      fetchDatasetMetadata<{
         columns?: {
           name?: string;
           label?: string;
@@ -737,7 +912,7 @@ export function ExportDialog({
         variable_sets?: unknown[];
         multiple_response_sets?: unknown[];
         weight_variable?: string;
-      }>(`/datasets/${datasetId}/metadata`).catch(
+      }>(queryClient, datasetId).catch(
         (): {
           columns?: {
             name?: string;
@@ -796,9 +971,9 @@ export function ExportDialog({
   useEffect(() => {
     if (!datasetId || kind !== 'report' || reportFormat !== 'pptx' || !perGroup) return;
     let live = true;
-    void flowJson<{
+    void fetchDatasetMetadata<{
       columns?: { name?: string; label?: string; measure?: string }[];
-    }>(`/datasets/${datasetId}/metadata`)
+    }>(queryClient, datasetId)
       .then(body => {
         if (!live) return;
         const next = (body.columns || [])
@@ -835,7 +1010,7 @@ export function ExportDialog({
       .then(body => {
         if (!live) return;
         setGroupValues(body);
-        setPickedGroups(Object.fromEntries((body.values || []).map(value => [value, true])));
+        setPickedGroups(defaultPickedGroups(body.values || [], body.counts));
       })
       .catch(() => {
         if (live) setGroupValues(null);
@@ -945,6 +1120,7 @@ export function ExportDialog({
             bannerBookFromTables(datasetId || '', stem, {
               pageIds: selectedPageIds,
               projectId,
+              excel,
               onProgress: message => setBusy(message),
             }),
         };
@@ -1037,21 +1213,106 @@ export function ExportDialog({
                   </Button>
                 ))}
               </div>
-              <span className="xp-label">Template</span>
-              <div className="xp-segment">
-                {(['apa', 'client', 'plain'] as const).map(item => (
-                  <Button
-                    key={item}
-                    type="button"
-                    data-active={style === item}
-                    onClick={() => setStyle(item)}
-                  >
-                    {item === 'apa' ? 'Research report' : item === 'client' ? 'Client' : 'Plain'}
-                  </Button>
-                ))}
-              </div>
+              {reportFormat === 'xlsx' ? (
+                <>
+                  <span className="xp-label">Layout</span>
+                  <div className="xp-segment" data-testid="export-excel-layout">
+                    {EXCEL_LAYOUT_CHOICES.map(item => (
+                      <Button
+                        key={item.id}
+                        type="button"
+                        data-active={excel.layout === item.id}
+                        onClick={() => setExcel(current => ({ ...current, layout: item.id }))}
+                      >
+                        {item.label}
+                      </Button>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <span className="xp-label">Template</span>
+                  <div className="xp-segment">
+                    {(['apa', 'client', 'plain'] as const).map(item => (
+                      <Button
+                        key={item}
+                        type="button"
+                        data-active={template === item}
+                        onClick={() => setTemplate(item)}
+                      >
+                        {item === 'apa'
+                          ? 'Research report'
+                          : item === 'client'
+                            ? 'Client'
+                            : 'Plain'}
+                      </Button>
+                    ))}
+                  </div>
+                  {template === 'apa' ? (
+                    <label className="xp-field">
+                      <span>Citation style</span>
+                      <ChoiceSelect
+                        aria-label="Citation style"
+                        className="flow-input"
+                        value={academic}
+                        onValueChange={pickStyle}
+                        options={styleOptions(false)}
+                      />
+                    </label>
+                  ) : null}
+                </>
+              )}
               <div className="xr-toggles">
-                {reportFormat === 'pptx' ? (
+                {reportFormat === 'xlsx' ? (
+                  <>
+                    <label className="xp-toggle">
+                      <span>
+                        <strong>Contents sheet with links</strong>
+                      </span>
+                      <Switch
+                        checked={excel.contents}
+                        onCheckedChange={on => setExcel(current => ({ ...current, contents: on }))}
+                        aria-label="Contents sheet with links"
+                      />
+                    </label>
+                    <label className="xp-toggle">
+                      <span>
+                        <strong>Significance letters</strong>
+                      </span>
+                      <Switch
+                        checked={excel.significanceLetters}
+                        onCheckedChange={on =>
+                          setExcel(current => ({ ...current, significanceLetters: on }))
+                        }
+                        aria-label="Significance letters"
+                      />
+                    </label>
+                    <label className="xp-toggle">
+                      <span>
+                        <strong>Leave out NET and total rows</strong>
+                      </span>
+                      <Switch
+                        checked={excel.hideNetSumRows}
+                        onCheckedChange={on =>
+                          setExcel(current => ({ ...current, hideNetSumRows: on }))
+                        }
+                        aria-label="Leave out NET and total rows"
+                      />
+                    </label>
+                    <label className="xp-toggle">
+                      <span>
+                        <strong>Repeat headings on every page</strong>
+                      </span>
+                      <Switch
+                        checked={excel.repeatHeadings}
+                        onCheckedChange={on =>
+                          setExcel(current => ({ ...current, repeatHeadings: on }))
+                        }
+                        aria-label="Repeat headings on every page"
+                      />
+                    </label>
+                  </>
+                ) : reportFormat === 'pptx' ? (
                   <>
                     <label className="xp-toggle">
                       <span>
@@ -1160,16 +1421,31 @@ export function ExportDialog({
                               }))
                             }
                           />
-                          <span>
+                          <span className="xr-item-name">
                             {valueLabel(value, groupValues?.value_labels)}
-                            {typeof groupValues?.counts?.[value] === 'number'
-                              ? ` · ${groupValues.counts[value]}`
-                              : ''}
                           </span>
+                          {typeof groupValues?.counts?.[value] === 'number' ? (
+                            <span
+                              className={
+                                isSmallGroup(groupValues.counts[value])
+                                  ? 'xr-item-count xr-item-small'
+                                  : 'xr-item-count'
+                              }
+                            >
+                              n={groupValues.counts[value]}
+                              {isSmallGroup(groupValues.counts[value]) ? ' · small base' : ''}
+                            </span>
+                          ) : null}
                         </label>
                       ))
                     )}
                   </div>
+                  <span className="xp-label">Each copy</span>
+                  <ul className="xr-copy-rules">
+                    <li>Filters every table and chart to that group</li>
+                    <li>Puts the group name in the title</li>
+                    <li>Rewrites commentary for that group</li>
+                  </ul>
                 </div>
               ) : null}
             </div>
@@ -1354,7 +1630,7 @@ export function ExportDialog({
                   ? 'Working…'
                   : busy
                 : format.id === 'pptx' && perGroup
-                  ? 'Export copies'
+                  ? makeCopiesLabel(Object.values(pickedGroups).filter(Boolean).length)
                   : format.id === 'pptx'
                     ? `Export .pptx · ${selectedPageCount || totalPageCount} of ${
                         totalPageCount || selectedPageCount || 0
@@ -1377,14 +1653,28 @@ export function ExportDialog({
     soon?: boolean;
     run?: () => Promise<void> | void;
   };
-  const table = current.tables[0];
-  const tableHtml = table
-    ? `<table><caption>${caption}</caption><tr>${table.columns
-        .map(column => `<th>${column}</th>`)
-        .join('')}</tr>${table.rows
-        .map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join('')}</tr>`)
-        .join('')}</table>`
-    : '';
+  // The same result in the chosen style: p values, decimals and headings re-printed, no re-run.
+  const styled = st
+    ? {
+        ...current,
+        summary: withNote ? restyleProseP(current.summary, st) : '',
+        tables: current.tables.map(item => styledTable(item, st.id, { decimals })),
+      }
+    : current;
+  const reported = st ? reportedResultFromMetrics(current.metrics, st, { decimals }) : '';
+  const table = styled.tables[0];
+  const tableHtml = !table
+    ? ''
+    : st
+      ? tableToStyledHtml(table, st.id, {
+          number,
+          note: withNote ? [reported, styled.summary].filter(Boolean).join(' ') : '',
+        })
+      : `<table><caption>${caption}</caption><tr>${table.columns
+          .map(column => `<th>${column}</th>`)
+          .join('')}</tr>${table.rows
+          .map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join('')}</tr>`)
+          .join('')}</table>`;
   const copies: Choice[] = [
     ...(svg ? [{ id: 'copy-image', label: 'Copy as image', ext: '' }] : []),
     {
@@ -1393,7 +1683,12 @@ export function ExportDialog({
       ext: '',
       note: 'Pastes into Word, PowerPoint, Excel, Google Docs or Slides',
       run: async () => {
-        const plain = documentMarkdown(current);
+        const plain = st
+          ? documentStyled({ ...current, summary: withNote ? current.summary : '' }, st.id, {
+              decimals,
+              sentence: withNote,
+            })
+          : documentMarkdown(current);
         if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
           await navigator.clipboard.write([
             new ClipboardItem({
@@ -1455,19 +1750,31 @@ export function ExportDialog({
       id: 'csv',
       label: 'CSV',
       ext: '.csv',
-      run: () => downloadText(`${stem}.csv`, documentCsv(current), 'text/csv'),
+      run: () => downloadText(`${stem}.csv`, documentCsv(styled), 'text/csv'),
     },
     {
       id: 'md',
       label: 'Markdown',
       ext: '.md',
-      run: () => downloadText(`${stem}.md`, documentMarkdown(current), 'text/markdown'),
+      run: () => downloadText(`${stem}.md`, documentMarkdown(styled), 'text/markdown'),
     },
     {
       id: 'apa',
-      label: 'APA text',
+      label: `${(st ?? OUTPUT_STYLES.apa7).label} text`,
       ext: '.txt',
-      run: () => downloadText(`${stem}-apa.txt`, documentApa(current), 'text/plain'),
+      run: () =>
+        downloadText(
+          `${stem}-${(st ?? OUTPUT_STYLES.apa7).id}.txt`,
+          documentStyled(
+            { ...current, summary: withNote ? current.summary : '' },
+            (st ?? OUTPUT_STYLES.apa7).id,
+            {
+              decimals,
+              sentence: withNote,
+            }
+          ),
+          'text/plain'
+        ),
     },
   ];
   const all = [...copies, ...downloads];
@@ -1518,18 +1825,25 @@ export function ExportDialog({
           </RadioGroup>
           <div className="xp-col xp-style">
             <span className="xp-label">Style</span>
-            <div className="xp-segment">
-              {(['apa', 'client', 'plain'] as const).map(item => (
-                <Button
-                  key={item}
-                  type="button"
-                  data-active={style === item}
-                  onClick={() => setStyle(item)}
-                >
-                  {item === 'apa' ? 'APA 7' : item === 'client' ? 'Client template' : 'Plain'}
-                </Button>
-              ))}
-            </div>
+            <ChoiceSelect
+              aria-label="Style"
+              className="flow-input"
+              value={style}
+              onValueChange={pickStyle}
+              options={styleOptions(true)}
+            />
+            {st && (styleProjectId ?? projectId) && academic !== projectStyle ? (
+              <Button
+                className="flow-btn"
+                type="button"
+                onClick={() => {
+                  saveProjectOutputStyle(academic, styleProjectId ?? projectId);
+                  setProjectStyle(academic);
+                }}
+              >
+                Use {st.label} for this project
+              </Button>
+            ) : null}
             <label className="xp-field">
               <span>{kind === 'chart' ? 'Figure' : 'Table'} number</span>
               <Input value={number} onChange={event => setNumber(event.target.value)} />
@@ -1570,6 +1884,43 @@ export function ExportDialog({
                 </label>
               </>
             ) : null}
+            {kind === 'chart' ? (
+              <div className="xp-field">
+                <span>Colour</span>
+                <div className="xp-segment">
+                  <Button type="button" data-active={grayscale} onClick={() => setGrayscale(true)}>
+                    Greyscale
+                  </Button>
+                  <Button
+                    type="button"
+                    data-active={!grayscale}
+                    onClick={() => setGrayscale(false)}
+                  >
+                    Colour
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <label className="xp-field">
+                <span>Decimals</span>
+                <ChoiceSelect
+                  aria-label="Decimals"
+                  className="flow-input"
+                  value={decimals === null ? '' : String(decimals)}
+                  onValueChange={value => setDecimals(value === '' ? null : Number(value))}
+                  options={[
+                    {
+                      value: '',
+                      label: `${(st ?? OUTPUT_STYLES.apa7).label} default (${(st ?? OUTPUT_STYLES.apa7).defaultDecimals})`,
+                    },
+                    ...[0, 1, 2, 3, 4].map(places => ({
+                      value: String(places),
+                      label: String(places),
+                    })),
+                  ]}
+                />
+              </label>
+            )}
             <label className="xp-toggle" hidden={kind === 'chart'}>
               <span>
                 <strong>Italicise statistics</strong>
@@ -1585,7 +1936,7 @@ export function ExportDialog({
               <label className="xp-toggle">
                 <span>
                   <strong>Results sentence</strong>
-                  <span>APA write-up for your results section</span>
+                  <span>{(st ?? OUTPUT_STYLES.apa7).label} write-up for your results section</span>
                 </span>
                 <Switch
                   checked={withNote}
@@ -1601,25 +1952,43 @@ export function ExportDialog({
                   onChange={event => setNote(event.target.value)}
                 />
               ) : null}
+              {st && withNote && note && restyleProseP(note, st) !== note ? (
+                <Button
+                  className="flow-btn"
+                  type="button"
+                  onClick={() => setNote(restyleProseP(note, st))}
+                >
+                  Print p values as {st.label}
+                </Button>
+              ) : null}
             </div>
           </div>
           <div className="xp-col xp-preview">
             <div className="xp-preview-head">
-              <span>
-                Preview · {style === 'plain' ? 'plain' : style === 'client' ? 'client' : 'APA 7'}
-              </span>
+              <span>Preview · {st ? st.label : style === 'client' ? 'client' : 'plain'}</span>
               <span>100%</span>
             </div>
             <div className="xp-page" data-style={style} data-italics={italics || undefined}>
-              <p className="xp-number">
-                {kind === 'chart' ? 'Figure' : 'Table'} {number}
-              </p>
-              <p className="xp-title">{caption}</p>
+              {st && kind !== 'chart' ? (
+                <>
+                  <p className="xp-number">{tableCaption(st, number, caption)[0]}</p>
+                  {tableCaption(st, number, caption)[1] ? (
+                    <p className="xp-title">{tableCaption(st, number, caption)[1]}</p>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  <p className="xp-number">
+                    {kind === 'chart' ? 'Figure' : 'Table'} {number}
+                  </p>
+                  <p className="xp-title">{caption}</p>
+                </>
+              )}
               {svg && kind === 'chart' ? (
                 <div className="xp-figure" dangerouslySetInnerHTML={{ __html: svg }} />
               ) : null}
               {table && kind !== 'chart' ? (
-                <table>
+                <table data-rules={st?.tableRules}>
                   <thead>
                     <tr>
                       {table.columns.map(column => (
@@ -1638,10 +2007,31 @@ export function ExportDialog({
                   </tbody>
                 </table>
               ) : null}
+              {withNote && reported ? (
+                <p
+                  className="xp-note xp-reported"
+                  data-testid="export-reported-result"
+                  dangerouslySetInnerHTML={{
+                    __html: reportedResultFromMetrics(current.metrics, st, {
+                      decimals,
+                      markup: 'html',
+                    }),
+                  }}
+                />
+              ) : null}
               {withNote && note ? (
                 <p className="xp-note">
-                  <em>Note.</em> {note}
+                  <em>{(st ?? OUTPUT_STYLES.apa7).notePrefix}</em>{' '}
+                  {st ? restyleProseP(note, st) : note}
                 </p>
+              ) : null}
+              {st && table ? (
+                <div className="xp-refs" data-testid="export-references">
+                  <strong>{referenceSection(st).heading}</strong>
+                  {referenceSection(st).lines.map(line => (
+                    <p key={line}>{line}</p>
+                  ))}
+                </div>
               ) : null}
             </div>
           </div>

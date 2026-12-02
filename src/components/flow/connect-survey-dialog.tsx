@@ -1,0 +1,421 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { getStytchBearerForTensrApi } from '@/utils/auth';
+import { PERSONAL_ACCOUNT_KEY } from '@/lib/active-organisation';
+import { OtherPlacesPanel } from '@/components/flow/other-places-panel';
+import { OTHER_PLACES, type OtherPlaceId } from '@/lib/data-import';
+import {
+  fetchSurveyConnectors,
+  listPlatformSurveys,
+  missingConnectorFields,
+  pullableConnectors,
+  pullPlatformSurvey,
+  requestSurveyConnector,
+  surveyStatusNote,
+  type PlatformPullResult,
+  type PlatformSurvey,
+  type SurveyConnector,
+} from '@/lib/survey-connectors';
+
+export type ConnectMode = 'platform' | 'request';
+
+export function ConnectSurveyDialog({
+  open,
+  onOpenChange,
+  onPulled,
+  title = 'Add data',
+  initialMode = 'platform',
+  initialPlatform = 'qualtrics',
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onPulled: (result: PlatformPullResult) => void | Promise<void>;
+  title?: string;
+  initialMode?: ConnectMode;
+  initialPlatform?: string;
+}) {
+  const [mode, setMode] = useState<ConnectMode>(initialMode);
+  const [place, setPlace] = useState<Exclude<OtherPlaceId, 'database'> | null>(null);
+  const [catalog, setCatalog] = useState<SurveyConnector[]>(() => pullableConnectors(null));
+  const [platformId, setPlatformId] = useState(initialPlatform);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [surveys, setSurveys] = useState<PlatformSurvey[]>([]);
+  const [listedFor, setListedFor] = useState('');
+  const [surveyId, setSurveyId] = useState('');
+  const [requestPlatform, setRequestPlatform] = useState('');
+  const [requestNote, setRequestNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    const token = getStytchBearerForTensrApi();
+    if (!token) return;
+    let cancelled = false;
+    void fetchSurveyConnectors(token)
+      .then(rows => {
+        if (!cancelled) setCatalog(pullableConnectors(rows));
+      })
+      .catch(() => {
+        // The built-in list already shows every platform.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  const platform = catalog.find(row => row.id === platformId) || catalog[0];
+  const fields = platform?.fields || [];
+
+  const reset = () => {
+    setMode(initialMode);
+    setPlace(null);
+    setPlatformId(initialPlatform);
+    setValues({});
+    setSurveys([]);
+    setListedFor('');
+    setSurveyId('');
+    setRequestPlatform('');
+    setRequestNote('');
+    setBusy(false);
+    setMessage('');
+    setError('');
+  };
+
+  const choosePlatform = (id: string) => {
+    setPlace(null);
+    if (id === platformId) return;
+    setPlatformId(id);
+    setValues({});
+    setSurveys([]);
+    setListedFor('');
+    setSurveyId('');
+    setError('');
+    setMessage('');
+  };
+
+  const credentialsReady = () => {
+    if (!platform) return false;
+    const missing = missingConnectorFields(platform, values);
+    if (missing.length) {
+      setError(`Enter the ${missing.map(field => field.label.toLowerCase()).join(' and ')} first.`);
+      return false;
+    }
+    return true;
+  };
+
+  const loadSurveys = async () => {
+    if (!platform) return;
+    const token = getStytchBearerForTensrApi();
+    if (!token) {
+      setError(`Sign in again to connect ${platform.label}.`);
+      return;
+    }
+    if (!credentialsReady()) return;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const rows = await listPlatformSurveys(token, platform.id, values);
+      setSurveys(rows);
+      setListedFor(platform.id);
+      setSurveyId(rows[0]?.id || '');
+      if (!rows.length) setError(`${platform.label} has no surveys this login can read.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `${platform.label} could not list surveys.`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const pull = async () => {
+    if (!platform) return;
+    const token = getStytchBearerForTensrApi();
+    if (!token) {
+      setError(`Sign in again to connect ${platform.label}.`);
+      return;
+    }
+    if (!surveyId) {
+      setError('Pick a survey to import.');
+      return;
+    }
+    if (!credentialsReady()) return;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const match = surveys.find(row => row.id === surveyId);
+      const orgId =
+        typeof window !== 'undefined' ? localStorage.getItem('activeOrganizationId') : null;
+      const scope = orgId && orgId !== PERSONAL_ACCOUNT_KEY ? 'team' : 'personal';
+      const result = await pullPlatformSurvey(token, {
+        platform: platform.id,
+        credentials: values,
+        surveyId,
+        surveyName: match?.name,
+        scope,
+      });
+      await onPulled(result);
+      onOpenChange(false);
+      reset();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `${platform.label} import failed.`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitRequest = async () => {
+    const token = getStytchBearerForTensrApi();
+    if (!token) {
+      setError('Sign in again to send a request.');
+      return;
+    }
+    if (!requestPlatform.trim()) {
+      setError('Say which survey platform you need.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const out = await requestSurveyConnector(token, requestPlatform.trim(), requestNote.trim());
+      setMessage(out.message || 'Request sent.');
+      setRequestPlatform('');
+      setRequestNote('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The request did not send.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const showSurveys = listedFor === platform?.id && surveys.length > 0;
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={next => {
+        onOpenChange(next);
+        if (!next) reset();
+      }}
+    >
+      <DialogContent className="sources-connect-dialog">
+        <DialogHeader>
+          <DialogTitle>{mode === 'platform' ? title : 'Request a connector'}</DialogTitle>
+          <DialogDescription>
+            {mode === 'platform'
+              ? 'Labels, codes and question structure come across intact. Tensr does not keep your login.'
+              : 'Tell us which survey platform to add next. We use these requests to decide the order.'}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="sources-connect-tabs">
+          <Button
+            type="button"
+            className="flow-btn"
+            data-active={mode === 'platform'}
+            onClick={() => {
+              setMode('platform');
+              setError('');
+              setMessage('');
+            }}
+          >
+            Survey platforms
+          </Button>
+          <Button
+            type="button"
+            className="flow-btn"
+            data-active={mode === 'request'}
+            onClick={() => {
+              setMode('request');
+              setError('');
+              setMessage('');
+            }}
+          >
+            Request another
+          </Button>
+        </div>
+
+        {mode === 'platform' ? (
+          <div className="sources-connect-fields">
+            <div className="sources-platforms" role="group" aria-label="Survey platforms">
+              {catalog.map(row => (
+                <Button
+                  key={row.id}
+                  type="button"
+                  className="sources-platform"
+                  data-active={!place && row.id === platform?.id}
+                  aria-pressed={!place && row.id === platform?.id}
+                  onClick={() => choosePlatform(row.id)}
+                >
+                  <strong>{row.label}</strong>
+                  <span>
+                    {listedFor === row.id && surveys.length
+                      ? `Connected · ${surveys.length} ${surveys.length === 1 ? 'survey' : 'surveys'}`
+                      : 'Connect'}
+                  </span>
+                </Button>
+              ))}
+            </div>
+
+            <strong className="sources-group-label">Other places</strong>
+            <div className="sources-platforms" role="group" aria-label="Other places">
+              {OTHER_PLACES.map(row => (
+                <Button
+                  key={row.id}
+                  type="button"
+                  className="sources-platform"
+                  data-active={place === row.id}
+                  aria-pressed={place === row.id}
+                  disabled={!row.available}
+                  onClick={() => {
+                    if (row.id === 'database') return;
+                    setPlace(row.id);
+                    setError('');
+                    setMessage('');
+                  }}
+                >
+                  <strong>{row.label}</strong>
+                  {row.available ? null : <span>Coming soon</span>}
+                </Button>
+              ))}
+            </div>
+
+            {place ? (
+              <OtherPlacesPanel
+                key={place}
+                place={place}
+                onCancel={() => setPlace(null)}
+                onImported={async result => {
+                  await onPulled(result);
+                  onOpenChange(false);
+                  reset();
+                }}
+              />
+            ) : (
+              <>
+                {fields.map(field => (
+                  <label key={field.key} className="new-project-field">
+                    <span>{field.label}</span>
+                    <Input
+                      type={field.secret ? 'password' : 'text'}
+                      value={values[field.key] || ''}
+                      onChange={event => {
+                        const next = event.target.value;
+                        setValues(current => ({ ...current, [field.key]: next }));
+                      }}
+                      aria-label={`${platform?.label} ${field.label}`}
+                      placeholder={field.placeholder}
+                      autoComplete="off"
+                    />
+                  </label>
+                ))}
+
+                {showSurveys ? (
+                  <div
+                    className="sources-surveys"
+                    role="radiogroup"
+                    aria-label={`${platform?.label} surveys`}
+                  >
+                    <strong>{platform?.label} · pick a survey</strong>
+                    {surveys.map(row => {
+                      const note = surveyStatusNote(row);
+                      return (
+                        <Button
+                          key={row.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={row.id === surveyId}
+                          className="sources-survey"
+                          data-active={row.id === surveyId}
+                          onClick={() => setSurveyId(row.id)}
+                        >
+                          <span>{row.name}</span>
+                          {note ? <span className="flow-muted">{note}</span> : null}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+
+                <div className="flow-row sources-connect-actions">
+                  <Button className="flow-btn" type="button" onClick={() => onOpenChange(false)}>
+                    Cancel
+                  </Button>
+                  {showSurveys ? (
+                    <Button
+                      className="flow-btn primary"
+                      type="button"
+                      disabled={busy || !surveyId}
+                      onClick={() => void pull()}
+                    >
+                      {busy ? 'Importing…' : 'Import survey'}
+                    </Button>
+                  ) : (
+                    <Button
+                      className="flow-btn primary"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void loadSurveys()}
+                    >
+                      {busy ? 'Listing…' : 'List surveys'}
+                    </Button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        ) : (
+          <div className="sources-connect-fields">
+            <label className="new-project-field">
+              <span>Platform</span>
+              <Input
+                value={requestPlatform}
+                onChange={event => setRequestPlatform(event.target.value)}
+                aria-label="Survey platform to request"
+                placeholder="UNICOM Intelligence, Dynata, QuestionPro…"
+              />
+            </label>
+            <label className="new-project-field">
+              <span>Note (optional)</span>
+              <Textarea
+                value={requestNote}
+                onChange={event => setRequestNote(event.target.value)}
+                aria-label="Connector request note"
+                placeholder="What you need from the connection"
+              />
+            </label>
+            <div className="flow-row sources-connect-actions">
+              <Button className="flow-btn" type="button" onClick={() => onOpenChange(false)}>
+                Close
+              </Button>
+              <Button
+                className="flow-btn primary"
+                type="button"
+                disabled={busy}
+                onClick={() => void submitRequest()}
+              >
+                {busy ? 'Sending…' : 'Send request'}
+              </Button>
+            </div>
+          </div>
+        )}
+        {message ? <p className="flow-muted">{message}</p> : null}
+        {error ? <p className="flow-error">{error}</p> : null}
+      </DialogContent>
+    </Dialog>
+  );
+}

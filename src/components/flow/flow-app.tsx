@@ -1,5 +1,7 @@
 'use client';
 
+import { useOutputStyle } from '@/hooks/use-output-style';
+import { OUTPUT_STYLES } from '@/lib/output-styles';
 import Link from 'next/link';
 import {
   Empty,
@@ -31,7 +33,7 @@ import { flowFetch, flowJson, type FlowProject } from '@/lib/flow-api';
 import { isAcceptedUploadExtension } from '@/lib/accepted-upload-types';
 import { uploadDatasetFile } from '@/lib/upload-dataset';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
-import type { WaveColumn } from '@/lib/wave-match';
+import type { WaveColumn, WaveDifference } from '@/lib/wave-match';
 import type { WaveMover } from '@/lib/wave-movers';
 import { waveRefreshCanBuild, waveRefreshSpecIds } from '@/lib/wave-refresh-build';
 import {
@@ -43,6 +45,7 @@ import {
 } from '@/components/flow/project-tables';
 import { loadTablesSettled, type StaleTable } from '@/components/flow/stale-table';
 import { PaletteNoMatch } from '@/components/flow/palette-no-match';
+import { SurveyAnalysisChat, SurveyAnalysisDialog } from '@/components/flow/survey-analysis';
 import {
   isCodedColumnName,
   isCodedOpenEndColumn,
@@ -94,7 +97,14 @@ import {
   ensureProjectDetail,
   ensureProjectMembers,
   ensureWorkspaceDatasets,
+  fetchColumnDependencies,
+  fetchColumnValues,
+  fetchDatasetMetadata,
+  fetchProjectSessions,
+  fetchTableBook,
   seedProjectOutputs,
+  seedTableBook,
+  splitCachedTableBooks,
   useDatasetColumns,
   useMe,
   usePrefetchProjectTab,
@@ -104,6 +114,7 @@ import {
 } from '@/hooks/api/use-project-data';
 import {
   invalidateDatasetSheetPages,
+  invalidateDatasetTables,
   invalidateProjectOverview,
   invalidateReportDocument,
   projectQueryKeys,
@@ -141,10 +152,12 @@ import {
 import { ShareDialog } from '@/components/flow/share-dialog';
 import { bannerBookMembershipIds, ExportDialog } from '@/components/flow/export-dialog';
 import { FindReplaceDialog } from '@/components/flow/find-replace-dialog';
+import { VersionHistoryDialog } from '@/components/flow/version-history-dialog';
 import { RecipeEditorDialog } from '@/components/flow/recipe-editor-dialog';
+import { recipeOpsFromRuns, recipeRunMessage } from '@/lib/recipe-instructions';
 import { ProjectPresenceAvatars, useProjectPresence } from '@/components/flow/project-presence';
 import {
-  documentApa,
+  documentStyled,
   enrichPinFromRunDocument,
   pinIsThin,
   pinStory,
@@ -298,6 +311,7 @@ import {
   missingRowsCaption,
   percentOfBase,
   rowsFromFileWideCounts,
+  fileWideCodeCount,
   shouldAcceptColumnValuesPage,
   variableShareCaption,
   type FileWideColumnPage,
@@ -451,12 +465,16 @@ function editedLabel(value?: string | null): string {
 
 const PROJECT_PAGE = 24;
 
+/** ⌘K entry that opens the one-click survey job form (Paper 11c). */
+const FULL_SURVEY_ANALYSIS = 'Full survey analysis';
+
 export function FlowApp({ slug }: { slug: string[] }) {
   const router = useRouter();
   const pathname = usePathname();
   const { isAuthReady, isAuthenticated } = useAuth();
   const projectQueryClient = useQueryClient();
   const [palette, setPalette] = useState(false);
+  const [surveyOpen, setSurveyOpen] = useState(false);
   const [sideCollapsed, setSideCollapsed] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
   const [projectCursor, setProjectCursor] = useState<string | null>(null);
@@ -476,6 +494,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
   const [exportOpen, setExportOpen] = useState(false);
   const [findReplaceOpen, setFindReplaceOpen] = useState(false);
   const [findReplaceTick, setFindReplaceTick] = useState(0);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [workspacePhase, setWorkspacePhase] = useState<'loading' | 'ready' | 'error'>('loading');
   // The shell has drawn, so a sign-in that led here has landed.
   useEffect(() => clearSigningIn(), []);
@@ -913,9 +932,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
                 </Button>
                 <div className="proj-actions">
                   <ProjectPresenceAvatars view={presenceView} />
-                  {myRole === 'asker' ? (
-                    <span className="output-badge">Asker · ask questions only</span>
-                  ) : null}
+                  {myRole === 'asker' ? <span className="output-badge">Can ask</span> : null}
                   {findReplaceAllowed && myRole !== 'asker' ? (
                     <Button
                       className="flow-btn"
@@ -923,6 +940,11 @@ export function FlowApp({ slug }: { slug: string[] }) {
                       onClick={() => setFindReplaceOpen(true)}
                     >
                       Find &amp; replace
+                    </Button>
+                  ) : null}
+                  {page === 'report' && openDatasetId && myRole !== 'asker' ? (
+                    <Button className="flow-btn" type="button" onClick={() => setHistoryOpen(true)}>
+                      Version history
                     </Button>
                   ) : null}
                   {myRole === 'asker' ? null : (
@@ -1134,6 +1156,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
             datasetId={openDatasetId}
             datasets={datasets}
             onClose={() => setPalette(false)}
+            onSurvey={() => setSurveyOpen(true)}
             onAsk={name => {
               setPalette(false);
               setPendingAsk(name);
@@ -1141,6 +1164,18 @@ export function FlowApp({ slug }: { slug: string[] }) {
             }}
           />
         ) : null}
+        <SurveyAnalysisDialog
+          datasetId={openDatasetId || undefined}
+          fileName={datasets.find(row => datasetRowId(row) === openDatasetId)?.original_filename}
+          nRows={datasets.find(row => datasetRowId(row) === openDatasetId)?.n_rows}
+          projectHref={projectId ? `/flow/p/${projectId}` : undefined}
+          open={surveyOpen && Boolean(openDatasetId)}
+          onOpenChange={setSurveyOpen}
+          onAsk={prompt => {
+            setPendingAsk(prompt);
+            if (projectId) router.push(`/flow/p/${projectId}/chat`);
+          }}
+        />
         <NewProjectDialog
           open={newOpen}
           onOpenChange={setNewOpen}
@@ -1153,6 +1188,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
           <ShareDialog
             projectId={projectId}
             projectName={project?.name || 'Project'}
+            datasetId={openDatasetId || undefined}
             onClose={() => setShareOpen(false)}
           />
         ) : null}
@@ -1186,6 +1222,12 @@ export function FlowApp({ slug }: { slug: string[] }) {
             setFindReplaceTick(tick => tick + 1);
             void reload();
           }}
+        />
+        <VersionHistoryDialog
+          datasetId={openDatasetId || undefined}
+          open={historyOpen && Boolean(openDatasetId)}
+          onOpenChange={setHistoryOpen}
+          onRestored={() => setFindReplaceTick(tick => tick + 1)}
         />
         <AnalysisSetupHost />
       </div>
@@ -2286,11 +2328,13 @@ function Palette({
   datasets,
   onClose,
   onAsk,
+  onSurvey,
 }: {
   datasetId?: string;
   datasets: DatasetRow[];
   onClose: () => void;
   onAsk: (name: string) => void;
+  onSurvey: () => void;
 }) {
   const items = useMemo(() => getAllAnalysisItems(), []);
   const [query, setQuery] = useState('');
@@ -2400,6 +2444,10 @@ function Palette({
     recordRecentPaletteAction(item.name);
     setRecentTick(tick => tick + 1);
     onClose();
+    if (item.name === FULL_SURVEY_ANALYSIS) {
+      onSurvey();
+      return;
+    }
     const store = useAnalysisSetupStore.getState();
     if (isDialogMenuItem(item.name)) {
       store.openDialog(item.name);
@@ -2753,18 +2801,21 @@ function StarterIcon({ index }: { index: number }) {
   );
 }
 
-function chatStarters(file: DatasetRow): { title: string; detail: string; prompt: string }[] {
+type ChatStarter = { title: string; detail: string; prompt: string; survey?: boolean };
+
+function chatStarters(file: DatasetRow): ChatStarter[] {
   const name = file.original_filename || 'this file';
   return [
+    {
+      title: 'Analyse this survey',
+      detail: 'Tables, charts and a draft deck · 3 quick questions',
+      prompt: 'Analyse this survey',
+      survey: true,
+    },
     {
       title: `Summarise ${name}`,
       detail: 'Row count and the columns in this file',
       prompt: `Summarise ${name}.`,
-    },
-    {
-      title: 'Which columns are categorical?',
-      detail: 'A short list from this file',
-      prompt: `Which columns in ${name} are categorical?`,
     },
     {
       title: 'Find the open-end columns',
@@ -2803,9 +2854,13 @@ function EmptyChat({
   onAttach,
   onRemoveAttachment,
   attachError,
+  datasetId,
+  projectHref,
 }: {
   file?: DatasetRow;
   ready: boolean;
+  datasetId?: string;
+  projectHref: string;
   question: string;
   setQuestion: (value: string) => void;
   mode: 'ask' | 'plan' | 'agent';
@@ -2819,6 +2874,18 @@ function EmptyChat({
   attachError: string | null;
 }) {
   const name = file?.original_filename || 'this file';
+  const [surveyChat, setSurveyChat] = useState(false);
+  if (surveyChat && datasetId) {
+    return (
+      <SurveyAnalysisChat
+        datasetId={datasetId}
+        fileName={name}
+        nQuestions={file?.n_cols || undefined}
+        projectHref={projectHref}
+        onAsk={send}
+      />
+    );
+  }
   return (
     <section className="flow-thread chat-stage">
       {!ready ? (
@@ -2849,7 +2916,9 @@ function EmptyChat({
                   key={starter.prompt}
                   className="chat-starter whitespace-normal items-start h-auto"
                   type="button"
-                  onClick={() => send(starter.prompt)}
+                  data-featured={starter.survey ? 'true' : undefined}
+                  disabled={starter.survey && !datasetId}
+                  onClick={() => (starter.survey ? setSurveyChat(true) : send(starter.prompt))}
                 >
                   <span className="chat-starter-mark">
                     <StarterIcon index={index} />
@@ -2943,6 +3012,7 @@ function ChatScreen({
   const file = chatFile(project, datasets);
   const projectHref = project ? `/flow/p/${project.id}` : '/flow';
   const chatProjectId = project?.id || '';
+  const [outputStyle] = useOutputStyle(chatProjectId, project?.output_style);
   const reportPins = useProjectPins(chatProjectId, datasetId ? [datasetId] : []);
 
   const thread = useAgentThread({
@@ -3039,6 +3109,7 @@ function ChatScreen({
     mode,
     setMode,
     send,
+    sendWithRecipe,
     attachments,
     setAttachments,
     attachError,
@@ -3161,6 +3232,46 @@ function ChatScreen({
     return () => recipesAbort.current?.abort();
   }, [loadRecipes]);
 
+  const [starters, setStarters] = useState<{ key: string; name: string; description: string }[]>(
+    []
+  );
+  useEffect(() => {
+    let cancelled = false;
+    void flowJson<{ starters?: { key: string; name: string; description: string }[] }>(
+      '/datasets/recipes/starters'
+    )
+      .then(page => {
+        if (!cancelled) setStarters(page.starters || []);
+      })
+      .catch(() => {
+        if (!cancelled) setStarters([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const addStarter = async (key: string, name: string) => {
+    if (!project) return;
+    setRecipeBusy(`starter:${key}`);
+    setRecipeNote(null);
+    try {
+      await flowJson(`/datasets/recipes/starters/${key}`, {
+        method: 'POST',
+        body: JSON.stringify({ project_id: project.id }),
+      });
+      setRecipeNote({ text: `Added “${name}”. Edit it to fit your team.` });
+      loadRecipes();
+    } catch (err) {
+      setRecipeNote({
+        text: err instanceof Error ? err.message : 'The recipe did not save.',
+        error: true,
+      });
+    } finally {
+      setRecipeBusy('');
+    }
+  };
+
   const saveRecipe = async (name: string, ids: string[]) => {
     if (!project) return;
     if (!ids.length) {
@@ -3175,16 +3286,7 @@ function ChatScreen({
           flowJson<{ op?: string; body?: Record<string, unknown> }>(`/datasets/analysis-runs/${id}`)
         )
       );
-      const ops = runs
-        .filter(run => run.op)
-        .map(run => ({
-          op: 'analysis',
-          analysis_type: run.op,
-          input: 'survey',
-          body: Object.fromEntries(
-            Object.entries(run.body || {}).filter(([key]) => key !== 'dataset_id')
-          ),
-        }));
+      const ops = recipeOpsFromRuns(runs);
       if (!ops.length) throw new Error('This run has no steps Tensr can replay.');
       await flowJson('/datasets/recipes', {
         method: 'POST',
@@ -3216,15 +3318,28 @@ function ChatScreen({
     setRecipeBusy(recipe.recipe_id);
     setRecipeNote(null);
     try {
-      const out = await flowJson<{ run_ids?: string[]; dataset_id?: string }>(
-        `/datasets/recipes/${recipe.recipe_id}/versions/${recipe.version || 1}/run`,
-        { method: 'POST', body: JSON.stringify({ dataset_id: datasetId }) }
-      );
+      const out = await flowJson<{
+        run_ids?: string[];
+        dataset_id?: string;
+        has_instructions?: boolean;
+      }>(`/datasets/recipes/${recipe.recipe_id}/versions/${recipe.version || 1}/run`, {
+        method: 'POST',
+        body: JSON.stringify({ dataset_id: datasetId }),
+      });
       const count = out.run_ids?.length || 0;
+      const label = recipe.name || 'Recipe';
+      // The steps replay the same way every time. Its instructions are for the
+      // assistant, so it is asked to follow them in the chat on this file.
+      const followsInstructions = Boolean(out.has_instructions && recipe.recipe_id);
+      if (followsInstructions && recipe.recipe_id) {
+        sendWithRecipe(recipeRunMessage(label), recipe.recipe_id);
+      }
       setRecipeNote({
-        text: count
-          ? `Ran “${recipe.name || 'Recipe'}” on ${file?.original_filename || 'the open file'}. ${count} output${count === 1 ? '' : 's'} saved.`
-          : `Ran “${recipe.name || 'Recipe'}”. The new working version is on Sources.`,
+        text: followsInstructions
+          ? `Ran “${label}” on ${file?.original_filename || 'the open file'}${count ? `. ${count} output${count === 1 ? '' : 's'} saved` : ''}. Tensr is now following its instructions in the chat.`
+          : count
+            ? `Ran “${label}” on ${file?.original_filename || 'the open file'}. ${count} output${count === 1 ? '' : 's'} saved.`
+            : `Ran “${label}”. The new working version is on Sources.`,
         outputs: count > 0,
       });
     } catch (err) {
@@ -3339,6 +3454,30 @@ function ChatScreen({
                 instructions.
               </p>
             ) : null}
+            {starters
+              .filter(
+                starter =>
+                  !recipes.some(
+                    recipe =>
+                      (recipe.name || '').trim().toLowerCase() === starter.name.toLowerCase()
+                  )
+              )
+              .map(starter => (
+                <Button
+                  key={starter.key}
+                  className="chat-recipe chat-recipe-starter"
+                  type="button"
+                  disabled={Boolean(recipeBusy) || !project}
+                  title={starter.description}
+                  aria-label={`Add the ${starter.name} starter recipe`}
+                  onClick={() => void addStarter(starter.key, starter.name)}
+                >
+                  <span>{starter.name}</span>
+                  <span className="chat-recipe-steps">
+                    {recipeBusy === `starter:${starter.key}` ? 'Adding…' : 'Starter · Add'}
+                  </span>
+                </Button>
+              ))}
           </>
         )}
         {recipeNote ? (
@@ -3383,7 +3522,7 @@ function ChatScreen({
               projectHref={projectHref}
               placeholder={
                 asker
-                  ? 'Ask about reach, profile or how titles compare…'
+                  ? 'Ask about reach, profiles or comparisons…'
                   : 'Ask a follow-up... Type @ to point at a column.'
               }
             />
@@ -3553,20 +3692,23 @@ function ChatScreen({
                         type="button"
                         onClick={() =>
                           void navigator.clipboard.writeText(
-                            documentApa({
-                              title,
-                              op: kind,
-                              summary: takeaway,
-                              base: respondents ? Number(respondents.replace(/,/g, '')) : null,
-                              createdAt: '',
-                              tables: structuredTables,
-                              checks: resultChecks,
-                              script: resultView.script,
-                            })
+                            documentStyled(
+                              {
+                                title,
+                                op: kind,
+                                summary: takeaway,
+                                base: respondents ? Number(respondents.replace(/,/g, '')) : null,
+                                createdAt: '',
+                                tables: structuredTables,
+                                checks: resultChecks,
+                                script: resultView.script,
+                              },
+                              outputStyle
+                            )
                           )
                         }
                       >
-                        Copy APA 7
+                        Copy {OUTPUT_STYLES[outputStyle].label}
                       </Button>
                     ) : null}
                   </div>
@@ -3668,6 +3810,8 @@ function ChatScreen({
           setMode={setMode}
           send={send}
           sourcesHref={`${projectHref}/sources`}
+          datasetId={datasetId}
+          projectHref={projectHref}
           columns={columns}
           attachments={attachments}
           onAttach={attachFiles}
@@ -3892,11 +4036,11 @@ function ResponsesScreen({
       return;
     }
     let cancelled = false;
-    void flowJson<{
+    void fetchDatasetMetadata<{
       columns?: { name?: string; label?: string; role?: string | null }[];
       weight_columns?: string[];
       active_weight_column?: string | null;
-    }>(`/datasets/${datasetId}/metadata`)
+    }>(queryClient, datasetId)
       .then(meta => {
         if (cancelled) return;
         const listed = tableWeightChoices(meta.weight_columns, meta.active_weight_column || '');
@@ -3929,8 +4073,8 @@ function ResponsesScreen({
   }, [datasetId]);
   useEffect(() => {
     if (!project) return;
-    void flowJson<{ sessions?: FlowSession[] }>(`/api/projects/${project.id}/sessions`)
-      .then(page => setSessions(sortSessionsByRecency(page.sessions || [])))
+    void fetchProjectSessions(queryClient, project.id)
+      .then(rows => setSessions(sortSessionsByRecency((rows || []) as FlowSession[])))
       .catch(() => setSessions([]));
   }, [project]);
   const projectFileIds = datasets
@@ -3943,7 +4087,7 @@ function ResponsesScreen({
     // Prefer the named-file path; skip the owner scan while files are still loading.
     if (!projectFileIds && !ready) return;
     const fileIds = projectFileIds ? projectFileIds.split(',') : [];
-    void loadProjectTables(project.id, datasetId, { fileIds })
+    void loadProjectTables(project.id, datasetId, { fileIds, client: queryClient })
       .then(rows =>
         setSpecs(
           rows.map(row => ({
@@ -4240,14 +4384,20 @@ function ResponsesScreen({
     const timers: number[] = [];
     const load = () => {
       attempt += 1;
-      void flowJson<{
+      void fetchColumnValues<{
         counts?: Record<string, number>;
         value_labels?: Record<string, string>;
         missing?: number;
         n?: number;
-      }>(columnValuesRequestPath(datasetId, variableName))
+      }>(queryClient, datasetId, variableName, columnValuesRequestPath(datasetId, variableName))
         .then(page => {
           if (cancelled) return;
+          if (!shouldAcceptColumnValuesPage(page)) {
+            // A soft-failed page must not stay cached: the retry has to hit the API.
+            queryClient.removeQueries({
+              queryKey: projectQueryKeys.columnValues(datasetId, variableName),
+            });
+          }
           if (shouldAcceptColumnValuesPage(page)) {
             fileWideLoadedKeys.current.add(fileKey);
             setColumnCounts(current => ({
@@ -4282,9 +4432,7 @@ function ResponsesScreen({
       return;
     }
     let cancelled = false;
-    void flowJson<ColumnDependencies>(
-      `/datasets/${datasetId}/columns/${encodeURIComponent(variableName)}/dependencies`
-    )
+    void fetchColumnDependencies<ColumnDependencies>(queryClient, datasetId, variableName)
       .then(page => {
         if (!cancelled) setColumnDeps(page);
       })
@@ -5301,7 +5449,10 @@ function ResponsesScreen({
             {side === 'variable' && !codedColumn ? (
               <div className="output-body variable-panel">
                 <div className="flow-muted">
-                  {variablePanelKind(columnMeta(activeName), counts.length)}
+                  {variablePanelKind(
+                    columnMeta(activeName),
+                    filePage ? fileWideCodeCount(filePage, counts.length) : counts.length
+                  )}
                 </div>
                 <h2>{columnMeta(activeName)?.name || activeName}</h2>
                 {columnMeta(activeName)?.label &&
@@ -5633,6 +5784,7 @@ function ReportScreen({
   const [waveFileName, setWaveFileName] = useState('');
   const [waveDatasetId, setWaveDatasetId] = useState('');
   const [waveMovers, setWaveMovers] = useState<WaveMover[]>([]);
+  const [waveDifference, setWaveDifference] = useState<WaveDifference | null>(null);
   const [waveChoosing, setWaveChoosing] = useState(false);
   const fileStampsAttempted = useRef('');
   const [audienceNames, setAudienceNames] = useState<string[]>([]);
@@ -5826,13 +5978,13 @@ function ReportScreen({
       // Paint the Report editor shell before tabulating every live spec.
       // Unbounded parallel GETs were keeping the skeleton up for 40s+.
       setPhase('ready');
-      const meta = await flowJson<{
+      const meta = await fetchDatasetMetadata<{
         columns?: {
           name?: string;
           label?: string;
           value_labels?: Record<string, string> | null;
         }[];
-      }>(`/datasets/${datasetId}/metadata`).catch(() => ({ columns: [] }));
+      }>(queryClient, datasetId).catch(() => ({ columns: [] }));
       if (!live) return;
       const questions = (meta.columns || []).map(column => ({
         name: column.name || '',
@@ -5857,7 +6009,17 @@ function ReportScreen({
         }))
       );
       let openFailed = false;
-      const opened = liveRows.length
+      // Books already in the shared cache (fresh, not invalidated) cost no request; only
+      // the rest go to tables/open, and what comes back is cached per file + spec.
+      const { cached: cachedBooks, missing: uncachedRows } = splitCachedTableBooks(
+        queryClient,
+        liveRows.map(row => ({
+          ...row,
+          specId: String(row.spec_id || ''),
+          datasetId: String(row.dataset_id || datasetId),
+        }))
+      );
+      const opened = uncachedRows.length
         ? await flowJson<{
             tables?: {
               ok?: boolean;
@@ -5868,7 +6030,7 @@ function ReportScreen({
           }>(`/datasets/projects/${projectId}/tables/open`, {
             method: 'POST',
             body: JSON.stringify({
-              tables: liveRows.map(row => ({
+              tables: uncachedRows.map(row => ({
                 spec_id: row.spec_id,
                 dataset_id: row.dataset_id,
               })),
@@ -5885,11 +6047,14 @@ function ReportScreen({
           .filter(item => item.stale && item.spec_id)
           .map(item => String(item.spec_id))
       );
-      const byId = new Map(
-        (opened?.tables || [])
-          .filter(item => item.ok && item.book && item.spec_id)
-          .map(item => [String(item.spec_id), item.book as Record<string, unknown>])
-      );
+      const byId = new Map<string, Record<string, unknown>>(cachedBooks);
+      for (const item of opened?.tables || []) {
+        if (!item.ok || !item.book || !item.spec_id) continue;
+        const specId = String(item.spec_id);
+        byId.set(specId, item.book as Record<string, unknown>);
+        const source = uncachedRows.find(row => row.specId === specId);
+        if (source) seedTableBook(queryClient, source.datasetId, specId, item.book);
+      }
       const rows = liveRows
         .filter(row => !staleFromOpen.has(String(row.spec_id || '')))
         .map(row => ({
@@ -5904,12 +6069,7 @@ function ReportScreen({
         row => {
           const cached = byId.get(row.id);
           if (cached) return Promise.resolve(cached);
-          return flowJson<Record<string, unknown>>(`/datasets/${row.datasetId}/tables/${row.id}`, {
-            signal: AbortSignal.timeout(30_000),
-          }).then(async body => {
-            const { resolveTablePayload } = await import('@/lib/tables-async');
-            return resolveTablePayload(body);
-          });
+          return fetchTableBook(queryClient, row.datasetId, row.id, { timeoutMs: 30_000 });
         },
         { concurrency: 4 }
       );
@@ -5996,7 +6156,9 @@ function ReportScreen({
 
   useEffect(() => {
     if (!refreshKey) return;
-    void invalidateProjectOverview(queryClient, projectId);
+    // An explicit refresh also drops the cached table books, so the one refetch is current.
+    if (datasetId) void invalidateDatasetTables(queryClient, datasetId, { projectId });
+    else void invalidateProjectOverview(queryClient, projectId);
     if (datasetId) void invalidateReportDocument(queryClient, datasetId);
   }, [refreshKey, queryClient, projectId, datasetId]);
 
@@ -6541,6 +6703,7 @@ function ReportScreen({
             }
             audienceLabel={audienceNames[0] || undefined}
             movers={waveMovers}
+            difference={waveDifference}
             choosingFile={waveChoosing}
             onPickFile={async file => {
               if (!isAcceptedUploadExtension(file.name)) {
@@ -6570,11 +6733,13 @@ function ReportScreen({
                 setWaveFileName(file.name);
                 setWaveDatasetId(nextDatasetId);
                 setWaveMovers([]);
+                setWaveDifference(null);
                 // Pre-build movers from matched tables on both waves (Paper 8b sidebar).
                 if (exportFileId && nextDatasetId) {
                   const preview = await flowJson<{
                     movers?: WaveMover[];
                     build_ready?: boolean;
+                    difference?: WaveDifference | null;
                   }>(`/datasets/${exportFileId}/export/deck/movers-preview`, {
                     method: 'POST',
                     body: JSON.stringify({
@@ -6585,6 +6750,7 @@ function ReportScreen({
                   if (preview && Array.isArray(preview.movers)) {
                     setWaveMovers(preview.movers);
                   }
+                  if (preview?.difference) setWaveDifference(preview.difference);
                 }
               } catch (err) {
                 setError(
@@ -6819,6 +6985,7 @@ function ReportScreen({
                   setWaveFileName('');
                   setWaveDatasetId('');
                   setWaveMovers([]);
+                  setWaveDifference(null);
                   setWaveChoosing(false);
                   if (exportFileId) {
                     void flowJson<{

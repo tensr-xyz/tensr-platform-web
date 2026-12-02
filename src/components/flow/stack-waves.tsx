@@ -342,6 +342,43 @@ export function overlapsAny(columns: WaveColumn[], references: WaveColumn[][]): 
   return references.some(reference => sharedColumnShare(columns, reference) >= 0.5);
 }
 
+/**
+ * Uploads from other projects the stack dialog lists. A file is hidden only when we know it
+ * can't belong: its project is archived or gone, or its columns and this project's columns are
+ * both known and barely overlap. Anything not yet known stays listed, so the list never empties
+ * because a lookup was slow, failed, or the project has no uploads of its own.
+ */
+export function otherProjectFiles({
+  files,
+  picked,
+  references,
+  columnsById,
+  projectNames,
+  projectInfo,
+  lookupsDone,
+}: {
+  files: StackFile[];
+  picked: string[];
+  references: WaveColumn[][];
+  columnsById: Record<string, WaveColumn[]>;
+  projectNames: Record<string, string>;
+  projectInfo: Record<string, { name: string; active: boolean }>;
+  lookupsDone: boolean;
+}): StackFile[] {
+  return files.filter(row => {
+    const id = datasetRowId(row);
+    // A picked file always stays listed so it can be unticked.
+    if (picked.includes(id)) return true;
+    const projectId = row.project_id || '';
+    const named = projectId in projectNames;
+    const info = projectInfo[projectId];
+    if (!named && lookupsDone && info && !info.active) return false;
+    const columns = columnsById[id];
+    if (!columns || !references.length) return true;
+    return overlapsAny(columns, references);
+  });
+}
+
 /** Original uploads first: this project's, then the ones in your other projects. */
 export function stackCandidates(datasets: StackFile[], projectId: string) {
   const uploads = datasets.filter(
@@ -514,31 +551,17 @@ export function StackWaves({
   const references = (picked.length ? picked : here.map(row => datasetRowId(row)))
     .map(id => columnsById[id])
     .filter((list): list is WaveColumn[] => Boolean(list));
-  const elsewhere = dedupeUploads(
-    candidates.elsewhere.filter(row => {
-      const id = row.project_id || '';
-      const known = id in projectNames || projectInfo[id]?.active;
-      const columns = columnsById[datasetRowId(row)];
-      // A picked file always stays listed so it can be unticked.
-      if (picked.includes(datasetRowId(row))) return true;
-      // Wait until this project's columns are known, then require column overlap.
-      return (
-        Boolean(known) &&
-        Boolean(columns) &&
-        Boolean(references.length) &&
-        overlapsAny(columns!, references)
-      );
+  const otherShown = dedupeUploads(
+    otherProjectFiles({
+      files: candidates.elsewhere,
+      picked,
+      references,
+      columnsById,
+      projectNames,
+      projectInfo,
+      lookupsDone,
     })
   );
-  const otherShown = lookupsDone
-    ? elsewhere
-    : dedupeUploads(
-        candidates.elsewhere.filter(row => {
-          const id = row.project_id || '';
-          if (projectInfo[id] && !projectInfo[id].active && !(id in projectNames)) return false;
-          return true;
-        })
-      );
 
   useEffect(() => {
     if (picked.length || here.length < 2) return;

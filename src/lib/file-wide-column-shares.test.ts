@@ -5,6 +5,7 @@ import {
   missingRowsCaption,
   percentOfBase,
   rowsFromFileWideCounts,
+  fileWideCodeCount,
   shouldAcceptColumnValuesPage,
   variableShareCaption,
 } from './file-wide-column-shares';
@@ -73,5 +74,40 @@ describe('file-wide column shares (TEN-148)', () => {
     expect(rowsFromFileWideCounts({ counts: { '—': 9, Taste: 3 } })).toEqual([
       { label: 'Taste', count: 3 },
     ]);
+  });
+});
+
+describe('fileWideCodeCount', () => {
+  const many = (n: number) =>
+    Object.fromEntries(Array.from({ length: n }, (_, i) => [String(i + 1), 10 + i]));
+
+  it('counts every code, not just the rows shown', () => {
+    expect(fileWideCodeCount({ counts: many(12) })).toBe(12);
+    expect(rowsFromFileWideCounts({ counts: many(12) }).length).toBe(8);
+    expect(fileWideCodeCount({ counts: many(30) })).toBe(30);
+    expect(fileWideCodeCount({ counts: many(3) })).toBe(3);
+  });
+
+  it('merges codes that share a label and skips blanks', () => {
+    expect(
+      fileWideCodeCount({
+        counts: { '1': 5, '2': 4, '3': 2, '—': 9 },
+        value_labels: { '1': 'Yes', '2': 'Yes', '3': 'No' },
+      })
+    ).toBe(2);
+  });
+
+  it('includes labelled codes nobody picked', () => {
+    expect(
+      fileWideCodeCount({
+        counts: { '1': 5 },
+        value_labels: { '1': 'A', '2': 'B', '3': 'C', '4': 'D' },
+      })
+    ).toBe(4);
+  });
+
+  it('falls back when there are no whole-file counts', () => {
+    expect(fileWideCodeCount(null, 5)).toBe(5);
+    expect(fileWideCodeCount({}, 0)).toBe(0);
   });
 });

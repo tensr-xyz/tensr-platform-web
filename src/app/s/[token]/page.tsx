@@ -11,6 +11,7 @@ import { flowJson } from '@/lib/flow-api';
 import {
   fetchPublicShare,
   fetchPublicShareView,
+  isEmbeddedOpen,
   recalledSharePassword,
   rememberSharePassword,
   savePublicShareView,
@@ -65,6 +66,7 @@ export default function PublicSharePage() {
   const [passwordDraft, setPasswordDraft] = useState('');
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [passwordError, setPasswordError] = useState('');
+  const [embedded, setEmbedded] = useState(false);
 
   useEffect(() => {
     if (!token) {
@@ -74,7 +76,9 @@ export default function PublicSharePage() {
     }
     let live = true;
     const remembered = recalledSharePassword(token);
-    fetchPublicShare(token, remembered || undefined)
+    const embeddedOpen = isEmbeddedOpen();
+    setEmbedded(embeddedOpen);
+    fetchPublicShare(token, remembered || undefined, { embedded: embeddedOpen })
       .then(body => {
         if (!live) return;
         setPayload(body);
@@ -124,7 +128,7 @@ export default function PublicSharePage() {
     }
     setPasswordBusy(true);
     setPasswordError('');
-    void unlockPublicShare(token, password)
+    void unlockPublicShare(token, password, { embedded })
       .then(body => {
         rememberSharePassword(token, password);
         setSharePassword(password);
@@ -242,6 +246,7 @@ export default function PublicSharePage() {
     return (
       <PublicShareViewer
         token={token}
+        embedded={embedded}
         payload={payload}
         controls={controls}
         savedViews={savedViews}
@@ -281,6 +286,7 @@ export default function PublicSharePage() {
   return (
     <PublicShareViewer
       token={token}
+      embedded={embedded}
       payload={payload}
       controls={controls}
       savedViews={savedViews}

@@ -26,6 +26,8 @@ const PALETTE_HINTS: Record<string, string> = {
     'Excel-style pivot of counts, sums, means, and percents. Same weights and letters as a banner.',
   Conjoint:
     'Choice-based conjoint. CBC, MNL, or individual utilities, with part-worths and willingness to pay.',
+  'Full survey analysis':
+    'One run: data check, tables of the key questions by your groups, open-end codes and a draft Report.',
   MaxDiff: 'Best-worst design and scores: counts, logit, and 0-100 rescaled scores.',
 };
 
@@ -183,23 +185,25 @@ export function getAllAnalysisItems(): AnalysisItem[] {
           analysisKey: op,
           component,
           searchBlob:
-            menuName === 'Custom Tables'
-              ? 'banner custom tables stub nested banner crosstab cross-tab cross tab xtab'
-              : menuName === 'Banner Book'
-                ? 'banner book crosstab cross-tab cross tab xtab'
-                : menuName === 'Rake Weights'
-                  ? 'rake raking ipf weight cases rim'
-                  : menuName === 'Cell weighting'
-                    ? 'poststratify cell weighting post-stratification'
-                    : menuName === 'Export R script'
-                      ? 'r script haven sav pipeline export'
-                      : menuName === 'Save as recipe'
-                        ? 'save recipe analysis history'
-                        : menuName === 'Recipes'
-                          ? 'recipes run on this dataset export r script'
-                          : menuName === 'Merge Datasets'
-                            ? 'merge datasets stack append add cases add rows join'
-                            : undefined,
+            menuName === 'Full survey analysis'
+              ? 'analyse this survey analyze whole survey research agent one click first pass report'
+              : menuName === 'Custom Tables'
+                ? 'banner custom tables stub nested banner crosstab cross-tab cross tab xtab'
+                : menuName === 'Banner Book'
+                  ? 'banner book crosstab cross-tab cross tab xtab'
+                  : menuName === 'Rake Weights'
+                    ? 'rake raking ipf weight cases rim'
+                    : menuName === 'Cell weighting'
+                      ? 'poststratify cell weighting post-stratification'
+                      : menuName === 'Export R script'
+                        ? 'r script haven sav pipeline export'
+                        : menuName === 'Save as recipe'
+                          ? 'save recipe analysis history'
+                          : menuName === 'Recipes'
+                            ? 'recipes run on this dataset export r script'
+                            : menuName === 'Merge Datasets'
+                              ? 'merge datasets stack append add cases add rows join'
+                              : undefined,
           hint: PALETTE_HINTS[menuName],
         });
       }

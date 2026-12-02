@@ -241,18 +241,70 @@ function chartToHtmlSnippet(chart: NonNullable<AnalysisReport['chart']>): string
         nodeLabels ? `: ${nodeLabels}` : ''
       }.</p></figure>`;
   }
+  if (chart.kind === 'funnel') {
+    const max = Math.max(...chart.values.map(v => Math.max(0, Number(v) || 0)), 1);
+    const rows = chart.stages
+      .map((stage, i) => {
+        const v = Math.max(0, Number(chart.values[i] ?? 0));
+        const w = Math.max(4, Math.round((v / max) * 100));
+        const pct = Math.abs(v - Math.round(v)) < 0.05 ? `${Math.round(v)}%` : `${v.toFixed(1)}%`;
+        return `<div style="display:flex;align-items:center;gap:8px;margin:4px 0">
+          <span style="width:110px;text-align:right;font-size:12px;color:#64748b">${escHtml(stage)}</span>
+          <div style="flex:1;display:flex;justify-content:center"><div style="height:16px;width:${w}%;background:#2563eb;opacity:${Math.max(0.35, 1 - i * 0.15)};border-radius:2px"></div></div>
+          <span style="width:48px;font-size:12px;color:#52525b">${pct}</span>
+        </div>`;
+      })
+      .join('');
+    return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600;margin-bottom:0.5rem">${title}</figcaption>
+      <div>${rows}</div></figure>`;
+  }
+  if (chart.kind === 'heatmap') {
+    const flat = chart.values.flat();
+    const lo = Math.min(...flat, 0);
+    const hi = Math.max(...flat, 1);
+    const span = hi - lo || 1;
+    const head = chart.columns
+      .map(col => `<th style="font-size:12px;color:#64748b;padding:4px 8px">${escHtml(col)}</th>`)
+      .join('');
+    const body = chart.rows
+      .map((row, ri) => {
+        const cells = chart.columns
+          .map((_, ci) => {
+            const v = Number(chart.values[ri]?.[ci] ?? 0);
+            const t = (v - lo) / span;
+            const letter = String(chart.letters?.[ri]?.[ci] || '').trim();
+            const pct =
+              Math.abs(v - Math.round(v)) < 0.05 ? `${Math.round(v)}%` : `${v.toFixed(1)}%`;
+            return `<td style="text-align:center;padding:6px 8px;font-size:12px;background:rgba(37,99,235,${(0.08 + 0.87 * t).toFixed(2)});color:${t > 0.55 ? '#fff' : '#18181b'}">${pct}${letter ? ` ${escHtml(letter)}` : ''}</td>`;
+          })
+          .join('');
+        return `<tr><th style="text-align:right;font-size:12px;color:#64748b;padding:4px 8px">${escHtml(row)}</th>${cells}</tr>`;
+      })
+      .join('');
+    return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600;margin-bottom:0.5rem">${title}</figcaption>
+      <table style="border-collapse:collapse"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table></figure>`;
+  }
   if (
     chart.kind === 'bar_grouped' ||
     chart.kind === 'bar_stacked' ||
     chart.kind === 'bar_stacked_100' ||
     chart.kind === 'bar_horizontal' ||
     chart.kind === 'bar' ||
-    chart.kind === 'line'
+    chart.kind === 'line' ||
+    chart.kind === 'area' ||
+    chart.kind === 'area_stacked' ||
+    chart.kind === 'area_stacked_100'
   ) {
     const series = chart.series?.[0];
     const values = series?.values ?? [];
     const max = Math.max(...values.map(v => Math.abs(Number(v) || 0)), 1);
-    if (chart.kind === 'line' && chart.categories?.length) {
+    if (
+      (chart.kind === 'line' ||
+        chart.kind === 'area' ||
+        chart.kind === 'area_stacked' ||
+        chart.kind === 'area_stacked_100') &&
+      chart.categories?.length
+    ) {
       const pts = chart.categories
         .map((cat, i) => {
           const v = Number(values[i] ?? 0);

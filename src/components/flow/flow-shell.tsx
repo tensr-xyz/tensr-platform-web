@@ -31,8 +31,16 @@ import {
 import { moveDatasetToProject } from '@/components/flow/move-dataset';
 import { UploadPrepCard } from '@/components/flow/upload-prep-card';
 import type { PrepProposal } from '@/components/flow/upload-prep';
-import { ConnectQualtricsDialog } from '@/components/flow/connect-qualtrics-dialog';
-import { ACCEPTED_UPLOAD_ACCEPT, isAcceptedUploadExtension } from '@/lib/accepted-upload-types';
+import { SaveTemplateDialog } from '@/components/flow/save-template-dialog';
+import { ConnectSurveyDialog } from '@/components/flow/connect-survey-dialog';
+import {
+  ACCEPTED_UPLOAD_ACCEPT,
+  ACCEPTED_UPLOAD_SHORT_LABEL,
+  isAcceptedUploadExtension,
+  uploadRejectionMessage,
+} from '@/lib/accepted-upload-types';
+import { importNoteFrom, type ImportNote } from '@/lib/import-note';
+import { ImportNoteCard } from '@/components/flow/import-note-card';
 import { flowJson, type FlowProject } from '@/lib/flow-api';
 import {
   applyUploadPrep,
@@ -45,7 +53,6 @@ import { formatApiErrorMessage } from '@/lib/api-error';
 import {
   BLANK_START_OPTION,
   copySetupDisclosureLabel,
-  defaultTemplateName,
   flattenStartOptions,
   parseStartSelection,
   partitionStartOptions,
@@ -747,12 +754,15 @@ export function NewProjectDialog({
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [proposal, setProposal] = useState<{ id: string; prep: PrepProposal } | null>(null);
+  const [importNote, setImportNote] = useState<{ fileName: string; note: ImportNote } | null>(null);
   const [qualtricsOpen, setQualtricsOpen] = useState(false);
   const [startKey, setStartKey] = useState('blank');
   const [startOptions, setStartOptions] = useState<ProjectStartOption[]>([BLANK_START_OPTION]);
   const [copySetupOpen, setCopySetupOpen] = useState(false);
   const [thenNote, setThenNote] = useState('');
   const [templateNote, setTemplateNote] = useState('');
+  const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
+  const [removingTemplate, setRemovingTemplate] = useState<string | null>(null);
   const createdProjectId = useRef<string | null>(null);
   const uploadedDataset = useRef<RememberedUpload | null>(null);
   const pendingQualtricsId = useRef<string | null>(null);
@@ -813,10 +823,13 @@ export function NewProjectDialog({
     setError('');
     setProgress(null);
     setProposal(null);
+    setImportNote(null);
     setQualtricsOpen(false);
     setStartKey('blank');
     setCopySetupOpen(false);
     setTemplateNote('');
+    setSaveTemplateOpen(false);
+    setRemovingTemplate(null);
     createdProjectId.current = null;
     uploadedDataset.current = null;
     pendingQualtricsId.current = null;
@@ -843,21 +856,25 @@ export function NewProjectDialog({
     return id;
   };
 
-  const saveSourceAsTemplate = async () => {
-    if (!canSaveSourceTemplate || !startSource.source_id) return;
+  const refreshStartOptions = async () => {
+    const page = await flowJson<ProjectStartOptions>('/api/projects/start-options');
+    setStartOptions(flattenStartOptions(page));
+    setThenNote(page.then_note || '');
+  };
+
+  const removeTemplate = async (option: ProjectStartOption) => {
+    if (!option.id) return;
     setBusy(true);
     setError('');
     setTemplateNote('');
     try {
-      const label = defaultTemplateName(selectedStart.name || selectedStart.title);
-      await flowJson(`/api/projects/${startSource.source_id}/save-as-template`, {
-        method: 'POST',
-        body: JSON.stringify({ name: label }),
-      });
-      setTemplateNote(`Saved “${label}” as a team template.`);
-      const page = await flowJson<ProjectStartOptions>('/api/projects/start-options');
-      setStartOptions(flattenStartOptions(page));
-      setThenNote(page.then_note || '');
+      await flowJson(`/api/projects/templates/${option.id}`, { method: 'DELETE' });
+      if (startKey === startSelectionKey(option)) setStartKey('blank');
+      setRemovingTemplate(null);
+      setTemplateNote(
+        `Removed “${option.name || option.title}”. Projects already started from it keep their setup.`
+      );
+      await refreshStartOptions();
     } catch (err) {
       setError(formatApiErrorMessage(err));
     } finally {
@@ -874,7 +891,7 @@ export function NewProjectDialog({
       if (choice === 'upload') {
         if (!file) throw new Error('Choose a file to upload, or skip for now.');
         if (!isAcceptedUploadExtension(file.name)) {
-          throw new Error('Use a .sav, .zsav, .dta, CSV, TSV, Excel, Triple-S, or Parquet file.');
+          throw new Error(uploadRejectionMessage(file.name));
         }
       }
       if (choice === 'existing' && !existing) throw new Error('Pick a dataset, or skip for now.');
@@ -895,6 +912,8 @@ export function NewProjectDialog({
           if (!token) throw new Error('Sign in again to upload a file.');
           const uploaded = await uploadDatasetFile(file, token, 'workspace', setProgress);
           datasetId = uploaded.dataset_id;
+          const note = importNoteFrom(uploaded.import_note);
+          if (note) setImportNote({ fileName: file.name, note });
           if (uploaded.prep && typeof uploaded.prep === 'object') {
             uploadedPrep = uploaded.prep as PrepProposal;
           }
@@ -1039,19 +1058,52 @@ export function NewProjectDialog({
                     ) : null}
                     {teamTemplates.map(option => {
                       const key = startSelectionKey(option);
+                      const confirming = removingTemplate === key;
                       return (
-                        <Button
-                          key={key}
-                          type="button"
-                          role="radio"
-                          aria-checked={startKey === key}
-                          className="new-project-choice"
-                          data-active={startKey === key}
-                          onClick={() => setStartKey(key)}
-                        >
-                          <strong>{option.title}</strong>
-                          <span>{option.blurb}</span>
-                        </Button>
+                        <div key={key} className="new-project-template-row">
+                          <Button
+                            type="button"
+                            role="radio"
+                            aria-checked={startKey === key}
+                            className="new-project-choice"
+                            data-active={startKey === key}
+                            onClick={() => setStartKey(key)}
+                          >
+                            <strong>{option.title}</strong>
+                            <span>{option.blurb}</span>
+                          </Button>
+                          {confirming ? (
+                            <span className="new-project-template-confirm">
+                              <span className="flow-muted">Remove this template?</span>
+                              <Button
+                                type="button"
+                                className="flow-btn"
+                                disabled={busy}
+                                onClick={() => void removeTemplate(option)}
+                              >
+                                Remove
+                              </Button>
+                              <Button
+                                type="button"
+                                className="flow-btn"
+                                disabled={busy}
+                                onClick={() => setRemovingTemplate(null)}
+                              >
+                                Keep
+                              </Button>
+                            </span>
+                          ) : (
+                            <Button
+                              type="button"
+                              className="new-project-template-remove"
+                              aria-label={`Remove template ${option.name || option.title}`}
+                              disabled={busy}
+                              onClick={() => setRemovingTemplate(key)}
+                            >
+                              Remove
+                            </Button>
+                          )}
+                        </div>
                       );
                     })}
                   </div>
@@ -1065,57 +1117,64 @@ export function NewProjectDialog({
                 {templateNote ? <p className="flow-muted">{templateNote}</p> : null}
               </div>
             ) : proposal ? (
-              <UploadPrepCard
-                proposal={proposal.prep}
-                fileName={file?.name || ''}
-                applying={busy}
-                onApply={kept => {
-                  const bearer = getStytchBearerForTensrApi();
-                  const projectId = createdProjectId.current;
-                  if (!bearer || !projectId) {
-                    setError('Sign in again to prepare the file.');
-                    return;
-                  }
-                  setBusy(true);
-                  void applyUploadPrep(proposal.id, bearer, kept)
-                    .then(saved =>
-                      moveDatasetToProject(projectId, saved.dataset_id).then(() => saved.dataset_id)
-                    )
-                    .then(async datasetId => {
-                      await flowJson(`/api/projects/${projectId}`, {
-                        method: 'PATCH',
-                        body: JSON.stringify({ active_dataset_id: datasetId }),
-                      });
-                      await onCreated();
-                      onOpenChange(false);
-                      reset();
-                      router.push(`/flow/p/${projectId}/sources`);
-                    })
-                    .catch(err => setError(formatApiErrorMessage(err)))
-                    .finally(() => setBusy(false));
-                }}
-                onSkip={() => {
-                  const bearer = getStytchBearerForTensrApi();
-                  const projectId = createdProjectId.current;
-                  if (bearer) void skipUploadPrep(proposal.id, bearer);
-                  onOpenChange(false);
-                  reset();
-                  if (projectId) router.push(`/flow/p/${projectId}/sources`);
-                }}
-              />
+              <>
+                {importNote ? (
+                  <ImportNoteCard
+                    fileName={importNote.fileName}
+                    note={importNote.note}
+                    onDismiss={() => setImportNote(null)}
+                  />
+                ) : null}
+                <UploadPrepCard
+                  proposal={proposal.prep}
+                  fileName={file?.name || ''}
+                  applying={busy}
+                  onApply={kept => {
+                    const bearer = getStytchBearerForTensrApi();
+                    const projectId = createdProjectId.current;
+                    if (!bearer || !projectId) {
+                      setError('Sign in again to prepare the file.');
+                      return;
+                    }
+                    setBusy(true);
+                    void applyUploadPrep(proposal.id, bearer, kept)
+                      .then(saved =>
+                        moveDatasetToProject(projectId, saved.dataset_id).then(
+                          () => saved.dataset_id
+                        )
+                      )
+                      .then(async datasetId => {
+                        await flowJson(`/api/projects/${projectId}`, {
+                          method: 'PATCH',
+                          body: JSON.stringify({ active_dataset_id: datasetId }),
+                        });
+                        await onCreated();
+                        onOpenChange(false);
+                        reset();
+                        router.push(`/flow/p/${projectId}/sources`);
+                      })
+                      .catch(err => setError(formatApiErrorMessage(err)))
+                      .finally(() => setBusy(false));
+                  }}
+                  onSkip={() => {
+                    const bearer = getStytchBearerForTensrApi();
+                    const projectId = createdProjectId.current;
+                    if (bearer) void skipUploadPrep(proposal.id, bearer);
+                    onOpenChange(false);
+                    reset();
+                    if (projectId) router.push(`/flow/p/${projectId}/sources`);
+                  }}
+                />
+              </>
             ) : (
               <div className="new-project-data">
                 {(
                   [
-                    [
-                      'upload',
-                      'Upload a file',
-                      '.sav, .zsav, .dta, CSV, TSV, Excel, Triple-S or Parquet',
-                    ],
+                    ['upload', 'Upload a file', ACCEPTED_UPLOAD_SHORT_LABEL.replaceAll(' ', ', ')],
                     [
                       'qualtrics',
-                      'Connect Qualtrics',
-                      'Pull responses and labels with an API token',
+                      'Pull from a survey platform',
+                      'Qualtrics, SurveyMonkey, Forsta or Alchemer',
                     ],
                     ['existing', 'Use a dataset you have', 'Moves it into this project'],
                     ['skip', 'Skip for now', 'Add data later from Sources'],
@@ -1183,7 +1242,7 @@ export function NewProjectDialog({
                 type="button"
                 className="new-project-save-template"
                 disabled={busy || !canSaveSourceTemplate}
-                onClick={() => void saveSourceAsTemplate()}
+                onClick={() => setSaveTemplateOpen(true)}
               >
                 Save this project as a template
               </Button>
@@ -1230,10 +1289,19 @@ export function NewProjectDialog({
           </div>
         </DialogContent>
       </Dialog>
-      <ConnectQualtricsDialog
+      <SaveTemplateDialog
+        open={saveTemplateOpen}
+        onOpenChange={setSaveTemplateOpen}
+        projectId={startSource.source_kind === 'project' ? startSource.source_id : null}
+        projectName={selectedStart.name || selectedStart.title}
+        onSaved={() => {
+          setTemplateNote('');
+          void refreshStartOptions().catch(() => undefined);
+        }}
+      />
+      <ConnectSurveyDialog
         open={qualtricsOpen}
         onOpenChange={setQualtricsOpen}
-        title="Connect Qualtrics"
         onPulled={async result => {
           pendingQualtricsId.current = result.dataset_id;
           setChoice('qualtrics');

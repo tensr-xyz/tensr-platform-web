@@ -1,6 +1,7 @@
 import {
   aiDisabledMessage,
   isAiEnabled,
+  updateFolderAiEnabled,
   updateOrganizationAiEnabled,
   updateProjectAiEnabled,
 } from './ai-controls';
@@ -53,5 +54,35 @@ describe('ai controls client', () => {
         body: JSON.stringify({ ai_enabled: false }),
       })
     );
+  });
+});
+
+describe('folder AI switch', () => {
+  const originalFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  it.each([false, true])('patches the folder with ai_enabled %s', async enabled => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ folder: { id: 'f1', ai_enabled: enabled } }),
+    }) as unknown as typeof fetch;
+    const result = await updateFolderAiEnabled('f1', enabled, 'tok');
+    expect(result.ai_enabled).toBe(enabled);
+    expect(global.fetch).toHaveBeenCalledWith(
+      expect.stringContaining('/api/project-folders/f1'),
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ ai_enabled: enabled }) })
+    );
+  });
+
+  it('surfaces the server message and names the folder scope', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 403,
+      text: async () => 'Owner role required',
+    }) as unknown as typeof fetch;
+    await expect(updateFolderAiEnabled('f1', false, 'tok')).rejects.toThrow('Owner role required');
+    expect(aiDisabledMessage('folder')).toContain('folder');
   });
 });

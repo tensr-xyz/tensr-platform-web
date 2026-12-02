@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import type { RecipeReferenceFile, SavedRecipe } from '@/lib/api-client';
@@ -107,6 +107,9 @@ export function RecipeEditorDialog({
       >
         <div className="flow-modal-head">
           <DialogTitle className="recipe-editor-eyebrow">Recipes → Edit recipe</DialogTitle>
+          <DialogDescription id="recipe-editor-note" className="sr-only">
+            Edit the instructions and reference files Tensr uses every time this recipe runs.
+          </DialogDescription>
           <Input
             className="recipe-editor-title"
             value={name}
@@ -120,8 +123,9 @@ export function RecipeEditorDialog({
           <div className="recipe-editor-block">
             <div className="recipe-editor-label">Steps</div>
             {steps.length === 0 ? (
-              <p id="recipe-editor-note" className="recipe-editor-empty">
-                This recipe has no steps yet. Save a run first, then add instructions here.
+              <p className="recipe-editor-empty">
+                This recipe has no steps yet. Its instructions still apply when you pick it in the
+                chat.
               </p>
             ) : (
               <ul className="recipe-editor-steps">

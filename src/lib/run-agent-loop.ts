@@ -4,6 +4,7 @@ import { chartFromAnalysisEnvelope } from '@/lib/agent-chart-from-dataset';
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import type { AgentMode } from '@/stores/agent-mode-store';
 import type { Tab } from '@/stores/tabs-store';
+import type { TableCheckReport } from '@/lib/dataset-data-ops';
 import { downloadsFromToolResults } from '@/lib/excel-download';
 import { getDatasetIdFromTab } from '@/lib/workspace-dataset';
 import type {
@@ -82,7 +83,17 @@ export type AgentLoopResponse = {
   execution_trace?: string;
   /** Compact memory of this turn when tools ran. */
   turn_state?: Record<string, unknown>;
+  /** Recipes the assistant followed this turn: the team house style and any recipe picked. */
+  recipes_used?: Array<{ recipe_id: string; version?: number; name: string; role?: string }>;
+  /** Next steps the server chose for this turn (e.g. clean-ups after a prep check). */
+  next_steps?: Array<{ label?: string; prompt?: string }>;
   session_id?: string;
+  /** Attached decks, reports or table exports, checked against the open data (Paper 10b). */
+  table_check?: {
+    dataset_id: string;
+    dataset_name?: string;
+    reports: TableCheckReport[];
+  };
 };
 
 export type AgentLoopAttachment = {
@@ -105,6 +116,11 @@ export type RunAgentLoopParams = {
   approvedToolCalls?: AgentLoopApprovedToolCall[] | null;
   attachments?: AgentLoopAttachment[] | null;
   agentVersion?: 'v1' | 'v2';
+  /** A saved recipe picked for this turn; its instructions guide the answer. */
+  recipeId?: string | null;
+  /** A model and effort picked for this turn; the server ignores unlisted values. */
+  model?: string | null;
+  effort?: string | null;
   sessionId?: string | null;
   resume?: boolean;
   approvedBatch?: { batch: unknown; mac: string } | null;
@@ -184,6 +200,9 @@ export async function runAgentLoop(params: RunAgentLoopParams): Promise<AgentLoo
           approvedToolCalls: params.approvedToolCalls ?? null,
           attachments: params.attachments ?? null,
           agentVersion: params.agentVersion,
+          recipeId: params.recipeId ?? null,
+          model: params.model ?? null,
+          effort: params.effort ?? null,
           sessionId: liveSessionId,
           resume: params.resume,
           approvedBatch: params.approvedBatch,

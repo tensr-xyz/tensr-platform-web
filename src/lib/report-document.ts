@@ -1,5 +1,6 @@
 /** Report document: pages with positioned live objects (slide editor engine). */
 
+import { DEFAULT_OUTPUT_LANGUAGE, normalizeOutputLanguage } from '@/lib/output-labels';
 import {
   getPageLayout,
   normalizeReportTheme,
@@ -52,7 +53,10 @@ export type TextBoxStyle = {
   listIndent: number;
 };
 
-export type TextBindingKind = 'sample_size' | 'page_number' | 'cell';
+export type TextBindingKind = 'sample_size' | 'page_number' | 'cell' | 'commentary';
+
+/** Why a live text object is flagged, in the words the reader sees. */
+export type TextBindingReason = 'numbers_changed' | 'source_missing' | 'value_missing';
 
 /** Live text bound to a table base, page index, or one cell. */
 export type TextBinding = {
@@ -68,6 +72,9 @@ export type TextBinding = {
   prefix: string | null;
   suffix: string | null;
   stale: boolean;
+  reason: TextBindingReason | null;
+  /** Commentary follows its table by itself; a base line was added automatically. */
+  auto: boolean;
   fingerprint: string | null;
 };
 
@@ -108,6 +115,8 @@ export type ReportObject = {
   tableStyle: TableStyle;
   tableRules: TableRule[];
   tableEdits: TableEdits;
+  /** Table-only language override for built-in labels; blank follows the report. */
+  outputLanguage?: string;
   keepLive: boolean;
 };
 
@@ -131,11 +140,21 @@ export type SavedPageTemplate = {
   objects: Array<Record<string, unknown>>;
 };
 
+/** Report-wide footer switches: an auto base line per page, page numbers on export. */
+export type PageFooter = {
+  baseLine: boolean;
+  pageNumbers: boolean;
+  pageNumberTemplate: string;
+};
+
 export type ReportDocument = {
   pageWidthIn: number;
   pageHeightIn: number;
   aspect: typeof PAGE_ASPECT;
   defaultLabels: DefaultLabels;
+  /** Language for every built-in label (NET, Total, Base, statistic names). */
+  outputLanguage: string;
+  pageFooter: PageFooter;
   theme: ReportTheme;
   pageTemplates: SavedPageTemplate[];
   pages: ReportPage[];
@@ -151,7 +170,17 @@ const VERTICAL_ALIGNS = new Set<VerticalAlign>(['top', 'middle', 'bottom']);
 const LIST_STYLES = new Set<ListStyle>(['none', 'bullet', 'number']);
 const MAX_LIST_INDENT = 8;
 export const PAGE_HREF_PREFIX = 'page:';
-const TEXT_BINDING_KINDS = new Set<TextBindingKind>(['sample_size', 'page_number', 'cell']);
+const TEXT_BINDING_KINDS = new Set<TextBindingKind>([
+  'sample_size',
+  'page_number',
+  'cell',
+  'commentary',
+]);
+const TEXT_BINDING_REASONS = new Set<TextBindingReason>([
+  'numbers_changed',
+  'source_missing',
+  'value_missing',
+]);
 export const DEFAULT_PAGE_NUMBER_TEMPLATE = '{n}';
 
 export const DEFAULT_TEXT_STYLE: TextBoxStyle = {
@@ -505,6 +534,9 @@ export function normalizeTextBinding(raw: unknown): TextBinding | null {
     ).trim() || null;
   if (kind === 'cell' && !rowKey && !colKey) return null;
   const templateRaw = String(source.template || '').trim() || null;
+  const reasonRaw = String(source.reason || source.stale_reason || '')
+    .trim()
+    .toLowerCase() as TextBindingReason;
   const prefix = String(source.prefix ?? '');
   const suffix = String(source.suffix ?? '');
   return {
@@ -525,6 +557,8 @@ export function normalizeTextBinding(raw: unknown): TextBinding | null {
     prefix: kind === 'cell' ? prefix : null,
     suffix: kind === 'cell' ? suffix : null,
     stale: Boolean(source.stale),
+    reason: source.stale && TEXT_BINDING_REASONS.has(reasonRaw) ? reasonRaw : null,
+    auto: kind === 'commentary' || kind === 'sample_size' ? Boolean(source.auto) : false,
     fingerprint: String(source.fingerprint || '').trim() || null,
   };
 }
@@ -878,12 +912,130 @@ export function pageNumberText(
     .replaceAll('{count}', String(total));
 }
 
-function cellMatches(
-  cell: Record<string, unknown>,
-  rowKey: string | null,
-  colKey: string | null
-): boolean {
+type BookCellRecord = Record<string, unknown> & {
+  _rowLabel: string;
+  _rowId: string;
+  _colLabel: string;
+  _colId: string;
+};
+
+function cleanLabel(value: unknown): string {
+  return String(value ?? '').trim();
+}
+
+function labelLookup(items: unknown, labelKeys: string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!Array.isArray(items)) return out;
+  for (const raw of items) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Record<string, unknown>;
+    const id = cleanLabel(item.id);
+    const label = labelKeys.map(key => cleanLabel(item[key])).find(Boolean) || '';
+    if (id && label) out.set(id, label);
+  }
+  return out;
+}
+
+/**
+ * Every table cell with the row and column labels a reader sees. Reads the engine
+ * book (flat cells that point at stubs and banner columns by id), the presented
+ * book (rows of cells) and the older flat shape that already carries labels.
+ */
+export function bookCellRecords(source: unknown): BookCellRecord[] {
+  if (!source || typeof source !== 'object') return [];
+  const book = source as Record<string, unknown>;
+  const bannerLabels = labelLookup(book.banner_columns, ['label', 'heading', 'title']);
+  const rowLabels = new Map<string, string>();
+  if (Array.isArray(book.stubs)) {
+    for (const stub of book.stubs) {
+      if (stub && typeof stub === 'object') {
+        for (const [id, label] of labelLookup((stub as Record<string, unknown>).rows, ['label'])) {
+          rowLabels.set(id, label);
+        }
+      }
+    }
+  }
+  const records: BookCellRecord[] = [];
+  const rows = Array.isArray(book.rows) ? book.rows : [];
+  for (const rawRow of rows) {
+    if (!rawRow || typeof rawRow !== 'object') continue;
+    const row = rawRow as Record<string, unknown>;
+    if (!Array.isArray(row.cells)) continue;
+    for (const rawCell of row.cells) {
+      if (!rawCell || typeof rawCell !== 'object') continue;
+      const cell = rawCell as Record<string, unknown>;
+      const colId = cleanLabel(cell.banner_id || cell.banner_col_id);
+      records.push({
+        ...cell,
+        _rowLabel: cleanLabel(row.label),
+        _rowId: cleanLabel(row.id),
+        _colLabel: bannerLabels.get(colId) || cleanLabel(cell.banner_label),
+        _colId: colId,
+      });
+    }
+  }
+  if (records.length) return records;
+  const cells = Array.isArray(book.cells) ? book.cells : [];
+  for (const raw of cells) {
+    if (!raw || typeof raw !== 'object') continue;
+    const cell = raw as Record<string, unknown>;
+    const rowId = cleanLabel(cell.stub_row_id || cell.stubRowId);
+    const colId = cleanLabel(cell.banner_id || cell.banner_col_id || cell.bannerColId);
+    records.push({
+      ...cell,
+      _rowLabel:
+        cleanLabel(cell.stub_label || cell.stubLabel || cell.row_label || cell.rowLabel) ||
+        rowLabels.get(rowId) ||
+        '',
+      _rowId: rowId,
+      _colLabel:
+        cleanLabel(cell.banner_label || cell.bannerLabel || cell.col_label || cell.colLabel) ||
+        bannerLabels.get(colId) ||
+        '',
+      _colId: colId,
+    });
+  }
+  return records;
+}
+
+/** Label of the first answer row a reader would quote, from either book shape. Never an id. */
+export function firstValueRowLabel(source: unknown): string {
+  if (!source || typeof source !== 'object') return '';
+  const book = source as Record<string, unknown>;
+  const skip = new Set(['header', 'base', 'mean', 'sd', 'net', 'summary']);
+  for (const raw of Array.isArray(book.rows) ? book.rows : []) {
+    if (!raw || typeof raw !== 'object') continue;
+    const row = raw as Record<string, unknown>;
+    if (skip.has(cleanLabel(row.kind).toLowerCase())) continue;
+    const label = cleanLabel(row.label);
+    if (label) return label;
+  }
+  for (const stub of Array.isArray(book.stubs) ? book.stubs : []) {
+    if (!stub || typeof stub !== 'object') continue;
+    for (const raw of Array.isArray((stub as Record<string, unknown>).rows)
+      ? ((stub as Record<string, unknown>).rows as unknown[])
+      : []) {
+      if (!raw || typeof raw !== 'object') continue;
+      const row = raw as Record<string, unknown>;
+      if (skip.has(cleanLabel(row.kind).toLowerCase())) continue;
+      const label = cleanLabel(row.label);
+      if (label) return label;
+    }
+  }
+  return '';
+}
+
+function isTotalColumn(record: BookCellRecord): boolean {
+  return (
+    record._colId.toLowerCase() === 'total' ||
+    ['total', 'all', 'all respondents'].includes(record._colLabel.toLowerCase())
+  );
+}
+
+function cellMatches(cell: BookCellRecord, rowKey: string | null, colKey: string | null): boolean {
   const rowCandidates = [
+    cell._rowLabel,
+    cell._rowId,
     cell.stub_label,
     cell.stubLabel,
     cell.row_label,
@@ -893,6 +1045,8 @@ function cellMatches(
     cell.row,
   ];
   const colCandidates = [
+    cell._colLabel,
+    cell._colId,
     cell.banner_label,
     cell.bannerLabel,
     cell.col_label,
@@ -902,32 +1056,19 @@ function cellMatches(
     cell.column,
     cell.col,
   ];
-  const rowOk =
-    !rowKey ||
-    rowCandidates.some(
-      item =>
-        String(item || '')
-          .trim()
-          .toLowerCase() === rowKey.toLowerCase()
-    );
-  const colOk =
-    !colKey ||
-    colCandidates.some(
-      item =>
-        String(item || '')
-          .trim()
-          .toLowerCase() === colKey.toLowerCase()
-    );
+  const same = (item: unknown, key: string) => cleanLabel(item).toLowerCase() === key.toLowerCase();
+  const rowOk = !rowKey || rowCandidates.some(item => same(item, rowKey));
+  const colOk = !colKey || colCandidates.some(item => same(item, colKey));
   return Boolean(rowOk && colOk);
 }
 
+/** One live cell value by label. With no column named, the Total column answers. */
 export function cellValueText(
   source: unknown,
   options: { rowKey?: string | null; colKey?: string | null; stat?: string | null }
 ): string {
-  if (!source || typeof source !== 'object') return '';
-  const cells = (source as Record<string, unknown>).cells;
-  if (!Array.isArray(cells)) return '';
+  const records = bookCellRecords(source);
+  if (!records.length) return '';
   const wanted =
     String(options.stat || 'percent')
       .trim()
@@ -939,10 +1080,14 @@ export function cellValueText(
     mean: ['mean', 'average'],
   };
   const keys = aliases[wanted] || [wanted];
-  for (const raw of cells) {
-    if (!raw || typeof raw !== 'object') continue;
-    const cell = raw as Record<string, unknown>;
-    if (!cellMatches(cell, options.rowKey || null, options.colKey || null)) continue;
+  let matched = records.filter(cell =>
+    cellMatches(cell, options.rowKey || null, options.colKey || null)
+  );
+  if (!options.colKey) {
+    const totals = matched.filter(isTotalColumn);
+    if (totals.length) matched = totals;
+  }
+  for (const cell of matched) {
     for (const key of keys) {
       if (cell[key] == null) continue;
       const value = cell[key];
@@ -964,6 +1109,7 @@ export function cellValueText(
   return '';
 }
 
+/** Fingerprint of the numbers a commentary or live text was written against; covers every cell. */
 export function sourceFingerprint(source: unknown): string {
   if (!source || typeof source !== 'object') return '';
   const book = source as Record<string, unknown>;
@@ -979,17 +1125,43 @@ export function sourceFingerprint(source: unknown): string {
       if (weight[key] != null) parts.push(`${key}:${String(weight[key])}`);
     }
   }
-  const cells = Array.isArray(book.cells) ? book.cells : [];
-  for (const raw of cells.slice(0, 40)) {
-    if (!raw || typeof raw !== 'object') continue;
-    const cell = raw as Record<string, unknown>;
+  for (const cell of bookCellRecords(book)) {
     parts.push(
-      [cell.stub_label, cell.banner_label, cell.percent, cell.count, cell.weighted_n]
-        .map(item => String(item ?? ''))
-        .join('|')
+      [
+        cell._rowLabel,
+        cell._colLabel,
+        ...['percent', 'count', 'weighted_n', 'unweighted_n', 'mean'].map(key =>
+          cell[key] == null ? '' : String(cell[key])
+        ),
+      ].join('|')
     );
   }
   return parts.join(';');
+}
+
+/** Map every id a binding can point at (spec, run, pin) to its table book. */
+export function sourcesFromBooks(
+  books: Array<Record<string, unknown> | null | undefined>
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const book of books) {
+    if (!book || typeof book !== 'object') continue;
+    const spec =
+      book.spec && typeof book.spec === 'object' ? (book.spec as Record<string, unknown>) : {};
+    for (const key of [
+      book.spec_id,
+      book.table_spec_id,
+      spec.id,
+      book.run_id,
+      book.runId,
+      book.pin_id,
+      book.pinId,
+    ]) {
+      const id = cleanLabel(key);
+      if (id && !(id in out)) out[id] = book;
+    }
+  }
+  return out;
 }
 
 function lookupLiveSource(
@@ -1057,6 +1229,8 @@ function textBindingForApi(binding: TextBinding | null): Record<string, unknown>
     prefix: binding.prefix,
     suffix: binding.suffix,
     stale: binding.stale,
+    reason: binding.reason,
+    auto: binding.auto,
     fingerprint: binding.fingerprint,
   };
 }
@@ -1197,6 +1371,10 @@ function normalizeObject(raw: unknown, layoutId: string): ReportObject | null {
     tableStyle: kind === 'table' ? tableStyle : normalizeTableStyle({}),
     tableRules: kind === 'table' ? tableRules : [],
     tableEdits: kind === 'table' ? tableEdits : normalizeTableEdits({}),
+    outputLanguage:
+      kind === 'table'
+        ? normalizeOutputLanguage(source.output_language ?? source.outputLanguage, true)
+        : '',
     keepLive: source.keep_live !== false && source.keepLive !== false,
   };
 }
@@ -1275,9 +1453,22 @@ export function normalizeReportDocument(raw: unknown): ReportDocument {
     pageHeightIn: PAGE_HEIGHT_IN,
     aspect: PAGE_ASPECT,
     defaultLabels: normalizeDefaultLabels(source.default_labels || source.defaultLabels),
+    outputLanguage: normalizeOutputLanguage(source.output_language ?? source.outputLanguage),
+    pageFooter: normalizePageFooter(source.page_footer ?? source.pageFooter),
     theme: normalizeReportTheme(source.theme ?? source.reportTheme ?? source.report_theme),
     pageTemplates,
     pages,
+  };
+}
+
+export function normalizePageFooter(raw: unknown): PageFooter {
+  const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  return {
+    baseLine: Boolean(source.base_line ?? source.baseLine),
+    pageNumbers: Boolean(source.page_numbers ?? source.pageNumbers),
+    pageNumberTemplate:
+      String(source.page_number_template ?? source.pageNumberTemplate ?? '').trim() ||
+      DEFAULT_PAGE_NUMBER_TEMPLATE,
   };
 }
 
@@ -2468,6 +2659,7 @@ export function liveValueShowsLabel(binding: TextBinding | null | undefined): st
   if (!binding) return '';
   if (binding.kind === 'page_number') return 'Page number';
   if (binding.kind === 'sample_size') return 'Sample size';
+  if (binding.kind === 'commentary') return 'Commentary';
   const row = String(binding.rowKey || '').trim() || 'Category';
   const col = String(binding.colKey || '').trim() || 'Total';
   return `${row} · ${col}`;
@@ -2501,12 +2693,79 @@ export function liveValueFromLabel(
   return tables.length ? 'Choose a table' : 'No table on this page';
 }
 
+/** The reason a live text object is flagged, in plain words. */
+export function liveValueReasonText(binding: TextBinding | null | undefined): string {
+  if (!binding?.stale) return '';
+  if (binding.reason === 'numbers_changed') {
+    return "The table's numbers changed since this was written.";
+  }
+  if (binding.reason === 'value_missing') return 'That row or column is no longer in the table.';
+  return 'The table this comes from is no longer in the report.';
+}
+
+function refreshBinding(
+  binding: TextBinding,
+  options: {
+    source: unknown;
+    pageIndex: number;
+    pageCount: number;
+    sourcesComplete: boolean;
+  }
+): { text: string; binding: TextBinding } {
+  const { source } = options;
+  const finish = (next: Partial<TextBinding>): TextBinding =>
+    normalizeTextBinding({ ...binding, ...next }) || { ...binding, ...next };
+  if (binding.kind === 'page_number') {
+    return {
+      text: resolveBindingText(binding, {
+        pageIndex: options.pageIndex,
+        pageCount: options.pageCount,
+      }),
+      binding: finish({ stale: false, reason: null }),
+    };
+  }
+  if (source == null) {
+    return {
+      text: '',
+      binding: options.sourcesComplete
+        ? finish({ stale: true, reason: 'source_missing' })
+        : finish({}),
+    };
+  }
+  const fingerprint = sourceFingerprint(source);
+  if (binding.kind === 'commentary') {
+    if (!binding.fingerprint) {
+      return { text: '', binding: finish({ fingerprint, stale: false, reason: null }) };
+    }
+    if (binding.fingerprint === fingerprint) {
+      return { text: '', binding: finish({ stale: false, reason: null }) };
+    }
+    // Commentary is written from the table's numbers on the server; here it is only flagged.
+    return { text: '', binding: finish({ stale: true, reason: 'numbers_changed' }) };
+  }
+  const text = resolveBindingText(binding, {
+    source,
+    pageIndex: options.pageIndex,
+    pageCount: options.pageCount,
+  });
+  if (text) return { text, binding: finish({ fingerprint, stale: false, reason: null }) };
+  return { text: '', binding: finish({ stale: true, reason: 'value_missing' }) };
+}
+
+/**
+ * Re-resolve every sample-size, page-number, cell and commentary binding.
+ * Numbers rewrite themselves; commentary is flagged when its table changes (the
+ * server rewrites it in one step). Pass `sourcesComplete: false` while tables are
+ * still loading so a table that has not arrived is not reported as removed.
+ */
 export function refreshLiveText(
   document: ReportDocument | unknown,
-  sources?: Record<string, unknown> | null
+  sources?: Record<string, unknown> | null,
+  options?: { sourcesComplete?: boolean }
 ): ReportDocument {
   const doc = normalizeReportDocument(document);
   const lookup = sources && typeof sources === 'object' ? sources : {};
+  const sourcesComplete = options?.sourcesComplete !== false;
   const pageCount = doc.pages.length;
   return {
     ...doc,
@@ -2514,58 +2773,30 @@ export function refreshLiveText(
       const objects = page.objects.map(obj => {
         let next = obj;
         if (obj.binding) {
-          const source = lookupLiveSource(obj.binding, page.objects, lookup);
-          const resolved = resolveBindingText(obj.binding, {
-            source,
+          const result = refreshBinding(obj.binding, {
+            source: lookupLiveSource(obj.binding, page.objects, lookup),
             pageIndex,
             pageCount,
+            // Only a table we could have loaded can be reported as removed.
+            sourcesComplete: sourcesComplete && Boolean(bindingSpecId(obj.binding, page.objects)),
           });
-          const fingerprint = source != null ? sourceFingerprint(source) : '';
-          let binding: TextBinding = { ...obj.binding };
-          if (
-            binding.kind === 'sample_size' ||
-            binding.kind === 'cell' ||
-            binding.kind === 'page_number'
-          ) {
-            if (fingerprint) binding = { ...binding, fingerprint, stale: false };
-            else binding = { ...binding, stale: false };
-          } else if (binding.fingerprint && fingerprint && binding.fingerprint !== fingerprint) {
-            binding = { ...binding, stale: true };
-          }
-          binding = normalizeTextBinding(binding) || binding;
           next = {
             ...next,
-            text: resolved || next.text,
-            binding,
-            runs: next.runs.length ? next.runs : [],
+            text: result.text || next.text,
+            binding: result.binding,
+            runs: result.text ? [] : next.runs,
           };
         }
         if (!next.runs.some(run => run.binding)) return next;
         const runs = next.runs.map(run => {
           if (!run.binding) return run;
-          const source = lookupLiveSource(run.binding, page.objects, lookup);
-          const resolved = resolveBindingText(run.binding, {
-            source,
+          const result = refreshBinding(run.binding, {
+            source: lookupLiveSource(run.binding, page.objects, lookup),
             pageIndex,
             pageCount,
+            sourcesComplete: sourcesComplete && Boolean(bindingSpecId(run.binding, page.objects)),
           });
-          const fingerprint = source != null ? sourceFingerprint(source) : '';
-          let binding: TextBinding = { ...run.binding };
-          if (
-            binding.kind === 'sample_size' ||
-            binding.kind === 'cell' ||
-            binding.kind === 'page_number'
-          ) {
-            if (fingerprint) binding = { ...binding, fingerprint, stale: false };
-            else binding = { ...binding, stale: false };
-          } else if (binding.fingerprint && fingerprint && binding.fingerprint !== fingerprint) {
-            binding = { ...binding, stale: true };
-          }
-          return {
-            ...run,
-            text: resolved || run.text,
-            binding: normalizeTextBinding(binding),
-          };
+          return { ...run, text: result.text || run.text, binding: result.binding };
         });
         return {
           ...next,
@@ -2576,6 +2807,78 @@ export function refreshLiveText(
       return { ...page, objects };
     }),
   };
+}
+
+/** Every flagged live text object, so the editor can say which and why. */
+export function staleLiveText(
+  document: ReportDocument | unknown
+): Array<{ pageId: string; objectId: string; kind: TextBindingKind; message: string }> {
+  const doc = normalizeReportDocument(document);
+  const out: Array<{ pageId: string; objectId: string; kind: TextBindingKind; message: string }> =
+    [];
+  for (const page of doc.pages) {
+    for (const obj of page.objects) {
+      const binding = [obj.binding, ...obj.runs.map(run => run.binding)].find(item => item?.stale);
+      if (binding) {
+        out.push({
+          pageId: page.id,
+          objectId: obj.id,
+          kind: binding.kind,
+          message: liveValueReasonText(binding),
+        });
+      }
+    }
+  }
+  return out;
+}
+
+/** Cheap signature of what live text currently shows, to tell whether a refresh changed anything. */
+export function liveTextSignature(document: ReportDocument | unknown): string {
+  const doc = normalizeReportDocument(document);
+  const parts: string[] = [];
+  for (const page of doc.pages) {
+    for (const obj of page.objects) {
+      const bindings = [obj.binding, ...obj.runs.map(run => run.binding)];
+      if (!bindings.some(Boolean)) continue;
+      parts.push(
+        [
+          obj.id,
+          obj.text,
+          ...bindings.map(item =>
+            item ? `${item.stale ? 1 : 0}${item.reason || ''}${item.fingerprint || ''}` : ''
+          ),
+        ].join('|')
+      );
+    }
+  }
+  return parts.join(';');
+}
+
+function bindingSpecId(binding: TextBinding, pageObjects: ReportObject[]): string {
+  const direct = cleanLabel(binding.tableSpecId);
+  if (direct) return direct;
+  const linked = pageObjects.find(obj => obj.id === binding.sourceObjectId);
+  return cleanLabel(linked?.tableSpecId);
+}
+
+/** Saved-table ids that any live text, or the table it reads, points at (unique, in page order). */
+export function liveTextSpecIds(document: ReportDocument | unknown): string[] {
+  const doc = normalizeReportDocument(document);
+  const out: string[] = [];
+  for (const page of doc.pages) {
+    const byId = new Map(page.objects.map(obj => [obj.id, obj] as const));
+    for (const obj of page.objects) {
+      for (const binding of [obj.binding, ...obj.runs.map(run => run.binding)]) {
+        if (!binding || binding.kind === 'page_number') continue;
+        const linked = binding.sourceObjectId ? byId.get(binding.sourceObjectId) : undefined;
+        for (const candidate of [binding.tableSpecId, linked?.tableSpecId]) {
+          const id = cleanLabel(candidate);
+          if (id && !out.includes(id)) out.push(id);
+        }
+      }
+    }
+  }
+  return out;
 }
 
 export function insertTable(
@@ -2635,6 +2938,22 @@ export function setTableStyle(
   return patchTableObject(document, pageId, objectId, obj => ({
     ...obj,
     tableStyle: normalizeTableStyle({ ...obj.tableStyle, ...patch }),
+  }));
+}
+
+/** Point a table at a saved table; its rules, edits and style stay as they are. */
+export function setTableSource(
+  document: ReportDocument | unknown,
+  pageId: string,
+  objectId: string,
+  tableSpecId: string | null
+): ReportDocument {
+  const specId = String(tableSpecId || '').trim() || null;
+  return patchTableObject(document, pageId, objectId, obj => ({
+    ...obj,
+    tableSpecId: specId,
+    runId: specId ? null : obj.runId,
+    pinId: specId ? null : obj.pinId,
   }));
 }
 
@@ -2755,6 +3074,8 @@ export function presentTableObject(
     style: obj.tableStyle,
     rules: obj.tableRules,
     edits: obj.tableEdits,
+    defaultLabels: doc.defaultLabels,
+    outputLanguage: tableOutputLanguage(doc, obj),
   });
 }
 
@@ -2863,6 +3184,47 @@ export function setDefaultLabels(
 ): ReportDocument {
   const doc = normalizeReportDocument(document);
   return { ...doc, defaultLabels: normalizeDefaultLabels(labels) };
+}
+
+export function setOutputLanguage(
+  document: ReportDocument | unknown,
+  language: unknown
+): ReportDocument {
+  const doc = normalizeReportDocument(document);
+  return { ...doc, outputLanguage: normalizeOutputLanguage(language) };
+}
+
+/** Override the report language for one table. Blank goes back to the report language. */
+export function setTableOutputLanguage(
+  document: ReportDocument | unknown,
+  pageId: string,
+  objectId: string,
+  language: unknown
+): ReportDocument {
+  const doc = normalizeReportDocument(document);
+  return {
+    ...doc,
+    pages: doc.pages.map(page =>
+      page.id !== String(pageId)
+        ? page
+        : {
+            ...page,
+            objects: page.objects.map(obj =>
+              obj.id === String(objectId) && obj.kind === 'table'
+                ? { ...obj, outputLanguage: normalizeOutputLanguage(language, true) }
+                : obj
+            ),
+          }
+    ),
+  };
+}
+
+/** The language a table shows: its own override, else the report language. */
+export function tableOutputLanguage(
+  document: Pick<ReportDocument, 'outputLanguage'>,
+  obj: Pick<ReportObject, 'outputLanguage'>
+): string {
+  return obj.outputLanguage || document.outputLanguage || DEFAULT_OUTPUT_LANGUAGE;
 }
 
 export function copyObjects(
@@ -3733,6 +4095,12 @@ export function reportDocumentForApi(document: ReportDocument | unknown): Record
       net: doc.defaultLabels.net,
       total: doc.defaultLabels.total,
     },
+    output_language: doc.outputLanguage,
+    page_footer: {
+      base_line: doc.pageFooter.baseLine,
+      page_numbers: doc.pageFooter.pageNumbers,
+      page_number_template: doc.pageFooter.pageNumberTemplate,
+    },
     theme: reportThemeForApi(doc.theme),
     page_templates: doc.pageTemplates.map(template => ({
       id: template.id,
@@ -3793,6 +4161,7 @@ export function reportDocumentForApi(document: ReportDocument | unknown): Record
         table_style: tableStyleForApi(obj.tableStyle),
         table_rules: tableRulesForApi(obj.tableRules),
         table_edits: tableEditsForApi(obj.tableEdits),
+        output_language: obj.outputLanguage || '',
         keep_live: obj.keepLive,
       })),
     })),

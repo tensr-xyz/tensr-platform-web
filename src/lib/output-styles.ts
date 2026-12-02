@@ -1,0 +1,647 @@
+/**
+ * Academic output styles: the one place for table layout, p values, results sentences and
+ * reference lines. Copy, preview, Word, PDF and chart export read from here, so no result card
+ * carries its own rule. The API keeps the same rules in `app/output_styles.py`.
+ */
+
+export type OutputStyleId = 'apa7' | 'harvard' | 'mla' | 'chicago' | 'spss';
+
+export const DEFAULT_OUTPUT_STYLE: OutputStyleId = 'apa7';
+
+export type OutputStyle = {
+  id: OutputStyleId;
+  label: string;
+  /** "0.023" when true, ".023" when false. */
+  leadingZero: boolean;
+  /** What a p below .001 prints as, after the symbol. */
+  pFloor: string;
+  defaultDecimals: number;
+  /** horizontal: rules above/below the header and under the last row. grid: every cell boxed. */
+  tableRules: 'horizontal' | 'grid';
+  italicSymbols: boolean;
+  font: string;
+  fontSizePt: number;
+  lineSpacing: number;
+  chartFont: string;
+  chartGridlines: boolean;
+  caption: 'apa' | 'colon' | 'period' | 'title_only';
+  notePrefix: string;
+  referencesHeading: string;
+  /** SPSS prints this in place of "p". */
+  sigLabel?: string;
+};
+
+export const OUTPUT_STYLES: Record<OutputStyleId, OutputStyle> = {
+  apa7: {
+    id: 'apa7',
+    label: 'APA 7',
+    leadingZero: false,
+    pFloor: '< .001',
+    defaultDecimals: 2,
+    tableRules: 'horizontal',
+    italicSymbols: true,
+    font: 'Times New Roman',
+    fontSizePt: 12,
+    lineSpacing: 2,
+    chartFont: 'Times New Roman',
+    chartGridlines: false,
+    caption: 'apa',
+    notePrefix: 'Note.',
+    referencesHeading: 'References',
+  },
+  harvard: {
+    id: 'harvard',
+    label: 'Harvard',
+    leadingZero: true,
+    pFloor: '< 0.001',
+    defaultDecimals: 2,
+    tableRules: 'horizontal',
+    italicSymbols: true,
+    font: 'Times New Roman',
+    fontSizePt: 12,
+    lineSpacing: 1.5,
+    chartFont: 'Arial',
+    chartGridlines: false,
+    caption: 'colon',
+    notePrefix: 'Source:',
+    referencesHeading: 'Reference list',
+  },
+  mla: {
+    id: 'mla',
+    label: 'MLA',
+    leadingZero: true,
+    pFloor: '< 0.001',
+    defaultDecimals: 2,
+    tableRules: 'horizontal',
+    italicSymbols: true,
+    font: 'Times New Roman',
+    fontSizePt: 12,
+    lineSpacing: 2,
+    chartFont: 'Times New Roman',
+    chartGridlines: false,
+    caption: 'period',
+    notePrefix: 'Source:',
+    referencesHeading: 'Works cited',
+  },
+  chicago: {
+    id: 'chicago',
+    label: 'Chicago',
+    leadingZero: true,
+    pFloor: '< 0.001',
+    defaultDecimals: 2,
+    tableRules: 'horizontal',
+    italicSymbols: true,
+    font: 'Times New Roman',
+    fontSizePt: 12,
+    lineSpacing: 2,
+    chartFont: 'Times New Roman',
+    chartGridlines: false,
+    caption: 'period',
+    notePrefix: 'Source:',
+    referencesHeading: 'Bibliography',
+  },
+  spss: {
+    id: 'spss',
+    label: 'SPSS-style table',
+    leadingZero: false,
+    pFloor: '.000',
+    defaultDecimals: 3,
+    tableRules: 'grid',
+    italicSymbols: false,
+    font: 'Arial',
+    fontSizePt: 10,
+    lineSpacing: 1.15,
+    chartFont: 'Arial',
+    chartGridlines: true,
+    caption: 'title_only',
+    notePrefix: 'Note.',
+    referencesHeading: 'References',
+    sigLabel: 'Sig. (2-tailed)',
+  },
+};
+
+/** The order the style picker shows. */
+export const OUTPUT_STYLE_ORDER: OutputStyleId[] = ['apa7', 'harvard', 'mla', 'chicago', 'spss'];
+
+const ALIASES: Record<string, OutputStyleId> = {
+  apa: 'apa7',
+  apa7: 'apa7',
+  apaseventh: 'apa7',
+  apa7thedition: 'apa7',
+  harvard: 'harvard',
+  harvardstyle: 'harvard',
+  harvardreferencing: 'harvard',
+  mla: 'mla',
+  mla9: 'mla',
+  mlastyle: 'mla',
+  chicago: 'chicago',
+  chicagostyle: 'chicago',
+  chicagomanual: 'chicago',
+  turabian: 'chicago',
+  spss: 'spss',
+  spssstyle: 'spss',
+  spsstable: 'spss',
+  spssstyletable: 'spss',
+  spssoutput: 'spss',
+};
+
+/** A style id from an id, a label or a spoken name. Null when it is not an academic style. */
+export function resolveOutputStyleId(value: unknown): OutputStyleId | null {
+  if (typeof value !== 'string') return null;
+  return ALIASES[value.toLowerCase().replace(/[^a-z0-9]+/g, '')] ?? null;
+}
+
+export function getOutputStyle(value?: unknown): OutputStyle {
+  return OUTPUT_STYLES[resolveOutputStyleId(value) ?? DEFAULT_OUTPUT_STYLE];
+}
+
+/** Statistics that cannot pass 1, so APA and SPSS print them without a leading zero. */
+const BOUNDED_SYMBOLS = new Set([
+  'r',
+  'rs',
+  'r²',
+  'R²',
+  'η²',
+  'ηp²',
+  'ω²',
+  'φ',
+  'V',
+  'α',
+  'β',
+  'p',
+  'ρ',
+  'τ',
+  'κ',
+  'w',
+]);
+
+function toNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const number = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function dropLeadingZero(text: string): string {
+  return text.replace(/^(-?)0\./, '$1.');
+}
+
+export function formatStatNumber(
+  value: unknown,
+  style: OutputStyle | OutputStyleId | string | null | undefined,
+  options: { decimals?: number | null; bounded?: boolean } = {}
+): string {
+  const st = typeof style === 'object' && style ? style : getOutputStyle(style);
+  const number = toNumber(value);
+  if (number === null) return '—';
+  const places = Math.max(0, Math.min(6, options.decimals ?? st.defaultDecimals));
+  let text = Math.abs(number).toFixed(places);
+  if (number < 0 && Number(text) !== 0) text = `-${text}`;
+  return options.bounded && !st.leadingZero ? dropLeadingZero(text) : text;
+}
+
+/** The bare p value as the style prints it: ".023", "0.023", "< .001". */
+export function formatPValue(
+  p: unknown,
+  style?: OutputStyle | OutputStyleId | string | null,
+  places = 3
+): string {
+  const st = typeof style === 'object' && style ? style : getOutputStyle(style);
+  const raw = toNumber(p);
+  if (raw === null) return '—';
+  const value = Math.min(Math.max(raw, 0), 1);
+  if (!st.sigLabel && value < 10 ** -places) return st.pFloor;
+  const text = value.toFixed(places);
+  return st.leadingZero ? text : text.replace(/^0\./, '.');
+}
+
+/** "p = .023" or "p < .001" in prose. SPSS-style names the column "Sig. (2-tailed)". */
+export function pPhrase(p: unknown, style?: OutputStyle | OutputStyleId | string | null): string {
+  const st = typeof style === 'object' && style ? style : getOutputStyle(style);
+  const shown = formatPValue(p, st);
+  const label = st.sigLabel ?? 'p';
+  if (shown === '—') return `${label} = —`;
+  return shown.startsWith('<') ? `${label} ${shown}` : `${label} = ${shown}`;
+}
+
+export type SentenceMarkup = 'plain' | 'html' | 'markdown';
+
+function symbolText(text: string, style: OutputStyle, markup: SentenceMarkup): string {
+  if (!style.italicSymbols || markup === 'plain') return text;
+  return markup === 'html' ? `<i>${text}</i>` : `*${text}*`;
+}
+
+function dfText(item: unknown): string {
+  const number = toNumber(item);
+  if (number === null) return String(item);
+  return Number.isInteger(number) ? String(number) : number.toFixed(1);
+}
+
+export type ResultsSentenceInput = {
+  /** The statistic's symbol: t, F, χ², U, z, r. */
+  statistic: string;
+  value: unknown;
+  df?: unknown;
+  p?: unknown;
+  effects?: Array<[string, unknown]>;
+  n?: unknown;
+  markup?: SentenceMarkup;
+  decimals?: number | null;
+};
+
+/** One reported result: "t(98) = 2.31, p = .023, d = 0.46". */
+export function resultsSentence(
+  style: OutputStyle | OutputStyleId | string | null | undefined,
+  input: ResultsSentenceInput
+): string {
+  const st = typeof style === 'object' && style ? style : getOutputStyle(style);
+  const markup = input.markup ?? 'plain';
+  const dfList = (Array.isArray(input.df) ? input.df : [input.df]).filter(
+    item => item !== null && item !== undefined
+  );
+  const stat = formatStatNumber(input.value, st, {
+    decimals: input.decimals,
+    bounded: BOUNDED_SYMBOLS.has(input.statistic),
+  });
+  const sym = symbolText(input.statistic, st, markup);
+  const parts: string[] = [];
+  if (st.sigLabel) {
+    parts.push(`${sym} = ${stat}`);
+    if (dfList.length) parts.push(`df = ${dfList.map(dfText).join(', ')}`);
+  } else {
+    let inner = dfList.map(dfText).join(', ');
+    if (input.n !== null && input.n !== undefined) {
+      const nText = `${symbolText('N', st, markup)} = ${dfText(input.n)}`;
+      inner = inner ? `${inner}, ${nText}` : nText;
+    }
+    parts.push(inner ? `${sym}(${inner}) = ${stat}` : `${sym} = ${stat}`);
+  }
+  if (input.p !== null && input.p !== undefined) {
+    const phrase = pPhrase(input.p, st);
+    parts.push(st.sigLabel ? phrase : phrase.replace('p', symbolText('p', st, markup)));
+  }
+  for (const [symbol, amount] of input.effects ?? []) {
+    parts.push(
+      `${symbolText(symbol, st, markup)} = ${formatStatNumber(amount, st, {
+        decimals: input.decimals,
+        bounded: BOUNDED_SYMBOLS.has(symbol),
+      })}`
+    );
+  }
+  return parts.join(', ');
+}
+
+/** The caption as [label line, title line]. Styles that join them leave the title line empty. */
+export function tableCaption(
+  style: OutputStyle | OutputStyleId | string | null | undefined,
+  number: string | number,
+  title: string
+): [string, string] {
+  const st = typeof style === 'object' && style ? style : getOutputStyle(style);
+  const label = `Table ${number}`;
+  if (st.caption === 'apa') return [label, title];
+  if (st.caption === 'colon') return [`${label}: ${title}`, ''];
+  if (st.caption === 'period') return [`${label}. ${title}`, ''];
+  return [title, ''];
+}
+
+/** Statistic symbols set in italics when they head a column. df is not one of them. */
+const ITALIC_HEADERS = new Set([
+  'n',
+  'N',
+  'M',
+  'SD',
+  'SE',
+  'F',
+  't',
+  'p',
+  'r',
+  'z',
+  'U',
+  'W',
+  'H',
+  'd',
+  'g',
+]);
+
+export function isItalicHeader(label: string, style: OutputStyle): boolean {
+  return style.italicSymbols && ITALIC_HEADERS.has(label.trim());
+}
+
+/** The reference lines for the software and for the R check, in the style's reference format. */
+export function citationLines(
+  style: OutputStyle | OutputStyleId | string | null | undefined,
+  options: { year: number; accessed?: string; softwareVersion?: string; softwareUrl?: string }
+): string[] {
+  const st = typeof style === 'object' && style ? style : getOutputStyle(style);
+  const { year } = options;
+  const v = options.softwareVersion ? ` (version ${options.softwareVersion})` : '';
+  const url = (options.softwareUrl ?? '').trim();
+  const rUrl = 'https://www.R-project.org/';
+  const rTitle = 'R: A language and environment for statistical computing';
+  const rTitleCaps = 'R: A Language and Environment for Statistical Computing';
+  const when = options.accessed ? ` (Accessed: ${options.accessed})` : '';
+  switch (st.id) {
+    case 'apa7':
+      return [
+        `Tensr. (${year}). Tensr${v} [Computer software].${url ? ` ${url}` : ''}`,
+        `R Core Team. (${year}). ${rTitle} [Computer software]. R Foundation for Statistical Computing. ${rUrl}`,
+      ];
+    case 'harvard':
+      return [
+        `Tensr (${year}) Tensr${v}.${url ? ` Available at: ${url}${when}.` : ''}`,
+        `R Core Team (${year}) ${rTitle}. Vienna: R Foundation for Statistical Computing. Available at: ${rUrl}${when}.`,
+      ];
+    case 'mla':
+      return [
+        `Tensr. Tensr${v}. ${year}${url ? `, ${url}.` : '.'}`,
+        `R Core Team. ${rTitleCaps}. R Foundation for Statistical Computing, ${year}, www.R-project.org.`,
+      ];
+    case 'chicago':
+      return [
+        `Tensr. ${year}. Tensr${v}.${url ? ` ${url}.` : ''}`,
+        `R Core Team. ${year}. ${rTitleCaps}. Vienna: R Foundation for Statistical Computing. ${rUrl}.`,
+      ];
+    default:
+      return [
+        `Analysis run in Tensr${v}, ${year}.`,
+        `Results checked against R (R Core Team, ${year}).`,
+      ];
+  }
+}
+
+/** Re-round every numeric cell to `decimals`, leaving labels, counts and p values alone. */
+export function roundCells(
+  rows: string[][],
+  columns: string[],
+  decimals: number | null | undefined
+): string[][] {
+  if (decimals === null || decimals === undefined) return rows;
+  const places = Math.max(0, Math.min(6, decimals));
+  return rows.map(row =>
+    row.map((cell, index) => {
+      if (index === 0) return cell;
+      const header = (columns[index] ?? '').trim();
+      if (/^(n|N|df|base|count|p|sig\.?.*)$/i.test(header) || /%|\bp\b/i.test(header)) return cell;
+      const text = cell.trim();
+      if (!/^-?\d+\.\d+$/.test(text)) return cell;
+      const rounded = Number(text).toFixed(places);
+      return rounded;
+    })
+  );
+}
+
+/** The reference section for a document, dated to `today`. */
+export function referenceSection(
+  style: OutputStyle | OutputStyleId | string | null | undefined,
+  today: Date = new Date()
+): { heading: string; lines: string[] } {
+  const st = typeof style === 'object' && style ? style : getOutputStyle(style);
+  const accessed = `${today.getDate()} ${today.toLocaleString('en-GB', { month: 'long' })} ${today.getFullYear()}`;
+  return {
+    heading: st.referencesHeading,
+    lines: citationLines(st, { year: today.getFullYear(), accessed }),
+  };
+}
+
+/** Chart look for a style: font, gridlines, and a grayscale option. */
+export function chartLook(
+  style: OutputStyle | OutputStyleId | string | null | undefined,
+  options: { grayscale?: boolean } = {}
+): { fontFamily: string; gridlines: boolean; ink: string; accent: string; grid: string } {
+  const st = typeof style === 'object' && style ? style : getOutputStyle(style);
+  return {
+    fontFamily: `${st.chartFont}, ${st.chartFont === 'Arial' ? 'Helvetica, sans-serif' : 'Times, serif'}`,
+    gridlines: st.chartGridlines,
+    ink: options.grayscale ? '#000000' : '#1B1C1A',
+    accent: options.grayscale ? '#4D4D4D' : '#1E6B58',
+    grid: options.grayscale ? '#BFBFBF' : '#E7E6E1',
+  };
+}
+
+const P_COLUMN = /^(p|p[- ]?value|sig\.?|sig\. \(2-tailed\)|significance)$/i;
+
+function parseShownP(text: string): number | null {
+  const cleaned = text.trim().replace(/^[<>]\s*/, '');
+  if (!/^\d?\.\d+$|^\d(?:\.\d+)?$/.test(cleaned)) return null;
+  const number = Number(cleaned);
+  return Number.isFinite(number) ? number : null;
+}
+
+/** Re-print every p-value column in the style, so a result changes style without re-running. */
+export function restylePValueCells(
+  rows: string[][],
+  columns: string[],
+  style: OutputStyle | OutputStyleId | string | null | undefined
+): string[][] {
+  const st = typeof style === 'object' && style ? style : getOutputStyle(style);
+  const pColumns = columns.map(column => P_COLUMN.test(column.trim()));
+  if (!pColumns.some(Boolean)) return rows;
+  return rows.map(row =>
+    row.map((cell, index) => {
+      if (!pColumns[index]) return cell;
+      const trimmed = cell.trim();
+      const parsed = parseShownP(trimmed);
+      if (parsed === null) return cell;
+      // "< .001" and ".000" both mean a p too small to print.
+      if (trimmed.startsWith('<') && parsed <= 0.001) return st.pFloor;
+      if (trimmed.startsWith('>')) {
+        return `> ${st.leadingZero ? parsed.toFixed(3) : parsed.toFixed(3).replace(/^0\./, '.')}`;
+      }
+      return formatPValue(parsed, st);
+    })
+  );
+}
+
+/** The column headings in the style: SPSS-style tables name the p column "Sig.". */
+export function restyleColumnHeaders(
+  columns: string[],
+  style: OutputStyle | OutputStyleId | string | null | undefined
+): string[] {
+  const st = typeof style === 'object' && style ? style : getOutputStyle(style);
+  return columns.map(column => {
+    if (!P_COLUMN.test(column.trim())) return column;
+    return st.sigLabel ? 'Sig.' : 'p';
+  });
+}
+
+/** Re-print "p = 0.040" and "p < .001" inside a written sentence in the style. */
+export function restyleProseP(
+  textValue: string,
+  style: OutputStyle | OutputStyleId | string | null | undefined
+): string {
+  const st = typeof style === 'object' && style ? style : getOutputStyle(style);
+  return textValue.replace(
+    /\b(?:p|Sig\.(?: \(2-tailed\))?)\s*(=|<|>)\s*(\d?\.\d+|1(?:\.0+)?)(?!\d)/g,
+    (_match, operator: string, shown: string) => {
+      const value = Number(shown);
+      if (operator === '<') {
+        if (value <= 0.001) {
+          return st.sigLabel ? `${st.sigLabel} = ${st.pFloor}` : `p ${st.pFloor}`;
+        }
+        return `${st.sigLabel ?? 'p'} < ${formatPValue(value, st)}`;
+      }
+      if (operator === '>') return `${st.sigLabel ?? 'p'} > ${formatPValue(value, st)}`;
+      return pPhrase(value, st);
+    }
+  );
+}
+
+function hexToGray(hex: string): string {
+  const full = hex.length === 4 ? `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}` : hex;
+  const red = parseInt(full.slice(1, 3), 16);
+  const green = parseInt(full.slice(3, 5), 16);
+  const blue = parseInt(full.slice(5, 7), 16);
+  const level = Math.round(0.299 * red + 0.587 * green + 0.114 * blue)
+    .toString(16)
+    .padStart(2, '0');
+  return `#${level}${level}${level}`;
+}
+
+/**
+ * A chart in the style: its font, no gridlines where the style has none, and an optional
+ * grayscale for print. Works on any svg string, so every chart type follows the style.
+ */
+export function styleChartSvg(
+  svg: string,
+  style: OutputStyle | OutputStyleId | string | null | undefined,
+  options: { grayscale?: boolean } = {}
+): string {
+  const st = typeof style === 'object' && style ? style : getOutputStyle(style);
+  const look = chartLook(st, options);
+  let out = svg;
+  if (!st.chartGridlines) {
+    out = out.replace(/<line\b[^>]*class="[^"]*grid[^"]*"[^>]*\/>/gi, '');
+  }
+  out = out.replace(/font-family="[^"]*"/g, `font-family="${look.fontFamily}"`);
+  out = out.replace(/<svg\b(?![^>]*font-family=)/i, `<svg font-family="${look.fontFamily}"`);
+  if (options.grayscale) {
+    out = out.replace(/#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b/g, hexToGray);
+  }
+  return out;
+}
+
+const STYLE_NAME = String.raw`(apa(?:\s*7(?:th)?)?|harvard|mla(?:\s*9)?|chicago|spss(?:[-\s]?style)?(?:\s+(?:table|output))?)`;
+const STYLE_VERB =
+  /\b(put|switch|change|convert|reformat|format|write|show|give|use|make|set|redo|rewrite|do|print|present|restyle|can i (?:have|get)|i(?:'d| would) like)\b/i;
+const STYLE_QUESTION =
+  /^\s*(what|why|how|which|who|when|explain|describe|tell me (?:about|what))\b/i;
+
+/**
+ * The academic style a message asks to switch to ("put that in APA 7", "Harvard style"), or
+ * null. A question about a style ("what is MLA?") is not a switch.
+ */
+export function parseOutputStyleRequest(message: string): OutputStyleId | null {
+  const textValue = String(message || '').trim();
+  if (!textValue || STYLE_QUESTION.test(textValue)) return null;
+  const bare = new RegExp(
+    String.raw`^\s*(?:in\s+)?${STYLE_NAME}(?:\s+(?:style|format|formatting))?\s*[.!]?\s*$`,
+    'i'
+  );
+  const trailing = new RegExp(
+    String.raw`\b${STYLE_NAME}\s+(?:style|format|formatting|tables?)\b`,
+    'i'
+  );
+  const phrased = new RegExp(
+    String.raw`\b(?:in|to|as|into|using|with)\s+(?:the\s+)?${STYLE_NAME}\b`,
+    'i'
+  );
+  const match =
+    bare.exec(textValue) ||
+    (STYLE_VERB.test(textValue) ? trailing.exec(textValue) || phrased.exec(textValue) : null);
+  return match ? resolveOutputStyleId(match[1]) : null;
+}
+
+/** What the agent says after a style switch. Nothing was run again. */
+export function outputStyleSwitchedNote(id: OutputStyleId): string {
+  const st = OUTPUT_STYLES[id];
+  const pLook = st.sigLabel ? 'Sig. (2-tailed)' : st.leadingZero ? 'p = 0.023' : 'p = .023';
+  const table =
+    st.tableRules === 'grid' ? 'boxed SPSS-style tables' : 'tables with horizontal rules only';
+  return `Switched to ${st.label}. Results now copy and export with ${table}, p values as ${pLook}, ${st.defaultDecimals} decimals and ${st.referencesHeading.toLowerCase()} lines for Tensr and the R check. Nothing was re-run. Use Decimals in the export dialog to change the decimals.`;
+}
+
+export type ReportedMetric = { label: string; value: string };
+
+const STATISTIC_LABELS: Array<[RegExp, string]> = [
+  [/^(?:t|t[- ]?(?:statistic|value))$/, 't'],
+  [/^(?:f|f[- ]?(?:statistic|value))$/, 'F'],
+  [/^(?:chi[- ]?(?:square|squared)|χ²|x2)(?: statistic)?$/, 'χ²'],
+  [/^(?:u|u[- ]?statistic|mann[- ]?whitney u)$/, 'U'],
+  [/^(?:z|z[- ]?(?:statistic|value|score))$/, 'z'],
+  [/^(?:h|h[- ]?statistic|kruskal[- ]?wallis h)$/, 'H'],
+  [/^(?:w|w[- ]?statistic)$/, 'W'],
+];
+const EFFECT_LABELS: Array<[RegExp, string]> = [
+  [/^(?:cohen'?s d|d)$/, 'd'],
+  [/^hedges'? g$/, 'g'],
+  [/^(?:partial eta[- ]?squared|η²p|ηp²)$/, 'ηp²'],
+  [/^(?:eta[- ]?squared|η²)$/, 'η²'],
+  [/^cram[eé]r'?s v$/, 'V'],
+];
+const DF_LABEL =
+  /^(?:df|degrees of freedom)(?:\s*\d)?(?:\s+(?:between|within|numerator|denominator|error|residual))?$/;
+const P_LABEL = /^(?:p|p[- ]?value|sig\.?|significance)$/;
+
+function plainNumber(textValue: string): number | null {
+  const cleaned = textValue.replace(/,/g, '').trim();
+  if (!/^-?\d*\.?\d+(?:e-?\d+)?$/i.test(cleaned)) return null;
+  const number = Number(cleaned);
+  return Number.isFinite(number) ? number : null;
+}
+
+/**
+ * The reported result ("t(98) = 2.31, p = .023, d = 0.46") built from a result's own figures,
+ * in the style. Empty when the result has no test statistic and p value to report.
+ */
+export function reportedResultFromMetrics(
+  metrics: ReportedMetric[] | undefined,
+  style: OutputStyle | OutputStyleId | string | null | undefined,
+  options: { decimals?: number | null; markup?: SentenceMarkup } = {}
+): string {
+  if (!metrics?.length) return '';
+  let statistic: { symbol: string; value: number } | null = null;
+  const df: number[] = [];
+  let p: number | null = null;
+  const effects: Array<[string, number]> = [];
+  for (const metric of metrics) {
+    const label = String(metric.label || '')
+      .replace(/\s*\([^)]*\)\s*$/, '')
+      .trim()
+      .toLowerCase();
+    const raw = String(metric.value ?? '').trim();
+    if (P_LABEL.test(label)) {
+      if (p !== null) continue;
+      const parsed = parseShownP(raw);
+      if (parsed !== null) p = raw.startsWith('<') ? 0 : parsed;
+      continue;
+    }
+    if (DF_LABEL.test(label)) {
+      const number = plainNumber(raw);
+      if (number !== null && df.length < 2) df.push(number);
+      continue;
+    }
+    const statLabel = STATISTIC_LABELS.find(([pattern]) => pattern.test(label));
+    if (statLabel) {
+      const number = plainNumber(raw);
+      if (number !== null && !statistic) statistic = { symbol: statLabel[1], value: number };
+      continue;
+    }
+    const effectLabel = EFFECT_LABELS.find(([pattern]) => pattern.test(label));
+    if (effectLabel) {
+      const number = plainNumber(raw);
+      if (number !== null && !effects.some(([symbol]) => symbol === effectLabel[1])) {
+        effects.push([effectLabel[1], number]);
+      }
+    }
+  }
+  if (!statistic || p === null) return '';
+  return resultsSentence(style, {
+    statistic: statistic.symbol,
+    value: statistic.value,
+    df,
+    p,
+    effects,
+    decimals: options.decimals,
+    markup: options.markup,
+  });
+}

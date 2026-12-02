@@ -7,8 +7,6 @@ import { Alert, AlertDescription } from '@/components/atoms/alert';
 import { Progress } from '@/components/atoms/progress';
 import { ACCEPTED_UPLOAD_ACCEPT, ACCEPTED_UPLOAD_HELP } from '@/lib/accepted-upload-types';
 
-export const MAX_FILE_SIZE = 100 * 1024 * 1024;
-
 export interface FilePickerProps {
   isLoading: boolean;
   error: string | null;
@@ -43,14 +41,7 @@ export const FilePicker: React.FC<FilePickerProps> = ({
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (file) {
-      if (file.size > MAX_FILE_SIZE) {
-        setError();
-        if (fileInputRef.current) {
-          fileInputRef.current.value = '';
-        }
-        return;
-      }
-
+      // The size limit follows the plan, so Tensr checks it and says which limit applied.
       try {
         await onFileSelect(file);
       } catch (err) {
@@ -114,14 +105,7 @@ export const FilePicker: React.FC<FilePickerProps> = ({
             e.preventDefault();
             const files = e.dataTransfer.files;
             if (files?.length) {
-              const file = files[0];
-
-              if (file.size > MAX_FILE_SIZE) {
-                setError();
-                return;
-              }
-
-              onFileSelect(file);
+              onFileSelect(files[0]);
             }
           }}
         >
@@ -139,7 +123,7 @@ export const FilePicker: React.FC<FilePickerProps> = ({
             <span>Select File</span>
           </button>
           <p className="text-xs text-muted-foreground mt-4">
-            {ACCEPTED_UPLOAD_HELP} • Max size: 100MB
+            {ACCEPTED_UPLOAD_HELP} • Up to 100 MB, or 2 GB on paid plans
           </p>
         </div>
       )}

@@ -20,7 +20,14 @@ import { moveDatasetToProject } from '@/components/flow/move-dataset';
 import { StackWaves } from '@/components/flow/stack-waves';
 import { JoinFiles } from '@/components/flow/join-files';
 import { DatasetMenu } from '@/components/flow/dataset-actions';
-import { ACCEPTED_UPLOAD_ACCEPT, isAcceptedUploadExtension } from '@/lib/accepted-upload-types';
+import {
+  ACCEPTED_UPLOAD_ACCEPT,
+  ACCEPTED_UPLOAD_SHORT_LABEL,
+  isAcceptedUploadExtension,
+  uploadRejectionMessage,
+} from '@/lib/accepted-upload-types';
+import { importNoteFrom, type ImportNote } from '@/lib/import-note';
+import { ImportNoteCard } from '@/components/flow/import-note-card';
 import {
   exportDatasetFormat,
   exportDatasetSavAndSps,
@@ -36,7 +43,10 @@ import {
 import { UploadPrepCard } from '@/components/flow/upload-prep-card';
 import type { PrepProposal } from '@/components/flow/upload-prep';
 import { ResponseQualityPanel } from '@/components/flow/response-quality-panel';
-import { ConnectQualtricsDialog } from '@/components/flow/connect-qualtrics-dialog';
+import { ConnectSurveyDialog } from '@/components/flow/connect-survey-dialog';
+import { RefreshSurveyDialog } from '@/components/flow/refresh-survey-dialog';
+import { connectorLabel } from '@/lib/survey-connectors';
+import { refreshLinkedDataset } from '@/lib/data-import';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
 import { showDatasetVersionUndoToast, useDatasetVersion } from '@/lib/dataset-version-undo';
 import {
@@ -67,6 +77,8 @@ export type SourceFile = {
     survey_name?: string;
     last_pulled_at?: string;
   } | null;
+  /** A file brought in from a link or cloud drive; Refresh fetches it again. */
+  linked_source?: { label?: string; provider?: string } | null;
 };
 
 /** Newest version first. The list is every version of one upload, not only the latest edit. */
@@ -215,14 +227,30 @@ export function resolveStackedSource(
   return { file: null, note: 'Used in a stacked file · not on this project' };
 }
 
+/** Platforms with a live pull, in the order the chips show them. */
+export const SURVEY_PLATFORM_CHIPS = ['qualtrics', 'surveymonkey', 'forsta', 'alchemer'] as const;
+
+/** Refresh builds on the newest version of an upload, so coding made since stays in the new one. */
+export function refreshTarget(files: SourceFile[], root: SourceFile): SourceFile {
+  const rootId = datasetRowId(root);
+  const lineage = files.filter(
+    row => datasetRowId(row) === rootId || String(row.origin_dataset_id || '') === rootId
+  );
+  return orderedVersionGroup(lineage.length ? lineage : [root])[0] || root;
+}
+
 export function sourceFileNote(file: SourceFile): string {
   if (file.parent_dataset_id) return file.lineage_label || 'New version';
   const connector = file.survey_connector;
   if (connector?.label) return connector.label;
-  if (connector?.platform === 'qualtrics' || file.producing_operation === 'qualtrics_pull') {
+  if (file.linked_source?.label) return file.linked_source.label;
+  if (file.lineage_label && file.producing_operation === 'upload') return file.lineage_label;
+  const fromOperation = SURVEY_PLATFORM_CHIPS.find(id => file.producing_operation === `${id}_pull`);
+  const platform = connector?.platform || fromOperation;
+  if (platform) {
+    const name = connectorLabel(platform);
     return (
-      file.lineage_label ||
-      (connector?.survey_name ? `Qualtrics · ${connector.survey_name}` : 'Qualtrics')
+      file.lineage_label || (connector?.survey_name ? `${name} · ${connector.survey_name}` : name)
     );
   }
   return 'Raw upload';
@@ -301,8 +329,16 @@ export function SourcesScreen({
   const [uploading, setUploading] = useState(false);
   const [olderOpen, setOlderOpen] = useState(false);
   const [connectOpen, setConnectOpen] = useState(false);
-  const [connectMode, setConnectMode] = useState<'qualtrics' | 'request'>('qualtrics');
+  const [connectMode, setConnectMode] = useState<'platform' | 'request'>('platform');
+  const [connectPlatform, setConnectPlatform] = useState('qualtrics');
+  const [refreshing, setRefreshing] = useState<{
+    id: string;
+    platform: string;
+    label: string;
+  } | null>(null);
+  const [refreshingLink, setRefreshingLink] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [importNote, setImportNote] = useState<{ fileName: string; note: ImportNote } | null>(null);
   const [preparing, setPreparing] = useState(false);
   const [proposal, setProposal] = useState<{ id: string; prep: PrepProposal } | null>(null);
   const activeId = project?.active_dataset_id || '';
@@ -355,7 +391,7 @@ export function SourcesScreen({
 
   const upload = (file: File) => {
     if (!isAcceptedUploadExtension(file.name)) {
-      setError('Use a .sav, .zsav, .dta, CSV, TSV, Excel, Triple-S, or Parquet file.');
+      setError(uploadRejectionMessage(file.name));
       return;
     }
     const token = getStytchBearerForTensrApi();
@@ -365,8 +401,11 @@ export function SourcesScreen({
     }
     setUploading(true);
     setError(null);
+    setImportNote(null);
     void uploadDatasetFile(file, token, 'workspace')
       .then(result => {
+        const note = importNoteFrom(result.import_note);
+        if (note) setImportNote({ fileName: file.name, note });
         const prep = result.prep;
         if (prep && typeof prep === 'object') {
           setProposal({ id: result.dataset_id, prep: prep as PrepProposal });
@@ -376,6 +415,29 @@ export function SourcesScreen({
       .then(() => onChanged())
       .catch(err => setError(err instanceof Error ? err.message : 'The file did not upload.'))
       .finally(() => setUploading(false));
+  };
+
+  const refreshLink = async (target: SourceFile) => {
+    const token = getStytchBearerForTensrApi();
+    if (!token) {
+      setError('Sign in again to refresh this file.');
+      return;
+    }
+    setRefreshingLink(true);
+    setError(null);
+    try {
+      const result = await refreshLinkedDataset(token, datasetRowId(target));
+      await moveDatasetToProject(projectId, result.dataset_id);
+      await flowJson(`/api/projects/${projectId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ active_dataset_id: result.dataset_id }),
+      });
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The refresh did not finish.');
+    } finally {
+      setRefreshingLink(false);
+    }
   };
 
   const saveDoc = () => {
@@ -478,6 +540,11 @@ export function SourcesScreen({
             Export as CSV (names)
           </DropdownMenuItem>
           <DropdownMenuItem
+            onSelect={() => exportFile(file, () => exportDatasetFormat(id, stem, 'xlsx'))}
+          >
+            Export as Excel (.xlsx)
+          </DropdownMenuItem>
+          <DropdownMenuItem
             onSelect={() => exportFile(file, () => exportDatasetFormat(id, stem, 'dta'))}
           >
             Export as Stata (.dta)
@@ -553,11 +620,11 @@ export function SourcesScreen({
               type="button"
               disabled={uploading}
               onClick={() => {
-                setConnectMode('qualtrics');
+                setConnectMode('platform');
                 setConnectOpen(true);
               }}
             >
-              Connect Qualtrics
+              Add data from elsewhere
             </Button>
             <Button
               className="sources-ink"
@@ -624,20 +691,51 @@ export function SourcesScreen({
               {uploads.map(file =>
                 fileRow(
                   file,
-                  file.survey_connector ? sourceFileNote(file) : 'Uploaded',
-                  <Button
-                    className="flow-btn"
-                    type="button"
-                    onClick={() =>
-                      openFile(
-                        datasetRowId(file),
-                        sourceFileName(file),
-                        Boolean(file.offer_switch_back)
-                      )
-                    }
-                  >
-                    {file.offer_switch_back ? 'Switch back' : 'Open'}
-                  </Button>
+                  file.survey_connector || file.linked_source || file.lineage_label
+                    ? sourceFileNote(file)
+                    : 'Uploaded',
+                  <>
+                    {file.linked_source ? (
+                      <Button
+                        className="flow-btn"
+                        type="button"
+                        disabled={uploading || refreshingLink}
+                        onClick={() => void refreshLink(refreshTarget(files, file))}
+                      >
+                        {refreshingLink ? 'Refreshing…' : 'Refresh'}
+                      </Button>
+                    ) : null}
+                    {file.survey_connector?.platform ? (
+                      <Button
+                        className="flow-btn"
+                        type="button"
+                        disabled={uploading}
+                        onClick={() => {
+                          const target = refreshTarget(files, file);
+                          setRefreshing({
+                            id: datasetRowId(target),
+                            platform: String(file.survey_connector?.platform || ''),
+                            label: file.survey_connector?.survey_name || sourceFileName(file),
+                          });
+                        }}
+                      >
+                        Refresh
+                      </Button>
+                    ) : null}
+                    <Button
+                      className="flow-btn"
+                      type="button"
+                      onClick={() =>
+                        openFile(
+                          datasetRowId(file),
+                          sourceFileName(file),
+                          Boolean(file.offer_switch_back)
+                        )
+                      }
+                    >
+                      {file.offer_switch_back ? 'Switch back' : 'Open'}
+                    </Button>
+                  </>
                 )
               )}
               {fusedNames.map(name => {
@@ -672,7 +770,7 @@ export function SourcesScreen({
               onClick={() => fileInput.current?.click()}
             >
               <strong>{uploading ? 'Uploading…' : 'Upload your first file'}</strong>
-              <span className="flow-muted">.sav .zsav .dta CSV TSV Excel Triple-S Parquet</span>
+              <span className="flow-muted">{ACCEPTED_UPLOAD_SHORT_LABEL}</span>
             </Button>
           )}
           <Input
@@ -688,6 +786,14 @@ export function SourcesScreen({
             }}
           />
         </div>
+
+        {importNote ? (
+          <ImportNoteCard
+            fileName={importNote.fileName}
+            note={importNote.note}
+            onDismiss={() => setImportNote(null)}
+          />
+        ) : null}
 
         <div className="sources-block">
           <div className="sources-block-head">
@@ -846,18 +952,22 @@ export function SourcesScreen({
         {error ? <p className="flow-error">{error}</p> : null}
 
         <div className="sources-soon-row">
-          <Button
-            type="button"
-            className="sources-soon-chip sources-soon-action"
-            onClick={() => {
-              setConnectMode('qualtrics');
-              setConnectOpen(true);
-            }}
-          >
-            Qualtrics
-          </Button>
+          {SURVEY_PLATFORM_CHIPS.map(id => (
+            <Button
+              key={id}
+              type="button"
+              className="sources-soon-chip sources-soon-action"
+              onClick={() => {
+                setConnectPlatform(id);
+                setConnectMode('platform');
+                setConnectOpen(true);
+              }}
+            >
+              {connectorLabel(id)}
+            </Button>
+          ))}
           <span className="flow-muted">Coming soon</span>
-          {['Prolific fielding', 'SurveyMonkey', 'Forsta / Decipher', 'Alchemer'].map(label => (
+          {['Prolific fielding', 'UNICOM Intelligence', 'Dynata'].map(label => (
             <span key={label} className="sources-soon-chip" data-soon>
               {label}
             </span>
@@ -878,11 +988,12 @@ export function SourcesScreen({
         </div>
       </div>
 
-      <ConnectQualtricsDialog
-        key={connectMode}
+      <ConnectSurveyDialog
+        key={`${connectMode}:${connectPlatform}`}
         open={connectOpen}
         onOpenChange={setConnectOpen}
         initialMode={connectMode}
+        initialPlatform={connectPlatform}
         onPulled={async result => {
           setError(null);
           if (result.prep && typeof result.prep === 'object') {
@@ -892,6 +1003,27 @@ export function SourcesScreen({
           onChanged();
         }}
       />
+
+      {refreshing ? (
+        <RefreshSurveyDialog
+          open
+          onOpenChange={next => {
+            if (!next) setRefreshing(null);
+          }}
+          datasetId={refreshing.id}
+          platformId={refreshing.platform}
+          surveyLabel={refreshing.label}
+          onRefreshed={async result => {
+            setError(null);
+            await moveDatasetToProject(projectId, result.dataset_id);
+            await flowJson(`/api/projects/${projectId}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ active_dataset_id: result.dataset_id }),
+            });
+            onChanged();
+          }}
+        />
+      ) : null}
 
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent>

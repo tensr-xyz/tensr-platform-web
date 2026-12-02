@@ -8,7 +8,9 @@ import { flowJson } from '@/lib/flow-api';
 import {
   DEFAULT_FIND_REPLACE_SCOPES,
   FIND_REPLACE_SCOPE_CHIPS,
+  FIND_REPLACE_UNDONE_LABEL,
   findReplaceAllLabel,
+  findReplaceDoneLabel,
   findReplaceApplyBody,
   findReplaceMatchesLabel,
   findReplacePreviewBody,
@@ -37,9 +39,11 @@ export function FindReplaceDialog({
   const [preview, setPreview] = useState<FindReplaceResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [done, setDone] = useState<{ text: string; canUndo: boolean } | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    setDone(null);
     setFind('');
     setReplace('');
     setScopes(DEFAULT_FIND_REPLACE_SCOPES);
@@ -107,13 +111,34 @@ export function FindReplaceDialog({
         }),
       });
       onApplied?.(result);
+      setDone({
+        text: findReplaceDoneLabel(matchIndex != null ? 1 : (result.n_matches ?? 0)),
+        canUndo: Boolean(result.can_undo),
+      });
       if (matchIndex != null) {
         await scan(find, scopes, caseSensitive, replace);
       } else {
-        onOpenChange(false);
+        setFind('');
+        setPreview(null);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not replace labels');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function undo() {
+    if (!datasetId || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await flowJson(`/datasets/${datasetId}/find-replace/undo`, { method: 'POST' });
+      onApplied?.({ ok: true, changed_document: true, changed_variables: true });
+      setDone({ text: FIND_REPLACE_UNDONE_LABEL, canUndo: false });
+      if (find.trim()) await scan(find, scopes, caseSensitive, replace);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not undo');
     } finally {
       setBusy(false);
     }
@@ -197,6 +222,21 @@ export function FindReplaceDialog({
         </div>
 
         {error ? <p className="find-replace-error">{error}</p> : null}
+        {done ? (
+          <p className="find-replace-undo" role="status">
+            <span>{done.text}</span>
+            {done.canUndo ? (
+              <Button
+                type="button"
+                className="find-replace-secondary"
+                disabled={busy}
+                onClick={() => void undo()}
+              >
+                Undo
+              </Button>
+            ) : null}
+          </p>
+        ) : null}
 
         <div className="find-replace-foot">
           <Button

@@ -18,8 +18,10 @@ import { Skeleton, Switch } from '@/components/ui/rest';
 import { flowJson } from '@/lib/flow-api';
 import { ensureMe } from '@/hooks/api/use-project-data';
 import { inviteCreatedToast, mapApiInvitation } from '@/lib/organization-invitations';
-import { publicShareEmbedSnippet } from '@/lib/public-share';
+import { publicShareEmbedSnippet, shareUsageLabel, type ShareUsage } from '@/lib/public-share';
 import { outputKindLabel, outputRuns, type OutputRun } from '@/components/flow/report-output-runs';
+import { SharePagesDialog } from '@/components/flow/share-pages-dialog';
+import { pagesSharedLabel } from '@/lib/report-page-sharing';
 
 type Person = { user_id: string; role: string; email: string; name: string };
 type Invite = {
@@ -42,6 +44,7 @@ type Share = {
   title?: string | null;
   password_required?: boolean;
   viewer_controls?: { label?: string; column?: string }[] | null;
+  usage?: ShareUsage;
 };
 
 type LinkAccess = 'signed_in' | 'anonymous';
@@ -60,10 +63,13 @@ function viewerFilterLabels(share: Share | undefined): string[] {
 export function ShareDialog({
   projectId,
   projectName,
+  datasetId,
   onClose,
 }: {
   projectId: string;
   projectName: string;
+  /** The file whose report the published link shows. Needed to choose pages. */
+  datasetId?: string;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -84,6 +90,7 @@ export function ShareDialog({
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [settingsShareId, setSettingsShareId] = useState<string | null>(null);
   const [pageCounts, setPageCounts] = useState<{ shared: number; total: number } | null>(null);
+  const [pagesOpen, setPagesOpen] = useState(false);
 
   const projectShare = shares.find(share => share.kind === 'project_link');
   const outputShare = shares.find(share => share.kind === 'output');
@@ -443,9 +450,9 @@ export function ShareDialog({
                     value={role}
                     onValueChange={setRole}
                     options={[
+                      { value: 'editor', label: 'Can edit' },
                       { value: 'asker', label: 'Can ask' },
                       { value: 'viewer', label: 'Can view' },
-                      { value: 'editor', label: 'Can edit' },
                     ]}
                   />
                 </div>
@@ -454,9 +461,15 @@ export function ShareDialog({
                 </Button>
               </div>
               <p className="share-roles">
-                <span>Can view · reads outputs</span>
-                <span>Can ask · asks questions, can&apos;t edit</span>
-                <span>Can edit · runs and edits</span>
+                <span>Can edit · change data, weights, tables and reports</span>
+                <span>
+                  Can ask · ask questions and download answers. Can&apos;t change data, weights or
+                  saved work
+                </span>
+                <span>Can view · see shared reports only</span>
+                <span>
+                  Answers always use the project&apos;s weight and the definitions your team set up.
+                </span>
               </p>
               <span className="share-label">People with access · {count}</span>
               {people === null ? <Skeleton className="h-16" /> : null}
@@ -563,12 +576,19 @@ export function ShareDialog({
                     <strong>Anyone, no sign-in (read-only)</strong>
                     <span>Opens this viewer. No rows, no chat, no edits.</span>
                   </Button>
-                  <p className="share-link-meta">
-                    {pageCounts
-                      ? `Pages shared: ${pageCounts.shared} of ${pageCounts.total}`
-                      : 'Pages shared: all publishable pages'}
-                    {' · '}Expires: never · Turn off any time
-                  </p>
+                  <div className="share-pages-row">
+                    <p className="share-link-meta">
+                      {pageCounts
+                        ? pagesSharedLabel(pageCounts.shared, pageCounts.total)
+                        : 'Pages shared: all publishable pages'}
+                      {' · '}Expires: never · Turn off any time
+                    </p>
+                    {datasetId ? (
+                      <Button className="flow-btn" type="button" onClick={() => setPagesOpen(true)}>
+                        Choose pages
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
               ) : null}
               <div className="share-copy">
@@ -646,74 +666,93 @@ export function ShareDialog({
                       />
                     ) : null}
                   </div>
-                  <div className="share-published-grid">
-                    <div className="share-published-card">
-                      <div className="share-published-row">
-                        <span className="share-who">
-                          <strong>Password</strong>
-                          <span>
-                            {settingsShare.password_required
-                              ? 'Viewers must enter a password'
-                              : 'Optional. Protect this published link'}
-                          </span>
-                        </span>
-                        <Switch
-                          checked={Boolean(settingsShare.password_required)}
-                          disabled={passwordBusy}
-                          onCheckedChange={value => {
-                            if (!value) {
-                              savePassword(false);
-                              return;
-                            }
-                            if (!passwordDraft.trim()) {
-                              setError('Enter a password, then turn protection on.');
-                              return;
-                            }
-                            savePassword(true);
-                          }}
-                          aria-label="Password protect"
-                        />
-                      </div>
-                      <div className="share-copy share-password-row">
-                        <Input
-                          type="password"
-                          autoComplete="new-password"
-                          aria-label="Link password"
-                          placeholder={
-                            settingsShare.password_required ? 'Replace password' : 'Set a password'
+                  <div className="share-published-title">
+                    <strong>
+                      {settingsShare.kind === 'output'
+                        ? settingsShare.title || 'Published output'
+                        : 'Published report'}
+                    </strong>
+                    <span className="share-live">Live</span>
+                  </div>
+                  <div className="share-copy">
+                    <Input readOnly aria-label="Published link" value={settingsLink} />
+                    <Button
+                      className="flow-btn"
+                      type="button"
+                      disabled={!settingsLink}
+                      onClick={() =>
+                        void navigator.clipboard
+                          .writeText(settingsLink)
+                          .then(() => setNote('Link copied.'))
+                      }
+                    >
+                      Copy
+                    </Button>
+                  </div>
+                  <div className="share-published-list">
+                    <div className="share-published-line">
+                      <span>Require a password</span>
+                      <Switch
+                        checked={Boolean(settingsShare.password_required)}
+                        disabled={passwordBusy}
+                        onCheckedChange={value => {
+                          if (!value) {
+                            savePassword(false);
+                            return;
                           }
-                          value={passwordDraft}
-                          onChange={event => setPasswordDraft(event.target.value)}
-                          onKeyDown={event => {
-                            if (event.key === 'Enter') savePassword(true);
-                          }}
-                        />
-                        <Button
-                          className="flow-btn"
-                          type="button"
-                          disabled={passwordBusy || !passwordDraft.trim()}
-                          onClick={() => savePassword(true)}
-                        >
-                          Save
-                        </Button>
-                      </div>
+                          if (!passwordDraft.trim()) {
+                            setError('Enter a password, then turn protection on.');
+                            return;
+                          }
+                          savePassword(true);
+                        }}
+                        aria-label="Password protect"
+                      />
                     </div>
-                    <div className="share-published-card">
-                      <span className="share-who">
-                        <strong>Viewer filters</strong>
-                        <span>
-                          {filterLabels.length
-                            ? `On the shared page: ${filterLabels.join(', ')}`
-                            : settingsShare.kind === 'output'
-                              ? 'Filters appear on the shared page when set on this output'
-                              : 'Use a one-output link to offer viewer filters'}
-                        </span>
-                      </span>
+                    <div className="share-copy share-password-row">
+                      <Input
+                        type="password"
+                        autoComplete="new-password"
+                        aria-label="Link password"
+                        placeholder={
+                          settingsShare.password_required ? 'Replace password' : 'Set a password'
+                        }
+                        value={passwordDraft}
+                        onChange={event => setPasswordDraft(event.target.value)}
+                        onKeyDown={event => {
+                          if (event.key === 'Enter') savePassword(true);
+                        }}
+                      />
+                      <Button
+                        className="flow-btn"
+                        type="button"
+                        disabled={passwordBusy || !passwordDraft.trim()}
+                        onClick={() => savePassword(true)}
+                      >
+                        Save
+                      </Button>
+                    </div>
+                    <div className="share-published-line">
+                      <span>Viewers can change filters</span>
+                      <strong data-on={filterLabels.length ? 'true' : 'false'}>
+                        {filterLabels.length ? 'On' : 'Off'}
+                      </strong>
+                    </div>
+                    <p className="share-published-hint">
+                      {filterLabels.length
+                        ? `On the shared page: ${filterLabels.join(', ')}`
+                        : settingsShare.kind === 'output'
+                          ? 'Filters appear on the shared page when set on this output'
+                          : 'Use a one-output link to offer viewer filters'}
+                    </p>
+                    <div className="share-published-line">
+                      <span>Link expires</span>
+                      <strong>Never</strong>
                     </div>
                   </div>
-                  <div className="share-published-row share-published-stack">
+                  <div className="share-published-stack">
                     <span className="share-who">
-                      <strong>Embed</strong>
+                      <strong>Embed on a website</strong>
                       <span>Paste this iframe into another web page</span>
                     </span>
                     <div className="share-copy share-embed">
@@ -738,19 +777,21 @@ export function ShareDialog({
                       </Button>
                     </div>
                   </div>
-                  <div className="share-published-row">
-                    <span className="share-who">
-                      <strong>Unpublish</strong>
-                      <span>Turn this published link off. The URL stops working.</span>
-                    </span>
+                  <p className="share-published-usage" aria-label="Link usage">
+                    {shareUsageLabel(settingsShare.usage)}
+                  </p>
+                  <div className="share-published-foot">
                     <Button
-                      className="flow-btn"
+                      className="share-unpublish"
                       type="button"
                       disabled={linkBusy}
                       onClick={() => unpublish(settingsShare)}
                     >
                       Unpublish
                     </Button>
+                    <span className="share-who">
+                      <span>Turns this link off. The URL stops working.</span>
+                    </span>
                   </div>
                 </div>
               ) : null}
@@ -776,6 +817,16 @@ export function ShareDialog({
           </div>
         </DialogContent>
       </Dialog>
+      {pagesOpen && datasetId ? (
+        <SharePagesDialog
+          datasetId={datasetId}
+          onClose={() => setPagesOpen(false)}
+          onSaved={counts => {
+            setPageCounts(counts);
+            setNote(`${pagesSharedLabel(counts.shared, counts.total)} on the link.`);
+          }}
+        />
+      ) : null}
       {pickerOpen ? (
         <Dialog open onOpenChange={open => !open && setPickerOpen(false)}>
           <DialogContent className="share-dialog share-picker flow-modal">

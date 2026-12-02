@@ -1,6 +1,10 @@
 import { QueryClient } from '@tanstack/react-query';
 import {
+  getFreshQueryData,
+  invalidateAfterAgentTurn,
+  invalidateDatasetColumnReads,
   invalidateDatasetColumns,
+  invalidateDatasetTables,
   invalidateDatasetSheetPages,
   invalidateProjectData,
   invalidateProjectOutputs,
@@ -176,5 +180,170 @@ describe('project query invalidation', () => {
       client.getQueryState(projectQueryKeys.sheetPage('d2', '0:50:[]'))?.isInvalidated
     ).toBeFalsy();
     expect(client.getQueryState(projectQueryKeys.columns('d1'))?.isInvalidated).toBeFalsy();
+  });
+});
+
+describe('Tables and Report cache keys', () => {
+  it('nests the new reads under the shared root, keyed by file or project', () => {
+    expect(projectQueryKeys.tableList('d1')).toEqual(['project-data', 'tableList', 'd1']);
+    expect(projectQueryKeys.projectTables('p1', 'a,b')).toEqual([
+      'project-data',
+      'projectTables',
+      'p1',
+      'a,b',
+    ]);
+    expect(projectQueryKeys.columnValues('d1', 'q 1')).toEqual([
+      'project-data',
+      'columnValues',
+      'd1',
+      'q 1',
+    ]);
+    expect(projectQueryKeys.columnDependencies('d1', 'q')[1]).toBe('columnDependencies');
+    expect(projectQueryKeys.bannerBooks('d1')[1]).toBe('bannerBooks');
+  });
+
+  it.each([
+    ['one file', ['dA'], ['dB']],
+    ['another file', ['dZ'], ['dA', 'dB']],
+    ['three files', ['d1', 'd2', 'd3'], ['d4']],
+  ])('invalidateProjectData drops the new dataset reads for %s only', async (_n, hit, keep) => {
+    const client = new QueryClient();
+    const kinds = (id: string) => [
+      projectQueryKeys.tableList(id),
+      projectQueryKeys.bannerBooks(id),
+      projectQueryKeys.columnValues(id, 'c'),
+      projectQueryKeys.columnDependencies(id, 'c'),
+      projectQueryKeys.tableBook(id, 's'),
+    ];
+    for (const id of [...hit, ...keep]) for (const key of kinds(id)) client.setQueryData(key, {});
+    await invalidateProjectData(client, 'pX', hit);
+    for (const id of hit)
+      for (const key of kinds(id)) expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    for (const id of keep)
+      for (const key of kinds(id)) expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+  });
+});
+
+describe('invalidateDatasetTables', () => {
+  function seed(client: QueryClient) {
+    const keys = {
+      listA: projectQueryKeys.tableList('dA'),
+      listB: projectQueryKeys.tableList('dB'),
+      bookA1: projectQueryKeys.tableBook('dA', 's1'),
+      bookA2: projectQueryKeys.tableBook('dA', 's2'),
+      bookB1: projectQueryKeys.tableBook('dB', 's1'),
+      pageA1: projectQueryKeys.pageTable('dA', 'pg', 's1'),
+      pageA2: projectQueryKeys.pageTable('dA', 'pg', 's2'),
+      projectOne: projectQueryKeys.projectTables('p1', 'dA,dB'),
+      projectTwo: projectQueryKeys.projectTables('p2', 'dC'),
+      overviewOne: projectQueryKeys.overview('p1', 'dA,dB'),
+      overviewTwo: projectQueryKeys.overview('p2', 'dC'),
+      columnsA: projectQueryKeys.columns('dA'),
+      values: projectQueryKeys.columnValues('dA', 'c'),
+    };
+    for (const key of Object.values(keys)) client.setQueryData(key, { ok: true });
+    return keys;
+  }
+  const dirty = (client: QueryClient, key: readonly unknown[]) =>
+    client.getQueryState(key)?.isInvalidated;
+
+  it('drops one spec for one file, its lists and its project, and nothing else', async () => {
+    const client = new QueryClient();
+    const keys = seed(client);
+    await invalidateDatasetTables(client, 'dA', { projectId: 'p1', specId: 's1' });
+    expect(
+      [keys.listA, keys.bookA1, keys.pageA1, keys.projectOne, keys.overviewOne].map(k =>
+        dirty(client, k)
+      )
+    ).toEqual([true, true, true, true, true]);
+    expect(
+      [
+        keys.listB,
+        keys.bookA2,
+        keys.bookB1,
+        keys.pageA2,
+        keys.projectTwo,
+        keys.overviewTwo,
+        keys.columnsA,
+        keys.values,
+      ].map(k => dirty(client, k))
+    ).toEqual([false, false, false, false, false, false, false, false]);
+  });
+
+  it('drops every book for the file when no spec is named', async () => {
+    const client = new QueryClient();
+    const keys = seed(client);
+    await invalidateDatasetTables(client, 'dA', { projectId: 'p1' });
+    expect([keys.bookA1, keys.bookA2, keys.pageA1, keys.pageA2].map(k => dirty(client, k))).toEqual(
+      [true, true, true, true]
+    );
+    expect(dirty(client, keys.bookB1)).toBe(false);
+  });
+
+  it('listsOnly keeps the opened books fresh', async () => {
+    const client = new QueryClient();
+    const keys = seed(client);
+    await invalidateDatasetTables(client, 'dB', { projectId: 'p1', listsOnly: true });
+    expect(dirty(client, keys.listB)).toBe(true);
+    expect(dirty(client, keys.projectOne)).toBe(true);
+    expect(dirty(client, keys.bookB1)).toBe(false);
+  });
+
+  it('without a project id every overview refetches, other files stay cached', async () => {
+    const client = new QueryClient();
+    const keys = seed(client);
+    await invalidateDatasetTables(client, 'dC');
+    expect(dirty(client, keys.overviewOne)).toBe(true);
+    expect(dirty(client, keys.overviewTwo)).toBe(true);
+    expect(dirty(client, keys.listA)).toBe(false);
+  });
+
+  it('invalidateDatasetColumnReads drops columns, values and dependencies for one file', async () => {
+    const client = new QueryClient();
+    const keys = seed(client);
+    client.setQueryData(projectQueryKeys.columnDependencies('dA', 'c'), {});
+    await invalidateDatasetColumnReads(client, 'dA');
+    expect(dirty(client, keys.columnsA)).toBe(true);
+    expect(dirty(client, keys.values)).toBe(true);
+    expect(dirty(client, projectQueryKeys.columnDependencies('dA', 'c'))).toBe(true);
+    expect(dirty(client, keys.bookA1)).toBe(false);
+  });
+});
+
+describe('invalidateAfterAgentTurn', () => {
+  it('does nothing for a text-only turn', async () => {
+    const client = new QueryClient();
+    client.setQueryData(projectQueryKeys.tableList('dA'), {});
+    await invalidateAfterAgentTurn(client, { projectId: 'p', datasetId: 'dA', toolsRan: false });
+    expect(client.getQueryState(projectQueryKeys.tableList('dA'))?.isInvalidated).toBe(false);
+  });
+
+  it.each([
+    ['dA', 'p1'],
+    ['dB', undefined],
+    ['dC', 'p9'],
+  ])('drops the file tables and its report document after a tool turn (%s)', async (id, pid) => {
+    const client = new QueryClient();
+    client.setQueryData(projectQueryKeys.tableList(id), {});
+    client.setQueryData(projectQueryKeys.reportDocument(id), {});
+    client.setQueryData(projectQueryKeys.tableList('other'), {});
+    await invalidateAfterAgentTurn(client, { projectId: pid, datasetId: id, toolsRan: true });
+    expect(client.getQueryState(projectQueryKeys.tableList(id))?.isInvalidated).toBe(true);
+    expect(client.getQueryState(projectQueryKeys.reportDocument(id))?.isInvalidated).toBe(true);
+    expect(client.getQueryState(projectQueryKeys.tableList('other'))?.isInvalidated).toBe(false);
+  });
+});
+
+describe('getFreshQueryData', () => {
+  it('returns data inside the window, nothing once old, absent or invalidated', async () => {
+    const client = new QueryClient();
+    const key = projectQueryKeys.tableBook('d', 's');
+    expect(getFreshQueryData(client, key, 60_000)).toBeUndefined();
+    client.setQueryData(key, { rows: 1 });
+    expect(getFreshQueryData(client, key, 60_000)).toEqual({ rows: 1 });
+    expect(getFreshQueryData(client, key, 60_000, Date.now() + 61_000)).toBeUndefined();
+    expect(getFreshQueryData(client, key, 120_000, Date.now() + 61_000)).toEqual({ rows: 1 });
+    await client.invalidateQueries({ queryKey: key });
+    expect(getFreshQueryData(client, key, 60_000)).toBeUndefined();
   });
 });

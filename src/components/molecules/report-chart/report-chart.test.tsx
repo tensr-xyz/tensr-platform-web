@@ -492,3 +492,217 @@ describe('ReportChart palette kinds', () => {
     expect(container.querySelector('[data-chart-letter]')?.textContent).toBe('B');
   });
 });
+
+describe('ReportChart families and styling', () => {
+  const cats = (n: number) => Array.from({ length: n }, (_, i) => `Cat ${i + 1}`);
+
+  it.each([2, 4, 7])('stacks areas on each other with %i categories', n => {
+    const categories = cats(n);
+    const series = [
+      { name: 'S1', values: categories.map((_, i) => 10 + i) },
+      { name: 'S2', values: categories.map((_, i) => 20 - i) },
+      { name: 'S3', values: categories.map(() => 5) },
+    ];
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'area_stacked',
+          title: 'Stack',
+          x_label: '',
+          y_label: 'Percent',
+          categories,
+          series,
+        }}
+        density="comfortable"
+      />
+    );
+    expect(container.querySelector('[data-chart-kind="area_stacked"]')).toBeTruthy();
+    expect(container.querySelectorAll('polygon')).toHaveLength(3);
+    // Later series sit above earlier ones, so the polygons are not identical.
+    const shapes = Array.from(container.querySelectorAll('polygon')).map(p =>
+      p.getAttribute('points')
+    );
+    expect(new Set(shapes).size).toBe(3);
+  });
+
+  it('100% stacked areas fill the whole axis', () => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'area_stacked_100',
+          title: 'Share',
+          x_label: '',
+          y_label: 'Percent',
+          categories: ['a', 'b', 'c'],
+          series: [
+            { name: 'S1', values: [1, 2, 3] },
+            { name: 'S2', values: [3, 2, 1] },
+          ],
+        }}
+        density="comfortable"
+      />
+    );
+    const texts = Array.from(container.querySelectorAll('text')).map(t => t.textContent || '');
+    expect(texts).toContain('100');
+  });
+
+  it.each([
+    { rows: ['r1', 'r2'], columns: ['c1', 'c2'] },
+    { rows: ['a', 'b', 'c', 'd'], columns: ['x', 'y', 'z'] },
+    { rows: ['solo'], columns: ['p', 'q', 'r', 's', 't'] },
+  ])(
+    'draws a heatmap cell per row and column ($rows.length x $columns.length)',
+    ({ rows, columns }) => {
+      const values = rows.map((_, r) => columns.map((__, c) => (r + 1) * 10 + c));
+      const letters = rows.map((_, r) => columns.map((__, c) => (r === 0 && c === 0 ? 'B' : '')));
+      const { container } = render(
+        <ReportChart
+          chart={{
+            kind: 'heatmap',
+            title: 'Grid',
+            x_label: '',
+            y_label: '',
+            rows,
+            columns,
+            values,
+            letters,
+            data_labels: true,
+          }}
+          density="comfortable"
+        />
+      );
+      expect(container.querySelectorAll('[data-heatmap-cell]')).toHaveLength(
+        rows.length * columns.length
+      );
+      expect(container.querySelector('[data-chart-letter]')?.textContent).toMatch(/B/);
+      const cells = Array.from(container.querySelectorAll('[data-heatmap-cell]'));
+      const opacities = cells.map(cell => Number(cell.getAttribute('fill-opacity')));
+      // The biggest value is the strongest shade and the smallest the lightest.
+      const flat = values.flat();
+      expect(opacities[flat.indexOf(Math.max(...flat))]).toBeGreaterThan(
+        opacities[flat.indexOf(Math.min(...flat))] ?? 0
+      );
+    }
+  );
+
+  it('hides heatmap values when data labels are off', () => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'heatmap',
+          title: 'Grid',
+          x_label: '',
+          y_label: '',
+          rows: ['a', 'b'],
+          columns: ['x', 'y'],
+          values: [
+            [1, 2],
+            [3, 4],
+          ],
+          data_labels: false,
+        }}
+        density="comfortable"
+      />
+    );
+    expect(container.querySelectorAll('[data-chart-data-label]')).toHaveLength(0);
+  });
+
+  it.each([
+    { stages: ['Aware', 'Tried'], values: [80, 20] },
+    { stages: ['a', 'b', 'c', 'd', 'e'], values: [100, 70, 40, 30, 5] },
+    { stages: ['only'], values: [55] },
+  ])(
+    'draws a funnel with narrowing bars and step rates ($stages.length stages)',
+    ({ stages, values }) => {
+      const { container } = render(
+        <ReportChart
+          chart={{ kind: 'funnel', title: 'Funnel', stages, values, data_labels: true }}
+          density="comfortable"
+        />
+      );
+      const bars = Array.from(container.querySelectorAll('[data-funnel-stage]'));
+      expect(bars).toHaveLength(stages.length);
+      const widths = bars.map(bar => Number(bar.getAttribute('width')));
+      for (let i = 1; i < widths.length; i += 1) expect(widths[i]).toBeLessThan(widths[i - 1]!);
+      expect(container.querySelectorAll('[data-funnel-step]')).toHaveLength(stages.length - 1);
+      if (stages.length > 1) {
+        const expected = `${Math.round((values[1]! / values[0]!) * 100)}% of previous`;
+        expect(container.querySelector('[data-funnel-step]')?.textContent).toBe(expected);
+      }
+    }
+  );
+
+  it('shows value labels on grouped bars, lines and stacked bars, and hides them when off', () => {
+    const base = {
+      title: 'T',
+      x_label: '',
+      y_label: 'Percent',
+      categories: ['a', 'b', 'c'],
+      series: [
+        { name: 'S1', values: [10, 20, 30] },
+        { name: 'S2', values: [30, 20, 10] },
+      ],
+    };
+    for (const kind of ['bar_grouped', 'line', 'bar_stacked'] as const) {
+      const on = render(
+        <ReportChart chart={{ kind, ...base, data_labels: true }} density="comfortable" />
+      );
+      expect(on.container.querySelectorAll('[data-chart-data-label]')).toHaveLength(6);
+      expect(on.container.querySelector('[data-chart-data-label]')?.textContent).toMatch(/%$/);
+      on.unmount();
+      const off = render(<ReportChart chart={{ kind, ...base }} density="comfortable" />);
+      expect(off.container.querySelectorAll('[data-chart-data-label]')).toHaveLength(0);
+      off.unmount();
+    }
+  });
+
+  it('removes the legend when show_legend is false, on bars, pies and horizontal bars', () => {
+    const grouped = {
+      title: 'T',
+      x_label: '',
+      y_label: '',
+      categories: ['a', 'b'],
+      series: [
+        { name: 'Left', values: [1, 2] },
+        { name: 'Right', values: [2, 1] },
+      ],
+    };
+    const charts: AnalysisReportChart[] = [
+      { kind: 'bar_grouped', ...grouped },
+      { kind: 'bar_horizontal', ...grouped },
+      { kind: 'pie', title: 'P', categories: ['a', 'b'], values: [1, 2] },
+    ];
+    for (const chart of charts) {
+      const withLegend = render(<ReportChart chart={chart} density="comfortable" />);
+      expect(withLegend.container.textContent).toMatch(/Left|a/);
+      expect(withLegend.container.querySelector('[data-chart-legend]')).toBeTruthy();
+      withLegend.unmount();
+      const hidden = render(
+        <ReportChart chart={{ ...chart, show_legend: false }} density="comfortable" />
+      );
+      expect(hidden.container.querySelector('[data-chart-legend]')).toBeNull();
+      hidden.unmount();
+    }
+  });
+
+  it('names pie slices in a legend and labels their share', () => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'donut',
+          title: 'D',
+          categories: ['Yes', 'No', 'Maybe'],
+          values: [50, 30, 20],
+          data_labels: true,
+        }}
+        density="comfortable"
+      />
+    );
+    const legend = container.querySelector('[data-chart-legend="categories"]');
+    expect(legend?.textContent).toContain('Maybe');
+    const shares = Array.from(container.querySelectorAll('[data-chart-data-label]')).map(
+      node => node.textContent
+    );
+    expect(shares).toEqual(['50%', '30%', '20%']);
+  });
+});

@@ -1,4 +1,11 @@
-import { ACCEPTED_UPLOAD_ACCEPT, isAcceptedUploadExtension } from './accepted-upload-types';
+import {
+  ACCEPTED_UPLOAD_ACCEPT,
+  CHAT_ATTACHMENT_ACCEPT,
+  isAcceptedChatAttachment,
+  isAcceptedUploadExtension,
+  refusedAttachmentNote,
+  uploadRejectionMessage,
+} from './accepted-upload-types';
 
 describe('accepted upload types', () => {
   it('allows SPSS sav/zsav, TSV and Stata dta alongside csv/xlsx', () => {
@@ -19,7 +26,48 @@ describe('accepted upload types', () => {
     expect(ACCEPTED_UPLOAD_ACCEPT).toContain('.parquet');
     expect(isAcceptedUploadExtension('wave.json')).toBe(true);
     expect(ACCEPTED_UPLOAD_ACCEPT).toContain('.json');
-    expect(isAcceptedUploadExtension('wave.mdd')).toBe(false);
-    expect(ACCEPTED_UPLOAD_ACCEPT).not.toContain('.mdd');
+    expect(isAcceptedUploadExtension('survey.mdd')).toBe(true);
+    expect(isAcceptedUploadExtension('study.QPack')).toBe(true);
+    expect(ACCEPTED_UPLOAD_ACCEPT).toContain('.mdd');
+    expect(ACCEPTED_UPLOAD_ACCEPT).toContain('.qpack');
+    expect(isAcceptedUploadExtension('wave.sav.ZIP')).toBe(true);
+    expect(ACCEPTED_UPLOAD_ACCEPT).toContain('.zip');
+  });
+
+  it('points table definitions and syntax to where they belong', () => {
+    expect(uploadRejectionMessage('tabs.job')).toMatch(/WinCross.*Tables/);
+    expect(uploadRejectionMessage('Axes.AXIS')).toMatch(/Quantum.*Tables/);
+    expect(uploadRejectionMessage('recode.sps')).toMatch(/SPSS syntax.*data file/);
+    expect(uploadRejectionMessage('labels.spss')).toMatch(/SPSS syntax/);
+    for (const name of ['notes.docx', 'noextension']) {
+      expect(uploadRejectionMessage(name)).toContain('Triple-S (.sss)');
+    }
+  });
+
+  it('lets chat take a deck or a Word report of tables, but never uploads one as a dataset', () => {
+    for (const name of ['client.pptx', 'Report FINAL.docx', 'tables.xlsx', 'wave.sav']) {
+      expect(isAcceptedChatAttachment(name)).toBe(true);
+    }
+    for (const name of ['client.pptx', 'report.docx']) {
+      expect(isAcceptedUploadExtension(name)).toBe(false);
+    }
+    for (const name of ['slides.pdf', 'run.exe', 'noextension']) {
+      expect(isAcceptedChatAttachment(name)).toBe(false);
+    }
+    expect(CHAT_ATTACHMENT_ACCEPT).toContain('.pptx');
+    expect(CHAT_ATTACHMENT_ACCEPT).toContain('.docx');
+    expect(CHAT_ATTACHMENT_ACCEPT).toContain('.sav');
+    expect(ACCEPTED_UPLOAD_ACCEPT).not.toContain('.pptx');
+  });
+
+  it('tells the agent which files the composer turned away', () => {
+    expect(refusedAttachmentNote([])).toBe('');
+    expect(refusedAttachmentNote(['  '])).toBe('');
+    expect(refusedAttachmentNote(['slides.pdf must be CSV'])).toBe(
+      'Not attached (the app refused this file): slides.pdf must be CSV'
+    );
+    expect(refusedAttachmentNote(['a.pdf must be X', 'b.exe is larger than 8 MB'])).toContain(
+      'these files'
+    );
   });
 });

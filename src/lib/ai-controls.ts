@@ -8,10 +8,12 @@ export function isAiEnabled(flag: unknown): boolean {
   return true;
 }
 
-export function aiDisabledMessage(scope: 'organization' | 'project' = 'organization'): string {
-  return scope === 'project'
-    ? 'AI is turned off for this project.'
-    : 'AI is turned off for this workspace.';
+export function aiDisabledMessage(
+  scope: 'organization' | 'folder' | 'project' = 'organization'
+): string {
+  if (scope === 'project') return 'AI is turned off for this project.';
+  if (scope === 'folder') return 'AI is turned off for this folder.';
+  return 'AI is turned off for this workspace.';
 }
 
 export async function updateOrganizationAiEnabled(
@@ -54,4 +56,26 @@ export async function updateProjectAiEnabled(
   }
   const page = (await res.json()) as { project?: { ai_enabled?: boolean } };
   return { ai_enabled: isAiEnabled(page.project?.ai_enabled ?? aiEnabled) };
+}
+
+/** Turn AI off (or on) for every project in a folder. Workspace owners only. */
+export async function updateFolderAiEnabled(
+  folderId: string,
+  aiEnabled: boolean,
+  token: string
+): Promise<{ ai_enabled: boolean }> {
+  const res = await fetch(tensrApiUrl(`/api/project-folders/${folderId}`), {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ ai_enabled: aiEnabled }),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(text || `Could not update folder AI setting (${res.status})`);
+  }
+  const page = (await res.json()) as { folder?: { ai_enabled?: boolean } };
+  return { ai_enabled: isAiEnabled(page.folder?.ai_enabled ?? aiEnabled) };
 }

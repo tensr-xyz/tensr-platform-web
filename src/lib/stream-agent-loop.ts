@@ -282,6 +282,9 @@ export async function streamAgentLoop(
               attachments: params.attachments ?? null,
               approved_tool_call: params.approvedToolCall ?? null,
               approved_tool_calls: params.approvedToolCalls ?? null,
+              recipe_id: params.recipeId ?? null,
+              model: params.model ?? null,
+              effort: params.effort ?? null,
             }
           : {
               message: params.message,

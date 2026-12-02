@@ -1,0 +1,189 @@
+/** Report canvas table: the presented grid with the colour/format of every cell. */
+
+import {
+  applyTablePresentation,
+  type BannerBookLike,
+  type PresentationCellStyle,
+  type TableEdits,
+  type TableRule,
+  type TableStyle,
+} from '@/lib/table-presentation';
+
+export type CanvasCell = {
+  text: string;
+  columnId: string;
+  fill?: string;
+  color?: string;
+  bold?: boolean;
+  borderColor?: string;
+  borderWidthPt?: number;
+};
+
+export type CanvasRow = {
+  id: string;
+  kind: string;
+  header: boolean;
+  cells: CanvasCell[];
+};
+
+export type CanvasGrid = {
+  rows: CanvasRow[];
+  /** Body rows left off the page preview to keep it readable. */
+  hiddenBodyRows: number;
+};
+
+/** Format one cell for the page preview. Rank/difference are not percents. */
+export function formatPreviewCell(value: unknown, columnKind: string | null | undefined): string {
+  if (value == null || value === '') return '—';
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n)) return '—';
+  const kind = String(columnKind || '')
+    .trim()
+    .toLowerCase();
+  if (kind === 'rank') return String(Math.round(n));
+  if (kind === 'difference') {
+    const rounded = Math.round(n * 10) / 10;
+    if (rounded > 0) return `+${rounded}`;
+    return String(rounded);
+  }
+  return `${Math.round(n * 10) / 10}%`;
+}
+
+const YES_NO_POSITIVE = /^(yes|y|true|agree|aware|selected)$/i;
+const YES_NO_NEGATIVE = /^(no|n|false|disagree|not aware|unaware|not selected)$/i;
+
+function affirmativeFirst<T extends { label?: string; kind?: string }>(rows: T[]): T[] {
+  const values = rows.filter(row => {
+    const kind = String(row.kind || 'value');
+    return kind === 'value' || kind === '';
+  });
+  if (values.length !== 2) return rows;
+  const [first, second] = values;
+  if (
+    !YES_NO_NEGATIVE.test(String(first?.label || '').trim()) ||
+    !YES_NO_POSITIVE.test(String(second?.label || '').trim())
+  ) {
+    return rows;
+  }
+  const next = [...rows];
+  const firstAt = rows.indexOf(first!);
+  const secondAt = rows.indexOf(second!);
+  next[firstAt] = second!;
+  next[secondAt] = first!;
+  return next;
+}
+
+type Presented = ReturnType<typeof applyTablePresentation>;
+
+/**
+ * Grid from an already presented book. `keepOrder` stops the Yes/No tidy-up so an
+ * order the user chose (moved rows, a sort rule) is shown as set.
+ */
+export function canvasGridFromPresented(
+  presented: Presented,
+  options?: { keepOrder?: boolean; maxBodyRows?: number }
+): CanvasGrid {
+  const banners = (presented.banner_columns || []).filter(
+    col => col && typeof col === 'object'
+  ) as Array<{ id?: string; label?: string; kind?: string }>;
+  const bodySource = (presented.rows || []).filter(
+    row => row && typeof row === 'object' && String(row.kind || '') !== 'header'
+  ) as Array<{
+    id?: string;
+    label?: string;
+    kind?: string;
+    cells?: Array<{ banner_id?: string; percent?: number | null; kind?: string }>;
+  }>;
+  if (!banners.length || !bodySource.length) return { rows: [], hiddenBodyRows: 0 };
+
+  const styles = new Map<string, PresentationCellStyle>();
+  for (const item of presented.presentation.cellStyles) {
+    styles.set(`${item.rowId}::${item.columnId}`, item);
+  }
+  const styled = (rowId: string, columnId: string, text: string): CanvasCell => {
+    const style = styles.get(`${rowId}::${columnId}`);
+    return {
+      text,
+      columnId,
+      ...(style?.fill ? { fill: style.fill } : {}),
+      ...(style?.color ? { color: style.color } : {}),
+      ...(style?.bold != null ? { bold: style.bold } : {}),
+      ...(style?.borderColor ? { borderColor: style.borderColor } : {}),
+      ...(style?.borderWidthPt != null ? { borderWidthPt: style.borderWidthPt } : {}),
+    };
+  };
+
+  const kindById = new Map(
+    banners.map(col => [String(col.id || ''), String(col.kind || '').toLowerCase()] as const)
+  );
+  const ordered = options?.keepOrder ? bodySource : affirmativeFirst(bodySource);
+  const cap = options?.maxBodyRows ?? 12;
+  const shown = ordered.slice(0, cap);
+
+  const rows: CanvasRow[] = [
+    {
+      id: '__header__',
+      kind: 'header',
+      header: true,
+      cells: [
+        { text: '', columnId: '' },
+        ...banners.map(col => ({
+          text: String(col.label || col.id || '').trim() || 'Column',
+          columnId: String(col.id || ''),
+        })),
+      ],
+    },
+  ];
+  for (const row of shown) {
+    const rowId = String(row.id || '');
+    const byBanner = new Map(
+      (Array.isArray(row.cells) ? row.cells : []).map(cell => {
+        const bannerId = String(cell.banner_id || '');
+        const kind = String(cell.kind || kindById.get(bannerId) || '');
+        return [bannerId, formatPreviewCell(cell.percent, kind)] as const;
+      })
+    );
+    rows.push({
+      id: rowId,
+      kind: String(row.kind || 'value'),
+      header: false,
+      cells: [
+        styled(rowId, '', String(row.label || row.id || '').trim() || 'Row'),
+        ...banners.map(col =>
+          styled(rowId, String(col.id || ''), byBanner.get(String(col.id || '')) || '—')
+        ),
+      ],
+    });
+  }
+  return { rows, hiddenBodyRows: Math.max(0, ordered.length - shown.length) };
+}
+
+/** True when the user (or a rule) has chosen the row order. */
+export function rowOrderIsChosen(obj: {
+  tableRules: TableRule[];
+  tableEdits: TableEdits;
+}): boolean {
+  return (
+    obj.tableEdits.rowOrder.length > 0 ||
+    obj.tableRules.some(
+      rule => rule.enabled && (rule.type === 'sort' || rule.type === 'show_top_k')
+    )
+  );
+}
+
+/** Apply a table object's rules, edits and style to a live book, ready to draw. */
+export function canvasGridForTableObject(
+  book: BannerBookLike | null | undefined,
+  obj: { tableStyle: TableStyle; tableRules: TableRule[]; tableEdits: TableEdits },
+  labels?: { defaultLabels?: { net?: string; total?: string }; outputLanguage?: string }
+): CanvasGrid {
+  if (!book || typeof book !== 'object') return { rows: [], hiddenBodyRows: 0 };
+  const presented = applyTablePresentation(book, {
+    style: obj.tableStyle,
+    rules: obj.tableRules,
+    edits: obj.tableEdits,
+    defaultLabels: labels?.defaultLabels,
+    outputLanguage: labels?.outputLanguage,
+  });
+  return canvasGridFromPresented(presented, { keepOrder: rowOrderIsChosen(obj) });
+}

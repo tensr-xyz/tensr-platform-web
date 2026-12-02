@@ -4,7 +4,12 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/rest';
-import { flowJson } from '@/lib/flow-api';
+import {
+  fetchColumnDependencies,
+  fetchColumnValues,
+  useOptionalQueryClient,
+} from '@/hooks/api/use-project-data';
+import { fileWideCodeCount } from '@/lib/file-wide-column-shares';
 import { variablePanelKind } from '@/lib/sheet-cell-format';
 import { VariablePreviewCard, type PreviewBar } from '@/components/flow/variable-preview-card';
 import {
@@ -59,6 +64,7 @@ export function VariablePreviewTrigger({
   memberColumns?: string[];
 }) {
   const router = useRouter();
+  const queryClient = useOptionalQueryClient();
   const [open, setOpen] = useState(false);
   const [bars, setBars] = useState<PreviewBar[]>([]);
   const [fileNote, setFileNote] = useState('');
@@ -71,26 +77,24 @@ export function VariablePreviewTrigger({
     if (!open || !datasetId || !column) return;
     let cancelled = false;
     const members = memberKey ? memberKey.split('\0') : [];
-    const primary = flowJson<ValuePage>(
-      `/datasets/${datasetId}/columns/${encodeURIComponent(column)}/values`
-    ).catch(() => null);
+    const primary = fetchColumnValues<ValuePage>(queryClient, datasetId, column).catch(() => null);
     const fallbacks =
       members.length > 0
         ? Promise.all(
             members
               .slice(0, 8)
               .map(name =>
-                flowJson<ValuePage>(
-                  `/datasets/${datasetId}/columns/${encodeURIComponent(name)}/values`
-                ).catch(() => null)
+                fetchColumnValues<ValuePage>(queryClient, datasetId, name).catch(() => null)
               )
           )
         : Promise.resolve([] as (ValuePage | null)[]);
     void Promise.all([
       primary,
       fallbacks,
-      flowJson<ColumnDependencies>(
-        `/datasets/${datasetId}/columns/${encodeURIComponent(members[0] || column)}/dependencies`
+      fetchColumnDependencies<ColumnDependencies>(
+        queryClient,
+        datasetId,
+        members[0] || column
       ).catch(() => null),
     ]).then(([values, memberPages, deps]) => {
       if (cancelled) return;
@@ -137,7 +141,7 @@ export function VariablePreviewTrigger({
             {
               value_labels: page?.value_labels || null,
             },
-            nextBars.length
+            page ? fileWideCodeCount(page, nextBars.length) : nextBars.length
           )
         );
       }

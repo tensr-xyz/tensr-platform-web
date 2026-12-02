@@ -20,6 +20,17 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ApiRequestError, formatApiErrorMessage } from '@/lib/api-error';
 import { flowFetch, flowJson } from '@/lib/flow-api';
+import {
+  fetchColumnValues,
+  fetchDatasetAudiencesCached,
+  fetchDatasetBannerBooks,
+  fetchDatasetMetadata,
+  fetchDatasetTableList,
+  fetchTableBook,
+  seedTableBook,
+  useOptionalQueryClient,
+} from '@/hooks/api/use-project-data';
+import { invalidateDatasetTables } from '@/lib/project-query-cache';
 import { resolveTablePayload } from '@/lib/tables-async';
 import { titledWithQuestions } from '@/lib/flow-report';
 import { loadOutputPreferences, saveOutputPreferences } from '@/lib/output-preferences';
@@ -53,9 +64,10 @@ import { WeightPanel } from '@/components/flow/weight-modal';
 export { WeightPanel } from '@/components/flow/weight-modal';
 import { TableSignificancePanel } from '@/components/flow/table-significance-panel';
 import { TabSpecDialog } from '@/components/flow/tab-spec-dialog';
+import { TableCheckDialog } from '@/components/flow/table-check-dialog';
 import { TidyTablesDialog } from '@/components/flow/tidy-tables-dialog';
 import { TablesFirstRun } from '@/components/flow/tables-first-run';
-import { firstRunAgentPrompts, isTablesFirstRun } from '@/lib/tables-first-run';
+import { firstRunAgentPrompts, isTablesFirstRun, summaryTablesNote } from '@/lib/tables-first-run';
 import {
   DEFAULT_TABLE_SIGNIFICANCE,
   arrowForCell,
@@ -2174,10 +2186,19 @@ export function TablesBuilder({
   initialBanner?: string;
 }) {
   const router = useRouter();
+  const queryClient = useOptionalQueryClient();
+  /** A table was saved, rebuilt or deleted: drop only that file's cached table reads. */
+  function tablesWritten(saved?: Record<string, unknown> | null, fileId = datasetId) {
+    if (!fileId) return;
+    const id = String((saved?.spec as { id?: string } | undefined)?.id || '');
+    void invalidateDatasetTables(queryClient, fileId, { projectId, specId: id || undefined });
+    if (saved && id) seedTableBook(queryClient, fileId, id, saved);
+  }
   const [weightOpen, setWeightOpen] = useState(false);
   const [weightRerake, setWeightRerake] = useState(false);
   const [tidyOpen, setTidyOpen] = useState(false);
   const [tabSpecOpen, setTabSpecOpen] = useState(false);
+  const [tableCheckOpen, setTableCheckOpen] = useState(false);
   const [customNets, setCustomNets] = useState<{ label: string; values: string[] }[]>([]);
   const [netOpen, setNetOpen] = useState(false);
   const [netOptions, setNetOptions] = useState<string[]>([]);
@@ -2274,11 +2295,11 @@ export function TablesBuilder({
     // Metadata only — never open_first (that tabulated on the list and hit the 29s gateway).
     const firstPage = pendingOpen
       ? Promise.resolve({ specs: [] as SavedSpec[] })
-      : flowJson<{ specs?: SavedSpec[] }>(`/datasets/${datasetId}/tables`).catch(() => ({
+      : fetchDatasetTableList<{ specs?: SavedSpec[] }>(queryClient, datasetId).catch(() => ({
           specs: [] as SavedSpec[],
         }));
     // Banner books are not needed to paint the rail or open the first table.
-    void flowJson<{ books?: SavedBook[] }>(`/datasets/${datasetId}/banner-books`)
+    void fetchDatasetBannerBooks<{ books?: SavedBook[] }>(queryClient, datasetId)
       .then(bookPage => {
         if (live) setBooks(bookPage.books || []);
       })
@@ -2291,6 +2312,7 @@ export function TablesBuilder({
       loadProjectTables(projectId, datasetId, {
         fileIds: fileIdsRef.current,
         filePage: pendingOpen ? undefined : firstPage,
+        client: queryClient,
       }),
     ]).then(async ([, projectTables]) => {
       if (!live) return;
@@ -2316,17 +2338,13 @@ export function TablesBuilder({
         setError(firstHere.detail || 'Rebuild this table on the current file.');
       } else if (firstId) {
         setOpening(true);
-        const opened = await flowJson<Record<string, unknown>>(
-          `/datasets/${datasetId}/tables/${firstId}`
-        )
-          .then(body => resolveTablePayload(body))
-          .catch(() => null);
+        const opened = await fetchTableBook(queryClient, datasetId, firstId).catch(() => null);
         if (!live) return;
         if (opened) remember(opened);
         setOpening(false);
       }
     });
-    void flowJson<{
+    void fetchDatasetMetadata<{
       columns?: {
         name?: string;
         label?: string;
@@ -2342,7 +2360,7 @@ export function TablesBuilder({
       active_weight_column?: string | null;
       weight_columns?: string[];
       weight_vector?: { needs_refresh?: boolean } | null;
-    }>(`/datasets/${datasetId}/metadata`)
+    }>(queryClient, datasetId)
       .then(meta => {
         const choices = tableWeightChoices(meta.weight_columns, meta.active_weight_column || '');
         const active = meta.active_weight_column || '';
@@ -2391,10 +2409,10 @@ export function TablesBuilder({
         setColumns([]);
         setVariableSets([]);
       });
-    void flowJson<{ audiences?: SavedAudience[] }>(`/datasets/${datasetId}/audiences`)
+    void fetchDatasetAudiencesCached(queryClient, datasetId)
       .then(page => {
         if (!live) return;
-        setAudiences(Array.isArray(page.audiences) ? page.audiences : []);
+        setAudiences(Array.isArray(page.audiences) ? (page.audiences as SavedAudience[]) : []);
       })
       .catch(() => {
         if (live) setAudiences([]);
@@ -2589,6 +2607,7 @@ export function TablesBuilder({
       .then(body => resolveTablePayload(body))
       .catch(() => null);
     setOpening(false);
+    if (saved) tablesWritten(saved);
     if (!saved) {
       setError('The agent built the table, but it could not be saved. Try Save.');
       setDirty(true);
@@ -2607,9 +2626,9 @@ export function TablesBuilder({
     const column = columns.find(item => item.name === stub);
     const labelled = scaleCodes(column?.labels, end);
     if (!datasetId) return labelled;
-    const page = await flowJson<{ values?: string[] }>(
-      `/datasets/${datasetId}/columns/${encodeURIComponent(stub)}/values`
-    ).catch(() => ({ values: [] as string[] }));
+    const page = await fetchColumnValues<{ values?: string[] }>(queryClient, datasetId, stub).catch(
+      () => ({ values: [] as string[] })
+    );
     if (labelled.length >= 2) return netValuesAsStored(labelled, column?.labels, page.values || []);
     return scaleCodesFromValues(page.values || [], end);
   }
@@ -2660,15 +2679,13 @@ export function TablesBuilder({
     if (ids.length < 1) return;
     setBatchBusy(true);
     setError('');
+    const touchedFiles = new Set<string>();
     try {
       for (const id of ids) {
         const listed = activeSpecs.find(spec => (spec.spec_id || spec.id) === id);
         const fileId = String(listed?.dataset_id || datasetId);
-        const existing = await flowJson<Record<string, unknown>>(
-          `/datasets/${fileId}/tables/${encodeURIComponent(id)}`
-        )
-          .then(body => resolveTablePayload(body))
-          .catch(() => null);
+        const existing = await fetchTableBook(queryClient, fileId, id).catch(() => null);
+        touchedFiles.add(fileId);
         const spec = (existing?.spec || {}) as {
           stubs?: { column?: string; nets?: { label: string; values: string[] }[] }[];
           banners?: unknown[];
@@ -2731,6 +2748,7 @@ export function TablesBuilder({
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not update the selected tables');
     } finally {
+      for (const fileId of touchedFiles) tablesWritten(null, fileId);
       setBatchBusy(false);
     }
   }
@@ -2806,6 +2824,7 @@ export function TablesBuilder({
           return;
         }
         setDirty(false);
+        tablesWritten(body);
         remember(body);
       })
       .catch(err => {
@@ -2966,23 +2985,25 @@ export function TablesBuilder({
 
   function reloadSpecs() {
     if (!datasetId) return;
-    void loadProjectTables(projectId, datasetId, { fileIds: fileIdsRef.current }).then(
-      projectTables => {
-        setSpecs(
-          projectTables.map(table => ({
-            spec_id: table.id,
-            label: table.label,
-            dataset_id: table.datasetId,
-            filename: table.filename,
-            number: table.number,
-            stale: table.stale,
-            detail: table.detail,
-            parked: table.parked,
-            hidden: table.hidden,
-          }))
-        );
-      }
-    );
+    void invalidateDatasetTables(queryClient, datasetId, { projectId, listsOnly: true });
+    void loadProjectTables(projectId, datasetId, {
+      fileIds: fileIdsRef.current,
+      client: queryClient,
+    }).then(projectTables => {
+      setSpecs(
+        projectTables.map(table => ({
+          spec_id: table.id,
+          label: table.label,
+          dataset_id: table.datasetId,
+          filename: table.filename,
+          number: table.number,
+          stale: table.stale,
+          detail: table.detail,
+          parked: table.parked,
+          hidden: table.hidden,
+        }))
+      );
+    });
   }
 
   async function rebuildSavedTable(id: string): Promise<boolean> {
@@ -3002,16 +3023,13 @@ export function TablesBuilder({
         setError(result.detail || 'This file has a scale problem.');
         return false;
       }
+      tablesWritten(null, result.dataset_id || datasetId);
       if (result.weight_note) setError(result.weight_note);
       else setError('');
       // Reload the rail from classify so siblings keep their live state; do not
       // invent stale flags client-side after one rebuild.
       reloadSpecs();
-      const opened = await resolveTablePayload(
-        await flowJson<Record<string, unknown>>(
-          `/datasets/${result.dataset_id || datasetId}/tables/${id}`
-        )
-      );
+      const opened = await fetchTableBook(queryClient, result.dataset_id || datasetId, id);
       remember(opened);
       return true;
     } catch (err) {
@@ -3040,9 +3058,9 @@ export function TablesBuilder({
       void rebuildSavedTable(id).finally(() => setOpening(false));
       return;
     }
+    if (!datasetId) return;
     setOpening(true);
-    void flowJson<Record<string, unknown>>(`/datasets/${datasetId}/tables/${id}`)
-      .then(body => resolveTablePayload(body))
+    void fetchTableBook(queryClient, datasetId, id)
       .then(body => {
         remember(body);
       })
@@ -3248,8 +3266,8 @@ export function TablesBuilder({
           }))}
           onOpenTable={id => {
             setView('table');
-            void flowJson<Record<string, unknown>>(`/datasets/${datasetId}/tables/${id}`)
-              .then(body => resolveTablePayload(body))
+            if (!datasetId) return;
+            void fetchTableBook(queryClient, datasetId, id)
               .then(remember)
               .catch(() => undefined);
           }}
@@ -3291,17 +3309,12 @@ export function TablesBuilder({
                   if (!datasetId || summaryBusy) return;
                   setSummaryBusy(true);
                   setError('');
-                  void flowJson<{ n_tables?: number }>(
-                    `/datasets/${datasetId}/data-checks/summary-tables`,
+                  void flowJson<{ n_saved?: number; truncated?: boolean; limit?: number }>(
+                    `/datasets/${datasetId}/data-checks/summary-tables/save`,
                     { method: 'POST', body: JSON.stringify({}) }
                   )
                     .then(result => {
-                      const n = result.n_tables ?? 0;
-                      setNote(
-                        n === 1
-                          ? 'Built 1 summary table.'
-                          : `Built ${n.toLocaleString('en-GB')} summary tables.`
-                      );
+                      setNote(summaryTablesNote(result));
                       reloadSpecs();
                     })
                     .catch(err =>
@@ -3323,6 +3336,14 @@ export function TablesBuilder({
                   onClick={() => setTabSpecOpen(true)}
                 >
                   Build from a spec…
+                </Button>
+                <Button
+                  className="tables-tidy-trigger"
+                  type="button"
+                  disabled={!datasetId || !railReady}
+                  onClick={() => setTableCheckOpen(true)}
+                >
+                  Check someone else&apos;s tables…
                 </Button>
                 <Button
                   className="tables-tidy-trigger"
@@ -3685,9 +3706,8 @@ export function TablesBuilder({
                         setNetOptions(labelled);
                         return;
                       }
-                      void flowJson<{ values?: string[] }>(
-                        `/datasets/${datasetId}/columns/${encodeURIComponent(stub)}/values`
-                      )
+                      if (!datasetId) return;
+                      void fetchColumnValues<{ values?: string[] }>(queryClient, datasetId, stub)
                         .then(page => setNetOptions(page.values || []))
                         .catch(() => setNetOptions([]));
                     }}
@@ -4046,13 +4066,30 @@ export function TablesBuilder({
           reloadSpecs();
         }}
       />
+      <TableCheckDialog
+        datasetId={datasetId}
+        datasetName={
+          files.find(file => file.id === datasetId)?.name ||
+          datasets.find(row => (row.dataset_id || row.id) === datasetId)?.original_filename ||
+          undefined
+        }
+        open={tableCheckOpen}
+        onOpenChange={setTableCheckOpen}
+      />
       <TabSpecDialog
         datasetId={datasetId}
         open={tabSpecOpen}
         onOpenChange={setTabSpecOpen}
         onBuilt={result => {
           const n = result.n_built ?? 0;
-          setNote(n === 1 ? 'Built 1 table from the spec.' : `Built ${n} tables from the spec.`);
+          const changed = result.changes?.length ?? 0;
+          const built =
+            n === 1 ? 'Built 1 table from the spec.' : `Built ${n} tables from the spec.`;
+          setNote(
+            changed
+              ? `${built} ${changed} ${changed === 1 ? 'change' : 'changes'} since the saved plan.`
+              : built
+          );
           reloadSpecs();
         }}
       />

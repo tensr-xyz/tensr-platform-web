@@ -1,5 +1,9 @@
 import { QueryClient } from '@tanstack/react-query';
-import { PROJECT_STALE_MS, projectQueryKeys } from '@/lib/project-query-cache';
+import {
+  invalidateDatasetTables,
+  PROJECT_STALE_MS,
+  projectQueryKeys,
+} from '@/lib/project-query-cache';
 import { clearSessionMe } from '@/lib/session-me-cache';
 import {
   ensureMe,
@@ -7,7 +11,16 @@ import {
   ensureProjectDetail,
   ensureProjectMembers,
   ensureWorkspaceDatasets,
+  fetchColumnDependencies,
+  fetchColumnValues,
+  fetchDatasetMetadata,
+  fetchDatasetTableList,
   fetchMe,
+  fetchProjectSessions,
+  fetchTableBook,
+  prefetchReportTableBooks,
+  seedTableBook,
+  splitCachedTableBooks,
   fetchProjectOutputs,
   fetchResponsesSheetPage,
   projectOutputsFileKey,
@@ -324,5 +337,172 @@ describe('Outputs list shared cache', () => {
     expect(payload.runs[0]?.file).toBe('Seed file');
     expect(client.getQueryData(projectQueryKeys.outputs('proj-seed', 'ds-x'))).toEqual(payload);
     expect(cachedReportRuns('proj-seed')).toEqual(raw);
+  });
+});
+
+jest.mock('@/lib/tables-async', () => ({
+  resolveTablePayload: async (body: unknown) => body,
+}));
+
+describe('Tables and Report shared reads', () => {
+  const makeClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  beforeEach(() => mockFlowJson.mockReset());
+
+  it.each([
+    ['one file, three callers', 'd1', 3],
+    ['another file, two callers', 'd2', 2],
+    ['a single caller', 'd3', 1],
+  ])('reads file metadata once for %s', async (_n, id, callers) => {
+    mockFlowJson.mockResolvedValue({ columns: [{ name: 'a' }] });
+    const client = makeClient();
+    for (let i = 0; i < callers; i += 1) await fetchDatasetMetadata(client, id);
+    expect(mockFlowJson).toHaveBeenCalledTimes(1);
+    expect(mockFlowJson).toHaveBeenCalledWith(`/datasets/${id}/metadata`);
+    expect(client.getQueryData(projectQueryKeys.columns(id))).toEqual({ columns: [{ name: 'a' }] });
+  });
+
+  it('shares one in-flight table list between concurrent callers and keys per file', async () => {
+    mockFlowJson.mockResolvedValue({ specs: [] });
+    const client = makeClient();
+    await Promise.all([fetchDatasetTableList(client, 'a'), fetchDatasetTableList(client, 'a')]);
+    await fetchDatasetTableList(client, 'b');
+    expect(mockFlowJson).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['Q1', '/datasets/d/columns/Q1/values'],
+    ['q 2/a', '/datasets/d/columns/q%202%2Fa/values'],
+    ['Ünï', `/datasets/d/columns/${encodeURIComponent('Ünï')}/values`],
+  ])('reads values for column %s once and encodes the name', async (column, path) => {
+    mockFlowJson.mockResolvedValue({ values: ['1'], n: 4 });
+    const client = makeClient();
+    await fetchColumnValues(client, 'd', column);
+    await fetchColumnValues(client, 'd', column);
+    expect(mockFlowJson).toHaveBeenCalledTimes(1);
+    expect(mockFlowJson).toHaveBeenCalledWith(path);
+  });
+
+  it('keys values and dependencies per column', async () => {
+    mockFlowJson.mockResolvedValue({});
+    const client = makeClient();
+    await fetchColumnValues(client, 'd', 'a');
+    await fetchColumnValues(client, 'd', 'b');
+    await fetchColumnDependencies(client, 'd', 'a');
+    await fetchColumnDependencies(client, 'd', 'a');
+    expect(mockFlowJson).toHaveBeenCalledTimes(3);
+  });
+
+  it('opens a saved table once, then again only after the table was written', async () => {
+    mockFlowJson.mockResolvedValueOnce({ spec: { id: 's' }, v: 1 });
+    mockFlowJson.mockResolvedValueOnce({ spec: { id: 's' }, v: 2 });
+    const client = makeClient();
+    expect((await fetchTableBook(client, 'd', 's')).v).toBe(1);
+    expect((await fetchTableBook(client, 'd', 's')).v).toBe(1);
+    expect(mockFlowJson).toHaveBeenCalledTimes(1);
+    await invalidateDatasetTables(client, 'd', { specId: 's' });
+    expect((await fetchTableBook(client, 'd', 's')).v).toBe(2);
+    expect(mockFlowJson).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not cache a failed table open and keeps the original error', async () => {
+    const boom = Object.assign(new Error('Source changed'), { status: 409 });
+    mockFlowJson.mockRejectedValueOnce(boom);
+    mockFlowJson.mockResolvedValueOnce({ ok: true });
+    const client = makeClient();
+    await expect(fetchTableBook(client, 'd', 's')).rejects.toBe(boom);
+    await expect(fetchTableBook(client, 'd', 's')).resolves.toEqual({ ok: true });
+  });
+
+  it.each([
+    [0, 3],
+    [2, 3],
+    [3, 3],
+    [1, 5],
+  ])('splits %i cached books from %i listed tables', (cachedCount, total) => {
+    const client = makeClient();
+    const rows = Array.from({ length: total }, (_, index) => ({
+      specId: `s${index}`,
+      datasetId: index % 2 ? 'dB' : 'dA',
+    }));
+    rows
+      .slice(0, cachedCount)
+      .forEach(row => seedTableBook(client, row.datasetId, row.specId, { id: row.specId }));
+    const { cached, missing } = splitCachedTableBooks(client, rows);
+    expect(cached.size).toBe(cachedCount);
+    expect(missing.map(row => row.specId)).toEqual(rows.slice(cachedCount).map(row => row.specId));
+  });
+
+  it('treats an invalidated book as missing so the Report refetches just that one', async () => {
+    const client = makeClient();
+    const rows = [
+      { specId: 'a', datasetId: 'd' },
+      { specId: 'b', datasetId: 'd' },
+    ];
+    rows.forEach(row => seedTableBook(client, row.datasetId, row.specId, { id: row.specId }));
+    await invalidateDatasetTables(client, 'd', { specId: 'b' });
+    const { cached, missing } = splitCachedTableBooks(client, rows);
+    expect([...cached.keys()]).toEqual(['a']);
+    expect(missing.map(row => row.specId)).toEqual(['b']);
+  });
+
+  it('serves chat sessions from the shared key without a second request', async () => {
+    mockFlowJson.mockResolvedValue({ sessions: [{ session_id: 'x' }] });
+    const client = makeClient();
+    await fetchProjectSessions(client, 'p');
+    const again = await fetchProjectSessions(client, 'p');
+    expect(again).toEqual([{ session_id: 'x' }]);
+    expect(mockFlowJson).toHaveBeenCalledTimes(1);
+    expect(client.getQueryData(projectQueryKeys.sessions('p'))).toEqual(again);
+  });
+});
+
+describe('prefetchReportTableBooks', () => {
+  const makeClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  beforeEach(() => mockFlowJson.mockReset());
+
+  const overview = (n: number, stale = 0) => ({
+    ok: true,
+    tables: Array.from({ length: n }, (_, index) => ({
+      spec_id: `s${index}`,
+      dataset_id: 'dA',
+      stale: index < stale,
+    })),
+  });
+
+  it.each([
+    [3, 0, 3],
+    [5, 2, 3],
+    [20, 0, 12],
+  ])(
+    'opens %i tables (%i stale) in one call of %i, then seeds the cache',
+    async (n, stale, sent) => {
+      const client = makeClient();
+      client.setQueryData(projectQueryKeys.overview('p', 'dA'), overview(n, stale));
+      mockFlowJson.mockImplementation((async (_path: string, init?: { body?: string }) => ({
+        tables: (JSON.parse(init?.body || '{}').tables as { spec_id: string }[]).map(item => ({
+          ok: true,
+          spec_id: item.spec_id,
+          book: { id: item.spec_id },
+        })),
+      })) as never);
+      await prefetchReportTableBooks(client, 'p', 'dA', 'dA');
+      expect(mockFlowJson).toHaveBeenCalledTimes(1);
+      const sentTables = JSON.parse(
+        (mockFlowJson.mock.calls[0][1] as { body: string }).body
+      ).tables;
+      expect(sentTables).toHaveLength(sent);
+      expect(client.getQueryData(projectQueryKeys.tableBook('dA', `s${stale}`))).toEqual({
+        id: `s${stale}`,
+      });
+      // a second hover finds them cached and sends nothing for those
+      mockFlowJson.mockClear();
+      await prefetchReportTableBooks(client, 'p', 'dA', 'dA');
+      expect(mockFlowJson).toHaveBeenCalledTimes(n - stale > sent ? 1 : 0);
+    }
+  );
+
+  it('does nothing before the overview is cached', async () => {
+    await prefetchReportTableBooks(makeClient(), 'p', 'dA', 'dA');
+    expect(mockFlowJson).not.toHaveBeenCalled();
   });
 });

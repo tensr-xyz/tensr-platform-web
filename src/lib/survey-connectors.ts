@@ -3,24 +3,34 @@ import { handleUnauthorizedResponse } from '@/lib/session-expired';
 import { PERSONAL_ACCOUNT_KEY } from '@/lib/active-organisation';
 import { ApiRequestError, formatApiErrorMessage } from '@/lib/api-error';
 
+export type ConnectorField = {
+  key: string;
+  label: string;
+  placeholder?: string;
+  secret?: boolean;
+  optional?: boolean;
+};
+
 export type SurveyConnector = {
   id: string;
   label: string;
   status: 'available' | 'coming_soon' | string;
   auth?: string;
   note?: string;
+  fields?: ConnectorField[];
 };
 
-export type QualtricsSurvey = {
+export type PlatformSurvey = {
   id: string;
   name: string;
   is_active?: boolean;
 };
 
-export type QualtricsPullResult = {
+export type PlatformPullResult = {
   dataset_id: string;
   n_rows?: number;
   prep?: Record<string, unknown>;
+  carried_columns?: string[];
   survey_connector?: {
     platform?: string;
     survey_id?: string;
@@ -30,6 +40,102 @@ export type QualtricsPullResult = {
   };
   [key: string]: unknown;
 };
+
+/** Shown until the catalog arrives, and if it cannot be fetched. Matches the API catalog. */
+export const FALLBACK_CONNECTORS: SurveyConnector[] = [
+  {
+    id: 'qualtrics',
+    label: 'Qualtrics',
+    status: 'available',
+    fields: [
+      { key: 'brand_host', label: 'Brand host', placeholder: 'acme.qualtrics.com' },
+      {
+        key: 'api_token',
+        label: 'API token',
+        secret: true,
+        placeholder: 'Paste your Qualtrics API token',
+      },
+    ],
+  },
+  {
+    id: 'surveymonkey',
+    label: 'SurveyMonkey',
+    status: 'available',
+    fields: [
+      {
+        key: 'access_token',
+        label: 'Access token',
+        secret: true,
+        placeholder: 'Paste your SurveyMonkey access token',
+      },
+    ],
+  },
+  {
+    id: 'forsta',
+    label: 'Forsta / Decipher',
+    status: 'available',
+    fields: [
+      { key: 'api_key', label: 'API key', secret: true, placeholder: 'Paste your Forsta API key' },
+      {
+        key: 'host',
+        label: 'Server (optional)',
+        placeholder: 'v2.decipherinc.com',
+        optional: true,
+      },
+    ],
+  },
+  {
+    id: 'alchemer',
+    label: 'Alchemer',
+    status: 'available',
+    fields: [
+      {
+        key: 'api_token',
+        label: 'API key',
+        secret: true,
+        placeholder: 'Paste your Alchemer API key',
+      },
+      {
+        key: 'api_token_secret',
+        label: 'API secret',
+        secret: true,
+        placeholder: 'Paste your Alchemer API secret',
+      },
+      { key: 'region', label: 'Region (US, EU or CA)', placeholder: 'US', optional: true },
+    ],
+  },
+];
+
+/** The name a customer sees for a platform id. Falls back to the id with a capital. */
+export function connectorLabel(id: string): string {
+  const known = FALLBACK_CONNECTORS.find(row => row.id === id);
+  if (known) return known.label;
+  const text = String(id || '').trim();
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : 'Survey platform';
+}
+
+/** Platforms a customer can pull from today, with the form fields each one needs. */
+export function pullableConnectors(rows: SurveyConnector[] | null | undefined): SurveyConnector[] {
+  const live = (rows || []).filter(row => row.status === 'available' && (row.fields || []).length);
+  return live.length ? live : FALLBACK_CONNECTORS;
+}
+
+/** The fields still missing a value. Optional fields never block. */
+export function missingConnectorFields(
+  connector: SurveyConnector,
+  values: Record<string, string>
+): ConnectorField[] {
+  return (connector.fields || []).filter(
+    field => !field.optional && !String(values[field.key] || '').trim()
+  );
+}
+
+/** One line for a survey in the picker, e.g. "fieldwork open". Blank when the platform did not say. */
+export function surveyStatusNote(survey: PlatformSurvey): string {
+  if (survey.is_active === true) return 'fieldwork open';
+  if (survey.is_active === false) return 'closed';
+  return '';
+}
 
 function orgHeaders(token: string): Record<string, string> {
   const headers: Record<string, string> = {
@@ -73,68 +179,78 @@ export async function requestSurveyConnector(
   return (await response.json()) as { message?: string };
 }
 
-export async function listQualtricsSurveys(
+function trimmed(values: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(values)) {
+    const text = String(value ?? '').trim();
+    if (text) out[key] = text;
+  }
+  return out;
+}
+
+export async function listPlatformSurveys(
   token: string,
-  brandHost: string,
-  apiToken: string
-): Promise<QualtricsSurvey[]> {
-  const response = await fetch(tensrApiUrl('/datasets/qualtrics/surveys'), {
-    method: 'POST',
-    headers: orgHeaders(token),
-    body: JSON.stringify({ brand_host: brandHost, api_token: apiToken, scope: 'team' }),
-  });
+  platform: string,
+  credentials: Record<string, string>
+): Promise<PlatformSurvey[]> {
+  const response = await fetch(
+    tensrApiUrl(`/datasets/connectors/${encodeURIComponent(platform)}/surveys`),
+    {
+      method: 'POST',
+      headers: orgHeaders(token),
+      body: JSON.stringify({ credentials: trimmed(credentials), scope: 'team' }),
+    }
+  );
   if (handleUnauthorizedResponse(response)) throw new Error('Sign in again.');
   if (!response.ok) throw new Error(await readError(response));
-  const body = (await response.json()) as { surveys?: QualtricsSurvey[] };
+  const body = (await response.json()) as { surveys?: PlatformSurvey[] };
   return body.surveys || [];
 }
 
-export async function pullQualtricsSurvey(
+export async function pullPlatformSurvey(
   token: string,
   input: {
-    brandHost: string;
-    apiToken: string;
+    platform: string;
+    credentials: Record<string, string>;
     surveyId: string;
     surveyName?: string;
     scope?: 'personal' | 'team';
   }
-): Promise<QualtricsPullResult> {
-  const response = await fetch(tensrApiUrl('/datasets/qualtrics/pull'), {
-    method: 'POST',
-    headers: orgHeaders(token),
-    body: JSON.stringify({
-      brand_host: input.brandHost,
-      api_token: input.apiToken,
-      survey_id: input.surveyId,
-      survey_name: input.surveyName || undefined,
-      scope: input.scope || 'team',
-    }),
-  });
+): Promise<PlatformPullResult> {
+  const response = await fetch(
+    tensrApiUrl(`/datasets/connectors/${encodeURIComponent(input.platform)}/pull`),
+    {
+      method: 'POST',
+      headers: orgHeaders(token),
+      body: JSON.stringify({
+        credentials: trimmed(input.credentials),
+        survey_id: input.surveyId,
+        survey_name: input.surveyName || undefined,
+        scope: input.scope || 'team',
+      }),
+    }
+  );
   if (handleUnauthorizedResponse(response)) throw new Error('Sign in again.');
   if (!response.ok) throw new Error(await readError(response));
-  const body = (await response.json()) as QualtricsPullResult;
-  if (!body.dataset_id) throw new Error('Qualtrics did not return a dataset.');
+  const body = (await response.json()) as PlatformPullResult;
+  if (!body.dataset_id) throw new Error('The platform did not return a file.');
   return body;
 }
 
-export async function refreshQualtricsDataset(
+/** Pull the newest responses into a new version. Coding and weights stay on the same people. */
+export async function refreshConnectorDataset(
   token: string,
   datasetId: string,
-  input: { brandHost?: string; apiToken: string; surveyId?: string; surveyName?: string }
-): Promise<QualtricsPullResult> {
-  const response = await fetch(tensrApiUrl(`/datasets/${datasetId}/qualtrics/refresh`), {
+  credentials: Record<string, string>
+): Promise<PlatformPullResult> {
+  const response = await fetch(tensrApiUrl(`/datasets/${datasetId}/connector/refresh`), {
     method: 'POST',
     headers: orgHeaders(token),
-    body: JSON.stringify({
-      brand_host: input.brandHost || '',
-      api_token: input.apiToken,
-      survey_id: input.surveyId || undefined,
-      survey_name: input.surveyName || undefined,
-    }),
+    body: JSON.stringify({ credentials: trimmed(credentials) }),
   });
   if (handleUnauthorizedResponse(response)) throw new Error('Sign in again.');
   if (!response.ok) throw new Error(await readError(response));
-  const body = (await response.json()) as QualtricsPullResult;
-  if (!body.dataset_id) throw new Error('Qualtrics did not return a refreshed dataset.');
+  const body = (await response.json()) as PlatformPullResult;
+  if (!body.dataset_id) throw new Error('The platform did not return a refreshed file.');
   return body;
 }

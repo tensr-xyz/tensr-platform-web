@@ -505,6 +505,12 @@ export function bannerFootnote(
       parts.push(named || 'Column proportions test at 95%');
     }
   }
+  // Engine-written reasons where we differ from Displayr/Q on purpose (a default, not a bug).
+  const methods = Array.isArray(book.methods_notes) ? (book.methods_notes as unknown[]) : [];
+  for (const note of methods) {
+    const text = typeof note === 'string' ? note.trim() : '';
+    if (text && !parts.includes(text)) parts.push(text);
+  }
   return parts.join(' · ');
 }
 
@@ -569,8 +575,12 @@ export type BannerChartKind =
   | 'ranked'
   | 'line'
   | 'area'
+  | 'area_stacked'
+  | 'area_stacked_100'
   | 'pie'
-  | 'donut';
+  | 'donut'
+  | 'funnel'
+  | 'heatmap';
 
 export const BANNER_CHART_KINDS: { value: BannerChartKind; label: string }[] = [
   { value: 'bar', label: 'Bar' },
@@ -580,9 +590,59 @@ export const BANNER_CHART_KINDS: { value: BannerChartKind; label: string }[] = [
   { value: 'ranked', label: 'Ranked' },
   { value: 'line', label: 'Line' },
   { value: 'area', label: 'Area' },
+  { value: 'area_stacked', label: 'Stacked area' },
+  { value: 'area_stacked_100', label: '100% area' },
   { value: 'pie', label: 'Pie' },
   { value: 'donut', label: 'Donut' },
+  { value: 'funnel', label: 'Funnel' },
+  { value: 'heatmap', label: 'Heatmap' },
 ];
+
+/** Chart styling that applies to any kind (Displayr Chart tab: labels, legend, sort). */
+export type BannerChartSort = 'table' | 'desc' | 'asc';
+export type BannerChartStyle = {
+  sort?: BannerChartSort;
+  dataLabels?: boolean;
+  legend?: boolean;
+};
+
+export const BANNER_CHART_SORTS: { value: BannerChartSort; label: string }[] = [
+  { value: 'table', label: 'Table order' },
+  { value: 'desc', label: 'High to low' },
+  { value: 'asc', label: 'Low to high' },
+];
+
+/**
+ * Small multiples: one panel per banner column (group), each plotting the stub
+ * rows as categories. Needs two or more stub rows to have something to compare.
+ */
+export function smallMultipleSeries(
+  series: BannerChartSeries[]
+): { label: string; series: BannerChartSeries[] }[] {
+  if (series.length < 2) return [];
+  const names: string[] = [];
+  for (const row of series) {
+    for (const item of row.values) if (!names.includes(item.name)) names.push(item.name);
+  }
+  if (names.length < 2) return [];
+  return names.map(name => ({
+    label: name,
+    series: [
+      {
+        label: name,
+        values: series.map(row => {
+          const cell = row.values.find(item => item.name === name);
+          const letter = cell?.letter?.trim();
+          return {
+            name: row.label,
+            value: cell?.value ?? 0,
+            ...(letter ? { letter } : {}),
+          };
+        }),
+      },
+    ],
+  }));
+}
 
 function seriesLetters(values: BannerChartValue[], categories: string[]): string[] | undefined {
   const letters = categories.map(
@@ -622,6 +682,43 @@ export function rankedHighlightCategoryLabels(series: BannerChartSeries[]): stri
   return series.map(row => row.label);
 }
 
+type PivotRow = { label: string; value: number; letter: string };
+
+/**
+ * One value per answer: a single stub row spreads its banner columns; several
+ * stub rows read one banner column (the named one, else the first that is not Total).
+ */
+function pivotBannerSeries(
+  series: BannerChartSeries[],
+  valueColumn: string | undefined,
+  fallbackName: string
+): { rows: PivotRow[]; seriesName: string } {
+  if (series.length === 1 && (series[0]?.values.length ?? 0) > 1) {
+    return {
+      seriesName: fallbackName,
+      rows: series[0]!.values.map(item => ({
+        label: item.name,
+        value: item.value,
+        letter: item.letter?.trim() || '',
+      })),
+    };
+  }
+  const columnNames = series[0]!.values.map(item => item.name);
+  const prefer =
+    (valueColumn && columnNames.includes(valueColumn) ? valueColumn : undefined) ||
+    columnNames.find(name => name.toLowerCase() !== 'total') ||
+    columnNames[0] ||
+    '';
+  return {
+    seriesName: prefer || fallbackName,
+    rows: series.map(row => {
+      const cell = row.values.find(item => item.name === prefer) ??
+        row.values[0] ?? { name: '', value: 0 };
+      return { label: row.label, value: cell.value, letter: cell.letter?.trim() || '' };
+    }),
+  };
+}
+
 /**
  * Same table cells as a report chart. Pie uses one series across categories:
  * a single stub row → pie of banner columns; several rows → pie of the first column.
@@ -648,38 +745,21 @@ export function chartFromBannerSeries(
   const y_label = opts?.yLabel || 'Percent';
   const significance_note = opts?.significanceNote?.trim() || undefined;
 
-  if (kind === 'ranked') {
-    type RankedRow = { label: string; value: number; letter: string };
-    let rows: RankedRow[];
-    let seriesName = y_label;
-    if (series.length === 1 && (series[0]?.values.length ?? 0) > 1) {
-      rows = series[0]!.values.map(item => ({
-        label: item.name,
-        value: item.value,
-        letter: item.letter?.trim() || '',
-      }));
-    } else {
-      const columnNames = series[0]!.values.map(item => item.name);
-      const prefer =
-        (opts?.valueColumn && columnNames.includes(opts.valueColumn)
-          ? opts.valueColumn
-          : undefined) ||
-        columnNames.find(name => name.toLowerCase() !== 'total') ||
-        columnNames[0] ||
-        '';
-      seriesName = prefer || y_label;
-      rows = series.map(row => {
-        const cell = row.values.find(item => item.name === prefer) ??
-          row.values[0] ?? {
-            name: '',
-            value: 0,
-          };
-        return {
-          label: row.label,
-          value: cell.value,
-          letter: cell.letter?.trim() || '',
-        };
-      });
+  if (kind === 'ranked' || kind === 'funnel') {
+    const pivot = pivotBannerSeries(series, opts?.valueColumn, y_label);
+    const rows = pivot.rows;
+    const seriesName = pivot.seriesName;
+    if (kind === 'funnel') {
+      const letters = rows.map(row => row.letter);
+      return {
+        kind: 'funnel',
+        title,
+        stages: rows.map(row => row.label),
+        values: rows.map(row => row.value),
+        ...(letters.some(Boolean) ? { letters } : {}),
+        data_labels: true,
+        ...(significance_note ? { significance_note } : {}),
+      };
     }
     rows.sort((a, b) => b.value - a.value);
     const categories = rows.map(row => row.label);
@@ -737,6 +817,27 @@ export function chartFromBannerSeries(
         row => row.values.find(item => item.name === column)?.value ?? row.values[0]?.value ?? 0
       ),
       ...(letters.some(Boolean) ? { letters } : {}),
+      ...(significance_note ? { significance_note } : {}),
+    };
+  }
+
+  if (kind === 'heatmap') {
+    const columns = series[0]!.values.map(item => item.name);
+    const letters = series.map(row =>
+      columns.map(name => row.values.find(item => item.name === name)?.letter?.trim() || '')
+    );
+    return {
+      kind: 'heatmap',
+      title,
+      x_label: '',
+      y_label: '',
+      columns,
+      rows: series.map(row => row.label),
+      values: series.map(row =>
+        columns.map(name => row.values.find(item => item.name === name)?.value ?? 0)
+      ),
+      ...(letters.some(row => row.some(Boolean)) ? { letters } : {}),
+      data_labels: true,
       ...(significance_note ? { significance_note } : {}),
     };
   }
@@ -804,9 +905,103 @@ export function chartFromBannerSeries(
     kind,
     title,
     x_label: '',
-    y_label,
+    y_label: kind === 'area_stacked_100' ? 'Percent' : y_label,
     categories,
     series: chartSeries,
     ...(significance_note ? { significance_note } : {}),
   };
+}
+
+function reorder<T>(items: T[] | undefined, order: number[]): T[] | undefined {
+  return items ? order.map(index => items[index] as T) : undefined;
+}
+
+function sortOrder(totals: number[], sort: BannerChartSort, descByDefault = false): number[] {
+  const order = totals.map((_, index) => index);
+  if (sort === 'table' && !descByDefault) return order;
+  const direction = sort === 'asc' ? 1 : -1;
+  // Stable: ties keep the table order.
+  return order.sort((a, b) => direction * ((totals[a] ?? 0) - (totals[b] ?? 0)) || a - b);
+}
+
+/**
+ * Chart-tab styling that works on any kind: sort order, data labels, legend.
+ * Returns a new chart; the input is untouched. Sorting reorders categories by
+ * their total across series (stacked reading), so letters, errors and fills
+ * move with their category.
+ */
+export function styleBannerChart(
+  chart: AnalysisReportChart | null,
+  style: BannerChartStyle
+): AnalysisReportChart | null {
+  if (!chart) return chart;
+  let next: AnalysisReportChart = { ...chart };
+  const sort = style.sort ?? 'table';
+
+  const hasCategorySeries = (
+    item: AnalysisReportChart
+  ): item is Extract<AnalysisReportChart, { categories: string[]; series: unknown[] }> =>
+    'categories' in item && 'series' in item && Array.isArray(item.series);
+
+  {
+    if (hasCategorySeries(next)) {
+      const fills = 'category_fills' in next ? next.category_fills : undefined;
+      // Ranked bars are always high to low; only "low to high" flips them.
+      const mode: BannerChartSort = fills?.length && sort === 'table' ? 'desc' : sort;
+      const columns = next.series as { values: number[] }[];
+      const totals = next.categories.map((_, index) =>
+        columns.reduce((sum, ser) => sum + (ser.values[index] ?? 0), 0)
+      );
+      if (mode !== 'table') {
+        const order = sortOrder(totals, mode);
+        next = {
+          ...next,
+          categories: reorder(next.categories, order) ?? [],
+          series: next.series.map(ser => ({
+            ...ser,
+            values: reorder(ser.values, order) ?? [],
+            ...(ser.errors ? { errors: reorder(ser.errors, order) } : {}),
+            ...(ser.letters ? { letters: reorder(ser.letters, order) } : {}),
+          })),
+          ...(fills ? { category_fills: reorder(fills, order) } : {}),
+        } as AnalysisReportChart;
+      }
+    } else if (next.kind === 'pie' || next.kind === 'donut') {
+      if (sort !== 'table') {
+        const order = sortOrder(next.values, sort);
+        next = {
+          ...next,
+          categories: reorder(next.categories, order) ?? [],
+          values: reorder(next.values, order) ?? [],
+          ...(next.letters ? { letters: reorder(next.letters, order) } : {}),
+        };
+      }
+    } else if (next.kind === 'funnel') {
+      if (sort !== 'table') {
+        const order = sortOrder(next.values, sort);
+        next = {
+          ...next,
+          stages: reorder(next.stages, order) ?? [],
+          values: reorder(next.values, order) ?? [],
+          ...(next.letters ? { letters: reorder(next.letters, order) } : {}),
+        };
+      }
+    } else if (next.kind === 'heatmap') {
+      if (sort !== 'table') {
+        const totals = next.values.map(row => row.reduce((sum, value) => sum + value, 0));
+        const order = sortOrder(totals, sort);
+        next = {
+          ...next,
+          rows: reorder(next.rows, order) ?? [],
+          values: reorder(next.values, order) ?? [],
+          ...(next.letters ? { letters: reorder(next.letters, order) } : {}),
+        };
+      }
+    }
+  }
+
+  if (style.dataLabels !== undefined)
+    next = { ...next, data_labels: style.dataLabels } as typeof next;
+  if (style.legend === false) next = { ...next, show_legend: false } as typeof next;
+  return next;
 }

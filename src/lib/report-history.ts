@@ -1,0 +1,69 @@
+/** Report version history rows and copy (TEN-151, Paper 6o). Labels only, never ids. */
+
+export type ReportRevision = {
+  id: string;
+  created_at?: string;
+  reason?: string;
+  summary?: string;
+  n_pages?: number;
+};
+
+export type ReportRevisionList = {
+  ok?: boolean;
+  revisions?: ReportRevision[];
+  n_revisions?: number;
+};
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function pad(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+function sameDay(left: Date, right: Date): boolean {
+  return (
+    left.getFullYear() === right.getFullYear() &&
+    left.getMonth() === right.getMonth() &&
+    left.getDate() === right.getDate()
+  );
+}
+
+/** "Today, 14:32", "Yesterday, 17:48", "28 Nov, 09:12", or "3 Mar 2025, 09:12" for older years. */
+export function formatRevisionWhen(createdAt: string | undefined, now: Date = new Date()): string {
+  const when = createdAt ? new Date(createdAt) : null;
+  if (!when || Number.isNaN(when.getTime())) return 'Earlier';
+  const time = `${pad(when.getHours())}:${pad(when.getMinutes())}`;
+  if (sameDay(when, now)) return `Today, ${time}`;
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (sameDay(when, yesterday)) return `Yesterday, ${time}`;
+  const day = `${when.getDate()} ${MONTHS[when.getMonth()]}`;
+  return when.getFullYear() === now.getFullYear()
+    ? `${day}, ${time}`
+    : `${day} ${when.getFullYear()}, ${time}`;
+}
+
+export function revisionPagesLabel(count: number | undefined): string {
+  const n = Math.max(0, Math.floor(Number(count) || 0));
+  return `${n} ${n === 1 ? 'page' : 'pages'}`;
+}
+
+/** Row title: the plain-English summary the API stored, with a safe fallback. */
+export function revisionTitle(revision: ReportRevision): string {
+  const text = String(revision.summary || '').trim();
+  return text || 'Edited report';
+}
+
+/** Second line of a row: "12 pages · Today, 14:32". */
+export function revisionMeta(revision: ReportRevision, now: Date = new Date()): string {
+  return `${revisionPagesLabel(revision.n_pages)} · ${formatRevisionWhen(revision.created_at, now)}`;
+}
+
+export function revisionsEmptyLabel(): string {
+  return 'No earlier versions yet. Each change you save to the report is kept here.';
+}
+
+/** Newest first; rows without an id are dropped. */
+export function visibleRevisions(rows: ReportRevision[] | undefined): ReportRevision[] {
+  return (rows || []).filter(row => row && String(row.id || '').trim());
+}

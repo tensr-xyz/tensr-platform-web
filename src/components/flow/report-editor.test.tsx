@@ -86,6 +86,23 @@ async function defaultFlowJson(path: string, init?: { method?: string; body?: st
             { banner_id: 'young', percent: 71 },
           ],
         },
+        {
+          id: 'considered',
+          label: 'Considered',
+          cells: [
+            { banner_id: 'total', percent: 38 },
+            { banner_id: 'young', percent: 29 },
+          ],
+        },
+      ],
+    };
+  }
+  if (/\/datasets\/[^/]+\/tables$/.test(String(path))) {
+    return {
+      ok: true,
+      specs: [
+        { spec_id: 'spec-live', label: 'Awareness by age', number: 3 },
+        { spec_id: 'spec-other', label: 'Brand use' },
       ],
     };
   }
@@ -325,6 +342,27 @@ describe('previewGridFromBannerBook', () => {
 });
 
 describe('labelledPageTableFromRunTables', () => {
+  it.each([
+    ['6.07651e+06', '6,076,510'],
+    ['1.057e+08', '105,700,000'],
+    ['2.5e+03', '2,500'],
+    ['1234567', '1,234,567'],
+  ])('shows the count %s as plain digits', (raw, shown) => {
+    const labelled = labelledPageTableFromRunTables([
+      {
+        title: 'Frequency Table: Job function',
+        columns: ['Label', 'Count', '%'],
+        rows: [
+          ['Manager', raw, '42.5%'],
+          ['Other', '12', '3'],
+        ],
+      },
+    ]);
+    expect(labelled?.rows[1]?.[1]).toBe(shown);
+    expect(labelled?.rows[1]?.[2]).toBe('42.5%');
+    expect(labelled?.rows[2]?.[1]).toBe('12');
+  });
+
   it('keeps long Spearman axis labels instead of indexes', () => {
     const labelled = labelledPageTableFromRunTables([
       {
@@ -554,6 +592,35 @@ describe('ReportEditor formatting', () => {
     expect(await screen.findByDisplayValue('New text')).toBeTruthy();
   });
 
+  it('puts font, size, align and link controls on the toolbar for a selected text box', async () => {
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    const toolbar = await screen.findByRole('toolbar', { name: 'Report formatting' });
+    for (const name of ['Font family', 'Font size', 'Align and spacing', 'Hyperlink']) {
+      expect(within(toolbar).getByRole('button', { name }).hasAttribute('disabled')).toBe(true);
+    }
+    fireEvent.click(await screen.findByText('Awareness is up'));
+    await waitFor(() =>
+      expect(
+        within(toolbar).getByRole('button', { name: 'Font family' }).hasAttribute('disabled')
+      ).toBe(false)
+    );
+    expect(within(toolbar).getByRole('button', { name: 'Font size' }).textContent).toContain(
+      '22 pt'
+    );
+    expect(
+      within(toolbar).getByRole('button', { name: 'Hyperlink' }).hasAttribute('disabled')
+    ).toBe(false);
+  });
+
+  it('renames built-in table labels on the canvas from the report labels', async () => {
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    expect(await screen.findByText('62%')).toBeTruthy();
+    expect(screen.getAllByText('Total').length).toBeGreaterThan(0);
+    fireEvent.change(screen.getByDisplayValue('Total'), { target: { value: 'All adults' } });
+    expect(await screen.findAllByText('All adults')).toBeTruthy();
+    expect(await screen.findByText(/Preview: NET · All adults/)).toBeTruthy();
+  });
+
   it('styles a table, adds rules, and edits rows from the 9a chrome', async () => {
     renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
 
@@ -578,13 +645,108 @@ describe('ReportEditor formatting', () => {
     ).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit cells' }));
-    const rowInput = within(inspector).getByPlaceholderText('Category to edit');
-    fireEvent.change(rowInput, { target: { value: 'Prompted awareness' } });
+    // Clicking a number on the page picked its row; its label is what gets renamed.
+    const rowInput = within(inspector).getByPlaceholderText('New label');
+    fireEvent.change(rowInput, { target: { value: 'Aware of the brand' } });
     fireEvent.click(within(inspector).getByRole('button', { name: 'Rename' }));
-    expect(await within(inspector).findByText('Prompted awareness')).toBeTruthy();
+    expect((await within(inspector).findAllByText('Aware of the brand')).length).toBeGreaterThan(0);
 
     fireEvent.click(within(inspector).getByRole('button', { name: 'Hide' }));
-    expect(await within(inspector).findByText('Prompted awareness (hidden)')).toBeTruthy();
+    expect(await within(inspector).findByText('Aware of the brand (hidden)')).toBeTruthy();
+  });
+
+  it('right-clicks a row on the page to rename it, move it and hide it', async () => {
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    expect(await screen.findByText('38%')).toBeTruthy();
+
+    fireEvent.contextMenu(screen.getByText('38%'));
+    const menu = await screen.findByRole('menu', { name: 'Row actions' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Rename' }));
+    fireEvent.change(within(menu).getByLabelText('New row label'), {
+      target: { value: 'Would consider' },
+    });
+    fireEvent.click(within(menu).getByRole('button', { name: 'Save label' }));
+    expect(await screen.findByText('Would consider')).toBeTruthy();
+    expect(screen.queryByRole('menu', { name: 'Row actions' })).toBeNull();
+
+    const rowLabels = () =>
+      Array.from(document.querySelectorAll('tr[data-row-id] td:first-child')).map(
+        cell => cell.textContent
+      );
+    expect(rowLabels()).toEqual(['Prompted awareness', 'Would consider']);
+
+    fireEvent.contextMenu(screen.getByText('Would consider'));
+    fireEvent.click(
+      within(await screen.findByRole('menu', { name: 'Row actions' })).getByRole('menuitem', {
+        name: 'Move up',
+      })
+    );
+    await waitFor(() => expect(rowLabels()).toEqual(['Would consider', 'Prompted awareness']));
+
+    fireEvent.contextMenu(screen.getByText('Would consider'));
+    fireEvent.click(
+      within(await screen.findByRole('menu', { name: 'Row actions' })).getByRole('menuitem', {
+        name: 'Hide row',
+      })
+    );
+    await waitFor(() => expect(rowLabels()).toEqual(['Prompted awareness']));
+
+    fireEvent.contextMenu(screen.getByText('62%'));
+    fireEvent.click(
+      within(await screen.findByRole('menu', { name: 'Row actions' })).getByRole('menuitem', {
+        name: 'Show hidden rows and columns',
+      })
+    );
+    await waitFor(() => expect(rowLabels()).toHaveLength(2));
+  });
+
+  it('right-clicks a column heading to sort rows by it and shows the rule in plain words', async () => {
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    fireEvent.contextMenu(await screen.findByText('18–34'));
+    fireEvent.click(
+      within(await screen.findByRole('menu', { name: 'Column actions' })).getByRole('menuitem', {
+        name: 'Sort by this column, low to high',
+      })
+    );
+    const inspector = screen.getByLabelText('Object inspector');
+    expect(
+      await within(inspector).findByRole('button', { name: 'Sort rows by 18–34 (low to high)' })
+    ).toBeTruthy();
+    const rowLabels = () =>
+      Array.from(document.querySelectorAll('tr[data-row-id] td:first-child')).map(
+        cell => cell.textContent
+      );
+    await waitFor(() => expect(rowLabels()).toEqual(['Considered', 'Prompted awareness']));
+
+    // A second sort replaces the first rather than stacking.
+    fireEvent.contextMenu(document.querySelector('td[data-column-id="total"]') as HTMLElement);
+    fireEvent.click(
+      within(await screen.findByRole('menu', { name: 'Column actions' })).getByRole('menuitem', {
+        name: 'Sort by this column, high to low',
+      })
+    );
+    await waitFor(() => expect(rowLabels()).toEqual(['Prompted awareness', 'Considered']));
+    expect(within(inspector).getAllByRole('button', { name: /^Sort rows by/ })).toHaveLength(1);
+  });
+
+  it('colours table cells from a colour-scale rule and keeps it on re-render', async () => {
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    fireEvent.click(await screen.findByText('62%'));
+    expect(document.querySelectorAll('td[data-formatted="true"]')).toHaveLength(0);
+    const inspector = screen.getByLabelText('Object inspector');
+    fireEvent.click(within(inspector).getByRole('button', { name: '+ Add rule' }));
+    fireEvent.click(within(inspector).getByRole('option', { name: 'Colour scale on values' }));
+    await waitFor(() =>
+      expect(document.querySelectorAll('td[data-formatted="true"]').length).toBeGreaterThan(0)
+    );
+  });
+
+  it('lists saved tables as the source of a table', async () => {
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    fireEvent.click(await screen.findByText('62%'));
+    const inspector = screen.getByLabelText('Object inspector');
+    expect(within(inspector).getByRole('combobox', { name: 'Source table' })).toBeTruthy();
+    expect(within(inspector).getByText('T3 · Awareness by age')).toBeTruthy();
   });
 
   it('inserts a live value from the 9a toolbar and binds it in the inspector', async () => {
@@ -664,5 +826,523 @@ describe('ReportEditor formatting', () => {
     expect(screen.getByRole('menuitem', { name: 'Hide from export' })).toBeTruthy();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate page' }));
     await waitFor(() => expect(screen.getByLabelText(/Page 2: Finding \(copy\)/)).toBeTruthy());
+  });
+
+  describe('layout tools', () => {
+    async function ready() {
+      renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+      expect(await screen.findByRole('toolbar', { name: 'Report formatting' })).toBeTruthy();
+      return screen.getByLabelText('Finding') as HTMLElement;
+    }
+
+    function objectEl(text: string) {
+      return screen.getByText(text).closest('.report-editor-object') as HTMLElement;
+    }
+
+    function stubPageBox(page: HTMLElement) {
+      page.getBoundingClientRect = () =>
+        ({
+          left: 0,
+          top: 0,
+          width: 1000,
+          height: 500,
+          right: 1000,
+          bottom: 500,
+          x: 0,
+          y: 0,
+        }) as DOMRect;
+    }
+
+    function pointer(
+      target: Element | Window,
+      type: string,
+      init: Record<string, number | boolean>
+    ) {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, ...init });
+      fireEvent(target, event);
+    }
+
+    it('drags an object by its position and writes the new frame to the arrange fields', async () => {
+      const page = await ready();
+      stubPageBox(page);
+      const box = objectEl('Second box');
+      pointer(box, 'pointerdown', { clientX: 300, clientY: 250 });
+      pointer(window, 'pointermove', { clientX: 400, clientY: 300 });
+      pointer(window, 'pointerup', { clientX: 400, clientY: 300 });
+      const inspector = screen.getByLabelText('Object inspector');
+      // 100px of 1000 = +10% across, 50px of 500 = +10% down, from 10% / 40%.
+      await waitFor(() => {
+        expect(
+          (within(inspector).getByLabelText('Left (% of page)') as HTMLInputElement).value
+        ).toBe('20');
+        expect(
+          (within(inspector).getByLabelText('Top (% of page)') as HTMLInputElement).value
+        ).toBe('50');
+      });
+    });
+
+    it('resizes from a handle and keeps the opposite corner still', async () => {
+      const page = await ready();
+      stubPageBox(page);
+      fireEvent.click(screen.getByText('Second box'));
+      const handle = page.querySelector('.report-editor-handle[data-handle="se"]') as HTMLElement;
+      expect(handle).toBeTruthy();
+      pointer(handle, 'pointerdown', { clientX: 700, clientY: 300 });
+      pointer(window, 'pointermove', { clientX: 800, clientY: 300 });
+      pointer(window, 'pointerup', { clientX: 800, clientY: 300 });
+      const inspector = screen.getByLabelText('Object inspector');
+      await waitFor(() => {
+        expect(
+          (within(inspector).getByLabelText('Width (% of page)') as HTMLInputElement).value
+        ).toBe('70');
+      });
+      expect((within(inspector).getByLabelText('Left (% of page)') as HTMLInputElement).value).toBe(
+        '10'
+      );
+    });
+
+    it('edits exact position from the arrange fields and keeps the object on the page', async () => {
+      await ready();
+      fireEvent.click(screen.getByText('Second box'));
+      const inspector = screen.getByLabelText('Object inspector');
+      fireEvent.change(within(inspector).getByLabelText('Left (% of page)'), {
+        target: { value: '95' },
+      });
+      await waitFor(() => {
+        const left = Number(
+          (within(inspector).getByLabelText('Left (% of page)') as HTMLInputElement).value
+        );
+        const width = Number(
+          (within(inspector).getByLabelText('Width (% of page)') as HTMLInputElement).value
+        );
+        expect(left + width).toBeLessThanOrEqual(100);
+      });
+    });
+
+    it('selects several with shift, aligns them, and shows the count', async () => {
+      await ready();
+      fireEvent.click(screen.getByText('Awareness is up'));
+      pointer(objectEl('Second box'), 'pointerdown', { clientX: 10, clientY: 10, shiftKey: true });
+      pointer(window, 'pointerup', { clientX: 10, clientY: 10 });
+      const inspector = screen.getByLabelText('Object inspector');
+      expect(await within(inspector).findByText('2 objects selected')).toBeTruthy();
+      expect(within(inspector).getByRole('button', { name: 'Align left' })).toBeTruthy();
+      expect(
+        (within(inspector).getByRole('button', { name: 'Space across' }) as HTMLButtonElement)
+          .disabled
+      ).toBe(true);
+      fireEvent.click(within(inspector).getByRole('button', { name: 'Align right' }));
+      expect(within(inspector).getByText('2 objects selected')).toBeTruthy();
+    });
+
+    it('deletes, hides and restores objects from the keyboard and the page panel', async () => {
+      const page = await ready();
+      fireEvent.click(screen.getByText('Second box'));
+      fireEvent.keyDown(window, { key: 'Backspace' });
+      await waitFor(() => expect(within(page).queryByText('Second box')).toBeNull());
+
+      fireEvent.click(screen.getByText('Awareness is up'));
+      fireEvent.keyDown(window, { key: 'h', metaKey: true, shiftKey: true });
+      await waitFor(() => expect(within(page).queryByText('Awareness is up')).toBeNull());
+      const inspector = screen.getByLabelText('Object inspector');
+      fireEvent.click(await within(inspector).findByRole('button', { name: 'Show text' }));
+      expect(await within(page).findByText('Awareness is up')).toBeTruthy();
+    });
+
+    it('copies, pastes and duplicates with shortcuts, and nudges with arrows', async () => {
+      const page = await ready();
+      fireEvent.click(screen.getByText('Second box'));
+      fireEvent.keyDown(window, { key: 'c', metaKey: true });
+      fireEvent.keyDown(window, { key: 'v', metaKey: true });
+      await waitFor(() => expect(within(page).getAllByText('Second box').length).toBe(2));
+      fireEvent.keyDown(window, { key: 'd', ctrlKey: true });
+      await waitFor(() => expect(within(page).getAllByText('Second box').length).toBe(3));
+      const inspector = screen.getByLabelText('Object inspector');
+      const before = (within(inspector).getByLabelText('Left (% of page)') as HTMLInputElement)
+        .value;
+      fireEvent.keyDown(window, { key: 'ArrowRight', shiftKey: true });
+      await waitFor(() =>
+        expect(
+          Number((within(inspector).getByLabelText('Left (% of page)') as HTMLInputElement).value)
+        ).toBeGreaterThan(Number(before))
+      );
+    });
+
+    it('ignores shortcuts while typing in a field', async () => {
+      const page = await ready();
+      fireEvent.click(screen.getByText('Second box'));
+      const inspector = screen.getByLabelText('Object inspector');
+      const field = within(inspector).getByLabelText('Left (% of page)');
+      fireEvent.keyDown(field, { key: 'Backspace' });
+      expect(within(page).getByText('Second box')).toBeTruthy();
+    });
+
+    it('searches the right-click menu and inserts shapes by keyword', async () => {
+      const page = await ready();
+      fireEvent.contextMenu(page);
+      const menu = await screen.findByRole('menu', { name: 'Actions' });
+      const search = within(menu).getByLabelText('Search actions');
+      // Delete needs a selection, so it is listed but greyed on a blank page.
+      fireEvent.change(search, { target: { value: 'delete' } });
+      expect(
+        (within(menu).getByRole('menuitem', { name: /Delete/ }) as HTMLButtonElement).disabled
+      ).toBe(true);
+      fireEvent.change(search, { target: { value: 'oval' } });
+      expect(within(menu).getAllByRole('menuitem').length).toBe(1);
+      fireEvent.keyDown(search, { key: 'Enter' });
+      await waitFor(() =>
+        expect(page.querySelector('.report-editor-object[data-kind="shape"]')).toBeTruthy()
+      );
+      expect(page.querySelector('.report-editor-shape[data-shape="ellipse"]')).toBeTruthy();
+      expect(screen.queryByRole('menu', { name: 'Actions' })).toBeNull();
+    });
+
+    it('opens the object menu on right-click with that object selected', async () => {
+      await ready();
+      fireEvent.contextMenu(objectEl('Second box'));
+      const menu = await screen.findByRole('menu', { name: 'Actions' });
+      expect(
+        (within(menu).getByRole('menuitem', { name: /^Duplicate(?! page)/ }) as HTMLButtonElement)
+          .disabled
+      ).toBe(false);
+      fireEvent.click(within(menu).getByRole('menuitem', { name: /Hide object/ }));
+      await waitFor(() => expect(screen.queryByText('Second box')).toBeNull());
+    });
+
+    it('inserts an image from a web address and refuses anything else', async () => {
+      const page = await ready();
+      fireEvent.click(screen.getByRole('button', { name: 'Image' }));
+      const input = await screen.findByLabelText('Image web address');
+      fireEvent.change(input, { target: { value: 'javascript:alert(1)' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Insert image' }));
+      expect(await screen.findByText(/starts with https/)).toBeTruthy();
+      expect(page.querySelector('img.report-editor-image')).toBeNull();
+      fireEvent.change(input, { target: { value: 'https://example.com/logo.png' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Insert image' }));
+      await waitFor(() =>
+        expect(
+          (page.querySelector('img.report-editor-image') as HTMLImageElement | null)?.getAttribute(
+            'src'
+          )
+        ).toBe('https://example.com/logo.png')
+      );
+    });
+
+    it('zooms in steps, fits, toggles snap and full screen', async () => {
+      const page = await ready();
+      const zoomBar = screen.getByRole('group', { name: 'Zoom' });
+      fireEvent.click(within(zoomBar).getByRole('button', { name: 'Zoom in' }));
+      expect(within(zoomBar).getByText('125%')).toBeTruthy();
+      expect(page.style.width).toBe('1025px');
+      fireEvent.click(within(zoomBar).getByRole('button', { name: 'Zoom out' }));
+      fireEvent.click(within(zoomBar).getByRole('button', { name: 'Zoom out' }));
+      expect(within(zoomBar).getByText('75%')).toBeTruthy();
+      fireEvent.click(within(zoomBar).getByRole('button', { name: 'Fit' }));
+      expect(
+        within(zoomBar).getByRole('button', { name: 'Fit' }).getAttribute('aria-pressed')
+      ).toBe('true');
+
+      const snap = screen.getByRole('button', { name: 'Snap to grid' });
+      expect(snap.getAttribute('aria-pressed')).toBe('true');
+      fireEvent.click(snap);
+      expect(snap.getAttribute('aria-pressed')).toBe('false');
+
+      fireEvent.click(within(zoomBar).getByRole('button', { name: 'Full screen' }));
+      expect(document.querySelector('.report-editor')?.getAttribute('data-fullscreen')).toBe(
+        'true'
+      );
+      fireEvent.click(within(zoomBar).getByRole('button', { name: 'Exit full screen' }));
+      expect(document.querySelector('.report-editor')?.getAttribute('data-fullscreen')).toBeNull();
+    });
+
+    it('hides a page from the published version and groups pages into a section', async () => {
+      await ready();
+      fireEvent.click(screen.getByRole('button', { name: 'Add page' }));
+      fireEvent.click(await screen.findByRole('button', { name: /^Blank$/i }));
+      await waitFor(() => expect(screen.getByLabelText('Page 2: Page 2')).toBeTruthy());
+
+      fireEvent.contextMenu(screen.getByLabelText('Page 2: Page 2'));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Hide from published version' }));
+      await waitFor(() =>
+        expect(screen.getByLabelText('Page 2, hidden from published version: Page 2')).toBeTruthy()
+      );
+      expect(screen.getByText(/^Page 2 hidden from published version$/)).toBeTruthy();
+
+      fireEvent.contextMenu(screen.getByLabelText(/Page 2, hidden from published version/));
+      fireEvent.change(await screen.findByLabelText('New section name'), {
+        target: { value: 'Findings' },
+      });
+      fireEvent.keyDown(screen.getByLabelText('New section name'), { key: 'Enter' });
+      expect(await screen.findByText('Findings')).toBeTruthy();
+    });
+
+    it('filters the page list by title and by section', async () => {
+      await ready();
+      fireEvent.click(screen.getByRole('button', { name: 'Add page' }));
+      fireEvent.click(await screen.findByRole('button', { name: /^Blank$/i }));
+      await waitFor(() => expect(screen.getByLabelText('Page 2: Page 2')).toBeTruthy());
+      const search = screen.getByLabelText('Search pages');
+      fireEvent.change(search, { target: { value: 'finding' } });
+      expect(screen.queryByLabelText('Page 2: Page 2')).toBeNull();
+      expect(screen.getByLabelText('Page 1: Finding')).toBeTruthy();
+      fireEvent.change(search, { target: { value: 'zzz' } });
+      expect(screen.getByText(/No page matches/)).toBeTruthy();
+    });
+
+    it('reorders pages by dragging a thumbnail below another', async () => {
+      await ready();
+      fireEvent.click(screen.getByRole('button', { name: 'Add page' }));
+      fireEvent.click(await screen.findByRole('button', { name: /^Blank$/i }));
+      await waitFor(() => expect(screen.getByLabelText('Page 2: Page 2')).toBeTruthy());
+      const first = screen.getByLabelText('Page 1: Finding');
+      const second = screen.getByLabelText('Page 2: Page 2');
+      second.getBoundingClientRect = () =>
+        ({
+          top: 100,
+          height: 40,
+          left: 0,
+          width: 100,
+          right: 100,
+          bottom: 140,
+          x: 0,
+          y: 100,
+        }) as DOMRect;
+      first.getBoundingClientRect = () =>
+        ({
+          top: 0,
+          height: 40,
+          left: 0,
+          width: 100,
+          right: 100,
+          bottom: 40,
+          x: 0,
+          y: 0,
+        }) as DOMRect;
+      const data = { setData: jest.fn(), effectAllowed: '' };
+      fireEvent.dragStart(first, { dataTransfer: data });
+      // jsdom has no DragEvent, so send mouse events of the same type to carry clientY.
+      fireEvent(
+        second,
+        new MouseEvent('dragover', { bubbles: true, cancelable: true, clientY: 130 })
+      );
+      fireEvent(second, new MouseEvent('drop', { bubbles: true, cancelable: true, clientY: 130 }));
+      await waitFor(() => {
+        const thumbs = screen.getAllByRole('button', { name: /^Page \d/ });
+        expect(thumbs[0]?.getAttribute('aria-label')).toBe('Page 1: Page 2');
+        expect(thumbs[1]?.getAttribute('aria-label')).toBe('Page 2: Finding');
+      });
+
+      // Dropping on the upper half of a thumbnail puts the page before it.
+      const moved = screen.getByLabelText('Page 2: Finding');
+      const top = screen.getByLabelText('Page 1: Page 2');
+      top.getBoundingClientRect = () =>
+        ({
+          top: 0,
+          height: 40,
+          left: 0,
+          width: 100,
+          right: 100,
+          bottom: 40,
+          x: 0,
+          y: 0,
+        }) as DOMRect;
+      fireEvent.dragStart(moved, { dataTransfer: data });
+      fireEvent(top, new MouseEvent('dragover', { bubbles: true, cancelable: true, clientY: 5 }));
+      fireEvent(top, new MouseEvent('drop', { bubbles: true, cancelable: true, clientY: 5 }));
+      await waitFor(() => {
+        const thumbs = screen.getAllByRole('button', { name: /^Page \d/ });
+        expect(thumbs[0]?.getAttribute('aria-label')).toBe('Page 1: Finding');
+      });
+    });
+
+    async function openSort() {
+      const trigger = screen.getByRole('button', { name: 'Sort ▾' });
+      fireEvent.keyDown(trigger, { key: 'Enter' });
+      return trigger;
+    }
+
+    async function addBlankPage() {
+      fireEvent.click(screen.getByRole('button', { name: 'Add page' }));
+      fireEvent.click(await screen.findByRole('button', { name: /^Blank$/i }));
+      await waitFor(() => expect(screen.getByLabelText('Page 2: Page 2')).toBeTruthy());
+    }
+
+    it('sorts pages alphabetically from the Sort menu', async () => {
+      await ready();
+      await addBlankPage();
+      await openSort();
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Alphabetically' }));
+      // "Finding" < "Page 2", so the order holds; the note proves the sort ran.
+      expect(await screen.findByText('Pages sorted A to Z')).toBeTruthy();
+      const thumbs = screen.getAllByRole('button', { name: /^Page \d/ });
+      expect(thumbs[0]?.getAttribute('aria-label')).toBe('Page 1: Finding');
+    });
+
+    it('sorts pages by how many cells carry a significance letter, unscored pages last', async () => {
+      await ready();
+      await addBlankPage();
+      // Move the table page after a blank one so the sort has something to change.
+      fireEvent.contextMenu(screen.getByLabelText('Page 1: Finding'));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Duplicate page' }));
+      await waitFor(() => expect(screen.getByLabelText(/Page 2: Finding \(copy\)/)).toBeTruthy());
+      await openSort();
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'By significance' }));
+      expect(await screen.findByText('Pages sorted by significance')).toBeTruthy();
+      const labels = screen
+        .getAllByRole('button', { name: /^Page \d/ })
+        .map(button => button.getAttribute('aria-label'));
+      // The blank page has no table, so it ends up last.
+      expect(labels[labels.length - 1]).toMatch(/Page 3: Page 2$/);
+    });
+
+    it('says so when no page has a table to rank', async () => {
+      mockedFlowJson.mockImplementation(
+        async (path: string, init?: { method?: string; body?: string }) => {
+          if (
+            String(path).includes('/report/document') &&
+            (!init?.method || init.method === 'GET')
+          ) {
+            return {
+              ok: true,
+              has_document: true,
+              document: {
+                pages: [
+                  { id: 'p1', title: 'B', layout_id: 'blank', objects: [] },
+                  { id: 'p2', title: 'A', layout_id: 'blank', objects: [] },
+                ],
+              },
+            };
+          }
+          return defaultFlowJson(path, init);
+        }
+      );
+      renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+      await screen.findByRole('toolbar', { name: 'Report formatting' });
+      await openSort();
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'By significance' }));
+      expect(await screen.findByText('No page has a table to rank by significance')).toBeTruthy();
+      expect(
+        screen.getAllByRole('button', { name: /^Page \d/ })[0]?.getAttribute('aria-label')
+      ).toBe('Page 1: B');
+    });
+  });
+});
+
+describe('live text follows its table in the editor (TEN-149)', () => {
+  function liveDocument(binding: Record<string, unknown>, shown: string) {
+    return {
+      ok: true,
+      has_document: true,
+      document: {
+        pages: [
+          {
+            id: 'page-live',
+            title: 'Live page',
+            objects: [
+              {
+                id: 'live-text',
+                kind: 'text',
+                frame: { x: 0.1, y: 0.1, w: 0.5, h: 0.1 },
+                text: shown,
+                binding,
+                z_index: 1,
+              },
+            ],
+          },
+        ],
+        default_labels: { net: 'NET', total: 'Total' },
+      },
+    };
+  }
+
+  function serve(document: unknown, tables: (path: string) => unknown) {
+    mockedFlowJson.mockImplementation((async (path: string, init?: { method?: string }) => {
+      if (String(path).includes('/report/document') && (!init?.method || init.method === 'GET')) {
+        return document;
+      }
+      if (String(path).includes('/tables/')) return tables(String(path));
+      return { ok: true };
+    }) as typeof flowJson);
+  }
+
+  const book = (percent: number, base: string) => ({
+    ok: true,
+    base_label: base,
+    banner_columns: [
+      { id: 'total', label: 'Total' },
+      { id: 'north', label: 'North' },
+    ],
+    rows: [
+      {
+        id: 'r1',
+        label: 'Daily',
+        kind: 'value',
+        cells: [
+          { banner_id: 'total', percent },
+          { banner_id: 'north', percent: percent + 5 },
+        ],
+      },
+    ],
+  });
+
+  it.each([
+    {
+      name: 'Total column of a named row',
+      binding: { kind: 'cell', row_key: 'Daily', col_key: 'Total', table_spec_id: 'spec-a' },
+      shown: '10%',
+      expected: '37%',
+    },
+    {
+      name: 'a named column',
+      binding: { kind: 'cell', row_key: 'Daily', col_key: 'North', table_spec_id: 'spec-a' },
+      shown: '10%',
+      expected: '42%',
+    },
+    {
+      name: 'the base line',
+      binding: { kind: 'sample_size', table_spec_id: 'spec-a' },
+      shown: 'Sample size',
+      expected: 'Base: all respondents (880)',
+    },
+  ])('shows the current number for $name', async ({ binding, shown, expected }) => {
+    serve(liveDocument(binding, shown), () => book(37, 'Base: all respondents (880)'));
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    expect(await screen.findByText(expected)).toBeTruthy();
+    expect(document.querySelector('[data-stale="true"]')).toBeNull();
+  });
+
+  it.each([404, 409])('turns amber when its table is gone (status %i)', async status => {
+    serve(
+      liveDocument(
+        { kind: 'cell', row_key: 'Daily', col_key: 'Total', table_spec_id: 'spec-gone' },
+        '12%'
+      ),
+      () => {
+        const error = new Error('gone') as Error & { status?: number };
+        error.status = status;
+        throw error;
+      }
+    );
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    await waitFor(() => expect(document.querySelector('[data-stale="true"]')).not.toBeNull());
+    expect(screen.getByText('12%')).toBeTruthy();
+  });
+
+  it('does not call a table removed when the read failed for another reason', async () => {
+    serve(
+      liveDocument(
+        { kind: 'cell', row_key: 'Daily', col_key: 'Total', table_spec_id: 'spec-a' },
+        '12%'
+      ),
+      () => {
+        const error = new Error('server error') as Error & { status?: number };
+        error.status = 500;
+        throw error;
+      }
+    );
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    expect(await screen.findByText('12%')).toBeTruthy();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(document.querySelector('[data-stale="true"]')).toBeNull();
   });
 });

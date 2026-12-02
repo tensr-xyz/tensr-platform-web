@@ -14,7 +14,10 @@ import {
   mediaCellLines,
   mediaCellText,
   selectionFromCell,
+  smallMultipleSeries,
   stubRowHeading,
+  styleBannerChart,
+  type BannerChartSeries,
 } from './flow-survey';
 
 describe('flow survey grid', () => {
@@ -274,6 +277,28 @@ describe('flow survey grid', () => {
         letters: [{ stub_row_id: 'a:1', banner_id: 'total', letter: 'B' }],
       })
     ).toContain('Paired McNemar test at 95%');
+  });
+
+  it.each([
+    { notes: ['Effective n is the Kish estimate.'], display: 'none' },
+    {
+      notes: ['Column letters use a Bonferroni correction.', 'Effective n is the Kish estimate.'],
+      display: 'column_letters',
+    },
+    {
+      notes: ['  ', 7, 'Arrows use no multiple-comparison correction.'],
+      display: 'cell_comparisons',
+    },
+  ])('adds the engine methods notes to the footnote once ($display)', ({ notes, display }) => {
+    const book = { significance_display: display, methods_notes: notes, answered_n: 10 };
+    const line = bannerFootnote(book);
+    for (const note of notes) {
+      if (typeof note === 'string' && note.trim()) {
+        expect(line).toContain(note.trim());
+        expect(line.split(note.trim()).length).toBe(2);
+      }
+    }
+    expect(bannerFootnote({ answered_n: 10 })).not.toContain('Kish');
   });
 
   it('still names Paired McNemar when no lettered cell survived and display is none', () => {
@@ -652,5 +677,231 @@ describe('theme read', () => {
       'Price is the largest theme, at 31% overall. Price is higher in East (40%) than North (22%) at 95%.'
     );
     expect(read.bannerId).toBe('r=E');
+  });
+});
+
+describe('banner chart families, styling and small multiples', () => {
+  const make = (
+    rows: string[],
+    cols: string[],
+    cell: (r: number, c: number) => number,
+    letterAt?: (r: number, c: number) => string
+  ): BannerChartSeries[] =>
+    rows.map((label, r) => ({
+      label,
+      values: cols.map((name, c) => ({
+        name,
+        value: cell(r, c),
+        ...(letterAt?.(r, c) ? { letter: letterAt(r, c) } : {}),
+      })),
+    }));
+
+  const shapes: { name: string; series: BannerChartSeries[] }[] = [
+    { name: '3x2', series: make(['A', 'B', 'C'], ['Left', 'Right'], (r, c) => 10 + r * 7 + c * 3) },
+    {
+      name: '5x4 with letters',
+      series: make(
+        ['p', 'q', 'r', 's', 't'],
+        ['W', 'X', 'Y', 'Z'],
+        (r, c) => 80 - r * 11 + c,
+        (r, c) => (r === 1 && c === 2 ? 'W' : '')
+      ),
+    },
+    {
+      name: '2x6',
+      series: make(['one', 'two'], ['a', 'b', 'c', 'd', 'e', 'f'], (r, c) => c * 5 + r),
+    },
+  ];
+
+  it.each(shapes)(
+    'builds stacked and 100% stacked areas from any table shape ($name)',
+    ({ series }) => {
+      for (const kind of ['area_stacked', 'area_stacked_100'] as const) {
+        const chart = chartFromBannerSeries(series, kind);
+        expect(chart?.kind).toBe(kind);
+        if (chart && 'series' in chart) {
+          expect(chart.series).toHaveLength(series.length);
+          expect(chart.categories).toEqual(series[0]!.values.map(item => item.name));
+          if (kind === 'area_stacked_100') expect(chart.y_label).toBe('Percent');
+        }
+      }
+    }
+  );
+
+  it.each(shapes)(
+    'builds a heatmap with one row per answer and one column per group ($name)',
+    ({ series }) => {
+      const chart = chartFromBannerSeries(series, 'heatmap');
+      expect(chart?.kind).toBe('heatmap');
+      if (chart?.kind !== 'heatmap') return;
+      expect(chart.rows).toEqual(series.map(row => row.label));
+      expect(chart.columns).toEqual(series[0]!.values.map(item => item.name));
+      expect(chart.values).toHaveLength(series.length);
+      chart.values.forEach((row, r) =>
+        row.forEach((value, c) => expect(value).toBe(series[r]!.values[c]!.value))
+      );
+      const lettered = series.some(row => row.values.some(item => item.letter));
+      expect(Boolean(chart.letters)).toBe(lettered);
+    }
+  );
+
+  it.each(shapes)(
+    'keeps funnel stages in table order and never sorts them ($name)',
+    ({ series }) => {
+      const chart = chartFromBannerSeries(series, 'funnel');
+      expect(chart?.kind).toBe('funnel');
+      if (chart?.kind !== 'funnel') return;
+      expect(chart.stages).toEqual(series.map(row => row.label));
+      expect(chart.stages).toHaveLength(chart.values.length);
+    }
+  );
+
+  it('spreads a single row across its groups for a funnel', () => {
+    const chart = chartFromBannerSeries(
+      make(['Only'], ['Seen', 'Tried', 'Bought'], (_r, c) => 90 - c * 30),
+      'funnel'
+    );
+    expect(chart).toMatchObject({ kind: 'funnel', stages: ['Seen', 'Tried', 'Bought'] });
+    expect(chart && 'values' in chart ? chart.values : []).toEqual([90, 60, 30]);
+  });
+
+  it('sorts categories with their letters and errors, high to low and low to high', () => {
+    const base = chartFromBannerSeries(
+      make(
+        ['Row'],
+        ['lo', 'hi', 'mid'],
+        (_r, c) => [10, 50, 30][c]!,
+        (_r, c) => ['x', 'y', 'z'][c]!
+      ),
+      'bar'
+    );
+    const desc = styleBannerChart(base, { sort: 'desc' });
+    const asc = styleBannerChart(base, { sort: 'asc' });
+    const table = styleBannerChart(base, { sort: 'table' });
+    if (
+      !desc ||
+      !asc ||
+      !table ||
+      !('series' in desc) ||
+      !('series' in asc) ||
+      !('series' in table)
+    )
+      throw new Error('expected category charts');
+    expect(desc.categories).toEqual(['hi', 'mid', 'lo']);
+    expect(desc.series[0]!.letters).toEqual(['y', 'z', 'x']);
+    expect(asc.categories).toEqual(['lo', 'mid', 'hi']);
+    expect(table.categories).toEqual(['lo', 'hi', 'mid']);
+    // Input untouched.
+    expect(base && 'categories' in base ? base.categories : []).toEqual(['lo', 'hi', 'mid']);
+  });
+
+  it('sorts several series by the total across them, and pie, funnel and heatmap rows', () => {
+    const series = make(
+      ['s1', 's2'],
+      ['a', 'b', 'c'],
+      (r, c) =>
+        [
+          [5, 1, 9],
+          [5, 20, 0],
+        ][r]![c]!
+    );
+    const stacked = styleBannerChart(chartFromBannerSeries(series, 'stacked'), { sort: 'desc' });
+    expect(stacked && 'categories' in stacked ? stacked.categories : []).toEqual(['b', 'a', 'c']);
+
+    const pie = styleBannerChart(chartFromBannerSeries([series[0]!], 'pie'), { sort: 'desc' });
+    expect(pie && 'categories' in pie ? pie.categories : []).toEqual(['c', 'a', 'b']);
+
+    const funnel = styleBannerChart(chartFromBannerSeries(series, 'funnel'), { sort: 'asc' });
+    expect(funnel).toMatchObject({ kind: 'funnel' });
+
+    const heat = styleBannerChart(
+      chartFromBannerSeries(
+        make(['small', 'big', 'mid'], ['x', 'y'], r => [1, 90, 40][r]!),
+        'heatmap'
+      ),
+      { sort: 'desc' }
+    );
+    expect(heat && 'rows' in heat ? heat.rows : []).toEqual(['big', 'mid', 'small']);
+  });
+
+  it('keeps a ranked chart high to low unless asked to flip it, with fills following', () => {
+    const series = make(['A', 'B', 'C', 'D'], ['Group'], r => [5, 40, 20, 33][r]!);
+    const ranked = chartFromBannerSeries(series, 'ranked', { highlightAnswer: 'C' });
+    const kept = styleBannerChart(ranked, { sort: 'table' });
+    const flipped = styleBannerChart(ranked, { sort: 'asc' });
+    if (!kept || !flipped || !('categories' in kept) || !('categories' in flipped))
+      throw new Error('expected category charts');
+    expect(kept.categories).toEqual(['B', 'D', 'C', 'A']);
+    expect(flipped.categories).toEqual(['A', 'C', 'D', 'B']);
+    const fillFor = (chart: typeof kept, name: string) =>
+      'category_fills' in chart
+        ? chart.category_fills?.[chart.categories.indexOf(name)]
+        : undefined;
+    expect(fillFor(flipped, 'C')).toBe(fillFor(kept, 'C'));
+    expect(fillFor(flipped, 'A')).toBe(fillFor(kept, 'A'));
+  });
+
+  it('turns data labels and the legend on or off on any kind without touching the input', () => {
+    const series = make(['A', 'B'], ['x', 'y', 'z'], (r, c) => r + c + 1);
+    for (const kind of [
+      'bar',
+      'stacked',
+      'line',
+      'area_stacked',
+      'pie',
+      'heatmap',
+      'funnel',
+    ] as const) {
+      const chart = chartFromBannerSeries(series, kind);
+      const styled = styleBannerChart(chart, { dataLabels: true, legend: false });
+      expect(styled).toMatchObject({ data_labels: true, show_legend: false });
+      const off = styleBannerChart(chart, { dataLabels: false });
+      expect(off).toMatchObject({ data_labels: false });
+      expect(chart && 'show_legend' in chart ? chart.show_legend : undefined).toBeUndefined();
+    }
+    expect(styleBannerChart(null, { sort: 'desc' })).toBeNull();
+  });
+
+  it('splits a table into one panel per group, each plotting the answers', () => {
+    for (const [rows, cols] of [
+      [
+        ['A', 'B'],
+        ['East', 'West'],
+      ],
+      [
+        ['A', 'B', 'C', 'D'],
+        ['Under 35', '35 to 54', '55+'],
+      ],
+      [
+        ['A', 'B', 'C'],
+        ['G1', 'G2', 'G3', 'G4', 'G5'],
+      ],
+    ] as [string[], string[]][]) {
+      const series = make(
+        rows,
+        cols,
+        (r, c) => r * 10 + c,
+        (r, c) => (r === 0 && c === 1 ? 'A' : '')
+      );
+      const panels = smallMultipleSeries(series);
+      expect(panels.map(panel => panel.label)).toEqual(cols);
+      for (const [index, panel] of panels.entries()) {
+        expect(panel.series).toHaveLength(1);
+        expect(panel.series[0]!.values.map(item => item.name)).toEqual(rows);
+        expect(panel.series[0]!.values.map(item => item.value)).toEqual(
+          rows.map((_, r) => r * 10 + index)
+        );
+      }
+      expect(panels[1]!.series[0]!.values[0]!.letter).toBe('A');
+      expect(panels[0]!.series[0]!.values[0]!.letter).toBeUndefined();
+      const bars = chartFromBannerSeries(panels[0]!.series, 'bar');
+      expect(bars && 'categories' in bars ? bars.categories : []).toEqual(rows);
+    }
+  });
+
+  it('offers no small multiples when there is nothing to split', () => {
+    expect(smallMultipleSeries([])).toEqual([]);
+    expect(smallMultipleSeries(make(['Only'], ['a', 'b'], () => 1))).toEqual([]);
+    expect(smallMultipleSeries(make(['a', 'b'], ['Only'], () => 1))).toEqual([]);
   });
 });
