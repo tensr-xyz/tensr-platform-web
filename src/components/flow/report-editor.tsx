@@ -23,7 +23,11 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/rest';
 import { flowJson } from '@/lib/flow-api';
-import { usePageTableBook, useReportDocument } from '@/hooks/api/use-project-data';
+import {
+  useDatasetTableList,
+  usePageTableBook,
+  useReportDocument,
+} from '@/hooks/api/use-project-data';
 import { invalidateReportDocument, projectQueryKeys } from '@/lib/project-query-cache';
 import {
   addPage,
@@ -77,7 +81,9 @@ import {
   setObjectTextStyle,
   setPageHidden,
   setPageLayout,
+  setTableEdits,
   setTableRules,
+  setTableSource,
   setTableStyle,
   sortPages,
   tablePreviewFootnote,
@@ -99,12 +105,22 @@ import {
   HOUSE_STYLE_OPTIONS,
   TABLE_RULE_CATALOG,
   applyTablePresentation,
+  currentRowOrder,
+  moveRowInOrder,
+  tableRowsForEditing,
   tableRuleLabel,
   tableRuleSkipReason,
   tableStylePresetLabel,
+  withColumnSort,
+  type SortDirection,
   type TableRule,
   type TableStylePreset,
 } from '@/lib/table-presentation';
+import {
+  canvasGridForTableObject,
+  formatPreviewCell,
+  type CanvasGrid,
+} from '@/lib/table-canvas-grid';
 import { ReportLayoutPicker } from '@/components/flow/report-layout-picker';
 import {
   ArrangePanel,
@@ -303,22 +319,7 @@ export function preferAffirmativeRowFirst<T extends { label?: string; kind?: str
   return next;
 }
 
-/** Format one cell for the page preview. Rank/difference are not percents. */
-export function formatPreviewCell(value: unknown, columnKind: string | null | undefined): string {
-  if (value == null || value === '') return '—';
-  const n = typeof value === 'number' ? value : Number(value);
-  if (!Number.isFinite(n)) return '—';
-  const kind = String(columnKind || '')
-    .trim()
-    .toLowerCase();
-  if (kind === 'rank') return String(Math.round(n));
-  if (kind === 'difference') {
-    const rounded = Math.round(n * 10) / 10;
-    if (rounded > 0) return `+${rounded}`;
-    return String(rounded);
-  }
-  return `${Math.round(n * 10) / 10}%`;
-}
+export { formatPreviewCell };
 
 /** Compact percent grid from a saved banner book. Never invents placeholder rows. */
 export function previewGridFromBannerBook(
@@ -552,6 +553,116 @@ export function labelledPageTableFromRunTables(
   };
 }
 
+type TableRowActions = {
+  selectedRowIds: string[];
+  onRowClick: (rowId: string, event: ReactMouseEvent<HTMLElement>) => void;
+  onCellContextMenu: (rowId: string, columnId: string, event: ReactMouseEvent<HTMLElement>) => void;
+};
+
+/** Live table on the page: rule colours, per-cell format, frozen header, row actions. */
+function LiveTableGrid({
+  grid,
+  style,
+  minimal,
+  actions,
+}: {
+  grid: CanvasGrid;
+  style: ReportObject['tableStyle'];
+  minimal: boolean;
+  actions?: TableRowActions;
+}) {
+  const columnIds = grid.rows[0]?.cells.map(cell => cell.columnId) ?? [];
+  const borderWidth = minimal ? 0 : style.borderWidthPt;
+  return (
+    <div className="report-editor-table-scroll" data-frozen={style.freezeHeader}>
+      <table
+        data-testid="report-table-grid"
+        style={{
+          fontFamily: cssFontStack(style.fontFamily),
+          fontSize: `${Math.max(8, style.fontSizePt - 1)}pt`,
+          color: style.bodyColor,
+          borderColor: style.borderColor,
+          borderWidth,
+        }}
+      >
+        <colgroup>
+          {columnIds.map((columnId, index) => (
+            <col
+              key={`${columnId}-${index}`}
+              style={{
+                width: style.columnWidths[columnId]
+                  ? `${style.columnWidths[columnId]}px`
+                  : undefined,
+              }}
+            />
+          ))}
+        </colgroup>
+        <tbody>
+          {grid.rows.map(row => {
+            const selected = actions?.selectedRowIds.includes(row.id) ?? false;
+            return (
+              <tr
+                key={row.id}
+                data-row-id={row.header ? undefined : row.id}
+                data-kind={row.kind}
+                data-selected={selected || undefined}
+                data-sticky={row.header && style.freezeHeader ? 'true' : undefined}
+                style={{
+                  height: style.rowHeights[row.id] ? `${style.rowHeights[row.id]}px` : undefined,
+                }}
+              >
+                {row.cells.map((cell, colIndex) => {
+                  const isHeader = row.header;
+                  const customBorder = cell.borderColor != null || cell.borderWidthPt != null;
+                  return (
+                    <td
+                      key={`${cell.columnId}-${colIndex}`}
+                      data-column-id={cell.columnId || undefined}
+                      data-formatted={cell.fill || cell.color || cell.bold ? 'true' : undefined}
+                      style={{
+                        background: cell.fill || (isHeader ? style.headerFill : style.bodyFill),
+                        color: cell.color || (isHeader ? style.headerColor : style.bodyColor),
+                        fontWeight:
+                          cell.bold != null ? (cell.bold ? 700 : 400) : isHeader ? 600 : 400,
+                        borderColor: cell.borderColor || style.borderColor,
+                        ...(customBorder
+                          ? {
+                              borderStyle: 'solid',
+                              borderWidth: `${cell.borderWidthPt ?? style.borderWidthPt}pt`,
+                            }
+                          : {}),
+                        textAlign: colIndex === 0 ? 'left' : 'right',
+                      }}
+                      onClick={
+                        actions && !isHeader
+                          ? event => actions.onRowClick(row.id, event)
+                          : undefined
+                      }
+                      onContextMenu={
+                        actions
+                          ? event => actions.onCellContextMenu(row.id, cell.columnId, event)
+                          : undefined
+                      }
+                    >
+                      {cell.text}
+                    </td>
+                  );
+                })}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {grid.hiddenBodyRows > 0 ? (
+        <span className="report-editor-table-meta">
+          {grid.hiddenBodyRows} more {grid.hiddenBodyRows === 1 ? 'row' : 'rows'} not shown on the
+          page
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 function AnalysisRunTablePreview({
   runId,
   style,
@@ -776,6 +887,7 @@ function TableObjectPreview({
   pins,
   defaultLabels,
   outputLanguage,
+  rowActions,
 }: {
   obj: ReportObject;
   datasetId: string | null;
@@ -783,6 +895,7 @@ function TableObjectPreview({
   pins?: PinLike[];
   defaultLabels?: DefaultLabels;
   outputLanguage?: string;
+  rowActions?: TableRowActions;
 }) {
   const style = obj.tableStyle;
   const banded = style.preset === 'banded';
@@ -801,19 +914,24 @@ function TableObjectPreview({
       ''
   ).trim();
   const tableQuery = usePageTableBook(datasetId, pageId, specId);
-  const rows = useMemo(() => {
-    if (!tableQuery.data) return [] as string[][];
-    return previewGridForTableObject(tableQuery.data, obj, { defaultLabels, outputLanguage });
+  const grid = useMemo(
+    () =>
+      canvasGridForTableObject(tableQuery.data as Record<string, unknown> | undefined, obj, {
+        defaultLabels,
+        outputLanguage,
+      }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    tableQuery.data,
-    obj.tableRules,
-    obj.tableEdits,
-    obj.tableStyle,
-    defaultLabels?.net,
-    defaultLabels?.total,
-    outputLanguage,
-  ]);
+    [
+      tableQuery.data,
+      obj.tableRules,
+      obj.tableEdits,
+      obj.tableStyle,
+      defaultLabels?.net,
+      defaultLabels?.total,
+      outputLanguage,
+    ]
+  );
+  const rows = grid.rows;
   const questionTitle = useMemo(
     () => (tableQuery.data ? tablePreviewTitle(tableQuery.data) : ''),
     [tableQuery.data]
@@ -855,7 +973,7 @@ function TableObjectPreview({
         <p className="report-editor-table-title">{questionTitle}</p>
       ) : null}
       {showGrid ? (
-        <RunTableGrid rows={rows} style={style} banded={banded} minimal={minimal} />
+        <LiveTableGrid grid={grid} style={style} minimal={minimal} actions={rowActions} />
       ) : phase === 'loading' ? (
         <div className="report-editor-table-skeleton" aria-busy="true" aria-label="Loading table">
           <div className="report-editor-table-skeleton-bar" />
@@ -885,6 +1003,7 @@ function CanvasObjectView({
   defaultLabels,
   outputLanguage,
   frame,
+  rowActions,
   onSelect,
   onPointerDown,
   onContextMenu,
@@ -899,6 +1018,7 @@ function CanvasObjectView({
   outputLanguage?: string;
   /** Live frame while dragging or resizing; the saved frame otherwise. */
   frame?: ReportFrame;
+  rowActions?: TableRowActions;
   onSelect: () => void;
   onPointerDown?: (event: ReactPointerEvent<HTMLElement>) => void;
   onContextMenu?: (event: ReactMouseEvent<HTMLElement>) => void;
@@ -995,6 +1115,7 @@ function CanvasObjectView({
           pins={pins}
           defaultLabels={defaultLabels}
           outputLanguage={outputLanguage}
+          rowActions={rowActions}
         />
       ) : obj.kind === 'chart' ? (
         <ChartObjectPreview obj={obj} pins={pins} datasetId={datasetId} pageId={pageId} />
@@ -1073,6 +1194,15 @@ export function ReportEditor({
   const [editCells, setEditCells] = useState(false);
   const [addingRule, setAddingRule] = useState(false);
   const [rowDraft, setRowDraft] = useState('');
+  const [rowMenu, setRowMenu] = useState<{
+    objectId: string;
+    rowId: string;
+    columnId: string;
+    x: number;
+    y: number;
+    renaming: boolean;
+  } | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
   const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
   const [phase, setPhase] = useState<'loading' | 'ready'>(() =>
     storedDocument.data || !datasetId ? 'ready' : 'loading'
@@ -1245,6 +1375,24 @@ export function ReportEditor({
     page?.id || '',
     String(selectedTable?.tableSpecId || '').trim()
   );
+  const tableList = useDatasetTableList(datasetId);
+  const sourceOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const out: { value: string; label: string }[] = [];
+    for (const spec of tableList.data?.specs || []) {
+      if (!spec || typeof spec !== 'object') continue;
+      const id = String(spec.spec_id || spec.id || '').trim();
+      if (!id || seen.has(id) || spec.hidden || spec.parked) continue;
+      seen.add(id);
+      const number = Number(spec.number);
+      const name = String(spec.label || spec.name || '').trim() || 'Untitled table';
+      out.push({
+        value: id,
+        label: Number.isFinite(number) && number > 0 ? `T${number} · ${name}` : name,
+      });
+    }
+    return out;
+  }, [tableList.data]);
   const selectedLive = selected?.kind === 'text' ? objectBinding(selected) : null;
   const pageTables = useMemo(
     () => (page?.objects || []).filter(obj => obj.kind === 'table'),
@@ -1524,9 +1672,33 @@ export function ReportEditor({
     );
   };
 
+  const liveRows = useMemo(
+    () => tableRowsForEditing(selectedTableBook.data as Record<string, unknown> | undefined),
+    [selectedTableBook.data]
+  );
+  const liveRowLabels = useMemo(
+    () => new Map(liveRows.map(row => [row.id, row.label] as const)),
+    [liveRows]
+  );
+  const columnLabels = useMemo(() => {
+    const out: Record<string, string> = {};
+    const book = selectedTableBook.data as { banner_columns?: Array<Record<string, unknown>> };
+    for (const col of book?.banner_columns || []) {
+      const id = String(col?.id || '').trim();
+      if (id) out[id] = String(col?.label || '').trim();
+    }
+    return out;
+  }, [selectedTableBook.data]);
+
   const editableRowIds = useMemo(() => {
     if (!selectedTable) return [] as string[];
     const edits = selectedTable.tableEdits;
+    if (liveRows.length) {
+      return currentRowOrder(
+        liveRows.map(row => row.id),
+        edits.rowOrder
+      );
+    }
     const ids = new Set<string>([
       ...edits.rowOrder,
       ...Object.keys(edits.renames),
@@ -1534,15 +1706,19 @@ export function ReportEditor({
       ...edits.merges.flatMap(merge => merge.rowIds),
     ]);
     return [...ids];
-  }, [selectedTable]);
+  }, [selectedTable, liveRows]);
 
-  const rowDisplayLabel = (rowId: string) => selectedTable?.tableEdits.renames[rowId] || rowId;
+  const rowDisplayLabel = (rowId: string) =>
+    selectedTable?.tableEdits.renames[rowId] || liveRowLabels.get(rowId) || rowId;
 
   const ensureRowId = (raw: string) => {
     const label = raw.trim();
     if (!label) return null;
     const existing = editableRowIds.find(
-      id => id === label || selectedTable?.tableEdits.renames[id] === label
+      id =>
+        id === label ||
+        selectedTable?.tableEdits.renames[id] === label ||
+        liveRowLabels.get(id) === label
     );
     if (existing) return existing;
     return (
@@ -1551,6 +1727,138 @@ export function ReportEditor({
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '') || `row-${Math.random().toString(16).slice(2, 8)}`
     );
+  };
+
+  /* ------------------------------------------------- in-table row actions */
+
+  const rowActionsFor = (obj: ReportObject): TableRowActions => ({
+    selectedRowIds: selectedId === obj.id ? selectedRowIds : [],
+    onRowClick: (rowId, event) => {
+      event.stopPropagation();
+      if (selectedId !== obj.id) {
+        selectObject(obj.id);
+        setSelectedRowIds([rowId]);
+        return;
+      }
+      setSelectedRowIds(current =>
+        current.includes(rowId) ? current.filter(id => id !== rowId) : [...current, rowId]
+      );
+    },
+    onCellContextMenu: (rowId, columnId, event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const isHeader = rowId === '__header__';
+      if (selectedId !== obj.id) selectObject(obj.id);
+      if (!isHeader) {
+        setSelectedRowIds(current =>
+          selectedId === obj.id && current.includes(rowId) ? current : [rowId]
+        );
+      }
+      setRenameDraft('');
+      setRowMenu({
+        objectId: obj.id,
+        rowId,
+        columnId,
+        x: event.clientX,
+        y: event.clientY,
+        renaming: false,
+      });
+    },
+  });
+
+  useEffect(() => {
+    if (!rowMenu) return;
+    const close = () => setRowMenu(null);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close();
+    };
+    window.addEventListener('click', close);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [rowMenu]);
+
+  const menuTable = rowMenu
+    ? page?.objects.find(obj => obj.id === rowMenu.objectId && obj.kind === 'table') || null
+    : null;
+
+  const runRowMenu = (action: 'hide' | 'up' | 'down' | 'net' | 'unhide' | 'hide_column') => {
+    if (!page || !menuTable || !rowMenu) return;
+    const targets = selectedRowIds.length ? selectedRowIds : [rowMenu.rowId];
+    if (action === 'hide') {
+      commit(
+        targets.reduce(
+          (doc, rowId) => hideTableRow(doc, page.id, menuTable.id, rowId, true),
+          document
+        )
+      );
+      setSelectedRowIds([]);
+    } else if (action === 'up' || action === 'down') {
+      const order = currentRowOrder(
+        liveRows.map(row => row.id),
+        menuTable.tableEdits.rowOrder
+      );
+      commit(
+        reorderTableRows(
+          document,
+          page.id,
+          menuTable.id,
+          moveRowInOrder(order, rowMenu.rowId, action === 'up' ? -1 : 1)
+        )
+      );
+    } else if (action === 'net') {
+      if (targets.length < 2) return;
+      commit(
+        mergeTableRowsIntoNet(
+          document,
+          page.id,
+          menuTable.id,
+          targets,
+          document.defaultLabels.net || 'NET'
+        )
+      );
+      setSelectedRowIds([]);
+    } else if (action === 'unhide') {
+      commit(
+        setTableEdits(document, page.id, menuTable.id, {
+          ...menuTable.tableEdits,
+          hiddenRowIds: [],
+          hiddenColumnIds: [],
+        })
+      );
+    } else if (action === 'hide_column') {
+      if (!rowMenu.columnId) return;
+      commit(
+        setTableEdits(document, page.id, menuTable.id, {
+          ...menuTable.tableEdits,
+          hiddenColumnIds: [...menuTable.tableEdits.hiddenColumnIds, rowMenu.columnId],
+        })
+      );
+    }
+    setRowMenu(null);
+  };
+
+  const sortMenuColumn = (direction: SortDirection) => {
+    if (!page || !menuTable || !rowMenu?.columnId) return;
+    commit(
+      setTableRules(
+        document,
+        page.id,
+        menuTable.id,
+        withColumnSort(menuTable.tableRules, rowMenu.columnId, direction)
+      )
+    );
+    setRowMenu(null);
+  };
+
+  const renameMenuRow = () => {
+    if (!page || !menuTable || !rowMenu) return;
+    const label = renameDraft.trim();
+    if (!label) return;
+    commit(renameTableRow(document, page.id, menuTable.id, rowMenu.rowId, label));
+    setRowMenu(null);
   };
 
   const applyLink = (href: string | null) => {
@@ -2712,6 +3020,7 @@ export function ReportEditor({
                       defaultLabels={document.defaultLabels}
                       outputLanguage={tableOutputLanguage(document, obj)}
                       frame={preview?.[obj.id]}
+                      rowActions={obj.kind === 'table' ? rowActionsFor(obj) : undefined}
                       onSelect={() => {
                         if (Date.now() - pointerHandledAt.current < 400) return;
                         selectObject(obj.id);
@@ -2843,6 +3152,31 @@ export function ReportEditor({
             />
           ) : selectedTable ? (
             <>
+              <h3>Table</h3>
+              <label className="report-editor-field">
+                <span>Shows</span>
+                <ChoiceSelect
+                  className="report-editor-select"
+                  aria-label="Source table"
+                  value={selectedTable.tableSpecId || ''}
+                  onValueChange={specId => {
+                    if (!page) return;
+                    commit(setTableSource(document, page.id, selectedTable.id, specId || null));
+                    setSelectedRowIds([]);
+                  }}
+                  options={[
+                    {
+                      value: '',
+                      label: sourceOptions.length ? 'Choose a saved table' : 'No saved tables yet',
+                    },
+                    ...(selectedTable.tableSpecId &&
+                    !sourceOptions.some(option => option.value === selectedTable.tableSpecId)
+                      ? [{ value: selectedTable.tableSpecId, label: 'Current table' }]
+                      : []),
+                    ...sourceOptions,
+                  ]}
+                />
+              </label>
               <h3>Table style</h3>
               <div className="report-editor-style-grid">
                 {HOUSE_STYLE_OPTIONS.map(option => (
@@ -2898,13 +3232,13 @@ export function ReportEditor({
                             onClick={() => toggleRule(rule.id)}
                             title={rule.enabled ? 'Turn rule off' : 'Turn rule on'}
                           >
-                            {tableRuleLabel(rule)}
+                            {tableRuleLabel(rule, columnLabels)}
                           </Button>
                           <Button
                             type="button"
                             className="report-editor-rule-remove"
                             onClick={() => removeRule(rule.id)}
-                            aria-label={`Remove ${tableRuleLabel(rule)}`}
+                            aria-label={`Remove ${tableRuleLabel(rule, columnLabels)}`}
                           >
                             Remove
                           </Button>
@@ -2952,11 +3286,12 @@ export function ReportEditor({
                     <span>Row label</span>
                     <Input
                       value={rowDraft}
-                      placeholder="Category to edit"
+                      placeholder={selectedRowIds.length === 1 ? 'New label' : 'Category to edit'}
                       onChange={event => setRowDraft(event.target.value)}
                       onKeyDown={event => {
                         if (event.key !== 'Enter' || !page || !selectedTable) return;
-                        const rowId = ensureRowId(rowDraft);
+                        const rowId =
+                          selectedRowIds.length === 1 ? selectedRowIds[0]! : ensureRowId(rowDraft);
                         if (!rowId) return;
                         commit(
                           renameTableRow(
@@ -2981,7 +3316,8 @@ export function ReportEditor({
                       disabled={!rowDraft.trim() || !page || !selectedTable}
                       onClick={() => {
                         if (!page || !selectedTable) return;
-                        const rowId = ensureRowId(rowDraft);
+                        const rowId =
+                          selectedRowIds.length === 1 ? selectedRowIds[0]! : ensureRowId(rowDraft);
                         if (!rowId) return;
                         commit(
                           renameTableRow(
@@ -3442,6 +3778,133 @@ export function ReportEditor({
           ) : null}
         </aside>
       </div>
+
+      {rowMenu && menuTable ? (
+        <div
+          className="report-page-menu report-table-menu"
+          style={{ left: rowMenu.x, top: rowMenu.y }}
+          role="menu"
+          aria-label={rowMenu.rowId === '__header__' ? 'Column actions' : 'Row actions'}
+          onClick={event => event.stopPropagation()}
+        >
+          {rowMenu.rowId !== '__header__' ? (
+            rowMenu.renaming ? (
+              <div className="report-table-menu-rename">
+                <Input
+                  autoFocus
+                  value={renameDraft}
+                  aria-label="New row label"
+                  placeholder="New label"
+                  onChange={event => setRenameDraft(event.target.value)}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter') renameMenuRow();
+                  }}
+                />
+                <Button
+                  type="button"
+                  className="report-page-menu-item"
+                  disabled={!renameDraft.trim()}
+                  onClick={renameMenuRow}
+                >
+                  Save label
+                </Button>
+              </div>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  role="menuitem"
+                  className="report-page-menu-item"
+                  onClick={() => {
+                    setRenameDraft(
+                      menuTable.tableEdits.renames[rowMenu.rowId] ||
+                        liveRowLabels.get(rowMenu.rowId) ||
+                        ''
+                    );
+                    setRowMenu({ ...rowMenu, renaming: true });
+                  }}
+                >
+                  Rename
+                </Button>
+                <Button
+                  type="button"
+                  role="menuitem"
+                  className="report-page-menu-item"
+                  onClick={() => runRowMenu('hide')}
+                >
+                  {selectedRowIds.length > 1 ? `Hide ${selectedRowIds.length} rows` : 'Hide row'}
+                </Button>
+                <Button
+                  type="button"
+                  role="menuitem"
+                  className="report-page-menu-item"
+                  onClick={() => runRowMenu('up')}
+                >
+                  Move up
+                </Button>
+                <Button
+                  type="button"
+                  role="menuitem"
+                  className="report-page-menu-item"
+                  onClick={() => runRowMenu('down')}
+                >
+                  Move down
+                </Button>
+                <Button
+                  type="button"
+                  role="menuitem"
+                  className="report-page-menu-item"
+                  disabled={selectedRowIds.length < 2}
+                  title={selectedRowIds.length < 2 ? 'Click two or more rows first' : undefined}
+                  onClick={() => runRowMenu('net')}
+                >
+                  Merge into NET
+                </Button>
+              </>
+            )
+          ) : null}
+          {!rowMenu.renaming && rowMenu.columnId ? (
+            <>
+              <Button
+                type="button"
+                role="menuitem"
+                className="report-page-menu-item"
+                onClick={() => sortMenuColumn('desc')}
+              >
+                Sort by this column, high to low
+              </Button>
+              <Button
+                type="button"
+                role="menuitem"
+                className="report-page-menu-item"
+                onClick={() => sortMenuColumn('asc')}
+              >
+                Sort by this column, low to high
+              </Button>
+              <Button
+                type="button"
+                role="menuitem"
+                className="report-page-menu-item"
+                onClick={() => runRowMenu('hide_column')}
+              >
+                Hide column
+              </Button>
+            </>
+          ) : null}
+          {!rowMenu.renaming &&
+          (menuTable.tableEdits.hiddenRowIds.length > 0 ||
+            menuTable.tableEdits.hiddenColumnIds.length > 0) ? (
+            <Button
+              type="button"
+              role="menuitem"
+              className="report-page-menu-item"
+              onClick={() => runRowMenu('unhide')}
+            >
+              Show hidden rows and columns
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
 
       {pageMenu ? (
         <div

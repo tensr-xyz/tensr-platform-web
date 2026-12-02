@@ -2648,6 +2648,22 @@ export function setTableStyle(
   }));
 }
 
+/** Point a table at a saved table; its rules, edits and style stay as they are. */
+export function setTableSource(
+  document: ReportDocument | unknown,
+  pageId: string,
+  objectId: string,
+  tableSpecId: string | null
+): ReportDocument {
+  const specId = String(tableSpecId || '').trim() || null;
+  return patchTableObject(document, pageId, objectId, obj => ({
+    ...obj,
+    tableSpecId: specId,
+    runId: specId ? null : obj.runId,
+    pinId: specId ? null : obj.pinId,
+  }));
+}
+
 export function setTableRules(
   document: ReportDocument | unknown,
   pageId: string,

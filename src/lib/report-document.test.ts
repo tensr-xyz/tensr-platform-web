@@ -35,6 +35,7 @@ import {
   insertSampleSizeDescription,
   insertShape,
   insertTable,
+  setTableSource,
   insertTextBox,
   liveValueFromLabel,
   liveValueShowsLabel,
@@ -1169,5 +1170,42 @@ describe('reshapeReportDocument', () => {
         letters: [{ row: 'Yes', col: 'Total', letters: 'a' }],
       })
     ).toBe('Base: all respondents (380) · Weighted · Letters: 95% vs column');
+  });
+});
+
+describe('setTableSource', () => {
+  const tableOf = (doc: ReturnType<typeof insertTable>, pageId: string) =>
+    doc.pages.find(page => page.id === pageId)!.objects.find(obj => obj.kind === 'table')!;
+
+  it.each([
+    { start: { tableSpecId: null }, next: 'spec-1', expected: 'spec-1' },
+    { start: { tableSpecId: 'spec-a' }, next: 'spec-b', expected: 'spec-b' },
+    { start: { tableSpecId: 'spec-a' }, next: '  ', expected: null },
+    { start: { tableSpecId: 'spec-a' }, next: null, expected: null },
+  ])('links $start to $next', ({ start, next, expected }) => {
+    const base = normalizeReportDocument({});
+    const withPage = addPage(base, { title: 'Page' });
+    const pageId = withPage.pages[0]!.id;
+    const inserted = insertTable(withPage, pageId, {
+      ...start,
+      tableRules: [{ type: 'shade_alternate_rows' }],
+      tableEdits: { renames: { a: 'Alpha' } },
+    });
+    const objectId = tableOf(inserted, pageId).id;
+    const linked = tableOf(setTableSource(inserted, pageId, objectId, next), pageId);
+    expect(linked.tableSpecId).toBe(expected);
+    // Rules and edits are the user's and stay when the data source changes.
+    expect(linked.tableRules).toHaveLength(1);
+    expect(linked.tableEdits.renames).toEqual({ a: 'Alpha' });
+  });
+
+  it('drops an analysis-run link when a saved table is chosen', () => {
+    const withPage = addPage(normalizeReportDocument({}), { title: 'Page' });
+    const pageId = withPage.pages[0]!.id;
+    const inserted = insertTable(withPage, pageId, { runId: 'run-1' });
+    const objectId = tableOf(inserted, pageId).id;
+    const linked = tableOf(setTableSource(inserted, pageId, objectId, 'spec-9'), pageId);
+    expect(linked.runId).toBeNull();
+    expect(linked.tableSpecId).toBe('spec-9');
   });
 });

@@ -269,7 +269,7 @@ export function tableStylePresetLabel(preset: TableStylePreset | string): string
   return 'House';
 }
 
-export function tableRuleLabel(rule: TableRule): string {
+export function tableRuleLabel(rule: TableRule, columnLabels?: Record<string, string>): string {
   switch (rule.type) {
     case 'hide_small_base':
       if (rule.mode === 'blank_cell') {
@@ -284,8 +284,14 @@ export function tableRuleLabel(rule: TableRule): string {
           : 'Hide empty rows';
     case 'hide_non_significant':
       return 'Hide rows with nothing significant';
-    case 'sort':
-      return `Sort rows ${rule.direction === 'asc' ? 'ascending' : 'descending'}`;
+    case 'sort': {
+      const order = rule.direction === 'asc' ? 'low to high' : 'high to low';
+      const by = String(rule.by || 'average');
+      if (by === 'average') return `Sort rows by average (${order})`;
+      if (by === 'row_base') return `Sort rows by sample size (${order})`;
+      const column = columnLabels?.[by]?.trim();
+      return column ? `Sort rows by ${column} (${order})` : `Sort rows by a column (${order})`;
+    }
     case 'show_top_k':
       return `Show top ${rule.k ?? 5} rows`;
     case 'colour_scale':
@@ -367,7 +373,7 @@ export const TABLE_RULE_CATALOG: {
   },
   {
     id: 'sort-desc',
-    label: 'Sort rows descending',
+    label: 'Sort rows by average (high to low)',
     rule: { type: 'sort', by: 'average', direction: 'desc', protectNets: true },
   },
   {
@@ -681,6 +687,67 @@ function rowsFromStubs(book: BannerBookLike): Array<Record<string, unknown>> {
     }
   }
   return rows;
+}
+
+/** Rows of a saved table before any edit, for the in-table row actions. */
+export function tableRowsForEditing(
+  book: BannerBookLike | null | undefined
+): Array<{ id: string; label: string; kind: string }> {
+  if (!book || typeof book !== 'object') return [];
+  const seen = new Set<string>();
+  const out: Array<{ id: string; label: string; kind: string }> = [];
+  for (const row of rowsFromStubs(book)) {
+    const id = String(row.id || '').trim();
+    if (!id || seen.has(id)) continue;
+    const kind = String(row.kind || 'value')
+      .trim()
+      .toLowerCase();
+    if (kind === 'header') continue;
+    seen.add(id);
+    out.push({ id, label: String(row.label || id).trim() || id, kind });
+  }
+  return out;
+}
+
+/** Row order as the table shows it: chosen rows first, new rows after, in book order. */
+export function currentRowOrder(liveRowIds: string[], chosen: string[]): string[] {
+  const live = liveRowIds.map(String);
+  const known = new Set(live);
+  const picked = chosen
+    .map(String)
+    .filter((id, index, all) => known.has(id) && all.indexOf(id) === index);
+  const pickedSet = new Set(picked);
+  return [...picked, ...live.filter(id => !pickedSet.has(id))];
+}
+
+/** Move one row a step up (-1) or down (+1). The rest keep their place. */
+export function moveRowInOrder(order: string[], rowId: string, delta: -1 | 1): string[] {
+  const next = [...order];
+  const from = next.indexOf(rowId);
+  const to = from + delta;
+  if (from < 0 || to < 0 || to >= next.length) return next;
+  [next[from], next[to]] = [next[to]!, next[from]!];
+  return next;
+}
+
+/** One column sort rule for the table: replaces any earlier sort, never stacks them. */
+export function withColumnSort(
+  rules: TableRule[],
+  columnId: string,
+  direction: SortDirection
+): TableRule[] {
+  const kept = rules.filter(rule => rule.type !== 'sort');
+  return [
+    ...kept,
+    {
+      id: newId('rule'),
+      type: 'sort',
+      enabled: true,
+      by: columnId,
+      direction,
+      protectNets: true,
+    },
+  ];
 }
 
 function isNetRow(row: Record<string, unknown>): boolean {
@@ -1037,9 +1104,31 @@ function rowMinBase(row: Record<string, unknown>): number | null {
   return values.length ? Math.min(...values) : null;
 }
 
+/** True when the saved table counts people who can pick several answers at once. */
+function isMultipleResponse(book: BannerBookLike | null | undefined): boolean {
+  const spec =
+    book && typeof book.spec === 'object' && book.spec
+      ? (book.spec as Record<string, unknown>)
+      : null;
+  const stubs = Array.isArray(spec?.stubs) ? (spec?.stubs as unknown[]) : [];
+  return stubs.some(
+    stub =>
+      stub &&
+      typeof stub === 'object' &&
+      Boolean((stub as Record<string, unknown>).multiple_response)
+  );
+}
+
+/**
+ * A NET of several answers is the share of people in ANY of them. For answers that
+ * exclude each other (one choice per person) that is the sum of the shares. When
+ * people can pick several, or the shares add past 100, the union can't be worked
+ * out from the cells, so the NET cell is left empty rather than showing a wrong number.
+ */
 function mergeRows(
   rows: Array<Record<string, unknown>>,
-  merge: TableNetMerge
+  merge: TableNetMerge,
+  options?: { multipleResponse?: boolean }
 ): Array<Record<string, unknown>> {
   const memberIds = new Set(merge.rowIds);
   const members = rows.filter(row => memberIds.has(String(row.id || '')));
@@ -1058,28 +1147,33 @@ function mergeRows(
   }
   const netCells: Array<Record<string, unknown>> = [];
   for (const [colId, cells] of banners.entries()) {
-    const weights = cells.map(cell => cellStat(cell, 'unweighted_n') || 0);
-    const totalN = weights.reduce((a, b) => a + b, 0);
     const percentVals = cells.map(cell => cellStat(cell, 'percent'));
+    const known = percentVals.filter((v): v is number => v != null);
     let percent: number | null = null;
-    if (totalN > 0 && percentVals.some(v => v != null)) {
-      let weighted = 0;
-      percentVals.forEach((value, index) => {
-        weighted += (value || 0) * (weights[index] || 0);
-      });
-      percent = weighted / totalN;
-    } else {
-      const nums = percentVals.filter((v): v is number => v != null);
-      percent = nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null;
+    let unavailable = false;
+    if (known.length) {
+      const total = known.reduce((a, b) => a + b, 0);
+      if (options?.multipleResponse || total > 100.05) {
+        unavailable = true;
+      } else {
+        percent = Math.min(100, total);
+      }
     }
     netCells.push({
       stub_row_id: merge.id,
       banner_id: colId,
       percent,
-      count: cells.reduce((sum, cell) => sum + (cellStat(cell, 'count') || 0), 0),
-      weighted_n: cells.reduce((sum, cell) => sum + (cellStat(cell, 'weighted_n') || 0), 0),
-      unweighted_n: cells.reduce((sum, cell) => sum + (cellStat(cell, 'unweighted_n') || 0), 0),
+      count: unavailable
+        ? null
+        : cells.reduce((sum, cell) => sum + (cellStat(cell, 'count') || 0), 0),
+      weighted_n: unavailable
+        ? null
+        : cells.reduce((sum, cell) => sum + (cellStat(cell, 'weighted_n') || 0), 0),
+      unweighted_n: unavailable
+        ? null
+        : cells.reduce((sum, cell) => sum + (cellStat(cell, 'unweighted_n') || 0), 0),
       kind: 'net',
+      ...(unavailable ? { net_unavailable: true } : {}),
     });
   }
   const netRow: Record<string, unknown> = {
@@ -1141,7 +1235,7 @@ export function applyTablePresentation(
     if (edits.renames[rowId]) row.label = edits.renames[rowId];
   }
   for (const merge of edits.merges) {
-    rows = mergeRows(rows, merge);
+    rows = mergeRows(rows, merge, { multipleResponse: isMultipleResponse(out) });
   }
   if (edits.hiddenRowIds.length) {
     const hidden = new Set(edits.hiddenRowIds);

@@ -86,6 +86,23 @@ async function defaultFlowJson(path: string, init?: { method?: string; body?: st
             { banner_id: 'young', percent: 71 },
           ],
         },
+        {
+          id: 'considered',
+          label: 'Considered',
+          cells: [
+            { banner_id: 'total', percent: 38 },
+            { banner_id: 'young', percent: 29 },
+          ],
+        },
+      ],
+    };
+  }
+  if (/\/datasets\/[^/]+\/tables$/.test(String(path))) {
+    return {
+      ok: true,
+      specs: [
+        { spec_id: 'spec-live', label: 'Awareness by age', number: 3 },
+        { spec_id: 'spec-other', label: 'Brand use' },
       ],
     };
   }
@@ -628,13 +645,108 @@ describe('ReportEditor formatting', () => {
     ).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit cells' }));
-    const rowInput = within(inspector).getByPlaceholderText('Category to edit');
-    fireEvent.change(rowInput, { target: { value: 'Prompted awareness' } });
+    // Clicking a number on the page picked its row; its label is what gets renamed.
+    const rowInput = within(inspector).getByPlaceholderText('New label');
+    fireEvent.change(rowInput, { target: { value: 'Aware of the brand' } });
     fireEvent.click(within(inspector).getByRole('button', { name: 'Rename' }));
-    expect(await within(inspector).findByText('Prompted awareness')).toBeTruthy();
+    expect((await within(inspector).findAllByText('Aware of the brand')).length).toBeGreaterThan(0);
 
     fireEvent.click(within(inspector).getByRole('button', { name: 'Hide' }));
-    expect(await within(inspector).findByText('Prompted awareness (hidden)')).toBeTruthy();
+    expect(await within(inspector).findByText('Aware of the brand (hidden)')).toBeTruthy();
+  });
+
+  it('right-clicks a row on the page to rename it, move it and hide it', async () => {
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    expect(await screen.findByText('38%')).toBeTruthy();
+
+    fireEvent.contextMenu(screen.getByText('38%'));
+    const menu = await screen.findByRole('menu', { name: 'Row actions' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Rename' }));
+    fireEvent.change(within(menu).getByLabelText('New row label'), {
+      target: { value: 'Would consider' },
+    });
+    fireEvent.click(within(menu).getByRole('button', { name: 'Save label' }));
+    expect(await screen.findByText('Would consider')).toBeTruthy();
+    expect(screen.queryByRole('menu', { name: 'Row actions' })).toBeNull();
+
+    const rowLabels = () =>
+      Array.from(document.querySelectorAll('tr[data-row-id] td:first-child')).map(
+        cell => cell.textContent
+      );
+    expect(rowLabels()).toEqual(['Prompted awareness', 'Would consider']);
+
+    fireEvent.contextMenu(screen.getByText('Would consider'));
+    fireEvent.click(
+      within(await screen.findByRole('menu', { name: 'Row actions' })).getByRole('menuitem', {
+        name: 'Move up',
+      })
+    );
+    await waitFor(() => expect(rowLabels()).toEqual(['Would consider', 'Prompted awareness']));
+
+    fireEvent.contextMenu(screen.getByText('Would consider'));
+    fireEvent.click(
+      within(await screen.findByRole('menu', { name: 'Row actions' })).getByRole('menuitem', {
+        name: 'Hide row',
+      })
+    );
+    await waitFor(() => expect(rowLabels()).toEqual(['Prompted awareness']));
+
+    fireEvent.contextMenu(screen.getByText('62%'));
+    fireEvent.click(
+      within(await screen.findByRole('menu', { name: 'Row actions' })).getByRole('menuitem', {
+        name: 'Show hidden rows and columns',
+      })
+    );
+    await waitFor(() => expect(rowLabels()).toHaveLength(2));
+  });
+
+  it('right-clicks a column heading to sort rows by it and shows the rule in plain words', async () => {
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    fireEvent.contextMenu(await screen.findByText('18–34'));
+    fireEvent.click(
+      within(await screen.findByRole('menu', { name: 'Column actions' })).getByRole('menuitem', {
+        name: 'Sort by this column, low to high',
+      })
+    );
+    const inspector = screen.getByLabelText('Object inspector');
+    expect(
+      await within(inspector).findByRole('button', { name: 'Sort rows by 18–34 (low to high)' })
+    ).toBeTruthy();
+    const rowLabels = () =>
+      Array.from(document.querySelectorAll('tr[data-row-id] td:first-child')).map(
+        cell => cell.textContent
+      );
+    await waitFor(() => expect(rowLabels()).toEqual(['Considered', 'Prompted awareness']));
+
+    // A second sort replaces the first rather than stacking.
+    fireEvent.contextMenu(document.querySelector('td[data-column-id="total"]') as HTMLElement);
+    fireEvent.click(
+      within(await screen.findByRole('menu', { name: 'Column actions' })).getByRole('menuitem', {
+        name: 'Sort by this column, high to low',
+      })
+    );
+    await waitFor(() => expect(rowLabels()).toEqual(['Prompted awareness', 'Considered']));
+    expect(within(inspector).getAllByRole('button', { name: /^Sort rows by/ })).toHaveLength(1);
+  });
+
+  it('colours table cells from a colour-scale rule and keeps it on re-render', async () => {
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    fireEvent.click(await screen.findByText('62%'));
+    expect(document.querySelectorAll('td[data-formatted="true"]')).toHaveLength(0);
+    const inspector = screen.getByLabelText('Object inspector');
+    fireEvent.click(within(inspector).getByRole('button', { name: '+ Add rule' }));
+    fireEvent.click(within(inspector).getByRole('option', { name: 'Colour scale on values' }));
+    await waitFor(() =>
+      expect(document.querySelectorAll('td[data-formatted="true"]').length).toBeGreaterThan(0)
+    );
+  });
+
+  it('lists saved tables as the source of a table', async () => {
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    fireEvent.click(await screen.findByText('62%'));
+    const inspector = screen.getByLabelText('Object inspector');
+    expect(within(inspector).getByRole('combobox', { name: 'Source table' })).toBeTruthy();
+    expect(within(inspector).getByText('T3 · Awareness by age')).toBeTruthy();
   });
 
   it('inserts a live value from the 9a toolbar and binds it in the inspector', async () => {

@@ -195,6 +195,17 @@ export function fetchDatasetTableList<T = { specs?: Record<string, unknown>[] }>
   }) as Promise<T>;
 }
 
+/** Saved tables of a project, for the Report editor's table source picker. */
+export function useDatasetTableList(datasetId: string | undefined | null) {
+  return useQuery({
+    queryKey: projectQueryKeys.tableList(datasetId || ''),
+    queryFn: () => flowJson<{ specs?: Record<string, unknown>[] }>(`/datasets/${datasetId}/tables`),
+    enabled: Boolean(datasetId),
+    staleTime: PROJECT_STALE_MS.tables,
+    retry: false,
+  });
+}
+
 export function fetchDatasetBannerBooks<T = { books?: unknown[] }>(
   client: QueryClient,
   datasetId: string
