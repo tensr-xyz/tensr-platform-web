@@ -1,6 +1,9 @@
 import {
   applyReportRefilter,
   formatShareUpdated,
+  isEmbeddedOpen,
+  relativeTimeLabel,
+  shareUsageLabel,
   publicShareEmbedSnippet,
   publicSharePath,
   publicShareUrl,
@@ -34,6 +37,10 @@ describe('publicShareEmbedSnippet', () => {
     expect(snippet).toContain('title="Brand favourability"');
     expect(snippet).toContain('<iframe');
     expect(snippet).toContain('loading="lazy"');
+  });
+
+  it.each(['tok-1', 'a_b-C9', 'zzzzzzzzzzzzzzzzzz'])('marks %s as an embedded open', token => {
+    expect(publicShareEmbedSnippet(token)).toContain(`/s/${token}?embed=1"`);
   });
 
   it('escapes quotes in the title attribute', () => {
@@ -87,5 +94,55 @@ describe('applyReportRefilter', () => {
     expect(Object.keys(next.report.runs || {}).sort()).toEqual(keep);
     expect((next.report.runs?.a as { base_n: number } | undefined)?.base_n ?? aBase).toBe(aBase);
     expect(next.hidden).toEqual(hidden || {});
+  });
+});
+
+describe('isEmbeddedOpen', () => {
+  it.each([
+    ['?embed=1', true],
+    ['?embed=true', true],
+    ['?a=b&embed=1', true],
+    ['?embed=0', false],
+    ['?embedded=1', false],
+    ['', false],
+  ])('reads %p', (search, expected) => {
+    expect(isEmbeddedOpen(search)).toBe(expected);
+  });
+});
+
+describe('relativeTimeLabel', () => {
+  const now = Date.parse('2026-12-02T12:00:00Z');
+  it.each([
+    ['2026-12-02T11:59:50Z', 'just now'],
+    ['2026-12-02T11:59:00Z', '1 minute ago'],
+    ['2026-12-02T11:15:00Z', '45 minutes ago'],
+    ['2026-12-02T10:00:00Z', '2 hours ago'],
+    ['2026-12-02T11:00:00Z', '1 hour ago'],
+    ['2026-12-01T09:00:00Z', 'yesterday'],
+    ['2026-11-27T12:00:00Z', '5 days ago'],
+    ['not a date', ''],
+    ['', ''],
+  ])('labels %p', (iso, expected) => {
+    expect(relativeTimeLabel(iso, now)).toBe(expected);
+  });
+});
+
+describe('shareUsageLabel', () => {
+  const now = Date.parse('2026-12-02T12:00:00Z');
+  it.each([
+    [undefined, 'Not opened yet'],
+    [{ opens: 0 }, 'Not opened yet'],
+    [{ opens: 1, last_opened_at: '2026-12-02T09:00:00Z' }, 'Opened once · last 3 hours ago'],
+    [
+      { opens: 46, embedded_opens: 0, last_opened_at: '2026-12-02T10:00:00Z' },
+      'Opened 46 times · last 2 hours ago',
+    ],
+    [
+      { opens: 8, embedded_opens: 3, last_opened_at: '2026-12-01T10:00:00Z' },
+      'Opened 8 times · 3 embedded · last yesterday',
+    ],
+    [{ opens: 4, embedded_opens: 90 }, 'Opened 4 times · 4 embedded'],
+  ])('summarises %p', (usage, expected) => {
+    expect(shareUsageLabel(usage, now)).toBe(expected);
   });
 });

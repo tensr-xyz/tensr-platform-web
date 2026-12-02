@@ -262,7 +262,53 @@ describe('ShareDialog', () => {
     expect(screen.getByLabelText('Embed code')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy embed' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Unpublish' })).toBeInTheDocument();
-    expect(screen.getByText('Viewer filters')).toBeInTheDocument();
+    expect(screen.getByText('Viewers can change filters')).toBeInTheDocument();
+    expect(screen.getByText('Not opened yet')).toBeInTheDocument();
+  });
+
+  it('shows how often the published link was opened and whether viewers can filter', async () => {
+    const { flowJson } = jest.requireMock('@/lib/flow-api') as {
+      flowJson: jest.Mock;
+    };
+    flowJson.mockImplementation((path: string) => {
+      if (path === '/api/me') {
+        return Promise.resolve({ active_organization: { id: 'org-1' } });
+      }
+      if (path.includes('/members') && path.includes('/projects/')) {
+        return Promise.resolve({ members: [] });
+      }
+      if (path.includes('/organizations/')) {
+        return Promise.resolve({ members: [], invitations: [] });
+      }
+      if (path.includes('/shares')) {
+        return Promise.resolve({
+          shares: [
+            {
+              id: 'share-1',
+              token: 'tok-abc',
+              kind: 'project_link',
+              password_required: true,
+              viewer_controls: [{ label: 'Region' }, { label: 'Age group' }],
+              usage: { opens: 12, embedded_opens: 5, last_opened_at: new Date().toISOString() },
+            },
+          ],
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    renderShare(
+      <ShareDialog projectId="p1" projectName="Brand tracker" onClose={() => undefined} />
+    );
+    expect(await screen.findByText('Live')).toBeInTheDocument();
+    expect(screen.getByLabelText('Link usage').textContent).toBe(
+      'Opened 12 times · 5 embedded · last just now'
+    );
+    expect(screen.getByText('On')).toBeInTheDocument();
+    expect(screen.getByText('On the shared page: Region, Age group')).toBeInTheDocument();
+    expect((screen.getByLabelText('Embed code') as HTMLTextAreaElement).value).toContain(
+      '/s/tok-abc?embed=1'
+    );
   });
 
   it('keeps Done outside the scroll body so the action stays pinned', async () => {
