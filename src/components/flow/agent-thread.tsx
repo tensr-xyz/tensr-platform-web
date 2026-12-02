@@ -119,6 +119,8 @@ import {
   type NumberedNextStep,
 } from '@/lib/chat-turn-parity';
 import { ChatTurnChangesPanel } from '@/components/flow/chat-turn-changes';
+import { TableCheckDialog } from '@/components/flow/table-check-dialog';
+import { refusedAttachmentNote } from '@/lib/accepted-upload-types';
 import { DATASET_VERSION_RESTORED_NOTE } from '@/lib/dataset-version-undo';
 import { keepFirstSessionTitle, sortSessionsByRecency } from '@/components/flow/chat-sessions';
 import {
@@ -300,6 +302,8 @@ export function useAgentThread({
   const [openSessionId, setOpenSessionId] = useState<string | null>(null);
   const attachmentsRef = useRef<AgentLoopAttachment[]>([]);
   attachmentsRef.current = attachments;
+  const attachErrorRef = useRef<string | null>(null);
+  attachErrorRef.current = attachError;
   const sessionRef = useRef<string | null>(null);
   const sentRef = useRef('');
   const questionRef = useRef('');
@@ -526,6 +530,13 @@ export function useAgentThread({
       };
       publish({ answer: '', steps: [], status: 'Thinking…', running: true });
       const turnFiles = attachmentsRef.current;
+      // Files the composer refused never reach the agent. Say so, so it never answers
+      // "nothing is attached" without naming what was turned away.
+      const refusedNote = refusedAttachmentNote(
+        attachErrorRef.current ? [attachErrorRef.current] : []
+      );
+      const agentText = refusedNote ? `${text}\n\n${refusedNote}` : text;
+      if (refusedNote) setAttachError(null);
       setPast(current =>
         archiveChatTurn(
           current,
@@ -541,7 +552,12 @@ export function useAgentThread({
       );
       setSent(text);
       setAttachedNote(
-        turnFiles.length ? `Attached: ${turnFiles.map(item => item.filename).join(', ')}` : ''
+        [
+          turnFiles.length ? `Attached: ${turnFiles.map(item => item.filename).join(', ')}` : '',
+          refusedNote,
+        ]
+          .filter(Boolean)
+          .join('\n')
       );
       setQuestion('');
       if (projectId) window.sessionStorage.removeItem(draftKey(projectId));
@@ -707,7 +723,7 @@ export function useAgentThread({
 
         let previewResults: AgentLoopResponse['tool_results'] | undefined;
         const result = await runAgentLoop({
-          message: text,
+          message: agentText,
           mode: nextMode,
           datasetId: datasetId || null,
           projectId: projectId || null,
@@ -1524,6 +1540,7 @@ export function AgentThreadColumn({
 }) {
   const router = useRouter();
   const [stepsOpen, setStepsOpen] = useState(true);
+  const [tableCheckOpen, setTableCheckOpen] = useState(false);
   const meQuery = useMe(Boolean(thread.projectId));
   const membersQuery = useProjectMembers(thread.projectId || null);
   const userId = meQuery.data?.user_id || meQuery.data?.user?.id || '';
@@ -2098,6 +2115,17 @@ export function AgentThreadColumn({
             </div>
           </div>
         ) : null}
+        {thread.turn?.table_check?.reports?.length ? (
+          <div className="chat-result-actions">
+            <Button
+              className="flow-btn primary"
+              type="button"
+              onClick={() => setTableCheckOpen(true)}
+            >
+              Open the check
+            </Button>
+          </div>
+        ) : null}
         {thread.status === 'Thinking…' || thread.status === AGENT_LOOP_RETRYING_MESSAGE ? (
           <p className="flow-status">{thread.status}</p>
         ) : null}
@@ -2148,6 +2176,13 @@ export function AgentThreadColumn({
           thread.setAttachments(current => current.filter(item => item.filename !== filename))
         }
         attachError={thread.attachError}
+      />
+      <TableCheckDialog
+        datasetId={thread.turn?.table_check?.dataset_id}
+        datasetName={thread.turn?.table_check?.dataset_name}
+        open={tableCheckOpen && Boolean(thread.turn?.table_check?.reports?.length)}
+        onOpenChange={setTableCheckOpen}
+        initialReports={thread.turn?.table_check?.reports}
       />
       {asker ? (
         <p className="asker-footnote flow-muted">

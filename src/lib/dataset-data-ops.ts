@@ -453,15 +453,41 @@ export type TableCheckReport = {
   n_tables: number;
   ok: boolean;
   summary: {
+    /** Cells that agree, including those that only differ by rounding. */
     matched: number;
     differs: number;
     cant_tell: number;
+    /** Of the matched cells, how many agree only after rounding. */
     rounding: number;
+    commentary_checked?: number;
+    commentary_flagged?: number;
   };
   cause_labels: Record<string, string>;
+  /** Slides, sheets or sections with something wrong, in file order. */
+  locations_with_differences?: Array<{
+    location: string;
+    slide?: number | null;
+    differs: number;
+    cant_tell: number;
+    commentary: number;
+  }>;
+  /** Percentages quoted in a deck or report's text, checked against the tables on the same page. */
+  commentary?: Array<{
+    location: string;
+    slide?: number | null;
+    text?: string;
+    raw?: string;
+    value: number;
+    status: 'matched' | 'differs';
+    nearest?: number | null;
+    cause_label: string;
+  }>;
   tables: Array<{
     title: string;
     sheet_name?: string;
+    /** Where the table sits in the file: "Slide 4", a sheet, a section. */
+    location?: string;
+    slide?: number | null;
     stub_column?: string | null;
     banner_column?: string | null;
     stub_label?: string | null;

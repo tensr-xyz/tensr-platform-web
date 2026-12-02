@@ -4,6 +4,7 @@ import { chartFromAnalysisEnvelope } from '@/lib/agent-chart-from-dataset';
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import type { AgentMode } from '@/stores/agent-mode-store';
 import type { Tab } from '@/stores/tabs-store';
+import type { TableCheckReport } from '@/lib/dataset-data-ops';
 import { downloadsFromToolResults } from '@/lib/excel-download';
 import { getDatasetIdFromTab } from '@/lib/workspace-dataset';
 import type {
@@ -85,6 +86,12 @@ export type AgentLoopResponse = {
   /** Next steps the server chose for this turn (e.g. clean-ups after a prep check). */
   next_steps?: Array<{ label?: string; prompt?: string }>;
   session_id?: string;
+  /** Attached decks, reports or table exports, checked against the open data (Paper 10b). */
+  table_check?: {
+    dataset_id: string;
+    dataset_name?: string;
+    reports: TableCheckReport[];
+  };
 };
 
 export type AgentLoopAttachment = {

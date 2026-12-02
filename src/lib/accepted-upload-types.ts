@@ -46,3 +46,31 @@ export function isAcceptedUploadExtension(name: string): boolean {
   const ext = name.split('.').pop()?.toLowerCase();
   return !!ext && (ACCEPTED_UPLOAD_EXTENSIONS as readonly string[]).includes(ext);
 }
+
+/**
+ * Chat also takes finished tables: a PowerPoint deck or a Word report to check against the
+ * open data. They are never uploaded as datasets, so the upload allowlist above is unchanged.
+ */
+export const CHAT_TABLE_DOCUMENT_EXTENSIONS = ['pptx', 'docx'] as const;
+
+export const CHAT_ATTACHMENT_ACCEPT = [
+  ACCEPTED_UPLOAD_ACCEPT,
+  ...CHAT_TABLE_DOCUMENT_EXTENSIONS.map(ext => `.${ext}`),
+].join(',');
+
+export const CHAT_ATTACHMENT_HELP = `${ACCEPTED_UPLOAD_HELP.replace(/\.$/, '')}, or a PowerPoint (.pptx) or Word (.docx) file of tables to check.`;
+
+export function isAcceptedChatAttachment(name: string): boolean {
+  const ext = name.split('.').pop()?.toLowerCase() || '';
+  return (
+    isAcceptedUploadExtension(name) ||
+    (CHAT_TABLE_DOCUMENT_EXTENSIONS as readonly string[]).includes(ext)
+  );
+}
+
+/** What chat tells the agent about files the composer refused, so it never answers "nothing was attached". */
+export function refusedAttachmentNote(refused: string[]): string {
+  const items = refused.map(item => item.trim()).filter(Boolean);
+  if (!items.length) return '';
+  return `Not attached (the app refused ${items.length === 1 ? 'this file' : 'these files'}): ${items.join(' ')}`;
+}

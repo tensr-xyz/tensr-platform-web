@@ -18803,3 +18803,332 @@ button.audience-op {
   color: var(--color-muted);
   font-size: 12px;
 }
+
+/* Paper 10b · Check someone else's tables */
+.table-check-dialog {
+  width: min(1120px, calc(100vw - 32px));
+  max-width: 1120px;
+  max-height: 88vh;
+  overflow: auto;
+  padding: 0;
+  border-radius: 14px;
+  border: 1px solid var(--color-line);
+  background: var(--color-canvas);
+  box-shadow: #1b1c1a29 0 12px 32px;
+  display: flex;
+  flex-direction: column;
+}
+
+.table-check-dialog > .flow-modal-head,
+.table-check-dialog > .flow-modal-body,
+.table-check-dialog > .flow-error,
+.table-check-dialog > .tab-spec-list {
+  margin: 0;
+  padding: 20px 28px 0;
+}
+
+.table-check-help {
+  margin: 0 0 12px;
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.table-check-files {
+  display: flex;
+  gap: 8px;
+  padding: 12px 28px 0;
+}
+
+.table-check-file {
+  height: auto;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--color-line);
+  background: transparent;
+  color: var(--color-ink);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.table-check-file.active {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent);
+}
+
+.table-check {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.table-check-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 28px;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.table-check-eyebrow {
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.table-check-title {
+  color: var(--color-ink);
+  font-size: 16px;
+  font-weight: var(--weight-title);
+  line-height: 22px;
+}
+
+.table-check-head-actions,
+.table-check-detail-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.table-check-secondary,
+.table-check-primary {
+  height: auto;
+  padding: 8px 14px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: var(--weight-medium);
+  line-height: 16px;
+}
+
+.table-check-secondary {
+  border: 1px solid var(--color-line);
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+
+.table-check-primary {
+  border: 1px solid var(--color-ink);
+  background: var(--color-ink);
+  color: var(--color-canvas);
+}
+
+.table-check-primary:disabled {
+  opacity: 0.45;
+}
+
+.table-check-cards {
+  display: flex;
+  gap: 12px;
+  padding: 18px 28px;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.table-check-card {
+  flex: 1 1 0%;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--color-line);
+}
+
+.table-check-card-value {
+  color: var(--color-ink);
+  font-size: 20px;
+  font-weight: var(--weight-title);
+  line-height: 24px;
+}
+
+.table-check-card-value.good {
+  color: var(--color-accent);
+}
+
+.table-check-card-value.warn {
+  color: var(--color-warn);
+}
+
+.table-check-card-label {
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.table-check-allclear {
+  margin: 0;
+  padding: 20px 28px 24px;
+  color: var(--color-accent);
+  font-size: 14px;
+}
+
+.table-check-body {
+  display: flex;
+  min-height: 320px;
+}
+
+.table-check-rail {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 340px;
+  border-right: 1px solid var(--color-line);
+}
+
+.table-check-rail-label {
+  padding: 12px 20px;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.table-check-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
+  border-radius: 0;
+  white-space: normal;
+  gap: 3px;
+  padding: 12px 20px;
+  border: 0;
+  border-bottom: 1px solid var(--color-line);
+  border-left: 3px solid transparent;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.table-check-item.active {
+  background: var(--color-accent-soft);
+  border-left-color: var(--color-accent);
+}
+
+.table-check-item.done .table-check-item-title {
+  color: var(--color-muted);
+  text-decoration: line-through;
+}
+
+.table-check-item-title {
+  color: var(--color-ink);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.table-check-item-line {
+  color: var(--color-warn);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.table-check-item.done .table-check-item-line {
+  color: var(--color-muted);
+}
+
+.table-check-detail {
+  display: flex;
+  flex: 1 1 0%;
+  min-width: 0;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 24px;
+}
+
+.table-check-detail-title {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 14px;
+  font-weight: var(--weight-title);
+  line-height: 18px;
+}
+
+.table-check-grid {
+  overflow-x: auto;
+  border-radius: 8px;
+  border: 1px solid var(--color-line);
+}
+
+.table-check-grid-row {
+  display: flex;
+  padding: 8px 12px;
+  border-top: 1px solid var(--color-line);
+  color: var(--color-ink);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.table-check-grid-row.head {
+  border-top: 0;
+  background: var(--color-well);
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: var(--weight-title);
+}
+
+.table-check-grid-row > span {
+  flex: 0 0 140px;
+  text-align: right;
+}
+
+.table-check-grid-row > .table-check-grid-stub {
+  flex: 1 0 160px;
+  text-align: left;
+}
+
+.table-check-theirs {
+  color: var(--color-muted);
+}
+
+.table-check-ours {
+  color: var(--color-warn);
+}
+
+.table-check-tick {
+  color: var(--color-accent);
+}
+
+.table-check-grid-row > .unclear {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.table-check-cause {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--color-well);
+  color: var(--color-ink);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.table-check-quotes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.table-check-quotes li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--color-line);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.table-check-quote-where {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.table-check-quote-why {
+  color: var(--color-warn);
+  font-size: 12px;
+}

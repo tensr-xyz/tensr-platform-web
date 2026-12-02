@@ -2,9 +2,9 @@
 
 import { useRef, useState } from 'react';
 import {
-  ACCEPTED_UPLOAD_ACCEPT,
-  ACCEPTED_UPLOAD_HELP,
-  isAcceptedUploadExtension,
+  CHAT_ATTACHMENT_ACCEPT,
+  CHAT_ATTACHMENT_HELP,
+  isAcceptedChatAttachment,
 } from '@/lib/accepted-upload-types';
 import type { AgentLoopAttachment } from '@/lib/run-agent-loop';
 import { Button } from '@/components/ui/button';
@@ -47,8 +47,8 @@ export async function readChatAttachments(
   const rejected: string[] = [];
   if (!list?.length) return { accepted, rejected };
   for (const file of Array.from(list)) {
-    if (!isAcceptedUploadExtension(file.name)) {
-      rejected.push(`${file.name} must be ${ACCEPTED_UPLOAD_HELP.replace(/\.$/, '')}`);
+    if (!isAcceptedChatAttachment(file.name)) {
+      rejected.push(`${file.name} must be ${CHAT_ATTACHMENT_HELP.replace(/\.$/, '')}`);
       continue;
     }
     if (file.size > CHAT_ATTACHMENT_LIMIT) {
@@ -196,7 +196,7 @@ export function FlowComposer({
               ref={fileRef}
               className="hidden"
               type="file"
-              accept={`${ACCEPTED_UPLOAD_ACCEPT},text/csv`}
+              accept={`${CHAT_ATTACHMENT_ACCEPT},text/csv`}
               multiple
               aria-label="Choose files to attach"
               onChange={event => {

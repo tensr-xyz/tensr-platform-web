@@ -64,6 +64,7 @@ import { WeightPanel } from '@/components/flow/weight-modal';
 export { WeightPanel } from '@/components/flow/weight-modal';
 import { TableSignificancePanel } from '@/components/flow/table-significance-panel';
 import { TabSpecDialog } from '@/components/flow/tab-spec-dialog';
+import { TableCheckDialog } from '@/components/flow/table-check-dialog';
 import { TidyTablesDialog } from '@/components/flow/tidy-tables-dialog';
 import { TablesFirstRun } from '@/components/flow/tables-first-run';
 import { firstRunAgentPrompts, isTablesFirstRun } from '@/lib/tables-first-run';
@@ -2197,6 +2198,7 @@ export function TablesBuilder({
   const [weightRerake, setWeightRerake] = useState(false);
   const [tidyOpen, setTidyOpen] = useState(false);
   const [tabSpecOpen, setTabSpecOpen] = useState(false);
+  const [tableCheckOpen, setTableCheckOpen] = useState(false);
   const [customNets, setCustomNets] = useState<{ label: string; values: string[] }[]>([]);
   const [netOpen, setNetOpen] = useState(false);
   const [netOptions, setNetOptions] = useState<string[]>([]);
@@ -3344,6 +3346,14 @@ export function TablesBuilder({
                   className="tables-tidy-trigger"
                   type="button"
                   disabled={!datasetId || !railReady}
+                  onClick={() => setTableCheckOpen(true)}
+                >
+                  Check someone else&apos;s tables…
+                </Button>
+                <Button
+                  className="tables-tidy-trigger"
+                  type="button"
+                  disabled={!datasetId || !railReady}
                   onClick={() => setTidyOpen(true)}
                 >
                   Tidy tables…
@@ -4060,6 +4070,16 @@ export function TablesBuilder({
           setNote('Tables tidied.');
           reloadSpecs();
         }}
+      />
+      <TableCheckDialog
+        datasetId={datasetId}
+        datasetName={
+          files.find(file => file.id === datasetId)?.name ||
+          datasets.find(row => (row.dataset_id || row.id) === datasetId)?.original_filename ||
+          undefined
+        }
+        open={tableCheckOpen}
+        onOpenChange={setTableCheckOpen}
       />
       <TabSpecDialog
         datasetId={datasetId}
