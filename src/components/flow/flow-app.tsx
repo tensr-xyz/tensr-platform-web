@@ -31,7 +31,7 @@ import { flowFetch, flowJson, type FlowProject } from '@/lib/flow-api';
 import { isAcceptedUploadExtension } from '@/lib/accepted-upload-types';
 import { uploadDatasetFile } from '@/lib/upload-dataset';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
-import type { WaveColumn } from '@/lib/wave-match';
+import type { WaveColumn, WaveDifference } from '@/lib/wave-match';
 import type { WaveMover } from '@/lib/wave-movers';
 import { waveRefreshCanBuild, waveRefreshSpecIds } from '@/lib/wave-refresh-build';
 import {
@@ -5778,6 +5778,7 @@ function ReportScreen({
   const [waveFileName, setWaveFileName] = useState('');
   const [waveDatasetId, setWaveDatasetId] = useState('');
   const [waveMovers, setWaveMovers] = useState<WaveMover[]>([]);
+  const [waveDifference, setWaveDifference] = useState<WaveDifference | null>(null);
   const [waveChoosing, setWaveChoosing] = useState(false);
   const fileStampsAttempted = useRef('');
   const [audienceNames, setAudienceNames] = useState<string[]>([]);
@@ -6696,6 +6697,7 @@ function ReportScreen({
             }
             audienceLabel={audienceNames[0] || undefined}
             movers={waveMovers}
+            difference={waveDifference}
             choosingFile={waveChoosing}
             onPickFile={async file => {
               if (!isAcceptedUploadExtension(file.name)) {
@@ -6725,11 +6727,13 @@ function ReportScreen({
                 setWaveFileName(file.name);
                 setWaveDatasetId(nextDatasetId);
                 setWaveMovers([]);
+                setWaveDifference(null);
                 // Pre-build movers from matched tables on both waves (Paper 8b sidebar).
                 if (exportFileId && nextDatasetId) {
                   const preview = await flowJson<{
                     movers?: WaveMover[];
                     build_ready?: boolean;
+                    difference?: WaveDifference | null;
                   }>(`/datasets/${exportFileId}/export/deck/movers-preview`, {
                     method: 'POST',
                     body: JSON.stringify({
@@ -6740,6 +6744,7 @@ function ReportScreen({
                   if (preview && Array.isArray(preview.movers)) {
                     setWaveMovers(preview.movers);
                   }
+                  if (preview?.difference) setWaveDifference(preview.difference);
                 }
               } catch (err) {
                 setError(
@@ -6974,6 +6979,7 @@ function ReportScreen({
                   setWaveFileName('');
                   setWaveDatasetId('');
                   setWaveMovers([]);
+                  setWaveDifference(null);
                   setWaveChoosing(false);
                   if (exportFileId) {
                     void flowJson<{

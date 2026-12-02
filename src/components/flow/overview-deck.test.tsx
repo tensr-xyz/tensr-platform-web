@@ -476,6 +476,74 @@ describe('the deck and refresh screens', () => {
     expect(screen.getByRole('button', { name: 'Build new version' })).toBeDisabled();
   });
 
+  it.each([
+    {
+      previous: [
+        { name: 'a', label: 'Age' },
+        { name: 'a_band', label: 'Age group' },
+      ],
+      next: [{ name: 'a_band', label: 'Age group' }],
+      difference: {
+        n_changes: 1,
+        text: 'Derived variables that may break (1)',
+        broken_variables: [
+          { label: 'Age group', message: 'Age group may be wrong: Age is not in the new file.' },
+        ],
+      },
+      expected: ['May be wrong', 'Age group may be wrong: Age is not in the new file.'],
+    },
+    {
+      previous: [{ name: 'inc', label: 'Household income' }],
+      next: [{ name: 'inc', label: 'Household income' }],
+      difference: {
+        n_changes: 1,
+        text: 'Answer code changes',
+        code_changes: [{ label: 'Household income', n_before: 5, n_after: 6 }],
+      },
+      expected: ['Answer bands differ: 5 then, 6 now'],
+    },
+    {
+      previous: [{ name: 'old', label: 'Brand rating' }],
+      next: [{ name: 'new', label: 'Brand rating' }],
+      difference: {
+        n_changes: 1,
+        text: 'x',
+        code_changes: [{ label: 'Brand rating', n_before: 10, n_after: 11 }],
+      },
+      expected: ['Matched by label · Answer bands differ: 10 then, 11 now'],
+    },
+  ])(
+    'shows what changed in the new file in Needs a look',
+    ({ previous, next, difference, expected }) => {
+      render(
+        <WaveRefresh
+          previous={previous}
+          next={next}
+          fileName="wave_c.sav"
+          difference={difference}
+          onClose={() => undefined}
+        />
+      );
+      expect(screen.getByText('Needs a look')).toBeTruthy();
+      for (const text of expected) expect(screen.getByText(text)).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Copy what changed' })).toBeTruthy();
+    }
+  );
+
+  it('says every question matched when nothing changed', () => {
+    render(
+      <WaveRefresh
+        previous={[{ name: 'q', label: 'Q' }]}
+        next={[{ name: 'q', label: 'Q' }]}
+        fileName="wave_d.sav"
+        difference={{ n_changes: 0, text: 'No differences between the files.' }}
+        onClose={() => undefined}
+      />
+    );
+    expect(screen.getByText('Every question matched by name.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Copy what changed' })).toBeNull();
+  });
+
   it('walks the second-wave steps and keeps a movers summary', () => {
     render(
       <WaveRefresh

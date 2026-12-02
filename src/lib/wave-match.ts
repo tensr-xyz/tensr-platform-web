@@ -41,3 +41,43 @@ export function matchWave(previous: WaveColumn[], next: WaveColumn[]): WaveMatch
   }
   return { byName, byLabel, missing };
 }
+
+/** What changed between the open file and the new one (API data-difference report). */
+export type WaveDifference = {
+  n_changes?: number;
+  text?: string;
+  added?: string[];
+  dropped?: string[];
+  label_changes?: { was: string; now: string }[];
+  code_changes?: { label: string; n_before?: number; n_after?: number }[];
+  broken_variables?: { label: string; message: string }[];
+};
+
+/** "Answer bands differ: 7 then, 8 now" for a matched question, or '' when they agree. */
+export function answerBandsNote(
+  difference: WaveDifference | null | undefined,
+  ...labels: string[]
+): string {
+  const wanted = new Set(labels.map(label => label.trim().toLowerCase()).filter(Boolean));
+  const hit = (difference?.code_changes || []).find(change =>
+    wanted.has(
+      String(change.label || '')
+        .trim()
+        .toLowerCase()
+    )
+  );
+  if (!hit) return '';
+  if (typeof hit.n_before === 'number' && typeof hit.n_after === 'number') {
+    return hit.n_before === hit.n_after
+      ? 'Answer codes differ'
+      : `Answer bands differ: ${hit.n_before} then, ${hit.n_after} now`;
+  }
+  return 'Answer bands differ';
+}
+
+/** Derived variables the new file can break, as rows for the "Needs a look" list. */
+export function brokenVariableRows(
+  difference: WaveDifference | null | undefined
+): { label: string; message: string }[] {
+  return (difference?.broken_variables || []).filter(row => row.label && row.message);
+}

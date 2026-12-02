@@ -12980,6 +12980,28 @@ a.chat-result-top {
   border-radius: 8px;
 }
 
+.xr-item-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.xr-item-count {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--color-muted, #6a6b66);
+}
+
+.xr-item-small {
+  color: var(--color-warn, #a15c12);
+}
+
+.xr-copy-rules {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--color-muted, #6a6b66);
+}
+
 .xr-include-scroll {
   max-height: 160px;
   overflow: auto;
@@ -16811,6 +16833,18 @@ button.audience-op {
 
 .wave-refresh-count-warn {
   color: var(--color-warn, #a15c12) !important;
+}
+
+.wave-refresh-needs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wave-refresh-row-main p.wave-refresh-warn-line {
+  color: var(--color-warn, #a15c12);
+  font-size: 13px;
 }
 
 .wave-refresh-needs {

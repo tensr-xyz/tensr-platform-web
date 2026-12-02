@@ -4,6 +4,10 @@ import {
   bannerBookMembershipIds,
   DEFAULT_EXCEL_OPTIONS,
   deckBatchPayload,
+  defaultPickedGroups,
+  isSmallGroup,
+  makeCopiesLabel,
+  SMALL_GROUP_BASE,
   excelOptionsPayload,
   excelSectionsFromReportDocument,
   everySavedTableSpecIds,
@@ -80,6 +84,45 @@ describe('deckBatchPayload', () => {
     expect(body.group_column).toBe('region');
     expect(body.values).toEqual(['North', 'South']);
     expect(body.name).toBe('Overview');
+    expect(body.options).toEqual({ headline: true });
+  });
+
+  it('can leave commentary alone', () => {
+    const body = JSON.parse(
+      deckBatchPayload({ specIds: ['a'], groupColumn: 'c', values: ['x'], commentary: false })
+    );
+    expect(body.options).toEqual({ headline: false });
+  });
+});
+
+describe('one copy per group picker', () => {
+  it.each([
+    [
+      { North: 412, Midlands: 388, Wales: 38 },
+      { North: true, Midlands: true, Wales: false },
+    ],
+    [
+      { A: SMALL_GROUP_BASE, B: SMALL_GROUP_BASE - 1 },
+      { A: true, B: false },
+    ],
+    [{ UK: 1200 }, { UK: true }],
+    [{}, { x: true }],
+  ])('starts small bases unticked: %j', (counts, expected) => {
+    const values = Object.keys(expected);
+    expect(defaultPickedGroups(values, counts)).toEqual(expected);
+  });
+
+  it('treats an unknown count as fine, not small', () => {
+    expect(isSmallGroup(undefined)).toBe(false);
+    expect(isSmallGroup(0)).toBe(true);
+  });
+
+  it.each([
+    [0, 'Make 0 copies'],
+    [1, 'Make 1 copy'],
+    [4, 'Make 4 copies'],
+  ])('labels the button for %i groups', (count, label) => {
+    expect(makeCopiesLabel(count)).toBe(label);
   });
 });
 

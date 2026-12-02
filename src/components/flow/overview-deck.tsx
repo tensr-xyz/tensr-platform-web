@@ -19,7 +19,13 @@ import { flowJson } from '@/lib/flow-api';
 import { fetchDatasetMetadata, useOptionalQueryClient } from '@/hooks/api/use-project-data';
 import { isIdColumn, isInternalColumn } from '@/lib/flow-columns';
 import type { OverviewDeckProgress } from '@/lib/office-deck-job';
-import { matchWave, type WaveColumn } from '@/lib/wave-match';
+import {
+  answerBandsNote,
+  brokenVariableRows,
+  matchWave,
+  type WaveColumn,
+  type WaveDifference,
+} from '@/lib/wave-match';
 import { formatMoverChange, formatMoverDetail, type WaveMover } from '@/lib/wave-movers';
 import { ACCEPTED_UPLOAD_ACCEPT } from '@/lib/accepted-upload-types';
 
@@ -1231,6 +1237,7 @@ export function WaveRefresh({
   audienceLabel,
   audienceCarryNote,
   movers = [],
+  difference = null,
   choosingFile,
   onPickFile,
   onBuild,
@@ -1243,6 +1250,8 @@ export function WaveRefresh({
   audienceLabel?: string;
   audienceCarryNote?: string;
   movers?: WaveMover[];
+  /** Variables added or dropped, label and code changes, derived variables that may break. */
+  difference?: WaveDifference | null;
   choosingFile?: boolean;
   /** Opens a file picker; parent uploads and supplies `next` + `fileName`. */
   onPickFile?: (file: File) => void | Promise<void>;
@@ -1273,6 +1282,42 @@ export function WaveRefresh({
     () => new Map(previous.map(column => [column.name, column])),
     [previous]
   );
+
+  const brokenRows = brokenVariableRows(difference);
+  const labelMatchedLabels = new Set(
+    matched.byLabel.flatMap(item =>
+      [previousByName.get(item.previous)?.label || item.previous, item.label].map(text =>
+        text.trim().toLowerCase()
+      )
+    )
+  );
+  const nameMatchedBandRows = (difference?.code_changes || [])
+    .filter(
+      change =>
+        !labelMatchedLabels.has(
+          String(change.label || '')
+            .trim()
+            .toLowerCase()
+        )
+    )
+    .map(change => ({ label: change.label, note: answerBandsNote(difference, change.label) }))
+    .filter(row => row.label && row.note);
+  const needsLook =
+    matched.byLabel.length > 0 ||
+    matched.missing.length > 0 ||
+    brokenRows.length > 0 ||
+    nameMatchedBandRows.length > 0;
+  const [copied, setCopied] = useState(false);
+  const copyDifferences = async () => {
+    if (!difference?.text) return;
+    try {
+      await navigator.clipboard?.writeText(difference.text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError('Could not copy. Select the text in the list instead.');
+    }
+  };
 
   const build = async () => {
     if (!onBuild) {
@@ -1382,8 +1427,19 @@ export function WaveRefresh({
                   <span>not found · slide affected</span>
                 </div>
               </div>
-              {matched.byLabel.length || matched.missing.length ? (
-                <p className="wave-refresh-needs">Needs a look</p>
+              {needsLook ? (
+                <div className="wave-refresh-needs-head">
+                  <p className="wave-refresh-needs">Needs a look</p>
+                  {difference?.text && difference.n_changes ? (
+                    <Button
+                      type="button"
+                      className="flow-btn"
+                      onClick={() => void copyDifferences()}
+                    >
+                      {copied ? 'Copied' : 'Copy what changed'}
+                    </Button>
+                  ) : null}
+                </div>
               ) : (
                 <p className="flow-muted">Every question matched by name.</p>
               )}
@@ -1410,6 +1466,30 @@ export function WaveRefresh({
                   </Button>
                 </div>
               ))}
+              {brokenRows.map(row => (
+                <div
+                  key={`broken-${row.label}`}
+                  className="wave-refresh-row wave-refresh-row-missing"
+                >
+                  <div className="wave-refresh-row-main">
+                    <div className="wave-refresh-row-title">
+                      <span>{row.label}</span>
+                      <span className="wave-refresh-pill warn">May be wrong</span>
+                    </div>
+                    <p className="flow-muted">{row.message}</p>
+                  </div>
+                </div>
+              ))}
+              {nameMatchedBandRows.map(row => (
+                <div key={`bands-${row.label}`} className="wave-refresh-row">
+                  <div className="wave-refresh-row-main">
+                    <p>
+                      <strong>{row.label}</strong>
+                    </p>
+                    <p className="wave-refresh-warn-line">{row.note}</p>
+                  </div>
+                </div>
+              ))}
               {matched.byLabel.map(item => {
                 const prior = previousByName.get(item.previous);
                 const priorLabel = prior?.label || item.previous;
@@ -1420,7 +1500,13 @@ export function WaveRefresh({
                       <p>
                         {priorLabel} → <strong>{item.label}</strong>
                       </p>
-                      <p className="flow-muted">Matched by label</p>
+                      {answerBandsNote(difference, priorLabel, item.label) ? (
+                        <p className="wave-refresh-warn-line">
+                          Matched by label · {answerBandsNote(difference, priorLabel, item.label)}
+                        </p>
+                      ) : (
+                        <p className="flow-muted">Matched by label</p>
+                      )}
                     </div>
                     <div className="wave-refresh-keep">
                       <Button

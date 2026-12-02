@@ -245,13 +245,35 @@ export function deckBatchPayload(args: {
   groupColumn: string;
   values: string[];
   name?: string;
+  /** Rewrite each slide's commentary for its group (on by default). */
+  commentary?: boolean;
 }): string {
   return JSON.stringify({
     spec_ids: args.specIds,
     group_column: args.groupColumn,
     values: args.values,
     name: args.name || 'deck',
+    options: { headline: args.commentary !== false },
   });
+}
+
+/** A group with fewer people than this starts unticked and is marked small base. */
+export const SMALL_GROUP_BASE = 50;
+
+export function isSmallGroup(count: number | undefined): boolean {
+  return typeof count === 'number' && count < SMALL_GROUP_BASE;
+}
+
+/** Ticked groups for a new column: everything except small bases. */
+export function defaultPickedGroups(
+  values: string[],
+  counts?: Record<string, number>
+): Record<string, boolean> {
+  return Object.fromEntries(values.map(value => [value, !isSmallGroup(counts?.[value])]));
+}
+
+export function makeCopiesLabel(count: number): string {
+  return count === 1 ? 'Make 1 copy' : `Make ${count} copies`;
 }
 
 /** One PowerPoint per selected group value (zip when there are several). */
@@ -259,7 +281,8 @@ export async function deckBatchFromTables(
   datasetId: string,
   stem: string,
   groupColumn: string,
-  values: string[]
+  values: string[],
+  commentary = true
 ) {
   if (!groupColumn.trim()) throw new Error('Choose a column to make one copy per group.');
   if (!values.length) throw new Error('Choose at least one group value.');
@@ -279,6 +302,7 @@ export async function deckBatchFromTables(
         groupColumn,
         values,
         name: stem,
+        commentary,
       }),
     }
   );
@@ -928,7 +952,7 @@ export function ExportDialog({
       .then(body => {
         if (!live) return;
         setGroupValues(body);
-        setPickedGroups(Object.fromEntries((body.values || []).map(value => [value, true])));
+        setPickedGroups(defaultPickedGroups(body.values || [], body.counts));
       })
       .catch(() => {
         if (live) setGroupValues(null);
@@ -1327,16 +1351,31 @@ export function ExportDialog({
                               }))
                             }
                           />
-                          <span>
+                          <span className="xr-item-name">
                             {valueLabel(value, groupValues?.value_labels)}
-                            {typeof groupValues?.counts?.[value] === 'number'
-                              ? ` · ${groupValues.counts[value]}`
-                              : ''}
                           </span>
+                          {typeof groupValues?.counts?.[value] === 'number' ? (
+                            <span
+                              className={
+                                isSmallGroup(groupValues.counts[value])
+                                  ? 'xr-item-count xr-item-small'
+                                  : 'xr-item-count'
+                              }
+                            >
+                              n={groupValues.counts[value]}
+                              {isSmallGroup(groupValues.counts[value]) ? ' · small base' : ''}
+                            </span>
+                          ) : null}
                         </label>
                       ))
                     )}
                   </div>
+                  <span className="xp-label">Each copy</span>
+                  <ul className="xr-copy-rules">
+                    <li>Filters every table and chart to that group</li>
+                    <li>Puts the group name in the title</li>
+                    <li>Rewrites commentary for that group</li>
+                  </ul>
                 </div>
               ) : null}
             </div>
@@ -1521,7 +1560,7 @@ export function ExportDialog({
                   ? 'Working…'
                   : busy
                 : format.id === 'pptx' && perGroup
-                  ? 'Export copies'
+                  ? makeCopiesLabel(Object.values(pickedGroups).filter(Boolean).length)
                   : format.id === 'pptx'
                     ? `Export .pptx · ${selectedPageCount || totalPageCount} of ${
                         totalPageCount || selectedPageCount || 0
