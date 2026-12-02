@@ -309,14 +309,14 @@ export function MarketDecksPanel({
                 {onDownload && deck.export_id ? (
                   <>
                     {' · '}
-                    <button
+                    <Button
                       type="button"
                       className="flow-link"
                       aria-label={`Download ${deck.group_label || deck.name}`}
                       onClick={() => void onDownload(deck)}
                     >
                       Download
-                    </button>
+                    </Button>
                   </>
                 ) : null}
               </span>
