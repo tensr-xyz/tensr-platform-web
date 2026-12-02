@@ -18492,13 +18492,6 @@ button.audience-op {
 .tab-spec-select {
   width: 320px;
   max-width: 60%;
-  padding: 6px 8px;
-  border-radius: 8px;
-  border: 1px solid var(--color-line);
-  background: var(--color-canvas);
-  color: var(--color-ink);
-  font-size: 13px;
-  line-height: 16px;
 }
 
 .tab-spec-changes {

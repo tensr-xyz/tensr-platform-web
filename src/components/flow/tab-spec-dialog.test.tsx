@@ -143,6 +143,7 @@ describe('TabSpecDialog', () => {
   };
 
   it('lets a person pick a question for an unmatched row before building', async () => {
+    Element.prototype.scrollIntoView = jest.fn();
     const restore = stubFileReader();
     mockedFlowJson.mockImplementation(async (path: string) => {
       if (path.endsWith('/tab-spec/saved')) return { saved_plan: null };
@@ -181,7 +182,8 @@ describe('TabSpecDialog', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Review 1' }));
     const picker = screen.getByLabelText('Question for “Zzz”');
-    fireEvent.change(picker, { target: { value: 'income' } });
+    fireEvent.click(picker);
+    fireEvent.click(await screen.findByText('Household income'));
     expect(screen.getByRole('button', { name: 'Build 2 tables' })).toBeInTheDocument();
     expect(screen.getByText('Picked')).toBeInTheDocument();
 

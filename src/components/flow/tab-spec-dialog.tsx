@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { ChoiceSelect } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/rest';
 import { flowJson } from '@/lib/flow-api';
 import {
@@ -78,26 +79,29 @@ function TabSpecPicker({
 }) {
   const options = tabSpecPickerOptions(report, match);
   const suggested = new Set((match?.candidates || []).map(item => item.column));
+  const choices = [
+    { value: '', label: 'Pick a question…' },
+    ...(allowTotal ? [{ value: TAB_SPEC_TOTAL_ONLY, label: 'No columns (Total only)' }] : []),
+    ...options.map(item => ({
+      value: item.column,
+      label:
+        suggested.has(item.column) && item.confidence
+          ? `${item.label || item.column} · ${tabSpecConfidenceLabel(item.confidence)}`
+          : item.label || item.column,
+    })),
+  ];
   return (
-    <label className="tab-spec-pick">
+    <div className="tab-spec-pick">
       <span>{label}</span>
-      <select
+      <ChoiceSelect
         className="tab-spec-select"
         aria-label={label}
         value={value}
-        onChange={event => onChange(event.target.value)}
-      >
-        <option value="">Pick a question…</option>
-        {allowTotal ? <option value={TAB_SPEC_TOTAL_ONLY}>No columns (Total only)</option> : null}
-        {options.map(item => (
-          <option key={item.column} value={item.column}>
-            {suggested.has(item.column) && item.confidence
-              ? `${item.label || item.column} · ${tabSpecConfidenceLabel(item.confidence)}`
-              : item.label || item.column}
-          </option>
-        ))}
-      </select>
-    </label>
+        onValueChange={onChange}
+        options={choices}
+        searchable
+      />
+    </div>
   );
 }
 
