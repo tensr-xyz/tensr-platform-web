@@ -118,6 +118,9 @@ export type RunAgentLoopParams = {
   agentVersion?: 'v1' | 'v2';
   /** A saved recipe picked for this turn; its instructions guide the answer. */
   recipeId?: string | null;
+  /** A model and effort picked for this turn; the server ignores unlisted values. */
+  model?: string | null;
+  effort?: string | null;
   sessionId?: string | null;
   resume?: boolean;
   approvedBatch?: { batch: unknown; mac: string } | null;
@@ -198,6 +201,8 @@ export async function runAgentLoop(params: RunAgentLoopParams): Promise<AgentLoo
           attachments: params.attachments ?? null,
           agentVersion: params.agentVersion,
           recipeId: params.recipeId ?? null,
+          model: params.model ?? null,
+          effort: params.effort ?? null,
           sessionId: liveSessionId,
           resume: params.resume,
           approvedBatch: params.approvedBatch,
