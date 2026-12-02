@@ -23,8 +23,11 @@ import {
   answerBandsNote,
   brokenVariableRows,
   matchWave,
+  pickableNextColumns,
+  waveRefreshPlan,
   type WaveColumn,
   type WaveDifference,
+  type WaveRefreshPlan,
 } from '@/lib/wave-match';
 import { formatMoverChange, formatMoverDetail, type WaveMover } from '@/lib/wave-movers';
 import { ACCEPTED_UPLOAD_ACCEPT } from '@/lib/accepted-upload-types';
@@ -1221,7 +1224,12 @@ export function OverviewDeck({
 
 export type WaveRefreshBuildRequest = {
   kept: Record<string, boolean>;
+  /** Keyed by previous column name. */
   dropped: Record<string, boolean>;
+  /** Questions picked by hand from the new file (previous name → next name). */
+  picked: Record<string, string>;
+  /** column_map / exclude_previous / variables for the build. */
+  plan: WaveRefreshPlan;
   fileName: string;
   matchedByName: string[];
   matchedByLabel: { previous: string; next: string; label: string }[];
@@ -1265,6 +1273,7 @@ export function WaveRefresh({
     Object.fromEntries(matched.byLabel.map(item => [item.previous, true]))
   );
   const [dropped, setDropped] = useState<Record<string, boolean>>({});
+  const [picked, setPicked] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
@@ -1277,6 +1286,37 @@ export function WaveRefresh({
   useEffect(() => {
     setKept(Object.fromEntries(matched.byLabel.map(item => [item.previous, true])));
   }, [labelMatchKey]);
+
+  // A new file invalidates hand picks and drops made against the old one.
+  const nextKey = next.map(column => column.name).join('|');
+  useEffect(() => {
+    setPicked({});
+    setDropped({});
+  }, [nextKey]);
+
+  const choices = { kept, picked, dropped };
+  const sourceName = fileName || 'the new file';
+  const pickerFor = (previousName: string, previousLabel: string) => {
+    const options = pickableNextColumns(next, matched, choices, previousName).map(column => ({
+      value: column.name,
+      label: column.label || column.name,
+      keywords: column.name,
+    }));
+    return (
+      <ChoiceSelect
+        searchable
+        aria-label={`Question in ${sourceName} for ${previousLabel}`}
+        className="flow-input wave-refresh-picker"
+        value={picked[previousName] || ''}
+        onValueChange={value => {
+          setPicked(current => ({ ...current, [previousName]: value }));
+          if (value) setDropped(current => ({ ...current, [previousName]: false }));
+        }}
+        options={options}
+        placeholder={`Pick a question from ${sourceName}…`}
+      />
+    );
+  };
 
   const previousByName = useMemo(
     () => new Map(previous.map(column => [column.name, column])),
@@ -1330,6 +1370,8 @@ export function WaveRefresh({
       await onBuild({
         kept,
         dropped,
+        picked,
+        plan: waveRefreshPlan(previous, next, matched, choices),
         fileName: fileName || '',
         matchedByName: matched.byName,
         matchedByLabel: matched.byLabel,
@@ -1443,29 +1485,42 @@ export function WaveRefresh({
               ) : (
                 <p className="flow-muted">Every question matched by name.</p>
               )}
-              {matched.missing.map(label => (
-                <div key={label} className="wave-refresh-row wave-refresh-row-missing">
-                  <div className="wave-refresh-row-main">
-                    <div className="wave-refresh-row-title">
-                      <span>{label}</span>
-                      <span className="wave-refresh-pill warn">Not found</span>
+              {matched.missingColumns.map(column => {
+                const label = column.label.trim() || column.name;
+                const isDropped = dropped[column.name] === true;
+                const chosen = picked[column.name];
+                return (
+                  <div key={column.name} className="wave-refresh-row wave-refresh-row-missing">
+                    <div className="wave-refresh-row-main">
+                      <div className="wave-refresh-row-title">
+                        <span>{label}</span>
+                        <span
+                          className={chosen ? 'wave-refresh-pill ok' : 'wave-refresh-pill warn'}
+                        >
+                          {chosen ? 'Picked' : isDropped ? 'Dropped' : 'Not found'}
+                        </span>
+                      </div>
+                      <p className="flow-muted">
+                        No question in the new file has this name or a close label.
+                      </p>
                     </div>
-                    <p className="flow-muted">
-                      No question in the new file has this name or a close label.
-                    </p>
+                    <div className="wave-refresh-pick">
+                      {pickerFor(column.name, label)}
+                      <Button
+                        type="button"
+                        className="flow-btn"
+                        aria-pressed={isDropped}
+                        onClick={() => {
+                          setDropped(current => ({ ...current, [column.name]: !isDropped }));
+                          if (!isDropped) setPicked(current => ({ ...current, [column.name]: '' }));
+                        }}
+                      >
+                        {isDropped ? 'Slide dropped' : 'Drop slide'}
+                      </Button>
+                    </div>
                   </div>
-                  <Button
-                    type="button"
-                    className="flow-btn"
-                    aria-pressed={dropped[label] === true}
-                    onClick={() =>
-                      setDropped(current => ({ ...current, [label]: !current[label] }))
-                    }
-                  >
-                    {dropped[label] ? 'Slide dropped' : 'Drop slide'}
-                  </Button>
-                </div>
-              ))}
+                );
+              })}
               {brokenRows.map(row => (
                 <div
                   key={`broken-${row.label}`}
@@ -1494,18 +1549,38 @@ export function WaveRefresh({
                 const prior = previousByName.get(item.previous);
                 const priorLabel = prior?.label || item.previous;
                 const keep = kept[item.previous] !== false;
+                const chosen = picked[item.previous];
+                const chosenLabel = chosen
+                  ? next.find(column => column.name === chosen)?.label || chosen
+                  : '';
                 return (
-                  <div key={item.previous} className="wave-refresh-row">
+                  <div
+                    key={item.previous}
+                    className={
+                      keep ? 'wave-refresh-row' : 'wave-refresh-row wave-refresh-row-change'
+                    }
+                  >
                     <div className="wave-refresh-row-main">
                       <p>
-                        {priorLabel} → <strong>{item.label}</strong>
+                        {priorLabel} → <strong>{keep ? item.label : chosenLabel || '…'}</strong>
                       </p>
-                      {answerBandsNote(difference, priorLabel, item.label) ? (
+                      {keep && answerBandsNote(difference, priorLabel, item.label) ? (
                         <p className="wave-refresh-warn-line">
                           Matched by label · {answerBandsNote(difference, priorLabel, item.label)}
                         </p>
                       ) : (
-                        <p className="flow-muted">Matched by label</p>
+                        <p className="flow-muted">
+                          {keep
+                            ? 'Matched by label'
+                            : chosen
+                              ? 'Picked by hand'
+                              : 'Pick the question to use instead, or leave it out'}
+                        </p>
+                      )}
+                      {keep ? null : (
+                        <div className="wave-refresh-pick">
+                          {pickerFor(item.previous, priorLabel)}
+                        </div>
                       )}
                     </div>
                     <div className="wave-refresh-keep">

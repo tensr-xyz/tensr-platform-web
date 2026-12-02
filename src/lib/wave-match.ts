@@ -7,7 +7,10 @@ export type LabelMatch = { previous: string; next: string; label: string };
 export type WaveMatch = {
   byName: string[];
   byLabel: LabelMatch[];
+  /** Display labels of previous questions with no match (kept for summaries). */
   missing: string[];
+  /** The previous questions behind `missing`, so a pick can map them by name. */
+  missingColumns: WaveColumn[];
 };
 
 export function matchWave(previous: WaveColumn[], next: WaveColumn[]): WaveMatch {
@@ -22,6 +25,7 @@ export function matchWave(previous: WaveColumn[], next: WaveColumn[]): WaveMatch
   const byName: string[] = [];
   const byLabel: LabelMatch[] = [];
   const missing: string[] = [];
+  const missingColumns: WaveColumn[] = [];
   const used = new Set<string>();
   for (const column of previous) {
     const named = nextByName.get(column.name);
@@ -37,9 +41,110 @@ export function matchWave(previous: WaveColumn[], next: WaveColumn[]): WaveMatch
       used.add(labelled.name);
       continue;
     }
-    missing.push(column.label.trim() || column.name);
+    missing.push(label || column.name);
+    missingColumns.push(column);
   }
-  return { byName, byLabel, missing };
+  return { byName, byLabel, missing, missingColumns };
+}
+
+/** What the user decided on the Check matches step. Keyed by previous column name. */
+export type WaveChoices = {
+  /** Label matches: false means "Change" (do not take the automatic match). */
+  kept: Record<string, boolean>;
+  /** A question picked by hand from the new file (previous name → next name). */
+  picked: Record<string, string>;
+  /** Unmatched questions the user chose to drop. */
+  dropped: Record<string, boolean>;
+};
+
+function nextNamesInUse(matched: WaveMatch, choices: WaveChoices, except?: string): Set<string> {
+  const used = new Set<string>(matched.byName);
+  for (const item of matched.byLabel) {
+    if (item.previous === except) continue;
+    if (choices.kept[item.previous] !== false) used.add(item.next);
+  }
+  for (const [previous, nextName] of Object.entries(choices.picked)) {
+    if (previous === except || !nextName) continue;
+    if (choices.dropped[previous]) continue;
+    used.add(nextName);
+  }
+  return used;
+}
+
+/**
+ * Questions in the new file that a previous question can be pointed at:
+ * anything not already taken by another match or pick. Labels, never codes, are shown.
+ */
+export function pickableNextColumns(
+  next: WaveColumn[],
+  matched: WaveMatch,
+  choices: WaveChoices,
+  forPrevious: string
+): WaveColumn[] {
+  const used = nextNamesInUse(matched, choices, forPrevious);
+  return next.filter(column => !used.has(column.name));
+}
+
+export type WaveRefreshPlan = {
+  /** previous name → next name, sent to the API as column_map. */
+  columnMap: Record<string, string>;
+  /** previous names the build should not carry (dropped or changed without a pick). */
+  excludePrevious: string[];
+  /** Variables on the new file, labelled as the user knows them. */
+  variables: { name: string; label: string }[];
+  /** Labels of previous questions still without a question in the new file. */
+  unresolved: string[];
+};
+
+/** Turn the matches plus the user's Keep / Change / pick / drop choices into a build plan. */
+export function waveRefreshPlan(
+  previous: WaveColumn[],
+  next: WaveColumn[],
+  matched: WaveMatch,
+  choices: WaveChoices
+): WaveRefreshPlan {
+  const previousByName = new Map(previous.map(column => [column.name, column]));
+  const nextNames = new Set(next.map(column => column.name));
+  const labelOf = (name: string) => previousByName.get(name)?.label?.trim() || name;
+  const columnMap: Record<string, string> = {};
+  const excludePrevious: string[] = [];
+  const variables: { name: string; label: string }[] = [];
+  const unresolved: string[] = [];
+  const taken = new Set<string>();
+  const map = (prev: string, nextName: string) => {
+    columnMap[prev] = nextName;
+    taken.add(nextName);
+    variables.push({ name: nextName, label: labelOf(prev) });
+  };
+  const validPick = (prev: string) => {
+    const chosen = String(choices.picked[prev] || '').trim();
+    return chosen && nextNames.has(chosen) && !taken.has(chosen) ? chosen : '';
+  };
+  for (const name of matched.byName) map(name, name);
+  for (const item of matched.byLabel) {
+    if (choices.kept[item.previous] !== false) map(item.previous, item.next);
+  }
+  const rest = [
+    ...matched.byLabel
+      .filter(item => choices.kept[item.previous] === false)
+      .map(item => ({ name: item.previous, changed: true })),
+    ...matched.missingColumns.map(column => ({ name: column.name, changed: false })),
+  ];
+  for (const { name, changed } of rest) {
+    if (choices.dropped[name]) {
+      excludePrevious.push(name);
+      continue;
+    }
+    const chosen = validPick(name);
+    if (chosen) {
+      map(name, chosen);
+      continue;
+    }
+    // "Change" with nothing picked must not fall back to the automatic label match.
+    if (changed) excludePrevious.push(name);
+    unresolved.push(labelOf(name));
+  }
+  return { columnMap, excludePrevious, variables, unresolved };
 }
 
 /** What changed between the open file and the new one (API data-difference report). */

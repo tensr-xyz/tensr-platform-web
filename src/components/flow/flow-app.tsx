@@ -6770,46 +6770,8 @@ function ReportScreen({
               }
               // Adopt the uploaded wave as a child tip, remap the recipe, retab there.
               // The open tip and its prior deck export stay as they are.
-              const columnMap: Record<string, string> = {};
-              for (const name of request.matchedByName) {
-                columnMap[name] = name;
-              }
-              const excludePrevious: string[] = [];
-              for (const item of request.matchedByLabel) {
-                if (request.kept[item.previous] === false) {
-                  excludePrevious.push(item.previous);
-                } else {
-                  columnMap[item.previous] = item.next;
-                }
-              }
-              const variables = [
-                ...request.matchedByName.map(name => {
-                  const column = wavePrevious.find(item => item.name === name);
-                  return { name, label: column?.label || name };
-                }),
-                ...request.matchedByLabel
-                  .filter(item => request.kept[item.previous] !== false)
-                  .map(item => {
-                    const prior = wavePrevious.find(column => column.name === item.previous);
-                    return {
-                      name: item.next,
-                      label: prior?.label || item.label,
-                    };
-                  }),
-              ];
-              const droppedLabels = new Set(
-                Object.entries(request.dropped)
-                  .filter(([, value]) => value)
-                  .map(([label]) => label)
-              );
-              for (const label of request.missing) {
-                if (!droppedLabels.has(label)) continue;
-                const prior = wavePrevious.find(
-                  column => column.label === label || column.name === label
-                );
-                if (prior?.name) excludePrevious.push(prior.name);
-              }
-              const wanted = variables.filter(item => !droppedLabels.has(item.label));
+              // Name / label matches, Keep / Change, hand picks and drops (Paper 8b).
+              const { columnMap, excludePrevious, variables: wanted } = request.plan;
               const deckId = marketDecks[0]?.id || '';
               const specIds = refreshSpecIds;
               if (!waveRefreshCanBuild({ deckId, specIds })) {
