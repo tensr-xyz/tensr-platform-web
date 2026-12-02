@@ -149,6 +149,7 @@ import {
 import { ShareDialog } from '@/components/flow/share-dialog';
 import { bannerBookMembershipIds, ExportDialog } from '@/components/flow/export-dialog';
 import { FindReplaceDialog } from '@/components/flow/find-replace-dialog';
+import { VersionHistoryDialog } from '@/components/flow/version-history-dialog';
 import { RecipeEditorDialog } from '@/components/flow/recipe-editor-dialog';
 import { ProjectPresenceAvatars, useProjectPresence } from '@/components/flow/project-presence';
 import {
@@ -484,6 +485,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
   const [exportOpen, setExportOpen] = useState(false);
   const [findReplaceOpen, setFindReplaceOpen] = useState(false);
   const [findReplaceTick, setFindReplaceTick] = useState(0);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [workspacePhase, setWorkspacePhase] = useState<'loading' | 'ready' | 'error'>('loading');
   // The shell has drawn, so a sign-in that led here has landed.
   useEffect(() => clearSigningIn(), []);
@@ -933,6 +935,11 @@ export function FlowApp({ slug }: { slug: string[] }) {
                       Find &amp; replace
                     </Button>
                   ) : null}
+                  {page === 'report' && openDatasetId && myRole !== 'asker' ? (
+                    <Button className="flow-btn" type="button" onClick={() => setHistoryOpen(true)}>
+                      Version history
+                    </Button>
+                  ) : null}
                   {myRole === 'asker' ? null : (
                     <>
                       <Button className="flow-btn" type="button" onClick={() => setShareOpen(true)}>
@@ -1161,6 +1168,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
           <ShareDialog
             projectId={projectId}
             projectName={project?.name || 'Project'}
+            datasetId={openDatasetId || undefined}
             onClose={() => setShareOpen(false)}
           />
         ) : null}
@@ -1194,6 +1202,12 @@ export function FlowApp({ slug }: { slug: string[] }) {
             setFindReplaceTick(tick => tick + 1);
             void reload();
           }}
+        />
+        <VersionHistoryDialog
+          datasetId={openDatasetId || undefined}
+          open={historyOpen && Boolean(openDatasetId)}
+          onOpenChange={setHistoryOpen}
+          onRestored={() => setFindReplaceTick(tick => tick + 1)}
         />
         <AnalysisSetupHost />
       </div>

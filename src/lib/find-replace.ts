@@ -23,6 +23,8 @@ export type FindReplaceResult = {
   matches?: FindReplaceMatch[];
   changed_document?: boolean;
   changed_variables?: boolean;
+  /** True when one Undo can reverse this replace. */
+  can_undo?: boolean;
 };
 
 export const FIND_REPLACE_SCOPE_CHIPS: {
@@ -164,3 +166,11 @@ export function findReplaceVisibleRows(
   }
   return shown;
 }
+
+/** Line shown after a replace: "Replaced 3 matches." */
+export function findReplaceDoneLabel(n: number): string {
+  const count = Math.max(0, Math.floor(n));
+  return count === 1 ? 'Replaced 1 match.' : `Replaced ${count} matches.`;
+}
+
+export const FIND_REPLACE_UNDONE_LABEL = 'Undone. Labels are back as they were.';

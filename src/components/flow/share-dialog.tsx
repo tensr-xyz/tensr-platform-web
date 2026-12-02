@@ -20,6 +20,8 @@ import { ensureMe } from '@/hooks/api/use-project-data';
 import { inviteCreatedToast, mapApiInvitation } from '@/lib/organization-invitations';
 import { publicShareEmbedSnippet } from '@/lib/public-share';
 import { outputKindLabel, outputRuns, type OutputRun } from '@/components/flow/report-output-runs';
+import { SharePagesDialog } from '@/components/flow/share-pages-dialog';
+import { pagesSharedLabel } from '@/lib/report-page-sharing';
 
 type Person = { user_id: string; role: string; email: string; name: string };
 type Invite = {
@@ -60,10 +62,13 @@ function viewerFilterLabels(share: Share | undefined): string[] {
 export function ShareDialog({
   projectId,
   projectName,
+  datasetId,
   onClose,
 }: {
   projectId: string;
   projectName: string;
+  /** The file whose report the published link shows. Needed to choose pages. */
+  datasetId?: string;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -84,6 +89,7 @@ export function ShareDialog({
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [settingsShareId, setSettingsShareId] = useState<string | null>(null);
   const [pageCounts, setPageCounts] = useState<{ shared: number; total: number } | null>(null);
+  const [pagesOpen, setPagesOpen] = useState(false);
 
   const projectShare = shares.find(share => share.kind === 'project_link');
   const outputShare = shares.find(share => share.kind === 'output');
@@ -563,12 +569,19 @@ export function ShareDialog({
                     <strong>Anyone, no sign-in (read-only)</strong>
                     <span>Opens this viewer. No rows, no chat, no edits.</span>
                   </Button>
-                  <p className="share-link-meta">
-                    {pageCounts
-                      ? `Pages shared: ${pageCounts.shared} of ${pageCounts.total}`
-                      : 'Pages shared: all publishable pages'}
-                    {' · '}Expires: never · Turn off any time
-                  </p>
+                  <div className="share-pages-row">
+                    <p className="share-link-meta">
+                      {pageCounts
+                        ? pagesSharedLabel(pageCounts.shared, pageCounts.total)
+                        : 'Pages shared: all publishable pages'}
+                      {' · '}Expires: never · Turn off any time
+                    </p>
+                    {datasetId ? (
+                      <Button className="flow-btn" type="button" onClick={() => setPagesOpen(true)}>
+                        Choose pages
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
               ) : null}
               <div className="share-copy">
@@ -776,6 +789,16 @@ export function ShareDialog({
           </div>
         </DialogContent>
       </Dialog>
+      {pagesOpen && datasetId ? (
+        <SharePagesDialog
+          datasetId={datasetId}
+          onClose={() => setPagesOpen(false)}
+          onSaved={counts => {
+            setPageCounts(counts);
+            setNote(`${pagesSharedLabel(counts.shared, counts.total)} on the link.`);
+          }}
+        />
+      ) : null}
       {pickerOpen ? (
         <Dialog open onOpenChange={open => !open && setPickerOpen(false)}>
           <DialogContent className="share-dialog share-picker flow-modal">

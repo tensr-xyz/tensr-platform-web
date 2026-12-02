@@ -2,6 +2,7 @@ import {
   DEFAULT_FIND_REPLACE_SCOPES,
   findReplaceAllLabel,
   findReplaceApplyBody,
+  findReplaceDoneLabel,
   findReplaceMatchesLabel,
   findReplacePreviewBody,
   findReplaceSnippet,
@@ -90,5 +91,15 @@ describe('find-replace helpers', () => {
     expect(rows[0].line.startsWith('Page 2 ·')).toBe(true);
     expect(rows[1].line.startsWith('Table row ·')).toBe(true);
     expect(rows[2]).toEqual({ key: 'overflow', line: '+ 1 more', overflow: true });
+  });
+});
+
+describe('find and replace result lines', () => {
+  it.each([
+    [0, 'Replaced 0 matches.'],
+    [1, 'Replaced 1 match.'],
+    [18, 'Replaced 18 matches.'],
+  ])('says %i as %s', (n, expected) => {
+    expect(findReplaceDoneLabel(n)).toBe(expected);
   });
 });
