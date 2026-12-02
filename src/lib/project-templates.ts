@@ -88,3 +88,59 @@ export function defaultTemplateName(projectName: string | null | undefined): str
   const base = (projectName || '').trim() || 'Project';
   return `${base} template`;
 }
+
+/** One thing a template can keep, as the save dialog lists it. */
+export type TemplatePart = {
+  key: string;
+  label: string;
+  count: number;
+  available: boolean;
+};
+
+export type TemplateContents = {
+  project_name?: string;
+  parts: TemplatePart[];
+};
+
+/** Everything that exists is ticked to begin with. Parts with nothing in them stay off. */
+export function defaultKeepKeys(parts: TemplatePart[] | null | undefined): string[] {
+  return (parts || []).filter(part => part.available).map(part => part.key);
+}
+
+export function toggleKeepKey(current: string[], key: string, on: boolean): string[] {
+  const without = current.filter(item => item !== key);
+  return on ? [...without, key] : without;
+}
+
+/** Right-hand note on each row of the save dialog. Labels only. */
+export function partCountLabel(part: TemplatePart): string {
+  if (!part.available) return 'Nothing here yet';
+  if (part.count <= 1) return '';
+  return `${part.count}`;
+}
+
+/** Order the ticked parts the way the dialog lists them. */
+export function keptLabels(parts: TemplatePart[] | null | undefined, keep: string[]): string[] {
+  const chosen = new Set(keep);
+  return (parts || []).filter(part => chosen.has(part.key)).map(part => part.label);
+}
+
+export function cleanTemplateName(name: string | null | undefined): string {
+  return (name || '').replace(/\s+/g, ' ').trim();
+}
+
+export function canSaveTemplate(name: string, keep: string[], busy: boolean): boolean {
+  return !busy && cleanTemplateName(name).length > 0 && keep.length > 0;
+}
+
+/** The confirmation shown in the dialog once the template is saved. */
+export function savedTemplateMessage(name: string, kept: string[]): string {
+  const what = kept.length ? ` It keeps ${joinList(kept)}.` : '';
+  return `Saved “${name}” as a team template.${what} Start a new project from it under New project.`;
+}
+
+function joinList(items: string[]): string {
+  const lower = items.map(item => item.charAt(0).toLowerCase() + item.slice(1));
+  if (lower.length <= 1) return lower.join('');
+  return `${lower.slice(0, -1).join(', ')} and ${lower[lower.length - 1]}`;
+}

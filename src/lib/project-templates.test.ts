@@ -1,5 +1,13 @@
 import {
   BLANK_START_OPTION,
+  canSaveTemplate,
+  cleanTemplateName,
+  defaultKeepKeys,
+  keptLabels,
+  partCountLabel,
+  savedTemplateMessage,
+  toggleKeepKey,
+  type TemplatePart,
   copySetupDisclosureLabel,
   defaultTemplateName,
   flattenStartOptions,
@@ -91,5 +99,77 @@ describe('project start-from options (TEN-196)', () => {
     expect(parts.templates).toHaveLength(1);
     expect(copySetupDisclosureLabel(15, false)).toBe('15 projects · ▾');
     expect(copySetupDisclosureLabel(1, true)).toBe('1 project · ▴');
+  });
+});
+
+describe('save as template choices (TEN-196)', () => {
+  const part = (key: string, label: string, count: number): TemplatePart => ({
+    key,
+    label,
+    count,
+    available: count > 0,
+  });
+
+  it.each([
+    [
+      [part('brief', 'Study brief', 1), part('audiences', 'Saved audiences', 4)],
+      ['brief', 'audiences'],
+    ],
+    [[part('brief', 'Study brief', 0), part('recipes', 'Recipes', 2)], ['recipes']],
+    [[part('brief', 'Study brief', 0)], []],
+    [null, []],
+  ])('ticks only what exists to begin with (%#)', (parts, expected) => {
+    expect(defaultKeepKeys(parts as TemplatePart[] | null)).toEqual(expected);
+  });
+
+  it.each([
+    [['a'], 'b', true, ['a', 'b']],
+    [['a', 'b'], 'a', false, ['b']],
+    [['a'], 'a', true, ['a']],
+    [[], 'z', false, []],
+  ])('toggles a part (%#)', (current, key, on, expected) => {
+    expect(toggleKeepKey(current as string[], key as string, on as boolean)).toEqual(expected);
+  });
+
+  it.each([
+    ['House study', ['brief'], false, true],
+    ['   ', ['brief'], false, false],
+    ['House study', [], false, false],
+    ['House study', ['brief'], true, false],
+  ])('only saves with a name and something to keep (%#)', (name, keep, busy, ok) => {
+    expect(canSaveTemplate(name as string, keep as string[], busy as boolean)).toBe(ok);
+  });
+
+  it('tidies the name', () => {
+    expect(cleanTemplateName('  Tracker   pack ')).toBe('Tracker pack');
+    expect(cleanTemplateName(null)).toBe('');
+  });
+
+  it('labels counts without showing codes', () => {
+    expect(partCountLabel(part('recipes', 'Recipes', 0))).toBe('Nothing here yet');
+    expect(partCountLabel(part('brief', 'Study brief', 1))).toBe('');
+    expect(partCountLabel(part('audiences', 'Saved audiences', 6))).toBe('6');
+  });
+
+  it.each([
+    [['Study brief'], 'It keeps study brief.'],
+    [['Study brief', 'Recipes'], 'It keeps study brief and recipes.'],
+    [
+      ['Study brief', 'Saved audiences', 'Recipes'],
+      'It keeps study brief, saved audiences and recipes.',
+    ],
+  ])('confirms what was kept (%#)', (kept, phrase) => {
+    const text = savedTemplateMessage('House study', kept as string[]);
+    expect(text).toContain('Saved “House study” as a team template.');
+    expect(text).toContain(phrase);
+  });
+
+  it('lists kept labels in dialog order', () => {
+    const parts = [
+      part('brief', 'Study brief', 1),
+      part('recipes', 'Recipes', 2),
+      part('audiences', 'Saved audiences', 3),
+    ];
+    expect(keptLabels(parts, ['audiences', 'brief'])).toEqual(['Study brief', 'Saved audiences']);
   });
 });

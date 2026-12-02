@@ -40,7 +40,7 @@ import {
 import { ProjectAiSettingsPanel } from '@/components/flow/project-ai-settings';
 import { StudyBrief } from '@/components/flow/study-brief';
 import { isAiEnabled } from '@/lib/ai-controls';
-import { defaultTemplateName } from '@/lib/project-templates';
+import { SaveTemplateDialog } from '@/components/flow/save-template-dialog';
 import { formatApiErrorMessage } from '@/lib/api-error';
 import { labelledMeasure } from '@/lib/measure-level';
 import {
@@ -349,8 +349,7 @@ export function DetailsScreen({
   const [inviteEmail, setInviteEmail] = useState('');
   const [memberError, setMemberError] = useState<string | null>(null);
   const [inviteNote, setInviteNote] = useState<string | null>(null);
-  const [templateBusy, setTemplateBusy] = useState(false);
-  const [templateNote, setTemplateNote] = useState<string | null>(null);
+  const [templateOpen, setTemplateOpen] = useState(false);
 
   const brief = (docs || [])
     .filter(doc => !doc.kind || doc.kind === 'brief')
@@ -557,23 +556,6 @@ export function DetailsScreen({
       );
   };
 
-  const saveAsTemplate = () => {
-    if (!projectId || templateBusy) return;
-    const label = defaultTemplateName(project?.name);
-    setTemplateBusy(true);
-    setTemplateNote(null);
-    setError(null);
-    void flowJson<{ template?: { name?: string } }>(`/api/projects/${projectId}/save-as-template`, {
-      method: 'POST',
-      body: JSON.stringify({ name: label }),
-    })
-      .then(page => {
-        setTemplateNote(`Saved “${page.template?.name || label}” as a team template.`);
-      })
-      .catch(err => setError(formatApiErrorMessage(err)))
-      .finally(() => setTemplateBusy(false));
-  };
-
   if (!ready) {
     return (
       <section className="details-page">
@@ -637,10 +619,10 @@ export function DetailsScreen({
               <Button
                 className="flow-btn"
                 type="button"
-                disabled={templateBusy || asker}
-                onClick={saveAsTemplate}
+                disabled={!projectId || asker}
+                onClick={() => setTemplateOpen(true)}
               >
-                {templateBusy ? 'Saving template…' : 'Save as template'}
+                Save as template
               </Button>
               <Button className="flow-btn primary details-edit" type="button" onClick={startEdit}>
                 <PencilIcon /> Edit brief
@@ -649,7 +631,12 @@ export function DetailsScreen({
           )}
         </div>
       </header>
-      {templateNote ? <p className="flow-muted details-template-note">{templateNote}</p> : null}
+      <SaveTemplateDialog
+        open={templateOpen}
+        onOpenChange={setTemplateOpen}
+        projectId={projectId || null}
+        projectName={project?.name}
+      />
       <p className="details-explainer">
         <i />
         The agent reads this brief before every answer, so objectives, audience and notes shape what

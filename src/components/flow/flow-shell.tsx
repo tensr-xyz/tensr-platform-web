@@ -31,6 +31,7 @@ import {
 import { moveDatasetToProject } from '@/components/flow/move-dataset';
 import { UploadPrepCard } from '@/components/flow/upload-prep-card';
 import type { PrepProposal } from '@/components/flow/upload-prep';
+import { SaveTemplateDialog } from '@/components/flow/save-template-dialog';
 import { ConnectSurveyDialog } from '@/components/flow/connect-survey-dialog';
 import {
   ACCEPTED_UPLOAD_ACCEPT,
@@ -52,7 +53,6 @@ import { formatApiErrorMessage } from '@/lib/api-error';
 import {
   BLANK_START_OPTION,
   copySetupDisclosureLabel,
-  defaultTemplateName,
   flattenStartOptions,
   parseStartSelection,
   partitionStartOptions,
@@ -761,6 +761,8 @@ export function NewProjectDialog({
   const [copySetupOpen, setCopySetupOpen] = useState(false);
   const [thenNote, setThenNote] = useState('');
   const [templateNote, setTemplateNote] = useState('');
+  const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
+  const [removingTemplate, setRemovingTemplate] = useState<string | null>(null);
   const createdProjectId = useRef<string | null>(null);
   const uploadedDataset = useRef<RememberedUpload | null>(null);
   const pendingQualtricsId = useRef<string | null>(null);
@@ -826,6 +828,8 @@ export function NewProjectDialog({
     setStartKey('blank');
     setCopySetupOpen(false);
     setTemplateNote('');
+    setSaveTemplateOpen(false);
+    setRemovingTemplate(null);
     createdProjectId.current = null;
     uploadedDataset.current = null;
     pendingQualtricsId.current = null;
@@ -852,21 +856,25 @@ export function NewProjectDialog({
     return id;
   };
 
-  const saveSourceAsTemplate = async () => {
-    if (!canSaveSourceTemplate || !startSource.source_id) return;
+  const refreshStartOptions = async () => {
+    const page = await flowJson<ProjectStartOptions>('/api/projects/start-options');
+    setStartOptions(flattenStartOptions(page));
+    setThenNote(page.then_note || '');
+  };
+
+  const removeTemplate = async (option: ProjectStartOption) => {
+    if (!option.id) return;
     setBusy(true);
     setError('');
     setTemplateNote('');
     try {
-      const label = defaultTemplateName(selectedStart.name || selectedStart.title);
-      await flowJson(`/api/projects/${startSource.source_id}/save-as-template`, {
-        method: 'POST',
-        body: JSON.stringify({ name: label }),
-      });
-      setTemplateNote(`Saved “${label}” as a team template.`);
-      const page = await flowJson<ProjectStartOptions>('/api/projects/start-options');
-      setStartOptions(flattenStartOptions(page));
-      setThenNote(page.then_note || '');
+      await flowJson(`/api/projects/templates/${option.id}`, { method: 'DELETE' });
+      if (startKey === startSelectionKey(option)) setStartKey('blank');
+      setRemovingTemplate(null);
+      setTemplateNote(
+        `Removed “${option.name || option.title}”. Projects already started from it keep their setup.`
+      );
+      await refreshStartOptions();
     } catch (err) {
       setError(formatApiErrorMessage(err));
     } finally {
@@ -1050,19 +1058,52 @@ export function NewProjectDialog({
                     ) : null}
                     {teamTemplates.map(option => {
                       const key = startSelectionKey(option);
+                      const confirming = removingTemplate === key;
                       return (
-                        <Button
-                          key={key}
-                          type="button"
-                          role="radio"
-                          aria-checked={startKey === key}
-                          className="new-project-choice"
-                          data-active={startKey === key}
-                          onClick={() => setStartKey(key)}
-                        >
-                          <strong>{option.title}</strong>
-                          <span>{option.blurb}</span>
-                        </Button>
+                        <div key={key} className="new-project-template-row">
+                          <Button
+                            type="button"
+                            role="radio"
+                            aria-checked={startKey === key}
+                            className="new-project-choice"
+                            data-active={startKey === key}
+                            onClick={() => setStartKey(key)}
+                          >
+                            <strong>{option.title}</strong>
+                            <span>{option.blurb}</span>
+                          </Button>
+                          {confirming ? (
+                            <span className="new-project-template-confirm">
+                              <span className="flow-muted">Remove this template?</span>
+                              <Button
+                                type="button"
+                                className="flow-btn"
+                                disabled={busy}
+                                onClick={() => void removeTemplate(option)}
+                              >
+                                Remove
+                              </Button>
+                              <Button
+                                type="button"
+                                className="flow-btn"
+                                disabled={busy}
+                                onClick={() => setRemovingTemplate(null)}
+                              >
+                                Keep
+                              </Button>
+                            </span>
+                          ) : (
+                            <Button
+                              type="button"
+                              className="new-project-template-remove"
+                              aria-label={`Remove template ${option.name || option.title}`}
+                              disabled={busy}
+                              onClick={() => setRemovingTemplate(key)}
+                            >
+                              Remove
+                            </Button>
+                          )}
+                        </div>
                       );
                     })}
                   </div>
@@ -1201,7 +1242,7 @@ export function NewProjectDialog({
                 type="button"
                 className="new-project-save-template"
                 disabled={busy || !canSaveSourceTemplate}
-                onClick={() => void saveSourceAsTemplate()}
+                onClick={() => setSaveTemplateOpen(true)}
               >
                 Save this project as a template
               </Button>
@@ -1248,6 +1289,16 @@ export function NewProjectDialog({
           </div>
         </DialogContent>
       </Dialog>
+      <SaveTemplateDialog
+        open={saveTemplateOpen}
+        onOpenChange={setSaveTemplateOpen}
+        projectId={startSource.source_kind === 'project' ? startSource.source_id : null}
+        projectName={selectedStart.name || selectedStart.title}
+        onSaved={() => {
+          setTemplateNote('');
+          void refreshStartOptions().catch(() => undefined);
+        }}
+      />
       <ConnectSurveyDialog
         open={qualtricsOpen}
         onOpenChange={setQualtricsOpen}
