@@ -22,8 +22,15 @@ import { analysisDisplayName } from '@/lib/analysis-definitions';
 import { clearPin, savePin, useProjectPins } from '@/components/flow/report-pins';
 import { analysisSlideHref } from '@/components/flow/chat-output';
 import { ExportDialog, copyText, figureSvg } from '@/components/flow/export-dialog';
+import { useOutputStyle } from '@/hooks/use-output-style';
 import {
-  documentApa,
+  OUTPUT_STYLES,
+  OUTPUT_STYLE_ORDER,
+  resolveOutputStyleId,
+  type OutputStyleId,
+} from '@/lib/output-styles';
+import {
+  documentStyled,
   enrichPinFromRunDocument,
   runDocument,
   type ReportPin,
@@ -148,6 +155,9 @@ export function OutputPage({
   const [commentError, setCommentError] = useState('');
   const [adding, setAdding] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [projectStyle] = useOutputStyle(projectId);
+  const [resultStyle, setResultStyle] = useState<OutputStyleId | null>(null);
+  const style = resultStyle ?? projectStyle;
   const [rerunNote, setRerunNote] = useState('');
   const [panel, setPanel] = useState<'info' | 'comments'>('info');
   const [cellAnchor, setCellAnchor] = useState('');
@@ -359,12 +369,19 @@ export function OutputPage({
             {open.length ? ` · ${open.length}` : ''}
             {reportMentions.length ? ` · @${reportMentions.length}` : ''}
           </Button>
+          <ChoiceSelect
+            aria-label="Style for this result"
+            className="flow-input output-style-select"
+            value={style}
+            onValueChange={value => setResultStyle(resolveOutputStyleId(value))}
+            options={OUTPUT_STYLE_ORDER.map(id => ({ value: id, label: OUTPUT_STYLES[id].label }))}
+          />
           <Button
             className="flow-btn"
             type="button"
-            onClick={() => void copyText(documentApa(document))}
+            onClick={() => void copyText(documentStyled(document, style))}
           >
-            Copy APA 7
+            Copy {OUTPUT_STYLES[style].label}
           </Button>
           <Button className="flow-btn" type="button" onClick={() => setAdding(true)}>
             {pinned ? 'In report' : 'Add to report'}
@@ -713,6 +730,8 @@ export function OutputPage({
           document={document}
           svg={plot || undefined}
           runIds={[runId]}
+          initialStyle={style}
+          styleProjectId={projectId}
           onClose={() => setExporting(false)}
         />
       ) : null}

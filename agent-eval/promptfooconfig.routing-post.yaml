@@ -13,6 +13,14 @@ tests:
     assert: [{ type: equals, value: "direct_text" }]
   - vars: { prompt: "How do I interpret a p-value?", mode: agent }
     assert: [{ type: equals, value: "direct_text" }]
+  - vars: { prompt: "put that in APA 7", mode: agent }
+    assert: [{ type: equals, value: "direct_text" }]
+  - vars: { prompt: "Harvard style", mode: agent }
+    assert: [{ type: equals, value: "direct_text" }]
+  - vars: { prompt: "switch the results to SPSS-style tables", mode: plan }
+    assert: [{ type: equals, value: "direct_text" }]
+  - vars: { prompt: "What is Harvard referencing?", mode: agent }
+    assert: [{ type: equals, value: "tool_or_clarify" }]
   - vars: { prompt: "Hello", mode: agent }
     assert: [{ type: equals, value: "ask_clarifying_question" }]
   - vars: { prompt: "run one for me", mode: agent }

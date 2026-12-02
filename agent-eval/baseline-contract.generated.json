@@ -15,6 +15,28 @@
       "baselineGate": "tutor"
     },
     {
+      "prompt": "put that in APA 7",
+      "mode": "agent",
+      "expected": "direct_text",
+      "description": "Style switch is answered in the thread, nothing is re-run"
+    },
+    {
+      "prompt": "Harvard style",
+      "mode": "agent",
+      "expected": "direct_text"
+    },
+    {
+      "prompt": "switch the results to SPSS-style tables",
+      "mode": "plan",
+      "expected": "direct_text"
+    },
+    {
+      "prompt": "What is Harvard referencing?",
+      "mode": "agent",
+      "expected": "tool_or_clarify",
+      "description": "A question about a style is not a switch"
+    },
+    {
       "prompt": "Hello",
       "mode": "agent",
       "expected": "ask_clarifying_question",

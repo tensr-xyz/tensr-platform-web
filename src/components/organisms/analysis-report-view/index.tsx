@@ -32,6 +32,8 @@ import {
   sourceRowsUsedLabel,
 } from '@/lib/analysis-runs';
 import { copyTableRich } from '@/utils/apa-clipboard';
+import { loadOutputStyle, projectIdFromLocation } from '@/lib/output-preferences';
+import { OUTPUT_STYLES } from '@/lib/output-styles';
 import { ReportChartCard } from '@/components/molecules/report-chart-card';
 import { Button } from '@/components/atoms/button';
 import { ReportExportMenu } from '@/components/organisms/analysis-report-view/export-menu';
@@ -595,8 +597,15 @@ export function AnalysisReportView({
 
   const onCopyTable = async (t: AnalysisReportTable) => {
     const tsv = tableToTsv(t);
-    const ok = t.apa_style ? await copyTableRich(t, tsv) : await copyText(tsv);
-    flash(ok ? (t.apa_style ? 'Table copied (APA HTML)' : 'Table copied (TSV)') : 'Copy failed');
+    const style = loadOutputStyle(projectIdFromLocation());
+    const ok = t.apa_style ? await copyTableRich(t, tsv, style) : await copyText(tsv);
+    flash(
+      ok
+        ? t.apa_style
+          ? `Table copied (${OUTPUT_STYLES[style].label})`
+          : 'Table copied (TSV)'
+        : 'Copy failed'
+    );
   };
 
   const onPrint = () => window.print();

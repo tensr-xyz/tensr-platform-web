@@ -1,5 +1,7 @@
 'use client';
 
+import { useOutputStyle } from '@/hooks/use-output-style';
+import { OUTPUT_STYLES } from '@/lib/output-styles';
 import Link from 'next/link';
 import {
   Empty,
@@ -155,7 +157,7 @@ import { RecipeEditorDialog } from '@/components/flow/recipe-editor-dialog';
 import { recipeOpsFromRuns, recipeRunMessage } from '@/lib/recipe-instructions';
 import { ProjectPresenceAvatars, useProjectPresence } from '@/components/flow/project-presence';
 import {
-  documentApa,
+  documentStyled,
   enrichPinFromRunDocument,
   pinIsThin,
   pinStory,
@@ -3010,6 +3012,7 @@ function ChatScreen({
   const file = chatFile(project, datasets);
   const projectHref = project ? `/flow/p/${project.id}` : '/flow';
   const chatProjectId = project?.id || '';
+  const [outputStyle] = useOutputStyle(chatProjectId, project?.output_style);
   const reportPins = useProjectPins(chatProjectId, datasetId ? [datasetId] : []);
 
   const thread = useAgentThread({
@@ -3689,20 +3692,23 @@ function ChatScreen({
                         type="button"
                         onClick={() =>
                           void navigator.clipboard.writeText(
-                            documentApa({
-                              title,
-                              op: kind,
-                              summary: takeaway,
-                              base: respondents ? Number(respondents.replace(/,/g, '')) : null,
-                              createdAt: '',
-                              tables: structuredTables,
-                              checks: resultChecks,
-                              script: resultView.script,
-                            })
+                            documentStyled(
+                              {
+                                title,
+                                op: kind,
+                                summary: takeaway,
+                                base: respondents ? Number(respondents.replace(/,/g, '')) : null,
+                                createdAt: '',
+                                tables: structuredTables,
+                                checks: resultChecks,
+                                script: resultView.script,
+                              },
+                              outputStyle
+                            )
                           )
                         }
                       >
-                        Copy APA 7
+                        Copy {OUTPUT_STYLES[outputStyle].label}
                       </Button>
                     ) : null}
                   </div>

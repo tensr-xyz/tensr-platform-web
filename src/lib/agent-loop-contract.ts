@@ -60,6 +60,21 @@ export const FULL_BASELINE_CONTRACT: BaselineContractCase[] = [
     expected: 'direct_text',
     baselineGate: 'tutor',
   },
+  // Output style: a switch changes how results print, never an analysis or a model turn.
+  {
+    prompt: 'put that in APA 7',
+    mode: 'agent',
+    expected: 'direct_text',
+    description: 'Style switch is answered in the thread, nothing is re-run',
+  },
+  { prompt: 'Harvard style', mode: 'agent', expected: 'direct_text' },
+  { prompt: 'switch the results to SPSS-style tables', mode: 'plan', expected: 'direct_text' },
+  {
+    prompt: 'What is Harvard referencing?',
+    mode: 'agent',
+    expected: 'tool_or_clarify',
+    description: 'A question about a style is not a switch',
+  },
   // Category 2
   { prompt: 'Hello', mode: 'agent', expected: 'ask_clarifying_question', baselineGate: 'tutor' },
   {

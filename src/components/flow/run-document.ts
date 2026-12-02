@@ -1,3 +1,17 @@
+import {
+  DEFAULT_OUTPUT_STYLE,
+  getOutputStyle,
+  referenceSection,
+  reportedResultFromMetrics,
+  type ReportedMetric,
+  restyleColumnHeaders,
+  restylePValueCells,
+  restyleProseP,
+  roundCells,
+  tableCaption,
+  type OutputStyleId,
+} from '@/lib/output-styles';
+
 export type RunTable = {
   title: string;
   columns: string[];
@@ -14,6 +28,8 @@ export type RunDocument = {
   tables: RunTable[];
   checks: string[];
   script: string;
+  /** The run's headline figures (label and value as printed), used to write the reported result. */
+  metrics?: ReportedMetric[];
 };
 
 function text(value: unknown): string {
@@ -224,7 +240,19 @@ export function runDocument(run: Record<string, unknown>): RunDocument {
     tables,
     checks,
     script,
+    metrics: reportMetrics(report.metrics),
   };
+}
+
+function reportMetrics(value: unknown): ReportedMetric[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter(item => item && typeof item === 'object')
+    .map(item => {
+      const metric = item as { label?: unknown; value?: unknown };
+      return { label: text(metric.label), value: text(metric.value) };
+    })
+    .filter(metric => metric.label && metric.value);
 }
 
 function escapeCell(value: string): string {
@@ -259,18 +287,54 @@ export function documentMarkdown(document: RunDocument): string {
   return parts.join('\n\n');
 }
 
-export function documentApa(document: RunDocument): string {
+/** A table as the style shows it: p values, decimals and headings re-printed, no re-run. */
+export function styledTable(
+  table: RunTable,
+  style: OutputStyleId | string,
+  options: { decimals?: number | null } = {}
+): RunTable {
+  const st = getOutputStyle(style);
+  const rows = restylePValueCells(
+    roundCells(table.rows, table.columns, options.decimals),
+    table.columns,
+    st
+  );
+  return { ...table, columns: restyleColumnHeaders(table.columns, st), rows };
+}
+
+/** The plain-text copy of a result in an academic style: captions, tables, sentence, references. */
+export function documentStyled(
+  document: RunDocument,
+  style: OutputStyleId | string = DEFAULT_OUTPUT_STYLE,
+  options: {
+    decimals?: number | null;
+    references?: boolean;
+    sentence?: boolean;
+    today?: Date;
+  } = {}
+): string {
+  const st = getOutputStyle(style);
   const parts = [document.title];
   document.tables.forEach((table, index) => {
-    parts.push(
-      `Table ${index + 1}`,
-      table.title,
-      table.columns.join('\t'),
-      ...table.rows.map(row => row.join('\t'))
-    );
+    const shown = styledTable(table, st.id, options);
+    const [label, title] = tableCaption(st, index + 1, shown.title);
+    parts.push(label, title, shown.columns.join('\t'), ...shown.rows.map(row => row.join('\t')));
   });
-  if (document.summary) parts.push(`Note. ${document.summary}`);
+  const reported =
+    options.sentence === false
+      ? ''
+      : reportedResultFromMetrics(document.metrics, st, { decimals: options.decimals });
+  if (reported) parts.push(reported);
+  if (document.summary) parts.push(`${st.notePrefix} ${restyleProseP(document.summary, st)}`);
+  if (options.references !== false && document.tables.length) {
+    const section = referenceSection(st, options.today);
+    parts.push(section.heading, ...section.lines);
+  }
   return parts.filter(Boolean).join('\n');
+}
+
+export function documentApa(document: RunDocument): string {
+  return documentStyled(document, 'apa7', { references: false });
 }
 
 export type ReportPinBar = { label: string; percent: number };

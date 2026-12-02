@@ -1,5 +1,7 @@
 'use client';
 
+import { saveProjectOutputStyle } from '@/lib/output-preferences';
+import { outputStyleSwitchedNote, parseOutputStyleRequest } from '@/lib/output-styles';
 import Link from 'next/link';
 import { MessageSquare } from 'lucide-react';
 import { recipesUsedLines } from '@/lib/recipe-instructions';
@@ -585,11 +587,36 @@ export function useAgentThread({
           ? 1
           : 0);
       const recover = () => loadSavedTurn(text, nextMode, alreadyAnswered);
+      const styleAsk = parseOutputStyleRequest(text);
       const updateDeckAsk = asksPowerpointUpdateInPlace(text);
       const reshapeAsk = updateDeckAsk ? null : parseReportReshapeRequest(text);
       const reshapeFileId = datasetIdRef.current;
       const reshapePins = reportPinsRef.current;
       try {
+        // A style switch changes how results print. It never re-runs an analysis or reaches the model.
+        if (styleAsk) {
+          saveProjectOutputStyle(styleAsk, projectId || null);
+          const switched = outputStyleSwitchedNote(styleAsk);
+          shown(() => {
+            setAnswer(switched);
+            setApproving(false);
+            setPlan(null);
+            setTurn(null);
+            setSteps([]);
+            setNextSteps([]);
+            setDownloads([]);
+            setAttachments([]);
+            setStatus(null);
+          });
+          publish({
+            running: false,
+            status: null,
+            answer: switched,
+            steps: [],
+            sessionId: sessionRef.current,
+          });
+          return true;
+        }
         // FT: update-in-place is out of scope — say so, do not reshape or invent UI.
         if (updateDeckAsk) {
           shown(() => {

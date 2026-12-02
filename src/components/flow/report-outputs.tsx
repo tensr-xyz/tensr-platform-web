@@ -13,12 +13,14 @@ import { OutputPage } from '@/components/flow/output-page';
 import { savePin, useProjectPins } from '@/components/flow/report-pins';
 import { downloadExport } from '@/components/flow/survey-screens';
 import {
-  documentApa,
   documentCsv,
   documentMarkdown,
+  documentStyled,
   pinStory,
   runDocument,
 } from '@/components/flow/run-document';
+import { useOutputStyle } from '@/hooks/use-output-style';
+import { OUTPUT_STYLES } from '@/lib/output-styles';
 import { resultViewFromToolResults } from '@/components/flow/result-tables';
 import {
   baseCount,
@@ -81,6 +83,7 @@ export function ReportOutputs({
   ready?: boolean;
 }) {
   const queryClient = useQueryClient();
+  const [outputStyle] = useOutputStyle(projectId);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('all');
   const [oldest, setOldest] = useState(false);
@@ -236,7 +239,7 @@ export function ReportOutputs({
     setExportError('');
     void downloadExport(`/datasets/reports/pipeline/export?format=${format}`, filename, {
       method: 'POST',
-      body: JSON.stringify({ run_id: selectedId }),
+      body: JSON.stringify({ run_id: selectedId, style: outputStyle }),
     }).catch(err =>
       setExportError(err instanceof Error ? err.message : 'Could not export this analysis')
     );
@@ -249,7 +252,12 @@ export function ReportOutputs({
     if (format === 'csv') downloadText(`${stem}.csv`, documentCsv(document), 'text/csv');
     else if (format === 'md')
       downloadText(`${stem}.md`, documentMarkdown(document), 'text/markdown');
-    else downloadText(`${stem}-apa.txt`, documentApa(document), 'text/plain');
+    else
+      downloadText(
+        `${stem}-${outputStyle}.txt`,
+        documentStyled(document, outputStyle),
+        'text/plain'
+      );
   };
 
   if (opened && detailPhase === 'error') {
@@ -530,7 +538,7 @@ export function ReportOutputs({
                     disabled={!detail}
                     onClick={() => downloadLocal('apa')}
                   >
-                    APA 7
+                    {OUTPUT_STYLES[outputStyle].label}
                   </Button>
                 </div>
                 {exportError && detailPhase !== 'error' ? (

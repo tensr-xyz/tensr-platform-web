@@ -12781,6 +12781,39 @@ a.chat-result-top {
 .xp-page[data-style='plain'] {
   font-family: var(--font);
 }
+.xp-page[data-style='spss'] {
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 13px;
+}
+
+.xp-page[data-style='harvard'] .xp-number,
+.xp-page[data-style='mla'] .xp-number,
+.xp-page[data-style='chicago'] .xp-number {
+  margin-bottom: 8px !important;
+}
+
+.xp-page[data-style='spss'] .xp-number {
+  font-weight: var(--weight-regular);
+  margin-bottom: 8px !important;
+}
+
+.xp-page table[data-rules='grid'],
+.xp-page table[data-rules='grid'] th,
+.xp-page table[data-rules='grid'] td {
+  border: 1px solid #1b1c1a;
+}
+
+.xp-refs {
+  margin-top: 14px;
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.xp-refs p {
+  margin-top: 4px;
+  padding-left: 1.5em;
+  text-indent: -1.5em;
+}
 
 .xp-note {
   margin-top: 10px !important;

@@ -1,4 +1,13 @@
 import type { AnalysisReportTable } from '@/lib/analysis-report-types';
+import {
+  getOutputStyle,
+  isItalicHeader,
+  restyleColumnHeaders,
+  restylePValueCells,
+  roundCells,
+  tableCaption,
+  type OutputStyleId,
+} from '@/lib/output-styles';
 
 /** Rich HTML table for Word/Docs — APA horizontal rules only. */
 export function tableToApaHtml(table: AnalysisReportTable): string {
@@ -40,9 +49,15 @@ function escapeHtml(s: string): string {
 
 export async function copyTableRich(
   table: AnalysisReportTable,
-  plainTsv: string
+  plainTsv: string,
+  styleId?: OutputStyleId | string
 ): Promise<boolean> {
-  const html = tableToApaHtml(table);
+  const html = styleId
+    ? tableToStyledHtml(
+        { ...table, title: table.apa_title || table.title, notes: table.notes },
+        styleId
+      )
+    : tableToApaHtml(table);
   try {
     if (typeof ClipboardItem !== 'undefined') {
       await navigator.clipboard.write([
@@ -62,4 +77,60 @@ export async function copyTableRich(
   } catch {
     return false;
   }
+}
+
+type StyledTableInput = {
+  title: string;
+  columns: string[];
+  rows: string[][];
+  notes?: string[];
+};
+
+/** Rich HTML table in an academic style: caption, rules or grid, italic symbols, p format. */
+export function tableToStyledHtml(
+  table: StyledTableInput,
+  styleId: OutputStyleId | string,
+  options: { number?: string | number; decimals?: number | null; note?: string } = {}
+): string {
+  const st = getOutputStyle(styleId);
+  const columns = restyleColumnHeaders(table.columns, st);
+  const rows = restylePValueCells(
+    roundCells(table.rows, table.columns, options.decimals),
+    table.columns,
+    st
+  );
+  const [label, caption] = tableCaption(st, options.number ?? 1, table.title);
+  const grid = st.tableRules === 'grid';
+  const font = `font-family:${st.font},${st.font === 'Arial' ? 'Helvetica,sans-serif' : 'serif'};font-size:${st.fontSizePt - 1}pt;`;
+  const rule = '1.5pt solid #000';
+  const cellBorder = grid ? 'border:1px solid #000;' : 'border:none;';
+  const head = columns
+    .map((column, index) => {
+      const shown = isItalicHeader(column, st)
+        ? `<i>${escapeHtml(column)}</i>`
+        : escapeHtml(column);
+      const rules = grid ? '' : `border-top:${rule};border-bottom:${rule};`;
+      return `<th style="${cellBorder}${rules}padding:4px 8px;text-align:${index === 0 ? 'left' : 'center'};font-weight:${grid ? 'bold' : 'normal'};">${shown}</th>`;
+    })
+    .join('');
+  const body = rows
+    .map((row, rowIndex) => {
+      const last = rowIndex === rows.length - 1 && !grid ? `border-bottom:${rule};` : '';
+      return `<tr>${row
+        .map(
+          (cell, index) =>
+            `<td style="${cellBorder}${last}padding:4px 8px;text-align:${index === 0 ? 'left' : 'right'};">${escapeHtml(cell)}</td>`
+        )
+        .join('')}</tr>`;
+    })
+    .join('');
+  const noteText = options.note ?? table.notes?.join(' ') ?? '';
+  const note = noteText
+    ? `<p style="${font}margin:8px 0 0 0;"><i>${escapeHtml(st.notePrefix)}</i> ${escapeHtml(noteText)}</p>`
+    : '';
+  const labelHtml = st.caption === 'apa' ? `<b>${escapeHtml(label)}</b>` : escapeHtml(label);
+  const captionHtml = caption
+    ? `<p style="${font}font-style:italic;margin:0 0 8px 0;">${escapeHtml(caption)}</p>`
+    : '';
+  return `<div><p style="${font}margin:0 0 2px 0;">${labelHtml}</p>${captionHtml}<table style="border-collapse:collapse;${font}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>${note}</div>`;
 }

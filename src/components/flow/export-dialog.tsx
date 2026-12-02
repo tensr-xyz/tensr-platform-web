@@ -14,6 +14,20 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { ChoiceSelect } from '@/components/ui/select';
+import { tableToStyledHtml } from '@/utils/apa-clipboard';
+import { loadOutputStyle, saveProjectOutputStyle } from '@/lib/output-preferences';
+import {
+  OUTPUT_STYLES,
+  OUTPUT_STYLE_ORDER,
+  getOutputStyle,
+  referenceSection,
+  reportedResultFromMetrics,
+  resolveOutputStyleId,
+  restyleProseP,
+  styleChartSvg,
+  tableCaption,
+  type OutputStyleId,
+} from '@/lib/output-styles';
 import { downloadExport } from '@/components/flow/survey-screens';
 import { exportDatasetSavAndSps } from '@/lib/dataset-data-export';
 import { flowJson } from '@/lib/flow-api';
@@ -36,7 +50,8 @@ import {
   type ReportExportPage,
 } from '@/lib/office-deck-job';
 import {
-  documentApa,
+  documentStyled,
+  styledTable,
   documentCsv,
   documentMarkdown,
   type RunDocument,
@@ -55,11 +70,26 @@ export function pipelineExportPayload(args: {
 }): string {
   return JSON.stringify({
     run_ids: args.runIds,
-    style: args.style || 'apa',
+    style: args.style || 'apa7',
     include_methods: args.includeMethods !== false,
     live_link: args.liveLink || '',
     project_id: args.projectId || '',
   });
+}
+
+/** The style picker's options: the five academic styles, then the house templates. */
+function styleOptions(houseTemplates: boolean): { value: string; label: string }[] {
+  const academicOptions = OUTPUT_STYLE_ORDER.map(id => ({
+    value: id,
+    label: OUTPUT_STYLES[id].label,
+  }));
+  return houseTemplates
+    ? [
+        ...academicOptions,
+        { value: 'client', label: 'Client template' },
+        { value: 'plain', label: 'Plain' },
+      ]
+    : academicOptions;
 }
 
 function downloadText(filename: string, contents: string, type: string) {
@@ -753,11 +783,13 @@ export function ExportDialog({
   kind,
   title,
   document,
-  svg,
+  svg: rawSvg,
   runIds,
   onClose,
   datasetId,
   projectId,
+  initialStyle,
+  styleProjectId,
 }: {
   kind: ExportKind;
   title: string;
@@ -767,6 +799,10 @@ export function ExportDialog({
   onClose: () => void;
   datasetId?: string;
   projectId?: string;
+  /** The style this result is already shown in. Falls back to the project's style. */
+  initialStyle?: OutputStyleId;
+  /** Project whose style is read and saved, when the export must not load that project's brief. */
+  styleProjectId?: string;
 }) {
   // The file's columns are usually already held by the screen behind the dialog.
   const queryClient = useOptionalQueryClient();
@@ -775,8 +811,30 @@ export function ExportDialog({
   const [caption, setCaption] = useState(title);
   const [busy, setBusy] = useState('');
   const [saved, setSaved] = useState('');
-  const [choice, setChoice] = useState(kind === 'chart' && svg ? 'copy-image' : 'copy-table');
-  const [style, setStyle] = useState<'apa' | 'client' | 'plain'>('apa');
+  const [choice, setChoice] = useState(kind === 'chart' && rawSvg ? 'copy-image' : 'copy-table');
+  const [academic, setAcademic] = useState<OutputStyleId>(
+    () => initialStyle ?? loadOutputStyle(styleProjectId ?? projectId)
+  );
+  const [projectStyle, setProjectStyle] = useState<OutputStyleId>(() =>
+    loadOutputStyle(styleProjectId ?? projectId)
+  );
+  const [template, setTemplate] = useState<'apa' | 'client' | 'plain'>('apa');
+  const [decimals, setDecimals] = useState<number | null>(null);
+  const [grayscale, setGrayscale] = useState(false);
+  // The style the file is written in: an academic style, or the client or plain house template.
+  const style: string = template === 'apa' ? academic : template;
+  const st = template === 'apa' ? getOutputStyle(academic) : null;
+  const svg = rawSvg && st ? styleChartSvg(rawSvg, st, { grayscale }) : rawSvg;
+  const pickStyle = (value: string) => {
+    const id = resolveOutputStyleId(value);
+    if (id) {
+      setAcademic(id);
+      setTemplate('apa');
+      setItalics(OUTPUT_STYLES[id].italicSymbols);
+    } else {
+      setTemplate(value === 'client' ? 'client' : 'plain');
+    }
+  };
   const [number, setNumber] = useState('1');
   const [italics, setItalics] = useState(true);
   const [withNote, setWithNote] = useState(kind === 'chart' || Boolean(document.summary));
@@ -1179,8 +1237,8 @@ export function ExportDialog({
                       <Button
                         key={item}
                         type="button"
-                        data-active={style === item}
-                        onClick={() => setStyle(item)}
+                        data-active={template === item}
+                        onClick={() => setTemplate(item)}
                       >
                         {item === 'apa'
                           ? 'Research report'
@@ -1190,6 +1248,18 @@ export function ExportDialog({
                       </Button>
                     ))}
                   </div>
+                  {template === 'apa' ? (
+                    <label className="xp-field">
+                      <span>Citation style</span>
+                      <ChoiceSelect
+                        aria-label="Citation style"
+                        className="flow-input"
+                        value={academic}
+                        onValueChange={pickStyle}
+                        options={styleOptions(false)}
+                      />
+                    </label>
+                  ) : null}
                 </>
               )}
               <div className="xr-toggles">
@@ -1583,14 +1653,28 @@ export function ExportDialog({
     soon?: boolean;
     run?: () => Promise<void> | void;
   };
-  const table = current.tables[0];
-  const tableHtml = table
-    ? `<table><caption>${caption}</caption><tr>${table.columns
-        .map(column => `<th>${column}</th>`)
-        .join('')}</tr>${table.rows
-        .map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join('')}</tr>`)
-        .join('')}</table>`
-    : '';
+  // The same result in the chosen style: p values, decimals and headings re-printed, no re-run.
+  const styled = st
+    ? {
+        ...current,
+        summary: withNote ? restyleProseP(current.summary, st) : '',
+        tables: current.tables.map(item => styledTable(item, st.id, { decimals })),
+      }
+    : current;
+  const reported = st ? reportedResultFromMetrics(current.metrics, st, { decimals }) : '';
+  const table = styled.tables[0];
+  const tableHtml = !table
+    ? ''
+    : st
+      ? tableToStyledHtml(table, st.id, {
+          number,
+          note: withNote ? [reported, styled.summary].filter(Boolean).join(' ') : '',
+        })
+      : `<table><caption>${caption}</caption><tr>${table.columns
+          .map(column => `<th>${column}</th>`)
+          .join('')}</tr>${table.rows
+          .map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join('')}</tr>`)
+          .join('')}</table>`;
   const copies: Choice[] = [
     ...(svg ? [{ id: 'copy-image', label: 'Copy as image', ext: '' }] : []),
     {
@@ -1599,7 +1683,12 @@ export function ExportDialog({
       ext: '',
       note: 'Pastes into Word, PowerPoint, Excel, Google Docs or Slides',
       run: async () => {
-        const plain = documentMarkdown(current);
+        const plain = st
+          ? documentStyled({ ...current, summary: withNote ? current.summary : '' }, st.id, {
+              decimals,
+              sentence: withNote,
+            })
+          : documentMarkdown(current);
         if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
           await navigator.clipboard.write([
             new ClipboardItem({
@@ -1661,19 +1750,31 @@ export function ExportDialog({
       id: 'csv',
       label: 'CSV',
       ext: '.csv',
-      run: () => downloadText(`${stem}.csv`, documentCsv(current), 'text/csv'),
+      run: () => downloadText(`${stem}.csv`, documentCsv(styled), 'text/csv'),
     },
     {
       id: 'md',
       label: 'Markdown',
       ext: '.md',
-      run: () => downloadText(`${stem}.md`, documentMarkdown(current), 'text/markdown'),
+      run: () => downloadText(`${stem}.md`, documentMarkdown(styled), 'text/markdown'),
     },
     {
       id: 'apa',
-      label: 'APA text',
+      label: `${(st ?? OUTPUT_STYLES.apa7).label} text`,
       ext: '.txt',
-      run: () => downloadText(`${stem}-apa.txt`, documentApa(current), 'text/plain'),
+      run: () =>
+        downloadText(
+          `${stem}-${(st ?? OUTPUT_STYLES.apa7).id}.txt`,
+          documentStyled(
+            { ...current, summary: withNote ? current.summary : '' },
+            (st ?? OUTPUT_STYLES.apa7).id,
+            {
+              decimals,
+              sentence: withNote,
+            }
+          ),
+          'text/plain'
+        ),
     },
   ];
   const all = [...copies, ...downloads];
@@ -1724,18 +1825,25 @@ export function ExportDialog({
           </RadioGroup>
           <div className="xp-col xp-style">
             <span className="xp-label">Style</span>
-            <div className="xp-segment">
-              {(['apa', 'client', 'plain'] as const).map(item => (
-                <Button
-                  key={item}
-                  type="button"
-                  data-active={style === item}
-                  onClick={() => setStyle(item)}
-                >
-                  {item === 'apa' ? 'APA 7' : item === 'client' ? 'Client template' : 'Plain'}
-                </Button>
-              ))}
-            </div>
+            <ChoiceSelect
+              aria-label="Style"
+              className="flow-input"
+              value={style}
+              onValueChange={pickStyle}
+              options={styleOptions(true)}
+            />
+            {st && (styleProjectId ?? projectId) && academic !== projectStyle ? (
+              <Button
+                className="flow-btn"
+                type="button"
+                onClick={() => {
+                  saveProjectOutputStyle(academic, styleProjectId ?? projectId);
+                  setProjectStyle(academic);
+                }}
+              >
+                Use {st.label} for this project
+              </Button>
+            ) : null}
             <label className="xp-field">
               <span>{kind === 'chart' ? 'Figure' : 'Table'} number</span>
               <Input value={number} onChange={event => setNumber(event.target.value)} />
@@ -1776,6 +1884,43 @@ export function ExportDialog({
                 </label>
               </>
             ) : null}
+            {kind === 'chart' ? (
+              <div className="xp-field">
+                <span>Colour</span>
+                <div className="xp-segment">
+                  <Button type="button" data-active={grayscale} onClick={() => setGrayscale(true)}>
+                    Greyscale
+                  </Button>
+                  <Button
+                    type="button"
+                    data-active={!grayscale}
+                    onClick={() => setGrayscale(false)}
+                  >
+                    Colour
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <label className="xp-field">
+                <span>Decimals</span>
+                <ChoiceSelect
+                  aria-label="Decimals"
+                  className="flow-input"
+                  value={decimals === null ? '' : String(decimals)}
+                  onValueChange={value => setDecimals(value === '' ? null : Number(value))}
+                  options={[
+                    {
+                      value: '',
+                      label: `${(st ?? OUTPUT_STYLES.apa7).label} default (${(st ?? OUTPUT_STYLES.apa7).defaultDecimals})`,
+                    },
+                    ...[0, 1, 2, 3, 4].map(places => ({
+                      value: String(places),
+                      label: String(places),
+                    })),
+                  ]}
+                />
+              </label>
+            )}
             <label className="xp-toggle" hidden={kind === 'chart'}>
               <span>
                 <strong>Italicise statistics</strong>
@@ -1791,7 +1936,7 @@ export function ExportDialog({
               <label className="xp-toggle">
                 <span>
                   <strong>Results sentence</strong>
-                  <span>APA write-up for your results section</span>
+                  <span>{(st ?? OUTPUT_STYLES.apa7).label} write-up for your results section</span>
                 </span>
                 <Switch
                   checked={withNote}
@@ -1807,25 +1952,43 @@ export function ExportDialog({
                   onChange={event => setNote(event.target.value)}
                 />
               ) : null}
+              {st && withNote && note && restyleProseP(note, st) !== note ? (
+                <Button
+                  className="flow-btn"
+                  type="button"
+                  onClick={() => setNote(restyleProseP(note, st))}
+                >
+                  Print p values as {st.label}
+                </Button>
+              ) : null}
             </div>
           </div>
           <div className="xp-col xp-preview">
             <div className="xp-preview-head">
-              <span>
-                Preview · {style === 'plain' ? 'plain' : style === 'client' ? 'client' : 'APA 7'}
-              </span>
+              <span>Preview · {st ? st.label : style === 'client' ? 'client' : 'plain'}</span>
               <span>100%</span>
             </div>
             <div className="xp-page" data-style={style} data-italics={italics || undefined}>
-              <p className="xp-number">
-                {kind === 'chart' ? 'Figure' : 'Table'} {number}
-              </p>
-              <p className="xp-title">{caption}</p>
+              {st && kind !== 'chart' ? (
+                <>
+                  <p className="xp-number">{tableCaption(st, number, caption)[0]}</p>
+                  {tableCaption(st, number, caption)[1] ? (
+                    <p className="xp-title">{tableCaption(st, number, caption)[1]}</p>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  <p className="xp-number">
+                    {kind === 'chart' ? 'Figure' : 'Table'} {number}
+                  </p>
+                  <p className="xp-title">{caption}</p>
+                </>
+              )}
               {svg && kind === 'chart' ? (
                 <div className="xp-figure" dangerouslySetInnerHTML={{ __html: svg }} />
               ) : null}
               {table && kind !== 'chart' ? (
-                <table>
+                <table data-rules={st?.tableRules}>
                   <thead>
                     <tr>
                       {table.columns.map(column => (
@@ -1844,10 +2007,31 @@ export function ExportDialog({
                   </tbody>
                 </table>
               ) : null}
+              {withNote && reported ? (
+                <p
+                  className="xp-note xp-reported"
+                  data-testid="export-reported-result"
+                  dangerouslySetInnerHTML={{
+                    __html: reportedResultFromMetrics(current.metrics, st, {
+                      decimals,
+                      markup: 'html',
+                    }),
+                  }}
+                />
+              ) : null}
               {withNote && note ? (
                 <p className="xp-note">
-                  <em>Note.</em> {note}
+                  <em>{(st ?? OUTPUT_STYLES.apa7).notePrefix}</em>{' '}
+                  {st ? restyleProseP(note, st) : note}
                 </p>
+              ) : null}
+              {st && table ? (
+                <div className="xp-refs" data-testid="export-references">
+                  <strong>{referenceSection(st).heading}</strong>
+                  {referenceSection(st).lines.map(line => (
+                    <p key={line}>{line}</p>
+                  ))}
+                </div>
               ) : null}
             </div>
           </div>

@@ -1,4 +1,11 @@
+import {
+  DEFAULT_OUTPUT_STYLE,
+  resolveOutputStyleId,
+  type OutputStyleId,
+} from '@/lib/output-styles';
+
 const STORAGE_KEY = 'tensr.outputPreferences';
+const STYLE_KEY = 'tensr.outputStyle';
 
 export type OutputPreferences = {
   apaFormat: boolean;
@@ -70,4 +77,65 @@ export function outputPreferencesToBody(prefs: OutputPreferences): Record<string
     apaFormat: prefs.apaFormat,
     includeCharts: prefs.includeCharts,
   };
+}
+
+type StoredStyles = { fallback?: string; projects?: Record<string, string> };
+
+function readStyles(): StoredStyles {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(STYLE_KEY);
+    return raw ? (JSON.parse(raw) as StoredStyles) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The academic style for a project. APA 7 until someone picks another. */
+export function loadOutputStyle(projectId?: string | null): OutputStyleId {
+  const stored = readStyles();
+  const own = projectId ? stored.projects?.[projectId] : undefined;
+  return resolveOutputStyleId(own) ?? resolveOutputStyleId(stored.fallback) ?? DEFAULT_OUTPUT_STYLE;
+}
+
+/** Make a style the default for a project (or for every project when none is named). */
+export function saveOutputStyle(style: OutputStyleId, projectId?: string | null): void {
+  if (typeof window === 'undefined') return;
+  const stored = readStyles();
+  const next: StoredStyles = projectId
+    ? { ...stored, projects: { ...(stored.projects ?? {}), [projectId]: style } }
+    : { ...stored, fallback: style };
+  window.localStorage.setItem(STYLE_KEY, JSON.stringify(next));
+  window.dispatchEvent(new Event(OUTPUT_PREFERENCES_EVENT));
+}
+
+/** Save a project's style here and on the project, so it follows the person to another device. */
+export function saveProjectOutputStyle(style: OutputStyleId, projectId?: string | null): void {
+  saveOutputStyle(style, projectId);
+  if (!projectId || typeof fetch === 'undefined') return;
+  void import('@/lib/flow-api')
+    .then(({ flowJson }) =>
+      flowJson(`/api/projects/${projectId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ output_style: style }),
+      })
+    )
+    .catch(() => undefined);
+}
+
+/** Adopt the style the project carries on the server, once it has loaded. */
+export function adoptProjectOutputStyle(projectId: string, serverStyle: unknown): void {
+  const id = resolveOutputStyleId(serverStyle);
+  if (!id || typeof window === 'undefined') return;
+  const stored = readStyles();
+  const own = resolveOutputStyleId(stored.projects?.[projectId]);
+  // A project that never chose a style reads APA 7 from the server; keep a local choice over it.
+  if (own === id || (id === DEFAULT_OUTPUT_STYLE && own)) return;
+  saveOutputStyle(id, projectId);
+}
+
+/** The project the person is looking at, from the address, for screens that have no project prop. */
+export function projectIdFromLocation(): string | null {
+  if (typeof window === 'undefined') return null;
+  return window.location.pathname.match(/\/flow\/p\/([^/]+)/)?.[1] ?? null;
 }

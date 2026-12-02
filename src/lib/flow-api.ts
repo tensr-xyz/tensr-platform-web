@@ -11,6 +11,7 @@ export type FlowProject = {
   active_dataset_id?: string | null;
   ai_enabled?: boolean;
   ai_settings?: Record<string, unknown>;
+  output_style?: string;
 };
 
 export async function flowFetch(path: string, init?: RequestInit): Promise<Response> {
