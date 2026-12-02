@@ -686,4 +686,403 @@ describe('ReportEditor formatting', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate page' }));
     await waitFor(() => expect(screen.getByLabelText(/Page 2: Finding \(copy\)/)).toBeTruthy());
   });
+
+  describe('layout tools', () => {
+    async function ready() {
+      renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+      expect(await screen.findByRole('toolbar', { name: 'Report formatting' })).toBeTruthy();
+      return screen.getByLabelText('Finding') as HTMLElement;
+    }
+
+    function objectEl(text: string) {
+      return screen.getByText(text).closest('.report-editor-object') as HTMLElement;
+    }
+
+    function stubPageBox(page: HTMLElement) {
+      page.getBoundingClientRect = () =>
+        ({
+          left: 0,
+          top: 0,
+          width: 1000,
+          height: 500,
+          right: 1000,
+          bottom: 500,
+          x: 0,
+          y: 0,
+        }) as DOMRect;
+    }
+
+    function pointer(
+      target: Element | Window,
+      type: string,
+      init: Record<string, number | boolean>
+    ) {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, ...init });
+      fireEvent(target, event);
+    }
+
+    it('drags an object by its position and writes the new frame to the arrange fields', async () => {
+      const page = await ready();
+      stubPageBox(page);
+      const box = objectEl('Second box');
+      pointer(box, 'pointerdown', { clientX: 300, clientY: 250 });
+      pointer(window, 'pointermove', { clientX: 400, clientY: 300 });
+      pointer(window, 'pointerup', { clientX: 400, clientY: 300 });
+      const inspector = screen.getByLabelText('Object inspector');
+      // 100px of 1000 = +10% across, 50px of 500 = +10% down, from 10% / 40%.
+      await waitFor(() => {
+        expect(
+          (within(inspector).getByLabelText('Left (% of page)') as HTMLInputElement).value
+        ).toBe('20');
+        expect(
+          (within(inspector).getByLabelText('Top (% of page)') as HTMLInputElement).value
+        ).toBe('50');
+      });
+    });
+
+    it('resizes from a handle and keeps the opposite corner still', async () => {
+      const page = await ready();
+      stubPageBox(page);
+      fireEvent.click(screen.getByText('Second box'));
+      const handle = page.querySelector('.report-editor-handle[data-handle="se"]') as HTMLElement;
+      expect(handle).toBeTruthy();
+      pointer(handle, 'pointerdown', { clientX: 700, clientY: 300 });
+      pointer(window, 'pointermove', { clientX: 800, clientY: 300 });
+      pointer(window, 'pointerup', { clientX: 800, clientY: 300 });
+      const inspector = screen.getByLabelText('Object inspector');
+      await waitFor(() => {
+        expect(
+          (within(inspector).getByLabelText('Width (% of page)') as HTMLInputElement).value
+        ).toBe('70');
+      });
+      expect((within(inspector).getByLabelText('Left (% of page)') as HTMLInputElement).value).toBe(
+        '10'
+      );
+    });
+
+    it('edits exact position from the arrange fields and keeps the object on the page', async () => {
+      await ready();
+      fireEvent.click(screen.getByText('Second box'));
+      const inspector = screen.getByLabelText('Object inspector');
+      fireEvent.change(within(inspector).getByLabelText('Left (% of page)'), {
+        target: { value: '95' },
+      });
+      await waitFor(() => {
+        const left = Number(
+          (within(inspector).getByLabelText('Left (% of page)') as HTMLInputElement).value
+        );
+        const width = Number(
+          (within(inspector).getByLabelText('Width (% of page)') as HTMLInputElement).value
+        );
+        expect(left + width).toBeLessThanOrEqual(100);
+      });
+    });
+
+    it('selects several with shift, aligns them, and shows the count', async () => {
+      await ready();
+      fireEvent.click(screen.getByText('Awareness is up'));
+      pointer(objectEl('Second box'), 'pointerdown', { clientX: 10, clientY: 10, shiftKey: true });
+      pointer(window, 'pointerup', { clientX: 10, clientY: 10 });
+      const inspector = screen.getByLabelText('Object inspector');
+      expect(await within(inspector).findByText('2 objects selected')).toBeTruthy();
+      expect(within(inspector).getByRole('button', { name: 'Align left' })).toBeTruthy();
+      expect(
+        (within(inspector).getByRole('button', { name: 'Space across' }) as HTMLButtonElement)
+          .disabled
+      ).toBe(true);
+      fireEvent.click(within(inspector).getByRole('button', { name: 'Align right' }));
+      expect(within(inspector).getByText('2 objects selected')).toBeTruthy();
+    });
+
+    it('deletes, hides and restores objects from the keyboard and the page panel', async () => {
+      const page = await ready();
+      fireEvent.click(screen.getByText('Second box'));
+      fireEvent.keyDown(window, { key: 'Backspace' });
+      await waitFor(() => expect(within(page).queryByText('Second box')).toBeNull());
+
+      fireEvent.click(screen.getByText('Awareness is up'));
+      fireEvent.keyDown(window, { key: 'h', metaKey: true, shiftKey: true });
+      await waitFor(() => expect(within(page).queryByText('Awareness is up')).toBeNull());
+      const inspector = screen.getByLabelText('Object inspector');
+      fireEvent.click(await within(inspector).findByRole('button', { name: 'Show text' }));
+      expect(await within(page).findByText('Awareness is up')).toBeTruthy();
+    });
+
+    it('copies, pastes and duplicates with shortcuts, and nudges with arrows', async () => {
+      const page = await ready();
+      fireEvent.click(screen.getByText('Second box'));
+      fireEvent.keyDown(window, { key: 'c', metaKey: true });
+      fireEvent.keyDown(window, { key: 'v', metaKey: true });
+      await waitFor(() => expect(within(page).getAllByText('Second box').length).toBe(2));
+      fireEvent.keyDown(window, { key: 'd', ctrlKey: true });
+      await waitFor(() => expect(within(page).getAllByText('Second box').length).toBe(3));
+      const inspector = screen.getByLabelText('Object inspector');
+      const before = (within(inspector).getByLabelText('Left (% of page)') as HTMLInputElement)
+        .value;
+      fireEvent.keyDown(window, { key: 'ArrowRight', shiftKey: true });
+      await waitFor(() =>
+        expect(
+          Number((within(inspector).getByLabelText('Left (% of page)') as HTMLInputElement).value)
+        ).toBeGreaterThan(Number(before))
+      );
+    });
+
+    it('ignores shortcuts while typing in a field', async () => {
+      const page = await ready();
+      fireEvent.click(screen.getByText('Second box'));
+      const inspector = screen.getByLabelText('Object inspector');
+      const field = within(inspector).getByLabelText('Left (% of page)');
+      fireEvent.keyDown(field, { key: 'Backspace' });
+      expect(within(page).getByText('Second box')).toBeTruthy();
+    });
+
+    it('searches the right-click menu and inserts shapes by keyword', async () => {
+      const page = await ready();
+      fireEvent.contextMenu(page);
+      const menu = await screen.findByRole('menu', { name: 'Actions' });
+      const search = within(menu).getByLabelText('Search actions');
+      // Delete needs a selection, so it is listed but greyed on a blank page.
+      fireEvent.change(search, { target: { value: 'delete' } });
+      expect(
+        (within(menu).getByRole('menuitem', { name: /Delete/ }) as HTMLButtonElement).disabled
+      ).toBe(true);
+      fireEvent.change(search, { target: { value: 'oval' } });
+      expect(within(menu).getAllByRole('menuitem').length).toBe(1);
+      fireEvent.keyDown(search, { key: 'Enter' });
+      await waitFor(() =>
+        expect(page.querySelector('.report-editor-object[data-kind="shape"]')).toBeTruthy()
+      );
+      expect(page.querySelector('.report-editor-shape[data-shape="ellipse"]')).toBeTruthy();
+      expect(screen.queryByRole('menu', { name: 'Actions' })).toBeNull();
+    });
+
+    it('opens the object menu on right-click with that object selected', async () => {
+      await ready();
+      fireEvent.contextMenu(objectEl('Second box'));
+      const menu = await screen.findByRole('menu', { name: 'Actions' });
+      expect(
+        (within(menu).getByRole('menuitem', { name: /^Duplicate(?! page)/ }) as HTMLButtonElement)
+          .disabled
+      ).toBe(false);
+      fireEvent.click(within(menu).getByRole('menuitem', { name: /Hide object/ }));
+      await waitFor(() => expect(screen.queryByText('Second box')).toBeNull());
+    });
+
+    it('inserts an image from a web address and refuses anything else', async () => {
+      const page = await ready();
+      fireEvent.click(screen.getByRole('button', { name: 'Image' }));
+      const input = await screen.findByLabelText('Image web address');
+      fireEvent.change(input, { target: { value: 'javascript:alert(1)' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Insert image' }));
+      expect(await screen.findByText(/starts with https/)).toBeTruthy();
+      expect(page.querySelector('img.report-editor-image')).toBeNull();
+      fireEvent.change(input, { target: { value: 'https://example.com/logo.png' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Insert image' }));
+      await waitFor(() =>
+        expect(
+          (page.querySelector('img.report-editor-image') as HTMLImageElement | null)?.getAttribute(
+            'src'
+          )
+        ).toBe('https://example.com/logo.png')
+      );
+    });
+
+    it('zooms in steps, fits, toggles snap and full screen', async () => {
+      const page = await ready();
+      const zoomBar = screen.getByRole('group', { name: 'Zoom' });
+      fireEvent.click(within(zoomBar).getByRole('button', { name: 'Zoom in' }));
+      expect(within(zoomBar).getByText('125%')).toBeTruthy();
+      expect(page.style.width).toBe('1025px');
+      fireEvent.click(within(zoomBar).getByRole('button', { name: 'Zoom out' }));
+      fireEvent.click(within(zoomBar).getByRole('button', { name: 'Zoom out' }));
+      expect(within(zoomBar).getByText('75%')).toBeTruthy();
+      fireEvent.click(within(zoomBar).getByRole('button', { name: 'Fit' }));
+      expect(
+        within(zoomBar).getByRole('button', { name: 'Fit' }).getAttribute('aria-pressed')
+      ).toBe('true');
+
+      const snap = screen.getByRole('button', { name: 'Snap to grid' });
+      expect(snap.getAttribute('aria-pressed')).toBe('true');
+      fireEvent.click(snap);
+      expect(snap.getAttribute('aria-pressed')).toBe('false');
+
+      fireEvent.click(within(zoomBar).getByRole('button', { name: 'Full screen' }));
+      expect(document.querySelector('.report-editor')?.getAttribute('data-fullscreen')).toBe(
+        'true'
+      );
+      fireEvent.click(within(zoomBar).getByRole('button', { name: 'Exit full screen' }));
+      expect(document.querySelector('.report-editor')?.getAttribute('data-fullscreen')).toBeNull();
+    });
+
+    it('hides a page from the published version and groups pages into a section', async () => {
+      await ready();
+      fireEvent.click(screen.getByRole('button', { name: 'Add page' }));
+      fireEvent.click(await screen.findByRole('button', { name: /^Blank$/i }));
+      await waitFor(() => expect(screen.getByLabelText('Page 2: Page 2')).toBeTruthy());
+
+      fireEvent.contextMenu(screen.getByLabelText('Page 2: Page 2'));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Hide from published version' }));
+      await waitFor(() =>
+        expect(screen.getByLabelText('Page 2, hidden from published version: Page 2')).toBeTruthy()
+      );
+      expect(screen.getByText(/^Page 2 hidden from published version$/)).toBeTruthy();
+
+      fireEvent.contextMenu(screen.getByLabelText(/Page 2, hidden from published version/));
+      fireEvent.change(await screen.findByLabelText('New section name'), {
+        target: { value: 'Findings' },
+      });
+      fireEvent.keyDown(screen.getByLabelText('New section name'), { key: 'Enter' });
+      expect(await screen.findByText('Findings')).toBeTruthy();
+    });
+
+    it('filters the page list by title and by section', async () => {
+      await ready();
+      fireEvent.click(screen.getByRole('button', { name: 'Add page' }));
+      fireEvent.click(await screen.findByRole('button', { name: /^Blank$/i }));
+      await waitFor(() => expect(screen.getByLabelText('Page 2: Page 2')).toBeTruthy());
+      const search = screen.getByLabelText('Search pages');
+      fireEvent.change(search, { target: { value: 'finding' } });
+      expect(screen.queryByLabelText('Page 2: Page 2')).toBeNull();
+      expect(screen.getByLabelText('Page 1: Finding')).toBeTruthy();
+      fireEvent.change(search, { target: { value: 'zzz' } });
+      expect(screen.getByText(/No page matches/)).toBeTruthy();
+    });
+
+    it('reorders pages by dragging a thumbnail below another', async () => {
+      await ready();
+      fireEvent.click(screen.getByRole('button', { name: 'Add page' }));
+      fireEvent.click(await screen.findByRole('button', { name: /^Blank$/i }));
+      await waitFor(() => expect(screen.getByLabelText('Page 2: Page 2')).toBeTruthy());
+      const first = screen.getByLabelText('Page 1: Finding');
+      const second = screen.getByLabelText('Page 2: Page 2');
+      second.getBoundingClientRect = () =>
+        ({
+          top: 100,
+          height: 40,
+          left: 0,
+          width: 100,
+          right: 100,
+          bottom: 140,
+          x: 0,
+          y: 100,
+        }) as DOMRect;
+      first.getBoundingClientRect = () =>
+        ({
+          top: 0,
+          height: 40,
+          left: 0,
+          width: 100,
+          right: 100,
+          bottom: 40,
+          x: 0,
+          y: 0,
+        }) as DOMRect;
+      const data = { setData: jest.fn(), effectAllowed: '' };
+      fireEvent.dragStart(first, { dataTransfer: data });
+      // jsdom has no DragEvent, so send mouse events of the same type to carry clientY.
+      fireEvent(
+        second,
+        new MouseEvent('dragover', { bubbles: true, cancelable: true, clientY: 130 })
+      );
+      fireEvent(second, new MouseEvent('drop', { bubbles: true, cancelable: true, clientY: 130 }));
+      await waitFor(() => {
+        const thumbs = screen.getAllByRole('button', { name: /^Page \d/ });
+        expect(thumbs[0]?.getAttribute('aria-label')).toBe('Page 1: Page 2');
+        expect(thumbs[1]?.getAttribute('aria-label')).toBe('Page 2: Finding');
+      });
+
+      // Dropping on the upper half of a thumbnail puts the page before it.
+      const moved = screen.getByLabelText('Page 2: Finding');
+      const top = screen.getByLabelText('Page 1: Page 2');
+      top.getBoundingClientRect = () =>
+        ({
+          top: 0,
+          height: 40,
+          left: 0,
+          width: 100,
+          right: 100,
+          bottom: 40,
+          x: 0,
+          y: 0,
+        }) as DOMRect;
+      fireEvent.dragStart(moved, { dataTransfer: data });
+      fireEvent(top, new MouseEvent('dragover', { bubbles: true, cancelable: true, clientY: 5 }));
+      fireEvent(top, new MouseEvent('drop', { bubbles: true, cancelable: true, clientY: 5 }));
+      await waitFor(() => {
+        const thumbs = screen.getAllByRole('button', { name: /^Page \d/ });
+        expect(thumbs[0]?.getAttribute('aria-label')).toBe('Page 1: Finding');
+      });
+    });
+
+    async function openSort() {
+      const trigger = screen.getByRole('button', { name: 'Sort ▾' });
+      fireEvent.keyDown(trigger, { key: 'Enter' });
+      return trigger;
+    }
+
+    async function addBlankPage() {
+      fireEvent.click(screen.getByRole('button', { name: 'Add page' }));
+      fireEvent.click(await screen.findByRole('button', { name: /^Blank$/i }));
+      await waitFor(() => expect(screen.getByLabelText('Page 2: Page 2')).toBeTruthy());
+    }
+
+    it('sorts pages alphabetically from the Sort menu', async () => {
+      await ready();
+      await addBlankPage();
+      await openSort();
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Alphabetically' }));
+      // "Finding" < "Page 2", so the order holds; the note proves the sort ran.
+      expect(await screen.findByText('Pages sorted A to Z')).toBeTruthy();
+      const thumbs = screen.getAllByRole('button', { name: /^Page \d/ });
+      expect(thumbs[0]?.getAttribute('aria-label')).toBe('Page 1: Finding');
+    });
+
+    it('sorts pages by how many cells carry a significance letter, unscored pages last', async () => {
+      await ready();
+      await addBlankPage();
+      // Move the table page after a blank one so the sort has something to change.
+      fireEvent.contextMenu(screen.getByLabelText('Page 1: Finding'));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Duplicate page' }));
+      await waitFor(() => expect(screen.getByLabelText(/Page 2: Finding \(copy\)/)).toBeTruthy());
+      await openSort();
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'By significance' }));
+      expect(await screen.findByText('Pages sorted by significance')).toBeTruthy();
+      const labels = screen
+        .getAllByRole('button', { name: /^Page \d/ })
+        .map(button => button.getAttribute('aria-label'));
+      // The blank page has no table, so it ends up last.
+      expect(labels[labels.length - 1]).toMatch(/Page 3: Page 2$/);
+    });
+
+    it('says so when no page has a table to rank', async () => {
+      mockedFlowJson.mockImplementation(
+        async (path: string, init?: { method?: string; body?: string }) => {
+          if (
+            String(path).includes('/report/document') &&
+            (!init?.method || init.method === 'GET')
+          ) {
+            return {
+              ok: true,
+              has_document: true,
+              document: {
+                pages: [
+                  { id: 'p1', title: 'B', layout_id: 'blank', objects: [] },
+                  { id: 'p2', title: 'A', layout_id: 'blank', objects: [] },
+                ],
+              },
+            };
+          }
+          return defaultFlowJson(path, init);
+        }
+      );
+      renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+      await screen.findByRole('toolbar', { name: 'Report formatting' });
+      await openSort();
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'By significance' }));
+      expect(await screen.findByText('No page has a table to rank by significance')).toBeTruthy();
+      expect(
+        screen.getAllByRole('button', { name: /^Page \d/ })[0]?.getAttribute('aria-label')
+      ).toBe('Page 1: B');
+    });
+  });
 });

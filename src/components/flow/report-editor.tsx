@@ -1,7 +1,15 @@
 'use client';
 
 import { shownCount } from '@/components/flow/result-tables';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,6 +18,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/rest';
 import { flowJson } from '@/lib/flow-api';
@@ -17,33 +26,48 @@ import { usePageTableBook, useReportDocument } from '@/hooks/api/use-project-dat
 import { invalidateReportDocument, projectQueryKeys } from '@/lib/project-query-cache';
 import {
   addPage,
+  alignObjects,
   applyDefaultLabels,
   applyPageTemplate,
+  bringObjectForward,
+  bringToFront,
+  copyObjects,
   copyStyles,
   cssFontStack,
+  deleteObject,
   deletePage,
+  distributeObjects,
   documentFromPins,
+  duplicateObject,
   duplicatePage,
   fitDocumentTextFrames,
   fitPageTextFrames,
   hideTableRow,
+  groupPagesIntoSection,
   insertDynamicText,
+  insertImage,
   insertPageNumber,
   insertSampleSizeDescription,
+  insertShape,
   insertTable,
   insertTextBox,
   liveValueFromLabel,
   liveValueShowsLabel,
   mergeTableRowsIntoNet,
+  moveObject,
   normalizeReportDocument,
   pageHref,
+  pasteObjects,
   renameTableRow,
   reorderTableRows,
   reportDocumentForApi,
   resolveTextHref,
   savePageAsTemplate,
+  sendObjectBackward,
+  sendToBack,
   setDefaultLabels,
   setDocumentTheme,
+  setObjectHidden,
   setObjectBinding,
   setObjectText,
   setObjectTextStyle,
@@ -51,13 +75,16 @@ import {
   setPageLayout,
   setTableRules,
   setTableStyle,
+  sortPages,
   tablePreviewFootnote,
   tablePreviewTitle,
   type DefaultLabels,
   type ListStyle,
   type PinLike,
   type ReportDocument,
+  type ReportFrame,
   type ReportObject,
+  type ReportShapeType,
   type TextAlign,
   type TextBinding,
   type TextBindingKind,
@@ -75,6 +102,36 @@ import {
   type TableStylePreset,
 } from '@/lib/table-presentation';
 import { ReportLayoutPicker } from '@/components/flow/report-layout-picker';
+import {
+  ArrangePanel,
+  ImageObjectPreview,
+  ReportActionMenu,
+  ShapeObjectPreview,
+} from '@/components/flow/report-canvas-parts';
+import {
+  BASE_PAGE_PX,
+  LAYOUT_ACTIONS,
+  RESIZE_HANDLES,
+  actionEnabled,
+  dragFrames,
+  fitPageWidth,
+  movePage,
+  normalizeImageAddress,
+  nudgeDistance,
+  objectsInRect,
+  pageSignificanceScores,
+  pageTreeRows,
+  rectFromPoints,
+  resizeFrame,
+  sectionNames,
+  shortcutFor,
+  stepZoom,
+  toggleSelection,
+  zoomLabel,
+  type CanvasGuide,
+  type LayoutActionId,
+  type ResizeHandle,
+} from '@/lib/report-canvas';
 import { ReportThemePanel } from '@/components/flow/report-theme-panel';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/rest';
 import { Segmented } from '@/components/ui/segmented';
@@ -771,7 +828,10 @@ function CanvasObjectView({
   datasetId,
   pageId,
   pins,
+  frame,
   onSelect,
+  onPointerDown,
+  onContextMenu,
 }: {
   obj: ReportObject;
   selected: boolean;
@@ -779,8 +839,13 @@ function CanvasObjectView({
   datasetId: string | null;
   pageId: string;
   pins: PinLike[];
+  /** Live frame while dragging or resizing; the saved frame otherwise. */
+  frame?: ReportFrame;
   onSelect: () => void;
+  onPointerDown?: (event: ReactPointerEvent<HTMLElement>) => void;
+  onContextMenu?: (event: ReactMouseEvent<HTMLElement>) => void;
 }) {
+  const box = frame || obj.frame;
   const style = obj.textStyle;
   const text = objectPlainText(obj) || 'Text';
   const binding = objectBinding(obj);
@@ -802,10 +867,10 @@ function CanvasObjectView({
       data-live={binding ? binding.kind : undefined}
       data-stale={binding?.stale ? 'true' : undefined}
       style={{
-        left: `${obj.frame.x * 100}%`,
-        top: `${obj.frame.y * 100}%`,
-        width: `${obj.frame.w * 100}%`,
-        height: `${obj.frame.h * 100}%`,
+        left: `${box.x * 100}%`,
+        top: `${box.y * 100}%`,
+        width: `${box.w * 100}%`,
+        height: `${box.h * 100}%`,
         zIndex: obj.zIndex,
         fontFamily: isText ? cssFontStack(style.fontFamily) : undefined,
         fontSize: isText ? `${style.fontSizePt}pt` : undefined,
@@ -824,6 +889,8 @@ function CanvasObjectView({
           : 'flex-start',
         paddingLeft: isText ? indent : undefined,
       }}
+      onPointerDown={onPointerDown}
+      onContextMenu={onContextMenu}
       onClick={event => {
         event.stopPropagation();
         onSelect();
@@ -861,6 +928,10 @@ function CanvasObjectView({
         <TableObjectPreview obj={obj} datasetId={datasetId} pageId={pageId} pins={pins} />
       ) : obj.kind === 'chart' ? (
         <ChartObjectPreview obj={obj} pins={pins} datasetId={datasetId} pageId={pageId} />
+      ) : obj.kind === 'shape' ? (
+        <ShapeObjectPreview obj={obj} />
+      ) : obj.kind === 'image' ? (
+        <ImageObjectPreview obj={obj} />
       ) : (
         <span className="report-editor-object-label">{kindLabel(obj.kind)}</span>
       )}
@@ -885,7 +956,47 @@ export function ReportEditor({
   const storedDocument = useReportDocument(datasetId);
   const [document, setDocument] = useState<ReportDocument>(() => emptyDocument());
   const [pageId, setPageId] = useState('');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  /** The one object the inspector formats; null when none or several are selected. */
+  const selectedId = selectedIds.length === 1 ? (selectedIds[0] ?? null) : null;
+  const setSelectedId = useCallback((id: string | null) => setSelectedIds(id ? [id] : []), []);
+  const [snapOn, setSnapOn] = useState(true);
+  const [zoom, setZoom] = useState<number | 'fit'>('fit');
+  const [fullScreen, setFullScreen] = useState(false);
+  const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
+  const [clipboard, setClipboard] = useState<ReportObject[]>([]);
+  const [preview, setPreview] = useState<Record<string, ReportFrame> | null>(null);
+  const [guides, setGuides] = useState<CanvasGuide[]>([]);
+  const [marquee, setMarquee] = useState<ReportFrame | null>(null);
+  const [actionMenu, setActionMenu] = useState<{ x: number; y: number } | null>(null);
+  const [imageOpen, setImageOpen] = useState(false);
+  const [imageDraft, setImageDraft] = useState('');
+  const [imageError, setImageError] = useState('');
+  const [pageSearch, setPageSearch] = useState('');
+  const [dropMark, setDropMark] = useState<{ pageId: string; after: boolean } | null>(null);
+  const [sectionDraft, setSectionDraft] = useState('');
+  const dragPageId = useRef<string | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const pageRef = useRef<HTMLDivElement | null>(null);
+  const gestureRef = useRef<{
+    kind: 'move' | 'resize' | 'marquee';
+    startX: number;
+    startY: number;
+    rect: DOMRect;
+    starts: Record<string, ReportFrame>;
+    handle?: ResizeHandle;
+    objectId?: string;
+    additive: boolean;
+    moved: boolean;
+    latest: Record<string, ReportFrame> | null;
+    marquee: ReportFrame | null;
+    base: string[];
+  } | null>(null);
+  const pointerHandledAt = useRef(0);
+  const pasteCount = useRef(0);
+  const gestureCleanup = useRef<(() => void) | null>(null);
+  const suppressClickUntil = useRef(0);
   const [paintSourceId, setPaintSourceId] = useState<string | null>(null);
   const [linkDraft, setLinkDraft] = useState('');
   const [linkPageId, setLinkPageId] = useState('');
@@ -945,7 +1056,7 @@ export function ReportEditor({
       }
       if (!skipSave.current) persist(ensured);
     },
-    [pageId, persist]
+    [pageId, persist, setSelectedId]
   );
 
   useEffect(() => {
@@ -1377,6 +1488,514 @@ export function ReportEditor({
     commit(withObjectHref(document, page.id, selected.id, href));
   };
 
+  /* ---------------------------------------------------------- layout tools */
+
+  const latestRef = useRef({ document, page, commit, snapOn });
+  useEffect(() => {
+    latestRef.current = { document, page, commit, snapOn };
+  });
+
+  const activeIds = selectedIds.filter(id =>
+    (page?.objects || []).some(obj => obj.id === id && !obj.hidden)
+  );
+  const selectedObjects = (page?.objects || []).filter(obj => activeIds.includes(obj.id));
+  const actionContext = { selectionCount: activeIds.length, clipboardCount: clipboard.length };
+  const hiddenObjects = (page?.objects || []).filter(obj => obj.hidden);
+
+  const pageWidthPx =
+    zoom === 'fit'
+      ? stageSize.width > 0
+        ? fitPageWidth(stageSize, { padding: 16 })
+        : undefined
+      : BASE_PAGE_PX * zoom;
+  const effectiveZoom = zoom === 'fit' ? (pageWidthPx ? pageWidthPx / BASE_PAGE_PX : 1) : zoom;
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(entries => {
+      const rect = entries[0]?.contentRect;
+      if (rect) setStageSize({ width: rect.width, height: rect.height });
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [phase]);
+
+  useEffect(() => {
+    const onChange = () => {
+      if (!globalThis.document.fullscreenElement) setFullScreen(false);
+    };
+    globalThis.document.addEventListener('fullscreenchange', onChange);
+    return () => globalThis.document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+
+  useEffect(() => () => gestureCleanup.current?.(), []);
+
+  const toggleFullScreen = () => {
+    const next = !fullScreen;
+    setFullScreen(next);
+    if (next) {
+      const request = rootRef.current?.requestFullscreen?.bind(rootRef.current);
+      if (request) void Promise.resolve(request()).catch(() => undefined);
+    } else if (globalThis.document.fullscreenElement) {
+      void Promise.resolve(globalThis.document.exitFullscreen?.()).catch(() => undefined);
+    }
+  };
+
+  const framesOf = (ids: string[]) => {
+    const out: Record<string, ReportFrame> = {};
+    for (const obj of page?.objects || []) {
+      if (ids.includes(obj.id)) out[obj.id] = { ...obj.frame };
+    }
+    return out;
+  };
+
+  const applyFrames = (frames: Record<string, ReportFrame>) => {
+    if (!page) return;
+    let next = document;
+    for (const [id, frame] of Object.entries(frames)) {
+      next = moveObject(next, page.id, id, frame);
+    }
+    commit(next);
+  };
+
+  const startGesture = (gesture: NonNullable<typeof gestureRef.current>) => {
+    gestureCleanup.current?.();
+    gestureRef.current = gesture;
+    const onMove = (event: PointerEvent) => {
+      const g = gestureRef.current;
+      if (!g) return;
+      const distance = Math.hypot(event.clientX - g.startX, event.clientY - g.startY);
+      if (!g.moved && distance < 3) return;
+      g.moved = true;
+      const { page: current, snapOn: snap } = latestRef.current;
+      if (!current || !g.rect.width || !g.rect.height) return;
+      const dx = (event.clientX - g.startX) / g.rect.width;
+      const dy = (event.clientY - g.startY) / g.rect.height;
+      if (g.kind === 'marquee') {
+        const box = rectFromPoints(
+          {
+            x: (g.startX - g.rect.left) / g.rect.width,
+            y: (g.startY - g.rect.top) / g.rect.height,
+          },
+          {
+            x: (event.clientX - g.rect.left) / g.rect.width,
+            y: (event.clientY - g.rect.top) / g.rect.height,
+          }
+        );
+        g.marquee = box;
+        setMarquee(box);
+        const hits = objectsInRect(current, box);
+        setSelectedIds(g.additive ? Array.from(new Set([...g.base, ...hits])) : hits);
+        return;
+      }
+      if (g.kind === 'move') {
+        const others = current.objects
+          .filter(obj => !obj.hidden && !(obj.id in g.starts))
+          .map(obj => obj.frame);
+        const out = dragFrames(g.starts, dx, dy, { snap, others });
+        g.latest = out.frames;
+        setPreview(out.frames);
+        setGuides(out.guides);
+        return;
+      }
+      const start = g.objectId ? g.starts[g.objectId] : undefined;
+      if (!start || !g.handle || !g.objectId) return;
+      const next = resizeFrame(start, g.handle, dx, dy, {
+        snap,
+        keepAspect: event.shiftKey,
+        pageAspect: g.rect.width / g.rect.height,
+      });
+      g.latest = { [g.objectId]: next };
+      setPreview(g.latest);
+    };
+    const finish = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+      gestureCleanup.current = null;
+      const g = gestureRef.current;
+      gestureRef.current = null;
+      setPreview(null);
+      setGuides([]);
+      setMarquee(null);
+      if (!g) return;
+      if (g.moved) suppressClickUntil.current = Date.now() + 150;
+      if (g.moved && g.latest && g.kind !== 'marquee') {
+        const { document: doc, page: current, commit: save } = latestRef.current;
+        if (!current) return;
+        let next = doc;
+        for (const [id, frame] of Object.entries(g.latest)) {
+          next = moveObject(next, current.id, id, frame);
+        }
+        save(next);
+      } else if (!g.moved && g.kind === 'move' && !g.additive && g.objectId) {
+        // A plain click on one of several selected objects keeps only that one.
+        setSelectedIds([g.objectId]);
+      }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+    gestureCleanup.current = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+    };
+  };
+
+  const beginMove = (event: ReactPointerEvent<HTMLElement>, obj: ReportObject) => {
+    if (event.button !== 0 || paintSourceId || !page || !pageRef.current) return;
+    pointerHandledAt.current = Date.now();
+    const additive = event.shiftKey || event.metaKey || event.ctrlKey;
+    let ids = activeIds;
+    if (additive) {
+      ids = toggleSelection(activeIds, obj.id, true);
+      setSelectedIds(ids);
+      if (!ids.includes(obj.id)) return;
+    } else if (!activeIds.includes(obj.id)) {
+      ids = [obj.id];
+      setSelectedIds(ids);
+      setSelectedRowIds([]);
+      setAddingRule(false);
+      setInspectorTab('page');
+    }
+    startGesture({
+      kind: 'move',
+      startX: event.clientX,
+      startY: event.clientY,
+      rect: pageRef.current.getBoundingClientRect(),
+      starts: framesOf(ids),
+      objectId: obj.id,
+      additive,
+      moved: false,
+      latest: null,
+      marquee: null,
+      base: ids,
+    });
+  };
+
+  const beginResize = (event: ReactPointerEvent<HTMLElement>, handle: ResizeHandle) => {
+    const target = selectedObjects.length === 1 ? selectedObjects[0] : null;
+    if (event.button !== 0 || !target || !pageRef.current) return;
+    event.stopPropagation();
+    event.preventDefault();
+    startGesture({
+      kind: 'resize',
+      startX: event.clientX,
+      startY: event.clientY,
+      rect: pageRef.current.getBoundingClientRect(),
+      starts: { [target.id]: { ...target.frame } },
+      handle,
+      objectId: target.id,
+      additive: false,
+      moved: false,
+      latest: null,
+      marquee: null,
+      base: [target.id],
+    });
+  };
+
+  const beginMarquee = (event: ReactPointerEvent<HTMLElement>) => {
+    if (event.button !== 0 || event.target !== event.currentTarget || !pageRef.current) return;
+    const additive = event.shiftKey || event.metaKey || event.ctrlKey;
+    startGesture({
+      kind: 'marquee',
+      startX: event.clientX,
+      startY: event.clientY,
+      rect: pageRef.current.getBoundingClientRect(),
+      starts: {},
+      additive,
+      moved: false,
+      latest: null,
+      marquee: null,
+      base: additive ? activeIds : [],
+    });
+  };
+
+  const selectCreated = (next: ReportDocument) => {
+    const before = new Set((page?.objects || []).map(obj => obj.id));
+    const created =
+      next.pages
+        .find(item => item.id === page?.id)
+        ?.objects.filter(obj => !before.has(obj.id))
+        .map(obj => obj.id) || [];
+    commit(next);
+    if (created.length) setSelectedIds(created);
+  };
+
+  const addShape = (shapeType: ReportShapeType) => {
+    if (!page) return;
+    const lineLike = shapeType === 'line' || shapeType === 'arrow';
+    selectCreated(
+      insertShape(document, page.id, {
+        shapeType,
+        frame: lineLike
+          ? { x: 0.3, y: 0.45, w: 0.3, h: 0.06 }
+          : shapeType === 'callout'
+            ? { x: 0.3, y: 0.3, w: 0.34, h: 0.22 }
+            : { x: 0.35, y: 0.35, w: 0.3, h: 0.2 },
+        text: shapeType === 'callout' ? 'Add a note' : '',
+      })
+    );
+  };
+
+  const addImageFromAddress = () => {
+    if (!page) return;
+    const url = normalizeImageAddress(imageDraft);
+    if (!url) {
+      setImageError('Enter a web address that starts with https://');
+      return;
+    }
+    selectCreated(insertImage(document, page.id, { imageUrl: url }));
+    setImageDraft('');
+    setImageError('');
+    setImageOpen(false);
+  };
+
+  const runAction = (id: LayoutActionId) => {
+    if (!page) return;
+    const ids = activeIds;
+    const byZ = selectedObjects
+      .slice()
+      .sort((a, b) => a.zIndex - b.zIndex)
+      .map(obj => obj.id);
+    const each = (
+      list: string[],
+      step: (doc: ReportDocument, objectId: string) => ReportDocument
+    ) => list.reduce((doc, objectId) => step(doc, objectId), document);
+    switch (id) {
+      case 'copy':
+        if (ids.length) {
+          setClipboard(copyObjects(document, page.id, ids));
+          pasteCount.current = 0;
+        }
+        return;
+      case 'paste':
+        if (clipboard.length) {
+          pasteCount.current += 1;
+          selectCreated(pasteObjects(document, page.id, clipboard, 0.02 * pasteCount.current));
+        }
+        return;
+      case 'duplicate':
+        if (ids.length) selectCreated(each(ids, (doc, oid) => duplicateObject(doc, page.id, oid)));
+        return;
+      case 'delete':
+        if (!ids.length) return;
+        commit(each(ids, (doc, oid) => deleteObject(doc, page.id, oid)));
+        setSelectedIds([]);
+        return;
+      case 'hide':
+        if (!ids.length) return;
+        commit(each(ids, (doc, oid) => setObjectHidden(doc, page.id, oid, true)));
+        setSelectedIds([]);
+        return;
+      case 'select_all':
+        setSelectedIds(page.objects.filter(obj => !obj.hidden).map(obj => obj.id));
+        return;
+      case 'bring_forward':
+        commit(each(byZ.slice().reverse(), (doc, oid) => bringObjectForward(doc, page.id, oid)));
+        return;
+      case 'send_backward':
+        commit(each(byZ, (doc, oid) => sendObjectBackward(doc, page.id, oid)));
+        return;
+      case 'bring_to_front':
+        commit(each(byZ, (doc, oid) => bringToFront(doc, page.id, oid)));
+        return;
+      case 'send_to_back':
+        commit(each(byZ.slice().reverse(), (doc, oid) => sendToBack(doc, page.id, oid)));
+        return;
+      case 'align_left':
+      case 'align_center':
+      case 'align_right':
+      case 'align_top':
+      case 'align_middle':
+      case 'align_bottom':
+        commit(alignObjects(document, page.id, ids, id.replace('align_', '') as never));
+        return;
+      case 'distribute_horizontal':
+        commit(distributeObjects(document, page.id, ids, 'horizontal'));
+        return;
+      case 'distribute_vertical':
+        commit(distributeObjects(document, page.id, ids, 'vertical'));
+        return;
+      case 'insert_text':
+        addText();
+        return;
+      case 'insert_table':
+        addTable();
+        return;
+      case 'insert_image':
+        setImageError('');
+        setImageOpen(true);
+        return;
+      case 'insert_rectangle':
+      case 'insert_ellipse':
+      case 'insert_line':
+      case 'insert_arrow':
+      case 'insert_callout':
+        addShape(id.replace('insert_', '') as ReportShapeType);
+        return;
+      case 'zoom_in':
+        setZoom(stepZoom(effectiveZoom, 1));
+        return;
+      case 'zoom_out':
+        setZoom(stepZoom(effectiveZoom, -1));
+        return;
+      case 'zoom_fit':
+        setZoom('fit');
+        return;
+      case 'full_screen':
+        toggleFullScreen();
+        return;
+      case 'toggle_snap':
+        setSnapOn(current => !current);
+        return;
+      case 'hide_page_export':
+        commit(setPageHidden(document, page.id, { hideFromExport: !page.hideFromExport }));
+        return;
+      case 'hide_page_publish':
+        commit(setPageHidden(document, page.id, { hideFromPublish: !page.hideFromPublish }));
+        return;
+      case 'duplicate_page': {
+        const next = duplicatePage(document, page.id);
+        const created = next.pages.find(
+          item => !document.pages.some(existing => existing.id === item.id)
+        );
+        commit(next);
+        if (created) setPageId(created.id);
+        return;
+      }
+      case 'add_page':
+        setLayoutPickerMode('add');
+        setAddPageOpen(true);
+        return;
+    }
+  };
+
+  const keyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
+  const handleKey = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || !page || phase !== 'ready') return;
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    const tag = target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+      return;
+    }
+    if (target?.closest?.('[role="dialog"],[role="menu"],[role="listbox"]')) return;
+    const inEditor =
+      !target || target === globalThis.document.body || Boolean(rootRef.current?.contains(target));
+    if (!inEditor) return;
+    const hit = shortcutFor(event);
+    if (!hit) return;
+    if (hit.kind === 'clear') {
+      if (actionMenu) setActionMenu(null);
+      else if (activeIds.length) setSelectedIds([]);
+      else if (fullScreen) toggleFullScreen();
+      return;
+    }
+    if (hit.kind === 'nudge') {
+      if (!activeIds.length) return;
+      event.preventDefault();
+      const distance = nudgeDistance(hit.big);
+      applyFrames(dragFrames(framesOf(activeIds), hit.dx * distance, hit.dy * distance).frames);
+      return;
+    }
+    const action = LAYOUT_ACTIONS.find(item => item.id === hit.id);
+    if (!action || !actionEnabled(action, actionContext)) return;
+    event.preventDefault();
+    runAction(hit.id);
+  };
+  useEffect(() => {
+    keyHandlerRef.current = handleKey;
+  });
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => keyHandlerRef.current(event);
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, []);
+
+  useEffect(() => {
+    if (!actionMenu) return;
+    const close = () => setActionMenu(null);
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, [actionMenu]);
+
+  const sortPagesBy = async (by: 'alpha' | 'significance') => {
+    if (by === 'alpha') {
+      commit(sortPages(document, 'alpha'));
+      setSaveNote('Pages sorted A to Z');
+      return;
+    }
+    if (!datasetId) return;
+    setSaveNote('Sorting pages by significance…');
+    const books = new Map<string, unknown>();
+    const tables = document.pages.flatMap(item =>
+      item.objects
+        .filter(obj => obj.kind === 'table' && !obj.hidden && obj.tableSpecId)
+        .map(obj => ({ pageId: item.id, obj }))
+    );
+    await Promise.all(
+      tables.map(async ({ pageId: owner, obj }) => {
+        try {
+          const book = await queryClient.fetchQuery({
+            queryKey: projectQueryKeys.pageTable(datasetId, owner, String(obj.tableSpecId)),
+            queryFn: async () => {
+              const { resolveTablePayload } = await import('@/lib/tables-async');
+              const body = await flowJson<Record<string, unknown>>(
+                `/datasets/${datasetId}/tables/${obj.tableSpecId}`
+              );
+              return resolveTablePayload(body);
+            },
+            staleTime: 60_000,
+          });
+          books.set(obj.id, book);
+        } catch {
+          // A table that will not load leaves its page unscored.
+        }
+      })
+    );
+    const scores = pageSignificanceScores(document.pages, obj => books.get(obj.id));
+    if (!Object.keys(scores).length) {
+      setSaveNote('No page has a table to rank by significance');
+      return;
+    }
+    commit(sortPages(document, 'significance', scores));
+    setSaveNote('Pages sorted by significance');
+  };
+
+  const shownPages = useMemo(() => {
+    const needle = pageSearch.trim().toLowerCase();
+    return document.pages
+      .map((item, index) => ({ item, index }))
+      .filter(({ item }) => {
+        if (!needle) return true;
+        return (
+          item.title.toLowerCase().includes(needle) ||
+          (item.section || '').toLowerCase().includes(needle)
+        );
+      });
+  }, [document.pages, pageSearch]);
+
+  const openActionMenu = (event: ReactMouseEvent<HTMLElement>, objectId?: string) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (objectId && !activeIds.includes(objectId)) setSelectedIds([objectId]);
+    if (!objectId && !event.shiftKey) setSelectedIds([]);
+    setActionMenu({ x: event.clientX, y: event.clientY });
+  };
+
+  const dropPage = (targetId: string, after: boolean) => {
+    const moving = dragPageId.current;
+    dragPageId.current = null;
+    setDropMark(null);
+    if (!moving || moving === targetId) return;
+    const index = document.pages.findIndex(item => item.id === targetId);
+    const before = after ? (document.pages[index + 1]?.id ?? null) : targetId;
+    if (before === moving) return;
+    commit(movePage(document, moving, before));
+  };
+
   if (phase === 'loading') {
     return (
       <div className="report-editor report-editor-loading" aria-busy="true">
@@ -1388,7 +2007,7 @@ export function ReportEditor({
   const isEmpty = document.pages.length === 0;
 
   return (
-    <div className="report-editor">
+    <div className="report-editor" ref={rootRef} data-fullscreen={fullScreen ? 'true' : undefined}>
       <div className="report-editor-toolbar" role="toolbar" aria-label="Report formatting">
         <Button type="button" className="report-editor-tool-label" onClick={addText}>
           Text
@@ -1576,43 +2195,201 @@ export function ReportEditor({
         >
           Edit cells
         </Button>
+        <span className="report-editor-toolbar-divider" aria-hidden="true" />
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" className="report-editor-chip quiet" disabled={!page}>
+              Insert ▾
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            {LAYOUT_ACTIONS.filter(action => action.group === 'Insert').map(action => (
+              <DropdownMenuItem key={action.id} onSelect={() => runAction(action.id)}>
+                {action.label}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <Popover open={imageOpen} onOpenChange={setImageOpen}>
+          <PopoverTrigger asChild>
+            <Button type="button" className="report-editor-chip quiet" disabled={!page}>
+              Image
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="report-image-popover">
+            <label className="report-editor-field">
+              <span>Image web address</span>
+              <Input
+                value={imageDraft}
+                aria-label="Image web address"
+                placeholder="https://"
+                onChange={event => {
+                  setImageDraft(event.target.value);
+                  setImageError('');
+                }}
+                onKeyDown={event => {
+                  if (event.key === 'Enter') addImageFromAddress();
+                }}
+              />
+            </label>
+            {imageError ? <p className="report-editor-rule-skip">{imageError}</p> : null}
+            <Button type="button" className="flow-btn primary" onClick={addImageFromAddress}>
+              Insert image
+            </Button>
+          </PopoverContent>
+        </Popover>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" className="report-editor-chip quiet" disabled={!activeIds.length}>
+              Arrange ▾
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            {LAYOUT_ACTIONS.filter(action => action.group === 'Arrange').map(action => (
+              <div key={action.id}>
+                {action.id === 'align_left' || action.id === 'distribute_horizontal' ? (
+                  <DropdownMenuSeparator />
+                ) : null}
+                <DropdownMenuItem
+                  disabled={!actionEnabled(action, actionContext)}
+                  onSelect={() => runAction(action.id)}
+                >
+                  {action.label}
+                </DropdownMenuItem>
+              </div>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <Button
+          type="button"
+          className="report-editor-chip quiet"
+          data-active={snapOn}
+          aria-pressed={snapOn}
+          onClick={() => setSnapOn(current => !current)}
+        >
+          Snap to grid
+        </Button>
         {saveNote ? <span className="report-editor-save">{saveNote}</span> : null}
       </div>
 
       <div className="report-editor-body">
         <aside className="report-editor-pages" aria-label="Pages">
-          {document.pages.map((item, index) => (
-            <Button
-              key={`${item.id}-${index}`}
-              type="button"
-              className="report-editor-thumb"
-              data-active={item.id === page?.id}
-              data-hidden={item.hideFromExport}
-              title={item.title || `Page ${index + 1}`}
-              onClick={() => {
-                setPageId(item.id);
-                setSelectedId(null);
-                setPaintSourceId(null);
-                setInspectorTab('page');
-              }}
-              onContextMenu={event => {
-                event.preventDefault();
-                setPageId(item.id);
-                setSelectedId(null);
-                setPageMenu({ pageId: item.id, x: event.clientX, y: event.clientY });
-              }}
-              aria-label={`Page ${index + 1}${item.hideFromExport ? ', hidden from export' : ''}${
-                item.title ? `: ${item.title}` : ''
-              }`}
-            >
-              <span className="report-editor-thumb-num">{index + 1}</span>
-              {item.title ? <span className="report-editor-thumb-title">{item.title}</span> : null}
-            </Button>
-          ))}
+          <div className="report-editor-pages-head">
+            <span className="report-editor-pages-title">Slides</span>
+            <span className="report-editor-pages-count">{document.pages.length}</span>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  className="report-editor-chip quiet report-editor-sort"
+                  disabled={document.pages.length < 2}
+                >
+                  Sort ▾
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => void sortPagesBy('alpha')}>
+                  Alphabetically
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void sortPagesBy('significance')}>
+                  By significance
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+          <Input
+            value={pageSearch}
+            aria-label="Search pages"
+            placeholder="Search pages"
+            onChange={event => setPageSearch(event.target.value)}
+          />
+          {pageSearch.trim() && shownPages.length === 0 ? (
+            <p className="report-editor-pages-note">No page matches “{pageSearch.trim()}”.</p>
+          ) : null}
+          {pageTreeRows(
+            shownPages.map(entry => entry.item),
+            shownPages.map(entry => entry.index)
+          ).map(row =>
+            row.type === 'section' ? (
+              <p key={`section-${row.section}-${row.pageCount}`} className="report-editor-section">
+                {row.section}
+              </p>
+            ) : (
+              <Button
+                key={`${row.page.id}-${row.index}`}
+                type="button"
+                className="report-editor-thumb"
+                data-active={row.page.id === page?.id}
+                data-hidden={row.page.hideFromExport || row.page.hideFromPublish}
+                data-drop={
+                  dropMark?.pageId === row.page.id
+                    ? dropMark.after
+                      ? 'after'
+                      : 'before'
+                    : undefined
+                }
+                draggable={!pageSearch.trim()}
+                title={row.page.title || `Page ${row.index + 1}`}
+                onDragStart={event => {
+                  dragPageId.current = row.page.id;
+                  event.dataTransfer?.setData('text/plain', row.page.id);
+                  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+                }}
+                onDragOver={event => {
+                  if (!dragPageId.current) return;
+                  event.preventDefault();
+                  const box = event.currentTarget.getBoundingClientRect();
+                  const after = event.clientY > box.top + box.height / 2;
+                  setDropMark(current =>
+                    current?.pageId === row.page.id && current.after === after
+                      ? current
+                      : { pageId: row.page.id, after }
+                  );
+                }}
+                onDrop={event => {
+                  event.preventDefault();
+                  const box = event.currentTarget.getBoundingClientRect();
+                  dropPage(row.page.id, event.clientY > box.top + box.height / 2);
+                }}
+                onDragEnd={() => {
+                  dragPageId.current = null;
+                  setDropMark(null);
+                }}
+                onClick={() => {
+                  setPageId(row.page.id);
+                  setSelectedId(null);
+                  setPaintSourceId(null);
+                  setInspectorTab('page');
+                }}
+                onContextMenu={event => {
+                  event.preventDefault();
+                  setPageId(row.page.id);
+                  setSelectedId(null);
+                  setPageMenu({ pageId: row.page.id, x: event.clientX, y: event.clientY });
+                }}
+                aria-label={`Page ${row.index + 1}${
+                  row.page.hideFromExport ? ', hidden from export' : ''
+                }${row.page.hideFromPublish ? ', hidden from published version' : ''}${
+                  row.page.title ? `: ${row.page.title}` : ''
+                }`}
+              >
+                <span className="report-editor-thumb-num">{row.index + 1}</span>
+                {row.page.title ? (
+                  <span className="report-editor-thumb-title">{row.page.title}</span>
+                ) : null}
+              </Button>
+            )
+          )}
           {document.pages.some(item => item.hideFromExport) ? (
             <p className="report-editor-pages-note">
               Page {document.pages.findIndex(item => item.hideFromExport) + 1 || ''} hidden from
               export
+            </p>
+          ) : null}
+          {document.pages.some(item => item.hideFromPublish) ? (
+            <p className="report-editor-pages-note">
+              Page {document.pages.findIndex(item => item.hideFromPublish) + 1 || ''} hidden from
+              published version
             </p>
           ) : null}
           <Popover
@@ -1654,62 +2431,174 @@ export function ReportEditor({
           </Popover>
         </aside>
 
-        <div
-          className="report-editor-stage"
-          onClick={() => {
-            setSelectedId(null);
-            if (paintSourceId) setPaintSourceId(null);
-          }}
-        >
-          {isEmpty ? (
-            <div className="report-editor-empty" data-testid="report-editor-empty">
-              <p className="report-editor-empty-title">No pages yet</p>
-              <p className="flow-muted">
-                Add a page to start the slide deck, or ask the agent to build one from your tables.
-              </p>
-              <Button
-                type="button"
-                className="flow-btn primary"
-                onClick={event => {
-                  event.stopPropagation();
-                  setLayoutPickerMode('add');
-                  setAddPageOpen(true);
+        <div className="report-editor-stage-wrap">
+          <div
+            className="report-editor-stage"
+            ref={stageRef}
+            onClick={() => {
+              if (Date.now() < suppressClickUntil.current) return;
+              setSelectedId(null);
+              if (paintSourceId) setPaintSourceId(null);
+            }}
+            onContextMenu={event => {
+              if (event.target === event.currentTarget) openActionMenu(event);
+            }}
+          >
+            {isEmpty ? (
+              <div className="report-editor-empty" data-testid="report-editor-empty">
+                <p className="report-editor-empty-title">No pages yet</p>
+                <p className="flow-muted">
+                  Add a page to start the slide deck, or ask the agent to build one from your
+                  tables.
+                </p>
+                <Button
+                  type="button"
+                  className="flow-btn primary"
+                  onClick={event => {
+                    event.stopPropagation();
+                    setLayoutPickerMode('add');
+                    setAddPageOpen(true);
+                  }}
+                >
+                  Add page
+                </Button>
+              </div>
+            ) : (
+              <div
+                className="report-editor-page"
+                aria-label={page?.title || 'Page'}
+                ref={pageRef}
+                data-snap={snapOn}
+                style={{
+                  fontFamily: cssFontStack(document.theme.fontFamily),
+                  color: document.theme.secondaryColour,
+                  width: pageWidthPx ? `${pageWidthPx}px` : undefined,
+                  maxWidth: pageWidthPx ? 'none' : undefined,
+                }}
+                onPointerDown={beginMarquee}
+                onContextMenu={event => {
+                  if (event.target === event.currentTarget) openActionMenu(event);
                 }}
               >
-                Add page
-              </Button>
-            </div>
-          ) : (
-            <div
-              className="report-editor-page"
-              aria-label={page?.title || 'Page'}
-              style={{
-                fontFamily: cssFontStack(document.theme.fontFamily),
-                color: document.theme.secondaryColour,
-              }}
-            >
-              {document.theme.logoUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img className="report-editor-page-logo" src={document.theme.logoUrl} alt="" />
-              ) : null}
-              {(page?.objects || [])
-                .filter(obj => !obj.hidden)
-                .slice()
-                .sort((a, b) => a.zIndex - b.zIndex || a.id.localeCompare(b.id))
-                .map(obj => (
-                  <CanvasObjectView
-                    key={obj.id}
-                    obj={obj}
-                    selected={obj.id === selectedId}
-                    paintArmed={Boolean(paintSourceId)}
-                    datasetId={datasetId}
-                    pageId={page?.id || ''}
-                    pins={pins}
-                    onSelect={() => selectObject(obj.id)}
+                {document.theme.logoUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img className="report-editor-page-logo" src={document.theme.logoUrl} alt="" />
+                ) : null}
+                {(page?.objects || [])
+                  .filter(obj => !obj.hidden)
+                  .slice()
+                  .sort((a, b) => a.zIndex - b.zIndex || a.id.localeCompare(b.id))
+                  .map(obj => (
+                    <CanvasObjectView
+                      key={obj.id}
+                      obj={obj}
+                      selected={activeIds.includes(obj.id)}
+                      paintArmed={Boolean(paintSourceId)}
+                      datasetId={datasetId}
+                      pageId={page?.id || ''}
+                      pins={pins}
+                      frame={preview?.[obj.id]}
+                      onSelect={() => {
+                        if (Date.now() - pointerHandledAt.current < 400) return;
+                        selectObject(obj.id);
+                      }}
+                      onPointerDown={event => beginMove(event, obj)}
+                      onContextMenu={event => openActionMenu(event, obj.id)}
+                    />
+                  ))}
+                {selectedObjects.length === 1 && selectedObjects[0] ? (
+                  <div
+                    className="report-editor-handles"
+                    data-testid="report-editor-handles"
+                    style={{
+                      left: `${(preview?.[selectedObjects[0].id] || selectedObjects[0].frame).x * 100}%`,
+                      top: `${(preview?.[selectedObjects[0].id] || selectedObjects[0].frame).y * 100}%`,
+                      width: `${(preview?.[selectedObjects[0].id] || selectedObjects[0].frame).w * 100}%`,
+                      height: `${(preview?.[selectedObjects[0].id] || selectedObjects[0].frame).h * 100}%`,
+                      zIndex: 10000,
+                    }}
+                  >
+                    {RESIZE_HANDLES.map(handle => (
+                      <span
+                        key={handle}
+                        className="report-editor-handle"
+                        data-handle={handle}
+                        onPointerDown={event => beginResize(event, handle)}
+                      />
+                    ))}
+                  </div>
+                ) : null}
+                {guides.map(guide => (
+                  <span
+                    key={`${guide.axis}-${guide.position}`}
+                    className="report-editor-guide"
+                    data-axis={guide.axis}
+                    style={
+                      guide.axis === 'x'
+                        ? { left: `${guide.position * 100}%` }
+                        : { top: `${guide.position * 100}%` }
+                    }
                   />
                 ))}
+                {marquee ? (
+                  <span
+                    className="report-editor-marquee"
+                    style={{
+                      left: `${marquee.x * 100}%`,
+                      top: `${marquee.y * 100}%`,
+                      width: `${marquee.w * 100}%`,
+                      height: `${marquee.h * 100}%`,
+                    }}
+                  />
+                ) : null}
+              </div>
+            )}
+          </div>
+          {!isEmpty ? (
+            <div className="report-editor-zoombar" role="group" aria-label="Zoom">
+              <span className="report-editor-zoom-caption">
+                Slide {Math.max(1, document.pages.findIndex(item => item.id === page?.id) + 1)} of{' '}
+                {document.pages.length}
+              </span>
+              <Button
+                type="button"
+                className="report-editor-chip quiet"
+                aria-label="Zoom out"
+                onClick={() => runAction('zoom_out')}
+              >
+                −
+              </Button>
+              <span className="report-editor-zoom-value" aria-live="polite">
+                {zoomLabel(zoom === 'fit' ? effectiveZoom : zoom)}
+              </span>
+              <Button
+                type="button"
+                className="report-editor-chip quiet"
+                aria-label="Zoom in"
+                onClick={() => runAction('zoom_in')}
+              >
+                +
+              </Button>
+              <Button
+                type="button"
+                className="report-editor-chip quiet"
+                data-active={zoom === 'fit'}
+                aria-pressed={zoom === 'fit'}
+                onClick={() => setZoom('fit')}
+              >
+                Fit
+              </Button>
+              <Button
+                type="button"
+                className="report-editor-chip quiet"
+                data-active={fullScreen}
+                aria-pressed={fullScreen}
+                onClick={toggleFullScreen}
+              >
+                {fullScreen ? 'Exit full screen' : 'Full screen'}
+              </Button>
             </div>
-          )}
+          ) : null}
         </div>
 
         <aside className="report-editor-inspector" aria-label="Object inspector">
@@ -2195,7 +3084,31 @@ export function ReportEditor({
                 </Button>
               ) : null}
             </>
-          ) : (
+          ) : selected && (selected.kind === 'shape' || selected.kind === 'image') ? (
+            <>
+              <h3>{kindLabel(selected.kind)}</h3>
+              {selected.kind === 'shape' ? (
+                <label className="report-editor-field">
+                  <span>Text</span>
+                  <Input
+                    value={selected.text}
+                    placeholder="Add words inside the shape"
+                    onChange={event => {
+                      if (!page) return;
+                      commit(
+                        setObjectText(document, page.id, selected.id, { text: event.target.value })
+                      );
+                    }}
+                  />
+                </label>
+              ) : (
+                <label className="report-editor-field">
+                  <span>Web address</span>
+                  <Input value={selected.imageUrl || ''} readOnly aria-readonly="true" />
+                </label>
+              )}
+            </>
+          ) : selectedObjects.length > 1 ? null : (
             <>
               <h3>Page</h3>
               <p className="flow-muted">Select a text box or table, or add one from the toolbar.</p>
@@ -2210,11 +3123,53 @@ export function ReportEditor({
               {page ? (
                 <p className="flow-muted">
                   Layout: {getPageLayout(page.layoutId)?.label || 'Blank'} · Hidden from export:{' '}
-                  {page.hideFromExport ? 'on' : 'off'}
+                  {page.hideFromExport ? 'on' : 'off'} · Hidden from published version:{' '}
+                  {page.hideFromPublish ? 'on' : 'off'}
                 </p>
+              ) : null}
+              {hiddenObjects.length ? (
+                <>
+                  <h3>Hidden on this page</h3>
+                  <div className="report-editor-row">
+                    {hiddenObjects.map(obj => (
+                      <Button
+                        key={obj.id}
+                        type="button"
+                        className="report-editor-pill"
+                        aria-label={`Show ${kindLabel(obj.kind).toLowerCase()}`}
+                        onClick={() => {
+                          if (!page) return;
+                          commit(setObjectHidden(document, page.id, obj.id, false));
+                          setSelectedId(obj.id);
+                        }}
+                      >
+                        Show {kindLabel(obj.kind).toLowerCase()}
+                      </Button>
+                    ))}
+                  </div>
+                </>
               ) : null}
             </>
           )}
+
+          {inspectorTab === 'page' && selectedObjects.length ? (
+            <ArrangePanel
+              objects={selectedObjects}
+              clipboardCount={clipboard.length}
+              onAction={runAction}
+              onFrame={frame => {
+                const only = selectedObjects[0];
+                if (!page || !only || selectedObjects.length !== 1) return;
+                const box = {
+                  x: Math.min(frame.x, 1 - Math.max(frame.w, 0.03)),
+                  y: Math.min(frame.y, 1 - Math.max(frame.h, 0.03)),
+                  w: Math.max(frame.w, 0.03),
+                  h: Math.max(frame.h, 0.03),
+                };
+                commit(moveObject(document, page.id, only.id, box));
+              }}
+            />
+          ) : null}
 
           {inspectorTab === 'page' ? (
             <>
@@ -2298,8 +3253,73 @@ export function ReportEditor({
               setPageMenu(null);
             }}
           >
-            Hide from export
+            {document.pages.find(item => item.id === pageMenu.pageId)?.hideFromExport
+              ? 'Show in export'
+              : 'Hide from export'}
           </Button>
+          <Button
+            type="button"
+            role="menuitem"
+            className="report-page-menu-item"
+            onClick={() => {
+              const target = document.pages.find(item => item.id === pageMenu.pageId);
+              if (!target) return;
+              commit(
+                setPageHidden(document, pageMenu.pageId, {
+                  hideFromPublish: !target.hideFromPublish,
+                })
+              );
+              setPageMenu(null);
+            }}
+          >
+            {document.pages.find(item => item.id === pageMenu.pageId)?.hideFromPublish
+              ? 'Show in published version'
+              : 'Hide from published version'}
+          </Button>
+          <div className="report-page-menu-section" role="group" aria-label="Section">
+            <p className="report-action-menu-heading">Section</p>
+            {sectionNames(document.pages).map(name => (
+              <Button
+                key={name}
+                type="button"
+                role="menuitem"
+                className="report-page-menu-item"
+                onClick={() => {
+                  commit(groupPagesIntoSection(document, [pageMenu.pageId], name));
+                  setPageMenu(null);
+                }}
+              >
+                Move to {name}
+              </Button>
+            ))}
+            {document.pages.find(item => item.id === pageMenu.pageId)?.section ? (
+              <Button
+                type="button"
+                role="menuitem"
+                className="report-page-menu-item"
+                onClick={() => {
+                  commit(groupPagesIntoSection(document, [pageMenu.pageId], ''));
+                  setPageMenu(null);
+                }}
+              >
+                Remove from section
+              </Button>
+            ) : null}
+            <Input
+              value={sectionDraft}
+              aria-label="New section name"
+              placeholder="New section…"
+              onChange={event => setSectionDraft(event.target.value)}
+              onKeyDown={event => {
+                if (event.key !== 'Enter') return;
+                const name = sectionDraft.trim();
+                if (!name) return;
+                commit(groupPagesIntoSection(document, [pageMenu.pageId], name));
+                setSectionDraft('');
+                setPageMenu(null);
+              }}
+            />
+          </div>
           <Button
             type="button"
             role="menuitem"
@@ -2318,6 +3338,17 @@ export function ReportEditor({
             Remove page
           </Button>
         </div>
+      ) : null}
+
+      {actionMenu ? (
+        <ReportActionMenu
+          x={actionMenu.x}
+          y={actionMenu.y}
+          context={actionContext}
+          snapOn={snapOn}
+          onRun={runAction}
+          onClose={() => setActionMenu(null)}
+        />
       ) : null}
     </div>
   );
