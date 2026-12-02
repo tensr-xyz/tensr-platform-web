@@ -31,6 +31,7 @@ import {
   isAppendixExportPage,
   isSummaryExportPage,
   pagesFromReportDocument,
+  reportPageGroupKey,
   type ReportExportPage,
 } from '@/lib/office-deck-job';
 import {
@@ -540,6 +541,81 @@ export async function everySavedTableSpecIds(
   return bannerBookMembershipIds({ listRows, reportDocument });
 }
 
+export type ExcelLayout = 'sheet_per_table' | 'sheet_per_section' | 'one_sheet';
+
+/** Excel choices on Report → Export (contents page, layout, rows, letters, headings). */
+export type ExcelExportOptions = {
+  contents: boolean;
+  layout: ExcelLayout;
+  hideNetSumRows: boolean;
+  significanceLetters: boolean;
+  repeatHeadings: boolean;
+};
+
+export const DEFAULT_EXCEL_OPTIONS: ExcelExportOptions = {
+  contents: true,
+  layout: 'sheet_per_table',
+  hideNetSumRows: false,
+  significanceLetters: true,
+  repeatHeadings: true,
+};
+
+export const EXCEL_LAYOUT_CHOICES: { id: ExcelLayout; label: string }[] = [
+  { id: 'sheet_per_table', label: 'Sheet per table' },
+  { id: 'sheet_per_section', label: 'Sheet per section' },
+  { id: 'one_sheet', label: 'One sheet' },
+];
+
+/** Report page groups as Excel sections: the page's own section, else its picker group. */
+export function excelSectionsFromReportDocument(
+  document: { pages?: unknown } | null | undefined,
+  pageIds?: string[]
+): { title: string; spec_ids: string[] }[] {
+  const wanted = pageIds?.length
+    ? new Set(pageIds.map(id => String(id || '').trim()).filter(Boolean))
+    : null;
+  const order: string[] = [];
+  const bySection = new Map<string, string[]>();
+  for (const page of pagesFromReportDocument(document)) {
+    if (wanted && !wanted.has(page.id)) continue;
+    const specId = String(page.tableSpecId || '').trim();
+    if (!specId) continue;
+    const key = reportPageGroupKey(page.section, page.title);
+    const title =
+      page.section.trim() ||
+      (key === 'summary'
+        ? 'Summary'
+        : key === 'insights'
+          ? 'Insights'
+          : key === 'appendix'
+            ? 'Appendix'
+            : 'Other pages');
+    const ids = bySection.get(title);
+    if (ids) {
+      if (!ids.includes(specId)) ids.push(specId);
+    } else {
+      bySection.set(title, [specId]);
+      order.push(title);
+    }
+  }
+  return order.map(title => ({ title, spec_ids: bySection.get(title) || [] }));
+}
+
+/** Body field for the banner-book export route. */
+export function excelOptionsPayload(
+  options: ExcelExportOptions,
+  sections: { title: string; spec_ids: string[] }[] = []
+): Record<string, unknown> {
+  return {
+    contents: options.contents,
+    layout: options.layout,
+    hide_net_sum_rows: options.hideNetSumRows,
+    significance_letters: options.significanceLetters,
+    repeat_headings: options.repeatHeadings,
+    ...(options.layout === 'sheet_per_section' ? { sections } : {}),
+  };
+}
+
 /** Banner book Excel: prefer Report page tables (selected pages), else every saved table. */
 export async function bannerBookFromTables(
   datasetId: string,
@@ -550,6 +626,8 @@ export async function bannerBookFromTables(
     projectId?: string;
     /** Skip the picked pages and take every table in the book (Overview card). */
     everySaved?: boolean;
+    /** Excel layout choices from the Export dialog. */
+    excel?: ExcelExportOptions;
     onProgress?: (message: string) => void;
     download?: boolean;
   }
@@ -557,8 +635,8 @@ export async function bannerBookFromTables(
   if (!datasetId) throw new Error('Open a file first.');
   let specIds = uniqueSpecIds(opts?.specIds || []);
   const pageIds = (opts?.pageIds || []).map(id => String(id || '').trim()).filter(Boolean);
+  let reportDocument: Record<string, unknown> | null = null;
   if (!specIds.length && !opts?.everySaved) {
-    let reportDocument: Record<string, unknown> | null = null;
     try {
       const stored = await flowJson<{
         document?: Record<string, unknown> | null;
@@ -596,7 +674,18 @@ export async function bannerBookFromTables(
     datasetId,
     bookId,
     stem,
-    { target_dataset_id: datasetId, mapping: {} },
+    {
+      target_dataset_id: datasetId,
+      mapping: {},
+      ...(opts?.excel
+        ? {
+            excel_options: excelOptionsPayload(
+              opts.excel,
+              excelSectionsFromReportDocument(reportDocument, pageIds.length ? pageIds : undefined)
+            ),
+          }
+        : {}),
+    },
     { onProgress: opts?.onProgress, download: opts?.download }
   );
 }
@@ -667,6 +756,7 @@ export function ExportDialog({
   const [methodsOn, setMethodsOn] = useState(true);
   const [liveOn, setLiveOn] = useState(false);
   const [reportFormat, setReportFormat] = useState('docx');
+  const [excel, setExcel] = useState<ExcelExportOptions>(DEFAULT_EXCEL_OPTIONS);
   const [included, setIncluded] = useState<Record<number, boolean>>({});
   const [perGroup, setPerGroup] = useState(false);
   const [groupColumn, setGroupColumn] = useState('');
@@ -945,6 +1035,7 @@ export function ExportDialog({
             bannerBookFromTables(datasetId || '', stem, {
               pageIds: selectedPageIds,
               projectId,
+              excel,
               onProgress: message => setBusy(message),
             }),
         };
@@ -1037,21 +1128,94 @@ export function ExportDialog({
                   </Button>
                 ))}
               </div>
-              <span className="xp-label">Template</span>
-              <div className="xp-segment">
-                {(['apa', 'client', 'plain'] as const).map(item => (
-                  <Button
-                    key={item}
-                    type="button"
-                    data-active={style === item}
-                    onClick={() => setStyle(item)}
-                  >
-                    {item === 'apa' ? 'Research report' : item === 'client' ? 'Client' : 'Plain'}
-                  </Button>
-                ))}
-              </div>
+              {reportFormat === 'xlsx' ? (
+                <>
+                  <span className="xp-label">Layout</span>
+                  <div className="xp-segment" data-testid="export-excel-layout">
+                    {EXCEL_LAYOUT_CHOICES.map(item => (
+                      <Button
+                        key={item.id}
+                        type="button"
+                        data-active={excel.layout === item.id}
+                        onClick={() => setExcel(current => ({ ...current, layout: item.id }))}
+                      >
+                        {item.label}
+                      </Button>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <span className="xp-label">Template</span>
+                  <div className="xp-segment">
+                    {(['apa', 'client', 'plain'] as const).map(item => (
+                      <Button
+                        key={item}
+                        type="button"
+                        data-active={style === item}
+                        onClick={() => setStyle(item)}
+                      >
+                        {item === 'apa'
+                          ? 'Research report'
+                          : item === 'client'
+                            ? 'Client'
+                            : 'Plain'}
+                      </Button>
+                    ))}
+                  </div>
+                </>
+              )}
               <div className="xr-toggles">
-                {reportFormat === 'pptx' ? (
+                {reportFormat === 'xlsx' ? (
+                  <>
+                    <label className="xp-toggle">
+                      <span>
+                        <strong>Contents sheet with links</strong>
+                      </span>
+                      <Switch
+                        checked={excel.contents}
+                        onCheckedChange={on => setExcel(current => ({ ...current, contents: on }))}
+                        aria-label="Contents sheet with links"
+                      />
+                    </label>
+                    <label className="xp-toggle">
+                      <span>
+                        <strong>Significance letters</strong>
+                      </span>
+                      <Switch
+                        checked={excel.significanceLetters}
+                        onCheckedChange={on =>
+                          setExcel(current => ({ ...current, significanceLetters: on }))
+                        }
+                        aria-label="Significance letters"
+                      />
+                    </label>
+                    <label className="xp-toggle">
+                      <span>
+                        <strong>Leave out NET and total rows</strong>
+                      </span>
+                      <Switch
+                        checked={excel.hideNetSumRows}
+                        onCheckedChange={on =>
+                          setExcel(current => ({ ...current, hideNetSumRows: on }))
+                        }
+                        aria-label="Leave out NET and total rows"
+                      />
+                    </label>
+                    <label className="xp-toggle">
+                      <span>
+                        <strong>Repeat headings on every page</strong>
+                      </span>
+                      <Switch
+                        checked={excel.repeatHeadings}
+                        onCheckedChange={on =>
+                          setExcel(current => ({ ...current, repeatHeadings: on }))
+                        }
+                        aria-label="Repeat headings on every page"
+                      />
+                    </label>
+                  </>
+                ) : reportFormat === 'pptx' ? (
                   <>
                     <label className="xp-toggle">
                       <span>

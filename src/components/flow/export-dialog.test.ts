@@ -2,7 +2,10 @@ import {
   bannerBookFileStem,
   bannerBookFromTables,
   bannerBookMembershipIds,
+  DEFAULT_EXCEL_OPTIONS,
   deckBatchPayload,
+  excelOptionsPayload,
+  excelSectionsFromReportDocument,
   everySavedTableSpecIds,
   filterUserSavedTableRows,
   isUserSavedTableRow,
@@ -513,4 +516,136 @@ describe('grouped report page picker', () => {
       'Appendix, one per question',
     ]);
   });
+});
+
+describe('Excel export options', () => {
+  const page = (id: string, title: string, section: string, specId?: string) => ({
+    id,
+    title,
+    section,
+    objects: specId ? [{ kind: 'table', table_spec_id: specId }] : [],
+  });
+
+  it('sends every choice in the snake_case shape the API reads', () => {
+    expect(excelOptionsPayload(DEFAULT_EXCEL_OPTIONS)).toEqual({
+      contents: true,
+      layout: 'sheet_per_table',
+      hide_net_sum_rows: false,
+      significance_letters: true,
+      repeat_headings: true,
+    });
+    expect(
+      excelOptionsPayload({
+        contents: false,
+        layout: 'one_sheet',
+        hideNetSumRows: true,
+        significanceLetters: false,
+        repeatHeadings: false,
+      })
+    ).toEqual({
+      contents: false,
+      layout: 'one_sheet',
+      hide_net_sum_rows: true,
+      significance_letters: false,
+      repeat_headings: false,
+    });
+  });
+
+  it('sends sections only for the sheet-per-section layout', () => {
+    const sections = [{ title: 'Insights', spec_ids: ['a', 'b'] }];
+    const withSections = excelOptionsPayload(
+      { ...DEFAULT_EXCEL_OPTIONS, layout: 'sheet_per_section' },
+      sections
+    );
+    expect(withSections.sections).toEqual(sections);
+    expect(excelOptionsPayload(DEFAULT_EXCEL_OPTIONS, sections)).not.toHaveProperty('sections');
+  });
+
+  it.each([
+    {
+      name: 'uses the page section and keeps page order',
+      pages: [
+        page('p1', 'Awareness', 'Findings', 's1'),
+        page('p2', 'Switching', 'Findings', 's2'),
+        page('p3', 'Brand', 'Detail', 's3'),
+      ],
+      pageIds: undefined,
+      expected: [
+        { title: 'Findings', spec_ids: ['s1', 's2'] },
+        { title: 'Detail', spec_ids: ['s3'] },
+      ],
+    },
+    {
+      name: 'falls back to the picker group when a page has no section',
+      pages: [
+        page('p1', 'Executive summary', '', undefined),
+        page('p2', 'Insight one', '', 's1'),
+        page('p3', 'Question 4 appendix', '', 's2'),
+      ],
+      pageIds: undefined,
+      expected: [
+        { title: 'Insights', spec_ids: ['s1'] },
+        { title: 'Appendix', spec_ids: ['s2'] },
+      ],
+    },
+    {
+      name: 'only counts selected pages and drops a repeated table',
+      pages: [
+        page('p1', 'First', 'A', 's1'),
+        page('p2', 'Second', 'A', 's1'),
+        page('p3', 'Third', 'B', 's3'),
+      ],
+      pageIds: ['p2', 'p3'],
+      expected: [
+        { title: 'A', spec_ids: ['s1'] },
+        { title: 'B', spec_ids: ['s3'] },
+      ],
+    },
+  ])('sections: $name', ({ pages, pageIds, expected }) => {
+    expect(excelSectionsFromReportDocument({ pages }, pageIds)).toEqual(expected);
+  });
+
+  it('returns no sections for an empty or missing report', () => {
+    expect(excelSectionsFromReportDocument(null)).toEqual([]);
+    expect(excelSectionsFromReportDocument({ pages: [] })).toEqual([]);
+  });
+
+  it.each([
+    { layout: 'one_sheet' as const, hasSections: false },
+    { layout: 'sheet_per_section' as const, hasSections: true },
+  ])(
+    'posts the chosen options with the banner book export ($layout)',
+    async ({ layout, hasSections }) => {
+      flowJson.mockReset();
+      flowJson
+        .mockResolvedValueOnce({
+          has_document: true,
+          document: {
+            pages: [
+              page('p1', 'Reach', 'Insights', 'spec-1'),
+              page('p2', 'Other', 'Detail', 'spec-2'),
+            ],
+          },
+        })
+        .mockResolvedValueOnce({ book: { id: 'book-1' } })
+        .mockResolvedValueOnce({ status: 'complete', export_id: 'exp-1', filename: 'b.xlsx' });
+      await bannerBookFromTables('ds-1', 'b', {
+        excel: { ...DEFAULT_EXCEL_OPTIONS, layout, hideNetSumRows: true },
+      });
+      const call = flowJson.mock.calls.find(args =>
+        String(args[0]).endsWith('/banner-books/book-1/export.xlsx')
+      );
+      const sent = JSON.parse(String((call?.[1] as { body: string }).body));
+      expect(sent.excel_options.layout).toBe(layout);
+      expect(sent.excel_options.hide_net_sum_rows).toBe(true);
+      if (hasSections) {
+        expect(sent.excel_options.sections).toEqual([
+          { title: 'Insights', spec_ids: ['spec-1'] },
+          { title: 'Detail', spec_ids: ['spec-2'] },
+        ]);
+      } else {
+        expect(sent.excel_options).not.toHaveProperty('sections');
+      }
+    }
+  );
 });
