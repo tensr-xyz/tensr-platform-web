@@ -99,6 +99,7 @@ import {
   useMe,
   usePrefetchProjectTab,
   useProjectOverview,
+  useReportDocument,
   useResponsesSheetPage,
 } from '@/hooks/api/use-project-data';
 import {
@@ -138,7 +139,7 @@ import {
   type ReportView,
 } from '@/components/flow/report-view';
 import { ShareDialog } from '@/components/flow/share-dialog';
-import { ExportDialog } from '@/components/flow/export-dialog';
+import { bannerBookMembershipIds, ExportDialog } from '@/components/flow/export-dialog';
 import { FindReplaceDialog } from '@/components/flow/find-replace-dialog';
 import { RecipeEditorDialog } from '@/components/flow/recipe-editor-dialog';
 import { ProjectPresenceAvatars, useProjectPresence } from '@/components/flow/project-presence';
@@ -5611,7 +5612,6 @@ function ReportScreen({
   const [picked, setPicked] = useState<string[]>([]);
   const [tables, setTables] = useState<ReportTable[]>([]);
   const [staleTables, setStaleTables] = useState<StaleTable[]>([]);
-  const [savedTotal, setSavedTotal] = useState(0);
   const [rebuildOffers, setRebuildOffers] = useState<
     Record<string, { id: string; filename: string }>
   >({});
@@ -5708,6 +5708,24 @@ function ReportScreen({
     reportFileKey,
     Boolean(datasetId && reportLoadKey)
   );
+  const bannerReportDocument = useReportDocument(datasetId);
+  // The Banner book card counts what Download builds: every table the report
+  // shows (saved, key findings, Report pages), one current copy of each title.
+  const savedTotal = useMemo(() => {
+    const rows = overviewQuery.data?.tables;
+    if (!Array.isArray(rows)) return 0;
+    return bannerBookMembershipIds({
+      listRows: rows.map(row => ({
+        spec_id: String(row.spec_id || ''),
+        origin: (row as { origin?: string | null }).origin,
+        label: String(row.label || ''),
+        table_number: Number(row.table_number) || 0,
+      })),
+      reportDocument: bannerReportDocument.data?.has_document
+        ? bannerReportDocument.data.document
+        : null,
+    }).length;
+  }, [overviewQuery.data, bannerReportDocument.data]);
 
   const writeFindings = useCallback(
     (nextTables: ReportTable[], nextSegment: string | null, nextCut: RowCut[] | null) => {
@@ -5725,7 +5743,6 @@ function ReportScreen({
       setPicked([]);
       setTables([]);
       setStaleTables([]);
-      setSavedTotal(0);
       setFindings([]);
       setPhase('ready');
       setFindingsPhase('ready');
@@ -5789,18 +5806,6 @@ function ReportScreen({
           .filter(row => row.project_id === projectId)
           .map(row => ({ id: datasetRowId(row), name: datasetFileLabel(row) }))
           .filter(file => file.id)
-      );
-      // Banner book card count must match Download: user-saved / imported only.
-      // Report pages are ignored — deck builds put scratch tables there.
-      const { bannerBookMembershipIds } = await import('@/components/flow/export-dialog');
-      if (!live) return;
-      setSavedTotal(
-        bannerBookMembershipIds({
-          listRows: overview.tables.map(row => ({
-            spec_id: String(row.spec_id || ''),
-            origin: (row as { origin?: string | null }).origin,
-          })),
-        }).length
       );
       const staleRows = overview.tables.filter(row => row.stale);
       const liveRows = overview.tables.filter(row => row.spec_id && !row.stale);
@@ -6057,7 +6062,9 @@ function ReportScreen({
     try {
       const page = await flowJson<{ decks?: MarketDeckRow[] }>(`/datasets/${exportFileId}/decks`);
       setMarketDecks(
-        (page.decks || []).filter(row => Boolean(row.family_id || row.group_label || row.new_data))
+        (page.decks || []).filter(row =>
+          Boolean(row.family_id || row.group_label || row.new_data || row.overview)
+        )
       );
     } catch {
       setMarketDecks([]);
@@ -6105,6 +6112,7 @@ function ReportScreen({
         low_base_threshold: recipe.lowBaseThreshold,
         ...(recipe.highlightAnswer ? { highlight_answer: recipe.highlightAnswer } : {}),
         ...(recipe.competitiveSet?.length ? { competitive_set: recipe.competitiveSet } : {}),
+        ...(recipe.compareTo ? { compare_to: recipe.compareTo } : {}),
       };
       const { exportOverviewDeckAndDownload } = await import('@/lib/office-deck-job');
       const stem =
@@ -6252,8 +6260,8 @@ function ReportScreen({
   };
 
   const bannerBook = async () => {
-    // Card copy is "Every saved table": user-saved / imported tables by id —
-    // never deck or overview working copies, never the Overview open/picked
+    // Card copy is "Every saved table": every table in the report by id —
+    // one current copy per title, never the Overview open/picked
     // subset, and never the wave dialog's last audience name as the file stem.
     const exportDatasetId =
       selected[0]?.datasetId || specs[0]?.datasetId || staleTables[0]?.datasetId || datasetId;
@@ -6713,6 +6721,17 @@ function ReportScreen({
           {note ? <p className="flow-muted">{note}</p> : null}
           <MarketDecksPanel
             decks={marketDecks}
+            onDownload={async deck => {
+              if (!deck.export_id) return;
+              const stem = (deck.group_label || deck.name || 'audience-overview')
+                .replace(/[^\w\s-]+/g, '')
+                .trim()
+                .replace(/\s+/g, '-');
+              await downloadExport(
+                `/exports/${deck.export_id}`,
+                `${stem || 'audience-overview'}.pptx`
+              );
+            }}
             busy={busy === 'refresh-decks'}
             onRefresh={() =>
               new Promise<void>((resolve, reject) => {
