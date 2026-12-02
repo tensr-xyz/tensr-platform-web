@@ -27,6 +27,8 @@ describe('accepted upload types', () => {
     expect(isAcceptedUploadExtension('study.QPack')).toBe(true);
     expect(ACCEPTED_UPLOAD_ACCEPT).toContain('.mdd');
     expect(ACCEPTED_UPLOAD_ACCEPT).toContain('.qpack');
+    expect(isAcceptedUploadExtension('wave.sav.ZIP')).toBe(true);
+    expect(ACCEPTED_UPLOAD_ACCEPT).toContain('.zip');
   });
 
   it('points table definitions and syntax to where they belong', () => {

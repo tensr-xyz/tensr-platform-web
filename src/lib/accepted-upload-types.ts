@@ -12,6 +12,7 @@ export const ACCEPTED_UPLOAD_EXTENSIONS = [
   'qpack',
   'parquet',
   'json',
+  'zip',
 ] as const;
 
 export const ACCEPTED_UPLOAD_DOT_EXTENSIONS = ACCEPTED_UPLOAD_EXTENSIONS.map(ext => `.${ext}`);
@@ -19,11 +20,11 @@ export const ACCEPTED_UPLOAD_DOT_EXTENSIONS = ACCEPTED_UPLOAD_EXTENSIONS.map(ext
 export const ACCEPTED_UPLOAD_ACCEPT = ACCEPTED_UPLOAD_DOT_EXTENSIONS.join(',');
 
 export const ACCEPTED_UPLOAD_HELP =
-  'CSV, TSV, Excel (.xlsx, .xls), JSON records, SPSS (.sav, .zsav), Stata (.dta), Triple-S (.sss), Dimensions (.mdd), a Q package (.qpack), or Parquet.';
+  'CSV, TSV, Excel (.xlsx, .xls), JSON records, SPSS (.sav, .zsav), Stata (.dta), Triple-S (.sss), Dimensions (.mdd), a Q package (.qpack), Parquet, or a zip holding one data file.';
 
 /** Short list for drop zones and file menus. */
 export const ACCEPTED_UPLOAD_SHORT_LABEL =
-  '.sav .zsav .dta CSV TSV Excel Triple-S Dimensions Q package Parquet';
+  '.sav .zsav .dta CSV TSV Excel Triple-S Dimensions Q package Parquet zip';
 
 /** Table definitions and syntax are not datasets. Say where each one goes. */
 const SCRIPT_UPLOAD_GUIDANCE: Record<string, string> = {

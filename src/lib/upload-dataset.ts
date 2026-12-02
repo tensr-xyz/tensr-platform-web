@@ -2,6 +2,16 @@ import { tensrApiUrl } from '@/lib/tensr-api-url';
 import { handleUnauthorizedResponse } from '@/lib/session-expired';
 import { PERSONAL_ACCOUNT_KEY } from '@/lib/active-organisation';
 import { ApiRequestError, formatApiErrorMessage } from '@/lib/api-error';
+import {
+  forgetMultipart,
+  putPartWithXhr,
+  recallMultipart,
+  rememberMultipart,
+  uploadParts,
+  type MultipartPlan,
+  type PartUrl,
+  type PutPart,
+} from '@/lib/multipart-upload';
 
 export type UploadScope = 'personal' | 'team' | 'workspace';
 
@@ -156,13 +166,66 @@ export async function waitForFinishedUpload(
   return null;
 }
 
+type ResumeResponse = {
+  dataset_id: string;
+  upload_id: string;
+  s3_key: string;
+  part_size: number;
+  part_count: number;
+  uploaded: { part_number: number; size: number }[];
+  parts: PartUrl[];
+};
+
+/**
+ * Ask which parts storage already holds for an upload that was started and
+ * interrupted. Null when it is gone, so the caller starts the file again.
+ */
+export async function resumeMultipartPlan(
+  remembered: { dataset_id: string; upload_id: string; s3_key: string },
+  file: { name: string; size: number },
+  scope: string,
+  token: string,
+  orgHeader: Record<string, string>
+): Promise<MultipartPlan | null> {
+  const response = await fetch(
+    tensrApiUrl(`/datasets/${remembered.dataset_id}/multipart/resume?scope=${scope}`),
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        ...orgHeader,
+      },
+      body: JSON.stringify({
+        s3_key: remembered.s3_key,
+        upload_id: remembered.upload_id,
+        filename: file.name,
+        size: file.size,
+      }),
+    }
+  ).catch(() => null);
+  if (!response || !response.ok) return null;
+  const body = (await response.json().catch(() => null)) as ResumeResponse | null;
+  if (!body || !body.upload_id) return null;
+  return {
+    dataset_id: body.dataset_id,
+    s3_key: body.s3_key,
+    upload_id: body.upload_id,
+    part_size: body.part_size,
+    part_count: body.part_count,
+    parts: body.parts,
+    uploaded: body.uploaded,
+  };
+}
+
 /** Presigned S3 upload when bucket is configured; direct POST for local dev only. */
 export async function uploadDatasetFile(
   file: File,
   token: string,
   requestedScope: UploadScope,
   onProgress?: (pct: number) => void,
-  sheet?: string
+  sheet?: string,
+  putPart: PutPart = putPartWithXhr
 ): Promise<DatasetUploadResult> {
   const fileName = file.name;
   const contentType = contentTypeForDatasetUpload(file.type);
@@ -170,61 +233,101 @@ export async function uploadDatasetFile(
   const orgHeader: Record<string, string> = orgId ? { 'X-Organization-Id': orgId } : {};
   onProgress?.(5);
 
-  const uploadUrlRes = await fetch(tensrApiUrl(`/datasets/upload-url?scope=${scope}`), {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-      ...orgHeader,
-    },
-    body: JSON.stringify({
-      filename: fileName,
-      content_type: contentType,
-    }),
-  }).catch(() => {
-    throw new Error(
-      'Could not reach Tensr to start the upload. Check your connection, then try again.'
-    );
-  });
-  if (handleUnauthorizedResponse(uploadUrlRes)) {
-    throw new Error('Session expired');
-  }
-  if (!uploadUrlRes.ok) {
-    throw new Error(
-      formatApiErrorMessage(new ApiRequestError(uploadUrlRes.status, await uploadUrlRes.text()))
-    );
+  // A big upload that dropped picks up from the parts storage already holds.
+  let resumed: MultipartPlan | null = null;
+  const remembered = recallMultipart(file, scope);
+  if (remembered) {
+    resumed = await resumeMultipartPlan(remembered, file, scope, token, orgHeader);
+    if (!resumed) forgetMultipart(file, scope);
   }
 
-  const presign = (await uploadUrlRes.json()) as {
+  let presign: {
     mode?: string;
     dataset_id?: string;
     upload_url?: string;
     s3_key?: string;
-  };
+  } & Partial<MultipartPlan> = resumed ? { mode: 's3_multipart', ...resumed } : {};
 
-  if (presign.mode === 's3' && presign.upload_url && presign.dataset_id && presign.s3_key) {
-    await new Promise<void>((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.upload.addEventListener('progress', event => {
-        if (event.lengthComputable && onProgress) {
-          onProgress(5 + Math.round((event.loaded / event.total) * 85));
-        }
-      });
-      xhr.addEventListener('load', () => {
-        if (xhr.status >= 200 && xhr.status < 300) resolve();
-        else reject(new Error(`S3 upload failed (${xhr.status})`));
-      });
-      xhr.addEventListener('error', () =>
-        reject(
-          new Error(
-            'Could not reach storage to finish the upload. Check your connection and try again.'
-          )
-        )
+  if (!resumed) {
+    const uploadUrlRes = await fetch(tensrApiUrl(`/datasets/upload-url?scope=${scope}`), {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        ...orgHeader,
+      },
+      body: JSON.stringify({
+        filename: fileName,
+        content_type: contentType,
+        // The plan limit applies before any byte is sent; big files go up in parts.
+        size: file.size,
+      }),
+    }).catch(() => {
+      throw new Error(
+        'Could not reach Tensr to start the upload. Check your connection, then try again.'
       );
-      xhr.open('PUT', presign.upload_url!);
-      xhr.setRequestHeader('Content-Type', contentType);
-      xhr.send(file);
     });
+    if (handleUnauthorizedResponse(uploadUrlRes)) {
+      throw new Error('Session expired');
+    }
+    if (!uploadUrlRes.ok) {
+      throw new Error(
+        formatApiErrorMessage(new ApiRequestError(uploadUrlRes.status, await uploadUrlRes.text()))
+      );
+    }
+    presign = (await uploadUrlRes.json()) as typeof presign;
+  }
+
+  const inParts =
+    presign.mode === 's3_multipart' &&
+    !!presign.upload_id &&
+    !!presign.dataset_id &&
+    !!presign.s3_key &&
+    !!presign.part_size &&
+    !!presign.part_count;
+
+  if (
+    inParts ||
+    (presign.mode === 's3' && presign.upload_url && presign.dataset_id && presign.s3_key)
+  ) {
+    if (inParts) {
+      const plan = presign as MultipartPlan;
+      rememberMultipart(file, scope, plan);
+      await uploadParts({
+        file,
+        plan,
+        put: putPart,
+        refresh: async () => {
+          const next = await resumeMultipartPlan(plan, file, scope, token, orgHeader);
+          if (!next) throw new Error('The upload is no longer available.');
+          return next;
+        },
+        onProgress: fraction => onProgress?.(5 + Math.round(fraction * 85)),
+      });
+    } else {
+      await new Promise<void>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.upload.addEventListener('progress', event => {
+          if (event.lengthComputable && onProgress) {
+            onProgress(5 + Math.round((event.loaded / event.total) * 85));
+          }
+        });
+        xhr.addEventListener('load', () => {
+          if (xhr.status >= 200 && xhr.status < 300) resolve();
+          else reject(new Error(`S3 upload failed (${xhr.status})`));
+        });
+        xhr.addEventListener('error', () =>
+          reject(
+            new Error(
+              'Could not reach storage to finish the upload. Check your connection and try again.'
+            )
+          )
+        );
+        xhr.open('PUT', presign.upload_url!);
+        xhr.setRequestHeader('Content-Type', contentType);
+        xhr.send(file);
+      });
+    }
 
     onProgress?.(92);
     const sheetQuery = sheet ? `&sheet=${encodeURIComponent(sheet)}` : '';
@@ -240,17 +343,23 @@ export async function uploadDatasetFile(
         body: JSON.stringify({
           s3_key: presign.s3_key,
           filename: fileName,
+          ...(inParts ? { upload_id: presign.upload_id, part_count: presign.part_count } : {}),
         }),
       }
     );
     if (handleUnauthorizedResponse(completeRes)) {
       throw new Error('Session expired');
     }
+    // The parts are joined once the finish call has been accepted; a resume has nothing left to resume.
+    if (inParts && (completeRes.ok || completeRes.status === 202)) {
+      forgetMultipart(file, scope);
+    }
+    if (inParts && completeRes.status === 413) forgetMultipart(file, scope);
     if (completeRes.status === 202 || !completeRes.ok) {
       const bodyText = completeRes.status === 202 ? '' : await completeRes.text();
       if (completeRes.status === 202 || GATEWAY_TIMEOUT.has(completeRes.status)) {
         const stored = await waitForFinishedUpload(
-          presign.dataset_id,
+          presign.dataset_id as string,
           token,
           orgHeader,
           onProgress
