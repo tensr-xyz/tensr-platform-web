@@ -581,6 +581,40 @@ describe('the deck and refresh screens', () => {
     expect(screen.getByText(/added as the last slide/)).toBeTruthy();
   });
 
+  it('picks a question for an unmatched one and sends it in the build plan', async () => {
+    // cmdk scrolls the active item into view; jsdom has no layout.
+    Element.prototype.scrollIntoView = Element.prototype.scrollIntoView || (() => undefined);
+    const onBuild = jest.fn(async () => undefined);
+    render(
+      <WaveRefresh
+        previous={[
+          { name: 'role', label: 'Seniority' },
+          { name: 'gone', label: 'Old attitude' },
+        ]}
+        next={[
+          { name: 'rank', label: 'Seniority' },
+          { name: 'att_new', label: 'Attitude statements' },
+        ]}
+        fileName="wave_c.sav"
+        onBuild={onBuild}
+        onClose={() => undefined}
+      />
+    );
+    const picker = screen.getByRole('combobox', {
+      name: 'Question in wave_c.sav for Old attitude',
+    });
+    expect(picker.textContent).toContain('Pick a question from wave_c.sav…');
+    fireEvent.click(picker);
+    // Labels, never codes: the taken label match is not offered.
+    expect(screen.queryByText('Seniority', { selector: '[cmdk-item]' })).toBeNull();
+    fireEvent.click(await screen.findByText('Attitude statements'));
+    expect(screen.getByText('Picked')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Build new version' }));
+    await waitFor(() => expect(onBuild).toHaveBeenCalled());
+    const request = (onBuild.mock.calls[0] as unknown as [{ plan: { columnMap: object } }])[0];
+    expect(request.plan.columnMap).toEqual({ role: 'rank', gone: 'att_new' });
+  });
+
   it('opens the export menu for one output and downloads a PowerPoint slide', async () => {
     render(
       <AnalysisResult

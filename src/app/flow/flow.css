@@ -16982,7 +16982,29 @@ button.audience-op {
 
 .wave-refresh-row-missing {
   border-left: 3px solid var(--color-warn, #a15c12);
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.wave-refresh-row-change {
   align-items: flex-start;
+}
+
+/* Paper 8b: full-width question picker with Drop beside it. */
+.wave-refresh-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.wave-refresh-pick .wave-refresh-picker {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.wave-refresh-row-change .wave-refresh-row-main {
+  flex: 1 1 auto;
 }
 
 .wave-refresh-row-main {
@@ -17014,6 +17036,10 @@ button.audience-op {
 
 .wave-refresh-pill.warn {
   color: var(--color-warn, #a15c12);
+}
+
+.wave-refresh-pill.ok {
+  color: var(--color-accent);
 }
 
 .wave-refresh-keep {

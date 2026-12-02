@@ -1,4 +1,14 @@
-import { answerBandsNote, brokenVariableRows, matchWave, type WaveDifference } from './wave-match';
+import {
+  answerBandsNote,
+  brokenVariableRows,
+  matchWave,
+  pickableNextColumns,
+  waveRefreshPlan,
+  type WaveChoices,
+  type WaveDifference,
+} from './wave-match';
+
+const none = (): WaveChoices => ({ kept: {}, picked: {}, dropped: {} });
 
 describe('wave match', () => {
   it('matches by name, then by label, and lists what is missing', () => {
@@ -16,6 +26,167 @@ describe('wave match', () => {
     expect(matched.byName).toEqual(['q1']);
     expect(matched.byLabel).toEqual([{ previous: 'q2', next: 'role_w2', label: 'Role' }]);
     expect(matched.missing).toEqual(['City']);
+    expect(matched.missingColumns).toEqual([{ name: 'q3', label: 'City' }]);
+  });
+});
+
+describe('wave refresh plan: unmatched questions picked by hand', () => {
+  it.each([
+    {
+      shape: 'single-choice question renamed and relabelled',
+      previous: [
+        { name: 'gender', label: 'Gender' },
+        { name: 'att_grid', label: 'Key attitudes grid' },
+      ],
+      next: [
+        { name: 'gender', label: 'Gender' },
+        { name: 'attitudes_v2', label: 'Attitude statements' },
+        { name: 'spare', label: 'Something new' },
+      ],
+      pick: { att_grid: 'attitudes_v2' },
+      label: 'Key attitudes grid',
+    },
+    {
+      shape: 'multi-response set with a coded name and no label match',
+      previous: [{ name: 'Q7_r', label: 'Brands used in the past month' }],
+      next: [
+        { name: 'Q9_r', label: 'Brands used, last 4 weeks' },
+        { name: 'Q10', label: 'Region' },
+      ],
+      pick: { Q7_r: 'Q9_r' },
+      label: 'Brands used in the past month',
+    },
+    {
+      shape: 'numeric with label-only previous column',
+      previous: [
+        { name: 'hh_income', label: 'hh_income' },
+        { name: 'age', label: 'Age in years' },
+      ],
+      next: [
+        { name: 'income_band', label: 'Annual household income' },
+        { name: 'age', label: 'Age in years' },
+      ],
+      pick: { hh_income: 'income_band' },
+      label: 'hh_income',
+    },
+  ])(
+    'maps a hand pick into column_map and variables ($shape)',
+    ({ previous, next, pick, label }) => {
+      const matched = matchWave(previous, next);
+      const [[prev, chosen]] = Object.entries(pick);
+      expect(matched.missingColumns.map(column => column.name)).toContain(prev);
+      const plan = waveRefreshPlan(previous, next, matched, { ...none(), picked: pick });
+      expect(plan.columnMap[prev]).toBe(chosen);
+      expect(plan.excludePrevious).not.toContain(prev);
+      expect(plan.variables).toContainEqual({ name: chosen, label });
+      expect(plan.unresolved).toEqual([]);
+      // Without the pick, the same question stays unresolved and unmapped.
+      const bare = waveRefreshPlan(previous, next, matched, none());
+      expect(bare.columnMap[prev]).toBeUndefined();
+      expect(bare.unresolved).toEqual([label]);
+    }
+  );
+
+  it('drops an unmatched question instead of mapping it, even if a pick lingers', () => {
+    const previous = [
+      { name: 'a', label: 'Awareness' },
+      { name: 'b', label: 'Barrier' },
+    ];
+    const next = [{ name: 'aw', label: 'Brand awareness' }];
+    const matched = matchWave(previous, next);
+    const plan = waveRefreshPlan(previous, next, matched, {
+      kept: {},
+      picked: { a: 'aw', b: 'aw' },
+      dropped: { b: true },
+    });
+    expect(plan.columnMap).toEqual({ a: 'aw' });
+    expect(plan.excludePrevious).toEqual(['b']);
+    expect(plan.variables.map(item => item.label)).toEqual(['Awareness']);
+  });
+
+  it('Change on a label match uses the hand pick, or excludes it when nothing is picked', () => {
+    const previous = [
+      { name: 'seniority', label: 'Job level' },
+      { name: 'q2', label: 'Region' },
+    ];
+    const next = [
+      { name: 'level_a', label: 'Job level' },
+      { name: 'level_b', label: 'Seniority band' },
+      { name: 'q2', label: 'Region' },
+    ];
+    const matched = matchWave(previous, next);
+    expect(matched.byLabel).toEqual([
+      { previous: 'seniority', next: 'level_a', label: 'Job level' },
+    ]);
+    const kept = waveRefreshPlan(previous, next, matched, none());
+    expect(kept.columnMap.seniority).toBe('level_a');
+    const changed = waveRefreshPlan(previous, next, matched, {
+      kept: { seniority: false },
+      picked: { seniority: 'level_b' },
+      dropped: {},
+    });
+    expect(changed.columnMap.seniority).toBe('level_b');
+    expect(changed.excludePrevious).toEqual([]);
+    const changedBare = waveRefreshPlan(previous, next, matched, {
+      kept: { seniority: false },
+      picked: {},
+      dropped: {},
+    });
+    expect(changedBare.columnMap.seniority).toBeUndefined();
+    expect(changedBare.excludePrevious).toEqual(['seniority']);
+    expect(changedBare.unresolved).toEqual(['Job level']);
+  });
+
+  it('never maps two previous questions onto the same new question', () => {
+    const previous = [
+      { name: 'x1', label: 'First' },
+      { name: 'x2', label: 'Second' },
+    ];
+    const next = [{ name: 'only', label: 'Only one' }];
+    const matched = matchWave(previous, next);
+    const plan = waveRefreshPlan(previous, next, matched, {
+      kept: {},
+      picked: { x1: 'only', x2: 'only' },
+      dropped: {},
+    });
+    expect(Object.values(plan.columnMap)).toEqual(['only']);
+    expect(plan.unresolved).toEqual(['Second']);
+  });
+});
+
+describe('pickable next columns', () => {
+  const previous = [
+    { name: 'id', label: 'Respondent' },
+    { name: 'role', label: 'Role' },
+    { name: 'gone', label: 'Old attitude' },
+    { name: 'gone2', label: 'Old usage' },
+  ];
+  const next = [
+    { name: 'id', label: 'Respondent' },
+    { name: 'role_w2', label: 'Role' },
+    { name: 'att', label: 'New attitude' },
+    { name: 'use', label: 'New usage' },
+  ];
+  const matched = matchWave(previous, next);
+
+  it('offers only questions no other match or pick already uses', () => {
+    const options = pickableNextColumns(next, matched, none(), 'gone').map(c => c.name);
+    expect(options).toEqual(['att', 'use']);
+  });
+
+  it('hides a question another row picked, but keeps the row’s own pick', () => {
+    const choices = { kept: {}, picked: { gone2: 'use', gone: 'att' }, dropped: {} };
+    expect(pickableNextColumns(next, matched, choices, 'gone').map(c => c.name)).toEqual(['att']);
+    expect(pickableNextColumns(next, matched, choices, 'gone2').map(c => c.name)).toEqual(['use']);
+  });
+
+  it('frees the auto label match once the user chooses Change', () => {
+    const choices = { kept: { role: false }, picked: {}, dropped: {} };
+    expect(pickableNextColumns(next, matched, choices, 'gone').map(c => c.name)).toEqual([
+      'role_w2',
+      'att',
+      'use',
+    ]);
   });
 });
 
