@@ -43,7 +43,9 @@ import {
 import { UploadPrepCard } from '@/components/flow/upload-prep-card';
 import type { PrepProposal } from '@/components/flow/upload-prep';
 import { ResponseQualityPanel } from '@/components/flow/response-quality-panel';
-import { ConnectQualtricsDialog } from '@/components/flow/connect-qualtrics-dialog';
+import { ConnectSurveyDialog } from '@/components/flow/connect-survey-dialog';
+import { RefreshSurveyDialog } from '@/components/flow/refresh-survey-dialog';
+import { connectorLabel } from '@/lib/survey-connectors';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
 import { showDatasetVersionUndoToast, useDatasetVersion } from '@/lib/dataset-version-undo';
 import {
@@ -222,14 +224,28 @@ export function resolveStackedSource(
   return { file: null, note: 'Used in a stacked file · not on this project' };
 }
 
+/** Platforms with a live pull, in the order the chips show them. */
+export const SURVEY_PLATFORM_CHIPS = ['qualtrics', 'surveymonkey', 'forsta', 'alchemer'] as const;
+
+/** Refresh builds on the newest version of an upload, so coding made since stays in the new one. */
+export function refreshTarget(files: SourceFile[], root: SourceFile): SourceFile {
+  const rootId = datasetRowId(root);
+  const lineage = files.filter(
+    row => datasetRowId(row) === rootId || String(row.origin_dataset_id || '') === rootId
+  );
+  return orderedVersionGroup(lineage.length ? lineage : [root])[0] || root;
+}
+
 export function sourceFileNote(file: SourceFile): string {
   if (file.parent_dataset_id) return file.lineage_label || 'New version';
   const connector = file.survey_connector;
   if (connector?.label) return connector.label;
-  if (connector?.platform === 'qualtrics' || file.producing_operation === 'qualtrics_pull') {
+  const fromOperation = SURVEY_PLATFORM_CHIPS.find(id => file.producing_operation === `${id}_pull`);
+  const platform = connector?.platform || fromOperation;
+  if (platform) {
+    const name = connectorLabel(platform);
     return (
-      file.lineage_label ||
-      (connector?.survey_name ? `Qualtrics · ${connector.survey_name}` : 'Qualtrics')
+      file.lineage_label || (connector?.survey_name ? `${name} · ${connector.survey_name}` : name)
     );
   }
   return 'Raw upload';
@@ -308,7 +324,13 @@ export function SourcesScreen({
   const [uploading, setUploading] = useState(false);
   const [olderOpen, setOlderOpen] = useState(false);
   const [connectOpen, setConnectOpen] = useState(false);
-  const [connectMode, setConnectMode] = useState<'qualtrics' | 'request'>('qualtrics');
+  const [connectMode, setConnectMode] = useState<'platform' | 'request'>('platform');
+  const [connectPlatform, setConnectPlatform] = useState('qualtrics');
+  const [refreshing, setRefreshing] = useState<{
+    id: string;
+    platform: string;
+    label: string;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [importNote, setImportNote] = useState<{ fileName: string; note: ImportNote } | null>(null);
   const [preparing, setPreparing] = useState(false);
@@ -569,11 +591,11 @@ export function SourcesScreen({
               type="button"
               disabled={uploading}
               onClick={() => {
-                setConnectMode('qualtrics');
+                setConnectMode('platform');
                 setConnectOpen(true);
               }}
             >
-              Connect Qualtrics
+              Add from a survey platform
             </Button>
             <Button
               className="sources-ink"
@@ -641,19 +663,38 @@ export function SourcesScreen({
                 fileRow(
                   file,
                   file.survey_connector ? sourceFileNote(file) : 'Uploaded',
-                  <Button
-                    className="flow-btn"
-                    type="button"
-                    onClick={() =>
-                      openFile(
-                        datasetRowId(file),
-                        sourceFileName(file),
-                        Boolean(file.offer_switch_back)
-                      )
-                    }
-                  >
-                    {file.offer_switch_back ? 'Switch back' : 'Open'}
-                  </Button>
+                  <>
+                    {file.survey_connector?.platform ? (
+                      <Button
+                        className="flow-btn"
+                        type="button"
+                        disabled={uploading}
+                        onClick={() => {
+                          const target = refreshTarget(files, file);
+                          setRefreshing({
+                            id: datasetRowId(target),
+                            platform: String(file.survey_connector?.platform || ''),
+                            label: file.survey_connector?.survey_name || sourceFileName(file),
+                          });
+                        }}
+                      >
+                        Refresh
+                      </Button>
+                    ) : null}
+                    <Button
+                      className="flow-btn"
+                      type="button"
+                      onClick={() =>
+                        openFile(
+                          datasetRowId(file),
+                          sourceFileName(file),
+                          Boolean(file.offer_switch_back)
+                        )
+                      }
+                    >
+                      {file.offer_switch_back ? 'Switch back' : 'Open'}
+                    </Button>
+                  </>
                 )
               )}
               {fusedNames.map(name => {
@@ -870,18 +911,22 @@ export function SourcesScreen({
         {error ? <p className="flow-error">{error}</p> : null}
 
         <div className="sources-soon-row">
-          <Button
-            type="button"
-            className="sources-soon-chip sources-soon-action"
-            onClick={() => {
-              setConnectMode('qualtrics');
-              setConnectOpen(true);
-            }}
-          >
-            Qualtrics
-          </Button>
+          {SURVEY_PLATFORM_CHIPS.map(id => (
+            <Button
+              key={id}
+              type="button"
+              className="sources-soon-chip sources-soon-action"
+              onClick={() => {
+                setConnectPlatform(id);
+                setConnectMode('platform');
+                setConnectOpen(true);
+              }}
+            >
+              {connectorLabel(id)}
+            </Button>
+          ))}
           <span className="flow-muted">Coming soon</span>
-          {['Prolific fielding', 'SurveyMonkey', 'Forsta / Decipher', 'Alchemer'].map(label => (
+          {['Prolific fielding', 'UNICOM Intelligence', 'Dynata'].map(label => (
             <span key={label} className="sources-soon-chip" data-soon>
               {label}
             </span>
@@ -902,11 +947,12 @@ export function SourcesScreen({
         </div>
       </div>
 
-      <ConnectQualtricsDialog
-        key={connectMode}
+      <ConnectSurveyDialog
+        key={`${connectMode}:${connectPlatform}`}
         open={connectOpen}
         onOpenChange={setConnectOpen}
         initialMode={connectMode}
+        initialPlatform={connectPlatform}
         onPulled={async result => {
           setError(null);
           if (result.prep && typeof result.prep === 'object') {
@@ -916,6 +962,27 @@ export function SourcesScreen({
           onChanged();
         }}
       />
+
+      {refreshing ? (
+        <RefreshSurveyDialog
+          open
+          onOpenChange={next => {
+            if (!next) setRefreshing(null);
+          }}
+          datasetId={refreshing.id}
+          platformId={refreshing.platform}
+          surveyLabel={refreshing.label}
+          onRefreshed={async result => {
+            setError(null);
+            await moveDatasetToProject(projectId, result.dataset_id);
+            await flowJson(`/api/projects/${projectId}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ active_dataset_id: result.dataset_id }),
+            });
+            onChanged();
+          }}
+        />
+      ) : null}
 
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent>

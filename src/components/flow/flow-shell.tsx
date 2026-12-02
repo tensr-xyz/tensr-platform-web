@@ -31,7 +31,7 @@ import {
 import { moveDatasetToProject } from '@/components/flow/move-dataset';
 import { UploadPrepCard } from '@/components/flow/upload-prep-card';
 import type { PrepProposal } from '@/components/flow/upload-prep';
-import { ConnectQualtricsDialog } from '@/components/flow/connect-qualtrics-dialog';
+import { ConnectSurveyDialog } from '@/components/flow/connect-survey-dialog';
 import {
   ACCEPTED_UPLOAD_ACCEPT,
   ACCEPTED_UPLOAD_SHORT_LABEL,
@@ -1132,8 +1132,8 @@ export function NewProjectDialog({
                     ['upload', 'Upload a file', ACCEPTED_UPLOAD_SHORT_LABEL.replaceAll(' ', ', ')],
                     [
                       'qualtrics',
-                      'Connect Qualtrics',
-                      'Pull responses and labels with an API token',
+                      'Pull from a survey platform',
+                      'Qualtrics, SurveyMonkey, Forsta or Alchemer',
                     ],
                     ['existing', 'Use a dataset you have', 'Moves it into this project'],
                     ['skip', 'Skip for now', 'Add data later from Sources'],
@@ -1248,10 +1248,9 @@ export function NewProjectDialog({
           </div>
         </DialogContent>
       </Dialog>
-      <ConnectQualtricsDialog
+      <ConnectSurveyDialog
         open={qualtricsOpen}
         onOpenChange={setQualtricsOpen}
-        title="Connect Qualtrics"
         onPulled={async result => {
           pendingQualtricsId.current = result.dataset_id;
           setChoice('qualtrics');

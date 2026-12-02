@@ -1,8 +1,14 @@
 import {
+  FALLBACK_CONNECTORS,
+  connectorLabel,
   fetchSurveyConnectors,
-  listQualtricsSurveys,
-  pullQualtricsSurvey,
+  listPlatformSurveys,
+  missingConnectorFields,
+  pullPlatformSurvey,
+  pullableConnectors,
+  refreshConnectorDataset,
   requestSurveyConnector,
+  surveyStatusNote,
 } from './survey-connectors';
 
 describe('survey connectors client', () => {
@@ -23,28 +29,58 @@ describe('survey connectors client', () => {
     expect(rows[0]?.id).toBe('qualtrics');
   });
 
-  it('lists Qualtrics surveys and pulls one', async () => {
-    global.fetch = jest
-      .fn()
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          surveys: [{ id: 'SV_1', name: 'Wave 1' }],
-        }),
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ dataset_id: 'ds-1', n_rows: 2 }),
-      }) as unknown as typeof fetch;
-    const surveys = await listQualtricsSurveys('tok', 'acme.qualtrics.com', 'api');
-    expect(surveys[0]?.name).toBe('Wave 1');
-    const pulled = await pullQualtricsSurvey('tok', {
-      brandHost: 'acme.qualtrics.com',
-      apiToken: 'api',
-      surveyId: 'SV_1',
-      scope: 'personal',
+  it.each(['qualtrics', 'surveymonkey', 'forsta', 'alchemer'])(
+    'lists and pulls a %s survey through the same routes',
+    async platform => {
+      const fetchMock = jest
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ surveys: [{ id: 'S1', name: 'Wave 1', is_active: true }] }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ dataset_id: 'ds-1', n_rows: 2 }),
+        });
+      global.fetch = fetchMock as unknown as typeof fetch;
+      const surveys = await listPlatformSurveys('tok', platform, { api_key: ' k ', blank: ' ' });
+      expect(surveys[0]?.name).toBe('Wave 1');
+      const pulled = await pullPlatformSurvey('tok', {
+        platform,
+        credentials: { api_key: 'k' },
+        surveyId: 'S1',
+        scope: 'personal',
+      });
+      expect(pulled.dataset_id).toBe('ds-1');
+      expect(String(fetchMock.mock.calls[0][0])).toContain(
+        `/datasets/connectors/${platform}/surveys`
+      );
+      expect(String(fetchMock.mock.calls[1][0])).toContain(`/datasets/connectors/${platform}/pull`);
+      const sent = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+      expect(sent.credentials).toEqual({ api_key: 'k' });
+    }
+  );
+
+  it('refreshes a file from its platform and sends only the logins given', async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ dataset_id: 'ds-2', carried_columns: ['theme'] }),
     });
-    expect(pulled.dataset_id).toBe('ds-1');
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const out = await refreshConnectorDataset('tok', 'ds-1', { access_token: 'abc' });
+    expect(out.dataset_id).toBe('ds-2');
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/datasets/ds-1/connector/refresh');
+  });
+
+  it('surfaces a refusal from the platform instead of a blank result', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 400,
+      text: async () => JSON.stringify({ detail: 'Alchemer did not accept those credentials.' }),
+    }) as unknown as typeof fetch;
+    await expect(
+      pullPlatformSurvey('tok', { platform: 'alchemer', credentials: {}, surveyId: 'S' })
+    ).rejects.toThrow(/did not accept/);
   });
 
   it('sends a request for another connector', async () => {
@@ -52,7 +88,49 @@ describe('survey connectors client', () => {
       ok: true,
       json: async () => ({ ok: true, message: 'Thanks' }),
     }) as unknown as typeof fetch;
-    const out = await requestSurveyConnector('tok', 'SurveyMonkey', 'Need OAuth');
+    const out = await requestSurveyConnector('tok', 'Dynata', 'Need detailed data sets');
     expect(out.message).toBe('Thanks');
+  });
+});
+
+describe('connector form helpers', () => {
+  it('shows only platforms that can be pulled, and falls back to the built-in list', () => {
+    const rows = pullableConnectors([
+      { id: 'a', label: 'A', status: 'available', fields: [{ key: 'k', label: 'Key' }] },
+      { id: 'b', label: 'B', status: 'coming_soon', fields: [] },
+      { id: 'c', label: 'C', status: 'available', fields: [] },
+    ]);
+    expect(rows.map(row => row.id)).toEqual(['a']);
+    expect(pullableConnectors([])).toBe(FALLBACK_CONNECTORS);
+    expect(pullableConnectors(null)).toBe(FALLBACK_CONNECTORS);
+    expect(FALLBACK_CONNECTORS.map(row => row.label)).toEqual([
+      'Qualtrics',
+      'SurveyMonkey',
+      'Forsta / Decipher',
+      'Alchemer',
+    ]);
+  });
+
+  it('asks for every required field and never for optional ones', () => {
+    const alchemer = FALLBACK_CONNECTORS.find(row => row.id === 'alchemer')!;
+    expect(missingConnectorFields(alchemer, {}).map(f => f.key)).toEqual([
+      'api_token',
+      'api_token_secret',
+    ]);
+    expect(
+      missingConnectorFields(alchemer, { api_token: 'a', api_token_secret: ' ' }).map(f => f.key)
+    ).toEqual(['api_token_secret']);
+    expect(missingConnectorFields(alchemer, { api_token: 'a', api_token_secret: 'b' })).toEqual([]);
+    const forsta = FALLBACK_CONNECTORS.find(row => row.id === 'forsta')!;
+    expect(missingConnectorFields(forsta, { api_key: 'k' })).toEqual([]);
+  });
+
+  it('words a survey and a platform for people, not codes', () => {
+    expect(surveyStatusNote({ id: '1', name: 'A', is_active: true })).toBe('fieldwork open');
+    expect(surveyStatusNote({ id: '1', name: 'A', is_active: false })).toBe('closed');
+    expect(surveyStatusNote({ id: '1', name: 'A' })).toBe('');
+    expect(connectorLabel('forsta')).toBe('Forsta / Decipher');
+    expect(connectorLabel('questionpro')).toBe('Questionpro');
+    expect(connectorLabel('')).toBe('Survey platform');
   });
 });

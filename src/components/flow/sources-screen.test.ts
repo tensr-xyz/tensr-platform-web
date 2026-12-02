@@ -2,6 +2,7 @@ import {
   contextMark,
   fileMark,
   filesInProject,
+  refreshTarget,
   resolveStackedSource,
   sourceFileMark,
   sourceFileNote,
@@ -218,5 +219,47 @@ describe('sources screen', () => {
         lineage_label: 'Coded',
       })
     ).toBe('Coded');
+  });
+
+  it('names the platform on a pulled file from any live connector', () => {
+    for (const [op, name] of [
+      ['qualtrics_pull', 'Qualtrics'],
+      ['surveymonkey_pull', 'SurveyMonkey'],
+      ['forsta_pull', 'Forsta / Decipher'],
+      ['alchemer_pull', 'Alchemer'],
+    ] as const) {
+      expect(sourceFileNote({ producing_operation: op })).toBe(name);
+      expect(
+        sourceFileNote({
+          producing_operation: op,
+          survey_connector: { platform: op.replace('_pull', ''), survey_name: 'Tracker' },
+        })
+      ).toBe(`${name} · Tracker`);
+    }
+    expect(sourceFileNote({ producing_operation: 'unknown_pull' })).toBe('Raw upload');
+  });
+
+  it('refreshes the newest version of an upload, not the first one', () => {
+    const root = { dataset_id: 'root', updated_at: '2026-11-01T10:00:00Z' };
+    const later = {
+      dataset_id: 'v2',
+      origin_dataset_id: 'root',
+      parent_dataset_id: 'root',
+      updated_at: '2026-11-03T10:00:00Z',
+    };
+    const newest = {
+      dataset_id: 'v3',
+      origin_dataset_id: 'root',
+      parent_dataset_id: 'v2',
+      updated_at: '2026-11-05T10:00:00Z',
+    };
+    const other = {
+      dataset_id: 'x',
+      origin_dataset_id: 'other',
+      updated_at: '2026-12-01T10:00:00Z',
+    };
+    expect(refreshTarget([root, later, newest, other], root).dataset_id).toBe('v3');
+    expect(refreshTarget([root, other], root).dataset_id).toBe('root');
+    expect(refreshTarget([], root).dataset_id).toBe('root');
   });
 });
