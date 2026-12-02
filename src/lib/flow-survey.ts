@@ -505,6 +505,12 @@ export function bannerFootnote(
       parts.push(named || 'Column proportions test at 95%');
     }
   }
+  // Engine-written reasons where we differ from Displayr/Q on purpose (a default, not a bug).
+  const methods = Array.isArray(book.methods_notes) ? (book.methods_notes as unknown[]) : [];
+  for (const note of methods) {
+    const text = typeof note === 'string' ? note.trim() : '';
+    if (text && !parts.includes(text)) parts.push(text);
+  }
   return parts.join(' · ');
 }
 

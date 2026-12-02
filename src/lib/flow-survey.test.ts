@@ -276,6 +276,28 @@ describe('flow survey grid', () => {
     ).toContain('Paired McNemar test at 95%');
   });
 
+  it.each([
+    { notes: ['Effective n is the Kish estimate.'], display: 'none' },
+    {
+      notes: ['Column letters use a Bonferroni correction.', 'Effective n is the Kish estimate.'],
+      display: 'column_letters',
+    },
+    {
+      notes: ['  ', 7, 'Arrows use no multiple-comparison correction.'],
+      display: 'cell_comparisons',
+    },
+  ])('adds the engine methods notes to the footnote once ($display)', ({ notes, display }) => {
+    const book = { significance_display: display, methods_notes: notes, answered_n: 10 };
+    const line = bannerFootnote(book);
+    for (const note of notes) {
+      if (typeof note === 'string' && note.trim()) {
+        expect(line).toContain(note.trim());
+        expect(line.split(note.trim()).length).toBe(2);
+      }
+    }
+    expect(bannerFootnote({ answered_n: 10 })).not.toContain('Kish');
+  });
+
   it('still names Paired McNemar when no lettered cell survived and display is none', () => {
     expect(
       bannerFootnote({
