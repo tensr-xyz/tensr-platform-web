@@ -37,9 +37,18 @@ import {
   insertTable,
   setTableSource,
   insertTextBox,
+  bookCellRecords,
+  cellValueText,
+  liveTextSignature,
+  liveTextSpecIds,
   liveValueFromLabel,
+  liveValueReasonText,
   liveValueShowsLabel,
   mergeTableRowsIntoNet,
+  normalizePageFooter,
+  sourceFingerprint,
+  sourcesFromBooks,
+  staleLiveText,
   refreshLiveText,
   setObjectBinding,
   moveObject,
@@ -1207,5 +1216,343 @@ describe('setTableSource', () => {
     const linked = tableOf(setTableSource(inserted, pageId, objectId, 'spec-9'), pageId);
     expect(linked.runId).toBeNull();
     expect(linked.tableSpecId).toBe('spec-9');
+  });
+});
+
+// TEN-149: live text reads real table books by label and says why it is flagged.
+type LiveBookOptions = {
+  rows: Array<[string, string]>;
+  banners: Array<[string, string]>;
+  values: Record<string, number>;
+  shape: 'engine' | 'presented';
+  baseLabel?: string;
+};
+
+function liveBook(options: LiveBookOptions): Record<string, unknown> {
+  const banner_columns = options.banners.map(([id, label]) => ({ id, label }));
+  if (options.shape === 'engine') {
+    return {
+      spec: { id: 'spec-a' },
+      base_label: options.baseLabel || 'Base: all respondents (200)',
+      banner_columns,
+      stubs: [{ id: 'q1', rows: options.rows.map(([id, label]) => ({ id, label })) }],
+      cells: options.rows.flatMap(([rowId]) =>
+        options.banners.map(([bannerId]) => ({
+          stub_row_id: rowId,
+          banner_id: bannerId,
+          percent: options.values[`${rowId}:${bannerId}`] ?? 0,
+        }))
+      ),
+    };
+  }
+  return {
+    spec_id: 'spec-a',
+    base_label: options.baseLabel || 'Base: 150',
+    banner_columns,
+    rows: options.rows.map(([id, label]) => ({
+      id,
+      label,
+      kind: 'value',
+      cells: options.banners.map(([bannerId]) => ({
+        banner_id: bannerId,
+        percent: options.values[`${id}:${bannerId}`] ?? 0,
+      })),
+    })),
+  };
+}
+
+describe('live text over real table books (TEN-149)', () => {
+  const cases: Array<{
+    name: string;
+    book: Record<string, unknown>;
+    rowKey: string;
+    colKey: string | null;
+    expected: string;
+  }> = [
+    {
+      name: 'engine book, named column',
+      book: liveBook({
+        shape: 'engine',
+        rows: [
+          ['r1', 'Daily'],
+          ['r2', 'Weekly'],
+        ],
+        banners: [
+          ['total', 'Total'],
+          ['b1', 'Under 35'],
+        ],
+        values: { 'r1:total': 31, 'r1:b1': 44.5, 'r2:total': 12, 'r2:b1': 8 },
+      }),
+      rowKey: 'Weekly',
+      colKey: 'Under 35',
+      expected: '8%',
+    },
+    {
+      name: 'presented book, case-insensitive and not a partial match',
+      book: liveBook({
+        shape: 'presented',
+        rows: [
+          ['a', 'Very satisfied'],
+          ['b', 'Satisfied'],
+        ],
+        banners: [
+          ['n', 'North'],
+          ['total', 'Total'],
+        ],
+        values: { 'a:n': 20, 'a:total': 25, 'b:n': 40, 'b:total': 35.5 },
+      }),
+      rowKey: 'satisfied',
+      colKey: 'North',
+      expected: '40%',
+    },
+    {
+      name: 'no column named: the Total column answers, not the first cell',
+      book: liveBook({
+        shape: 'engine',
+        rows: [['x', 'Yes']],
+        banners: [
+          ['b1', 'Under 35'],
+          ['total', 'Total'],
+        ],
+        values: { 'x:b1': 70, 'x:total': 50 },
+      }),
+      rowKey: 'Yes',
+      colKey: null,
+      expected: '50%',
+    },
+  ];
+
+  it.each(cases)('finds a cell by label: $name', ({ book, rowKey, colKey, expected }) => {
+    expect(cellValueText(book, { rowKey, colKey })).toBe(expected);
+  });
+
+  it('carries labels, never ids, on every cell record', () => {
+    const book = liveBook({
+      shape: 'engine',
+      rows: [['r1', 'Daily']],
+      banners: [['b1', 'Under 35']],
+      values: { 'r1:b1': 1 },
+    });
+    const record = bookCellRecords(book)[0]!;
+    expect(record._rowLabel).toBe('Daily');
+    expect(record._colLabel).toBe('Under 35');
+  });
+
+  it.each([3, 25, 80])('fingerprint sees a change in the last cell of %i rows', n => {
+    const rows: Array<[string, string]> = Array.from({ length: n }, (_, i) => [
+      `r${i}`,
+      `Answer ${i}`,
+    ]);
+    const banners: Array<[string, string]> = [
+      ['total', 'Total'],
+      ['g', 'Group'],
+    ];
+    const values: Record<string, number> = {};
+    for (const [id] of rows) for (const [bid] of banners) values[`${id}:${bid}`] = 10;
+    const before = liveBook({ shape: 'engine', rows, banners, values });
+    const after = liveBook({
+      shape: 'engine',
+      rows,
+      banners,
+      values: { ...values, [`r${n - 1}:g`]: 11 },
+    });
+    expect(sourceFingerprint(before)).not.toBe(sourceFingerprint(after));
+    expect(sourceFingerprint(before)).toBe(
+      sourceFingerprint(liveBook({ shape: 'engine', rows, banners, values }))
+    );
+  });
+
+  function docWithTable(specId: string, runId: string | null = null) {
+    const base = normalizeReportDocument({
+      pages: [{ id: 'p1', title: 'Page one', objects: [] }],
+    });
+    const withTable = insertTable(base, 'p1', { tableSpecId: specId, runId });
+    const table = withTable.pages[0]!.objects.find(obj => obj.kind === 'table')!;
+    return { doc: withTable, table };
+  }
+
+  it.each([
+    { row: 'Daily', col: 'Total', before: 31, after: 36 },
+    { row: 'Weekly', col: null, before: 12, after: 18.5 },
+    { row: 'Daily', col: 'Under 35', before: 44, after: 40 },
+  ])('a bound value follows new numbers: $row / $col', ({ row, col, before, after }) => {
+    const { doc, table } = docWithTable('spec-a');
+    const rows: Array<[string, string]> = [
+      ['r1', 'Daily'],
+      ['r2', 'Weekly'],
+    ];
+    const banners: Array<[string, string]> = [
+      ['total', 'Total'],
+      ['b1', 'Under 35'],
+    ];
+    const rowId = row === 'Daily' ? 'r1' : 'r2';
+    const bannerId = col === 'Under 35' ? 'b1' : 'total';
+    const make = (value: number) =>
+      liveBook({
+        shape: 'engine',
+        rows,
+        banners,
+        values: {
+          'r1:total': 5,
+          'r1:b1': 5,
+          'r2:total': 5,
+          'r2:b1': 5,
+          [`${rowId}:${bannerId}`]: value,
+        },
+      });
+    const withCell = insertDynamicText(doc, 'p1', {
+      rowKey: row,
+      colKey: col,
+      sourceObjectId: table.id,
+      tableSpecId: 'spec-a',
+      source: make(before),
+    });
+    const shown = withCell.pages[0]!.objects.find(obj => obj.binding)!.text;
+    const refreshed = refreshLiveText(withCell, { 'spec-a': make(after) });
+    const obj = refreshed.pages[0]!.objects.find(item => item.binding)!;
+    expect(obj.text).not.toBe(shown);
+    expect(obj.text).toBe(cellValueText(make(after), { rowKey: row, colKey: col }));
+    expect(obj.binding?.stale).toBe(false);
+  });
+
+  it('says why a value is flagged, and does not call a loading table removed', () => {
+    const { doc, table } = docWithTable('spec-a');
+    const book = liveBook({
+      shape: 'presented',
+      rows: [['a', 'Yes']],
+      banners: [['total', 'Total']],
+      values: { 'a:total': 40 },
+    });
+    const withCell = insertDynamicText(doc, 'p1', {
+      rowKey: 'Yes',
+      colKey: 'Total',
+      sourceObjectId: table.id,
+      tableSpecId: 'spec-a',
+      source: book,
+    });
+    const gone = refreshLiveText(withCell, {});
+    expect(staleLiveText(gone).map(item => item.message)).toEqual([
+      'The table this comes from is no longer in the report.',
+    ]);
+    expect(gone.pages[0]!.objects.find(obj => obj.binding)!.text).toBe('40%');
+    expect(staleLiveText(refreshLiveText(withCell, {}, { sourcesComplete: false }))).toEqual([]);
+    const otherBook = liveBook({
+      shape: 'presented',
+      rows: [['z', 'Maybe']],
+      banners: [['total', 'Total']],
+      values: { 'z:total': 5 },
+    });
+    const rowGone = refreshLiveText(withCell, { 'spec-a': otherBook });
+    const flagged = rowGone.pages[0]!.objects.find(obj => obj.binding)!.binding;
+    expect(flagged?.reason).toBe('value_missing');
+    expect(liveValueReasonText(flagged)).toBe('That row or column is no longer in the table.');
+  });
+
+  it.each(['Daily', 'Weekly', 'Never'])(
+    'a value read from a pin with no saved table is not called removed: %s',
+    label => {
+      const { doc, table } = docWithTable('', 'run-7');
+      const book = liveBook({
+        shape: 'presented',
+        rows: [['a', label]],
+        banners: [['total', 'Total']],
+        values: { 'a:total': 9 },
+      });
+      const withCell = insertDynamicText(doc, 'p1', {
+        rowKey: label,
+        colKey: 'Total',
+        runId: 'run-7',
+        sourceObjectId: table.id,
+        source: book,
+      });
+      expect(staleLiveText(refreshLiveText(withCell, {}))).toEqual([]);
+    }
+  );
+
+  it('flags commentary whose table changed and leaves the author’s words alone', () => {
+    const { doc, table } = docWithTable('spec-a');
+    const before = liveBook({
+      shape: 'presented',
+      rows: [
+        ['r1', 'Brand A'],
+        ['r2', 'Brand B'],
+      ],
+      banners: [['total', 'Total']],
+      values: { 'r1:total': 60, 'r2:total': 40 },
+    });
+    const after = liveBook({
+      shape: 'presented',
+      rows: [
+        ['r1', 'Brand A'],
+        ['r2', 'Brand B'],
+      ],
+      banners: [['total', 'Total']],
+      values: { 'r1:total': 30, 'r2:total': 70 },
+    });
+    const withText = insertTextBox(doc, 'p1', { text: 'Brand A leads at 60%.' });
+    const textObj = withText.pages[0]!.objects.find(obj => obj.kind === 'text')!;
+    const bound = setObjectBinding(
+      withText,
+      'p1',
+      textObj.id,
+      {
+        kind: 'commentary',
+        sourceObjectId: table.id,
+        tableSpecId: 'spec-a',
+        fingerprint: sourceFingerprint(before),
+      },
+      {}
+    );
+    // Setting a commentary binding must not overwrite the words.
+    expect(bound.pages[0]!.objects.find(obj => obj.id === textObj.id)!.text).toBe(
+      'Brand A leads at 60%.'
+    );
+    expect(staleLiveText(refreshLiveText(bound, { 'spec-a': before }))).toEqual([]);
+    const changed = refreshLiveText(bound, { 'spec-a': after });
+    expect(staleLiveText(changed)).toEqual([
+      expect.objectContaining({ objectId: textObj.id, kind: 'commentary' }),
+    ]);
+    expect(changed.pages[0]!.objects.find(obj => obj.id === textObj.id)!.text).toBe(
+      'Brand A leads at 60%.'
+    );
+    expect(changed.pages[0]!.objects.find(obj => obj.id === textObj.id)!.binding?.reason).toBe(
+      'numbers_changed'
+    );
+  });
+
+  it('lists the saved tables live text reads, and tells a changed refresh from an unchanged one', () => {
+    const { doc, table } = docWithTable('spec-z');
+    const withCell = insertDynamicText(doc, 'p1', { rowKey: 'Yes', sourceObjectId: table.id });
+    const withPageNo = insertPageNumber(withCell, 'p1');
+    expect(liveTextSpecIds(withPageNo)).toEqual(['spec-z']);
+    expect(
+      Object.keys(sourcesFromBooks([{ spec: { id: 'spec-z' }, run_id: 'run-9' }, null]))
+    ).toEqual(['spec-z', 'run-9']);
+    const before = liveTextSignature(withPageNo);
+    expect(liveTextSignature(refreshLiveText(withPageNo, {}, { sourcesComplete: false }))).toBe(
+      before
+    );
+  });
+
+  it('keeps the page footer switches through a save', () => {
+    const doc = normalizeReportDocument({
+      page_footer: { base_line: true, page_numbers: true, page_number_template: '{n} / {total}' },
+      pages: [{ id: 'p1', title: 'One', objects: [] }],
+    });
+    expect(doc.pageFooter).toEqual({
+      baseLine: true,
+      pageNumbers: true,
+      pageNumberTemplate: '{n} / {total}',
+    });
+    expect(reportDocumentForApi(doc).page_footer).toEqual({
+      base_line: true,
+      page_numbers: true,
+      page_number_template: '{n} / {total}',
+    });
+    expect(normalizePageFooter(undefined)).toEqual({
+      baseLine: false,
+      pageNumbers: false,
+      pageNumberTemplate: '{n}',
+    });
   });
 });

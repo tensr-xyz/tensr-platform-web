@@ -1,7 +1,13 @@
 'use client';
 
 import { useContext } from 'react';
-import { QueryClient, QueryClientContext, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  QueryClient,
+  QueryClientContext,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import {
   applyServerPins,
   pinsFromRuns,
@@ -147,6 +153,37 @@ export function usePageTableBook(
     enabled: Boolean(datasetId && pageId && specId),
     staleTime: PROJECT_STALE_MS.page,
     refetchOnMount: true,
+  });
+}
+
+/** Page id used for books read on behalf of live text, so they share one cache entry per table. */
+export const LIVE_TEXT_PAGE_ID = 'live-text';
+
+/** True when a table read failed because the table is gone or was built on older data. */
+export function isTableGoneError(error: unknown): boolean {
+  const status = (error as { status?: number } | null)?.status;
+  return status === 404 || status === 409;
+}
+
+/**
+ * The current book for each saved table that live text reads. Uses the same cache
+ * as the page tables, so a new filter or wave that refreshes them refreshes these.
+ */
+export function useLiveTextBooks(datasetId: string | undefined | null, specIds: string[]) {
+  return useQueries({
+    queries: specIds.map(specId => ({
+      queryKey: projectQueryKeys.pageTable(datasetId || '', LIVE_TEXT_PAGE_ID, specId),
+      queryFn: async () => {
+        const { resolveTablePayload } = await import('@/lib/tables-async');
+        const body = await flowJson<Record<string, unknown>>(
+          `/datasets/${datasetId}/tables/${specId}`
+        );
+        return resolveTablePayload(body);
+      },
+      enabled: Boolean(datasetId && specId),
+      staleTime: PROJECT_STALE_MS.page,
+      retry: (count: number, error: unknown) => !isTableGoneError(error) && count < 2,
+    })),
   });
 }
 

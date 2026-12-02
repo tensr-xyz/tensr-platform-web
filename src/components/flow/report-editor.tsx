@@ -25,6 +25,8 @@ import {
 import { flowJson } from '@/lib/flow-api';
 import {
   useDatasetTableList,
+  isTableGoneError,
+  useLiveTextBooks,
   usePageTableBook,
   useReportDocument,
 } from '@/hooks/api/use-project-data';
@@ -46,6 +48,7 @@ import {
   duplicateObject,
   duplicatePage,
   fitDocumentTextFrames,
+  firstValueRowLabel,
   fitPageTextFrames,
   hideTableRow,
   groupPagesIntoSection,
@@ -56,7 +59,10 @@ import {
   insertShape,
   insertTable,
   insertTextBox,
+  liveTextSignature,
+  liveTextSpecIds,
   liveValueFromLabel,
+  liveValueReasonText,
   liveValueShowsLabel,
   mergeTableRowsIntoNet,
   moveObject,
@@ -65,8 +71,10 @@ import {
   pasteObjects,
   renameTableRow,
   reorderTableRows,
+  refreshLiveText,
   reportDocumentForApi,
   resolveTextHref,
+  sourcesFromBooks,
   savePageAsTemplate,
   sendObjectBackward,
   sendToBack,
@@ -285,11 +293,15 @@ function tableSourceLabel(table: ReportObject, index: number, pageTitle: string)
   return `Table ${index + 1}`;
 }
 
-function defaultCellKeys(table: ReportObject | null, defaults: DefaultLabels) {
+/**
+ * Which cell a new live value reads. A renamed row wins, then the first answer row of
+ * the table as loaded. With no book yet the row is left open and the Total column
+ * answers, so the value never points at a placeholder name that no table holds.
+ */
+function defaultCellKeys(table: ReportObject | null, defaults: DefaultLabels, book?: unknown) {
   const edits = table?.tableEdits;
   const renamed = edits ? Object.values(edits.renames).find(label => String(label).trim()) : '';
-  const ordered = edits?.rowOrder.find(id => String(id).trim());
-  const rowKey = String(renamed || ordered || 'Category').trim() || 'Category';
+  const rowKey = String(renamed || firstValueRowLabel(book) || '').trim();
   const colKey = String(defaults.total || 'Total').trim() || 'Total';
   return { rowKey, colKey };
 }
@@ -1265,6 +1277,31 @@ export function ReportEditor({
     }
   }, [labelsRevision, datasetId, queryClient]);
 
+  // Live text follows the tables it reads. A new filter, wave or edit refreshes those
+  // tables, and the numbers, base lines and flags here follow.
+  const liveSpecIds = useMemo(() => liveTextSpecIds(document), [document]);
+  const liveBooks = useLiveTextBooks(datasetId, liveSpecIds);
+  const liveBooksKey = liveBooks
+    .map(query => `${query.status}:${query.dataUpdatedAt}:${query.errorUpdatedAt}`)
+    .join(',');
+  useEffect(() => {
+    if (phase !== 'ready' || !liveSpecIds.length) return;
+    // A table still loading, or one that failed for another reason, is not "removed".
+    const settled = liveBooks.every(
+      query => query.isSuccess || (query.isError && isTableGoneError(query.error))
+    );
+    const sources = sourcesFromBooks(
+      liveBooks.map((query, index) =>
+        query.data && typeof query.data === 'object'
+          ? { ...(query.data as Record<string, unknown>), spec_id: liveSpecIds[index] }
+          : null
+      )
+    );
+    const refreshed = refreshLiveText(document, sources, { sourcesComplete: settled });
+    if (liveTextSignature(refreshed) !== liveTextSignature(document)) commit(refreshed);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the book versions, not their identity
+  }, [liveBooksKey, document, phase, liveSpecIds]);
+
   const pinKey = pins.map(pin => pin.id || pin.runId || '').join(',');
   useEffect(() => {
     skipSave.current = true;
@@ -1524,6 +1561,14 @@ export function ReportEditor({
     if (created) setSelectedId(created.id);
   };
 
+  /** The table as the page last loaded it, for naming the first row of a new live value. */
+  const cachedBook = (table: ReportObject | null): unknown =>
+    table?.tableSpecId && page
+      ? queryClient.getQueryData(
+          projectQueryKeys.pageTable(datasetId || '', page.id, table.tableSpecId)
+        )
+      : undefined;
+
   const addLiveValue = (kind: TextBindingKind) => {
     if (!page) return;
     const before = new Set(page.objects.map(obj => obj.id));
@@ -1552,7 +1597,7 @@ export function ReportEditor({
       );
       return;
     }
-    const keys = defaultCellKeys(table, document.defaultLabels);
+    const keys = defaultCellKeys(table, document.defaultLabels, cachedBook(table));
     selectCreatedOnPage(
       insertDynamicText(document, page.id, {
         rowKey: keys.rowKey,
@@ -1577,7 +1622,7 @@ export function ReportEditor({
         ? pageTables.find(obj => obj.id === current.sourceObjectId)
         : null) ||
       preferredTable();
-    const keys = defaultCellKeys(table, document.defaultLabels);
+    const keys = defaultCellKeys(table, document.defaultLabels, cachedBook(table));
     const pageIndex = Math.max(
       0,
       document.pages.findIndex(item => item.id === page.id)
@@ -3527,7 +3572,7 @@ export function ReportEditor({
               </div>
               <p className="report-editor-live-note">
                 {selectedLive.stale
-                  ? 'Source table missing or changed. Re-link From above, or the value stays amber until the next refresh.'
+                  ? `${liveValueReasonText(selectedLive)} Re-link From above, or the value stays amber.`
                   : 'Updates when the data or wave changes. If the source table is removed, the value turns amber and says why.'}
               </p>
               <div className="report-editor-divider" />

@@ -1227,3 +1227,122 @@ describe('ReportEditor formatting', () => {
     });
   });
 });
+
+describe('live text follows its table in the editor (TEN-149)', () => {
+  function liveDocument(binding: Record<string, unknown>, shown: string) {
+    return {
+      ok: true,
+      has_document: true,
+      document: {
+        pages: [
+          {
+            id: 'page-live',
+            title: 'Live page',
+            objects: [
+              {
+                id: 'live-text',
+                kind: 'text',
+                frame: { x: 0.1, y: 0.1, w: 0.5, h: 0.1 },
+                text: shown,
+                binding,
+                z_index: 1,
+              },
+            ],
+          },
+        ],
+        default_labels: { net: 'NET', total: 'Total' },
+      },
+    };
+  }
+
+  function serve(document: unknown, tables: (path: string) => unknown) {
+    mockedFlowJson.mockImplementation((async (path: string, init?: { method?: string }) => {
+      if (String(path).includes('/report/document') && (!init?.method || init.method === 'GET')) {
+        return document;
+      }
+      if (String(path).includes('/tables/')) return tables(String(path));
+      return { ok: true };
+    }) as typeof flowJson);
+  }
+
+  const book = (percent: number, base: string) => ({
+    ok: true,
+    base_label: base,
+    banner_columns: [
+      { id: 'total', label: 'Total' },
+      { id: 'north', label: 'North' },
+    ],
+    rows: [
+      {
+        id: 'r1',
+        label: 'Daily',
+        kind: 'value',
+        cells: [
+          { banner_id: 'total', percent },
+          { banner_id: 'north', percent: percent + 5 },
+        ],
+      },
+    ],
+  });
+
+  it.each([
+    {
+      name: 'Total column of a named row',
+      binding: { kind: 'cell', row_key: 'Daily', col_key: 'Total', table_spec_id: 'spec-a' },
+      shown: '10%',
+      expected: '37%',
+    },
+    {
+      name: 'a named column',
+      binding: { kind: 'cell', row_key: 'Daily', col_key: 'North', table_spec_id: 'spec-a' },
+      shown: '10%',
+      expected: '42%',
+    },
+    {
+      name: 'the base line',
+      binding: { kind: 'sample_size', table_spec_id: 'spec-a' },
+      shown: 'Sample size',
+      expected: 'Base: all respondents (880)',
+    },
+  ])('shows the current number for $name', async ({ binding, shown, expected }) => {
+    serve(liveDocument(binding, shown), () => book(37, 'Base: all respondents (880)'));
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    expect(await screen.findByText(expected)).toBeTruthy();
+    expect(document.querySelector('[data-stale="true"]')).toBeNull();
+  });
+
+  it.each([404, 409])('turns amber when its table is gone (status %i)', async status => {
+    serve(
+      liveDocument(
+        { kind: 'cell', row_key: 'Daily', col_key: 'Total', table_spec_id: 'spec-gone' },
+        '12%'
+      ),
+      () => {
+        const error = new Error('gone') as Error & { status?: number };
+        error.status = status;
+        throw error;
+      }
+    );
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    await waitFor(() => expect(document.querySelector('[data-stale="true"]')).not.toBeNull());
+    expect(screen.getByText('12%')).toBeTruthy();
+  });
+
+  it('does not call a table removed when the read failed for another reason', async () => {
+    serve(
+      liveDocument(
+        { kind: 'cell', row_key: 'Daily', col_key: 'Total', table_spec_id: 'spec-a' },
+        '12%'
+      ),
+      () => {
+        const error = new Error('server error') as Error & { status?: number };
+        error.status = 500;
+        throw error;
+      }
+    );
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    expect(await screen.findByText('12%')).toBeTruthy();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(document.querySelector('[data-stale="true"]')).toBeNull();
+  });
+});
