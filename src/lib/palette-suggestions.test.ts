@@ -32,16 +32,42 @@ describe('palette suggestions by column kind', () => {
     ]);
   });
 
-  it('suggests top-2 / crosstab / drivers for categorical columns', () => {
-    const rows = suggestPaletteActionsForKind('categorical', catalog, 'Satisfaction with service');
+  it('leads categorical columns with frequencies, crosstab and combine, never numeric operations', () => {
+    for (const label of ['Region', 'Which brand do you prefer?', '']) {
+      const rows = suggestPaletteActionsForKind('categorical', catalog, label);
+      expect(rows.map(row => row.label)).toEqual([
+        'Frequencies',
+        'Crosstab by a banner',
+        'Combine categories',
+        'Chi-square',
+      ]);
+      expect(rows[1]?.menuName).toBe('Custom Tables');
+      expect(rows[2]?.menuName).toBe('Recode Variables');
+      const names = rows.map(row => row.menuName);
+      for (const numericOnly of ['Standardize Variables', 'Visual Binning', 'Rank Cases']) {
+        expect(names).not.toContain(numericOnly);
+      }
+    }
+  });
+
+  it('suggests top-2 / crosstab / drivers for rating columns', () => {
+    const rows = suggestPaletteActionsForKind('ordinal', catalog, 'Satisfaction with service');
     expect(rows.map(row => row.label)).toEqual([
       'Top-2 box',
       'Crosstab by a banner',
       'Driver Analysis',
+      'Frequencies',
     ]);
     expect(rows[0]?.ask).toBe('Top-2 box for Satisfaction with service');
     expect(rows[1]?.menuName).toBe('Custom Tables');
     expect(rows[2]?.menuName).toBe('Driver Analysis');
+  });
+
+  it('respects the limit and the live catalog for every kind', () => {
+    for (const kind of ['numeric', 'ordinal', 'categorical', 'text', 'unknown'] as const) {
+      expect(suggestPaletteActionsForKind(kind, catalog, 'X', 2).length).toBeLessThanOrEqual(2);
+      expect(suggestPaletteActionsForKind(kind, [], 'X').every(row => row.ask)).toBe(true);
+    }
   });
 
   it('drops names that are not in the live catalog', () => {

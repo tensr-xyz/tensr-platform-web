@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { AnalysisKey } from '@/lib/analysis-definitions';
 import { ANALYSIS_LABELS } from '@/lib/analysis-definitions';
 import { isRetiredFromUi } from '@/lib/retired-from-ui';
+import { recordRecentPaletteAction, recordRecentPaletteOp } from '@/lib/palette-recent';
 
 export type UnavailableKind = 'roadmap' | 'retired';
 
@@ -46,8 +47,12 @@ export const useAnalysisSetupStore = create<AnalysisSetupState>(set => ({
   unavailableKind: null,
   commandPaletteOpen: false,
   lastRun: null,
-  noteRun: run => set(state => ({ lastRun: { ...run, nonce: (state.lastRun?.nonce || 0) + 1 } })),
-  openSetup: (op, initialBody = null) =>
+  noteRun: run => {
+    recordRecentPaletteOp(run.op);
+    set(state => ({ lastRun: { ...run, nonce: (state.lastRun?.nonce || 0) + 1 } }));
+  },
+  openSetup: (op, initialBody = null) => {
+    if (!isRetiredFromUi(op)) recordRecentPaletteOp(op);
     set(
       isRetiredFromUi(op)
         ? retiredUnavailable(op)
@@ -59,8 +64,10 @@ export const useAnalysisSetupStore = create<AnalysisSetupState>(set => ({
             unavailableKind: null,
             commandPaletteOpen: false,
           }
-    ),
-  openSetupFromPalette: op =>
+    );
+  },
+  openSetupFromPalette: op => {
+    if (!isRetiredFromUi(op)) recordRecentPaletteOp(op);
     set(
       isRetiredFromUi(op)
         ? retiredUnavailable(op)
@@ -72,8 +79,10 @@ export const useAnalysisSetupStore = create<AnalysisSetupState>(set => ({
             unavailableKind: null,
             commandPaletteOpen: false,
           }
-    ),
-  openDialog: (name, initialBody = null) =>
+    );
+  },
+  openDialog: (name, initialBody = null) => {
+    recordRecentPaletteAction(name);
     set(state => ({
       setupOp: null,
       setupInitialBody: initialBody,
@@ -82,7 +91,8 @@ export const useAnalysisSetupStore = create<AnalysisSetupState>(set => ({
       unavailableName: null,
       unavailableKind: null,
       commandPaletteOpen: false,
-    })),
+    }));
+  },
   openUnavailable: (featureName, kind = 'roadmap') =>
     set({
       setupOp: null,

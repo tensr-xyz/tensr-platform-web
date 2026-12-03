@@ -228,7 +228,7 @@ import {
 import {
   getPaletteColumnContext,
   setPaletteColumnContext,
-  paletteColumnKindFromType,
+  paletteColumnKindFromColumn,
   subscribePaletteColumnContext,
 } from '@/lib/palette-column-context';
 import {
@@ -4302,18 +4302,17 @@ function ResponsesScreen({
   const activeName = names[activeIndex] || 'Variable';
   const activeMeta = columnMeta(activeName);
   const activeLabel = String(activeMeta?.label || activeName || '').trim() || 'Variable';
-  const activeType = String(activeMeta?.type || '');
+  // Kind reads type, measure, value labels and distinct count, so a coded question stored as a
+  // number still gets category suggestions.
+  const activeKind = paletteColumnKindFromColumn(activeMeta);
   useEffect(() => {
     if (!datasetId || sheetPhase !== 'ready') {
       setPaletteColumnContext(null);
       return;
     }
-    setPaletteColumnContext({
-      label: activeLabel,
-      kind: paletteColumnKindFromType(activeType),
-    });
+    setPaletteColumnContext({ label: activeLabel, kind: activeKind });
     return () => setPaletteColumnContext(null);
-  }, [datasetId, sheetPhase, activeLabel, activeType]);
+  }, [datasetId, sheetPhase, activeLabel, activeKind]);
   const codedColumn = (() => {
     if (frameName) {
       const resolvedFrame = resolveDatasetColumnName(frameName, columns);
