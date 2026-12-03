@@ -52,6 +52,27 @@ export function liveOfTotalLabel(live: number, total: number): string {
   return `${open} live of ${all}`;
 }
 
+/**
+ * The Report header count while tables are still being checked and opened.
+ *
+ * The count of open tables is 0 until every book has loaded, which can take a while,
+ * so the header must not read "0 live of 27". Until then it shows how many the file
+ * check found live, or says it is still checking when that is not known yet.
+ */
+export function reportTableCountLabel(input: {
+  opened: number;
+  /** Live tables the overview found, null while the file check has not finished. */
+  expected: number | null;
+  /** Every saved table. */
+  total: number;
+  /** True once every live table has been opened, or opening failed. */
+  settled: boolean;
+}): string {
+  if (input.settled) return liveOfTotalLabel(input.opened, input.total);
+  if (input.expected === null) return input.total > 0 ? 'Checking tables…' : liveOfTotalLabel(0, 0);
+  return liveOfTotalLabel(Math.max(input.opened, input.expected), input.total);
+}
+
 export function projectTableRows(rows: RawRow[] | undefined, fallbackDataset = ''): ProjectTable[] {
   const seen = new Set<string>();
   const out: ProjectTable[] = [];

@@ -38,7 +38,7 @@ import type { WaveColumn, WaveDifference } from '@/lib/wave-match';
 import type { WaveMover } from '@/lib/wave-movers';
 import { waveRefreshCanBuild, waveRefreshSpecIds } from '@/lib/wave-refresh-build';
 import {
-  liveOfTotalLabel,
+  reportTableCountLabel,
   loadProjectTables,
   savedTableTotal,
   tableFileNote,
@@ -5975,6 +5975,9 @@ function ReportScreen({
     }[]
   >([]);
   const [picked, setPicked] = useState<string[]>([]);
+  // Live tables the file check found, and whether every one has been opened yet.
+  const [expectedLive, setExpectedLive] = useState<number | null>(null);
+  const [tablesSettled, setTablesSettled] = useState(false);
   const [tables, setTables] = useState<ReportTable[]>([]);
   const [staleTables, setStaleTables] = useState<StaleTable[]>([]);
   const [rebuildOffers, setRebuildOffers] = useState<
@@ -6111,6 +6114,8 @@ function ReportScreen({
       setTables([]);
       setStaleTables([]);
       setFindings([]);
+      setExpectedLive(0);
+      setTablesSettled(true);
       setPhase('ready');
       setFindingsPhase('ready');
       return;
@@ -6121,6 +6126,7 @@ function ReportScreen({
     if (!reportLoadKey) return;
     // One fetch via useProjectOverview (shared with Outputs). Do not re-hit /overview here.
     if (overviewQuery.isError) {
+      setTablesSettled(true);
       setError('Could not load saved tables');
       setPhase('error');
       setFindingsPhase('error');
@@ -6140,6 +6146,8 @@ function ReportScreen({
       // Overview GET never opens parquet; POST file-stamps writes legacy byte aliases
       // so unchanged files stop looking Out of date (TEN-150 / TEN-274).
       if (overview.stamps_pending) {
+        setExpectedLive(null);
+        setTablesSettled(false);
         const stampIds = [
           ...new Set(
             overview.tables
@@ -6176,6 +6184,8 @@ function ReportScreen({
       );
       const staleRows = overview.tables.filter(row => row.stale);
       const liveRows = overview.tables.filter(row => row.spec_id && !row.stale);
+      setExpectedLive(liveRows.length);
+      setTablesSettled(false);
       setStaleTables(
         uniqueStale(
           staleRows.map(row => ({
@@ -6325,6 +6335,7 @@ function ReportScreen({
         }))
       );
       setPicked(readyRows.map(row => row.id));
+      setTablesSettled(true);
       const refused = liveRows
         .filter(row => staleFromOpen.has(String(row.spec_id || '')))
         .map(row => ({
@@ -6348,6 +6359,7 @@ function ReportScreen({
       writeFindings(nextTables, null, null);
     })().catch(err => {
       if (!live) return;
+      setTablesSettled(true);
       setError(err instanceof Error ? err.message : 'Could not load saved tables');
       setPhase('error');
     });
@@ -6383,7 +6395,12 @@ function ReportScreen({
   const savedCount = savedTableTotal([specs, staleTables]);
   const refreshSpecIds = waveRefreshSpecIds(selected, staleTables);
   const liveCount = specs.length;
-  const tableCountLabel = liveOfTotalLabel(liveCount, savedTotal || savedCount);
+  const tableCountLabel = reportTableCountLabel({
+    opened: liveCount,
+    expected: expectedLive,
+    total: savedTotal || savedCount,
+    settled: tablesSettled,
+  });
 
   const rebuildStale = async (table: StaleTable, targetId?: string) => {
     setBusy(`rebuild-${table.id}`);
@@ -6675,6 +6692,11 @@ function ReportScreen({
   const topline = async () => {
     const live = specs.filter(row => row.id);
     const outputs = deliverableOutputs(reportPins, 'topline');
+    if (!tablesSettled) {
+      // Tables still opening: a topline now would leave them out, or say there is nothing to build.
+      setError('Still opening your tables. Try again in a moment.');
+      return;
+    }
     if (!exportFileId || (!live.length && !outputs.length)) {
       setError('Add an output to the report, or save a table, before building a topline.');
       return;
