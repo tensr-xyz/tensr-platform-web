@@ -406,7 +406,21 @@ describe('report findings', () => {
     expect(reportTableCountLabel({ opened: 0, expected: 0, total: 4, settled: true })).toBe(
       '0 live of 4'
     );
-    expect(reportTableCountLabel({ opened: 0, expected: null, total: 0, settled: false })).toBe(
+    // Nothing known yet, whatever the total: a loader, never a zero count.
+    for (const total of [0, 1, 27, 400]) {
+      expect(reportTableCountLabel({ opened: 0, expected: null, total, settled: false })).toBe(
+        'Checking tables…'
+      );
+    }
+    // The overview answered 0 live but the tables have not settled: still no zero.
+    expect(reportTableCountLabel({ opened: 0, expected: 0, total: 0, settled: false })).toBe(
+      'Checking tables…'
+    );
+    expect(reportTableCountLabel({ opened: 0, expected: 0, total: 9, settled: false })).toBe(
+      'Checking tables…'
+    );
+    // A file with no tables, once loaded, says so.
+    expect(reportTableCountLabel({ opened: 0, expected: 0, total: 0, settled: true })).toBe(
       '0 saved tables'
     );
   });

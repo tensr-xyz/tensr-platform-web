@@ -103,6 +103,8 @@ export type ReportFinding = {
   /** Percent decimals for this finding's bars and headline — same as the table. */
   decimals: number;
   bars: FindingBar[];
+  /** A title from the overview: the table has not been read yet, so there is no lead to show. */
+  pending?: boolean;
 };
 
 type NumberedRow = { row: BannerRow; number: number };
@@ -586,6 +588,7 @@ export function findingFromOverview(row: {
     lowBase: false,
     decimals: 0,
     bars: [],
+    pending: true,
   };
 }
 

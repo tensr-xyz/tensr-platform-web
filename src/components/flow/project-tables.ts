@@ -69,8 +69,11 @@ export function reportTableCountLabel(input: {
   settled: boolean;
 }): string {
   if (input.settled) return liveOfTotalLabel(input.opened, input.total);
-  if (input.expected === null) return input.total > 0 ? 'Checking tables…' : liveOfTotalLabel(0, 0);
-  return liveOfTotalLabel(Math.max(input.opened, input.expected), input.total);
+  // Nothing is known yet: a zero here would be a guess, and the Banner book card may already
+  // show the real count. Say it is still checking until the tables have loaded.
+  const known = Math.max(input.opened, input.expected ?? 0);
+  if (input.expected === null || known <= 0) return 'Checking tables…';
+  return liveOfTotalLabel(known, input.total);
 }
 
 export function projectTableRows(rows: RawRow[] | undefined, fallbackDataset = ''): ProjectTable[] {

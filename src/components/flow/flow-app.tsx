@@ -6313,7 +6313,26 @@ function ReportScreen({
           if (cached) return Promise.resolve(cached);
           return fetchTableBook(queryClient, row.datasetId, row.id, { timeoutMs: 30_000 });
         },
-        { concurrency: 4 }
+        {
+          concurrency: 4,
+          // Each finding gets its lead as soon as its table opens, not when all of them have.
+          onReady: (row, detail) => {
+            if (!live) return;
+            const note = tableFileNote(row, datasetId);
+            const named = titledWithQuestions(row.label, questions);
+            const label = note ? `${named} (${note})` : named;
+            const early = findingFromTable(
+              reportTableFromBook(row.id, label, row.number, detail, labels),
+              null,
+              null
+            );
+            setFindings(current =>
+              current.map(finding =>
+                finding.id === row.id ? { ...early, pending: false } : finding
+              )
+            );
+          },
+        }
       );
       if (!live) return;
       const readyRows = settled.ready.map(({ row, detail }) => {
@@ -7355,6 +7374,11 @@ function ReportScreen({
                           <h3>{headline}</h3>
                           {stale ? <Badge tone="warn">Out of date</Badge> : null}
                         </div>
+                        {finding.pending && !stale && !tablesSettled ? (
+                          <p className="flow-muted" aria-busy="true">
+                            Reading this table…
+                          </p>
+                        ) : null}
                         {support ? <p>{support}</p> : null}
                         {stale && staleErrors[stale.id] ? (
                           <p className="flow-error">{staleErrors[stale.id]}</p>
