@@ -3,6 +3,7 @@ import {
   surveyFollowUps,
   surveyInclude,
   surveyPassBody,
+  surveyReportLanding,
   surveyStepRows,
   toggleLabel,
   DEFAULT_SURVEY_INCLUDE,
@@ -96,5 +97,45 @@ describe('survey pass steps', () => {
       { groups: ['Region', 'Age'] }
     );
     expect(item.prompt).toContain('Region, Age');
+  });
+});
+
+describe('survey pass Report landing', () => {
+  const step = (report: Record<string, number>, extra = {}): SurveyPassRun => ({
+    results: [{ procedure: 'key_findings', ok: true, report, ...extra }],
+  });
+
+  it.each([
+    [
+      step({ finding_pages: 4, reused_pages: 0 }, { n_findings: 4 }),
+      { added: 4, reused: 0, findings: 4 },
+    ],
+    [
+      step({ finding_pages: 0, reused_pages: 3 }, { n_findings: 3 }),
+      { added: 0, reused: 3, findings: 3 },
+    ],
+    [step({ finding_pages: 1, reused_pages: 2 }), { added: 1, reused: 2, findings: 3 }],
+  ])('reports the pages that landed: %j', (run, expected) => {
+    expect(surveyReportLanding(run)).toEqual(expected);
+  });
+
+  it.each([
+    [{}],
+    [{ results: [{ procedure: 'banner_table', ok: true }] }],
+    [step({ finding_pages: 0, reused_pages: 0 })],
+    [{ results: [{ procedure: 'key_findings', ok: false, report: { finding_pages: 2 } }] }],
+  ])('says nothing landed when no page was added or reused: %j', run => {
+    expect(surveyReportLanding(run as SurveyPassRun)).toBeNull();
+  });
+
+  it('labels the finished key findings step in plain words', () => {
+    const rows = surveyStepRows(
+      step({ finding_pages: 2 }, { summary: { line: '2 findings with a chart and a lead each' } })
+    );
+    expect(rows[0]).toMatchObject({
+      state: 'done',
+      label: 'Key findings page and a lead for each chart',
+    });
+    expect(rows[0].detail).toContain('2 findings');
   });
 });

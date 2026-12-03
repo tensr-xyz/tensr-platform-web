@@ -7,7 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { Skeleton } from '@/components/atoms/skeleton';
-import { analysisReportHref } from '@/components/flow/chat-output';
+import { analysisReportHref, clientDeckReportHref } from '@/components/flow/chat-output';
 import { flowJson } from '@/lib/flow-api';
 import { getDatasetIdFromTab } from '@/lib/workspace-dataset';
 import { useTabsStore } from '@/stores/tabs-store';
@@ -20,6 +20,7 @@ import {
   surveyFollowUps,
   surveyInclude,
   surveyPassBody,
+  surveyReportLanding,
   surveyStepRows,
   toggleLabel,
   type SurveyPassInclude,
@@ -163,6 +164,7 @@ function StepList({ run, projectHref }: { run: SurveyPassRun; projectHref?: stri
   const bannerRun = (run.results || []).find(
     item => item.procedure === 'banner_table' && item.run_id
   );
+  const landing = surveyReportLanding(run);
   return (
     <div className="survey-steps">
       <ul aria-label="Steps">
@@ -178,6 +180,11 @@ function StepList({ run, projectHref }: { run: SurveyPassRun; projectHref?: stri
           </li>
         ))}
       </ul>
+      {projectHref && landing ? (
+        <Link className="flow-btn primary" href={clientDeckReportHref(projectHref)}>
+          Open the Report
+        </Link>
+      ) : null}
       {projectHref && bannerRun?.run_id ? (
         <Link className="flow-btn" href={analysisReportHref(projectHref, bannerRun.run_id)}>
           Open in Report
@@ -302,7 +309,7 @@ export function SurveyAnalysisChat({
                 <span>
                   {running
                     ? plannedStepRows(proposal).join(' · ')
-                    : 'Builds the data check and tables now, then hands the open ends and key findings to chat'}
+                    : 'Builds the data check, tables, key findings and Report pages now, then hands the open ends to chat'}
                 </span>
               </div>
             )}
