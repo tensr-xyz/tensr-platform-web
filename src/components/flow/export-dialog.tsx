@@ -460,6 +460,8 @@ export const AUTOMATED_TABLE_ORIGINS = new Set(['client_deck', 'audience_overvie
 export type SavedTableListRow = {
   spec_id?: string;
   id?: string;
+  /** The file the table was saved on (project lists span every file). */
+  dataset_id?: string | null;
   origin?: string | null;
   label?: string | null;
   table_number?: number | null;
@@ -660,35 +662,36 @@ export function mergeSavedTableListRows(
   return [...byId.values()];
 }
 
+/** A table in the book with the file it was saved on. */
+export type BannerBookTableRef = { spec_id: string; dataset_id: string };
+
 /**
- * Every table id for a banner book (`bannerBookMembershipIds`): the dataset's
- * list first, the project list when the dataset route fails or is empty, and
- * the stored Report document so Report-linked copies are the ones kept.
+ * Every table of a banner book (`bannerBookMembershipIds`), each with its file.
+ * The Overview card counts the tables of every file in the project, so the list
+ * is the dataset's tables plus the project's (all files). Either list may fail;
+ * the other still counts. The stored Report document makes Report-linked copies
+ * the ones kept.
  */
-export async function everySavedTableSpecIds(
+export async function everySavedTableRefs(
   datasetId: string,
   projectId?: string,
   known?: { reportDocument?: { pages?: unknown } | null }
-): Promise<string[]> {
+): Promise<BannerBookTableRef[]> {
   if (!datasetId) return [];
-  let datasetRows: SavedTableListRow[] = [];
-  try {
-    const page = await flowJson<{ specs?: SavedTableListRow[] }>(`/datasets/${datasetId}/tables`);
-    datasetRows = page.specs || [];
-  } catch {
-    /* Try the project list when the dataset tables route fails. */
-  }
-  let projectRows: SavedTableListRow[] = [];
-  if (!datasetRows.length && projectId) {
+  const fetchRows = async (path: string): Promise<SavedTableListRow[]> => {
     try {
-      const page = await flowJson<{ specs?: SavedTableListRow[] }>(
-        `/api/projects/${projectId}/tables`
-      );
-      projectRows = page.specs || [];
+      const page = await flowJson<{ specs?: SavedTableListRow[] }>(path);
+      return page.specs || [];
     } catch {
-      /* Keep whatever the dataset list returned. */
+      /* Keep whatever the other list returned. */
+      return [];
     }
-  }
+  };
+  const datasetRows = (await fetchRows(`/datasets/${datasetId}/tables`)).map(row => ({
+    ...row,
+    dataset_id: row.dataset_id || datasetId,
+  }));
+  const projectRows = projectId ? await fetchRows(`/api/projects/${projectId}/tables`) : [];
   let reportDocument = known?.reportDocument ?? null;
   if (!reportDocument) {
     try {
@@ -702,7 +705,22 @@ export async function everySavedTableSpecIds(
     }
   }
   const listRows = mergeSavedTableListRows(datasetRows, projectRows);
-  return bannerBookMembershipIds({ listRows, reportDocument });
+  const ownerById = new Map(
+    listRows.map(row => [tableRowId(row), String(row.dataset_id || datasetId)])
+  );
+  return bannerBookMembershipIds({ listRows, reportDocument }).map(specId => ({
+    spec_id: specId,
+    dataset_id: ownerById.get(specId) || datasetId,
+  }));
+}
+
+/** Every table id for a banner book (`everySavedTableRefs` without the files). */
+export async function everySavedTableSpecIds(
+  datasetId: string,
+  projectId?: string,
+  known?: { reportDocument?: { pages?: unknown } | null }
+): Promise<string[]> {
+  return (await everySavedTableRefs(datasetId, projectId, known)).map(ref => ref.spec_id);
 }
 
 export type ExcelLayout = 'sheet_per_table' | 'sheet_per_section' | 'one_sheet';
@@ -819,8 +837,10 @@ export async function bannerBookFromTables(
       specIds = tableSpecIdsFromReportDocument(reportDocument);
     }
   }
+  let specRefs: BannerBookTableRef[] = [];
   if (!specIds.length) {
-    specIds = await everySavedTableSpecIds(datasetId, opts?.projectId);
+    specRefs = await everySavedTableRefs(datasetId, opts?.projectId);
+    specIds = specRefs.map(ref => ref.spec_id);
   }
   if (!specIds.length) {
     throw new Error(
@@ -829,7 +849,11 @@ export async function bannerBookFromTables(
   }
   const saved = await flowJson<{ book?: { id?: string } }>(`/datasets/${datasetId}/banner-books`, {
     method: 'POST',
-    body: JSON.stringify({ name: 'Banner book', spec_ids: specIds }),
+    body: JSON.stringify({
+      name: 'Banner book',
+      spec_ids: specIds,
+      ...(specRefs.length ? { spec_refs: specRefs } : {}),
+    }),
   });
   const bookId = saved.book?.id;
   if (!bookId) throw new Error('The banner book did not build. Try again.');

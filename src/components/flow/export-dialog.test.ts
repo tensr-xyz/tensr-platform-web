@@ -11,10 +11,12 @@ import {
   SMALL_GROUP_BASE,
   excelOptionsPayload,
   excelSectionsFromReportDocument,
+  everySavedTableRefs,
   everySavedTableSpecIds,
   filterUserSavedTableRows,
   isUserSavedTableRow,
   overviewBannerBookArgs,
+  type SavedTableListRow,
   pipelineExportPayload,
   reportExportFormatMeta,
   tableSpecIdsFromReportDocument,
@@ -557,6 +559,133 @@ describe('everySavedTableSpecIds', () => {
   });
 });
 
+describe('everySavedTableRefs across the files of a project', () => {
+  beforeEach(() => {
+    flowJson.mockReset();
+  });
+
+  it('holds the tables of every file the Overview card counts, each with its file', async () => {
+    mockRoutes({
+      '/datasets/ds-new/tables': {
+        specs: [{ spec_id: 'n1', label: 'Latest', table_number: 9, origin: 'tab_spec' }],
+      },
+      '/api/projects/proj-1/tables': {
+        specs: [
+          {
+            spec_id: 'n1',
+            label: 'Latest',
+            table_number: 9,
+            dataset_id: 'ds-new',
+            origin: 'tab_spec',
+          },
+          {
+            spec_id: 'o1',
+            label: 'Survey one',
+            table_number: 1,
+            dataset_id: 'ds-old',
+            origin: 'client_deck',
+          },
+          {
+            spec_id: 'o2',
+            label: 'Survey two',
+            table_number: 2,
+            dataset_id: 'ds-old',
+            origin: 'client_deck',
+          },
+          {
+            spec_id: 'm1',
+            label: 'Mid',
+            table_number: 5,
+            dataset_id: 'ds-mid',
+            origin: 'tab_spec',
+          },
+        ],
+      },
+      '/datasets/ds-new/report/document': { has_document: false },
+    });
+    await expect(everySavedTableRefs('ds-new', 'proj-1')).resolves.toEqual([
+      { spec_id: 'n1', dataset_id: 'ds-new' },
+      { spec_id: 'o1', dataset_id: 'ds-old' },
+      { spec_id: 'o2', dataset_id: 'ds-old' },
+      { spec_id: 'm1', dataset_id: 'ds-mid' },
+    ]);
+  });
+
+  it('counts the same tables as the card for three project shapes', async () => {
+    const shapes: Array<{ rows: SavedTableListRow[]; expected: number }> = [
+      {
+        rows: Array.from({ length: 30 }, (_, i) => ({
+          spec_id: `s${i}`,
+          label: `Question ${i}`,
+          table_number: i + 1,
+          origin: 'client_deck',
+          dataset_id: i < 25 ? 'ds-a' : 'ds-b',
+        })),
+        expected: 30,
+      },
+      {
+        rows: [
+          {
+            spec_id: 'x1',
+            label: 'Age',
+            table_number: 1,
+            origin: 'client_deck',
+            dataset_id: 'ds-a',
+          },
+          {
+            spec_id: 'x2',
+            label: 'Age',
+            table_number: 7,
+            origin: 'client_deck',
+            dataset_id: 'ds-b',
+          },
+          { spec_id: 'x3', label: 'Region', table_number: 2, origin: '', dataset_id: 'ds-a' },
+        ],
+        expected: 2,
+      },
+      { rows: [{ spec_id: 'solo', label: 'Only', dataset_id: 'ds-b' }], expected: 1 },
+    ];
+    for (const shape of shapes) {
+      mockRoutes({
+        '/datasets/ds-b/tables': new Error('500'),
+        '/api/projects/p/tables': { specs: shape.rows },
+        '/datasets/ds-b/report/document': { has_document: false },
+      });
+      const refs = await everySavedTableRefs('ds-b', 'p');
+      const card = bannerBookMembershipIds({ listRows: shape.rows, reportDocument: null });
+      expect(refs.map(ref => ref.spec_id)).toEqual(card);
+      expect(refs).toHaveLength(shape.expected);
+      for (const ref of refs) {
+        const row = shape.rows.find(item => item.spec_id === ref.spec_id);
+        expect(ref.dataset_id).toBe(row?.dataset_id);
+      }
+    }
+  });
+
+  it('posts the file of each table so the API can load them all', async () => {
+    mockRoutes({
+      '/datasets/ds-2/tables': { specs: [{ spec_id: 'b1', label: 'B' }] },
+      '/api/projects/proj-9/tables': {
+        specs: [{ spec_id: 'a1', label: 'A', dataset_id: 'ds-1', table_number: 1 }],
+      },
+      '/datasets/ds-2/report/document': { has_document: false },
+      '/datasets/ds-2/banner-books': { book: { id: 'book-x' } },
+      '/datasets/ds-2/banner-books/book-x/export.xlsx': {
+        status: 'complete',
+        export_id: 'exp-x',
+        filename: 'book.xlsx',
+      },
+    });
+    await bannerBookFromTables('ds-2', 'x', { projectId: 'proj-9', everySaved: true });
+    const post = flowJson.mock.calls.find(call => call[0] === '/datasets/ds-2/banner-books');
+    const body = JSON.parse(post?.[1].body as string);
+    expect(body.spec_refs).toEqual([
+      { spec_id: 'b1', dataset_id: 'ds-2' },
+      { spec_id: 'a1', dataset_id: 'ds-1' },
+    ]);
+  });
+});
+
 describe('bannerBookFromTables', () => {
   beforeEach(() => {
     flowJson.mockReset();
@@ -625,6 +754,12 @@ describe('bannerBookFromTables', () => {
       body: JSON.stringify({
         name: 'Banner book',
         spec_ids: ['t1', 't2', 'deck-x', 'ov-y'],
+        spec_refs: [
+          { spec_id: 't1', dataset_id: 'ds-1' },
+          { spec_id: 't2', dataset_id: 'ds-1' },
+          { spec_id: 'deck-x', dataset_id: 'ds-1' },
+          { spec_id: 'ov-y', dataset_id: 'ds-1' },
+        ],
       }),
     });
     expect(downloadExport).toHaveBeenCalledWith('/exports/exp-all', 'overview-banner-book.xlsx');
