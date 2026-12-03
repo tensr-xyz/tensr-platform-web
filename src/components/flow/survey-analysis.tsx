@@ -15,17 +15,23 @@ import {
   DEFAULT_SURVEY_INCLUDE,
   SURVEY_INCLUDE_ROWS,
   chipLabels,
-  plannedStepRows,
+  liveStepRows,
+  plannedSteps,
+  runSurveyPass,
   selectedLabels,
   surveyFollowUps,
   surveyInclude,
   surveyPassBody,
+  surveyQuestionCount,
+  surveyReadLine,
   surveyReportLanding,
   surveyStepRows,
   toggleLabel,
   type SurveyPassInclude,
+  type SurveyPassJob,
   type SurveyPassProposal,
   type SurveyPassRun,
+  type SurveyStepRow,
 } from '@/lib/survey-pass';
 
 const CHIP_LIMIT = 5;
@@ -49,6 +55,8 @@ function useSurveyAnalysis(datasetId: string | undefined, active: boolean) {
   const [loading, setLoading] = useState(false);
   const [running, setRunning] = useState(false);
   const [run, setRun] = useState<SurveyPassRun | null>(null);
+  const [progress, setProgress] = useState<SurveyPassJob | null>(null);
+  const [nQuestions, setNQuestions] = useState<number | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -57,6 +65,16 @@ function useSurveyAnalysis(datasetId: string | undefined, active: boolean) {
     setLoading(true);
     setError('');
     setRun(null);
+    setProgress(null);
+    setNQuestions(null);
+    // The same question count Details shows. Left out when the columns cannot be read.
+    void flowJson<Parameters<typeof surveyQuestionCount>[0]>(
+      `/datasets/${encodeURIComponent(datasetId)}/metadata`
+    )
+      .then(meta => {
+        if (live) setNQuestions(surveyQuestionCount(meta));
+      })
+      .catch(() => undefined);
     void flowJson<SurveyPassProposal>(`/datasets/${encodeURIComponent(datasetId)}/survey-pass`)
       .then(next => {
         if (!live) return;
@@ -82,12 +100,12 @@ function useSurveyAnalysis(datasetId: string | undefined, active: boolean) {
   const start = useCallback(async () => {
     if (!datasetId || running) return false;
     setRunning(true);
+    setProgress({ status: 'pending', partial: [] });
     setError('');
     try {
-      const out = await flowJson<SurveyPassRun>(
-        `/datasets/${encodeURIComponent(datasetId)}/survey-pass/run`,
-        { method: 'POST', body: JSON.stringify(surveyPassBody(form)) }
-      );
+      const out = await runSurveyPass(datasetId, surveyPassBody(form), {
+        onProgress: setProgress,
+      });
       setRun(out);
       return true;
     } catch (err) {
@@ -98,7 +116,7 @@ function useSurveyAnalysis(datasetId: string | undefined, active: boolean) {
     }
   }, [datasetId, form, running]);
 
-  return { proposal, form, setForm, loading, running, run, error, start };
+  return { proposal, form, setForm, loading, running, run, progress, nQuestions, error, start };
 }
 
 function ChipPicker({
@@ -159,6 +177,37 @@ function AboutField({
   );
 }
 
+function StepRows({ rows, waiting }: { rows: SurveyStepRow[]; waiting: string }) {
+  return (
+    <ul aria-label="Steps">
+      {rows.map(row => (
+        <li key={row.key} data-state={row.state}>
+          <span className="survey-step-mark" aria-hidden="true">
+            {row.state === 'done'
+              ? '✓'
+              : row.state === 'failed'
+                ? '!'
+                : row.state === 'running'
+                  ? '…'
+                  : '·'}
+          </span>
+          <span className="survey-step-label">{row.label}</span>
+          <span className="survey-step-detail">{row.state === 'next' ? waiting : row.detail}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The steps of a run in progress: finished, working now, waiting. */
+function RunningSteps({ include, job }: { include: SurveyPassInclude; job: SurveyPassJob | null }) {
+  return (
+    <div className="survey-steps" aria-busy="true">
+      <StepRows rows={liveStepRows(plannedSteps(include), job)} waiting="Waiting" />
+    </div>
+  );
+}
+
 function StepList({ run, projectHref }: { run: SurveyPassRun; projectHref?: string }) {
   const rows = surveyStepRows(run);
   const bannerRun = (run.results || []).find(
@@ -167,19 +216,7 @@ function StepList({ run, projectHref }: { run: SurveyPassRun; projectHref?: stri
   const landing = surveyReportLanding(run);
   return (
     <div className="survey-steps">
-      <ul aria-label="Steps">
-        {rows.map(row => (
-          <li key={row.key} data-state={row.state}>
-            <span className="survey-step-mark" aria-hidden="true">
-              {row.state === 'done' ? '✓' : row.state === 'failed' ? '!' : '·'}
-            </span>
-            <span className="survey-step-label">{row.label}</span>
-            <span className="survey-step-detail">
-              {row.state === 'next' ? 'Ready to start' : row.detail}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <StepRows rows={rows} waiting="Ready to start" />
       {projectHref && landing ? (
         <Link className="flow-btn primary" href={clientDeckReportHref(projectHref)}>
           Open the Report
@@ -198,29 +235,24 @@ function StepList({ run, projectHref }: { run: SurveyPassRun; projectHref?: stri
 export function SurveyAnalysisChat({
   datasetId,
   fileName,
-  nQuestions,
   projectHref,
   onAsk,
 }: {
   datasetId?: string;
   fileName?: string;
-  nQuestions?: number;
   projectHref?: string;
   onAsk: (prompt: string) => void;
 }) {
   const state = useSurveyAnalysis(datasetId, true);
-  const { proposal, form, setForm, loading, running, run, error } = state;
+  const { proposal, form, setForm, loading, running, run, progress, nQuestions, error } = state;
   const questionChips = chipLabels(proposal, 'questions', form.questions);
   const groupChips = chipLabels(proposal, 'groups', form.groups);
-  const openEnds = proposal?.options?.open_ends?.length || 0;
-  const lead = [
-    `I've read ${fileName || 'the file'}`,
-    proposal?.n_rows ? `${proposal.n_rows.toLocaleString('en-GB')} respondents` : '',
-    nQuestions ? `${nQuestions.toLocaleString('en-GB')} questions` : '',
-    openEnds ? `${openEnds} open-ended` : '',
-  ]
-    .filter(Boolean)
-    .join(', ');
+  const lead = surveyReadLine({
+    fileName,
+    nRows: proposal?.n_rows,
+    nQuestions,
+    nOpenEnded: proposal?.n_open_ended,
+  });
   const followUps = run ? surveyFollowUps(run, { groups: form.groups }) : [];
 
   return (
@@ -297,21 +329,24 @@ export function SurveyAnalysisChat({
                 ) : null}
               </>
             ) : (
-              <div className="survey-run-row">
-                <Button
-                  type="button"
-                  className="flow-btn primary"
-                  disabled={running}
-                  onClick={() => void state.start()}
-                >
-                  {running ? 'Running…' : 'Run analysis'}
-                </Button>
-                <span>
-                  {running
-                    ? plannedStepRows(proposal).join(' · ')
-                    : 'Builds the data check, tables, key findings and Report pages now, then hands the open ends to chat'}
-                </span>
-              </div>
+              <>
+                {running ? <RunningSteps include={form.include} job={progress} /> : null}
+                <div className="survey-run-row">
+                  <Button
+                    type="button"
+                    className="flow-btn primary"
+                    disabled={running}
+                    onClick={() => void state.start()}
+                  >
+                    {running ? 'Running…' : 'Run analysis'}
+                  </Button>
+                  <span>
+                    {running
+                      ? 'This can take a few minutes on a large file. You can stay on this page.'
+                      : 'Builds the data check, tables, key findings and Report pages now, then hands the open ends to chat'}
+                  </span>
+                </div>
+              </>
             )}
             {error ? <p className="survey-error">{error}</p> : null}
           </>
@@ -340,7 +375,7 @@ export function SurveyAnalysisDialog({
   onAsk?: (prompt: string) => void;
 }) {
   const state = useSurveyAnalysis(datasetId, open);
-  const { proposal, form, setForm, loading, running, run, error } = state;
+  const { proposal, form, setForm, loading, running, run, progress, error } = state;
   const questionChips = chipLabels(proposal, 'questions', form.questions);
   const groupChips = chipLabels(proposal, 'groups', form.groups);
   const followUps = run ? surveyFollowUps(run, { groups: form.groups }) : [];
@@ -390,6 +425,8 @@ export function SurveyAnalysisDialog({
                 </div>
               ) : null}
             </>
+          ) : running ? (
+            <RunningSteps include={form.include} job={progress} />
           ) : (
             <>
               <div className="survey-q">

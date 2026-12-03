@@ -2966,7 +2966,6 @@ function EmptyChat({
       <SurveyAnalysisChat
         datasetId={datasetId}
         fileName={name}
-        nQuestions={file?.n_cols || undefined}
         projectHref={projectHref}
         onAsk={send}
       />

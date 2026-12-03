@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SurveyAnalysisChat, SurveyAnalysisDialog } from './survey-analysis';
+import { surveyQuestionCount, surveyReadLine } from '@/lib/survey-pass';
 
 jest.mock('@/lib/flow-api', () => ({ flowJson: jest.fn() }));
 jest.mock('@/stores/tabs-store', () => ({ useTabsStore: () => ({ tabs: [], activeTabId: '' }) }));
@@ -23,6 +24,34 @@ function proposalFor(labels: string[], groups: string[], nRows: number) {
   };
 }
 
+type Served = {
+  proposal: unknown;
+  run?: unknown | Error;
+  metadata?: unknown;
+  jobs?: unknown[];
+};
+
+/** Answer each endpoint by its path, so the order the screen asks in does not matter. */
+function serve({ proposal, run, metadata, jobs = [] }: Served) {
+  const queue = [...jobs];
+  mockedFlowJson.mockImplementation(async (path: string) => {
+    if (path.endsWith('/survey-pass/run')) {
+      if (run instanceof Error) throw run;
+      return run as never;
+    }
+    if (path.includes('/survey-pass/jobs/')) return queue.shift() as never;
+    if (path.endsWith('/survey-pass')) return proposal as never;
+    if (path.endsWith('/metadata')) {
+      if (metadata === undefined) throw new Error('no metadata');
+      return metadata as never;
+    }
+    throw new Error(`unexpected ${path}`);
+  });
+}
+
+const runCalls = () =>
+  mockedFlowJson.mock.calls.filter(([path]) => String(path).endsWith('/survey-pass/run'));
+
 describe('Analyse this survey', () => {
   beforeEach(() => mockedFlowJson.mockReset());
 
@@ -33,19 +62,21 @@ describe('Analyse this survey', () => {
   ])(
     'chat card asks the three questions and runs with the labels picked: %j',
     async (qs, gs, n) => {
-      mockedFlowJson.mockResolvedValueOnce(proposalFor(qs, gs, n));
-      mockedFlowJson.mockResolvedValueOnce({
-        ok: true,
-        results: [
-          {
-            procedure: 'run_data_quality_scan',
-            ok: true,
-            run_id: 'r1',
-            summary: { line: 'Checked' },
-          },
-          { procedure: 'banner_table', ok: true, run_id: 'r2', summary: { line: 'Built' } },
-        ],
-        pending: [{ procedure: 'code_open_text' }],
+      serve({
+        proposal: proposalFor(qs, gs, n),
+        run: {
+          ok: true,
+          results: [
+            {
+              procedure: 'run_data_quality_scan',
+              ok: true,
+              run_id: 'r1',
+              summary: { line: 'Checked' },
+            },
+            { procedure: 'banner_table', ok: true, run_id: 'r2', summary: { line: 'Built' } },
+          ],
+          pending: [{ procedure: 'code_open_text' }],
+        },
       });
       const onAsk = jest.fn();
       render(
@@ -62,8 +93,9 @@ describe('Analyse this survey', () => {
       expect(screen.getByText(new RegExp(n.toLocaleString('en-GB')))).toBeTruthy();
 
       fireEvent.click(screen.getByRole('button', { name: 'Run analysis' }));
-      await waitFor(() => expect(screen.getByText('Data check')).toBeTruthy());
-      const [path, init] = mockedFlowJson.mock.calls[1];
+      await screen.findByRole('button', { name: 'Code the open ends' });
+      expect(screen.getByText('Data check')).toBeTruthy();
+      const [path, init] = runCalls()[0];
       expect(path).toBe('/datasets/ds-1/survey-pass/run');
       const body = JSON.parse(String((init as RequestInit).body));
       expect(body.answers.questions).toEqual(qs.slice(0, 2));
@@ -76,8 +108,10 @@ describe('Analyse this survey', () => {
   );
 
   it('form turns the Include switches into the run body and shows a failure reason', async () => {
-    mockedFlowJson.mockResolvedValueOnce(proposalFor(['A', 'B'], ['G'], 50));
-    mockedFlowJson.mockRejectedValueOnce(new Error('Tensr could not load this right now.'));
+    serve({
+      proposal: proposalFor(['A', 'B'], ['G'], 50),
+      run: new Error('Tensr could not load this right now.'),
+    });
     render(<SurveyAnalysisDialog datasetId="ds-2" open onOpenChange={() => undefined} />);
     expect(await screen.findByText('Full survey analysis')).toBeTruthy();
     const boxes = await screen.findAllByRole('checkbox');
@@ -86,7 +120,7 @@ describe('Analyse this survey', () => {
     fireEvent.click(boxes[0]);
     fireEvent.click(screen.getByRole('button', { name: 'Run analysis' }));
     await waitFor(() => expect(screen.getByText(/could not load/)).toBeTruthy());
-    const body = JSON.parse(String((mockedFlowJson.mock.calls[1][1] as RequestInit).body));
+    const body = JSON.parse(String((runCalls()[0][1] as RequestInit).body));
     expect(body.include).toEqual({
       data_quality: false,
       open_end_coding: true,
@@ -100,21 +134,23 @@ describe('Analyse this survey', () => {
     [{ finding_pages: 0, reused_pages: 2 }, 2],
     [{ finding_pages: 1, reused_pages: 1 }, 2],
   ])('links to the Report when key findings landed pages: %j', async (report, n) => {
-    mockedFlowJson.mockResolvedValueOnce(proposalFor(['A', 'B'], ['G'], 80));
-    mockedFlowJson.mockResolvedValueOnce({
-      ok: true,
-      results: [
-        { procedure: 'banner_table', ok: true, run_id: 'r2', summary: { line: 'Built' } },
-        {
-          procedure: 'key_findings',
-          ok: true,
-          run_id: 'r3',
-          n_findings: n,
-          report,
-          summary: { line: `${n} findings with a chart and a lead each` },
-        },
-      ],
-      pending: [{ procedure: 'code_open_text' }],
+    serve({
+      proposal: proposalFor(['A', 'B'], ['G'], 80),
+      run: {
+        ok: true,
+        results: [
+          { procedure: 'banner_table', ok: true, run_id: 'r2', summary: { line: 'Built' } },
+          {
+            procedure: 'key_findings',
+            ok: true,
+            run_id: 'r3',
+            n_findings: n,
+            report,
+            summary: { line: `${n} findings with a chart and a lead each` },
+          },
+        ],
+        pending: [{ procedure: 'code_open_text' }],
+      },
     });
     render(
       <SurveyAnalysisChat
@@ -132,19 +168,21 @@ describe('Analyse this survey', () => {
   });
 
   it('shows no Report link when nothing landed', async () => {
-    mockedFlowJson.mockResolvedValueOnce(proposalFor(['A'], ['G'], 40));
-    mockedFlowJson.mockResolvedValueOnce({
-      ok: true,
-      results: [
-        {
-          procedure: 'key_findings',
-          ok: true,
-          n_findings: 0,
-          report: { finding_pages: 0, reused_pages: 0 },
-          summary: { line: 'No difference between groups was big enough to report.' },
-        },
-      ],
-      pending: [],
+    serve({
+      proposal: proposalFor(['A'], ['G'], 40),
+      run: {
+        ok: true,
+        results: [
+          {
+            procedure: 'key_findings',
+            ok: true,
+            n_findings: 0,
+            report: { finding_pages: 0, reused_pages: 0 },
+            summary: { line: 'No difference between groups was big enough to report.' },
+          },
+        ],
+        pending: [],
+      },
     });
     render(
       <SurveyAnalysisChat
@@ -157,5 +195,123 @@ describe('Analyse this survey', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Run analysis' }));
     await screen.findByText(/big enough to report/);
     expect(screen.queryByRole('link', { name: 'Open the Report' })).toBeNull();
+  });
+
+  it.each([
+    // columns, sets, expected question count (a multi-select or grid is one question)
+    [
+      [
+        { name: 'rid', label: 'Respondent ID' },
+        { name: 'a', label: 'Overall, how satisfied are you?', measure: 'ordinal' },
+        { name: 'wt', label: 'Weight', role: 'weight' },
+        { name: 'b', label: 'Which region do you live in?', measure: 'nominal' },
+      ],
+      [],
+      2,
+    ],
+    [
+      [
+        { name: 'rid', label: 'Respondent ID' },
+        { name: 'm1', label: 'Brands you know', measure: 'nominal' },
+        { name: 'm2', label: 'Brands you know', measure: 'nominal' },
+        { name: 'm3', label: 'Brands you know', measure: 'nominal' },
+        { name: 'sex', label: 'Sex', measure: 'nominal' },
+      ],
+      [
+        {
+          id: 's1',
+          name: 'brands',
+          label: 'Brands you know',
+          kind: 'multiple_response',
+          columns: ['m1', 'm2', 'm3'],
+        },
+      ],
+      2,
+    ],
+    [[{ name: 'only', label: 'The one question', measure: 'nominal' }], [], 1],
+  ])('counts questions the way Details does, not columns: %#', (columns, sets, expected) => {
+    expect(surveyQuestionCount({ columns, variable_sets: sets } as never)).toBe(expected);
+  });
+
+  it('says nothing about the number of questions when the columns are not known', () => {
+    expect(surveyQuestionCount(null)).toBeNull();
+    expect(surveyQuestionCount({ columns: [] })).toBeNull();
+    expect(surveyReadLine({ fileName: 'f.csv', nRows: 800, nQuestions: null })).toBe(
+      "I've read f.csv, 800 respondents"
+    );
+  });
+
+  it('the setup line shows the Details count and never more open-ended than questions', async () => {
+    serve({
+      proposal: { ...proposalFor(['A', 'B'], ['G'], 800), n_open_ended: 4 },
+      metadata: {
+        columns: Array.from({ length: 14 }, (_, i) => ({
+          name: `q${i}`,
+          label: `Question number ${i}`,
+          measure: 'nominal',
+        })),
+      },
+    });
+    render(<SurveyAnalysisChat datasetId="ds-5" fileName="f.csv" onAsk={jest.fn()} />);
+    expect(await screen.findByText(/14 questions, 4 open-ended/)).toBeTruthy();
+  });
+
+  it('polls the job while it runs, shows each step, and lands the finished result', async () => {
+    const done = {
+      ok: true,
+      results: [
+        { procedure: 'run_data_quality_scan', ok: true, summary: { line: 'Checked' } },
+        { procedure: 'banner_table', ok: true, run_id: 'r2', summary: { line: 'Built' } },
+        {
+          procedure: 'key_findings',
+          ok: true,
+          n_findings: 2,
+          report: { finding_pages: 2, reused_pages: 0 },
+          summary: { line: '2 findings with a chart and a lead each' },
+        },
+      ],
+      pending: [],
+    };
+    serve({
+      proposal: proposalFor(['A', 'B'], ['G'], 800),
+      run: { status: 'pending', job_id: 'job-1' },
+      jobs: [
+        { status: 'running', current: 'run_data_quality_scan', partial: [] },
+        {
+          status: 'running',
+          current: 'banner_table',
+          partial: [{ procedure: 'run_data_quality_scan', ok: true, summary: { line: 'Checked' } }],
+        },
+        { status: 'complete', result: done },
+      ],
+    });
+    render(
+      <SurveyAnalysisChat
+        datasetId="ds-6"
+        fileName="f.csv"
+        projectHref="/flow/p/2"
+        onAsk={jest.fn()}
+      />
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Run analysis' }));
+    expect(await screen.findByText('Working on it')).toBeTruthy();
+    const link = await screen.findByRole('link', { name: 'Open the Report' }, { timeout: 8000 });
+    expect(link.getAttribute('href')).toBe('/flow/p/2/report?pane=slides');
+    expect(
+      mockedFlowJson.mock.calls.some(([path]) => String(path).endsWith('/survey-pass/jobs/job-1'))
+    ).toBe(true);
+  });
+
+  it('shows the plain reason when the job fails and lets the person run it again', async () => {
+    serve({
+      proposal: proposalFor(['A', 'B'], ['G'], 800),
+      run: { status: 'pending', job_id: 'job-2' },
+      jobs: [{ status: 'failed', error: 'The analysis did not finish for this file. Try again.' }],
+    });
+    render(<SurveyAnalysisDialog datasetId="ds-7" open onOpenChange={() => undefined} />);
+    await screen.findAllByRole('checkbox');
+    fireEvent.click(screen.getByRole('button', { name: 'Run analysis' }));
+    expect(await screen.findByText(/did not finish for this file/)).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Run analysis' })).toBeTruthy();
   });
 });

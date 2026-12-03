@@ -1,5 +1,11 @@
+jest.mock('@/lib/flow-api', () => ({ flowJson: jest.fn() }));
+
+import { flowJson } from '@/lib/flow-api';
 import {
   chipLabels,
+  liveStepRows,
+  plannedSteps,
+  runSurveyPass,
   surveyFollowUps,
   surveyInclude,
   surveyPassBody,
@@ -137,5 +143,105 @@ describe('survey pass Report landing', () => {
       label: 'Key findings page and a lead for each chart',
     });
     expect(rows[0].detail).toContain('2 findings');
+  });
+});
+
+const mockedFlowJson = flowJson as jest.MockedFunction<typeof flowJson>;
+
+describe('running the survey pass as a job', () => {
+  beforeEach(() => mockedFlowJson.mockReset());
+  const body = surveyPassBody({
+    about: '',
+    questions: ['A'],
+    groups: ['G'],
+    include: DEFAULT_SURVEY_INCLUDE,
+  });
+  const fast = { intervalMs: 0 };
+
+  it('returns an inline answer without polling', async () => {
+    mockedFlowJson.mockResolvedValueOnce({ ok: true, results: [{ procedure: 'banner_table' }] });
+    const out = await runSurveyPass('ds', body, fast);
+    expect(out.results).toHaveLength(1);
+    expect(mockedFlowJson).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([1, 3, 6])('polls %i times while the job runs, then returns its result', async n => {
+    mockedFlowJson.mockResolvedValueOnce({ status: 'pending', job_id: 'j 1' });
+    for (let i = 0; i < n; i += 1) {
+      mockedFlowJson.mockResolvedValueOnce({ status: 'running', current: 'banner_table' });
+    }
+    mockedFlowJson.mockResolvedValueOnce({ status: 'complete', result: { ok: true, results: [] } });
+    const seen: string[] = [];
+    const out = await runSurveyPass('ds', body, {
+      ...fast,
+      onProgress: job => seen.push(String(job.status)),
+    });
+    expect(out.ok).toBe(true);
+    expect(seen).toHaveLength(n + 1);
+    expect(String(mockedFlowJson.mock.calls[1][0])).toBe('/datasets/ds/survey-pass/jobs/j%201');
+  });
+
+  it.each([
+    [{ status: 'failed', error: 'The analysis did not finish. Try again.' }, /did not finish/],
+    [{ status: 'failed', message: 'Dataset not found' }, /Dataset not found/],
+    [{ status: 'failed' }, /did not finish/],
+  ])('throws the plain reason when the job fails: %j', async (job, reason) => {
+    mockedFlowJson.mockResolvedValueOnce({ status: 'pending', job_id: 'j' });
+    mockedFlowJson.mockResolvedValueOnce(job);
+    await expect(runSurveyPass('ds', body, fast)).rejects.toThrow(reason);
+  });
+
+  it('survives a few dropped polls but gives up after five in a row', async () => {
+    mockedFlowJson.mockResolvedValueOnce({ status: 'pending', job_id: 'j' });
+    mockedFlowJson.mockRejectedValueOnce(new Error('network'));
+    mockedFlowJson.mockRejectedValueOnce(new Error('network'));
+    mockedFlowJson.mockResolvedValueOnce({ status: 'complete', result: { ok: true } });
+    await expect(runSurveyPass('ds', body, fast)).resolves.toMatchObject({ ok: true });
+
+    mockedFlowJson.mockReset();
+    mockedFlowJson.mockResolvedValueOnce({ status: 'pending', job_id: 'j' });
+    mockedFlowJson.mockRejectedValue(new Error('network'));
+    await expect(runSurveyPass('ds', body, fast)).rejects.toThrow(/Lost touch/);
+  });
+
+  it('stops waiting after the attempt limit with a plain line', async () => {
+    mockedFlowJson.mockResolvedValueOnce({ status: 'pending', job_id: 'j' });
+    mockedFlowJson.mockResolvedValue({ status: 'running' });
+    await expect(runSurveyPass('ds', body, { ...fast, attempts: 4 })).rejects.toThrow(
+      /taking longer/
+    );
+  });
+});
+
+describe('steps while the job runs', () => {
+  it.each([
+    [{ ...DEFAULT_SURVEY_INCLUDE }, 4],
+    [{ ...DEFAULT_SURVEY_INCLUDE, data_quality: false, deck: true }, 4],
+    [{ data_quality: false, open_end_coding: false, key_findings: false, deck: false }, 1],
+  ])('plans one step per switch that is on: %j', (include, count) => {
+    expect(plannedSteps(include)).toHaveLength(count);
+    expect(plannedSteps(include).map(step => step.procedure)).toContain('banner_table');
+  });
+
+  it.each([
+    [[], undefined, ['next', 'next', 'next', 'next']],
+    [[], 'run_data_quality_scan', ['running', 'next', 'next', 'next']],
+    [
+      [{ procedure: 'run_data_quality_scan', ok: true, summary: { line: 'Checked' } }],
+      'banner_table',
+      ['done', 'running', 'next', 'next'],
+    ],
+    [
+      [
+        { procedure: 'run_data_quality_scan', ok: true },
+        { procedure: 'banner_table', ok: false, message: 'No groups' },
+      ],
+      'key_findings',
+      ['done', 'failed', 'next', 'running'],
+    ],
+  ])('marks finished, working and waiting steps: %#', (partial, current, states) => {
+    const rows = liveStepRows(plannedSteps(DEFAULT_SURVEY_INCLUDE), { partial, current });
+    expect(rows.map(row => row.state)).toEqual(states);
+    expect(rows.some(row => /_/.test(row.label))).toBe(false);
   });
 });
