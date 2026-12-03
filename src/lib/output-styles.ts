@@ -226,7 +226,8 @@ export function pPhrase(p: unknown, style?: OutputStyle | OutputStyleId | string
 export type SentenceMarkup = 'plain' | 'html' | 'markdown';
 
 function symbolText(text: string, style: OutputStyle, markup: SentenceMarkup): string {
-  if (!style.italicSymbols || markup === 'plain') return text;
+  // APA sets Latin statistic symbols in italics; Greek letters (χ², η², ω²) stay upright.
+  if (!style.italicSymbols || markup === 'plain' || /^[\u0370-\u03ff]/.test(text)) return text;
   return markup === 'html' ? `<i>${text}</i>` : `*${text}*`;
 }
 
@@ -747,4 +748,266 @@ export function reportedResultFromMetrics(
     decimals: options.decimals,
     markup: options.markup,
   });
+}
+
+export type WriteUpGroup = {
+  label: string;
+  n: number | null;
+  mean: number | null;
+  sd: number | null;
+};
+
+/** The figures behind a written result, as the API collects them from the result itself. */
+export type WriteUpFigures = {
+  kind: 'comparison' | 'association';
+  /** "one-way ANOVA", "Welch t test", "chi-square test of independence". */
+  test: string;
+  outcome: string;
+  grouping: string;
+  statistic: {
+    symbol: string;
+    value: number;
+    df: number[];
+    p: number;
+    effects: Array<[string, number]>;
+    n: number | null;
+  };
+  groups: WriteUpGroup[];
+  weighted: boolean;
+  postHoc?: {
+    method: string;
+    pairs: Array<{
+      a: string;
+      b: string;
+      diff: number | null;
+      p: number | null;
+      significant: boolean;
+    }>;
+  };
+};
+
+function finiteOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** Read the API's `write_up` block. Null when it is missing or has no statistic and p value. */
+export function parseWriteUp(value: unknown): WriteUpFigures | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const block = value as Record<string, unknown>;
+  const stat = block.statistic as Record<string, unknown> | undefined;
+  if (!stat || typeof stat !== 'object') return null;
+  const statValue = finiteOrNull(stat.value);
+  const p = finiteOrNull(stat.p);
+  if (typeof stat.symbol !== 'string' || statValue === null || p === null) return null;
+  const effects: Array<[string, number]> = [];
+  for (const item of Array.isArray(stat.effects) ? stat.effects : []) {
+    if (Array.isArray(item) && typeof item[0] === 'string' && finiteOrNull(item[1]) !== null) {
+      effects.push([item[0], item[1] as number]);
+    }
+  }
+  const groups: WriteUpGroup[] = [];
+  for (const item of Array.isArray(block.groups) ? block.groups : []) {
+    if (!item || typeof item !== 'object') continue;
+    const group = item as Record<string, unknown>;
+    if (typeof group.label !== 'string' || !group.label.trim()) continue;
+    groups.push({
+      label: group.label.trim(),
+      n: finiteOrNull(group.n),
+      mean: finiteOrNull(group.mean),
+      sd: finiteOrNull(group.sd),
+    });
+  }
+  let postHoc: WriteUpFigures['postHoc'];
+  const hoc = block.post_hoc as Record<string, unknown> | undefined;
+  if (hoc && typeof hoc === 'object' && Array.isArray(hoc.pairs)) {
+    const pairs = hoc.pairs.flatMap(item => {
+      if (!item || typeof item !== 'object') return [];
+      const pair = item as Record<string, unknown>;
+      if (typeof pair.a !== 'string' || typeof pair.b !== 'string') return [];
+      return [
+        {
+          a: pair.a,
+          b: pair.b,
+          diff: finiteOrNull(pair.diff),
+          p: finiteOrNull(pair.p),
+          significant: pair.significant === true,
+        },
+      ];
+    });
+    if (pairs.length) postHoc = { method: String(hoc.method || 'Post hoc'), pairs };
+  }
+  return {
+    kind: block.kind === 'association' ? 'association' : 'comparison',
+    test: typeof block.test === 'string' ? block.test : '',
+    outcome: typeof block.outcome === 'string' ? block.outcome.trim() : '',
+    grouping: typeof block.grouping === 'string' ? block.grouping.trim() : '',
+    statistic: {
+      symbol: stat.symbol,
+      value: statValue,
+      df: (Array.isArray(stat.df) ? stat.df : []).filter(
+        (item): item is number => typeof item === 'number' && Number.isFinite(item)
+      ),
+      p,
+      effects,
+      n: finiteOrNull(stat.n),
+    },
+    groups,
+    weighted: block.weighted === true,
+    postHoc,
+  };
+}
+
+function escapeForMarkup(text: string, markup: SentenceMarkup): string {
+  if (markup === 'html') {
+    return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  if (markup === 'markdown') return text.replace(/([*_`\\])/g, '\\$1');
+  return text;
+}
+
+/** "Overall satisfaction" reads mid-sentence as "overall satisfaction"; "NPS" and "Q3 score" stay. */
+function midSentence(label: string): string {
+  return /^[A-Z][a-z]/.test(label) ? `${label[0].toLowerCase()}${label.slice(1)}` : label;
+}
+
+function withArticle(phrase: string): string {
+  const an = /^[aeiou]/i.test(phrase) && !/^(one|uni|use|eu)/i.test(phrase);
+  return `${an ? 'An' : 'A'} ${phrase}`;
+}
+
+/**
+ * The write-up for a result in the style: the sentence that states the finding with its
+ * statistic, degrees of freedom, p and effect size, then each group's M and SD where the
+ * result has them, the post hoc pairs, and (when a significant F across three or more groups
+ * has no post hoc) what to ask for. Built from the figures, never from the plain-text lead.
+ */
+export function writeUpSentence(
+  style: OutputStyle | OutputStyleId | string | null | undefined,
+  figures: WriteUpFigures,
+  options: { decimals?: number | null; markup?: SentenceMarkup } = {}
+): string {
+  const st = typeof style === 'object' && style ? style : getOutputStyle(style);
+  const markup = options.markup ?? 'plain';
+  const text = (value: string) => escapeForMarkup(value, markup);
+  const sym = (value: string) => symbolText(value, st, markup);
+  const { statistic } = figures;
+  const decimals = options.decimals;
+  const reported = resultsSentence(st, {
+    statistic: statistic.symbol,
+    value: statistic.value,
+    df: statistic.df,
+    p: statistic.p,
+    effects: statistic.effects,
+    n: statistic.symbol === 'χ²' ? statistic.n : null,
+    decimals,
+    markup,
+  });
+  const differs = statistic.p < 0.05;
+  const outcome = text(midSentence(figures.outcome));
+  const grouping = text(midSentence(figures.grouping));
+  const test = text(figures.test || 'test');
+  const opening = (() => {
+    if (figures.kind === 'association') {
+      if (!outcome || !grouping) return `${withArticle(test)} gave ${reported}.`;
+      const finding = differs ? 'a significant association' : 'no significant association';
+      return `${withArticle(test)} showed ${finding} between ${outcome} and ${grouping}, ${reported}.`;
+    }
+    if (!outcome || !grouping) return `${withArticle(test)} gave ${reported}.`;
+    const verb = differs ? 'differed' : 'did not differ';
+    return `${withArticle(test)} showed that ${outcome} ${verb} by ${grouping}, ${reported}.`;
+  })();
+  const sentences = [opening];
+
+  const measured = figures.groups.filter(group => group.mean !== null);
+  const figure = (group: WriteUpGroup) => {
+    const mean = formatStatNumber(group.mean, st, { decimals });
+    const sd =
+      group.sd === null ? '' : `, ${sym('SD')} = ${formatStatNumber(group.sd, st, { decimals })}`;
+    return `${text(group.label)} (${sym('M')} = ${mean}${sd})`;
+  };
+  if (measured.length >= 2) {
+    const ranked = [...measured].sort((a, b) => (b.mean as number) - (a.mean as number));
+    const high = ranked[0];
+    const low = ranked[ranked.length - 1];
+    if (measured.length === 2) {
+      sentences.push(
+        differs
+          ? `The mean was higher for ${figure(high)} than for ${figure(low)}.`
+          : `The means were ${figure(measured[0])} and ${figure(measured[1])}.`
+      );
+    } else if (differs) {
+      sentences.push(`${figure(high)} had the highest mean and ${figure(low)} the lowest.`);
+    } else {
+      sentences.push(`Means ranged from ${figure(low)} to ${figure(high)}.`);
+    }
+  }
+
+  const hoc = figures.postHoc;
+  if (hoc) {
+    const method = text(hoc.method);
+    const significant = hoc.pairs.filter(pair => pair.significant);
+    if (!significant.length) {
+      sentences.push(`${method} comparisons found no pair of groups that differed.`);
+    } else {
+      const shown = significant.slice(0, 6).map(pair => {
+        const detail = pair.p !== null ? ` (${pPhrase(pair.p, st).replace(/^p/, sym('p'))})` : '';
+        return `${text(pair.a)} and ${text(pair.b)}${detail}`;
+      });
+      const more = significant.length - shown.length;
+      const list =
+        shown.length === 1
+          ? shown[0]
+          : `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
+      sentences.push(
+        `${method} comparisons showed that ${list}${more > 0 ? `, and ${more} more pairs,` : ''} differed.`
+      );
+    }
+    if (figures.weighted) sentences.push('The post hoc comparisons do not use the weight.');
+  } else if (
+    figures.kind === 'comparison' &&
+    differs &&
+    measured.length >= 3 &&
+    /anova/i.test(figures.test)
+  ) {
+    sentences.push(
+      'Post hoc comparisons were not run. Ask for Tukey HSD to see which pairs differ.'
+    );
+  }
+  return sentences.join(' ');
+}
+
+/**
+ * The reported result for a result card, export or copy: the full write-up when the result
+ * carries its figures, else the statistic string built from its headline metrics.
+ */
+export function reportedWriteUp(
+  style: OutputStyle | OutputStyleId | string | null | undefined,
+  source: { metrics?: ReportedMetric[]; writeUp?: WriteUpFigures | null },
+  options: { decimals?: number | null; markup?: SentenceMarkup } = {}
+): string {
+  if (source.writeUp) return writeUpSentence(style, source.writeUp, options);
+  return reportedResultFromMetrics(source.metrics, style, options);
+}
+
+/**
+ * The lead without the sentences a write-up restates: the statistic string and the plain list
+ * of means. What the lead says in words (the finding, n, the weight) stays.
+ */
+export function leadWithoutRestatedFigures(lead: string): string {
+  return lead
+    .split('\n')
+    .map(line =>
+      line
+        .split(/(?<=[.!?])\s+(?=[A-Za-z])/)
+        .filter(sentence => {
+          const body = sentence.trim();
+          if (/^(?:Means|Medians):/.test(body)) return false;
+          const hasStatistic =
+            /\b(?:F|t|χ²|U|H|z|W|Weighted F|Welch's F)\s*(?:\([^)]*\))?\s*=\s*-?\d/.test(body);
+          return !(hasStatistic && /\bp\s*[=<>]/.test(body));
+        })
+        .join(' ')
+    )
+    .filter(line => line.trim())
+    .join('\n');
 }

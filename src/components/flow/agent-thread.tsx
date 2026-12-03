@@ -2135,6 +2135,7 @@ export function AgentThreadColumn({
               standout={thread.resultView.standout}
               audience={thread.resultView.audience}
               metrics={thread.resultView.metrics}
+              writeUp={thread.resultView.writeUp}
               onStandoutAddProfileSlide={
                 thread.resultView.standout ? sendStandoutProfileSlide : undefined
               }

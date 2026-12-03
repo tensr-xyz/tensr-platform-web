@@ -132,6 +132,7 @@ export function ThreadResult({
       standout={view.standout}
       audience={view.audience}
       metrics={view.metrics}
+      writeUp={view.writeUp}
     />
   );
 }

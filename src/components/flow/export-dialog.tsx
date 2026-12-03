@@ -21,7 +21,7 @@ import {
   OUTPUT_STYLE_ORDER,
   getOutputStyle,
   referenceSection,
-  reportedResultFromMetrics,
+  reportedWriteUp,
   resolveOutputStyleId,
   restyleProseP,
   styleChartSvg,
@@ -2080,7 +2080,7 @@ export function ExportDialog({
         tables: current.tables.map(item => styledTable(item, st.id, { decimals })),
       }
     : current;
-  const reported = st ? reportedResultFromMetrics(current.metrics, st, { decimals }) : '';
+  const reported = st ? reportedWriteUp(st, current, { decimals }) : '';
   const table = styled.tables[0];
   const tableHtml = !table
     ? ''
@@ -2431,7 +2431,7 @@ export function ExportDialog({
                   className="xp-note xp-reported"
                   data-testid="export-reported-result"
                   dangerouslySetInnerHTML={{
-                    __html: reportedResultFromMetrics(current.metrics, st, {
+                    __html: reportedWriteUp(st, current, {
                       decimals,
                       markup: 'html',
                     }),

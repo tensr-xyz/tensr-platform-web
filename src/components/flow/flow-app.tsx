@@ -3777,6 +3777,7 @@ function ChatScreen({
                       audience={resultView.audience}
                       outputStyle={outputStyle}
                       metrics={resultView.metrics}
+                      writeUp={resultView.writeUp}
                     />
                   ) : (
                     <>
