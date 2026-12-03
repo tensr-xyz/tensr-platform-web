@@ -21,7 +21,9 @@ import { Popover, PopoverAnchor, PopoverContent } from '@/components/atoms/popov
 import { Segmented } from '@/components/ui/segmented';
 import { Textarea } from '@/components/ui/textarea';
 import { ComposerModelMenu } from '@/components/flow/composer-model-menu';
+import { ComposerRecipeMenu } from '@/components/flow/composer-recipe-menu';
 import type { ModelChoices } from '@/lib/model-choice';
+import type { ComposerRecipe } from '@/lib/recipe-instructions';
 
 export const CHAT_ATTACHMENT_LIMIT = 8 * 1024 * 1024;
 
@@ -85,6 +87,7 @@ export function FlowComposer({
   showModes = true,
   sentWith,
   modelChoice,
+  recipePicker,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -107,6 +110,12 @@ export function FlowComposer({
     model: string | null;
     effort: string | null;
     onChange: (pick: { model: string | null; effort: string | null }) => void;
+  } | null;
+  /** Paper TEN-139: pick a recipe for the next message. Hidden when the team has none. */
+  recipePicker?: {
+    recipes: ComposerRecipe[];
+    selectedId: string | null;
+    onChange: (recipeId: string | null) => void;
   } | null;
 }) {
   const [open, setOpen] = useState(false);
@@ -238,6 +247,7 @@ export function FlowComposer({
             {layout === 'hero' ? (
               <span className="chat-composer-hint">Attach a file or mention a column with @</span>
             ) : null}
+            {recipePicker?.recipes.length ? <ComposerRecipeMenu {...recipePicker} /> : null}
             {modelChoice ? <ComposerModelMenu {...modelChoice} /> : null}
             {showModes ? modes : null}
             <Button

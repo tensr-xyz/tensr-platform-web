@@ -1,4 +1,6 @@
 import {
+  composerRecipeOptions,
+  recipeSentLabels,
   normalizeRecipeReferenceFiles,
   recipeOpsFromRuns,
   recipeRunMessage,
@@ -115,5 +117,69 @@ describe('which recipe was used', () => {
   it('asks the assistant to follow the recipe by its name', () => {
     expect(recipeRunMessage('Wave update')).toContain('“Wave update”');
     expect(recipeRunMessage('  ')).toContain('this recipe');
+  });
+});
+
+describe('recipe picker in the chat box', () => {
+  const step = { op: 'analysis', analysis_type: 'frequencies' };
+
+  it('lists recipes that have instructions or steps, by name, without the house style', () => {
+    const cases: Array<[Parameters<typeof composerRecipeOptions>[0], string[]]> = [
+      [null, []],
+      [
+        [
+          { recipe_id: 'b', name: 'Zed pack', instructions: 'Be brief.', when_to_use: 'Waves' },
+          { recipe_id: 'a', name: 'Alpha', ops: [step], description: 'Tables' },
+          { recipe_id: 'c', name: 'Empty', instructions: ' ' },
+        ],
+        ['Alpha', 'Zed pack'],
+      ],
+      [
+        [
+          {
+            recipe_id: 'h',
+            name: 'Voice',
+            instructions: 'Plain words.',
+            applies_as_house_style: true,
+          },
+          { name: 'No id', instructions: 'x' },
+          { recipe_id: 'n', name: ' ', instructions: 'x' },
+          { recipe_id: 'k', name: 'Kept', instructions: 'x' },
+        ],
+        ['Kept'],
+      ],
+    ];
+    for (const [recipes, names] of cases) {
+      expect(composerRecipeOptions(recipes).map(item => item.name)).toEqual(names);
+    }
+  });
+
+  it('uses when to use, then the description, as the hint', () => {
+    const [first, second, third] = composerRecipeOptions([
+      { recipe_id: '1', name: 'A', instructions: 'x', when_to_use: 'Any rating', description: 'd' },
+      { recipe_id: '2', name: 'B', instructions: 'x', description: 'Only a description' },
+      { recipe_id: '3', name: 'C', instructions: 'x' },
+    ]);
+    expect([first.hint, second.hint, third.hint]).toEqual(['Any rating', 'Only a description', '']);
+  });
+
+  it('names the house style and the picked recipe as sent with the message', () => {
+    const recipes = [
+      {
+        recipe_id: 'h',
+        name: 'Agency voice',
+        instructions: 'Plain.',
+        applies_as_house_style: true,
+      },
+      { recipe_id: 'n', name: 'Net Promoter Score', instructions: 'Name the lowest group.' },
+    ];
+    expect(recipeSentLabels(recipes, null)).toEqual(['House style · Agency voice']);
+    expect(recipeSentLabels(recipes, 'n')).toEqual([
+      'House style · Agency voice',
+      'Recipe · Net Promoter Score',
+    ]);
+    expect(recipeSentLabels(recipes, 'gone')).toEqual(['House style · Agency voice']);
+    expect(recipeSentLabels([], 'n')).toEqual([]);
+    expect(recipeSentLabels(undefined, null)).toEqual([]);
   });
 });

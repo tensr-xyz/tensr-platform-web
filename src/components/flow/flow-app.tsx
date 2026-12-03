@@ -160,7 +160,12 @@ import {
 import { FindReplaceDialog } from '@/components/flow/find-replace-dialog';
 import { VersionHistoryDialog } from '@/components/flow/version-history-dialog';
 import { RecipeEditorDialog } from '@/components/flow/recipe-editor-dialog';
-import { recipeOpsFromRuns, recipeRunMessage } from '@/lib/recipe-instructions';
+import {
+  composerRecipeOptions,
+  recipeOpsFromRuns,
+  recipeRunMessage,
+  recipeSentLabels,
+} from '@/lib/recipe-instructions';
 import { ProjectPresenceAvatars, useProjectPresence } from '@/components/flow/project-presence';
 import {
   documentStyled,
@@ -2864,9 +2869,15 @@ function EmptyChat({
   attachError,
   datasetId,
   projectHref,
+  recipes,
+  recipePick,
+  onRecipePick,
 }: {
   file?: DatasetRow;
   ready: boolean;
+  recipes?: FlowRecipe[] | null;
+  recipePick?: string | null;
+  onRecipePick?: (recipeId: string | null) => void;
   datasetId?: string;
   projectHref: string;
   question: string;
@@ -2961,6 +2972,16 @@ function EmptyChat({
               onAttach={onAttach}
               onRemoveAttachment={onRemoveAttachment}
               attachError={attachError}
+              sentWith={recipeSentLabels(recipes, recipePick)}
+              recipePicker={
+                onRecipePick
+                  ? {
+                      recipes: composerRecipeOptions(recipes),
+                      selectedId: recipePick ?? null,
+                      onChange: onRecipePick,
+                    }
+                  : null
+              }
             />
             <div className="chat-sources">
               <span>Can also read</span>
@@ -3118,6 +3139,8 @@ function ChatScreen({
     setMode,
     send,
     sendWithRecipe,
+    recipePick,
+    setRecipePick,
     attachments,
     setAttachments,
     attachError,
@@ -3528,6 +3551,7 @@ function ChatScreen({
             <AgentThreadColumn
               thread={thread}
               projectHref={projectHref}
+              recipes={recipes}
               placeholder={
                 asker
                   ? 'Ask about reach, profiles or comparisons…'
@@ -3829,6 +3853,9 @@ function ChatScreen({
             setAttachments(current => current.filter(item => item.filename !== filename))
           }
           attachError={attachError}
+          recipes={recipes}
+          recipePick={recipePick}
+          onRecipePick={setRecipePick}
         />
       )}
     </div>

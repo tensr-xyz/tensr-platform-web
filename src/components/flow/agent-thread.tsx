@@ -8,7 +8,11 @@ import {
 } from '@/lib/output-styles';
 import Link from 'next/link';
 import { MessageSquare } from 'lucide-react';
-import { recipesUsedLines } from '@/lib/recipe-instructions';
+import {
+  composerRecipeOptions,
+  recipesUsedLines,
+  recipeSentLabels,
+} from '@/lib/recipe-instructions';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -379,6 +383,12 @@ export function useAgentThread({
   const sendingRef = useRef(false);
   /** A recipe picked for the next turn only; its instructions guide that answer. */
   const recipeRef = useRef<string | null>(null);
+  /** The recipe picked in the chat box for the next message (Paper TEN-139). */
+  const [recipePick, setRecipePickState] = useState<string | null>(null);
+  const setRecipePick = (recipeId: string | null) => {
+    recipeRef.current = recipeId;
+    setRecipePickState(recipeId);
+  };
   const approvingRef = useRef(false);
   const turnTokenRef = useRef(0);
   const streamedRef = useRef('');
@@ -612,6 +622,7 @@ export function useAgentThread({
       const agentText = refusedNote ? `${askText}\n\n${refusedNote}` : askText;
       const turnRecipeId = recipeRef.current;
       recipeRef.current = null;
+      setRecipePickState(null);
       if (refusedNote) setAttachError(null);
       setPast(current =>
         archiveChatTurn(
@@ -1599,6 +1610,8 @@ export function useAgentThread({
     modelChoices,
     modelPick,
     setModelPick,
+    recipePick,
+    setRecipePick,
     attachError,
     attachedNote,
     sessions,
@@ -1677,6 +1690,7 @@ export function AgentThreadColumn({
   emptyTitle = 'Ask about the open file',
   emptyDescription = 'Questions here stay in the same chat as Chat and Tables.',
   emptySuggestions = [],
+  recipes,
 }: {
   thread: AgentThreadState;
   placeholder: string;
@@ -1685,6 +1699,8 @@ export function AgentThreadColumn({
   emptyTitle?: string;
   emptyDescription?: string;
   emptySuggestions?: string[];
+  /** The team's saved recipes: they fill the recipe menu in the chat box. */
+  recipes?: Parameters<typeof composerRecipeOptions>[0];
 }) {
   const router = useRouter();
   const [stepsOpen, setStepsOpen] = useState(true);
@@ -2330,7 +2346,15 @@ export function AgentThreadColumn({
           thread.setAttachments(current => current.filter(item => item.filename !== filename))
         }
         attachError={thread.attachError}
-        sentWith={sentContextLabels(thread.datasetId ? rememberedFileName(thread.datasetId) : '')}
+        sentWith={[
+          ...sentContextLabels(thread.datasetId ? rememberedFileName(thread.datasetId) : ''),
+          ...recipeSentLabels(recipes, thread.recipePick),
+        ]}
+        recipePicker={{
+          recipes: composerRecipeOptions(recipes),
+          selectedId: thread.recipePick,
+          onChange: thread.setRecipePick,
+        }}
         modelChoice={
           hasModelChoice(thread.modelChoices)
             ? {

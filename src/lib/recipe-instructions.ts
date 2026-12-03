@@ -188,3 +188,56 @@ export function recipeRunMessage(name: string): string {
   const label = name.trim() || 'this recipe';
   return `Run “${label}” on this file and follow its instructions.`;
 }
+
+export type ComposerRecipe = { id: string; name: string; hint: string };
+
+type PickableRecipe = {
+  recipe_id?: string;
+  name?: string;
+  when_to_use?: string;
+  description?: string;
+  instructions?: string;
+  ops?: unknown[];
+  applies_as_house_style?: boolean;
+};
+
+/** A recipe the user can pick for one message: it has instructions or steps to follow. */
+function recipeHasWork(recipe: PickableRecipe): boolean {
+  return Boolean(recipe.instructions?.trim()) || recipeStepLabels(recipe.ops).length > 0;
+}
+
+/**
+ * The recipes listed in the chat box menu. The house style is left out because it applies to
+ * every message and is shown as its own pill. A recipe with nothing to follow is left out.
+ */
+export function composerRecipeOptions(
+  recipes: PickableRecipe[] | null | undefined
+): ComposerRecipe[] {
+  const out: ComposerRecipe[] = [];
+  for (const recipe of recipes || []) {
+    const id = recipe.recipe_id?.trim();
+    const name = recipe.name?.trim();
+    if (!id || !name || recipe.applies_as_house_style || !recipeHasWork(recipe)) continue;
+    out.push({
+      id,
+      name,
+      hint: recipe.when_to_use?.trim() || recipe.description?.trim() || '',
+    });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The "Sent with this message" pills a recipe adds: the house style, then the picked recipe. */
+export function recipeSentLabels(
+  recipes: PickableRecipe[] | null | undefined,
+  pickedId: string | null | undefined
+): string[] {
+  const labels: string[] = [];
+  const house = (recipes || []).find(
+    recipe => recipe.applies_as_house_style && recipe.name?.trim() && recipeHasWork(recipe)
+  );
+  if (house?.name) labels.push(`House style · ${house.name.trim()}`);
+  const picked = composerRecipeOptions(recipes).find(option => option.id === pickedId);
+  if (picked) labels.push(`Recipe · ${picked.name}`);
+  return labels;
+}
