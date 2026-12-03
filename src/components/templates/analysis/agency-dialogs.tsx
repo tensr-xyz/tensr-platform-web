@@ -25,6 +25,13 @@ import { Textarea } from '@/components/atoms/text-area';
 import { ChoiceModellingDialog } from '@/components/templates/analysis/choice-modelling';
 import { apiClient } from '@/lib/api-client';
 import {
+  buildCalibration,
+  parseCalibrationRows,
+  suggestedInputs,
+  type CalibrationInputs,
+  type CalibrationRow,
+} from '@/lib/calibration-factors';
+import {
   isTechniqueRun,
   openSurveyTechniqueReport,
   techniqueRun,
@@ -443,6 +450,8 @@ function TechniqueColumnDialog({
     text?: boolean;
     /** Comma-separated free text sent as a list. */
     list?: boolean;
+    /** One of a few named options; the first is the default. */
+    choices?: { value: string; label: string; hint: string }[];
     hint?: string;
   }[];
   children: ReactNode;
@@ -462,6 +471,10 @@ function TechniqueColumnDialog({
             if (!raw) continue;
             const parsed = Number(raw);
             if (Number.isFinite(parsed) && parsed > 0) body[field.key] = parsed;
+            continue;
+          }
+          if (field.choices) {
+            body[field.key] = values[field.key] || field.choices[0].value;
             continue;
           }
           if (field.text || field.list) {
@@ -493,7 +506,28 @@ function TechniqueColumnDialog({
         {fields.map(field => (
           <div key={field.key}>
             <Label>{field.label}</Label>
-            {field.text || field.list ? (
+            {field.choices ? (
+              <div className="flex gap-2">
+                {field.choices.map(choice => {
+                  const selected = (values[field.key] || field.choices![0].value) === choice.value;
+                  return (
+                    <Button
+                      key={choice.value}
+                      type="button"
+                      variant="outline"
+                      aria-pressed={selected}
+                      onClick={() => setValues(v => ({ ...v, [field.key]: choice.value }))}
+                      className={`h-auto flex-1 flex-col items-start gap-0.5 px-3 py-2 text-left font-normal ${
+                        selected ? 'border-primary bg-primary/5' : ''
+                      }`}
+                    >
+                      <span className="text-sm font-medium">{choice.label}</span>
+                      <span className="text-xs text-muted-foreground">{choice.hint}</span>
+                    </Button>
+                  );
+                })}
+              </div>
+            ) : field.text || field.list ? (
               <Input
                 value={values[field.key] || ''}
                 placeholder={field.hint}
@@ -628,27 +662,153 @@ export const NpsDialog = ({ children }: { children: ReactNode }) => (
     {children}
   </TechniqueColumnDialog>
 );
-export const CalibratedPurchaseIntentDialog = ({ children }: { children: ReactNode }) => (
-  <TechniqueColumnDialog
-    title="Calibrated purchase intent"
-    path="calibrated-purchase-intent"
-    analysisOp="calibrated_purchase_intent"
-    fields={[
-      { key: 'column', label: 'Purchase intent' },
-      { key: 'group_column', label: 'Group' },
-    ]}
-  >
-    {children}
-  </TechniqueColumnDialog>
-);
+export function CalibratedPurchaseIntentDialog({ children }: { children: ReactNode }) {
+  const { datasetId, columns } = useWorkspaceColumns();
+  const [picked, setPicked] = useState('');
+  const [group, setGroup] = useState('');
+  const [rows, setRows] = useState<CalibrationRow[]>([]);
+  const [inputs, setInputs] = useState<CalibrationInputs>({});
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const selected = picked
+    .split(',')
+    .map(item => item.trim())
+    .filter(Boolean);
+  const first = selected[0] ?? '';
+
+  const loadAnswers = async (column: string) => {
+    if (!datasetId || !column) {
+      setRows([]);
+      setInputs({});
+      return;
+    }
+    try {
+      const payload = await apiClient.datasets.techniques.run(
+        datasetId,
+        'calibrated-purchase-intent/categories',
+        { column }
+      );
+      const next = parseCalibrationRows(payload);
+      setRows(next);
+      setInputs(suggestedInputs(next));
+      setLoadError(null);
+    } catch (err) {
+      setRows([]);
+      setInputs({});
+      setLoadError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  return (
+    <AgencyDialog
+      title="Calibrated purchase intent"
+      trigger={children}
+      onRun={async () => {
+        if (!datasetId) throw new Error(WORKSPACE_DATASET_REQUIRED);
+        if (!selected.length) throw new Error('Choose at least one purchase intent question');
+        const { calibration, error } = buildCalibration(rows, inputs);
+        if (error) throw new Error(error);
+        const body: Record<string, unknown> =
+          selected.length > 1 ? { columns: selected } : { column: first };
+        if (group) body.group_column = group;
+        if (calibration) body.calibration = calibration;
+        const payload = await apiClient.datasets.techniques.run(
+          datasetId,
+          'calibrated-purchase-intent',
+          body
+        );
+        return techniqueRun(payload, { op: 'calibrated_purchase_intent', parameters: body });
+      }}
+    >
+      <div className="space-y-3">
+        <p className="text-xs text-muted-foreground">
+          Turns each answer into a score and averages it, so a “probably” counts for less than a
+          “definitely”. One row per concept.
+        </p>
+        <div>
+          <Label>Purchase intent questions</Label>
+          <MultiColumnPicker
+            value={picked}
+            onChange={next => {
+              setPicked(next);
+              const nextFirst = next.split(',')[0]?.trim() ?? '';
+              if (nextFirst !== first) void loadAnswers(nextFirst);
+            }}
+            columns={columns}
+          />
+        </div>
+        <div>
+          <Label>Group (optional)</Label>
+          <ColumnSelect
+            value={group}
+            onValueChange={setGroup}
+            columns={columns}
+            emptyLabel="No group"
+          />
+        </div>
+        {rows.length ? (
+          <div className="space-y-2">
+            <div className="flex items-baseline justify-between">
+              <Label>How much each answer counts · 0 to 100</Label>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-auto px-1 py-0 text-xs"
+                onClick={() => setInputs(suggestedInputs(rows))}
+              >
+                Reset to suggested
+              </Button>
+            </div>
+            <div className="max-h-56 overflow-auto rounded-md border border-border">
+              {rows.map(row => (
+                <div
+                  key={row.category}
+                  className="flex items-center gap-3 border-b border-border px-3 py-1.5 last:border-b-0"
+                >
+                  <span className="flex-1 text-sm">{row.label}</span>
+                  <span className="w-16 text-right text-sm text-muted-foreground">
+                    {row.n.toLocaleString()}
+                  </span>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={100}
+                    aria-label={`How much “${row.label}” counts`}
+                    className="h-8 w-20"
+                    value={inputs[row.category] ?? ''}
+                    onChange={e => setInputs(v => ({ ...v, [row.category]: e.target.value }))}
+                  />
+                </div>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {rows.some(row => row.factor !== null)
+                ? 'Suggested from the answer wording: top box 75, second box 25, the rest 0. Change them to match how your category converts.'
+                : 'Say how much each answer counts. Leave all blank if the question is already a score.'}
+            </p>
+          </div>
+        ) : null}
+        {loadError ? <p className="text-xs text-destructive">{loadError}</p> : null}
+      </div>
+    </AgencyDialog>
+  );
+}
 export const ShareOfWalletDialog = ({ children }: { children: ReactNode }) => (
   <TechniqueColumnDialog
     title="Share of wallet"
     path="share-of-wallet"
     analysisOp="share_of_wallet"
     fields={[
-      { key: 'columns', label: 'Volume columns', multi: true },
-      { key: 'group_column', label: 'Group' },
+      { key: 'columns', label: 'Volume by brand', multi: true },
+      {
+        key: 'method',
+        label: 'How to share it out',
+        choices: [
+          { value: 'volumetric', label: 'By volume', hint: 'Heavy buyers count more' },
+          { value: 'case_average', label: 'Per person', hint: 'Everyone counts the same' },
+        ],
+      },
+      { key: 'group_column', label: 'Group (optional)' },
     ]}
   >
     {children}
