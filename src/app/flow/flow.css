@@ -2655,6 +2655,54 @@ select.flow-input {
   white-space: pre-line;
 }
 
+/* TEN-192 · R check did not match: figures held back, then a one-line strip */
+.analysis-held {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 20px;
+  border: 1px solid #e8cfa6;
+  border-radius: var(--radius-md, 10px);
+  background: #fbf1e3;
+}
+
+.analysis-held-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 22px;
+}
+
+.analysis-held-copy {
+  margin: 0;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.analysis-held-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.analysis-held-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm, 6px);
+  background: #fbf1e3;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.analysis-held-strip strong {
+  color: var(--color-warn, #a15c12);
+  font-weight: 500;
+}
+
 /* Paper 6n · Duplication and net reach */
 .duplication-output {
   display: flex;

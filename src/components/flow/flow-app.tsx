@@ -3671,6 +3671,7 @@ function ChatScreen({
                       script={resultView.script}
                       rCheck={resultView.rCheck}
                       rStatement={resultView.rStatement}
+                      rReason={resultView.rReason}
                       runId={runIds[0]}
                       datasetId={datasetId || undefined}
                       projectId={chatProjectId || undefined}

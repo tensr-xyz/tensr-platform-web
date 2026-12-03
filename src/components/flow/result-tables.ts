@@ -27,6 +27,8 @@ export type ResultView = {
   /** match, mismatch, pending, or empty when this result has no R reproduction. */
   rCheck: string;
   rStatement: string;
+  /** figures_differ when the independent R run printed different figures. */
+  rReason?: string;
   base: string;
   letterNote: string;
   /** Weight, sample size, missing, effective n, and the confidence level. */
@@ -2195,11 +2197,17 @@ export function resultViewFromToolResults(results: unknown): ResultView {
     }
     const mark = record.r_syntax_verification;
     if (mark && typeof mark === 'object') {
-      const verification = mark as { kind?: unknown; statement?: unknown; status?: unknown };
+      const verification = mark as {
+        kind?: unknown;
+        statement?: unknown;
+        status?: unknown;
+        reason?: unknown;
+      };
       const kind = cell(verification.kind || verification.status);
       if (!view.rCheck || (view.rCheck === 'pending' && kind && kind !== 'pending')) {
         view.rCheck = kind;
         view.rStatement = cell(verification.statement);
+        view.rReason = cell(verification.reason);
       }
     }
     if (isFrequencyRecord(record)) {

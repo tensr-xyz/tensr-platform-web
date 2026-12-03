@@ -2,7 +2,6 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { TableBars } from '@/components/flow/table-bars';
 import type { BannerChartSeries } from '@/lib/flow-survey';
 
-
 jest.mock('@/components/flow/table-chart-panel', () => ({
   TableChartPanel: () => <div data-testid="chart" />,
 }));

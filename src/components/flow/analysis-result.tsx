@@ -53,6 +53,7 @@ export function AnalysisResult({
   script,
   rCheck,
   rStatement,
+  rReason,
   runId,
   datasetId,
   projectId,
@@ -76,6 +77,8 @@ export function AnalysisResult({
   script?: string;
   rCheck?: string;
   rStatement?: string;
+  /** figures_differ: the independent R run printed different figures (TEN-192). */
+  rReason?: string;
   runId?: string;
   datasetId?: string;
   projectId?: string;
@@ -164,10 +167,15 @@ export function AnalysisResult({
       .finally(() => setExportBusy(''));
   };
   const [scriptOpen, setScriptOpen] = useState(false);
-  const [mark, setMark] = useState({ kind: rCheck || '', statement: rStatement || '' });
+  const [mark, setMark] = useState({
+    kind: rCheck || '',
+    statement: rStatement || '',
+    reason: rReason || '',
+  });
+  const [showAnyway, setShowAnyway] = useState(false);
   useEffect(() => {
-    setMark({ kind: rCheck || '', statement: rStatement || '' });
-  }, [rCheck, rStatement]);
+    setMark({ kind: rCheck || '', statement: rStatement || '', reason: rReason || '' });
+  }, [rCheck, rStatement, rReason]);
   useEffect(() => {
     const apply = () => setPlaces(loadOutputPreferences().decimalPlaces);
     window.addEventListener(OUTPUT_PREFERENCES_EVENT, apply);
@@ -176,7 +184,7 @@ export function AnalysisResult({
   useEffect(() => {
     if ((rCheck || '') !== 'pending') return;
     if (!runId) {
-      setMark({ kind: 'unknown', statement: 'R check unavailable.' });
+      setMark({ kind: 'unknown', statement: 'R check unavailable.', reason: '' });
       return;
     }
     let cancelled = false;
@@ -185,13 +193,13 @@ export function AnalysisResult({
       polls += 1;
       if (rCheckPhase(polls) === 'unavailable') {
         window.clearInterval(timer);
-        if (!cancelled) setMark({ kind: 'unknown', statement: 'R check unavailable.' });
+        if (!cancelled) setMark({ kind: 'unknown', statement: 'R check unavailable.', reason: '' });
         return;
       }
       void fetchAnalysisRun(runId).then(run => {
         const next = run?.report?.r_syntax_verification;
         if (cancelled || !next || next.kind === 'pending') return;
-        setMark({ kind: next.kind, statement: next.statement || '' });
+        setMark({ kind: next.kind, statement: next.statement || '', reason: next.reason || '' });
         window.clearInterval(timer);
       });
     }, R_CHECK_POLL_MS);
@@ -209,6 +217,13 @@ export function AnalysisResult({
   // footnote while a Checks fold may list explanatory notes (TEN-249).
   // Pending stays off the footnote once the reply has landed (TEN-245) — poll still
   // upgrades to "Checked in R" / mismatch when the verification finishes.
+  // The independent R run printed different figures (a different base, say). The
+  // figures stay behind a notice until the person chooses to look (TEN-192). A check
+  // that failed to run is not a mismatch and holds nothing back.
+  const figuresDiffer =
+    shownCheck === 'mismatch' ||
+    (shownCheck === 'not_verified' && mark.reason === 'figures_differ');
+  const held = figuresDiffer && !showAnyway;
   const checkLabel =
     shownCheck === 'pending'
       ? ''
@@ -244,7 +259,8 @@ export function AnalysisResult({
     tables.find(table => table.title)?.title ||
     (charts[0] && 'title' in charts[0] ? String(charts[0].title || '') : '') ||
     'This output';
-  const shownTables = duplication || standout ? [] : tables;
+  const shownTables = duplication || standout || held ? [] : tables;
+  const shownCharts = held ? [] : charts;
   const splitLead = leadText
     ? leadText
         .split(/\n\n+/)
@@ -261,13 +277,40 @@ export function AnalysisResult({
     <div className="analysis-result" ref={card}>
       <ExplainThisPanel
         title={explainTitle}
-        lead={leadText}
+        lead={held ? '' : leadText}
         footnote={footnote}
         checks={checks}
         projectId={projectId}
         datasetId={datasetId}
       />
-      {shownTables.length || charts.length ? (
+      {figuresDiffer ? (
+        held ? (
+          <div className="analysis-held" role="alert" data-testid="analysis-held">
+            <h3 className="analysis-held-title">
+              The R check did not match, so these figures are held back
+            </h3>
+            <p className="analysis-held-copy">
+              An independent run in R printed different figures for this output, for example a
+              different base. Don&apos;t quote or export them. Ask again to rerun, or open the R
+              script to compare.
+            </p>
+            <div className="analysis-held-actions">
+              <Button type="button" className="flow-btn" onClick={() => setShowAnyway(true)}>
+                Show figures anyway
+              </Button>
+              <span className="flow-muted">
+                The notice stays on the card until the check passes.
+              </span>
+            </div>
+          </div>
+        ) : (
+          <p className="analysis-held-strip" role="status" data-testid="analysis-held-strip">
+            <strong>Not confirmed</strong> The R check did not match. Treat these figures as
+            unchecked.
+          </p>
+        )
+      ) : null}
+      {shownTables.length || shownCharts.length ? (
         <div className="analysis-export">
           <Button type="button" className="flow-btn" onClick={() => setExportOpen(open => !open)}>
             {exportOpen ? 'Close export' : 'Export'}
@@ -349,7 +392,7 @@ export function AnalysisResult({
           ) : null}
         </div>
       ) : null}
-      {duplication ? (
+      {duplication && !held ? (
         <div className="duplication-output">
           <div className="duplication-meta">
             <span className="duplication-badge">Duplication</span>
@@ -377,7 +420,7 @@ export function AnalysisResult({
           />
         </div>
       ) : null}
-      {standout && !duplication ? (
+      {standout && !duplication && !held ? (
         <div className="standout-stats-output" data-testid="standout-stats-output">
           <div className="standout-stats-meta">
             <span className="standout-stats-badge">Standout stats</span>
@@ -392,7 +435,7 @@ export function AnalysisResult({
           />
         </div>
       ) : null}
-      {!duplication && !standout && leadText ? (
+      {!duplication && !standout && !held && leadText ? (
         <div className="analysis-lead">
           <FlowMarkdown>{leadText}</FlowMarkdown>
         </div>
@@ -405,9 +448,9 @@ export function AnalysisResult({
           <p className="analysis-reported-note">Reported in {style.label}</p>
         </div>
       ) : null}
-      {charts.length ? (
+      {shownCharts.length ? (
         <div className="analysis-charts">
-          {charts.map((chart, index) => (
+          {shownCharts.map((chart, index) => (
             <AgentInlineChart
               key={`${chart.kind}-${'title' in chart ? chart.title : index}-${index}`}
               chart={chart}
