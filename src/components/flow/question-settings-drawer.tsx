@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { flowJson } from '@/lib/flow-api';
+import { flowJson, saveFailureMessage } from '@/lib/flow-api';
 import { type OutlineQuestion } from '@/lib/flow-columns';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -133,7 +133,7 @@ export function QuestionSettingsDrawer({
     setError(null);
     work()
       .then(() => onClose())
-      .catch(err => setError(err instanceof Error ? err.message : fallback))
+      .catch(err => setError(saveFailureMessage(err, fallback)))
       .finally(() => setBusy(false));
   };
 
@@ -164,7 +164,7 @@ export function QuestionSettingsDrawer({
         });
         refresh();
       }
-    }, 'Could not save those changes.');
+    }, 'Those changes were not saved, so nothing changed. Try again in a moment.');
 
   /** Read pasted code and label lines. Nothing is saved until Save changes. */
   const readPaste = () => {

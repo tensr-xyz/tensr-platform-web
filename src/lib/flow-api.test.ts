@@ -1,4 +1,4 @@
-import { plainServerFailure, readableApiError } from './flow-api';
+import { plainServerFailure, readableApiError, saveFailureMessage } from './flow-api';
 
 describe('readableApiError', () => {
   it('turns a 500 Internal server error into a plain sentence', () => {
@@ -14,5 +14,28 @@ describe('readableApiError', () => {
     expect(readableApiError('{"detail":"Project not found"}', 'Not Found', 404)).toBe(
       'Project not found'
     );
+  });
+});
+
+describe('saveFailureMessage', () => {
+  const fallback = 'Those changes were not saved, so nothing changed. Try again in a moment.';
+  const failed = (message: string, status?: number) =>
+    Object.assign(new Error(message), status === undefined ? {} : { status });
+
+  it.each([
+    ['a 500', failed('Tensr could not load this right now. Try again in a moment.', 500)],
+    ['a 504', failed('Gateway timeout', 504)],
+    ['the generic sentence with no status', failed(plainServerFailure(500, ''))],
+    ['something that was not an error', 'boom'],
+  ])('says what was not saved after %s', (_name, err) => {
+    expect(saveFailureMessage(err, fallback)).toBe(fallback);
+  });
+
+  it.each([
+    ['No label or missing changes to apply.', 400],
+    ['Column not found', 404],
+    ['Dataset not accessible in active organization', 403],
+  ])('keeps a specific message: %s', (message, status) => {
+    expect(saveFailureMessage(failed(message, status), fallback)).toBe(message);
   });
 });
