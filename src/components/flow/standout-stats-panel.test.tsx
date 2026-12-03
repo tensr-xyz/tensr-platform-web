@@ -7,7 +7,11 @@ import {
   standoutAudienceForFollowUp,
   standoutCompareActionLabel,
   standoutComparePrompt,
+  standoutBaseHeading,
   standoutMetaLine,
+  standoutRankedRows,
+  formatStandoutIndexMultiple,
+  formatStandoutShare,
 } from './standout-stats-panel';
 import { resultViewFromToolResults } from './result-tables';
 import { resultLead } from './chat-output';
@@ -64,8 +68,9 @@ describe('StandoutStatsPanel', () => {
     ],
   };
 
-  it('TEN-269: shows themed big %, subject, accent index, rules, and actions', () => {
+  it('TEN-269: "Group by theme" shows themed big %, subject, accent index, rules, and actions', () => {
     render(<StandoutStatsPanel panel={panel} />);
+    fireEvent.click(screen.getByRole('button', { name: /Group by theme/i }));
     expect(screen.getByTestId('standout-stats-panel')).toBeInTheDocument();
     expect(screen.getByText('Media')).toBeInTheDocument();
     expect(screen.getByText('50%')).toBeInTheDocument();
@@ -76,6 +81,8 @@ describe('StandoutStatsPanel', () => {
     expect(screen.getByRole('button', { name: /Show all 34 above average/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Show all 34 above average/i }));
     expect(screen.getByRole('button', { name: /Show top standouts/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Show ranked list/i }));
+    expect(screen.getByTestId('standout-stats-ranked')).toBeInTheDocument();
   });
 
   it('TEN-269: action chips call chat follow-up handlers and name a compare audience', () => {
@@ -97,6 +104,117 @@ describe('StandoutStatsPanel', () => {
     fireEvent.click(compare);
     expect(onAdd).toHaveBeenCalledTimes(1);
     expect(onCompare).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('standout ranked list (TEN-269)', () => {
+  const stat = (
+    subject: string,
+    audience: number,
+    base: number,
+    index: number,
+    n: number,
+    extra: Record<string, unknown> = {}
+  ) => ({
+    subject,
+    audience_percent: audience,
+    base_percent: base,
+    index,
+    audience_n: n,
+    ...extra,
+  });
+
+  it('lists every kept stat in index order with audience %, comparison % and base', () => {
+    const cases = [
+      {
+        comparison: 'rest of the sample',
+        heading: 'Rest of the sample',
+        themes: [
+          {
+            theme: 'Travel',
+            stats: [
+              stat('fly first class', 20, 4, 500, 292),
+              stat('stay in hotels', 30, 12, 250, 292),
+            ],
+          },
+          { theme: 'Media', stats: [stat('read the FT', 47, 14, 330, 292)] },
+          { theme: 'Other', stats: [stat('buy jewellery', 27, 5.7, 480, 58, { low_base: true })] },
+        ],
+        order: ['fly first class', 'buy jewellery', 'read the FT', 'stay in hotels'],
+      },
+      {
+        comparison: 'Total',
+        heading: 'All respondents',
+        themes: [{ theme: 'Work', stats: [stat('are in the C-suite', 28, 10, 280, 218)] }],
+        order: ['are in the C-suite'],
+      },
+      {
+        comparison: 'UK',
+        heading: 'UK',
+        themes: [
+          { theme: 'A', stats: [stat('own a boat', 9.5, 2, 475, 120)] },
+          {
+            theme: 'B',
+            stats: [stat('own a plane', 3, 1, 300, 120), stat('own a car', 60, 20, 300, 120)],
+          },
+        ],
+        order: ['own a boat', 'own a car', 'own a plane'],
+      },
+    ];
+    for (const item of cases) {
+      const { unmount } = render(
+        <StandoutStatsPanel
+          panel={{
+            themes: item.themes,
+            comparison_label: item.comparison,
+            audience_label: 'Audience',
+            audience_n: 100,
+          }}
+        />
+      );
+      const rows = screen.getAllByTestId('standout-stats-ranked-row');
+      expect(rows).toHaveLength(item.order.length);
+      item.order.forEach((subject, position) => {
+        expect(rows[position]).toHaveTextContent(subject);
+      });
+      expect(screen.getByRole('columnheader', { name: item.heading })).toBeInTheDocument();
+      expect(screen.getByRole('columnheader', { name: /Base \(n\)/ })).toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it('shows the base and marks a low base on the row', () => {
+    render(
+      <StandoutStatsPanel
+        panel={{
+          themes: [
+            {
+              theme: 'Other',
+              stats: [stat('buy jewellery', 27, 5.7, 480, 58, { low_base: true })],
+            },
+          ],
+          comparison_label: 'rest of the sample',
+        }}
+      />
+    );
+    const row = screen.getByTestId('standout-stats-ranked-row');
+    expect(row).toHaveTextContent('27%');
+    expect(row).toHaveTextContent('5.7%');
+    expect(row).toHaveTextContent('4.8×');
+    expect(row).toHaveTextContent('58');
+    expect(row).toHaveTextContent('low base');
+  });
+
+  it('formats cells and headings', () => {
+    expect(formatStandoutShare(7.5)).toBe('7.5%');
+    expect(formatStandoutShare(50.2)).toBe('50%');
+    expect(formatStandoutShare(undefined)).toBe('–');
+    expect(formatStandoutIndexMultiple(1633)).toBe('16.3×');
+    expect(formatStandoutIndexMultiple(200)).toBe('2×');
+    expect(formatStandoutIndexMultiple(undefined)).toBe('–');
+    expect(standoutBaseHeading('everyone else')).toBe('Everyone else');
+    expect(standoutBaseHeading('')).toBe('All respondents');
+    expect(standoutRankedRows(undefined)).toEqual([]);
   });
 });
 
