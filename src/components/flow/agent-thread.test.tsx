@@ -3,8 +3,11 @@ import { act, render, renderHook, screen, waitFor } from '@testing-library/react
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   AgentThread,
+  CHAT_NOT_OPENED_MESSAGE,
   liveRunShouldReplaceChat,
   openedSessionStillCurrent,
+  sessionLoadIsGone,
+  sessionLoadIsTransient,
   useAgentThread,
   replyLines,
   stepLines,
@@ -312,5 +315,114 @@ describe('switching or creating chats never shows another chat', () => {
     await settle();
     expect(result.current.openSessionId).toBe('kept');
     expect(result.current.sent).toBe('Kept question');
+  });
+});
+
+function failure(status?: number) {
+  const err = new Error('failed') as Error & { status?: number };
+  if (status !== undefined) err.status = status;
+  return err;
+}
+
+/** The rail lists `listed`; loading `broken` always fails, every other chat loads. */
+function mockRail(listed: string[], broken: string, err: unknown) {
+  const loads: string[] = [];
+  (flowJson as jest.Mock).mockImplementation((url: string) => {
+    const match = /\/sessions\/([^/?]+)$/.exec(url);
+    if (!match) {
+      return Promise.resolve({
+        sessions: listed.map(id => ({ session_id: id, title: id, updated_at: '2026-01-01' })),
+      });
+    }
+    loads.push(match[1]!);
+    if (match[1] === broken) return Promise.reject(err);
+    return Promise.resolve(savedThread(`Question ${match[1]}`, `Answer ${match[1]}`));
+  });
+  return loads;
+}
+
+describe('a clicked chat is never swapped for another one', () => {
+  beforeEach(() => {
+    window.sessionStorage.clear();
+    publishLiveChatRun(null);
+  });
+
+  afterAll(() => {
+    (flowJson as jest.Mock).mockImplementation(() => Promise.resolve({ sessions: [] }));
+  });
+
+  it('tells transient failures from a chat that is gone', () => {
+    expect(sessionLoadIsTransient(failure(500))).toBe(true);
+    expect(sessionLoadIsTransient(failure(503))).toBe(true);
+    expect(sessionLoadIsTransient(failure())).toBe(true);
+    expect(sessionLoadIsTransient(failure(404))).toBe(false);
+    expect(sessionLoadIsTransient(new DOMException('x', 'AbortError'))).toBe(false);
+    expect(sessionLoadIsGone(failure(404))).toBe(true);
+    expect(sessionLoadIsGone(failure(500))).toBe(false);
+  });
+
+  it.each([
+    ['a server error', failure(500), ['top', 'second', 'third'], 'top'],
+    ['a dropped request', failure(), ['a', 'b'], 'a'],
+    ['a missing chat', failure(404), ['x', 'y', 'z'], 'y'],
+  ])(
+    'keeps the clicked chat after %s and loads no other chat',
+    async (_label, err, listed, clicked) => {
+      const loads = mockRail(listed, clicked, err);
+      const { result } = useThreadHarness(`proj-${clicked}`);
+      await waitFor(() => expect(result.current.sessions?.length).toBe(listed.length));
+      act(() => result.current.openChat(clicked));
+      await waitFor(() => expect(result.current.status).toBe(CHAT_NOT_OPENED_MESSAGE), {
+        timeout: 3000,
+      });
+      expect(result.current.openSessionId).toBe(clicked);
+      expect(result.current.sent).toBe('');
+      expect(result.current.answer).toBe('');
+      expect(result.current.past).toEqual([]);
+      expect(loads.every(id => id === clicked)).toBe(true);
+    }
+  );
+
+  it('retries a transient failure once and then shows the clicked chat', async () => {
+    let calls = 0;
+    const loads: string[] = [];
+    (flowJson as jest.Mock).mockImplementation((url: string) => {
+      const match = /\/sessions\/([^/?]+)$/.exec(url);
+      if (!match)
+        return Promise.resolve({ sessions: [{ session_id: 'top' }, { session_id: 'uk' }] });
+      loads.push(match[1]!);
+      calls += 1;
+      return calls === 1
+        ? Promise.reject(failure(502))
+        : Promise.resolve(savedThread('German question', 'German answer'));
+    });
+    const { result } = useThreadHarness('proj-retry');
+    act(() => result.current.openChat('top'));
+    await waitFor(() => expect(result.current.sent).toBe('German question'), { timeout: 3000 });
+    expect(result.current.answer).toBe('German answer');
+    expect(result.current.openSessionId).toBe('top');
+    expect(result.current.status).toBeNull();
+    expect(loads).toEqual(['top', 'top']);
+  });
+
+  it.each([
+    ['gone-1', failure(404), 'empty'],
+    ['gone-2', failure(403), 'empty'],
+    ['flaky-3', failure(500), 'message'],
+  ])('restoring remembered chat %s after %s', async (remembered, err, outcome) => {
+    window.sessionStorage.setItem(`tensr-open-chat:proj-${remembered}`, remembered);
+    const loads = mockRail([remembered, 'other'], remembered, err);
+    const { result } = useThreadHarness(`proj-${remembered}`);
+    if (outcome === 'empty') {
+      await waitFor(() => expect(result.current.openSessionId).toBeNull());
+      expect(result.current.status).toBeNull();
+    } else {
+      await waitFor(() => expect(result.current.status).toBe(CHAT_NOT_OPENED_MESSAGE), {
+        timeout: 3000,
+      });
+      expect(result.current.openSessionId).toBe(remembered);
+    }
+    expect(result.current.sent).toBe('');
+    expect(loads.every(id => id === remembered)).toBe(true);
   });
 });
