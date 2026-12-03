@@ -13635,6 +13635,169 @@ a.chat-result-top {
   font-size: 13px;
 }
 
+/* TEN-247: PowerPoint, update a deck you already have. */
+.xr-deck-mode {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.xr-deck-note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--color-muted);
+}
+
+.xr-deck-file {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+}
+
+.xr-deck-file-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 32px;
+  height: 32px;
+  border-radius: 6px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.xr-deck-file-name {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.xr-deck-file-name strong {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xr-deck-file-name span {
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--color-muted);
+}
+
+.xr .xr-deck-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  height: auto;
+  padding: 12px;
+  border: 1px dashed var(--color-line);
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+}
+
+.xr-deck-pick strong {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-ink);
+}
+
+.xr-deck-pick span {
+  font-size: 11px;
+  color: var(--color-muted);
+}
+
+.xr-review-head {
+  margin: -6px 0 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-ink);
+}
+
+.xr-review-group {
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  background: var(--color-canvas);
+}
+
+.xr-review-group[data-group='left'] {
+  border-left: 3px solid var(--color-warn);
+}
+
+.xr-review-group header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.xr-review-group header strong {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.xr-review-group[data-group='left'] header strong {
+  color: var(--color-warn);
+}
+
+.xr-review-group header span {
+  font-size: 12px;
+  color: var(--color-muted);
+}
+
+.xr-review-group ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 9px 12px 10px;
+  border-top: 1px solid var(--color-line);
+  list-style: none;
+}
+
+.xr-review-group li {
+  display: flex;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.xr-review-group li em {
+  flex: 0 0 56px;
+  font-style: normal;
+  color: var(--color-muted);
+}
+
+.xr-review-group li span {
+  display: flex;
+  flex-direction: column;
+}
+
+.xr-review-group li small {
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--color-muted);
+}
+
+.xr-review-foot {
+  margin: 0;
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--color-muted);
+}
+
 .xr-previews {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

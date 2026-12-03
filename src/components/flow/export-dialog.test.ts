@@ -39,11 +39,20 @@ jest.mock('@/components/flow/survey-screens', () => ({
 }));
 
 describe('reportExportFormatMeta', () => {
-  it('lists Word, PowerPoint, Excel, PDF, Markdown and SPSS data (Paper 6i)', () => {
+  it('lists Word, PowerPoint, Excel, PDF, Markdown, CSV and SPSS data (Paper 6i, TEN-247)', () => {
     const formats = reportExportFormatMeta();
-    expect(formats.map(item => item.id)).toEqual(['docx', 'pptx', 'xlsx', 'pdf', 'md', 'sav']);
+    expect(formats.map(item => item.id)).toEqual([
+      'docx',
+      'pptx',
+      'xlsx',
+      'pdf',
+      'md',
+      'csv',
+      'sav',
+    ]);
     expect(formats.find(item => item.id === 'pdf')?.note).toMatch(/Fixed layout/i);
     expect(formats.find(item => item.id === 'md')?.label).toBe('Markdown');
+    expect(formats.find(item => item.id === 'csv')?.ext).toBe('.CSV');
     expect(formats.find(item => item.id === 'sav')?.ext).toBe('.SAV + .SPS');
     expect(formats.find(item => item.id === 'sav')?.label).toBe('Data for SPSS');
   });

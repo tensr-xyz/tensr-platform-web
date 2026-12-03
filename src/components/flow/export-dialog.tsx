@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -39,6 +39,17 @@ import {
   type FlowColumn,
 } from '@/lib/flow-columns';
 import { valueLabel, type ColumnValues } from '@/components/flow/filters-panel-logic';
+import {
+  applyDeckUpdate,
+  backupDeckName,
+  buildFreshDeckBase64,
+  deckUpdateGroups,
+  deckUpdateHeadline,
+  isPptxFile,
+  reviewDeckUpdate,
+  slideCountLabel,
+  type DeckUpdateReview,
+} from '@/lib/deck-update';
 import {
   estimateOfficeDeckSeconds,
   exportOfficeDeckAndDownload,
@@ -134,7 +145,7 @@ export async function savAndSyntax(datasetId: string, stem: string) {
 }
 
 /** Format cards on Report → Export (Paper 6i). */
-export type ReportExportFormatId = 'docx' | 'pptx' | 'xlsx' | 'pdf' | 'md' | 'sav';
+export type ReportExportFormatId = 'docx' | 'pptx' | 'xlsx' | 'pdf' | 'md' | 'csv' | 'sav';
 
 export function reportExportFormatMeta(): {
   id: ReportExportFormatId;
@@ -172,6 +183,12 @@ export function reportExportFormatMeta(): {
       ext: '.MD',
       label: 'Markdown',
       note: 'Plain text, figures as files',
+    },
+    {
+      id: 'csv',
+      ext: '.CSV',
+      label: 'CSV',
+      note: 'Plain numbers, one block per table',
     },
     {
       id: 'sav',
@@ -218,6 +235,15 @@ export async function deckFromTables(
     onProgress?: (message: string) => void;
   }
 ) {
+  const body = await deckBodyFromReport(datasetId, opts?.pageIds);
+  await exportOfficeDeckAndDownload(datasetId, stem, body, { onProgress: opts?.onProgress });
+}
+
+/** Request body for /export/deck built from the stored Report (page order kept) or saved tables. */
+export async function deckBodyFromReport(
+  datasetId: string,
+  pageIdsIn?: string[]
+): Promise<Record<string, unknown>> {
   let reportDocument: Record<string, unknown> | null = null;
   try {
     const stored = await flowJson<{
@@ -230,7 +256,7 @@ export async function deckFromTables(
   } catch {
     /* Fall back to saved tables when the document route fails. */
   }
-  const pageIds = (opts?.pageIds || []).map(id => String(id || '').trim()).filter(Boolean);
+  const pageIds = (pageIdsIn || []).map(id => String(id || '').trim()).filter(Boolean);
   if (reportDocument && pageIds.length) {
     const pages = Array.isArray(reportDocument.pages) ? reportDocument.pages : [];
     const wanted = new Set(pageIds);
@@ -257,16 +283,11 @@ export async function deckFromTables(
       'Add Report pages with tables, or save a table in Tables, before building a deck.'
     );
   }
-  await exportOfficeDeckAndDownload(
-    datasetId,
-    stem,
-    {
-      spec_ids: ids,
-      ...(reportDocument ? { report_document: reportDocument } : {}),
-      ...(pageIds.length ? { page_ids: pageIds } : {}),
-    },
-    { onProgress: opts?.onProgress }
-  );
+  return {
+    spec_ids: ids,
+    ...(reportDocument ? { report_document: reportDocument } : {}),
+    ...(pageIds.length ? { page_ids: pageIds } : {}),
+  };
 }
 
 /** Body for /export/deck/batch — one PowerPoint per group value. */
@@ -917,6 +938,16 @@ export function ExportDialog({
   const [pickedPages, setPickedPages] = useState<Record<string, boolean>>({});
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [fileStats, setFileStats] = useState<{ rows: number; questions: number } | null>(null);
+  // PowerPoint: build a new deck, or update one the person already has.
+  const [deckMode, setDeckMode] = useState<'new' | 'update'>('new');
+  const [updateFile, setUpdateFile] = useState<File | null>(null);
+  const [updateReview, setUpdateReview] = useState<DeckUpdateReview | null>(null);
+  const [updateFresh, setUpdateFresh] = useState<{ base64: string; deckSpecId: string } | null>(
+    null
+  );
+  const [saveBackup, setSaveBackup] = useState(true);
+  const [showAllRedrawn, setShowAllRedrawn] = useState(false);
+  const deckFileInput = useRef<HTMLInputElement | null>(null);
   const stem = caption.replace(/[^\w.-]+/g, '-').slice(0, 40) || 'analysis';
   const current = { ...document, title: caption, summary: note };
   const reportGroups = useMemo(() => groupReportExportPages(reportPages), [reportPages]);
@@ -1206,6 +1237,14 @@ export function ExportDialog({
           run: () => downloadText(`${stem}.md`, documentMarkdown(reportDoc), 'text/markdown'),
         };
       }
+      if (meta.id === 'csv') {
+        return {
+          ...meta,
+          soon: !chosen.length,
+          note: chosen.length ? meta.note : 'Include at least one table or finding',
+          run: () => downloadText(`${stem}.csv`, documentCsv(reportDoc), 'text/csv'),
+        };
+      }
       return {
         ...meta,
         soon: !datasetId,
@@ -1214,6 +1253,66 @@ export function ExportDialog({
       };
     });
     const format = formats.find(item => item.id === reportFormat) || formats[0];
+    const updating = reportFormat === 'pptx' && deckMode === 'update' && Boolean(datasetId);
+    const reviewReady = Boolean(updateFile && updateFresh && updateReview?.ok);
+    const checkDeck = (file: File) => {
+      setUpdateFile(file);
+      setUpdateReview(null);
+      setUpdateFresh(null);
+      setShowAllRedrawn(false);
+      setError('');
+      setSaved('');
+      if (!isPptxFile(file)) {
+        setError('Choose a PowerPoint deck (.pptx) that you exported from this report.');
+        return;
+      }
+      setBusy('Checking your deck');
+      void (async () => {
+        const body = await deckBodyFromReport(datasetId || '');
+        const fresh = await buildFreshDeckBase64(datasetId || '', stem, body, message =>
+          setBusy(message)
+        );
+        setUpdateFresh(fresh);
+        setBusy('Checking your deck');
+        const review = await reviewDeckUpdate({
+          datasetId: datasetId || '',
+          file,
+          freshBase64: fresh.base64,
+          deckSpecId: fresh.deckSpecId,
+        });
+        if (review.ok === false) {
+          throw new Error(review.refuse || 'That deck cannot be updated from this report.');
+        }
+        setUpdateReview(review);
+      })()
+        .catch(err => {
+          setUpdateFresh(null);
+          setError(err instanceof Error ? err.message : 'Could not check that deck');
+        })
+        .finally(() => setBusy(''));
+    };
+    const runDeckUpdate = () => {
+      if (!updateFile || !updateFresh) return;
+      setBusy('Updating your deck');
+      setError('');
+      void applyDeckUpdate({
+        datasetId: datasetId || '',
+        file: updateFile,
+        freshBase64: updateFresh.base64,
+        deckSpecId: updateFresh.deckSpecId,
+        saveBackup,
+      })
+        .then(done =>
+          setSaved(
+            done.backupFilename
+              ? `Updated deck downloaded. Original saved as ${done.backupFilename}.`
+              : 'Updated deck downloaded.'
+          )
+        )
+        .catch(err => setError(err instanceof Error ? err.message : 'Could not update that deck'))
+        .finally(() => setBusy(''));
+    };
+    const updateGroups = deckUpdateGroups(updateReview);
     const headerBits = [
       title,
       fileStats?.rows
@@ -1278,369 +1377,537 @@ export function ExportDialog({
                   </Button>
                 ))}
               </div>
-              {reportFormat === 'xlsx' ? (
+              {reportFormat === 'pptx' && datasetId ? (
+                <div className="xr-deck-mode" data-testid="export-deck-mode">
+                  <span className="xp-label">Deck</span>
+                  <div className="xp-segment">
+                    <Button
+                      type="button"
+                      data-active={deckMode === 'new'}
+                      onClick={() => setDeckMode('new')}
+                    >
+                      New deck
+                    </Button>
+                    <Button
+                      type="button"
+                      data-active={deckMode === 'update'}
+                      onClick={() => setDeckMode('update')}
+                    >
+                      Update a deck you already have
+                    </Button>
+                  </div>
+                  {updating ? (
+                    <p className="xr-deck-note">
+                      Your file is not changed. You get an updated copy, with new figures where you
+                      have not edited the slide.
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+              {updating ? (
                 <>
-                  <span className="xp-label">Layout</span>
-                  <div className="xp-segment" data-testid="export-excel-layout">
-                    {EXCEL_LAYOUT_CHOICES.map(item => (
+                  <Input
+                    ref={deckFileInput}
+                    type="file"
+                    accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                    className="hidden"
+                    data-testid="export-deck-file"
+                    onChange={event => {
+                      const file = event.target.files?.[0];
+                      event.target.value = '';
+                      if (file) checkDeck(file);
+                    }}
+                  />
+                  <span className="xp-label">Deck to update</span>
+                  {updateFile ? (
+                    <div className="xr-deck-file">
+                      <span className="xr-deck-file-icon">PPT</span>
+                      <span className="xr-deck-file-name">
+                        <strong>{updateFile.name}</strong>
+                        {updateReview?.counts?.slides_in_deck != null ? (
+                          <span>
+                            {slideCountLabel(updateReview.counts.slides_in_deck)} · exported from
+                            this report
+                          </span>
+                        ) : null}
+                      </span>
                       <Button
-                        key={item.id}
                         type="button"
-                        data-active={excel.layout === item.id}
-                        onClick={() => setExcel(current => ({ ...current, layout: item.id }))}
+                        className="flow-btn"
+                        disabled={busy !== ''}
+                        onClick={() => deckFileInput.current?.click()}
                       >
-                        {item.label}
+                        Change
                       </Button>
-                    ))}
+                    </div>
+                  ) : (
+                    <Button
+                      type="button"
+                      className="xr-deck-pick"
+                      onClick={() => deckFileInput.current?.click()}
+                    >
+                      <strong>Choose a PowerPoint deck</strong>
+                      <span>The .pptx you exported from this report earlier</span>
+                    </Button>
+                  )}
+                  <div className="xr-toggles">
+                    <label className="xp-toggle">
+                      <span>
+                        <strong>Also save a copy of the original</strong>
+                        <span className="flow-muted">
+                          {' '}
+                          {updateFile
+                            ? `Named ${backupDeckName(updateFile.name)}`
+                            : 'Named with (before update) after its name'}
+                        </span>
+                      </span>
+                      <Switch
+                        checked={saveBackup}
+                        onCheckedChange={setSaveBackup}
+                        aria-label="Also save a copy of the original"
+                      />
+                    </label>
                   </div>
                 </>
               ) : (
                 <>
-                  <span className="xp-label">Template</span>
-                  <div className="xp-segment">
-                    {(['apa', 'client', 'plain'] as const).map(item => (
-                      <Button
-                        key={item}
-                        type="button"
-                        data-active={template === item}
-                        onClick={() => setTemplate(item)}
-                      >
-                        {item === 'apa'
-                          ? 'Research report'
-                          : item === 'client'
-                            ? 'Client'
-                            : 'Plain'}
-                      </Button>
-                    ))}
+                  {reportFormat === 'xlsx' ? (
+                    <>
+                      <span className="xp-label">Layout</span>
+                      <div className="xp-segment" data-testid="export-excel-layout">
+                        {EXCEL_LAYOUT_CHOICES.map(item => (
+                          <Button
+                            key={item.id}
+                            type="button"
+                            data-active={excel.layout === item.id}
+                            onClick={() => setExcel(current => ({ ...current, layout: item.id }))}
+                          >
+                            {item.label}
+                          </Button>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <span className="xp-label">Template</span>
+                      <div className="xp-segment">
+                        {(['apa', 'client', 'plain'] as const).map(item => (
+                          <Button
+                            key={item}
+                            type="button"
+                            data-active={template === item}
+                            onClick={() => setTemplate(item)}
+                          >
+                            {item === 'apa'
+                              ? 'Research report'
+                              : item === 'client'
+                                ? 'Client'
+                                : 'Plain'}
+                          </Button>
+                        ))}
+                      </div>
+                      {template === 'apa' ? (
+                        <label className="xp-field">
+                          <span>Citation style</span>
+                          <ChoiceSelect
+                            aria-label="Citation style"
+                            className="flow-input"
+                            value={academic}
+                            onValueChange={pickStyle}
+                            options={styleOptions(false)}
+                          />
+                        </label>
+                      ) : null}
+                    </>
+                  )}
+                  <div className="xr-toggles">
+                    {reportFormat === 'xlsx' ? (
+                      <>
+                        <label className="xp-toggle">
+                          <span>
+                            <strong>Contents sheet with links</strong>
+                          </span>
+                          <Switch
+                            checked={excel.contents}
+                            onCheckedChange={on =>
+                              setExcel(current => ({ ...current, contents: on }))
+                            }
+                            aria-label="Contents sheet with links"
+                          />
+                        </label>
+                        <label className="xp-toggle">
+                          <span>
+                            <strong>Significance letters</strong>
+                          </span>
+                          <Switch
+                            checked={excel.significanceLetters}
+                            onCheckedChange={on =>
+                              setExcel(current => ({ ...current, significanceLetters: on }))
+                            }
+                            aria-label="Significance letters"
+                          />
+                        </label>
+                        <label className="xp-toggle">
+                          <span>
+                            <strong>Leave out NET and total rows</strong>
+                          </span>
+                          <Switch
+                            checked={excel.hideNetSumRows}
+                            onCheckedChange={on =>
+                              setExcel(current => ({ ...current, hideNetSumRows: on }))
+                            }
+                            aria-label="Leave out NET and total rows"
+                          />
+                        </label>
+                        <label className="xp-toggle">
+                          <span>
+                            <strong>Repeat headings on every page</strong>
+                          </span>
+                          <Switch
+                            checked={excel.repeatHeadings}
+                            onCheckedChange={on =>
+                              setExcel(current => ({ ...current, repeatHeadings: on }))
+                            }
+                            aria-label="Repeat headings on every page"
+                          />
+                        </label>
+                      </>
+                    ) : reportFormat === 'pptx' ? (
+                      <>
+                        <label className="xp-toggle">
+                          <span>
+                            <strong>Executive summary slide</strong>
+                          </span>
+                          <Switch
+                            checked={withNote}
+                            onCheckedChange={setSummaryToggle}
+                            aria-label="Executive summary slide"
+                          />
+                        </label>
+                        <label className="xp-toggle">
+                          <span>
+                            <strong>Question appendix, one slide per question</strong>
+                          </span>
+                          <Switch
+                            checked={methodsOn}
+                            onCheckedChange={setAppendixToggle}
+                            aria-label="Question appendix"
+                          />
+                        </label>
+                        <label className="xp-toggle">
+                          <span>
+                            <strong>Show unweighted base on every slide</strong>
+                          </span>
+                          <Switch
+                            checked={liveOn}
+                            onCheckedChange={setLiveOn}
+                            aria-label="Show unweighted base"
+                          />
+                        </label>
+                        {datasetId ? (
+                          <label className="xp-toggle">
+                            <span>
+                              <strong>One copy per group</strong>
+                              <span className="flow-muted">
+                                {' '}
+                                Separate PowerPoint for each value (country, region, …)
+                              </span>
+                            </span>
+                            <Switch
+                              checked={perGroup}
+                              onCheckedChange={setPerGroup}
+                              aria-label="One copy per group"
+                            />
+                          </label>
+                        ) : null}
+                      </>
+                    ) : (
+                      <>
+                        <label className="xp-toggle">
+                          <span>
+                            <strong>Results paragraphs in APA style</strong>
+                          </span>
+                          <Switch
+                            checked={withNote}
+                            onCheckedChange={setWithNote}
+                            aria-label="Results paragraphs"
+                          />
+                        </label>
+                        <label className="xp-toggle">
+                          <span>
+                            <strong>Include methods appendix</strong>
+                          </span>
+                          <Switch
+                            checked={methodsOn}
+                            onCheckedChange={setMethodsOn}
+                            aria-label="Methods appendix"
+                          />
+                        </label>
+                        <label className="xp-toggle">
+                          <span>
+                            <strong>Keep live link back to Tensr in captions</strong>
+                          </span>
+                          <Switch
+                            checked={liveOn}
+                            onCheckedChange={setLiveOn}
+                            aria-label="Live link"
+                          />
+                        </label>
+                      </>
+                    )}
                   </div>
-                  {template === 'apa' ? (
-                    <label className="xp-field">
-                      <span>Citation style</span>
+                  {datasetId && reportFormat === 'pptx' && perGroup ? (
+                    <div className="xr-per-group" data-testid="export-per-group">
+                      <span className="xp-label">Group by</span>
                       <ChoiceSelect
-                        aria-label="Citation style"
+                        aria-label="Group by"
                         className="flow-input"
-                        value={academic}
-                        onValueChange={pickStyle}
-                        options={styleOptions(false)}
+                        value={groupColumn}
+                        onValueChange={setGroupColumn}
+                        options={groupOptions}
+                        placeholder="Choose a column"
                       />
-                    </label>
+                      <span className="xp-label">Values</span>
+                      <div className="xr-include xr-include-scroll">
+                        {(groupValues?.values || []).length === 0 ? (
+                          <p className="flow-muted">
+                            {groupColumn ? 'Loading values…' : 'Choose a column first.'}
+                          </p>
+                        ) : (
+                          (groupValues?.values || []).map(value => (
+                            <label key={value} className="xr-item">
+                              <Checkbox
+                                checked={pickedGroups[value] !== false}
+                                onCheckedChange={on =>
+                                  setPickedGroups(currentMap => ({
+                                    ...currentMap,
+                                    [value]: on === true,
+                                  }))
+                                }
+                              />
+                              <span className="xr-item-name">
+                                {valueLabel(value, groupValues?.value_labels)}
+                              </span>
+                              {typeof groupValues?.counts?.[value] === 'number' ? (
+                                <span
+                                  className={
+                                    isSmallGroup(groupValues.counts[value])
+                                      ? 'xr-item-count xr-item-small'
+                                      : 'xr-item-count'
+                                  }
+                                >
+                                  n={groupValues.counts[value]}
+                                  {isSmallGroup(groupValues.counts[value]) ? ' · small base' : ''}
+                                </span>
+                              ) : null}
+                            </label>
+                          ))
+                        )}
+                      </div>
+                      <span className="xp-label">Each copy</span>
+                      <ul className="xr-copy-rules">
+                        <li>Filters every table and chart to that group</li>
+                        <li>Puts the group name in the title</li>
+                        <li>Rewrites commentary for that group</li>
+                      </ul>
+                    </div>
                   ) : null}
                 </>
               )}
-              <div className="xr-toggles">
-                {reportFormat === 'xlsx' ? (
+            </div>
+            {updating ? (
+              <div className="xr-right xr-review" data-testid="export-deck-review">
+                <span className="xp-label">What will change</span>
+                {updateReview?.ok ? (
                   <>
-                    <label className="xp-toggle">
-                      <span>
-                        <strong>Contents sheet with links</strong>
-                      </span>
-                      <Switch
-                        checked={excel.contents}
-                        onCheckedChange={on => setExcel(current => ({ ...current, contents: on }))}
-                        aria-label="Contents sheet with links"
-                      />
-                    </label>
-                    <label className="xp-toggle">
-                      <span>
-                        <strong>Significance letters</strong>
-                      </span>
-                      <Switch
-                        checked={excel.significanceLetters}
-                        onCheckedChange={on =>
-                          setExcel(current => ({ ...current, significanceLetters: on }))
-                        }
-                        aria-label="Significance letters"
-                      />
-                    </label>
-                    <label className="xp-toggle">
-                      <span>
-                        <strong>Leave out NET and total rows</strong>
-                      </span>
-                      <Switch
-                        checked={excel.hideNetSumRows}
-                        onCheckedChange={on =>
-                          setExcel(current => ({ ...current, hideNetSumRows: on }))
-                        }
-                        aria-label="Leave out NET and total rows"
-                      />
-                    </label>
-                    <label className="xp-toggle">
-                      <span>
-                        <strong>Repeat headings on every page</strong>
-                      </span>
-                      <Switch
-                        checked={excel.repeatHeadings}
-                        onCheckedChange={on =>
-                          setExcel(current => ({ ...current, repeatHeadings: on }))
-                        }
-                        aria-label="Repeat headings on every page"
-                      />
-                    </label>
-                  </>
-                ) : reportFormat === 'pptx' ? (
-                  <>
-                    <label className="xp-toggle">
-                      <span>
-                        <strong>Executive summary slide</strong>
-                      </span>
-                      <Switch
-                        checked={withNote}
-                        onCheckedChange={setSummaryToggle}
-                        aria-label="Executive summary slide"
-                      />
-                    </label>
-                    <label className="xp-toggle">
-                      <span>
-                        <strong>Question appendix, one slide per question</strong>
-                      </span>
-                      <Switch
-                        checked={methodsOn}
-                        onCheckedChange={setAppendixToggle}
-                        aria-label="Question appendix"
-                      />
-                    </label>
-                    <label className="xp-toggle">
-                      <span>
-                        <strong>Show unweighted base on every slide</strong>
-                      </span>
-                      <Switch
-                        checked={liveOn}
-                        onCheckedChange={setLiveOn}
-                        aria-label="Show unweighted base"
-                      />
-                    </label>
-                    {datasetId ? (
-                      <label className="xp-toggle">
-                        <span>
-                          <strong>One copy per group</strong>
-                          <span className="flow-muted">
-                            {' '}
-                            Separate PowerPoint for each value (country, region, …)
-                          </span>
-                        </span>
-                        <Switch
-                          checked={perGroup}
-                          onCheckedChange={setPerGroup}
-                          aria-label="One copy per group"
-                        />
-                      </label>
+                    <p className="xr-review-head">{deckUpdateHeadline(updateReview)}</p>
+                    {updateGroups.map(group => {
+                      const cap =
+                        group.key === 'redrawn' && !showAllRedrawn ? 3 : group.rows.length;
+                      const shown = group.rows.slice(0, cap);
+                      const hidden = group.rows.length - shown.length;
+                      return (
+                        <section key={group.key} className="xr-review-group" data-group={group.key}>
+                          <header>
+                            <strong>{group.label}</strong>
+                            <span>{slideCountLabel(group.rows.length)}</span>
+                          </header>
+                          <ul>
+                            {shown.map(row => (
+                              <li key={row.id}>
+                                {row.number ? <em>Slide {row.number}</em> : null}
+                                <span>
+                                  {row.title}
+                                  {row.note ? <small>{row.note}</small> : null}
+                                </span>
+                              </li>
+                            ))}
+                            {hidden > 0 ? (
+                              <li>
+                                <Button
+                                  type="button"
+                                  className="xr-more"
+                                  onClick={() => setShowAllRedrawn(true)}
+                                >
+                                  and {hidden} more
+                                </Button>
+                              </li>
+                            ) : null}
+                          </ul>
+                        </section>
+                      );
+                    })}
+                    {(updateReview.deleted_titles || []).length > 0 ? (
+                      <p className="xr-review-foot">
+                        Slides you deleted from your deck stay out:{' '}
+                        {(updateReview.deleted_titles || []).filter(Boolean).join(', ') ||
+                          slideCountLabel(updateReview.counts?.deleted_kept || 0)}
+                        .
+                      </p>
                     ) : null}
+                    <p className="xr-review-foot">
+                      {updateReview.order_note ||
+                        'The deck keeps its own slide order and template.'}
+                    </p>
                   </>
+                ) : busy ? (
+                  <p className="flow-muted">{busy}…</p>
                 ) : (
-                  <>
-                    <label className="xp-toggle">
-                      <span>
-                        <strong>Results paragraphs in APA style</strong>
-                      </span>
-                      <Switch
-                        checked={withNote}
-                        onCheckedChange={setWithNote}
-                        aria-label="Results paragraphs"
-                      />
-                    </label>
-                    <label className="xp-toggle">
-                      <span>
-                        <strong>Include methods appendix</strong>
-                      </span>
-                      <Switch
-                        checked={methodsOn}
-                        onCheckedChange={setMethodsOn}
-                        aria-label="Methods appendix"
-                      />
-                    </label>
-                    <label className="xp-toggle">
-                      <span>
-                        <strong>Keep live link back to Tensr in captions</strong>
-                      </span>
-                      <Switch checked={liveOn} onCheckedChange={setLiveOn} aria-label="Live link" />
-                    </label>
-                  </>
+                  <p className="flow-muted">
+                    Choose the deck you exported earlier to see what would change before anything is
+                    written.
+                  </p>
                 )}
               </div>
-              {datasetId && reportFormat === 'pptx' && perGroup ? (
-                <div className="xr-per-group" data-testid="export-per-group">
-                  <span className="xp-label">Group by</span>
-                  <ChoiceSelect
-                    aria-label="Group by"
-                    className="flow-input"
-                    value={groupColumn}
-                    onValueChange={setGroupColumn}
-                    options={groupOptions}
-                    placeholder="Choose a column"
-                  />
-                  <span className="xp-label">Values</span>
-                  <div className="xr-include xr-include-scroll">
-                    {(groupValues?.values || []).length === 0 ? (
-                      <p className="flow-muted">
-                        {groupColumn ? 'Loading values…' : 'Choose a column first.'}
-                      </p>
-                    ) : (
-                      (groupValues?.values || []).map(value => (
-                        <label key={value} className="xr-item">
-                          <Checkbox
-                            checked={pickedGroups[value] !== false}
-                            onCheckedChange={on =>
-                              setPickedGroups(currentMap => ({
-                                ...currentMap,
-                                [value]: on === true,
-                              }))
-                            }
-                          />
-                          <span className="xr-item-name">
-                            {valueLabel(value, groupValues?.value_labels)}
-                          </span>
-                          {typeof groupValues?.counts?.[value] === 'number' ? (
-                            <span
-                              className={
-                                isSmallGroup(groupValues.counts[value])
-                                  ? 'xr-item-count xr-item-small'
-                                  : 'xr-item-count'
+            ) : (
+              <div className="xr-right">
+                <div className="xr-pages-head">
+                  <span className="xp-label">Pages to include</span>
+                  {reportPages.length > 0 ? (
+                    <Button
+                      type="button"
+                      className="xr-select-all"
+                      onClick={() =>
+                        setPickedPages(
+                          Object.fromEntries(reportPages.map(page => [page.id, !allPagesSelected]))
+                        )
+                      }
+                    >
+                      {allPagesSelected ? 'Deselect all' : 'Select all'}
+                    </Button>
+                  ) : null}
+                </div>
+                <div className="xr-page-groups" data-testid="export-page-groups">
+                  {reportGroups.length > 0 ? (
+                    reportGroups.map(group => {
+                      const selected = group.pages.filter(
+                        page => pickedPages[page.id] !== false
+                      ).length;
+                      const open =
+                        group.key in expandedGroups
+                          ? expandedGroups[group.key] === true
+                          : group.defaultExpanded;
+                      const preview = open
+                        ? group.pages
+                        : group.pages.slice(0, group.key === 'appendix' ? 2 : 3);
+                      const hidden = Math.max(0, group.pages.length - preview.length);
+                      return (
+                        <div key={group.key} className="xr-page-group">
+                          <label className="xr-group-row">
+                            <Checkbox
+                              checked={selected === group.pages.length && group.pages.length > 0}
+                              onCheckedChange={value =>
+                                setGroupChecked(
+                                  group.pages.map(page => page.id),
+                                  value === true
+                                )
+                              }
+                              aria-label={`Include ${group.label}`}
+                            />
+                            <Button
+                              type="button"
+                              className="xr-group-toggle"
+                              onClick={() =>
+                                setExpandedGroups(currentMap => ({
+                                  ...currentMap,
+                                  [group.key]: !open,
+                                }))
                               }
                             >
-                              n={groupValues.counts[value]}
-                              {isSmallGroup(groupValues.counts[value]) ? ' · small base' : ''}
-                            </span>
+                              <strong>{group.label}</strong>
+                              <span>
+                                {selected} of {group.pages.length}
+                              </span>
+                            </Button>
+                          </label>
+                          {open || preview.length > 0 ? (
+                            <div className="xr-group-pages">
+                              {preview.map(page => {
+                                const index = group.pages.findIndex(row => row.id === page.id);
+                                const number = index >= 0 ? index + 1 : 1;
+                                return (
+                                  <label key={page.id} className="xr-item">
+                                    <Checkbox
+                                      checked={pickedPages[page.id] !== false}
+                                      onCheckedChange={value =>
+                                        setPickedPages(currentMap => ({
+                                          ...currentMap,
+                                          [page.id]: value === true,
+                                        }))
+                                      }
+                                      aria-label={`Include ${page.title}`}
+                                    />
+                                    <span>
+                                      {group.key === 'appendix'
+                                        ? `Q${number} · ${page.title}`
+                                        : `${String(number).padStart(2, '0')} · ${page.title}`}
+                                    </span>
+                                  </label>
+                                );
+                              })}
+                              {!open && hidden > 0 ? (
+                                <Button
+                                  type="button"
+                                  className="xr-more"
+                                  onClick={() =>
+                                    setExpandedGroups(currentMap => ({
+                                      ...currentMap,
+                                      [group.key]: true,
+                                    }))
+                                  }
+                                >
+                                  {group.key === 'appendix'
+                                    ? 'Collapsed by default, expand to pick questions'
+                                    : `+ ${hidden} more`}
+                                </Button>
+                              ) : null}
+                            </div>
                           ) : null}
-                        </label>
-                      ))
-                    )}
-                  </div>
-                  <span className="xp-label">Each copy</span>
-                  <ul className="xr-copy-rules">
-                    <li>Filters every table and chart to that group</li>
-                    <li>Puts the group name in the title</li>
-                    <li>Rewrites commentary for that group</li>
-                  </ul>
+                        </div>
+                      );
+                    })
+                  ) : current.tables.length === 0 ? (
+                    <p className="flow-muted">
+                      Open Report after a deck build, or pin a finding with Add to report.
+                    </p>
+                  ) : (
+                    current.tables.map((table, index) => (
+                      <label key={`${table.title}-${index}`} className="xr-item">
+                        <Checkbox
+                          checked={included[index] !== false}
+                          onCheckedChange={value =>
+                            setIncluded(currentMap => ({ ...currentMap, [index]: value === true }))
+                          }
+                        />
+                        <span>
+                          T{index + 1} · {table.title}
+                        </span>
+                      </label>
+                    ))
+                  )}
                 </div>
-              ) : null}
-            </div>
-            <div className="xr-right">
-              <div className="xr-pages-head">
-                <span className="xp-label">Pages to include</span>
-                {reportPages.length > 0 ? (
-                  <Button
-                    type="button"
-                    className="xr-select-all"
-                    onClick={() =>
-                      setPickedPages(
-                        Object.fromEntries(reportPages.map(page => [page.id, !allPagesSelected]))
-                      )
-                    }
-                  >
-                    {allPagesSelected ? 'Deselect all' : 'Select all'}
-                  </Button>
-                ) : null}
               </div>
-              <div className="xr-page-groups" data-testid="export-page-groups">
-                {reportGroups.length > 0 ? (
-                  reportGroups.map(group => {
-                    const selected = group.pages.filter(
-                      page => pickedPages[page.id] !== false
-                    ).length;
-                    const open =
-                      group.key in expandedGroups
-                        ? expandedGroups[group.key] === true
-                        : group.defaultExpanded;
-                    const preview = open
-                      ? group.pages
-                      : group.pages.slice(0, group.key === 'appendix' ? 2 : 3);
-                    const hidden = Math.max(0, group.pages.length - preview.length);
-                    return (
-                      <div key={group.key} className="xr-page-group">
-                        <label className="xr-group-row">
-                          <Checkbox
-                            checked={selected === group.pages.length && group.pages.length > 0}
-                            onCheckedChange={value =>
-                              setGroupChecked(
-                                group.pages.map(page => page.id),
-                                value === true
-                              )
-                            }
-                            aria-label={`Include ${group.label}`}
-                          />
-                          <Button
-                            type="button"
-                            className="xr-group-toggle"
-                            onClick={() =>
-                              setExpandedGroups(currentMap => ({
-                                ...currentMap,
-                                [group.key]: !open,
-                              }))
-                            }
-                          >
-                            <strong>{group.label}</strong>
-                            <span>
-                              {selected} of {group.pages.length}
-                            </span>
-                          </Button>
-                        </label>
-                        {open || preview.length > 0 ? (
-                          <div className="xr-group-pages">
-                            {preview.map(page => {
-                              const index = group.pages.findIndex(row => row.id === page.id);
-                              const number = index >= 0 ? index + 1 : 1;
-                              return (
-                                <label key={page.id} className="xr-item">
-                                  <Checkbox
-                                    checked={pickedPages[page.id] !== false}
-                                    onCheckedChange={value =>
-                                      setPickedPages(currentMap => ({
-                                        ...currentMap,
-                                        [page.id]: value === true,
-                                      }))
-                                    }
-                                    aria-label={`Include ${page.title}`}
-                                  />
-                                  <span>
-                                    {group.key === 'appendix'
-                                      ? `Q${number} · ${page.title}`
-                                      : `${String(number).padStart(2, '0')} · ${page.title}`}
-                                  </span>
-                                </label>
-                              );
-                            })}
-                            {!open && hidden > 0 ? (
-                              <Button
-                                type="button"
-                                className="xr-more"
-                                onClick={() =>
-                                  setExpandedGroups(currentMap => ({
-                                    ...currentMap,
-                                    [group.key]: true,
-                                  }))
-                                }
-                              >
-                                {group.key === 'appendix'
-                                  ? 'Collapsed by default, expand to pick questions'
-                                  : `+ ${hidden} more`}
-                              </Button>
-                            ) : null}
-                          </div>
-                        ) : null}
-                      </div>
-                    );
-                  })
-                ) : current.tables.length === 0 ? (
-                  <p className="flow-muted">
-                    Open Report after a deck build, or pin a finding with Add to report.
-                  </p>
-                ) : (
-                  current.tables.map((table, index) => (
-                    <label key={`${table.title}-${index}`} className="xr-item">
-                      <Checkbox
-                        checked={included[index] !== false}
-                        onCheckedChange={value =>
-                          setIncluded(currentMap => ({ ...currentMap, [index]: value === true }))
-                        }
-                      />
-                      <span>
-                        T{index + 1} · {table.title}
-                      </span>
-                    </label>
-                  ))
-                )}
-              </div>
-            </div>
+            )}
           </div>
           <div className="xp-foot flow-modal-foot">
             <div className="xp-help">
@@ -1648,6 +1915,10 @@ export function ExportDialog({
                 <span className="flow-error">{error}</span>
               ) : saved ? (
                 <span>{saved}</span>
+              ) : updating ? (
+                <span>
+                  Figures stay editable charts. Slide order and template stay as you have them.
+                </span>
               ) : format.id === 'pptx' ? (
                 <span>
                   Figures export as editable charts.
@@ -1657,6 +1928,10 @@ export function ExportDialog({
                 <span>Figures export at 300 dpi. Layout is fixed.</span>
               ) : format.id === 'md' ? (
                 <span>Plain text, figures as files.</span>
+              ) : format.id === 'csv' ? (
+                <span>
+                  Every included table as plain numbers. Open it in Excel or any stats tool.
+                </span>
               ) : format.id === 'sav' ? (
                 <span>Downloads the open file as .sav with an .sps weight file.</span>
               ) : format.id === 'xlsx' ? (
@@ -1673,36 +1948,50 @@ export function ExportDialog({
               type="button"
               disabled={
                 busy !== '' ||
-                !format.run ||
-                Boolean(format.soon) ||
-                (format.id === 'pptx' &&
-                  perGroup &&
-                  (!groupColumn || !Object.values(pickedGroups).some(Boolean))) ||
-                (format.id === 'pptx' &&
-                  !perGroup &&
-                  totalPageCount > 0 &&
-                  selectedPageCount === 0) ||
-                (format.id !== 'pptx' &&
-                  format.id !== 'xlsx' &&
-                  format.id !== 'sav' &&
-                  !chosen.length &&
-                  totalPageCount === 0)
+                (!updating &&
+                  (!format.run ||
+                    Boolean(format.soon) ||
+                    (format.id === 'pptx' &&
+                      perGroup &&
+                      (!groupColumn || !Object.values(pickedGroups).some(Boolean))) ||
+                    (format.id === 'pptx' &&
+                      !perGroup &&
+                      totalPageCount > 0 &&
+                      selectedPageCount === 0) ||
+                    (format.id !== 'pptx' &&
+                      format.id !== 'xlsx' &&
+                      format.id !== 'sav' &&
+                      !chosen.length &&
+                      totalPageCount === 0)))
               }
-              onClick={() => format.run && save(format.label, format.run)}
+              onClick={() => {
+                if (updating) {
+                  if (reviewReady) runDeckUpdate();
+                  else deckFileInput.current?.click();
+                  return;
+                }
+                if (format.run) save(format.label, format.run);
+              }}
             >
               {busy
                 ? busy === format.label
                   ? 'Working…'
                   : busy
-                : format.id === 'pptx' && perGroup
-                  ? makeCopiesLabel(Object.values(pickedGroups).filter(Boolean).length)
-                  : format.id === 'pptx'
-                    ? `Export .pptx · ${selectedPageCount || totalPageCount} of ${
-                        totalPageCount || selectedPageCount || 0
-                      } pages`
-                    : format.id === 'sav'
-                      ? 'Export SPSS data'
-                      : `Export ${format.ext.toLowerCase().split(' ')[0]}`}
+                : updating
+                  ? reviewReady
+                    ? 'Update deck'
+                    : updateFile
+                      ? 'Choose another deck'
+                      : 'Choose a deck'
+                  : format.id === 'pptx' && perGroup
+                    ? makeCopiesLabel(Object.values(pickedGroups).filter(Boolean).length)
+                    : format.id === 'pptx'
+                      ? `Export .pptx · ${selectedPageCount || totalPageCount} of ${
+                          totalPageCount || selectedPageCount || 0
+                        } pages`
+                      : format.id === 'sav'
+                        ? 'Export SPSS data'
+                        : `Export ${format.ext.toLowerCase().split(' ')[0]}`}
             </Button>
           </div>
         </DialogContent>
