@@ -24,12 +24,14 @@ import {
   buildScreenRakeBody,
   buildSpanBody,
   categoryMeanWeight,
+  describeUncoveredRows,
   formatEffectiveBase,
   marginFor,
   type NumericTargetRow,
   type OtherWeightMethod,
   type PanelMode,
   PREVIOUS_WEIGHT,
+  resolveCode,
   resolveWeightedTotal,
   shareLabel,
   sharesMissHundred,
@@ -76,7 +78,10 @@ export type RakePreview = {
   ok?: boolean;
   needs_choice?: boolean;
   message?: string;
-  audit?: { affected_rows?: number; per_variable?: { column: string; missing_rows?: number }[] };
+  audit?: {
+    affected_rows?: number;
+    per_variable?: { column: string; missing_rows?: number; untargeted?: Record<string, number> }[];
+  };
   numeric_cells?: { column: string; label: string; target: number; achieved: number }[];
   cells?: {
     column: string;
@@ -208,7 +213,13 @@ export function WeightPanel({
   const [targetUnit, setTargetUnit] = useState<TargetUnit>('percent');
   const [forceTo100, setForceTo100] = useState(false);
   const [numericRows, setNumericRows] = useState<NumericTargetRow[]>([]);
-  const [recomputeBy, setRecomputeBy] = useState('');
+  const [recomputeBy, setRecomputeByState] = useState('');
+  const [perGroup, setPerGroup] = useState(false);
+  const [groupLevels, setGroupLevels] = useState<string[]>([]);
+  const [activeGroup, setActiveGroup] = useState('');
+  const [groupPercents, setGroupPercents] = useState<
+    Record<string, Record<string, Record<string, string>>>
+  >({});
   const [otherMethod, setOtherMethod] = useState<OtherWeightMethod>('panel');
   const [essStratum, setEssStratum] = useState('');
   const [essDesign, setEssDesign] = useState('');
@@ -281,8 +292,11 @@ export function WeightPanel({
             );
             const targetSum = Object.values(levels).reduce((sum, value) => sum + Number(value), 0);
             const columnPercents = Object.fromEntries(
-              Object.entries(levels).map(([code, value]) => [
-                code,
+              Object.entries(levels).map(([level, value]) => [
+                resolveCode(
+                  codes.map(row => row.code),
+                  level
+                ),
                 String(Math.round((Number(value) / (targetSum || 1)) * 1000) / 10),
               ])
             );
@@ -316,7 +330,35 @@ export function WeightPanel({
       .catch(err => setError(err instanceof Error ? err.message : 'Could not read that column'));
   };
 
+  const setRecomputeBy = (column: string) => {
+    setRecomputeByState(column);
+    setPerGroup(false);
+    setActiveGroup('');
+    setGroupPercents({});
+    setGroupLevels([]);
+    if (!column || !datasetId) return;
+    void loadColumn(column, datasetId)
+      .then(body => setGroupLevels((body.frequencies || []).map(row => String(row.value))))
+      .catch(() => setGroupLevels([]));
+  };
+
+  const editingGroup = perGroup && recomputeBy && activeGroup ? activeGroup : '';
+  const percentFor = (column: string, code: string) =>
+    editingGroup
+      ? (groupPercents[editingGroup]?.[column]?.[code] ?? '')
+      : percents[column]?.[code] || '';
+
   const setPercent = (column: string, code: string, percent: string) => {
+    if (editingGroup) {
+      setGroupPercents(current => ({
+        ...current,
+        [editingGroup]: {
+          ...current[editingGroup],
+          [column]: { ...current[editingGroup]?.[column], [code]: percent },
+        },
+      }));
+      return;
+    }
     setPercents(current => ({
       ...current,
       [column]: { ...current[column], [code]: percent },
@@ -334,8 +376,9 @@ export function WeightPanel({
           const next = { ...current };
           for (const item of loaded) {
             const columnPercents = { ...next[item.group.column] };
+            const known = item.group.codes.map(row => row.code);
             for (const frequency of item.body.frequencies || []) {
-              columnPercents[String(frequency.value)] = String(
+              columnPercents[resolveCode(known, String(frequency.value))] = String(
                 Math.round(Number(frequency.percentage) * 1000) / 10
               );
             }
@@ -369,6 +412,7 @@ export function WeightPanel({
         forceTo100,
         numericTargets: numericRows,
         recomputeBy,
+        groupTargets: perGroup ? groupPercents : undefined,
         preview: previewOnly,
       }
     );
@@ -386,6 +430,8 @@ export function WeightPanel({
     forceTo100,
     numericRows,
     recomputeBy,
+    perGroup,
+    groupPercents,
   ]);
   useEffect(() => {
     if (!datasetId || saved) return;
@@ -661,7 +707,7 @@ export function WeightPanel({
                     targetSum(
                       group.codes.map(code => ({
                         code: code.code,
-                        percent: percents[group.column]?.[code.code] || '',
+                        percent: percentFor(group.column, code.code),
                       }))
                     )
                   ) &&
@@ -672,7 +718,7 @@ export function WeightPanel({
                         (targetSum(
                           group.codes.map(code => ({
                             code: code.code,
-                            percent: percents[group.column]?.[code.code] || '',
+                            percent: percentFor(group.column, code.code),
                           }))
                         ) || 0) * 10
                       ) / 10}
@@ -680,10 +726,13 @@ export function WeightPanel({
                     </p>
                   ) : null}
                   {group.codes.map(code => {
-                    const cell = previewCell(preview, group.column, code.code);
-                    const margin = cell
+                    const cell = editingGroup
                       ? undefined
-                      : marginFor(diagnostics?.margins, group.column, code.code);
+                      : previewCell(preview, group.column, code.code);
+                    const margin =
+                      cell || editingGroup
+                        ? undefined
+                        : marginFor(diagnostics?.margins, group.column, code.code);
                     const mean =
                       cell && cell.mean_weight != null
                         ? cell.mean_weight.toFixed(2)
@@ -717,7 +766,10 @@ export function WeightPanel({
                         <span className="weight-target">
                           <Input
                             aria-label={`Target percent ${group.column} ${code.code}`}
-                            value={percents[group.column]?.[code.code] || ''}
+                            value={percentFor(group.column, code.code)}
+                            placeholder={
+                              editingGroup ? percents[group.column]?.[code.code] || '' : undefined
+                            }
                             onChange={event =>
                               setPercent(group.column, code.code, event.target.value)
                             }
@@ -811,10 +863,45 @@ export function WeightPanel({
                 onValueChange={setRecomputeBy}
                 options={columnOptions('The whole file')}
               />
-              <span className="weight-muted">
-                {recomputeBy ? 'The same targets are applied in each group.' : ''}
-              </span>
+              {recomputeBy ? (
+                <Segmented
+                  className="weight-pills"
+                  aria-label="Targets in each group"
+                  value={perGroup ? 'different' : 'same'}
+                  onValueChange={value => {
+                    setPerGroup(value === 'different');
+                    setActiveGroup('');
+                  }}
+                  options={[
+                    { value: 'same', label: 'Same targets in every group' },
+                    { value: 'different', label: 'Different targets per group' },
+                  ]}
+                />
+              ) : null}
             </div>
+            {recomputeBy && perGroup ? (
+              <div className="weight-options">
+                <span>Editing targets for</span>
+                <Segmented
+                  className="weight-pills"
+                  aria-label="Group to edit"
+                  value={activeGroup}
+                  onValueChange={setActiveGroup}
+                  options={[
+                    { value: '', label: 'All other groups' },
+                    ...groupLevels.map(level => ({
+                      value: level,
+                      label: levelLabel(recomputeBy, level),
+                    })),
+                  ]}
+                />
+                <span className="weight-muted">
+                  {activeGroup
+                    ? `These targets apply to ${levelLabel(recomputeBy, activeGroup)} only. Leave a box empty to use the targets for all other groups.`
+                    : 'Groups you leave alone use these targets.'}
+                </span>
+              </div>
+            ) : null}
           </TabsContent>
           <TabsContent value="limits" className="weight-tab-panel">
             <div className="weight-limits">
@@ -1159,13 +1246,15 @@ export function WeightPanel({
             </div>
           </TabsContent>
         </Tabs>
+        {tab !== 'other' && (preview?.weight_base_note || diagnostics?.weight_base_note) ? (
+          <p className="weight-base-note">
+            {preview?.weight_base_note || diagnostics?.weight_base_note}
+          </p>
+        ) : null}
         <div className="weight-stats" style={tab === 'other' ? { display: 'none' } : undefined}>
           <div>
             <span>Efficiency</span>
             <strong>
-              {preview?.weight_base_note || diagnostics?.weight_base_note ? (
-                <span>{preview?.weight_base_note || diagnostics?.weight_base_note}</span>
-              ) : null}
               {preview?.efficiency != null
                 ? efficiencyPercent(preview.efficiency) || '—'
                 : diagnostics
@@ -1206,13 +1295,18 @@ export function WeightPanel({
         {preview?.needs_choice ? (
           <div className="weight-choice" role="alert">
             <p>
-              <strong>{preview.audit?.affected_rows || 0} rows have no target category</strong> (
-              {(preview.audit?.per_variable || [])
-                .filter(item => item.missing_rows)
-                .map(item => `${item.column}: ${item.missing_rows} missing`)
-                .join('; ')}
-              ). Choose what happens to them before saving.
+              <strong>{preview.audit?.affected_rows || 0} rows have no target category.</strong>{' '}
+              Choose what happens to them before saving.
             </p>
+            <ul className="weight-choice-detail">
+              {describeUncoveredRows(
+                preview.audit?.per_variable || [],
+                column => columnLabel(columns, column),
+                levelLabel
+              ).map(line => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
             <div className="weight-choice-options">
               {(
                 [

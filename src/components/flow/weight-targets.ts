@@ -57,12 +57,61 @@ export function formatEffectiveBase(value: unknown): string {
   return Math.round(number).toLocaleString('en-GB');
 }
 
+/** A category code without stray spaces or a trailing ".0", so "2", "2.0" and " 2 " match. */
+export function normaliseLevel(code: string): string {
+  return String(code ?? '')
+    .trim()
+    .replace(/\.0+$/, '');
+}
+
+/** The code a level belongs to, matching "1" and "1.0"; the level itself when nothing matches. */
+export function resolveCode(codes: string[], level: string): string {
+  if (codes.includes(level)) return level;
+  const key = normaliseLevel(level);
+  return codes.find(code => normaliseLevel(code) === key) ?? level;
+}
+
 export function marginFor(
   margins: WeightMargin[] | undefined,
   column: string,
   code: string
 ): WeightMargin | undefined {
-  return (margins || []).find(row => row.column === column && row.level === code);
+  const key = normaliseLevel(code);
+  return (margins || []).find(row => row.column === column && normaliseLevel(row.level) === key);
+}
+
+export type CoverageItem = {
+  column: string;
+  missing_rows?: number;
+  untargeted?: Record<string, number>;
+};
+
+/**
+ * One plain line per variable for rows the targets do not cover: the categories that have no
+ * target and the blank answers, with counts. Variables with nothing uncovered are left out.
+ */
+export function describeUncoveredRows(
+  items: CoverageItem[],
+  nameOf: (column: string) => string,
+  levelOf: (column: string, code: string) => string
+): string[] {
+  const lines: string[] = [];
+  for (const item of items) {
+    const parts: string[] = [];
+    const uncovered = Object.entries(item.untargeted || {}).sort(
+      (a, b) => Number(b[1]) - Number(a[1])
+    );
+    for (const [code, count] of uncovered) {
+      if (Number(count) > 0) {
+        parts.push(`${Number(count).toLocaleString('en-GB')} in ${levelOf(item.column, code)}`);
+      }
+    }
+    if (Number(item.missing_rows) > 0) {
+      parts.push(`${Number(item.missing_rows).toLocaleString('en-GB')} blank`);
+    }
+    if (parts.length) lines.push(`${nameOf(item.column)}: ${parts.join(', ')}`);
+  }
+  return lines;
 }
 
 /** Start-from choice on the weighting screen. Empty = equal weights of 1. */
@@ -118,8 +167,27 @@ export type ScreenRakeOptions = {
   numericTargets?: NumericTargetRow[];
   /** Rake separately inside each level of this column (per wave, per sub-sample). */
   recomputeBy?: string;
+  /** Different targets for some groups: group level, then variable, then category code. */
+  groupTargets?: Record<string, Record<string, Record<string, string>>>;
   preview?: boolean;
 };
+
+/** Per-group targets as the API takes them: only groups and variables with a typed number. */
+export function groupTargetsBody(
+  groupTargets: Record<string, Record<string, Record<string, string>>> | undefined
+): Record<string, Record<string, Record<string, number>>> {
+  const out: Record<string, Record<string, Record<string, number>>> = {};
+  for (const [level, columns] of Object.entries(groupTargets || {})) {
+    for (const [column, codes] of Object.entries(columns || {})) {
+      const typed = targetPercents(
+        Object.entries(codes || {}).map(([code, percent]) => ({ code, percent }))
+      );
+      if (!Object.keys(typed).length) continue;
+      out[level] = { ...(out[level] || {}), [column]: typed };
+    }
+  }
+  return out;
+}
 
 export type NumericTargetRow = { column: string; target: string };
 
@@ -159,8 +227,12 @@ export function buildScreenRakeBody(
     if (Object.keys(targets).length) categorical[group.column] = targets;
   }
   const numeric = numericTargetsBody(options.numericTargets || []);
-  if (!Object.keys(categorical).length && !Object.keys(numeric).length) return null;
   const recomputeBy = (options.recomputeBy || '').trim();
+  const perGroup = recomputeBy ? groupTargetsBody(options.groupTargets) : {};
+  const hasGroupTargets = Object.keys(perGroup).length > 0;
+  if (!Object.keys(categorical).length && !Object.keys(numeric).length && !hasGroupTargets) {
+    return null;
+  }
 
   const handling = options.missingHandling || '';
   const missingTargets = Object.fromEntries(
@@ -194,7 +266,10 @@ export function buildScreenRakeBody(
     ...(options.forceTo100 && !options.targetsAreCounts && Object.keys(categorical).length
       ? { force_targets_to_100: true }
       : {}),
-    ...(recomputeBy && Object.keys(categorical).length ? { recompute_by: recomputeBy } : {}),
+    ...(recomputeBy && (Object.keys(categorical).length || hasGroupTargets)
+      ? { recompute_by: recomputeBy }
+      : {}),
+    ...(hasGroupTargets ? { group_targets: perGroup } : {}),
     ...(options.preview ? { preview: true } : {}),
   };
 }

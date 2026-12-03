@@ -11382,6 +11382,25 @@ a.chat-result-top {
   font-size: 12px;
 }
 
+.weight-dialog .weight-base-note {
+  margin: 0;
+  padding: 8px 22px 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  background: var(--color-well);
+  border-top: 1px solid var(--color-line);
+}
+
+.weight-dialog .weight-base-note + .weight-stats {
+  border-top: 0;
+}
+
+.weight-choice-detail {
+  margin: 4px 0 8px;
+  padding-left: 18px;
+  font-size: 12px;
+}
+
 .weight-dialog .weight-stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

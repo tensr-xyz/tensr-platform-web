@@ -8,10 +8,13 @@ import {
   buildSpanBody,
   categoryMeanWeight,
   countsFromPercents,
+  describeUncoveredRows,
+  groupTargetsBody,
   formatEffectiveBase,
   marginFor,
   numericTargetsBody,
   PREVIOUS_WEIGHT,
+  resolveCode,
   resolveWeightedTotal,
   shareLabel,
   sharesMissHundred,
@@ -251,5 +254,103 @@ describe('weight modal', () => {
     ],
   ])('builds a span-only body from categories or a range (%#)', (options, expected) => {
     expect(buildSpanBody(options)).toEqual(expected);
+  });
+});
+
+describe('rows the targets do not cover', () => {
+  const nameOf = (column: string) => ({ region: 'Region', q3: 'Brand used' })[column] || column;
+  const levelOf = (column: string, code: string) =>
+    ({ 'region:4': 'London', 'q3:9': 'Other' })[`${column}:${code}`] || code;
+
+  it('names the variable, the category and the count, never empty brackets', () => {
+    expect(
+      describeUncoveredRows(
+        [{ column: 'region', missing_rows: 0, untargeted: { '4': 497 } }],
+        nameOf,
+        levelOf
+      )
+    ).toEqual(['Region: 497 in London']);
+    expect(
+      describeUncoveredRows(
+        [{ column: 'q3', missing_rows: 12, untargeted: { '9': 1200, '8': 3 } }],
+        nameOf,
+        levelOf
+      )
+    ).toEqual(['Brand used: 1,200 in Other, 3 in 8, 12 blank']);
+    expect(describeUncoveredRows([{ column: 'region', missing_rows: 7 }], nameOf, levelOf)).toEqual(
+      ['Region: 7 blank']
+    );
+  });
+
+  it('leaves out variables with nothing uncovered', () => {
+    expect(
+      describeUncoveredRows(
+        [
+          { column: 'region', missing_rows: 0, untargeted: {} },
+          { column: 'q3', missing_rows: 2 },
+        ],
+        nameOf,
+        levelOf
+      )
+    ).toEqual(['Brand used: 2 blank']);
+    expect(describeUncoveredRows([], nameOf, levelOf)).toEqual([]);
+  });
+
+  it('matches stored target levels to the codes the column lists', () => {
+    expect(resolveCode(['1.0', '2.0'], '2')).toBe('2.0');
+    expect(resolveCode(['1', '2'], '2.0')).toBe('2');
+    expect(resolveCode(['East', 'West'], 'East')).toBe('East');
+    expect(resolveCode(['East'], 'North')).toBe('North');
+    expect(marginFor([{ column: 'a', level: '3.0', achieved: 5 }], 'a', '3')?.achieved).toBe(5);
+  });
+});
+
+describe('different targets for each group', () => {
+  const shared = [
+    {
+      column: 'sex',
+      codes: [
+        { code: '1', percent: '50' },
+        { code: '2', percent: '50' },
+      ],
+    },
+  ];
+
+  it('posts only the groups and variables with a typed number', () => {
+    expect(
+      groupTargetsBody({
+        '1': { sex: { '1': '48', '2': '52' } },
+        '2': { sex: { '1': '', '2': ' ' } },
+        '3': { sex: { '1': 'abc' }, age: { a: '60', b: '40' } },
+      })
+    ).toEqual({
+      '1': { sex: { '1': 48, '2': 52 } },
+      '3': { age: { a: 60, b: 40 } },
+    });
+    expect(groupTargetsBody(undefined)).toEqual({});
+    expect(groupTargetsBody({})).toEqual({});
+  });
+
+  it.each([
+    ['wave', { W1: { sex: { '1': '40', '2': '60' } } }],
+    ['region', { N: { sex: { '1': '45', '2': '55' } }, S: { sex: { '1': '55', '2': '45' } } }],
+    ['period', { Q4: { sex: { '1': '10.5', '2': '89.5' } } }],
+  ])('sends group targets next to the shared ones when raking within %s', (by, groupTargets) => {
+    const body = buildScreenRakeBody(shared, { recomputeBy: by, groupTargets });
+    expect(body?.recompute_by).toBe(by);
+    expect(body?.categorical_targets).toEqual({ sex: { '1': 50, '2': 50 } });
+    expect(body?.group_targets).toEqual(groupTargetsBody(groupTargets));
+  });
+
+  it('allows group targets alone, and drops them when not raking within a group', () => {
+    const groupTargets = { W1: { sex: { '1': '40', '2': '60' } } };
+    expect(
+      buildScreenRakeBody([{ column: 'sex', codes: [] }], { recomputeBy: 'wave', groupTargets })
+    ).toMatchObject({
+      recompute_by: 'wave',
+      group_targets: { W1: { sex: { '1': 40, '2': 60 } } },
+    });
+    expect(buildScreenRakeBody([{ column: 'sex', codes: [] }], { groupTargets })).toBeNull();
+    expect(buildScreenRakeBody(shared, { groupTargets })).not.toHaveProperty('group_targets');
   });
 });
