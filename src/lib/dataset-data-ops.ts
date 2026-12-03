@@ -224,6 +224,35 @@ export function rankDatasetCases(
   return authedJson<DerivedDatasetResult>(`/datasets/${datasetId}/rank-cases`, payload, token);
 }
 
+export type SavedChoiceVariable = {
+  kind: string;
+  column: string;
+  label: string;
+  n_filled: number;
+  n_blank: number;
+};
+
+export type SavedChoiceVariablesResult = DerivedDatasetResult & {
+  saved_variables?: SavedChoiceVariable[];
+  choice_summary?: {
+    n_respondents?: number;
+    n_rows_blank?: number;
+    classes?: { class: string; n: number; share: number }[];
+  };
+};
+
+export function saveChoiceVariables(
+  datasetId: string,
+  payload: Record<string, unknown>,
+  token?: string | null
+) {
+  return authedJson<SavedChoiceVariablesResult>(
+    `/datasets/${datasetId}/choice-variables`,
+    payload,
+    token
+  );
+}
+
 export function standardizeDatasetValues(
   datasetId: string,
   payload: {

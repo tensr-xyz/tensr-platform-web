@@ -23,4 +23,18 @@ describe('choice modelling dialog', () => {
     expect(screen.getByText(/Item codes are read from those columns/)).toBeInTheDocument();
     expect(screen.queryByText(/Long choice data/)).not.toBeInTheDocument();
   });
+
+  it.each(['maxdiff', 'cbc'] as const)(
+    'keeps save as variables out of the %s dialog until individual utilities are chosen',
+    mode => {
+      render(
+        <ChoiceModellingDialog mode={mode}>
+          <button type="button">Open</button>
+        </ChoiceModellingDialog>
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+      expect(screen.queryByTestId('save-choice-variables')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Save variables' })).not.toBeInTheDocument();
+    }
+  );
 });
