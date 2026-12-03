@@ -7570,6 +7570,237 @@ a.chat-result-top {
   opacity: 0.45;
 }
 
+.tools-dialog {
+  width: min(640px, calc(100vw - 32px));
+  max-width: 640px;
+  max-height: 85vh;
+  padding: 20px;
+  border-radius: 14px;
+  border: 1px solid var(--color-line);
+  background: var(--color-canvas);
+  box-shadow: #1b1c1a29 0 12px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+}
+
+.calc-dialog {
+  width: min(720px, calc(100vw - 32px));
+  max-width: 720px;
+}
+
+.tools-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.tools-dialog-pick {
+  list-style: none;
+  margin: 0;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 168px;
+  overflow-y: auto;
+  border-radius: var(--radius-md);
+  background: var(--color-well);
+}
+
+.tools-dialog-pick label,
+.tools-dialog-select label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--color-ink);
+  cursor: pointer;
+}
+
+.tools-dialog-pick-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.tools-dialog-pick-n {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.tools-dialog-select {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.tools-dialog-select fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 140px;
+  overflow-y: auto;
+}
+
+.tools-dialog-select legend {
+  color: var(--color-muted);
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.tools-dialog-grid {
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  overflow: auto;
+  max-height: 260px;
+}
+
+.tools-dialog-grid table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.tools-dialog-grid th,
+.tools-dialog-grid td {
+  padding: 8px 14px;
+  text-align: right;
+  border-top: 1px solid var(--color-line);
+  font-weight: 400;
+  color: var(--color-ink);
+}
+
+.tools-dialog-grid thead th {
+  background: var(--color-well);
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 600;
+  border-top: 0;
+}
+
+.tools-dialog-grid th:first-child {
+  text-align: left;
+}
+
+.tools-dialog-grid tr[data-kind='header'] th {
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.tools-dialog-note {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.tools-dialog-note[data-warn='true'] {
+  color: var(--color-warn);
+}
+
+.calc-dialog-start {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.calc-dialog-start select,
+.calc-dialog-functions {
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-size: 13px;
+  padding: 7px 10px;
+  max-width: 220px;
+}
+
+.calc-dialog-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.calc-dialog-ref {
+  min-width: 36px;
+  color: var(--color-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.calc-dialog-formula {
+  flex: 1;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--color-ink);
+}
+
+.calc-dialog-grid {
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  overflow: auto;
+  max-height: 340px;
+}
+
+.calc-dialog-grid table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.calc-dialog-grid th {
+  background: var(--color-well);
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 7px 10px;
+  text-align: left;
+}
+
+.calc-dialog-grid th[scope='row'],
+.calc-dialog-corner {
+  width: 36px;
+  text-align: center;
+}
+
+.calc-dialog-grid td {
+  border-top: 1px solid var(--color-line);
+  padding: 7px 10px;
+  color: var(--color-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: cell;
+  height: 31px;
+}
+
+.calc-dialog-grid td[data-selected='true'] {
+  background: var(--color-accent-soft);
+}
+
+.calc-dialog-grid td[data-focus='true'] {
+  box-shadow: inset 0 0 0 1.5px var(--color-accent);
+}
+
+.calc-dialog-grid td[data-bad='true'] {
+  color: var(--color-warn);
+}
+
 .merge-small-dialog {
   width: min(440px, calc(100vw - 32px));
   max-width: 440px;

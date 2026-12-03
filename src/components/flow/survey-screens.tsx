@@ -65,6 +65,8 @@ export { WeightPanel } from '@/components/flow/weight-modal';
 import { TableSignificancePanel } from '@/components/flow/table-significance-panel';
 import { TabSpecDialog } from '@/components/flow/tab-spec-dialog';
 import { TableCheckDialog } from '@/components/flow/table-check-dialog';
+import { CalcGridDialog } from '@/components/flow/calc-grid-dialog';
+import { TableToolsDialog } from '@/components/flow/table-tools-dialog';
 import { TidyTablesDialog } from '@/components/flow/tidy-tables-dialog';
 import { TablesFirstRun } from '@/components/flow/tables-first-run';
 import { firstRunAgentPrompts, isTablesFirstRun, summaryTablesNote } from '@/lib/tables-first-run';
@@ -2200,6 +2202,8 @@ export function TablesBuilder({
   const [weightOpen, setWeightOpen] = useState(false);
   const [weightRerake, setWeightRerake] = useState(false);
   const [tidyOpen, setTidyOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [calcOpen, setCalcOpen] = useState(false);
   const [tabSpecOpen, setTabSpecOpen] = useState(false);
   const [tableCheckOpen, setTableCheckOpen] = useState(false);
   const [customNets, setCustomNets] = useState<{ label: string; values: string[] }[]>([]);
@@ -2979,6 +2983,9 @@ export function TablesBuilder({
     );
   const activeSpecs = specs.filter(spec => !spec.parked);
   const parkedSpecs = specs.filter(spec => spec.parked);
+  const toolTables = activeSpecs
+    .map(spec => ({ id: String(spec.spec_id || spec.id || ''), label: railLabel(spec) || 'Table' }))
+    .filter(table => table.id);
   const firstRun = isTablesFirstRun({
     railReady,
     savedCount: activeSpecs.length,
@@ -3347,6 +3354,22 @@ export function TablesBuilder({
                   onClick={() => setTableCheckOpen(true)}
                 >
                   Check someone else&apos;s tables…
+                </Button>
+                <Button
+                  className="tables-tidy-trigger"
+                  type="button"
+                  disabled={!datasetId || !railReady}
+                  onClick={() => setToolsOpen(true)}
+                >
+                  Table tools…
+                </Button>
+                <Button
+                  className="tables-tidy-trigger"
+                  type="button"
+                  disabled={!datasetId || !railReady}
+                  onClick={() => setCalcOpen(true)}
+                >
+                  Calculation grid…
                 </Button>
                 <Button
                   className="tables-tidy-trigger"
@@ -4061,6 +4084,18 @@ export function TablesBuilder({
           }}
         />
       ) : null}
+      <TableToolsDialog
+        datasetId={datasetId}
+        tables={toolTables}
+        open={toolsOpen}
+        onOpenChange={setToolsOpen}
+      />
+      <CalcGridDialog
+        datasetId={datasetId}
+        tables={toolTables}
+        open={calcOpen}
+        onOpenChange={setCalcOpen}
+      />
       <TidyTablesDialog
         datasetId={datasetId}
         open={tidyOpen}
