@@ -52,13 +52,22 @@ function emit() {
 export function deliverableOutputs(
   pins: ReportPin[],
   kind: 'deck' | 'topline'
-): { title: string; support: string; bars: { label: string; percent: number }[] }[] {
+): {
+  title: string;
+  support: string;
+  bars: { label: string; percent: number }[];
+  run_id: string;
+  op: string;
+}[] {
   return pins
     .filter(pin => pin.headline && (kind === 'deck' ? pin.deck !== false : pin.topline !== false))
     .map(pin => ({
       title: pin.headline,
       support: pin.support,
       bars: pin.bars || [],
+      // The server reads each output's saved result (rows, base, weight), not its sentence.
+      run_id: pin.runId && !pin.runId.startsWith('table:') ? pin.runId : '',
+      op: pin.op || '',
     }));
 }
 

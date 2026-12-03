@@ -57,6 +57,29 @@ describe('server report pins', () => {
     expect(deliverableOutputs(pins, 'topline')).toHaveLength(2);
   });
 
+  it('names the saved run behind each output so the server reads its stored result', () => {
+    const pins = pinsFromRuns([
+      {
+        id: 'run-a',
+        dataset_id: 'd1',
+        in_report: true,
+        report_pin: { headline: 'A', op: 'spearman' },
+      },
+      {
+        id: 'run-b',
+        dataset_id: 'd1',
+        in_report: true,
+        report_pin: { headline: 'B', op: 'banner_table' },
+      },
+      { id: 'run-c', dataset_id: 'd2', in_report: true, report_pin: { headline: 'C' } },
+    ]);
+    const outputs = deliverableOutputs(pins, 'topline');
+    expect(outputs.map(item => item.run_id)).toEqual(['run-a', 'run-b', 'run-c']);
+    expect(outputs.map(item => item.op)).toEqual(['spearman', 'banner_table', '']);
+    const tableChart = { ...pins[0], runId: 'table:t1' };
+    expect(deliverableOutputs([tableChart], 'topline')[0].run_id).toBe('');
+  });
+
   it('keeps a just-saved local pin when the server list is still stale', () => {
     const server = pinsFromRuns([
       {
