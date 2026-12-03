@@ -103,6 +103,7 @@ import {
   fetchColumnValues,
   fetchDatasetMetadata,
   fetchProjectSessions,
+  fetchReportDocument,
   fetchTableBook,
   seedProjectOutputs,
   seedTableBook,
@@ -122,6 +123,7 @@ import {
   projectQueryKeys,
 } from '@/lib/project-query-cache';
 import { useQueryClient } from '@tanstack/react-query';
+import { pickReportDocumentDataset, reportExportCandidates } from '@/lib/report-export-source';
 import {
   rememberedFileName,
   sourceVersionTitle,
@@ -863,6 +865,30 @@ export function FlowApp({ slug }: { slug: string[] }) {
     datasets[0];
   const openDatasetId =
     project?.active_dataset_id || (openDataset ? datasetRowId(openDataset) : '');
+  // Export reads the Report from the file that holds its pages, which is not always the
+  // project's active file (a cleaned copy, an earlier wave). null = still looking.
+  const [exportSource, setExportSource] = useState<{ key: string; id: string } | null>(null);
+  const exportCandidates = reportExportCandidates(
+    [openDatasetId],
+    datasets.filter(row => row.project_id === projectId).map(row => datasetRowId(row)),
+    exportPins.map(pin => pin.datasetId)
+  );
+  const exportCandidateKey = exportCandidates.join(',');
+  useEffect(() => {
+    if (!exportOpen) {
+      setExportSource(null);
+      return;
+    }
+    let live = true;
+    void pickReportDocumentDataset(exportCandidateKey ? exportCandidateKey.split(',') : [], id =>
+      fetchReportDocument(projectQueryClient, id)
+    ).then(id => {
+      if (live) setExportSource({ key: exportCandidateKey, id });
+    });
+    return () => {
+      live = false;
+    };
+  }, [exportOpen, exportCandidateKey, projectQueryClient]);
   const findReplaceAllowed =
     Boolean(projectId && openDatasetId) &&
     (page === 'report' || page === 'tables' || page === 'sources' || page === 'responses');
@@ -1234,7 +1260,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
             onClose={() => setShareOpen(false)}
           />
         ) : null}
-        {exportOpen && projectId ? (
+        {exportOpen && projectId && exportSource ? (
           <ExportDialog
             kind="report"
             title={project?.name || 'Report'}
@@ -1251,7 +1277,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
               },
             })}
             runIds={exportPins.map(pin => pin.runId)}
-            datasetId={openDatasetId}
+            datasetId={exportSource.id || openDatasetId}
             projectId={projectId}
             onClose={() => setExportOpen(false)}
           />

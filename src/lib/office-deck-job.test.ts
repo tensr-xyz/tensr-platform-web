@@ -102,6 +102,69 @@ describe('pagesFromReportDocument / groupReportExportPages', () => {
   });
 });
 
+describe('pagesFromReportDocument keeps every slide that has content', () => {
+  const long = 'Respondents in the north rate the service higher than those in the south. '.repeat(
+    2
+  );
+
+  it('keeps pages linked by run or pin, charts and body text even when the title is the section name', () => {
+    const pages = pagesFromReportDocument({
+      pages: [
+        {
+          id: 'a',
+          title: 'Insights',
+          section: 'Insights',
+          objects: [{ kind: 'text', text: long }],
+        },
+        { id: 'b', title: 'Region', section: 'Region', objects: [{ run_id: 'run-1' }] },
+        { id: 'c', title: 'Age', section: 'Age', objects: [{ kind: 'chart' }] },
+        { id: 'd', title: 'Gender', section: 'Gender', objects: [{ pinId: 'pin-9' }] },
+        { id: 'e', title: 'Title', section: 'Title', objects: [{ kind: 'image' }] },
+      ],
+    });
+    expect(pages.map(page => page.id)).toEqual(['a', 'b', 'c', 'd', 'e']);
+  });
+
+  it('still drops dividers: heading only, a short subtitle, or only hidden content', () => {
+    const pages = pagesFromReportDocument({
+      pages: [
+        { id: 'a', title: 'Appendix', section: 'Appendix' },
+        {
+          id: 'b',
+          title: 'Insights',
+          section: 'Insights',
+          objects: [
+            { kind: 'text', text: 'Insights' },
+            { kind: 'text', text: 'Section two' },
+          ],
+        },
+        {
+          id: 'c',
+          title: 'Region',
+          section: 'Region',
+          objects: [{ kind: 'table', hidden: true }],
+        },
+        { id: 'd', title: 'Kept', section: 'Kept', objects: [{ kind: 'table' }] },
+      ],
+    });
+    expect(pages.map(page => page.id)).toEqual(['d']);
+  });
+
+  it('counts a Report of any size one for one', () => {
+    for (const size of [1, 5, 19, 40]) {
+      const pages = pagesFromReportDocument({
+        pages: Array.from({ length: size }, (_, i) => ({
+          id: `p${i}`,
+          title: `Slide ${i}`,
+          section: i % 2 ? 'Insights' : 'Appendix',
+          objects: [{ kind: 'chart' }],
+        })),
+      });
+      expect(pages).toHaveLength(size);
+    }
+  });
+});
+
 describe('estimateOfficeDeckSeconds', () => {
   it('scales with page count without going below a usable floor', () => {
     expect(estimateOfficeDeckSeconds(0)).toBe(15);

@@ -144,6 +144,29 @@ export async function savAndSyntax(datasetId: string, stem: string) {
   await exportDatasetSavAndSps(datasetId, stem);
 }
 
+/**
+ * The PowerPoint button: how many of the Report's pages will be built. With no
+ * Report pages it counts the findings and tables listed instead, and says nothing
+ * until the Report has been read, so it never shows "0 of 0".
+ */
+export function deckButtonLabel(counts: {
+  loading: boolean;
+  selectedPages: number;
+  totalPages: number;
+  chosenTables: number;
+  totalTables: number;
+}): string {
+  if (counts.totalPages > 0) {
+    return `Export .pptx · ${counts.selectedPages} of ${counts.totalPages} ${
+      counts.totalPages === 1 ? 'page' : 'pages'
+    }`;
+  }
+  if (counts.loading || counts.totalTables === 0) return 'Export .pptx';
+  return `Export .pptx · ${counts.chosenTables} of ${counts.totalTables} ${
+    counts.totalTables === 1 ? 'item' : 'items'
+  }`;
+}
+
 /** Format cards on Report → Export (Paper 6i). */
 export type ReportExportFormatId = 'docx' | 'pptx' | 'xlsx' | 'pdf' | 'md' | 'csv' | 'sav';
 
@@ -936,6 +959,8 @@ export function ExportDialog({
   const [pickedGroups, setPickedGroups] = useState<Record<string, boolean>>({});
   const [reportPages, setReportPages] = useState<ReportExportPage[]>([]);
   const [pickedPages, setPickedPages] = useState<Record<string, boolean>>({});
+  // 'loading' until the Report's pages have been read, so a slow read is not shown as an empty Report.
+  const [pagesState, setPagesState] = useState<'loading' | 'ready' | 'empty' | 'error'>('loading');
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [fileStats, setFileStats] = useState<{ rows: number; questions: number } | null>(null);
   // PowerPoint: build a new deck, or update one the person already has.
@@ -959,9 +984,11 @@ export function ExportDialog({
       setReportPages([]);
       setPickedPages({});
       setFileStats(null);
+      setPagesState('empty');
       return;
     }
     let live = true;
+    setPagesState('loading');
     void flowJson<{
       document?: { pages?: unknown[] } | null;
       has_document?: boolean;
@@ -971,10 +998,12 @@ export function ExportDialog({
         if (!body.has_document || !body.document?.pages?.length) {
           setReportPages([]);
           setPickedPages({});
+          setPagesState('empty');
           return;
         }
         const pages = pagesFromReportDocument(body.document);
         setReportPages(pages);
+        setPagesState(pages.length ? 'ready' : 'empty');
         setPickedPages(Object.fromEntries(pages.map(page => [page.id, true])));
         // Research report: exec summary on when the Report has a summary page.
         const hasSummary = pages.some(page => isSummaryExportPage(page));
@@ -990,6 +1019,7 @@ export function ExportDialog({
         if (live) {
           setReportPages([]);
           setPickedPages({});
+          setPagesState('error');
         }
       });
     void Promise.all([
@@ -1886,9 +1916,16 @@ export function ExportDialog({
                         </div>
                       );
                     })
+                  ) : pagesState === 'loading' ? (
+                    <p className="flow-muted">Loading the Report pages…</p>
+                  ) : pagesState === 'error' ? (
+                    <p className="flow-muted">
+                      Could not read the Report pages. Close this and try Export again.
+                    </p>
                   ) : current.tables.length === 0 ? (
                     <p className="flow-muted">
-                      Open Report after a deck build, or pin a finding with Add to report.
+                      The Report has no pages yet. Build a deck, or pin a finding with Add to
+                      report.
                     </p>
                   ) : (
                     current.tables.map((table, index) => (
@@ -1986,9 +2023,13 @@ export function ExportDialog({
                   : format.id === 'pptx' && perGroup
                     ? makeCopiesLabel(Object.values(pickedGroups).filter(Boolean).length)
                     : format.id === 'pptx'
-                      ? `Export .pptx · ${selectedPageCount || totalPageCount} of ${
-                          totalPageCount || selectedPageCount || 0
-                        } pages`
+                      ? deckButtonLabel({
+                          loading: pagesState === 'loading',
+                          selectedPages: selectedPageCount,
+                          totalPages: totalPageCount,
+                          chosenTables: chosen.length,
+                          totalTables: current.tables.length,
+                        })
                       : format.id === 'sav'
                         ? 'Export SPSS data'
                         : `Export ${format.ext.toLowerCase().split(' ')[0]}`}
