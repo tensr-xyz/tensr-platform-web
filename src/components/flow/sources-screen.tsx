@@ -1081,6 +1081,7 @@ export function SourcesScreen({
         onOpenChange={setConnectOpen}
         initialMode={connectMode}
         initialPlatform={connectPlatform}
+        onChooseFile={() => window.setTimeout(() => fileInput.current?.click(), 0)}
         onPulled={async result => {
           setError(null);
           if (result.prep && typeof result.prep === 'object') {

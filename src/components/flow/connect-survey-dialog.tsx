@@ -15,6 +15,7 @@ import { getStytchBearerForTensrApi } from '@/utils/auth';
 import { PERSONAL_ACCOUNT_KEY } from '@/lib/active-organisation';
 import { OtherPlacesPanel } from '@/components/flow/other-places-panel';
 import { OTHER_PLACES, type OtherPlaceId } from '@/lib/data-import';
+import { EXPORT_GUIDES, EXPORT_GUIDE_FOOTER, exportGuideFor } from '@/lib/export-guides';
 import {
   fetchSurveyConnectors,
   listPlatformSurveys,
@@ -37,6 +38,7 @@ export function ConnectSurveyDialog({
   title = 'Add data',
   initialMode = 'platform',
   initialPlatform = 'qualtrics',
+  onChooseFile,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -44,9 +46,12 @@ export function ConnectSurveyDialog({
   title?: string;
   initialMode?: ConnectMode;
   initialPlatform?: string;
+  /** Opens the file picker on the screen behind the dialog (the export steps end with a file). */
+  onChooseFile?: () => void;
 }) {
   const [mode, setMode] = useState<ConnectMode>(initialMode);
   const [place, setPlace] = useState<Exclude<OtherPlaceId, 'database'> | null>(null);
+  const [guideId, setGuideId] = useState('');
   const [catalog, setCatalog] = useState<SurveyConnector[]>(() => pullableConnectors(null));
   const [platformId, setPlatformId] = useState(initialPlatform);
   const [values, setValues] = useState<Record<string, string>>({});
@@ -82,6 +87,7 @@ export function ConnectSurveyDialog({
   const reset = () => {
     setMode(initialMode);
     setPlace(null);
+    setGuideId('');
     setPlatformId(initialPlatform);
     setValues({});
     setSurveys([]);
@@ -96,6 +102,7 @@ export function ConnectSurveyDialog({
 
   const choosePlatform = (id: string) => {
     setPlace(null);
+    setGuideId('');
     if (id === platformId) return;
     setPlatformId(id);
     setValues({});
@@ -202,6 +209,7 @@ export function ConnectSurveyDialog({
     }
   };
 
+  const guide = exportGuideFor(guideId);
   const showSurveys = listedFor === platform?.id && surveys.length > 0;
 
   return (
@@ -257,8 +265,8 @@ export function ConnectSurveyDialog({
                   key={row.id}
                   type="button"
                   className="sources-platform"
-                  data-active={!place && row.id === platform?.id}
-                  aria-pressed={!place && row.id === platform?.id}
+                  data-active={!place && !guideId && row.id === platform?.id}
+                  aria-pressed={!place && !guideId && row.id === platform?.id}
                   onClick={() => choosePlatform(row.id)}
                 >
                   <strong>{row.label}</strong>
@@ -283,6 +291,7 @@ export function ConnectSurveyDialog({
                   disabled={!row.available}
                   onClick={() => {
                     if (row.id === 'database') return;
+                    setGuideId('');
                     setPlace(row.id);
                     setError('');
                     setMessage('');
@@ -293,6 +302,71 @@ export function ConnectSurveyDialog({
                 </Button>
               ))}
             </div>
+
+            <strong className="sources-group-label">Export a file from another tool</strong>
+            <div
+              className="sources-platforms"
+              role="group"
+              aria-label="Export a file from another tool"
+            >
+              {EXPORT_GUIDES.map(row => (
+                <Button
+                  key={row.id}
+                  type="button"
+                  className="sources-platform"
+                  data-active={guideId === row.id}
+                  aria-pressed={guideId === row.id}
+                  onClick={() => {
+                    setPlace(null);
+                    setGuideId(row.id);
+                    setError('');
+                    setMessage('');
+                  }}
+                >
+                  <strong>{row.label}</strong>
+                </Button>
+              ))}
+            </div>
+
+            {guide ? (
+              <div className="sources-surveys" aria-label={`${guide.label} export steps`}>
+                <strong>{guide.label} · get a file Tensr can read</strong>
+                <ol className="sources-export-steps">
+                  {guide.steps.map(step => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ol>
+                <span className="flow-muted">{EXPORT_GUIDE_FOOTER}</span>
+                <div className="flow-row sources-connect-actions">
+                  <Button
+                    className="flow-btn"
+                    type="button"
+                    onClick={() => {
+                      setRequestPlatform(guide.label);
+                      setMode('request');
+                      setGuideId('');
+                      setError('');
+                      setMessage('');
+                    }}
+                  >
+                    Request a connector
+                  </Button>
+                  {onChooseFile ? (
+                    <Button
+                      className="flow-btn primary"
+                      type="button"
+                      onClick={() => {
+                        onOpenChange(false);
+                        reset();
+                        onChooseFile();
+                      }}
+                    >
+                      Choose a file
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
 
             {place ? (
               <OtherPlacesPanel
@@ -305,7 +379,7 @@ export function ConnectSurveyDialog({
                   reset();
                 }}
               />
-            ) : (
+            ) : guide ? null : (
               <>
                 {fields.map(field => (
                   <label key={field.key} className="new-project-field">
