@@ -211,6 +211,10 @@ describe('agent chart from dataset', () => {
       'violin',
       'density',
       'sankey',
+      'bump',
+      'venn',
+      'labelled_scatter',
+      'labelled_bubble',
     ]);
   });
 
