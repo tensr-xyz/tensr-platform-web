@@ -2076,6 +2076,7 @@ export function AgentThreadColumn({
               script={thread.resultView.script}
               rCheck={thread.resultView.rCheck}
               rStatement={thread.resultView.rStatement}
+              rReason={thread.resultView.rReason}
               runId={thread.runIds[0]}
               datasetId={thread.datasetId || undefined}
               projectId={thread.projectId || undefined}

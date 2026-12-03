@@ -126,6 +126,7 @@ export function ThreadResult({
       script={view.script}
       rCheck={view.rCheck}
       rStatement={view.rStatement}
+      rReason={view.rReason}
       runId={outputRunIds(enriched)[0]}
       duplication={view.duplication}
       standout={view.standout}

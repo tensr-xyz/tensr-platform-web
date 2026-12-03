@@ -199,3 +199,65 @@ describe('a result prints in the chosen academic style (TEN-251)', () => {
     window.localStorage.clear();
   });
 });
+
+describe('an R check that printed different figures holds the figures back (TEN-192)', () => {
+  const shapes = [
+    {
+      name: 'a crosstab',
+      tables: [{ title: 'Reach', columns: ['Title', 'Total'], rows: [['Alpha', '41.2']] }],
+      lead: 'Alpha reaches 41.2%.',
+      cell: '41.2',
+    },
+    {
+      name: 'a frequency table',
+      tables: [{ title: 'Region', columns: ['Label', '%'], rows: [['North', '63.0']] }],
+      lead: 'North is the largest share at 63.0%.',
+      cell: '63.0',
+    },
+    {
+      name: 'a comparison of means',
+      tables: [{ title: 'Spend', columns: ['Group', 'Mean'], rows: [['Under 35', '7.4']] }],
+      lead: '',
+      cell: '7.4',
+    },
+  ];
+
+  it.each(shapes)('hides $name until the person asks, then keeps a notice', shape => {
+    render(
+      <AnalysisResult
+        lead={shape.lead}
+        tables={shape.tables}
+        rCheck="not_verified"
+        rStatement="The check did not match."
+        rReason="figures_differ"
+      />
+    );
+    expect(screen.getByTestId('analysis-held')).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByText(shape.cell)).toBeNull();
+    if (shape.lead) expect(screen.queryByText(shape.lead)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show figures anyway' }));
+    expect(screen.getByRole('table')).toBeTruthy();
+    expect(screen.getByTestId('analysis-held-strip')).toBeTruthy();
+    expect(screen.queryByTestId('analysis-held')).toBeNull();
+  });
+
+  it.each([
+    ['verified', ''],
+    ['not_verified', 'r_execution_failed'],
+    ['not_verified', 'verify_failed'],
+    ['unknown', ''],
+  ])('holds nothing back for %s (%s)', (kind, reason) => {
+    render(
+      <AnalysisResult
+        lead="Alpha reaches 41.2%."
+        tables={[{ title: 'Reach', columns: ['Title', 'Total'], rows: [['Alpha', '41.2']] }]}
+        rCheck={kind}
+        rReason={reason}
+      />
+    );
+    expect(screen.queryByTestId('analysis-held')).toBeNull();
+    expect(screen.getByRole('table')).toBeTruthy();
+  });
+});
