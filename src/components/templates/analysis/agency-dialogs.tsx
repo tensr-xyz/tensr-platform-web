@@ -434,7 +434,17 @@ function TechniqueColumnDialog({
   title: string;
   path: string;
   analysisOp: string;
-  fields: { key: string; label: string; multi?: boolean; numeric?: boolean }[];
+  fields: {
+    key: string;
+    label: string;
+    multi?: boolean;
+    numeric?: boolean;
+    /** Free text (a point on the map), not a column. */
+    text?: boolean;
+    /** Comma-separated free text sent as a list. */
+    list?: boolean;
+    hint?: string;
+  }[];
   children: ReactNode;
 }) {
   const { datasetId, columns } = useWorkspaceColumns();
@@ -452,6 +462,17 @@ function TechniqueColumnDialog({
             if (!raw) continue;
             const parsed = Number(raw);
             if (Number.isFinite(parsed) && parsed > 0) body[field.key] = parsed;
+            continue;
+          }
+          if (field.text || field.list) {
+            const raw = (values[field.key] || '').trim();
+            if (!raw) continue;
+            body[field.key] = field.list
+              ? raw
+                  .split(',')
+                  .map(s => s.trim())
+                  .filter(Boolean)
+              : raw;
             continue;
           }
           if (field.multi) {
@@ -472,7 +493,13 @@ function TechniqueColumnDialog({
         {fields.map(field => (
           <div key={field.key}>
             <Label>{field.label}</Label>
-            {field.multi ? (
+            {field.text || field.list ? (
+              <Input
+                value={values[field.key] || ''}
+                placeholder={field.hint}
+                onChange={e => setValues(v => ({ ...v, [field.key]: e.target.value }))}
+              />
+            ) : field.multi ? (
               <MultiColumnPicker
                 value={values[field.key] || ''}
                 onChange={next => setValues(v => ({ ...v, [field.key]: next }))}
@@ -534,8 +561,27 @@ export const CorrespondenceDialog = ({ children }: { children: ReactNode }) => (
     path="correspondence"
     analysisOp="correspondence"
     fields={[
-      { key: 'row_column', label: 'Row' },
-      { key: 'column_column', label: 'Column' },
+      // One question, or several option columns of a multi-select set (each option becomes a point).
+      { key: 'row_column', label: 'Rows', multi: true },
+      { key: 'column_column', label: 'Columns', multi: true },
+      {
+        key: 'supplementary_rows',
+        label: 'Rows to plot without fitting (optional)',
+        list: true,
+        hint: 'Names separated by commas',
+      },
+      {
+        key: 'supplementary_columns',
+        label: 'Columns to plot without fitting (optional)',
+        list: true,
+        hint: 'Names separated by commas',
+      },
+      {
+        key: 'focus',
+        label: 'Rotate map to (optional)',
+        text: true,
+        hint: 'A row or column name',
+      },
     ]}
   >
     {children}
