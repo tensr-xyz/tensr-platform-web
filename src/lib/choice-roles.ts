@@ -168,3 +168,150 @@ export function conjointBodyFromRoles(
     segment_column: options.segment || columnsFor('segment')[0] || undefined,
   };
 }
+
+export type ChoiceVariableKey =
+  | 'utilities_mean0'
+  | 'utilities_mean0_max100'
+  | 'utilities_mean0_mean100'
+  | 'utilities_min0'
+  | 'utilities_min0_max100'
+  | 'utilities_min0_mean100'
+  | 'coefficients'
+  | 'preference_shares'
+  | 'preference_shares_k'
+  | 'top_items'
+  | 'rlh'
+  | 'correct_predictions'
+  | 'class_membership'
+  | 'class_probabilities';
+
+export const CHOICE_VARIABLE_GROUPS: {
+  title: string;
+  /** Preference shares only exist for item-style choices such as MaxDiff items. */
+  itemsOnly?: boolean;
+  options: { value: ChoiceVariableKey; label: string }[];
+}[] = [
+  {
+    title: 'Utilities',
+    options: [
+      { value: 'utilities_mean0', label: 'Mean 0' },
+      { value: 'utilities_mean0_max100', label: 'Mean 0, largest range 100' },
+      { value: 'utilities_mean0_mean100', label: 'Mean 0, average range 100' },
+      { value: 'utilities_min0', label: 'Lowest 0' },
+      { value: 'utilities_min0_max100', label: 'Lowest 0, largest range 100' },
+      { value: 'utilities_min0_mean100', label: 'Lowest 0, average range 100' },
+      { value: 'coefficients', label: 'As estimated' },
+    ],
+  },
+  {
+    title: 'Preference shares',
+    itemsOnly: true,
+    options: [
+      { value: 'preference_shares', label: 'Share of preference (%)' },
+      { value: 'preference_shares_k', label: 'Share when K are shown together' },
+    ],
+  },
+  {
+    title: 'How well it fits each person',
+    options: [
+      { value: 'rlh', label: 'Root likelihood' },
+      { value: 'correct_predictions', label: 'Share of choices predicted' },
+    ],
+  },
+  {
+    title: 'Segments from choices',
+    options: [
+      { value: 'class_membership', label: 'Segment membership' },
+      { value: 'class_probabilities', label: 'Probability of each segment' },
+    ],
+  },
+  {
+    title: 'Top items for reach (TURF)',
+    itemsOnly: true,
+    options: [{ value: 'top_items', label: 'Yes or no: among their top items' }],
+  },
+];
+
+/**
+ * Body for saving a fitted individual-utility model as variables. MaxDiff reads the best,
+ * worst and set columns; conjoint reads the chosen, task and attribute columns.
+ */
+export function choiceVariablesBody(input: {
+  mode: 'cbc' | 'maxdiff';
+  roles: Record<string, ChoiceRole>;
+  columns: string[];
+  kinds: ChoiceVariableKey[];
+  savedSetColumns?: string[];
+  items?: string;
+  kAlternatives?: number;
+  topItems?: number;
+  segments?: number;
+}): Record<string, unknown> {
+  const named = (role: ChoiceRole) =>
+    Object.entries(input.roles).find(([, value]) => value === role)?.[0];
+  const all = (role: ChoiceRole) =>
+    Object.entries(input.roles)
+      .filter(([, value]) => value === role)
+      .map(([column]) => column);
+  const body: Record<string, unknown> = {
+    variables: input.kinds,
+    respondent_column: named('respondent') || 'respondent',
+  };
+  if (input.mode === 'maxdiff') {
+    const detectedSets = input.columns.filter(column => /^set_\d+$/i.test(column));
+    const setColumns = input.savedSetColumns?.length ? input.savedSetColumns : detectedSets;
+    body.analysis_type = 'maxdiff_hb';
+    body.best_column = named('best');
+    body.worst_column = named('worst');
+    if (setColumns.length) body.set_columns = setColumns;
+    const itemList = (input.items || '')
+      .split(',')
+      .map(item => item.trim())
+      .filter(Boolean);
+    if (itemList.length) body.items = itemList;
+  } else {
+    body.analysis_type = 'conjoint_hb';
+    body.chosen_column = named('chosen');
+    body.task_column = named('task');
+    body.attribute_columns = all('attribute');
+  }
+  if (input.kinds.includes('preference_shares_k') && input.kAlternatives) {
+    body.k_alternatives = input.kAlternatives;
+  }
+  if (input.kinds.includes('top_items') && input.topItems) body.top_n = input.topItems;
+  if (
+    (input.kinds.includes('class_membership') || input.kinds.includes('class_probabilities')) &&
+    input.segments
+  ) {
+    body.n_classes = input.segments;
+  }
+  return body;
+}
+
+/** The first thing to fix before variables can be saved, in plain words. */
+export function choiceVariablesProblem(input: {
+  mode: 'cbc' | 'maxdiff';
+  roles: Record<string, ChoiceRole>;
+  kinds: ChoiceVariableKey[];
+  segments?: number;
+  topItems?: number;
+}): string | null {
+  const has = (role: ChoiceRole) => Object.values(input.roles).includes(role);
+  if (!input.kinds.length) return 'Pick at least one variable to save';
+  if (input.mode === 'maxdiff' && (!has('best') || !has('worst'))) {
+    return 'Mark the best and worst columns';
+  }
+  if (input.mode === 'cbc' && (!has('chosen') || !has('task') || !has('attribute'))) {
+    return 'Mark chosen, task, and at least one attribute';
+  }
+  if (!has('respondent')) return 'Mark the respondent column';
+  const wantsSegments =
+    input.kinds.includes('class_membership') || input.kinds.includes('class_probabilities');
+  if (input.kinds.includes('top_items') && input.topItems !== undefined && !(input.topItems >= 1)) {
+    return 'Say how many top items to flag (1 or more)';
+  }
+  if (wantsSegments && !(Number(input.segments) >= 2)) {
+    return 'Say how many segments to find (2 or more)';
+  }
+  return null;
+}

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/rest';
 import { PublicShareViewer } from '@/components/flow/public-share-viewer';
+import { ClientAppView } from '@/components/flow/client-app-view';
 import { flowJson } from '@/lib/flow-api';
 import {
   fetchPublicShare,
@@ -255,6 +256,50 @@ export default function PublicSharePage() {
           >
             Open
           </Button>
+        </div>
+      </main>
+    );
+  }
+
+  if (payload.share.kind === 'app') {
+    const loginHref = `/login?${new URLSearchParams({ returnTo: `/s/${token}` })}`;
+    if (payload.sign_in_required || !payload.app) {
+      return (
+        <main className="iv">
+          <div className="iv-card">
+            <h1 className="iv-title">
+              {payload.share.title || payload.project.name || 'Shared app'}
+            </h1>
+            <p className="iv-body">Sign in to open this app.</p>
+            <Button asChild className="iv-btn iv-primary">
+              <Link href={loginHref}>Sign in</Link>
+            </Button>
+          </div>
+        </main>
+      );
+    }
+    const groupIds = (payload.viewer_groups || []).map(group => group.id);
+    const signedIn = Boolean(getStytchBearerForTensrApi());
+    return (
+      <main className="capp-page">
+        <header className="capp-page-bar">
+          <div>
+            <strong>{payload.app.title}</strong>
+            <span>
+              Shared by {payload.workspace?.name || 'Tensr'}
+              {signedIn && payload.viewer_groups?.length
+                ? ` · ${payload.viewer_groups.map(group => group.label).join(', ')}`
+                : ''}
+            </span>
+          </div>
+          {payload.app.access === 'signed_in' || signedIn ? null : (
+            <Button asChild className="flow-btn">
+              <Link href={loginHref}>Sign in</Link>
+            </Button>
+          )}
+        </header>
+        <div className="capp-page-body">
+          <ClientAppView app={payload.app} runs={payload.runs || {}} groupIds={groupIds} />
         </div>
       </main>
     );

@@ -145,6 +145,10 @@ describe('production menu false-door sweep', () => {
     expect(names).toContain('Density Plot');
     expect(names).toContain('Violin Plot');
     expect(names).toContain('Sankey');
+    expect(names).toContain('Bump Chart');
+    expect(names).toContain('Venn');
+    expect(names).toContain('Labelled Scatter');
+    expect(names).toContain('Labelled Bubble');
     expect(names).not.toContain('Moses Test');
     expect(ACTIVE_PALETTE_TABS).not.toContain('time_series');
     expect(ACTIVE_PALETTE_TABS).not.toContain('ml_ai');

@@ -8,7 +8,11 @@ import {
   formatChatTurnChangesHeadline,
   type ChatTurnChange,
 } from '@/lib/chat-turn-parity';
-import { setProjectActiveDataset, useDatasetVersion } from '@/lib/dataset-version-undo';
+import {
+  announceProjectVersionRestored,
+  setProjectActiveDataset,
+  useDatasetVersion,
+} from '@/lib/dataset-version-undo';
 import { toast } from '@/hooks/ui/use-toast';
 
 function changeKey(change: ChatTurnChange, index: number): string {
@@ -93,6 +97,7 @@ export function ChatTurnChangesPanel({
           }
           return next;
         });
+        announceProjectVersionRestored(projectId, id);
         onRestored?.(id);
       })
       .catch(() => {

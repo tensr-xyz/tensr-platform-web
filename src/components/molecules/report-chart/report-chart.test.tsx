@@ -156,6 +156,193 @@ describe('ReportChart palette kinds', () => {
     expect(screen.getByText('From → To')).toBeTruthy();
   });
 
+  it.each([
+    {
+      name: 'ranks that swap and a gap',
+      periods: ['Wave 1', 'Wave 2', 'Wave 3'],
+      series: [
+        { name: 'Alpha', ranks: [1, 2, 1] },
+        { name: 'Beta', ranks: [2, 1, null] },
+        { name: 'Gamma', ranks: [null, 3, 2] },
+      ],
+      circles: 3 + 2 + 2,
+      lines: 3,
+    },
+    {
+      name: 'one period only',
+      periods: ['2024'],
+      series: [
+        { name: 'A', ranks: [1] },
+        { name: 'B', ranks: [2] },
+      ],
+      circles: 2,
+      lines: 0,
+    },
+    {
+      name: 'an item missing in the middle splits its line',
+      periods: ['Q1', 'Q2', 'Q3', 'Q4'],
+      series: [{ name: 'Solo', ranks: [1, null, 1, 1] }],
+      circles: 3,
+      lines: 1,
+    },
+  ])('draws a bump chart with $name', ({ periods, series, circles, lines }) => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'bump',
+          title: 'Ranking',
+          x_label: 'Period',
+          y_label: 'Rank',
+          periods,
+          series,
+        }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="bump"]')!;
+    expect(svg).toBeTruthy();
+    expect(svg.querySelectorAll('circle').length).toBe(circles);
+    expect(svg.querySelectorAll('polyline').length).toBe(lines);
+    series.forEach(item =>
+      expect(svg.querySelector(`[data-bump-series="${item.name}"]`)).toBeTruthy()
+    );
+  });
+
+  it('puts rank 1 above rank 2 on a bump chart', () => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'bump',
+          title: 'Ranking',
+          x_label: 'Period',
+          y_label: 'Rank',
+          periods: ['A', 'B'],
+          series: [
+            { name: 'Top', ranks: [1, 1] },
+            { name: 'Next', ranks: [2, 2] },
+          ],
+        }}
+        density="comfortable"
+      />
+    );
+    const cy = (name: string) =>
+      Number(container.querySelector(`[data-bump-series="${name}"] circle`)!.getAttribute('cy'));
+    expect(cy('Top')).toBeLessThan(cy('Next'));
+  });
+
+  it.each([
+    {
+      name: 'a partial overlap',
+      sets: [
+        { label: 'TV', value: 40, cx: 0, cy: 0, r: 1 },
+        { label: 'Radio', value: 30, cx: 0.9, cy: 0, r: 0.87 },
+      ],
+      regions: { only_a: 30, both: 10, only_b: 20, neither: 40 },
+      shown: ['only_a', 'both', 'only_b'],
+    },
+    {
+      name: 'no overlap',
+      sets: [
+        { label: 'A', value: 5, cx: 0, cy: 0, r: 1 },
+        { label: 'B', value: 5, cx: 2, cy: 0, r: 1 },
+      ],
+      regions: { only_a: 5, both: 0, only_b: 5, neither: 3 },
+      shown: ['only_a', 'only_b'],
+    },
+    {
+      name: 'one set inside the other',
+      sets: [
+        { label: 'All buyers', value: 50, cx: 0, cy: 0, r: 1 },
+        { label: 'Loyal', value: 10, cx: 0.55, cy: 0, r: 0.45 },
+      ],
+      regions: { only_a: 40, both: 10, only_b: 0, neither: 0 },
+      shown: ['only_a', 'both'],
+    },
+  ])('draws a venn with $name', ({ sets, regions, shown }) => {
+    const { container } = render(
+      <ReportChart
+        chart={{ kind: 'venn', title: 'Overlap', sets, regions }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="venn"]')!;
+    expect(svg.querySelectorAll('circle').length).toBe(2);
+    const drawn = Array.from(svg.querySelectorAll('[data-venn-region]')).map(node =>
+      node.getAttribute('data-venn-region')
+    );
+    expect(drawn).toEqual(shown);
+    expect(svg.textContent).toContain(`Neither: ${regions.neither}`);
+  });
+
+  it('draws an empty venn as a title only', () => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'venn',
+          title: 'No one selected',
+          sets: [
+            { label: 'A', value: 0, cx: 0, cy: 0, r: 0 },
+            { label: 'B', value: 0, cx: 0, cy: 0, r: 0 },
+          ],
+          regions: { only_a: 0, both: 0, only_b: 0, neither: 4 },
+        }}
+        density="comfortable"
+      />
+    );
+    expect(container.querySelectorAll('[data-chart-kind="venn"] circle').length).toBe(0);
+    expect(screen.getByText('No one selected')).toBeTruthy();
+  });
+
+  it('labels every point of a crowded labelled scatter without two labels on top of each other', () => {
+    const points = Array.from({ length: 12 }, (_, i) => ({
+      x: 5 + (i % 3) * 0.02,
+      y: 5 + Math.floor(i / 3) * 0.02,
+      label: `Brand ${i + 1}`,
+    }));
+    const { container } = render(
+      <ReportChart
+        chart={{ kind: 'scatter', title: 'Map', x_label: 'X', y_label: 'Y', points }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="scatter"]')!;
+    const shown = svg.querySelectorAll('[data-point-label]').length;
+    const hidden = Number(svg.getAttribute('data-labels-hidden') ?? 0);
+    expect(shown + hidden).toBe(12);
+    if (hidden > 0) {
+      expect(svg.querySelector('[data-chart-footnote="labels-left-off"]')?.textContent).toContain(
+        `${hidden} label`
+      );
+    }
+    expect(shown).toBeGreaterThan(0);
+    const spots = Array.from(svg.querySelectorAll('[data-point-label]')).map(
+      node => `${node.getAttribute('x')}|${node.getAttribute('y')}`
+    );
+    expect(new Set(spots).size).toBe(spots.length);
+  });
+
+  it('shows every label on a sparse labelled scatter', () => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'scatter',
+          title: 'Map',
+          x_label: 'X',
+          y_label: 'Y',
+          points: [
+            { x: 1, y: 1, label: 'North' },
+            { x: 5, y: 9, label: 'South' },
+            { x: 9, y: 3, label: 'East' },
+          ],
+        }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="scatter"]')!;
+    expect(svg.querySelectorAll('[data-point-label]').length).toBe(3);
+    expect(svg.getAttribute('data-labels-hidden')).toBeNull();
+  });
+
   it('colours clustered scatter points by group and shows a legend instead of point labels', () => {
     const { container } = render(
       <ReportChart

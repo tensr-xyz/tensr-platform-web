@@ -1,5 +1,13 @@
 /** "Analyse this survey": the one job behind the chat card and the Full survey analysis form. */
 
+import { flowJson } from '@/lib/flow-api';
+import {
+  isInternalColumn,
+  questionnaireOutline,
+  type FlowColumn,
+  type OutlineSetWithStructure,
+} from '@/lib/flow-columns';
+
 export type SurveyPassOption = { column: string; label: string };
 
 export type SurveyPassInclude = {
@@ -21,6 +29,7 @@ export type SurveyPassProposal = {
   };
   include?: Partial<SurveyPassInclude>;
   n_rows?: number;
+  n_open_ended?: number;
   steps?: SurveyPassStep[];
 };
 
@@ -37,6 +46,8 @@ export type SurveyPassResult = {
 
 export type SurveyPassRun = {
   ok?: boolean;
+  status?: string;
+  job_id?: string;
   results?: SurveyPassResult[];
   pending?: SurveyPassStep[];
   steps?: SurveyPassStep[];
@@ -127,7 +138,7 @@ export function surveyStepLabel(procedure: string): string {
 export type SurveyStepRow = {
   key: string;
   label: string;
-  state: 'done' | 'failed' | 'next';
+  state: 'done' | 'failed' | 'running' | 'next';
   detail: string;
 };
 
@@ -200,4 +211,184 @@ export function surveyFollowUps(
 /** The step list shown while the job runs, from the plan the server proposed. */
 export function plannedStepRows(proposal: SurveyPassProposal | null | undefined): string[] {
   return (proposal?.steps || []).map(step => surveyStepLabel(step.procedure));
+}
+
+/** A background run as the poll endpoint reports it. */
+export type SurveyPassJob = {
+  status?: string;
+  job_id?: string;
+  message?: string;
+  /** The step working right now. */
+  current?: string;
+  steps_done?: number;
+  steps_total?: number;
+  /** Results of the steps finished so far. */
+  partial?: SurveyPassResult[];
+  result?: SurveyPassRun;
+  error?: string;
+};
+
+const POLL_MS = 1500;
+/** About 4.5 minutes: the worker has 180 seconds, and the API calls a silent job failed at 240. */
+const POLL_LIMIT = 180;
+/** Poll requests that may fail in a row (a dropped connection) before the run is given up. */
+const POLL_ERRORS = 5;
+
+const RUNNABLE = new Set(['run_data_quality_scan', 'banner_table', 'key_findings']);
+
+/** The steps the server will plan for these switches, in run order. */
+export function plannedSteps(include: SurveyPassInclude): SurveyPassStep[] {
+  const steps: SurveyPassStep[] = [];
+  if (include.data_quality) steps.push({ procedure: 'run_data_quality_scan' });
+  steps.push({ procedure: 'banner_table' });
+  if (include.open_end_coding) steps.push({ procedure: 'code_open_text' });
+  if (include.key_findings) steps.push({ procedure: 'key_findings' });
+  if (include.deck) steps.push({ procedure: 'export_deck' });
+  return steps;
+}
+
+/** One row per planned step while the job runs: finished, working now, or waiting. */
+export function liveStepRows(
+  planned: SurveyPassStep[],
+  job: Pick<SurveyPassJob, 'partial' | 'current'> | null
+): SurveyStepRow[] {
+  const partial = job?.partial || [];
+  let used = 0;
+  return planned.map((step, index) => {
+    const label = surveyStepLabel(step.procedure);
+    const key = `${step.procedure}-live-${index}`;
+    if (RUNNABLE.has(step.procedure) && used < partial.length) {
+      const result = partial[used];
+      used += 1;
+      const failed = result.ok === false;
+      return {
+        key,
+        label,
+        state: failed ? 'failed' : 'done',
+        detail: (failed ? result.message : result.summary?.line)?.split('\n')[0]?.trim() || '',
+      } as SurveyStepRow;
+    }
+    if (step.procedure === job?.current) {
+      return { key, label, state: 'running', detail: 'Working on it' } as SurveyStepRow;
+    }
+    return { key, label, state: 'next', detail: '' } as SurveyStepRow;
+  });
+}
+
+async function readJob(datasetId: string, jobId: string): Promise<SurveyPassJob | null> {
+  try {
+    return await flowJson<SurveyPassJob>(
+      `/datasets/${encodeURIComponent(datasetId)}/survey-pass/jobs/${encodeURIComponent(jobId)}`
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * POST the run. The gateway answers at once with a job id because the pass outlasts its 29
+ * second limit; poll that job until it is complete. An inline answer (local builds) is
+ * returned as it is. A failed job throws its plain reason.
+ */
+export async function runSurveyPass(
+  datasetId: string,
+  body: ReturnType<typeof surveyPassBody>,
+  opts?: {
+    onProgress?: (job: SurveyPassJob) => void;
+    intervalMs?: number;
+    attempts?: number;
+  }
+): Promise<SurveyPassRun> {
+  const created = await flowJson<SurveyPassRun & SurveyPassJob>(
+    `/datasets/${encodeURIComponent(datasetId)}/survey-pass/run`,
+    { method: 'POST', body: JSON.stringify(body) }
+  );
+  if (created.results) return created;
+  if (!created.job_id) throw new Error(created.message || 'The analysis did not start. Try again.');
+  const intervalMs = opts?.intervalMs ?? POLL_MS;
+  const attempts = opts?.attempts ?? POLL_LIMIT;
+  let failures = 0;
+  for (let i = 0; i < attempts; i += 1) {
+    const job = await readJob(datasetId, created.job_id);
+    if (!job) {
+      failures += 1;
+      if (failures >= POLL_ERRORS) throw new Error('Lost touch with the analysis. Try again.');
+    } else {
+      failures = 0;
+      opts?.onProgress?.(job);
+      if (job.status === 'failed') {
+        throw new Error(job.error || job.message || 'The analysis did not finish. Try again.');
+      }
+      if (job.status === 'complete') {
+        if (job.result) return job.result;
+        throw new Error('The analysis finished without a result. Try again.');
+      }
+    }
+    if (i + 1 < attempts) await new Promise(resolve => setTimeout(resolve, intervalMs));
+  }
+  throw new Error('The analysis is taking longer than expected. Try again in a moment.');
+}
+
+type MetadataForCounts = {
+  columns?: {
+    name?: string;
+    label?: string;
+    measure?: string;
+    role?: string;
+    linked_set?: string;
+  }[];
+  variable_sets?: unknown[];
+  multiple_response_sets?: unknown[];
+  weight_variable?: string;
+};
+
+/**
+ * The number of questions on the same basis as the Details outline: a multi-select or grid is one
+ * question, ids and weights are not questions. Never the raw column count. Null when the file's
+ * columns are not known.
+ */
+export function surveyQuestionCount(meta: MetadataForCounts | null | undefined): number | null {
+  if (!meta || !Array.isArray(meta.columns) || !meta.columns.length) return null;
+  const columns: FlowColumn[] = [];
+  for (const column of meta.columns) {
+    const name = String(column.name || '').trim();
+    if (!name || isInternalColumn(name)) continue;
+    columns.push({
+      name,
+      label: String(column.label || name),
+      measure: String(column.measure || ''),
+      role: String(column.role || ''),
+      linked_set: String(column.linked_set || ''),
+    });
+  }
+  const sets = (
+    Array.isArray(meta.variable_sets)
+      ? meta.variable_sets
+      : Array.isArray(meta.multiple_response_sets)
+        ? meta.multiple_response_sets
+        : []
+  ) as OutlineSetWithStructure[];
+  const outline = questionnaireOutline(columns, sets, {
+    weightName: String(meta.weight_variable || ''),
+  });
+  return outline.length;
+}
+
+/** The setup line: what was read, counted the way Details counts. A count that is not known is left out. */
+export function surveyReadLine(input: {
+  fileName?: string;
+  nRows?: number;
+  nQuestions?: number | null;
+  nOpenEnded?: number;
+}): string {
+  const questions = input.nQuestions ?? 0;
+  const open = questions ? Math.min(input.nOpenEnded ?? 0, questions) : (input.nOpenEnded ?? 0);
+  return [
+    `I've read ${input.fileName || 'the file'}`,
+    input.nRows ? `${input.nRows.toLocaleString('en-GB')} respondents` : '',
+    questions ? `${questions.toLocaleString('en-GB')} questions` : '',
+    open ? `${open.toLocaleString('en-GB')} open-ended` : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
 }

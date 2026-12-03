@@ -2,6 +2,9 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import {
+  CHOICE_VARIABLE_GROUPS,
+  choiceVariablesBody,
+  choiceVariablesProblem,
   conjointBodyFromRoles,
   maxdiffAnalyzeBody,
   rolesFromSavedChoiceBody,
@@ -107,5 +110,147 @@ describe('choice column roles', () => {
       attribute_columns: ['brand', 'price'],
       price_attribute: 'price',
     });
+  });
+});
+
+describe('save choice variables', () => {
+  const maxdiffRoles = {
+    pid: 'respondent',
+    pick_best: 'best',
+    pick_worst: 'worst',
+    shown_1: 'attribute',
+  } as const;
+
+  it('builds a MaxDiff body from whatever the columns are called', () => {
+    const body = choiceVariablesBody({
+      mode: 'maxdiff',
+      roles: { ...maxdiffRoles },
+      columns: ['pid', 'pick_best', 'pick_worst', 'set_1', 'set_2', 'set_3'],
+      kinds: ['utilities_mean0', 'preference_shares_k'],
+      kAlternatives: 5,
+      segments: 3,
+    });
+    expect(body).toEqual({
+      analysis_type: 'maxdiff_hb',
+      variables: ['utilities_mean0', 'preference_shares_k'],
+      respondent_column: 'pid',
+      best_column: 'pick_best',
+      worst_column: 'pick_worst',
+      set_columns: ['set_1', 'set_2', 'set_3'],
+      k_alternatives: 5,
+    });
+  });
+
+  it('prefers the set columns saved with the analysis and keeps typed items', () => {
+    const body = choiceVariablesBody({
+      mode: 'maxdiff',
+      roles: { ...maxdiffRoles },
+      columns: ['pid', 'pick_best', 'pick_worst'],
+      kinds: ['rlh'],
+      savedSetColumns: ['a', 'b'],
+      items: 'Red, Blue ,',
+    });
+    expect(body.set_columns).toEqual(['a', 'b']);
+    expect(body.items).toEqual(['Red', 'Blue']);
+    expect(body).not.toHaveProperty('k_alternatives');
+    expect(body).not.toHaveProperty('n_classes');
+  });
+
+  it('builds a conjoint body from every attribute column and sends segments only when asked', () => {
+    const roles = {
+      resp: 'respondent',
+      task_no: 'task',
+      picked: 'chosen',
+      brand: 'attribute',
+      colour: 'attribute',
+      size: 'attribute',
+    } as const;
+    const withSegments = choiceVariablesBody({
+      mode: 'cbc',
+      roles: { ...roles },
+      columns: Object.keys(roles),
+      kinds: ['utilities_min0_max100', 'class_membership'],
+      segments: 4,
+    });
+    expect(withSegments).toMatchObject({
+      analysis_type: 'conjoint_hb',
+      respondent_column: 'resp',
+      chosen_column: 'picked',
+      task_column: 'task_no',
+      attribute_columns: ['brand', 'colour', 'size'],
+      n_classes: 4,
+    });
+    const without = choiceVariablesBody({
+      mode: 'cbc',
+      roles: { ...roles },
+      columns: Object.keys(roles),
+      kinds: ['coefficients'],
+      segments: 4,
+    });
+    expect(without).not.toHaveProperty('n_classes');
+  });
+
+  it('names the first thing to fix in plain words', () => {
+    const base = { mode: 'maxdiff' as const, roles: { ...maxdiffRoles }, kinds: ['rlh' as const] };
+    expect(choiceVariablesProblem({ ...base, kinds: [] })).toBe(
+      'Pick at least one variable to save'
+    );
+    expect(choiceVariablesProblem({ ...base, roles: { pid: 'respondent', b: 'best' } })).toBe(
+      'Mark the best and worst columns'
+    );
+    expect(choiceVariablesProblem({ ...base, roles: { b: 'best', w: 'worst' } })).toBe(
+      'Mark the respondent column'
+    );
+    expect(choiceVariablesProblem({ ...base, kinds: ['class_probabilities'], segments: 1 })).toBe(
+      'Say how many segments to find (2 or more)'
+    );
+    expect(
+      choiceVariablesProblem({ ...base, kinds: ['class_probabilities'], segments: 3 })
+    ).toBeNull();
+    expect(
+      choiceVariablesProblem({
+        mode: 'cbc',
+        roles: { r: 'respondent', c: 'chosen' },
+        kinds: ['rlh'],
+      })
+    ).toBe('Mark chosen, task, and at least one attribute');
+  });
+
+  it.each([1, 2, 5])('sends how many top items to flag (%i) only when that option is chosen', n => {
+    const roles = { id: 'respondent', b: 'best', w: 'worst' } as const;
+    const asked = choiceVariablesBody({
+      mode: 'maxdiff',
+      roles: { ...roles },
+      columns: ['id', 'b', 'w'],
+      kinds: ['top_items'],
+      topItems: n,
+    });
+    expect(asked.top_n).toBe(n);
+    const skipped = choiceVariablesBody({
+      mode: 'maxdiff',
+      roles: { ...roles },
+      columns: ['id', 'b', 'w'],
+      kinds: ['rlh'],
+      topItems: n,
+    });
+    expect(skipped).not.toHaveProperty('top_n');
+    expect(
+      choiceVariablesProblem({
+        mode: 'maxdiff',
+        roles: { ...roles },
+        kinds: ['top_items'],
+        topItems: 0,
+      })
+    ).toBe('Say how many top items to flag (1 or more)');
+  });
+
+  it('offers only labelled options and keeps shares to item-style choices', () => {
+    const labels = CHOICE_VARIABLE_GROUPS.flatMap(group =>
+      group.options.map(option => option.label)
+    );
+    expect(labels.every(label => !/_/.test(label))).toBe(true);
+    expect(
+      CHOICE_VARIABLE_GROUPS.filter(group => group.itemsOnly).map(group => group.title)
+    ).toEqual(['Preference shares', 'Top items for reach (TURF)']);
   });
 });

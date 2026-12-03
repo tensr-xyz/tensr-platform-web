@@ -153,6 +153,7 @@ export function CopyFromProject({
             <span>Copy from</span>
             <ChoiceSelect
               aria-label="Copy from"
+              noun="project"
               value={sourceId}
               onValueChange={setSourceId}
               options={choices}

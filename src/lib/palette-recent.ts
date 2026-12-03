@@ -68,17 +68,47 @@ export function recordRecentPaletteAction(
   return next;
 }
 
-/** Resolve recent names against the live catalog (drop retired menu items). */
-export function recentPaletteItemsFromCatalog<T extends { name: string }>(
+const OP_PREFIX = 'op:';
+
+/**
+ * Recent entry for an analysis opened by its API op (toolbar menus, chat plans, report cards).
+ * The op is resolved to a menu item when the list is read, so every entry point shares one list.
+ */
+export function recentKeyForOp(op: string): string {
+  return `${OP_PREFIX}${op}`;
+}
+
+/** Record an analysis that was opened or run from anywhere in the app. */
+export function recordRecentPaletteOp(
+  op: string,
+  storage?: StorageLike | null,
+  now?: number
+): RecentPaletteAction[] {
+  const trimmed = String(op || '').trim();
+  if (!trimmed) return readRecentPaletteActions(storage);
+  return recordRecentPaletteAction(recentKeyForOp(trimmed), storage, now);
+}
+
+/**
+ * Resolve recent entries against the live catalog (drop retired menu items). An entry may be a
+ * menu name or an op key; two entries that resolve to the same menu item show once, newest first.
+ */
+export function recentPaletteItemsFromCatalog<T extends { name: string; analysisKey?: string }>(
   recent: readonly RecentPaletteAction[],
   catalog: readonly T[],
   limit = PALETTE_RECENT_MAX
 ): T[] {
   const byName = new Map(catalog.map(item => [item.name, item] as const));
+  const byOp = new Map<string, T>();
+  for (const item of catalog) {
+    if (item.analysisKey && !byOp.has(item.analysisKey)) byOp.set(item.analysisKey, item);
+  }
   const out: T[] = [];
   for (const row of recent) {
-    const hit = byName.get(row.name);
-    if (!hit) continue;
+    const hit = row.name.startsWith(OP_PREFIX)
+      ? byOp.get(row.name.slice(OP_PREFIX.length))
+      : byName.get(row.name);
+    if (!hit || out.includes(hit)) continue;
     out.push(hit);
     if (out.length >= limit) break;
   }

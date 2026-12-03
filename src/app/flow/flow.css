@@ -2476,6 +2476,23 @@ select.flow-input {
   border-bottom: 1px solid var(--color-line);
 }
 
+/* On Details the card spans the page like the brief below it, rows in two columns (TEN-163). */
+.details-ai-wrap .project-ai {
+  max-width: none;
+}
+
+.details-ai-wrap .project-ai-rows {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 48px;
+}
+
+@media (max-width: 900px) {
+  .details-ai-wrap .project-ai-rows {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* Paper 2d / 2f · Study brief on Details; 6a one-line on Overview */
 .study-brief-panel {
   display: flex;
@@ -3606,6 +3623,9 @@ select.flow-input {
 
 .chat-sent-pill {
   color: var(--color-ink);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .chat-model-button {
@@ -4923,6 +4943,14 @@ a.chat-result-top {
   line-height: 1.45;
 }
 
+/* TEN-174: what a sent message went out with, right under it. */
+.chat-sent-line {
+  align-self: flex-end;
+  justify-content: flex-end;
+  max-width: 440px;
+  margin: 4px 0 6px auto;
+}
+
 .chat-plan {
   align-self: stretch;
   background: var(--color-well);
@@ -4964,6 +4992,22 @@ a.chat-result-top {
   background: transparent;
   border: 0;
   text-align: left;
+}
+
+.column-menu-label {
+  margin: 0;
+  padding: 6px 8px 2px;
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: var(--weight-medium);
+  line-height: 14px;
+}
+
+.column-menu-rule {
+  width: 100%;
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--color-line);
 }
 
 .output-head {
@@ -6450,12 +6494,28 @@ a.chat-result-top {
   padding: 2px 4px;
 }
 
+/* Pills ("Sent with this message", attachments) take their own full-width line
+   above the text box, so a pick never squeezes the text box out of the row. */
 .flow-composer:not(.chat-composer) {
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
+}
+
+.flow-composer:not(.chat-composer) .chat-files {
+  flex: 0 0 100%;
+  min-width: 0;
+}
+
+.flow-composer:not(.chat-composer) .flow-text {
+  min-width: 160px;
 }
 
 .flow-composer:not(.chat-composer) .chat-composer-row {
   flex: none;
+}
+
+.chat-file,
+.chat-sent-label {
+  white-space: nowrap;
 }
 
 .chat-tool-lead {
@@ -7692,11 +7752,17 @@ a.chat-result-top {
   padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 2px;
   max-height: 168px;
+  min-height: 72px;
+  flex-shrink: 0;
   overflow-y: auto;
   border-radius: var(--radius-md);
   background: var(--color-well);
+}
+
+.tools-dialog-pick li {
+  flex: none;
 }
 
 .tools-dialog-pick label,
@@ -7708,6 +7774,17 @@ a.chat-result-top {
   line-height: 16px;
   color: var(--color-ink);
   cursor: pointer;
+}
+
+/* The whole row is the click target, not just the 16px box. */
+.tools-dialog-pick label {
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+}
+
+.tools-dialog-pick label:hover {
+  background: var(--color-canvas);
 }
 
 .tools-dialog-pick-label {
@@ -16213,6 +16290,16 @@ body:has(.flow) :is([role='dialog'], [data-radix-popper-content-wrapper]) :where
   background: var(--color-well, #f6f6f3);
 }
 
+.sources-export-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
 .sources-surveys strong {
   font-size: 13px;
   font-weight: 500;
@@ -19631,6 +19718,51 @@ button.audience-op {
   border: 1.5px solid var(--color-accent);
 }
 
+.report-editor-floating-bar {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  box-sizing: border-box;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--color-ink);
+  box-shadow: 0 4px 14px #1b1c1a33;
+}
+
+.report-editor-floating-btn {
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #fff;
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.report-editor-floating-btn:hover:not(:disabled) {
+  background: #ffffff1f;
+}
+
+.report-editor-floating-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.report-editor-floating-btn[data-danger='true'] {
+  color: #ffb4a8;
+}
+
+.report-editor-floating-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 3px;
+  background: #ffffff40;
+}
+
 .report-editor-handle {
   position: absolute;
   width: 9px;
@@ -20585,6 +20717,10 @@ button.audience-op {
   color: var(--color-ink);
 }
 
+.question-settings-row.ranking {
+  grid-template-columns: minmax(0, 1fr) 64px 56px 56px 56px;
+}
+
 .question-settings-row:last-child {
   border-bottom: 0;
 }
@@ -20633,6 +20769,39 @@ button.audience-op {
   align-items: center;
   gap: 8px;
   margin: 0;
+}
+
+.question-settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* Paper "TEN-163 · Details · Question settings (drawer)": Paste labels link beside the heading. */
+.question-settings-link.question-settings-link {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  font-size: 12px;
+  font-weight: var(--weight-medium);
+}
+
+.question-settings-link.question-settings-link:hover {
+  background: transparent;
+  text-decoration: underline;
+}
+
+.question-settings-paste {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  resize: vertical;
 }
 
 /* TEN-196. Copy from another project (Paper "TEN-196 · Sources · Copy from another project"). */
@@ -20809,4 +20978,126 @@ button.audience-op {
 
 .sources-join-hint p {
   margin: 0;
+}
+
+/* TEN-169: Score answers dialog (Paper "TEN-169 · Responses · Score answers"). */
+.score-answers-dialog {
+  width: min(720px, calc(100vw - 32px));
+  max-width: 720px;
+  padding: 0;
+  border-radius: 14px;
+  border: 1px solid var(--color-line);
+  background: var(--color-canvas);
+  box-shadow: #1b1c1a29 0 12px 32px;
+  display: flex;
+  flex-direction: column;
+  max-height: 85vh;
+  overflow: hidden;
+}
+.score-answers-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 22px 24px 16px;
+  border-bottom: 1px solid var(--color-line);
+}
+.score-answers-eyebrow,
+.score-answers-copy,
+.score-answers-note,
+.score-answers-field > span,
+.score-answers-field > small {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.score-answers-copy {
+  font-size: 13px;
+  line-height: 18px;
+}
+.score-answers-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: var(--weight-medium);
+  letter-spacing: -0.01em;
+  line-height: 24px;
+}
+.score-answers-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 24px;
+  overflow: auto;
+}
+.score-answers-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.score-answers-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.score-answers-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 9px 12px;
+  text-align: left;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: var(--color-canvas);
+  font-size: 13px;
+}
+.score-answers-tile strong {
+  font-weight: 500;
+}
+.score-answers-tile span {
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.score-answers-tile[data-on='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+.score-answers-labels {
+  min-height: 96px;
+  resize: vertical;
+}
+.score-answers-consent {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--color-well);
+  font-size: 13px;
+}
+.score-answers-result {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 22px;
+}
+.score-answers-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 24px 16px;
+  border-top: 1px solid var(--color-line);
+}
+.score-answers-foot .score-answers-note {
+  flex: 1;
+}
+.score-answers-secondary {
+  border: 1px solid var(--color-line);
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+.score-answers-primary {
+  background: var(--color-ink);
+  color: #fff;
 }

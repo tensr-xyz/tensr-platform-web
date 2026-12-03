@@ -793,6 +793,15 @@ export function parseOpenTextLexicon(raw: string): Record<string, string[]> {
   return lexicon;
 }
 
+/** Only the variables this model can save, in a stable order. Nothing chosen sends nothing. */
+export function savedVariablesPayload(
+  chosen: readonly SaveModelVariableKey[],
+  allowed: readonly SaveModelVariableKey[]
+): { save_variables?: SaveModelVariableKey[] } {
+  const keep = allowed.filter(key => chosen.includes(key));
+  return keep.length ? { save_variables: keep } : {};
+}
+
 function deriveBinaryPayload(form: AnalysisFormState): Record<string, unknown> {
   if (form.logisticDeriveMethod === 'none') return {};
   return {
@@ -839,6 +848,8 @@ export function buildBodyFromForm(form: AnalysisFormState): Record<string, unkno
     regressionIncludeConstant,
     regressionMissingValues,
     regressionResidualPlots,
+    regressionRobustSe,
+    saveModelVariables,
     regressionCollinearity,
     logisticCutoff,
     logisticMaxIterations,
@@ -1092,6 +1103,8 @@ export function buildBodyFromForm(form: AnalysisFormState): Record<string, unkno
       residual_plots: regressionResidualPlots,
       collinearity_diagnostics: regressionCollinearity,
       ...(clusterByCol.trim() ? { cluster_by: clusterByCol } : {}),
+      ...(regressionRobustSe && !clusterByCol.trim() ? { robust_se: 'HC3' } : {}),
+      ...savedVariablesPayload(saveModelVariables, ['fitted', 'residuals']),
       weight: form.weightCol.trim() || 'none',
     };
   }
@@ -1124,6 +1137,8 @@ export function buildBodyFromForm(form: AnalysisFormState): Record<string, unkno
       include_constant: logisticIncludeConstant,
       hosmer_lemeshow: logisticHosmerLemeshow,
       ...(clusterByCol.trim() ? { cluster_by: clusterByCol } : {}),
+      ...(regressionRobustSe && !clusterByCol.trim() ? { robust_se: 'HC3' } : {}),
+      ...savedVariablesPayload(saveModelVariables, ['probability', 'predicted_class', 'residuals']),
       ...deriveBinaryPayload(form),
       ...requestedWeight(form.weightCol),
     };
@@ -1808,6 +1823,8 @@ export function defaultFormFieldsFromSchema(
     regressionIncludeConstant: true,
     regressionMissingValues: 'listwise',
     regressionResidualPlots: 'none',
+    regressionRobustSe: false,
+    saveModelVariables: [] as SaveModelVariableKey[],
     regressionCollinearity: false,
     logisticCutoff: '0.5',
     logisticMaxIterations: '20',
@@ -1914,6 +1931,8 @@ export type AnalysisFormState = {
   regressionIncludeConstant: boolean;
   regressionMissingValues: 'listwise' | 'pairwise';
   regressionResidualPlots: RegressionResidualPlotsKey;
+  regressionRobustSe: boolean;
+  saveModelVariables: SaveModelVariableKey[];
   regressionCollinearity: boolean;
   logisticCutoff: string;
   logisticMaxIterations: string;
@@ -2582,5 +2601,7 @@ export type AnovaEffectSizeKey = 'none' | 'eta_squared' | 'partial_eta_squared' 
 export type AnovaHomogeneityKey = 'levene' | 'brown_forsythe' | 'none';
 export type AnovaOutputChartKey = 'boxplot' | 'means_plot' | 'none';
 export type RegressionMethodKey = 'enter' | 'stepwise' | 'backward' | 'forward';
-export type RegressionResidualPlotsKey = 'none' | 'residuals_fitted' | 'qq' | 'both';
+export type RegressionResidualPlotsKey = 'none' | 'residuals_fitted' | 'qq' | 'both' | 'all';
+/** Variables a regression can save on a copy of the file. */
+export type SaveModelVariableKey = 'fitted' | 'probability' | 'predicted_class' | 'residuals';
 export type CorrelationSignificanceKey = 'two_tailed' | 'one_tailed';

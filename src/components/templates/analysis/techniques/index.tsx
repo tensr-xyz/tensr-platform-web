@@ -36,7 +36,15 @@ export type TechniqueField =
   | { kind: 'column'; key: string; label: string; optional?: boolean }
   | { kind: 'columns'; key: string; label: string; optional?: boolean }
   | { kind: 'number'; key: string; label: string; default?: number; optional?: boolean }
-  | { kind: 'text'; key: string; label: string; optional?: boolean; placeholder?: string }
+  | {
+      kind: 'text';
+      key: string;
+      label: string;
+      optional?: boolean;
+      placeholder?: string;
+      /** Comma-separated names sent as a list. */
+      list?: boolean;
+    }
   | { kind: 'json'; key: string; label: string; optional?: boolean; placeholder?: string };
 
 export type TechniqueConfig = {
@@ -81,8 +89,36 @@ export const TECHNIQUE_CONFIGS: Record<string, TechniqueConfig> = {
     route: 'techniques/correspondence',
     analysisOp: 'correspondence',
     fields: [
-      { kind: 'column', key: 'row_column', label: 'Row column' },
-      { kind: 'column', key: 'column_column', label: 'Column column' },
+      // One question, or the option columns of a multi-select set (each option becomes a point).
+      { kind: 'columns', key: 'row_column', label: "Rows (one question, or a set's options)" },
+      {
+        kind: 'columns',
+        key: 'column_column',
+        label: "Columns (one question, or a set's options)",
+      },
+      {
+        kind: 'text',
+        key: 'supplementary_rows',
+        label: 'Rows to plot without fitting',
+        optional: true,
+        list: true,
+        placeholder: 'Names separated by commas',
+      },
+      {
+        kind: 'text',
+        key: 'supplementary_columns',
+        label: 'Columns to plot without fitting',
+        optional: true,
+        list: true,
+        placeholder: 'Names separated by commas',
+      },
+      {
+        kind: 'text',
+        key: 'focus',
+        label: 'Rotate map to',
+        optional: true,
+        placeholder: 'A row or column name',
+      },
     ],
   },
   'Verbatim Coding': {
@@ -294,7 +330,15 @@ export function TechniqueDialog({
           setError(`Enter ${field.label}`);
           return null;
         }
-        if (text) body[field.key] = text;
+        if (text) {
+          body[field.key] =
+            field.kind === 'text' && field.list
+              ? text
+                  .split(',')
+                  .map(part => part.trim())
+                  .filter(Boolean)
+              : text;
+        }
       }
     }
     return body;

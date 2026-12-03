@@ -38,7 +38,7 @@ import type { WaveColumn, WaveDifference } from '@/lib/wave-match';
 import type { WaveMover } from '@/lib/wave-movers';
 import { waveRefreshCanBuild, waveRefreshSpecIds } from '@/lib/wave-refresh-build';
 import {
-  liveOfTotalLabel,
+  reportTableCountLabel,
   loadProjectTables,
   savedTableTotal,
   tableFileNote,
@@ -96,12 +96,14 @@ import {
   ensureMe,
   ensureProjectAskerLog,
   ensureProjectDetail,
+  refreshProjectDetail,
   ensureProjectMembers,
   ensureWorkspaceDatasets,
   fetchColumnDependencies,
   fetchColumnValues,
   fetchDatasetMetadata,
   fetchProjectSessions,
+  fetchReportDocument,
   fetchTableBook,
   seedProjectOutputs,
   seedTableBook,
@@ -121,6 +123,7 @@ import {
   projectQueryKeys,
 } from '@/lib/project-query-cache';
 import { useQueryClient } from '@tanstack/react-query';
+import { pickReportDocumentDataset, reportExportCandidates } from '@/lib/report-export-source';
 import {
   rememberedFileName,
   sourceVersionTitle,
@@ -128,8 +131,11 @@ import {
 } from '@/components/flow/sources-screen';
 import {
   DATASET_VERSION_RESTORED_NOTE,
+  PROJECT_VERSION_RESTORED_EVENT,
   showDatasetVersionUndoToast,
+  type ProjectVersionRestoredDetail,
 } from '@/lib/dataset-version-undo';
+import { withCurrentVersion } from '@/lib/current-version';
 import {
   codingDerivedDatasetIdFromToolResults,
   toolResultsSavedWorkingVersion,
@@ -151,6 +157,7 @@ import {
   writeStoredReportView,
   type ReportView,
 } from '@/components/flow/report-view';
+import { AppsScreen } from '@/components/flow/apps-screen';
 import { ShareDialog } from '@/components/flow/share-dialog';
 import {
   bannerBookMembershipIds,
@@ -228,7 +235,7 @@ import {
 import {
   getPaletteColumnContext,
   setPaletteColumnContext,
-  paletteColumnKindFromType,
+  paletteColumnKindFromColumn,
   subscribePaletteColumnContext,
 } from '@/lib/palette-column-context';
 import {
@@ -509,6 +516,8 @@ export function FlowApp({ slug }: { slug: string[] }) {
   const [findReplaceTick, setFindReplaceTick] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [workspacePhase, setWorkspacePhase] = useState<'loading' | 'ready' | 'error'>('loading');
+  // Bumped by reload so the open project re-reads its files after a version is saved or undone.
+  const [detailTick, setDetailTick] = useState(0);
   // The shell has drawn, so a sign-in that led here has landed.
   useEffect(() => clearSigningIn(), []);
   const routeProjectId = slug[0] === 'p' ? slug[1] || '' : '';
@@ -580,6 +589,9 @@ export function FlowApp({ slug }: { slug: string[] }) {
       setFolders(folderPage.folders || []);
       setError(null);
       setWorkspacePhase('ready');
+      // A saved or undone version changes the project's files and its current file. Read the
+      // project again so every tab sees the same current version.
+      if (routeProjectId) setDetailTick(tick => tick + 1);
       // Drop a stale tips list so home / Datasets re-reads after uploads.
       // Project tabs keep using /api/projects/:id and never wait on this.
       void projectQueryClient.invalidateQueries({
@@ -595,6 +607,20 @@ export function FlowApp({ slug }: { slug: string[] }) {
       setWorkspacePhase('error');
     }
   }, [membersFor, projectQueryClient, routeProjectId, mergeWorkspaceDatasets]);
+
+  // Undo on a chat change puts an earlier version back in use. Chat, Tables and Responses all
+  // read the current version from here, so move it now and read the project again.
+  useEffect(() => {
+    const onRestored = (event: Event) => {
+      const detail = (event as CustomEvent<ProjectVersionRestoredDetail>).detail;
+      if (!detail?.projectId || !detail.datasetId) return;
+      setProjects(current => withCurrentVersion(current, detail.projectId, detail.datasetId));
+      void invalidateDatasetSheetPages(projectQueryClient, detail.datasetId);
+      void reload();
+    };
+    window.addEventListener(PROJECT_VERSION_RESTORED_EVENT, onRestored);
+    return () => window.removeEventListener(PROJECT_VERSION_RESTORED_EVENT, onRestored);
+  }, [projectQueryClient, reload]);
 
   const loadMoreProjects = useCallback(async () => {
     if (!projectCursor || loadingMore) return;
@@ -700,7 +726,11 @@ export function FlowApp({ slug }: { slug: string[] }) {
   useEffect(() => {
     if (!isAuthenticated || !projectId) return;
     let cancelled = false;
-    void ensureProjectDetail(projectQueryClient, projectId)
+    const read =
+      detailTick > 0
+        ? refreshProjectDetail(projectQueryClient, projectId)
+        : ensureProjectDetail(projectQueryClient, projectId);
+    void read
       .then(page => {
         if (cancelled) return;
         const found = page.project as FlowProject | undefined;
@@ -753,7 +783,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, projectId, projectQueryClient]);
+  }, [isAuthenticated, projectId, projectQueryClient, detailTick]);
   const tabReady = workspacePhase === 'ready' || projectReady === projectId;
   const finishedRun = useAnalysisSetupStore(s => s.lastRun);
   const handledRun = useRef(finishedRun?.nonce || 0);
@@ -852,6 +882,30 @@ export function FlowApp({ slug }: { slug: string[] }) {
     datasets[0];
   const openDatasetId =
     project?.active_dataset_id || (openDataset ? datasetRowId(openDataset) : '');
+  // Export reads the Report from the file that holds its pages, which is not always the
+  // project's active file (a cleaned copy, an earlier wave). null = still looking.
+  const [exportSource, setExportSource] = useState<{ key: string; id: string } | null>(null);
+  const exportCandidates = reportExportCandidates(
+    [openDatasetId],
+    datasets.filter(row => row.project_id === projectId).map(row => datasetRowId(row)),
+    exportPins.map(pin => pin.datasetId)
+  );
+  const exportCandidateKey = exportCandidates.join(',');
+  useEffect(() => {
+    if (!exportOpen) {
+      setExportSource(null);
+      return;
+    }
+    let live = true;
+    void pickReportDocumentDataset(exportCandidateKey ? exportCandidateKey.split(',') : [], id =>
+      fetchReportDocument(projectQueryClient, id)
+    ).then(id => {
+      if (live) setExportSource({ key: exportCandidateKey, id });
+    });
+    return () => {
+      live = false;
+    };
+  }, [exportOpen, exportCandidateKey, projectQueryClient]);
   const findReplaceAllowed =
     Boolean(projectId && openDatasetId) &&
     (page === 'report' || page === 'tables' || page === 'sources' || page === 'responses');
@@ -1148,6 +1202,24 @@ export function FlowApp({ slug }: { slug: string[] }) {
                     <AskerQuestionsScreen projectId={projectId} />
                   </div>
                 ) : null}
+                {visitedTabs.has('apps') && myRole !== 'asker' && myRole !== 'viewer' ? (
+                  <div
+                    className="project-tab-pane"
+                    hidden={page !== 'apps'}
+                    data-project-tab="apps"
+                  >
+                    <AppsScreen
+                      projectId={projectId}
+                      projectName={project?.name || ''}
+                      files={datasets
+                        .filter(row => row.project_id === projectId)
+                        .map(row => ({
+                          id: datasetRowId(row),
+                          name: row.original_filename || 'Dataset',
+                        }))}
+                    />
+                  </div>
+                ) : null}
                 {section === 'interviews' ? <InterviewsScreen projectId={projectId} /> : null}
                 {section === 'clips' ? (
                   <section className="flow-panel">
@@ -1205,7 +1277,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
             onClose={() => setShareOpen(false)}
           />
         ) : null}
-        {exportOpen && projectId ? (
+        {exportOpen && projectId && exportSource ? (
           <ExportDialog
             kind="report"
             title={project?.name || 'Report'}
@@ -1222,7 +1294,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
               },
             })}
             runIds={exportPins.map(pin => pin.runId)}
-            datasetId={openDatasetId}
+            datasetId={exportSource.id || openDatasetId}
             projectId={projectId}
             onClose={() => setExportOpen(false)}
           />
@@ -2336,6 +2408,18 @@ function paletteMark(name: string): string {
   return letters || '—';
 }
 
+/** Open an analysis by its menu name, as ⌘K does (dialog, setup wizard, or unavailable notice). */
+function openAnalysisByName(name: string) {
+  const store = useAnalysisSetupStore.getState();
+  if (isDialogMenuItem(name)) {
+    store.openDialog(name);
+    return;
+  }
+  const op = getAnalysisOpForMenuName(name);
+  if (op) store.openSetupFromPalette(op);
+  else store.openUnavailable(name);
+}
+
 function Palette({
   datasetId,
   datasets,
@@ -2899,7 +2983,6 @@ function EmptyChat({
       <SurveyAnalysisChat
         datasetId={datasetId}
         fileName={name}
-        nQuestions={file?.n_cols || undefined}
         projectHref={projectHref}
         onAsk={send}
       />
@@ -3945,8 +4028,11 @@ function ResponsesScreen({
   const [chosenId, setChosenId] = useState<string | null>(null);
   const projectKey = project?.id || '';
   const fallback = datasets.find(row => row.project_id === project?.id);
-  const datasetId =
-    chosenId || project?.active_dataset_id || (fallback ? datasetRowId(fallback) : '');
+  const projectActiveId = project?.active_dataset_id || '';
+  // The project's current version is the one source of truth. A pick made here lasts only until
+  // the project's current version changes (a save, an Undo, or a change on Details).
+  useEffect(() => setChosenId(null), [projectKey, projectActiveId]);
+  const datasetId = chosenId || projectActiveId || (fallback ? datasetRowId(fallback) : '');
   const [tab, setTab] = useState<'sheet' | 'notebook' | 'evidence' | 'themes'>('sheet');
   const [columns, setColumns] = useState<FlowColumn[]>([]);
   const [headers, setHeaders] = useState<string[]>([]);
@@ -4302,18 +4388,38 @@ function ResponsesScreen({
   const activeName = names[activeIndex] || 'Variable';
   const activeMeta = columnMeta(activeName);
   const activeLabel = String(activeMeta?.label || activeName || '').trim() || 'Variable';
-  const activeType = String(activeMeta?.type || '');
+  // Kind reads type, measure, value labels and distinct count, so a coded question stored as a
+  // number still gets category suggestions.
+  const activeKind = paletteColumnKindFromColumn(activeMeta);
   useEffect(() => {
     if (!datasetId || sheetPhase !== 'ready') {
       setPaletteColumnContext(null);
       return;
     }
-    setPaletteColumnContext({
-      label: activeLabel,
-      kind: paletteColumnKindFromType(activeType),
-    });
+    setPaletteColumnContext({ label: activeLabel, kind: activeKind });
     return () => setPaletteColumnContext(null);
-  }, [datasetId, sheetPhase, activeLabel, activeType]);
+  }, [datasetId, sheetPhase, activeLabel, activeKind]);
+  /** Variable menu: type-fit actions for the clicked column, then recent actions. */
+  const columnMenuActions = useMemo(() => {
+    if (!colMenu) return { label: '', suggested: [], recent: [] };
+    const meta = columnMeta(colMenu.name) || columnMeta(colMenu.field);
+    const label = String(meta?.label || colMenu.name || '').trim();
+    const catalog = getAllAnalysisItems();
+    // Chat-only suggestions (no menu item) stay in ⌘K; this menu launches dialogs.
+    const suggested = suggestPaletteActionsForKind(
+      paletteColumnKindFromColumn(meta),
+      catalog,
+      label,
+      3
+    ).filter(row => row.item && row.item.name !== FULL_SURVEY_ANALYSIS);
+    const shown = new Set(suggested.map(row => row.item?.name));
+    const recent = recentPaletteItemsFromCatalog(readRecentPaletteActions(), catalog)
+      .filter(item => item.name !== FULL_SURVEY_ANALYSIS && !shown.has(item.name))
+      .slice(0, 3);
+    return { label, suggested, recent };
+    // columnMeta closes over `columns`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [colMenu, columns]);
   const codedColumn = (() => {
     if (frameName) {
       const resolvedFrame = resolveDatasetColumnName(frameName, columns);
@@ -5168,6 +5274,43 @@ function ResponsesScreen({
                   style={{ left: colMenu.x, top: colMenu.y }}
                   role="menu"
                 >
+                  {columnMenuActions.suggested.length ? (
+                    <>
+                      <p className="column-menu-label">{`For “${columnMenuActions.label}”`}</p>
+                      {columnMenuActions.suggested.map(row => (
+                        <Button
+                          key={row.label}
+                          type="button"
+                          onClick={() => {
+                            setColMenu(null);
+                            if (row.item) openAnalysisByName(row.item.name);
+                          }}
+                        >
+                          {row.label}
+                        </Button>
+                      ))}
+                    </>
+                  ) : null}
+                  {columnMenuActions.recent.length ? (
+                    <>
+                      <p className="column-menu-label">{RECENT_PALETTE_SECTION}</p>
+                      {columnMenuActions.recent.map(item => (
+                        <Button
+                          key={item.name}
+                          type="button"
+                          onClick={() => {
+                            setColMenu(null);
+                            openAnalysisByName(item.name);
+                          }}
+                        >
+                          {item.name}
+                        </Button>
+                      ))}
+                    </>
+                  ) : null}
+                  {columnMenuActions.suggested.length || columnMenuActions.recent.length ? (
+                    <hr className="column-menu-rule" />
+                  ) : null}
                   <Button
                     type="button"
                     onClick={() => {
@@ -5832,6 +5975,9 @@ function ReportScreen({
     }[]
   >([]);
   const [picked, setPicked] = useState<string[]>([]);
+  // Live tables the file check found, and whether every one has been opened yet.
+  const [expectedLive, setExpectedLive] = useState<number | null>(null);
+  const [tablesSettled, setTablesSettled] = useState(false);
   const [tables, setTables] = useState<ReportTable[]>([]);
   const [staleTables, setStaleTables] = useState<StaleTable[]>([]);
   const [rebuildOffers, setRebuildOffers] = useState<
@@ -5968,6 +6114,8 @@ function ReportScreen({
       setTables([]);
       setStaleTables([]);
       setFindings([]);
+      setExpectedLive(0);
+      setTablesSettled(true);
       setPhase('ready');
       setFindingsPhase('ready');
       return;
@@ -5978,6 +6126,7 @@ function ReportScreen({
     if (!reportLoadKey) return;
     // One fetch via useProjectOverview (shared with Outputs). Do not re-hit /overview here.
     if (overviewQuery.isError) {
+      setTablesSettled(true);
       setError('Could not load saved tables');
       setPhase('error');
       setFindingsPhase('error');
@@ -5997,6 +6146,8 @@ function ReportScreen({
       // Overview GET never opens parquet; POST file-stamps writes legacy byte aliases
       // so unchanged files stop looking Out of date (TEN-150 / TEN-274).
       if (overview.stamps_pending) {
+        setExpectedLive(null);
+        setTablesSettled(false);
         const stampIds = [
           ...new Set(
             overview.tables
@@ -6033,6 +6184,8 @@ function ReportScreen({
       );
       const staleRows = overview.tables.filter(row => row.stale);
       const liveRows = overview.tables.filter(row => row.spec_id && !row.stale);
+      setExpectedLive(liveRows.length);
+      setTablesSettled(false);
       setStaleTables(
         uniqueStale(
           staleRows.map(row => ({
@@ -6182,6 +6335,7 @@ function ReportScreen({
         }))
       );
       setPicked(readyRows.map(row => row.id));
+      setTablesSettled(true);
       const refused = liveRows
         .filter(row => staleFromOpen.has(String(row.spec_id || '')))
         .map(row => ({
@@ -6205,6 +6359,7 @@ function ReportScreen({
       writeFindings(nextTables, null, null);
     })().catch(err => {
       if (!live) return;
+      setTablesSettled(true);
       setError(err instanceof Error ? err.message : 'Could not load saved tables');
       setPhase('error');
     });
@@ -6240,7 +6395,12 @@ function ReportScreen({
   const savedCount = savedTableTotal([specs, staleTables]);
   const refreshSpecIds = waveRefreshSpecIds(selected, staleTables);
   const liveCount = specs.length;
-  const tableCountLabel = liveOfTotalLabel(liveCount, savedTotal || savedCount);
+  const tableCountLabel = reportTableCountLabel({
+    opened: liveCount,
+    expected: expectedLive,
+    total: savedTotal || savedCount,
+    settled: tablesSettled,
+  });
 
   const rebuildStale = async (table: StaleTable, targetId?: string) => {
     setBusy(`rebuild-${table.id}`);
@@ -6532,6 +6692,11 @@ function ReportScreen({
   const topline = async () => {
     const live = specs.filter(row => row.id);
     const outputs = deliverableOutputs(reportPins, 'topline');
+    if (!tablesSettled) {
+      // Tables still opening: a topline now would leave them out, or say there is nothing to build.
+      setError('Still opening your tables. Try again in a moment.');
+      return;
+    }
     if (!exportFileId || (!live.length && !outputs.length)) {
       setError('Add an output to the report, or save a table, before building a topline.');
       return;

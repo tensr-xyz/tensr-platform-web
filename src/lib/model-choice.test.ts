@@ -91,3 +91,37 @@ describe('composer model button and sent-with pill', () => {
     expect(sentContextLabels(name)).toEqual(expected);
   });
 });
+
+import { sentWithLabels } from './model-choice';
+
+describe('sentWithLabels', () => {
+  const listed = {
+    models: [
+      { id: 'a', label: 'Default' },
+      { id: 'b', label: 'Sonnet' },
+    ],
+    efforts: [
+      { id: 'low' as const, label: 'Quick' },
+      { id: 'medium' as const, label: 'Balanced' },
+      { id: 'high' as const, label: 'Thorough' },
+    ],
+    defaultModel: 'a',
+    defaultEffort: 'medium',
+  };
+  const single = { ...listed, models: [listed.models[0]], efforts: [listed.efforts[1]] };
+
+  it.each([
+    ['Survey.csv', listed, {}, ['Survey.csv', 'Model · Default · Balanced']],
+    [
+      'Survey.csv',
+      listed,
+      { model: 'b', effort: 'high' },
+      ['Survey.csv', 'Model · Sonnet · Thorough'],
+    ],
+    ['', listed, { model: 'zzz', effort: 'low' }, ['Model · Default · Quick']],
+    ['Wave 2.sav', single, { model: 'b' }, ['Wave 2.sav']],
+    ['  ', null, {}, []],
+  ])('%s', (file, choices, pick, expected) => {
+    expect(sentWithLabels(file, choices, pick)).toEqual(expected);
+  });
+});

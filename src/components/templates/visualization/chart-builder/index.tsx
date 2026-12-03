@@ -25,6 +25,8 @@ import { openAnalysisResultTab } from '@/lib/open-analysis-result-tab';
 import { chartBuilderParameters } from '@/lib/chart-builder-parameters';
 import {
   buildChartFromDataset,
+  chartColumnRoles,
+  chartKindForPaletteKind,
   loadFilteredChartRows,
   PALETTE_MENU_TO_KIND,
   type ErrorBarKind,
@@ -54,6 +56,7 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
   const [yCol, setYCol] = useState('');
   const [errorBars, setErrorBars] = useState<ErrorBarKind>('none');
   const [weightCol, setWeightCol] = useState('__none__');
+  const [labelCol, setLabelCol] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const datasetId = sheetTab?.data?.datasetId ?? sheetTab?.data?.filePath;
@@ -77,6 +80,8 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
   }, [columns, datasetId]);
 
   const kind = PALETTE_MENU_TO_KIND[chartMenuName];
+  const roles = chartColumnRoles(kind);
+  const needsLabel = Boolean(roles.label);
 
   const run = async () => {
     if (!kind) {
@@ -95,6 +100,11 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
     }
     if (!datasetId) {
       setError('Dataset id not available');
+      return;
+    }
+    const label = needsLabel ? labelCol || columns[2]?.id || columns[0]?.id : undefined;
+    if (needsLabel && !label) {
+      setError('Choose the column that names each point');
       return;
     }
     setBusy(true);
@@ -121,6 +131,7 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
           row_uids: sheetTab?.data?.rowUidFilter,
           weight_column: weightCol === '__none__' ? null : weightCol,
           error_bars: errorBars,
+          label_column: label ?? null,
         });
         built = remote.chart;
         rowsDataset = remote.n_rows_filtered;
@@ -143,7 +154,7 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
         );
         rowsDataset = rows.length;
       }
-      if (!built || built.kind !== kind) {
+      if (!built || built.kind !== chartKindForPaletteKind(kind)) {
         setError('Could not build chart from selected columns');
         return;
       }
@@ -155,7 +166,10 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
             meta: {
               analysis_key: 'chart_builder',
               title: chartMenuName,
-              subtitle: `${y} vs ${x}`,
+              subtitle:
+                kind === 'sankey' || kind === 'bump' || kind === 'venn'
+                  ? `${xHeader} and ${yHeader}`
+                  : `${yHeader} vs ${xHeader}`,
               generated_at: new Date().toISOString(),
               rows_dataset: rowsDataset,
             },
@@ -178,6 +192,7 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
           y,
           weightColumn: weightCol === '__none__' ? null : weightCol,
           errorBars,
+          labelColumn: label ?? null,
           filters,
         }),
         sourceDatasetId: datasetId,
@@ -202,7 +217,7 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
         </p>
         <div className="grid gap-3">
           <div>
-            <Label>X axis</Label>
+            <Label>{roles.x}</Label>
             <Select value={xCol || columns[0]?.id} onValueChange={setXCol}>
               <SelectTrigger>
                 <SelectValue placeholder="Column" />
@@ -217,7 +232,7 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
             </Select>
           </div>
           <div>
-            <Label>Y axis</Label>
+            <Label>{roles.y}</Label>
             <Select value={yCol || columns[1]?.id || columns[0]?.id} onValueChange={setYCol}>
               <SelectTrigger>
                 <SelectValue placeholder="Column" />
@@ -231,6 +246,26 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
               </SelectContent>
             </Select>
           </div>
+          {needsLabel ? (
+            <div>
+              <Label>{roles.label}</Label>
+              <Select
+                value={labelCol || columns[2]?.id || columns[0]?.id}
+                onValueChange={setLabelCol}
+              >
+                <SelectTrigger aria-label={roles.label}>
+                  <SelectValue placeholder="Column" />
+                </SelectTrigger>
+                <SelectContent>
+                  {columns.map(c => (
+                    <SelectItem key={`l-${c.id}`} value={c.id}>
+                      {c.header}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
           {kind === 'bar' || kind === 'line' ? (
             <div>
               <Label>Error bars</Label>

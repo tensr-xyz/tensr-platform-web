@@ -82,6 +82,7 @@ export function MoveToProjectDialog({
         </DialogHeader>
         <ChoiceSelect
           aria-label="Project"
+          noun="project"
           value={projectId}
           onValueChange={setProjectId}
           placeholder="Choose a project"
@@ -151,6 +152,7 @@ export function AddToProjectButton({
           {others.length ? (
             <ChoiceSelect
               aria-label="Dataset"
+              noun="dataset"
               value={datasetId}
               onValueChange={setDatasetId}
               placeholder="Choose a dataset"

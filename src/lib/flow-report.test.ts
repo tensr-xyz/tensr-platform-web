@@ -11,7 +11,7 @@ import {
   titledWithQuestions,
   type ReportTable,
 } from './flow-report';
-import { liveOfTotalLabel } from '@/components/flow/project-tables';
+import { liveOfTotalLabel, reportTableCountLabel } from '@/components/flow/project-tables';
 
 const table: ReportTable = {
   id: 'spec-1',
@@ -382,5 +382,32 @@ describe('report findings', () => {
     expect(liveOfTotalLabel(15, 15)).toBe('15 live tables');
     expect(liveOfTotalLabel(1, 1)).toBe('1 live table');
     expect(liveOfTotalLabel(0, 0)).toBe('0 saved tables');
+  });
+
+  it('never reads 0 live while tables are still being checked or opened', () => {
+    // File check pending: say so rather than "0 live of N".
+    expect(reportTableCountLabel({ opened: 0, expected: null, total: 27, settled: false })).toBe(
+      'Checking tables…'
+    );
+    expect(reportTableCountLabel({ opened: 0, expected: null, total: 3, settled: false })).toBe(
+      'Checking tables…'
+    );
+    // Overview found 41 live of 52; none opened yet.
+    expect(reportTableCountLabel({ opened: 0, expected: 41, total: 52, settled: false })).toBe(
+      '41 live of 52'
+    );
+    expect(reportTableCountLabel({ opened: 5, expected: 5, total: 5, settled: false })).toBe(
+      '5 live tables'
+    );
+    // Once settled the opened count is the truth, including a real 0.
+    expect(reportTableCountLabel({ opened: 38, expected: 41, total: 52, settled: true })).toBe(
+      '38 live of 52'
+    );
+    expect(reportTableCountLabel({ opened: 0, expected: 0, total: 4, settled: true })).toBe(
+      '0 live of 4'
+    );
+    expect(reportTableCountLabel({ opened: 0, expected: null, total: 0, settled: false })).toBe(
+      '0 saved tables'
+    );
   });
 });

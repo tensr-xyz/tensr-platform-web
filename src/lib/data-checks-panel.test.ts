@@ -80,3 +80,65 @@ describe('data checks panel helpers', () => {
     expect(dataChecksFooterNote()).toContain('after each upload');
   });
 });
+
+describe('unusual values cards', () => {
+  const outlier = (column: string, label: string, count: number, extremes: number[]) => ({
+    kind: 'outlier',
+    kind_label: 'Unusual values',
+    column,
+    label,
+    count,
+    n_answered: 100,
+    n_above: count,
+    n_below: 0,
+    low_fence: 0,
+    high_fence: 50,
+    extreme_values: extremes,
+    histogram: { edges: [0, 1], counts: [100] },
+    message: `${label}: ${count} above 50, far from the other answers.`,
+  });
+
+  it.each([
+    [[outlier('spend', 'Weekly spend', 3, [900, 800, 700, 600])]],
+    [[outlier('mins', 'Minutes on page', 1, [4100])]],
+    [[outlier('a', 'Alpha', 2, []), outlier('b', 'Beta', 5, [12000.5])]],
+  ])('adds a card per question, with labels and Show the N (%#)', outliers => {
+    const withOutliers: DataChecksReport = {
+      ...report,
+      construction: [],
+      straightlining: [],
+      outliers,
+    };
+    const cards = dataCheckCards(withOutliers);
+    expect(cards).toHaveLength(outliers.length);
+    for (const card of cards) {
+      const source = outliers.find(item => item.column === card.column)!;
+      expect(card.kind).toBe('outlier');
+      expect(card.title).toBe(`Unusual values: ${source.label} · ${source.count}`);
+      expect(card.showLabel).toBe(`Show the ${source.count}`);
+      expect(card.detail).toContain(source.label);
+      expect(card.detail).not.toContain(source.column === 'a' ? 'zzz' : `${source.column}_`);
+    }
+    expect(cards.map(card => card.count)).toEqual(
+      [...cards.map(card => card.count)].sort((x, y) => y - x)
+    );
+  });
+
+  it('keeps working on reports from before the check existed, and drops it from the passed strip', () => {
+    expect(dataCheckCards({ ...report, outliers: undefined })).toHaveLength(2);
+    const line = dataChecksPassedLine({
+      ...report,
+      outliers: [outlier('spend', 'Weekly spend', 3, [900])],
+    });
+    expect(line ?? '').not.toContain('unusual values');
+    const passedCount = (value: string | null) =>
+      Number(/(\d+) other checks/.exec(value ?? '')?.[1]);
+    const withLabel = {
+      ...report,
+      issue_labels: { ...report.issue_labels, outlier: 'Unusual values' },
+    };
+    expect(passedCount(dataChecksPassedLine(withLabel))).toBe(
+      passedCount(dataChecksPassedLine(report)) + 1
+    );
+  });
+});

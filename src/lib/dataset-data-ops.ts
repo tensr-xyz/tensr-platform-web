@@ -224,6 +224,35 @@ export function rankDatasetCases(
   return authedJson<DerivedDatasetResult>(`/datasets/${datasetId}/rank-cases`, payload, token);
 }
 
+export type SavedChoiceVariable = {
+  kind: string;
+  column: string;
+  label: string;
+  n_filled: number;
+  n_blank: number;
+};
+
+export type SavedChoiceVariablesResult = DerivedDatasetResult & {
+  saved_variables?: SavedChoiceVariable[];
+  choice_summary?: {
+    n_respondents?: number;
+    n_rows_blank?: number;
+    classes?: { class: string; n: number; share: number }[];
+  };
+};
+
+export function saveChoiceVariables(
+  datasetId: string,
+  payload: Record<string, unknown>,
+  token?: string | null
+) {
+  return authedJson<SavedChoiceVariablesResult>(
+    `/datasets/${datasetId}/choice-variables`,
+    payload,
+    token
+  );
+}
+
 export function standardizeDatasetValues(
   datasetId: string,
   payload: {
@@ -592,6 +621,7 @@ export type DataChecksReport = {
     out_of_range?: number;
     empty_columns?: number;
     straightline_questions?: number;
+    outlier_questions?: number;
     summary_table_candidates?: number;
   };
   construction: Array<{
@@ -615,6 +645,22 @@ export type DataChecksReport = {
     respondent_pct: number;
     /** True when the grid was inferred from same-scale ratings, not a saved group. */
     inferred?: boolean;
+    message: string;
+  }>;
+  /** Free numeric questions with answers far outside the rest (older reports omit this). */
+  outliers?: Array<{
+    kind: string;
+    kind_label: string;
+    column: string;
+    label: string;
+    count: number;
+    n_answered: number;
+    n_above: number;
+    n_below: number;
+    low_fence: number;
+    high_fence: number;
+    extreme_values: number[];
+    histogram: { edges: number[]; counts: number[] };
     message: string;
   }>;
   summary_tables: Array<{

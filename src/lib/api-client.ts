@@ -1037,6 +1037,7 @@ class ApiClient {
         row_uids?: string[];
         weight_column?: string | null;
         error_bars?: 'none' | 'se' | 'ci';
+        label_column?: string | null;
       }
     ) =>
       this.request<{

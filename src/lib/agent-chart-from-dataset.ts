@@ -90,7 +90,11 @@ export type PaletteChartKind =
   | 'area'
   | 'violin'
   | 'density'
-  | 'sankey';
+  | 'sankey'
+  | 'bump'
+  | 'venn'
+  | 'labelled_scatter'
+  | 'labelled_bubble';
 
 export type ErrorBarKind = 'none' | 'se' | 'ci';
 
@@ -106,7 +110,49 @@ export const PALETTE_MENU_TO_KIND: Record<string, PaletteChartKind> = {
   'Violin Plot': 'violin',
   'Density Plot': 'density',
   Sankey: 'sankey',
+  'Bump Chart': 'bump',
+  Venn: 'venn',
+  'Labelled Scatter': 'labelled_scatter',
+  'Labelled Bubble': 'labelled_bubble',
 };
+
+/** Charts the server draws. Without it there is no client copy to fall back to. */
+type ServerOnlyChartKind = 'bump' | 'venn' | 'labelled_scatter' | 'labelled_bubble';
+const SERVER_ONLY_CHART_KINDS: ReadonlySet<PaletteChartKind> = new Set<ServerOnlyChartKind>([
+  'bump',
+  'venn',
+  'labelled_scatter',
+  'labelled_bubble',
+]);
+export function isServerOnlyChartKind(kind: PaletteChartKind): kind is ServerOnlyChartKind {
+  return SERVER_ONLY_CHART_KINDS.has(kind);
+}
+
+/** The chart payload kind for each palette kind (a labelled scatter is drawn as a scatter). */
+export function chartKindForPaletteKind(kind: PaletteChartKind): string {
+  return kind === 'labelled_scatter' || kind === 'labelled_bubble' ? 'scatter' : kind;
+}
+
+/** What each column means for a chart, so the builder never says "X axis" for a flow or an overlap. */
+export function chartColumnRoles(kind: PaletteChartKind | undefined): {
+  x: string;
+  y: string;
+  label?: string;
+} {
+  switch (kind) {
+    case 'sankey':
+      return { x: 'From (source)', y: 'To (target)' };
+    case 'venn':
+      return { x: 'First yes/no column', y: 'Second yes/no column' };
+    case 'bump':
+      return { x: 'Period (time)', y: 'Item to rank' };
+    case 'labelled_scatter':
+    case 'labelled_bubble':
+      return { x: 'X axis (average)', y: 'Y axis (average)', label: 'Point label' };
+    default:
+      return { x: 'X axis', y: 'Y axis' };
+  }
+}
 
 const PALETTE_KIND_WORDS: Record<string, PaletteChartKind> = {
   bar: 'bar',
@@ -279,7 +325,7 @@ function densityCurve(values: number[]): { x: number; y: number }[] {
 }
 
 function buildExplicitPaletteChart(
-  kind: PaletteChartKind,
+  kind: Exclude<PaletteChartKind, ServerOnlyChartKind>,
   columns: ColumnLike[],
   rows: Record<string, unknown>[],
   xId: string,
@@ -570,6 +616,7 @@ export function buildChartFromDataset(
   palette?: { kind: PaletteChartKind; xId: string; yId: string; errorBars?: ErrorBarKind }
 ): AnalysisReportChart | null {
   const named = palette?.kind ?? leadingPaletteKind(message);
+  if (named && isServerOnlyChartKind(named)) return null;
   if (named) {
     const axes = palette ?? axesFromMessage(message, columns);
     return buildExplicitPaletteChart(

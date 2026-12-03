@@ -1,6 +1,8 @@
 import { tensrApiUrl } from '@/lib/tensr-api-url';
 import { readableApiError } from '@/lib/flow-api';
 import type { PublicViewerControl, SavedViewerView } from '@/lib/share-viewer-controls';
+import { getStytchBearerForTensrApi } from '@/utils/auth';
+import type { AppGraph, AppWidget } from '@/lib/client-apps';
 
 export type PublicShareTextRun = {
   text?: string;
@@ -51,7 +53,18 @@ export type PublicSharePayload = {
     updated_at?: string;
   };
   run?: Record<string, unknown>;
-  /** A published report refilter: outputs by id, plus those hidden and why. */
+  /** A published client app, already filtered to what this viewer's login groups may see. */
+  app?: {
+    id: string;
+    title: string;
+    access: 'public' | 'signed_in';
+    css: string;
+    js: string;
+    widgets: AppWidget[];
+    graph?: AppGraph;
+  };
+  viewer_groups?: { id: string; label: string }[];
+  /** A published report refilter, or the saved outputs a client app draws: outputs by id. */
   runs?: Record<string, Record<string, unknown>>;
   hidden?: Record<string, string>;
   unfiltered?: Record<string, string>;
@@ -75,6 +88,12 @@ export function isEmbeddedOpen(search?: string): boolean {
   const raw = search ?? (typeof window === 'undefined' ? '' : window.location.search);
   const value = new URLSearchParams(raw).get('embed');
   return value === '1' || value === 'true';
+}
+
+/** A signed-in viewer sends their session so login-group content can be chosen for them. */
+function sessionHeaders(): HeadersInit {
+  const token = getStytchBearerForTensrApi();
+  return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
 function passwordHeaders(password?: string): HeadersInit {
@@ -102,7 +121,7 @@ export async function fetchPublicShare(
     tensrApiUrl(`/api/public/shares/${encodeURIComponent(token)}${embedQuery(options?.embedded)}`),
     {
       method: 'GET',
-      headers: { Accept: 'application/json', ...passwordHeaders(password) },
+      headers: { Accept: 'application/json', ...sessionHeaders(), ...passwordHeaders(password) },
     }
   );
   return readShareResponse(response);

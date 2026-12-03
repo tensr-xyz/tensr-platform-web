@@ -156,6 +156,10 @@ const DIALOG_MENU: Record<string, AnalysisComponent> = {
   'Violin Plot': chartMenuItem('Violin Plot'),
   'Density Plot': chartMenuItem('Density Plot'),
   Sankey: chartMenuItem('Sankey'),
+  'Bump Chart': chartMenuItem('Bump Chart'),
+  Venn: chartMenuItem('Venn'),
+  'Labelled Scatter': chartMenuItem('Labelled Scatter'),
+  'Labelled Bubble': chartMenuItem('Labelled Bubble'),
 };
 
 const ML_MENU_INITIAL_BODY: Record<string, Record<string, unknown>> = {

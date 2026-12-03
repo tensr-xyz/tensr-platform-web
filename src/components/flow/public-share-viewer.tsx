@@ -54,7 +54,7 @@ function pageRunIds(page: PublicShareReportPage | undefined): string[] {
   return ids;
 }
 
-function RunBlock({ run }: { run: Record<string, unknown> }) {
+export function RunBlock({ run }: { run: Record<string, unknown> }) {
   const fullReport = storedReport(run);
   const document = runDocument(run);
   if (fullReport) {

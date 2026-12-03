@@ -149,8 +149,10 @@ export function isExportableReportPage(page: {
   title: string;
   section: string;
   tableSpecId?: string;
+  /** The page carries a table, chart, picture or a body of text, not just its heading. */
+  hasContent?: boolean;
 }): boolean {
-  if (page.tableSpecId) return true;
+  if (page.tableSpecId || page.hasContent) return true;
   const title = page.title.trim().toLowerCase();
   const section = page.section.trim().toLowerCase();
   if (!title) return false;
@@ -171,6 +173,23 @@ export function isAppendixExportPage(page: { title: string; section: string }): 
   return reportPageGroupKey(page.section, page.title) === 'appendix';
 }
 
+/**
+ * True for an object that makes a page a real slide: anything linked to a table,
+ * run or pin, a chart, picture or table, or a body of text longer than a heading.
+ * A section divider only carries its own title (and perhaps a short subtitle).
+ */
+function pageObjectHasContent(row: Record<string, unknown>, pageTitle: string): boolean {
+  const linked = ['table_spec_id', 'tableSpecId', 'run_id', 'runId', 'pin_id', 'pinId'].some(key =>
+    String(row[key] || '').trim()
+  );
+  if (linked) return true;
+  const kind = String(row.kind || '').toLowerCase();
+  if (kind === 'table' || kind === 'chart' || kind === 'image') return true;
+  if (kind !== 'text') return false;
+  const text = String(row.text || '').trim();
+  return text.length >= 60 && text.toLowerCase() !== pageTitle.trim().toLowerCase();
+}
+
 export function pagesFromReportDocument(
   document: { pages?: unknown } | null | undefined
 ): ReportExportPage[] {
@@ -183,18 +202,18 @@ export function pagesFromReportDocument(
     const title = String(record.title || '').trim() || `Page ${index + 1}`;
     const section = String(record.section || '').trim();
     let tableSpecId = '';
+    let hasContent = false;
     const objects = Array.isArray(record.objects) ? record.objects : [];
     for (const obj of objects) {
       if (!obj || typeof obj !== 'object') continue;
       const row = obj as Record<string, unknown>;
+      if (row.hidden === true) continue;
       const specId = String(row.table_spec_id || row.tableSpecId || '').trim();
-      if (specId) {
-        tableSpecId = specId;
-        break;
-      }
+      if (specId && !tableSpecId) tableSpecId = specId;
+      if (pageObjectHasContent(row, title)) hasContent = true;
     }
     const next: ReportExportPage = { id, title, section, ...(tableSpecId ? { tableSpecId } : {}) };
-    if (!isExportableReportPage(next)) return;
+    if (!isExportableReportPage({ ...next, hasContent })) return;
     out.push(next);
   });
   return out;

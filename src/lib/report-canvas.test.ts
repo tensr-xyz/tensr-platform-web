@@ -5,6 +5,7 @@ import {
   dragFrame,
   dragFrames,
   fitPageWidth,
+  floatingToolbarPlacement,
   movePage,
   normalizeImageAddress,
   nudgeDistance,
@@ -419,5 +420,61 @@ describe('significance scores for sorting pages', () => {
     };
     const scores = pageSignificanceScores(pages, obj => books[obj.id]);
     expect(scores).toEqual({ p1: 3, p2: 0 });
+  });
+});
+
+describe('floating toolbar placement', () => {
+  const bar = { w: 300, h: 36 };
+
+  it.each([
+    [
+      { x: 0.2, y: 0.5, w: 0.4, h: 0.2 },
+      { w: 800, h: 450 },
+    ],
+    [
+      { x: 0.1, y: 0.8, w: 0.3, h: 0.1 },
+      { w: 1200, h: 675 },
+    ],
+    [
+      { x: 0.6, y: 0.3, w: 0.35, h: 0.3 },
+      { w: 400, h: 225 },
+    ],
+  ])('sits above a selection that has room, in line with its right edge', (frame, page) => {
+    const at = floatingToolbarPlacement(frame, page, bar);
+    expect(at.side).toBe('above');
+    expect(at.top).toBeCloseTo(frame.y * page.h - 8 - bar.h, 3);
+    expect(at.left).toBeGreaterThanOrEqual(0);
+    expect(at.left + bar.w).toBeLessThanOrEqual(page.w + 1e-6);
+    if ((frame.x + frame.w) * page.w >= bar.w && (frame.x + frame.w) * page.w <= page.w) {
+      expect(at.left).toBeCloseTo((frame.x + frame.w) * page.w - bar.w, 3);
+    }
+  });
+
+  it.each([
+    [{ x: 0.1, y: 0, w: 0.5, h: 0.3 }, 800, 450],
+    [{ x: 0.3, y: 0.02, w: 0.2, h: 0.1 }, 1000, 562],
+    [{ x: 0, y: 0.04, w: 1, h: 0.4 }, 600, 337],
+  ])('flips below when the selection is at the top of the page', (frame, w, h) => {
+    const at = floatingToolbarPlacement(frame, { w, h }, bar);
+    expect(at.side).toBe('below');
+    expect(at.top).toBeCloseTo((frame.y + frame.h) * h + 8, 3);
+    expect(at.top + bar.h).toBeLessThanOrEqual(h);
+  });
+
+  it.each([
+    [{ x: 0, y: 0, w: 1, h: 1 }, 800, 450],
+    [{ x: 0.05, y: 0.02, w: 0.9, h: 0.96 }, 500, 281],
+  ])('sits inside a selection that fills the page, and never leaves the page', (frame, w, h) => {
+    const at = floatingToolbarPlacement(frame, { w, h }, bar);
+    expect(at.side).toBe('inside');
+    expect(at.top).toBeGreaterThanOrEqual(0);
+    expect(at.top + bar.h).toBeLessThanOrEqual(h);
+    expect(at.left).toBeGreaterThanOrEqual(0);
+    expect(at.left + bar.w).toBeLessThanOrEqual(w);
+  });
+
+  it('keeps a bar wider than a small selection on the page at the left edge', () => {
+    const at = floatingToolbarPlacement({ x: 0, y: 0.5, w: 0.05, h: 0.1 }, { w: 800, h: 450 }, bar);
+    expect(at.left).toBe(0);
   });
 });

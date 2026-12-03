@@ -207,6 +207,22 @@ describe('result tables', () => {
     expect(weighted.tables[0].rows[0][2]).toBe('55');
   });
 
+  it.each([
+    [
+      [
+        { label: 'Price', n: 6, weighted_n: 41.2, weighted_percent: 55.1 },
+        { label: 'Staff', n: 9, weighted_n: 20.1, weighted_percent: 26.9 },
+      ],
+      ['41.2', '55.1'],
+    ],
+    [[{ label: 'Speed', n: 3, weighted_n: 3.5, weighted_percent: 70 }], ['3.5', '70']],
+    [[{ label: 'Taste', n: 12, weighted_n: 0.8, weighted_percent: 4.2 }], ['0.8', '4.2']],
+  ])('puts the weighted count beside the weighted share (%#)', (rows, first) => {
+    const view = resultViewFromToolResults({ code_frequency: rows });
+    expect(view.tables[0].columns).toEqual(['Theme', 'Weighted count', 'Weighted %', 'Quote']);
+    expect(view.tables[0].rows[0].slice(1, 3)).toEqual(first);
+  });
+
   it('renders every summary table with its question, and keeps one set when the engine grid is there too', () => {
     const view = resultViewFromToolResults({
       summary: {

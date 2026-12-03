@@ -29,6 +29,7 @@ import { ChoiceSelect } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/rest';
 import { Textarea } from '@/components/ui/textarea';
 import { AudiencePanel } from '@/components/flow/audience-panel';
+import { currentVersionRow, waveEntries } from '@/lib/current-version';
 import { QuestionSettingsDrawer } from '@/components/flow/question-settings-drawer';
 import { showDatasetVersionUndoToast } from '@/lib/dataset-version-undo';
 import {
@@ -65,6 +66,8 @@ type DetailFile = {
   n_rows?: number;
   updated_at?: string | null;
   project_id?: string;
+  parent_dataset_id?: string | null;
+  origin_dataset_id?: string | null;
 };
 
 type Member = { user_id: string; role?: string };
@@ -257,7 +260,8 @@ export function DetailsScreen({
 }) {
   const projectId = project?.id || '';
   const files = datasets.filter(row => row.project_id === projectId);
-  const active = files.find(row => datasetRowId(row) === project?.active_dataset_id) || files[0];
+  // The project's own current version, even before the file list lists a version just saved.
+  const active = currentVersionRow(project?.active_dataset_id, files);
   const labelsFileRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
   const docsQuery = useProjectContextDocs(projectId || null);
@@ -960,7 +964,7 @@ export function DetailsScreen({
           <div>
             <div className="flow-muted details-label">Waves</div>
             {files.length ? (
-              files.map(file => {
+              waveEntries(files, datasetId).map(file => {
                 const id = datasetRowId(file);
                 const rows = file.n_rows
                   ? `${file.n_rows.toLocaleString('en-GB')} rows`

@@ -6,7 +6,7 @@ import { DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/di
 import { ChoiceSelect } from '@/components/ui/select';
 import { datasetRowId } from '@/components/flow/survey-screens';
 import { moveDatasetToProject } from '@/components/flow/move-dataset';
-import { sourceFileName, type SourceFile } from '@/components/flow/sources-screen';
+import { sourceVersionTitle, versionWhen, type SourceFile } from '@/components/flow/sources-screen';
 import { flowJson } from '@/lib/flow-api';
 import { mergeDatasets, type MergePreviewResult, type MergeReport } from '@/lib/dataset-data-ops';
 import { mergeUnmatchedReportLines } from '@/lib/merge-unmatched-report';
@@ -23,33 +23,88 @@ function columnLabel(column: JoinColumn): string {
   return label || column.name;
 }
 
-/** Match ID columns by label (never by code alone) for the Join files picker. */
+/** "Respondent ID (id)": the label to read and the name that is matched. A bare name when unlabelled. */
+export function columnDisplay(column: JoinColumn): string {
+  const label = String(column.label || '').trim();
+  return label && label.toLowerCase() !== column.name.toLowerCase()
+    ? `${label} (${column.name})`
+    : column.name;
+}
+
+function pairLabel(left: JoinColumn, right: JoinColumn): string {
+  const a = columnDisplay(left);
+  const b = columnDisplay(right);
+  if (a === b) return a;
+  // Same column name, one side unlabelled: the labelled side says it all.
+  if (left.name === right.name) {
+    if (a === left.name) return b;
+    if (b === right.name) return a;
+  }
+  return `${a} ↔ ${b}`;
+}
+
+/**
+ * Columns the two files share. Names are compared first (labels are only for reading); a column
+ * left over on both sides is then paired when its label reads the same.
+ */
 export function sharedIdOptions(
   left: JoinColumn[],
   right: JoinColumn[]
 ): { leftName: string; rightName: string; label: string }[] {
+  const nameKey = (column: JoinColumn) => column.name.trim().toLowerCase();
+  const labelKey = (column: JoinColumn) =>
+    String(column.label || '')
+      .trim()
+      .toLowerCase();
+  const options: { leftName: string; rightName: string; label: string }[] = [];
+  const usedLeft = new Set<string>();
+  const usedRight = new Set<string>();
+
+  const rightByName = new Map<string, JoinColumn>();
+  for (const column of right) {
+    const key = nameKey(column);
+    if (key && !rightByName.has(key)) rightByName.set(key, column);
+  }
+  for (const column of left) {
+    const match = rightByName.get(nameKey(column));
+    if (!match || usedLeft.has(column.name) || usedRight.has(match.name)) continue;
+    usedLeft.add(column.name);
+    usedRight.add(match.name);
+    options.push({ leftName: column.name, rightName: match.name, label: pairLabel(column, match) });
+  }
+
   const rightByLabel = new Map<string, JoinColumn>();
   for (const column of right) {
-    const key = columnLabel(column).toLowerCase();
-    if (!rightByLabel.has(key)) rightByLabel.set(key, column);
+    const key = labelKey(column);
+    if (key && !usedRight.has(column.name) && !rightByLabel.has(key)) rightByLabel.set(key, column);
   }
-  const options: { leftName: string; rightName: string; label: string }[] = [];
-  const seen = new Set<string>();
   for (const column of left) {
-    const key = columnLabel(column).toLowerCase();
-    const match = rightByLabel.get(key);
-    if (!match) continue;
-    if (seen.has(column.name)) continue;
-    seen.add(column.name);
-    const leftLabel = columnLabel(column);
-    const rightLabel = columnLabel(match);
-    options.push({
-      leftName: column.name,
-      rightName: match.name,
-      label: leftLabel === rightLabel ? leftLabel : `${leftLabel} ↔ ${rightLabel}`,
-    });
+    const key = labelKey(column);
+    const match = key ? rightByLabel.get(key) : undefined;
+    if (!match || usedLeft.has(column.name) || usedRight.has(match.name)) continue;
+    usedLeft.add(column.name);
+    usedRight.add(match.name);
+    options.push({ leftName: column.name, rightName: match.name, label: pairLabel(column, match) });
   }
   return options;
+}
+
+/** One distinct title per file for the pickers, so two versions of one upload never read alike. */
+export function joinFileTitles(files: SourceFile[]): string[] {
+  const titles = files.map(file => sourceVersionTitle(file));
+  const count = (list: string[], title: string) => list.filter(t => t === title).length;
+  const stamped = titles.map((title, index) => {
+    if (count(titles, title) < 2) return title;
+    const stamp = versionWhen(files[index].created_at || files[index].updated_at);
+    return stamp && !title.includes(stamp) ? `${title} · ${stamp}` : title;
+  });
+  const seen = new Map<string, number>();
+  return stamped.map(title => {
+    if (count(stamped, title) < 2) return title;
+    const n = (seen.get(title) || 0) + 1;
+    seen.set(title, n);
+    return n > 1 ? `${title} (${n})` : title;
+  });
 }
 
 /** "Respondent ID, Age band, Region and 21 more": the labels a file offers, never the codes. */
@@ -83,7 +138,7 @@ export function noSharedColumnHint(
 ): { title: string; detail: string; action: string } {
   return {
     title: 'No column is shared by both files',
-    detail: `Columns are matched by name. ${firstName} has ${joinColumnSummary(left)}. ${secondName} has ${joinColumnSummary(right)}.`,
+    detail: `Columns are matched by name, then by label. ${firstName} has ${joinColumnSummary(left)}. ${secondName} has ${joinColumnSummary(right)}.`,
     action:
       'Pick the column that identifies each respondent in both files above, or rename one of them in Details so the names match.',
   };
@@ -99,13 +154,7 @@ export function manualJoinKey(
   const a = left.find(column => column.name === leftName);
   const b = right.find(column => column.name === rightName);
   if (!a || !b) return null;
-  const leftLabel = columnLabel(a);
-  const rightLabel = columnLabel(b);
-  return {
-    leftName: a.name,
-    rightName: b.name,
-    label: leftLabel === rightLabel ? leftLabel : `${leftLabel} ↔ ${rightLabel}`,
-  };
+  return { leftName: a.name, rightName: b.name, label: pairLabel(a, b) };
 }
 
 /**
@@ -169,9 +218,10 @@ export function JoinFiles({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fileIdKey]);
 
-  const fileOptions = files.map(file => ({
+  const fileTitles = joinFileTitles(files);
+  const fileOptions = files.map((file, index) => ({
     value: datasetRowId(file),
-    label: sourceFileName(file),
+    label: fileTitles[index],
   }));
 
   useEffect(() => {
@@ -306,8 +356,8 @@ export function JoinFiles({
   const canPreview = Boolean(leftId && rightId && selectedKey && leftId !== rightId);
   const lines = report ? mergeUnmatchedReportLines(report, true) : [];
   const fileName = (id: string) => {
-    const row = files.find(file => datasetRowId(file) === id);
-    return row ? sourceFileName(row) : 'The file';
+    const index = files.findIndex(file => datasetRowId(file) === id);
+    return index >= 0 ? fileTitles[index] : 'The file';
   };
   const noSharedHint = noSharedColumnHint(
     fileName(leftId),
@@ -328,6 +378,7 @@ export function JoinFiles({
       <div className="flow-stack sources-join">
         <ChoiceSelect
           aria-label="First file"
+          noun="file"
           value={leftId}
           onValueChange={value => {
             setLeftId(value);
@@ -337,6 +388,7 @@ export function JoinFiles({
         />
         <ChoiceSelect
           aria-label="Second file"
+          noun="file"
           value={rightId}
           onValueChange={setRightId}
           options={fileOptions.filter(option => option.value !== leftId)}
@@ -359,7 +411,7 @@ export function JoinFiles({
                 onValueChange={setManualLeft}
                 options={(leftColumns || []).map(column => ({
                   value: column.name,
-                  label: columnLabel(column),
+                  label: columnDisplay(column),
                 }))}
                 placeholder="Column in first file"
               />
@@ -369,7 +421,7 @@ export function JoinFiles({
                 onValueChange={setManualRight}
                 options={(rightColumns || []).map(column => ({
                   value: column.name,
-                  label: columnLabel(column),
+                  label: columnDisplay(column),
                 }))}
                 placeholder="Column in second file"
               />

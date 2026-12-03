@@ -4,6 +4,7 @@ import {
   bannerBookMembershipIds,
   DEFAULT_EXCEL_OPTIONS,
   deckBatchPayload,
+  deckButtonLabel,
   defaultPickedGroups,
   isSmallGroup,
   makeCopiesLabel,
@@ -821,4 +822,39 @@ describe('Excel export options', () => {
       }
     }
   );
+});
+
+describe('deckButtonLabel', () => {
+  const base = { loading: false, selectedPages: 0, totalPages: 0, chosenTables: 0, totalTables: 0 };
+
+  it('counts the Report pages that are ticked out of all of them', () => {
+    expect(deckButtonLabel({ ...base, selectedPages: 19, totalPages: 19 })).toBe(
+      'Export .pptx · 19 of 19 pages'
+    );
+    expect(deckButtonLabel({ ...base, selectedPages: 3, totalPages: 12 })).toBe(
+      'Export .pptx · 3 of 12 pages'
+    );
+    expect(deckButtonLabel({ ...base, selectedPages: 0, totalPages: 7 })).toBe(
+      'Export .pptx · 0 of 7 pages'
+    );
+    expect(deckButtonLabel({ ...base, selectedPages: 1, totalPages: 1 })).toBe(
+      'Export .pptx · 1 of 1 page'
+    );
+  });
+
+  it('counts the listed findings when the Report has no pages', () => {
+    expect(deckButtonLabel({ ...base, chosenTables: 3, totalTables: 3 })).toBe(
+      'Export .pptx · 3 of 3 items'
+    );
+    expect(deckButtonLabel({ ...base, chosenTables: 1, totalTables: 4 })).toBe(
+      'Export .pptx · 1 of 4 items'
+    );
+  });
+
+  it('never shows 0 of 0, and shows no count while the Report is still being read', () => {
+    expect(deckButtonLabel(base)).toBe('Export .pptx');
+    expect(deckButtonLabel({ ...base, loading: true, chosenTables: 3, totalTables: 3 })).toBe(
+      'Export .pptx'
+    );
+  });
 });

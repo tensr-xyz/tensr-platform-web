@@ -5,6 +5,7 @@ export function chartBuilderParameters(input: {
   y: string;
   weightColumn: string | null;
   errorBars: string;
+  labelColumn?: string | null;
   filters: { id: string; operator: unknown; value: unknown }[];
 }): Record<string, unknown> {
   return {
@@ -13,6 +14,7 @@ export function chartBuilderParameters(input: {
     chart_type: input.kind,
     weight_column: input.weightColumn,
     error_bars: input.errorBars,
+    ...(input.labelColumn ? { label_column: input.labelColumn } : {}),
     filters: input.filters,
   };
 }

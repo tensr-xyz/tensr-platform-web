@@ -122,6 +122,21 @@ export function useProjectSessions(projectId: string | undefined | null) {
   });
 }
 
+/** One file's stored Report, through the same cache the Report tab reads. */
+export function fetchReportDocument(
+  client: QueryClient,
+  datasetId: string
+): Promise<ReportDocumentPayload> {
+  return client.fetchQuery({
+    queryKey: projectQueryKeys.reportDocument(datasetId),
+    queryFn: () =>
+      flowJson<ReportDocumentPayload>(`/datasets/${datasetId}/report/document`, {
+        signal: AbortSignal.timeout(15000),
+      }),
+    staleTime: PROJECT_STALE_MS.report,
+  });
+}
+
 export function useReportDocument(datasetId: string | undefined | null) {
   return useQuery({
     queryKey: projectQueryKeys.reportDocument(datasetId || ''),
@@ -711,6 +726,18 @@ export function ensureProjectDetail(
     queryKey: projectQueryKeys.detail(projectId),
     queryFn: () => fetchProjectDetail(projectId),
     staleTime: PROJECT_STALE_MS.details,
+  });
+}
+
+/** Read /api/projects/:id again, skipping the cache, after a version is saved or undone. */
+export function refreshProjectDetail(
+  client: QueryClient,
+  projectId: string
+): Promise<ProjectDetailPayload> {
+  return client.fetchQuery({
+    queryKey: projectQueryKeys.detail(projectId),
+    queryFn: () => fetchProjectDetail(projectId),
+    staleTime: 0,
   });
 }
 

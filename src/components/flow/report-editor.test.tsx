@@ -970,6 +970,55 @@ describe('ReportEditor formatting', () => {
       );
     });
 
+    it('shows a floating toolbar next to the selection and acts on it', async () => {
+      const page = await ready();
+      expect(screen.queryByTestId('report-editor-floating-bar')).toBeNull();
+      fireEvent.click(screen.getByText('Second box'));
+      const bar = await screen.findByRole('toolbar', { name: 'Selected objects' });
+      expect(page.contains(bar)).toBe(true);
+      // Align needs two objects.
+      expect(
+        (within(bar).getByRole('button', { name: /Align/ }) as HTMLButtonElement).disabled
+      ).toBe(true);
+      fireEvent.click(within(bar).getByRole('button', { name: 'Duplicate' }));
+      await waitFor(() => expect(within(page).getAllByText('Second box').length).toBe(2));
+      // The copy is the selection now, and the bar follows it.
+      expect(screen.getByRole('toolbar', { name: 'Selected objects' })).toBeTruthy();
+      fireEvent.click(
+        within(screen.getByRole('toolbar', { name: 'Selected objects' })).getByRole('button', {
+          name: 'Delete',
+        })
+      );
+      await waitFor(() => expect(within(page).getAllByText('Second box').length).toBe(1));
+      expect(screen.queryByTestId('report-editor-floating-bar')).toBeNull();
+    });
+
+    it('hides the floating toolbar for hidden objects and on a click outside', async () => {
+      const page = await ready();
+      fireEvent.click(screen.getByText('Second box'));
+      const bar = await screen.findByRole('toolbar', { name: 'Selected objects' });
+      fireEvent.click(within(bar).getByRole('button', { name: 'Hide' }));
+      await waitFor(() => expect(within(page).queryByText('Second box')).toBeNull());
+      expect(screen.queryByTestId('report-editor-floating-bar')).toBeNull();
+      fireEvent.click(screen.getByText('Awareness is up'));
+      expect(await screen.findByTestId('report-editor-floating-bar')).toBeTruthy();
+      fireEvent.click(page);
+      await waitFor(() => expect(screen.queryByTestId('report-editor-floating-bar')).toBeNull());
+    });
+
+    it('turns Align on when several objects are selected', async () => {
+      await ready();
+      fireEvent.click(screen.getByText('Awareness is up'));
+      pointer(objectEl('Second box'), 'pointerdown', { clientX: 10, clientY: 10, shiftKey: true });
+      pointer(window, 'pointerup', { clientX: 10, clientY: 10 });
+      const bar = await screen.findByRole('toolbar', { name: 'Selected objects' });
+      await waitFor(() =>
+        expect(
+          (within(bar).getByRole('button', { name: /Align/ }) as HTMLButtonElement).disabled
+        ).toBe(false)
+      );
+    });
+
     it('ignores shortcuts while typing in a field', async () => {
       const page = await ready();
       fireEvent.click(screen.getByText('Second box'));

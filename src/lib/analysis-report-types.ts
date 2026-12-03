@@ -231,6 +231,23 @@ export type AnalysisReportChart =
       nodes: { id: string; name: string }[];
       links: { source: string; target: string; value: number }[];
     } & ChartAxisHints)
+  | ({
+      kind: 'bump';
+      title: string;
+      x_label: string;
+      y_label: string;
+      /** Periods left to right, already in time order. */
+      periods: string[];
+      /** ranks[i] is the rank (1 = best) in periods[i]; null when the item is absent that period. */
+      series: { name: string; ranks: (number | null)[]; values?: (number | null)[] }[];
+    } & ChartAxisHints)
+  | ({
+      kind: 'venn';
+      title: string;
+      /** Two sets. Circle geometry is in a unit space where the larger circle has radius 1. */
+      sets: { label: string; value: number; cx: number; cy: number; r: number }[];
+      regions: { only_a: number; both: number; only_b: number; neither: number };
+    } & ChartAxisHints)
   | {
       kind: 'path_diagram';
       title: string;

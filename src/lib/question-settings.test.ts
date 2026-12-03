@@ -1,15 +1,20 @@
 import {
   answerRows,
+  applyPastedLabels,
   codeKey,
   combineEdit,
   flattenEdit,
   hasValueAttributeEdit,
   isGridStructure,
+  pasteSummary,
+  rankingBaseNote,
+  rankingRows,
   restructureProblem,
   splitEdit,
   structureEdit,
   unlabelledCount,
   valueAttributeEdit,
+  type AnswerRow,
 } from '@/lib/question-settings';
 
 describe('answerRows', () => {
@@ -162,5 +167,91 @@ describe('set edits', () => {
     expect(codeKey('3.0')).toBe('3');
     expect(codeKey(' 12 ')).toBe('12');
     expect(codeKey('3.5')).toBe('3.5');
+  });
+});
+
+describe('pasted labels', () => {
+  const rows = (): AnswerRow[] => [
+    { code: '1', label: 'Old one', people: 10, missing: false },
+    { code: '2', label: '', people: 7, missing: false },
+    { code: '99', label: 'Skipped', people: 2, missing: true },
+  ];
+
+  it.each([
+    [
+      'names some answers',
+      { changes: [{ field: 'value_label', code: '1', after: 'Low' }] },
+      ['Low', '', 'Skipped'],
+    ],
+    [
+      'names every answer, with stray spacing and a float code',
+      {
+        changes: [
+          { field: 'value_label', code: '1.0', after: '  Low  ' },
+          { field: 'value_label', code: '2', after: 'Mid   point' },
+          { field: 'value_label', code: '99', after: 'No answer' },
+        ],
+      },
+      ['Low', 'Mid point', 'No answer'],
+    ],
+    ['reads nothing', { changes: [], unmatched: [{ code: '7' }] }, ['Old one', '', 'Skipped']],
+    ['has no result', null, ['Old one', '', 'Skipped']],
+  ])('applies a paste that %s', (_name, result, labels) => {
+    expect(applyPastedLabels(rows(), result).map(row => row.label)).toEqual(labels);
+  });
+
+  it('never touches the missing flags or the head counts', () => {
+    const next = applyPastedLabels(rows(), {
+      changes: [{ field: 'value_label', code: '99', after: 'No answer' }],
+    });
+    expect(next[2]).toMatchObject({ missing: true, people: 2 });
+  });
+
+  it.each([
+    [
+      { changes: [{ field: 'value_label' }, { field: 'value_label' }] },
+      '2 labels read from your paste.',
+    ],
+    [{ changes: [{ field: 'value_label' }] }, '1 label read from your paste.'],
+    [{ changes: [], unmatched: [{}, {}], unread: ['x'] }, 'No new labels in your paste.'],
+  ])('says what a paste did', (result, start) => {
+    expect(pasteSummary(result)).toContain(start);
+  });
+
+  it('counts lines that were not read without listing codes', () => {
+    const text = pasteSummary({ changes: [], unmatched: [{ code: '7' }], unread: ['a', 'b'] });
+    expect(text).toContain('1 line names an answer this question does not have.');
+    expect(text).toContain('2 lines could not be read.');
+    expect(text).not.toMatch(/\b7\b/);
+  });
+});
+
+describe('ranking summary rows', () => {
+  it.each([
+    [
+      'rounds the average to one decimal and shares to whole percents',
+      { rows: [{ label: 'Alpha', average_rank: 1.2345, top_1: 49.6, top_2: 80.2, top_3: 100 }] },
+      [{ label: 'Alpha', average: '1.2', first: '50%', topTwo: '80%', topThree: '100%' }],
+    ],
+    [
+      'shows a dash where nobody ranked the item and falls back to the column name',
+      { rows: [{ column: 'rk_c', average_rank: null, top_1: null, top_2: null, top_3: null }] },
+      [{ label: 'rk_c', average: '–', first: '–', topTwo: '–', topThree: '–' }],
+    ],
+    ['has no rows', {}, []],
+    ['has no payload', null, []],
+  ])('%s', (_name, payload, expected) => {
+    expect(rankingRows(payload)).toEqual(expected);
+  });
+
+  it.each([
+    [{ base_n: 0 }, 'Nobody has ranked these items yet.'],
+    [{ base_n: 1 }, 'Base: 1 person who ranked at least one item.'],
+    [
+      { base_n: 1200, weighted: true },
+      'Weighted. Base: 1,200 people who ranked at least one item.',
+    ],
+  ])('describes the base', (payload, expected) => {
+    expect(rankingBaseNote(payload)).toContain(expected);
   });
 });

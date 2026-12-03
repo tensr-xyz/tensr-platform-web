@@ -75,6 +75,61 @@ export function valueAttributeEdit(before: AnswerRow[], after: AnswerRow[]): Val
   return edit;
 }
 
+export type PasteResult = {
+  changes?: { field?: string; code?: string; after?: string }[];
+  unmatched?: { code?: string }[];
+  unread?: string[];
+};
+
+/** Put labels read from a paste onto the answer rows. Rows the paste did not name stay as they are. */
+export function applyPastedLabels(
+  rows: AnswerRow[],
+  result: PasteResult | null | undefined
+): AnswerRow[] {
+  const pasted = new Map<string, string>();
+  for (const change of result?.changes || []) {
+    if (change.field && change.field !== 'value_label') continue;
+    const label = String(change.after ?? '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (change.code !== undefined && label) pasted.set(codeKey(change.code), label);
+  }
+  if (!pasted.size) return rows;
+  return rows.map(row =>
+    pasted.has(row.code) ? { ...row, label: pasted.get(row.code) as string } : row
+  );
+}
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/** What a paste did, in words. Never lists codes. */
+export function pasteSummary(result: PasteResult | null | undefined): string {
+  const read = (result?.changes || []).filter(
+    item => !item.field || item.field === 'value_label'
+  ).length;
+  const unmatched = (result?.unmatched || []).length;
+  const unread = (result?.unread || []).length;
+  const parts: string[] = [];
+  parts.push(
+    read
+      ? `${plural(read, 'label', 'labels')} read from your paste.`
+      : 'No new labels in your paste.'
+  );
+  if (unmatched) {
+    parts.push(
+      `${plural(unmatched, 'line names', 'lines name')} an answer this question does not have.`
+    );
+  }
+  if (unread) {
+    parts.push(
+      `${plural(unread, 'line', 'lines')} could not be read. Use one answer per line, code then label.`
+    );
+  }
+  return parts.join(' ');
+}
+
 export function hasValueAttributeEdit(edit: ValueAttributeEdit): boolean {
   return (
     Object.keys(edit.labels).length > 0 || edit.missing.length > 0 || edit.not_missing.length > 0
@@ -147,4 +202,49 @@ export function restructureProblem(
   if (state.picked.length < 1) return 'Pick at least one other question to combine with.';
   if (!state.name.trim()) return 'Name the combined question.';
   return '';
+}
+
+export type RankingPayload = {
+  rows?: {
+    column?: string;
+    label?: string;
+    average_rank?: number | null;
+    ranked_n?: number;
+    top_1?: number | null;
+    top_2?: number | null;
+    top_3?: number | null;
+  }[];
+  base_n?: number;
+  weighted?: boolean;
+  note?: string;
+};
+
+export type RankingRow = {
+  label: string;
+  average: string;
+  first: string;
+  topTwo: string;
+  topThree: string;
+};
+
+/** Average rank to one decimal and shares as whole percents. A dash where nobody ranked the item. */
+export function rankingRows(payload: RankingPayload | null | undefined): RankingRow[] {
+  const average = (value: number | null | undefined) =>
+    typeof value === 'number' && Number.isFinite(value) ? value.toFixed(1) : '–';
+  const share = (value: number | null | undefined) =>
+    typeof value === 'number' && Number.isFinite(value) ? `${Math.round(value)}%` : '–';
+  return (payload?.rows || []).map(row => ({
+    label: String(row.label || row.column || '').trim() || 'Item',
+    average: average(row.average_rank),
+    first: share(row.top_1),
+    topTwo: share(row.top_2),
+    topThree: share(row.top_3),
+  }));
+}
+
+export function rankingBaseNote(payload: RankingPayload | null | undefined): string {
+  const base = Number(payload?.base_n || 0);
+  if (!base) return 'Nobody has ranked these items yet.';
+  const people = `${base.toLocaleString()} ${base === 1 ? 'person' : 'people'}`;
+  return `${payload?.weighted ? 'Weighted. ' : ''}Base: ${people} who ranked at least one item. 1 is best, so a lower average rank is preferred.`;
 }

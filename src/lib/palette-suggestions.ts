@@ -30,10 +30,19 @@ const SUGGESTION_SPECS_BY_KIND: Record<PaletteColumnKind, readonly SuggestionSpe
     { label: 'Descriptives', menuName: 'Descriptives' },
     { label: 'Rank Cases', menuName: 'Rank Cases' },
   ],
-  categorical: [
+  // Ordered rating (Paper 10d): top-2 box first.
+  ordinal: [
     { label: 'Top-2 box', askTop2: true },
     { label: 'Crosstab by a banner', menuName: 'Custom Tables' },
     { label: 'Driver Analysis', menuName: 'Driver Analysis' },
+    { label: 'Frequencies', menuName: 'Frequencies' },
+  ],
+  // Unordered categories: counts, crosstab, combine categories, then a significance test.
+  categorical: [
+    { label: 'Frequencies', menuName: 'Frequencies' },
+    { label: 'Crosstab by a banner', menuName: 'Custom Tables' },
+    { label: 'Combine categories', menuName: 'Recode Variables' },
+    { label: 'Chi-square', menuName: 'Chi-square' },
   ],
   text: [
     { label: 'Frequencies', menuName: 'Frequencies' },

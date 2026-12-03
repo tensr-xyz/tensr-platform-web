@@ -18,6 +18,7 @@ import {
   valuesLookLikeDatetime,
   withExtraPadB,
 } from '@/utils/chart-axis';
+import { placeLabels } from '@/utils/chart-labels';
 import { resolveSeriesColors, type ChartStylePreset } from '@/lib/chart-theme';
 
 export type ReportChartProps = {
@@ -523,12 +524,36 @@ function ChartBody({
       : xTicks;
     // Cluster scatters colour by group + legend. Sparse maps keep point labels.
     const drawPointLabels = !colourByGroup;
+    const pointLabelSize = scatterLayout.density === 'comfortable' ? 11 : 10;
+    const placedLabels = drawPointLabels
+      ? placeLabels(
+          pts.map(p => ({
+            x: scatterSx(p.x),
+            y: sy(p.y),
+            r: pointRadius('weight' in p ? p.weight : undefined),
+            text: 'label' in p && p.label ? p.label : '',
+          })),
+          {
+            left: scatterLayout.padL,
+            top: scatterLayout.padT,
+            right: scatterLayout.padL + scatterLayout.plotW,
+            bottom: scatterLayout.padT + scatterLayout.plotH,
+          },
+          pointLabelSize
+        )
+      : [];
+    const labelledCount = pts.filter(p => 'label' in p && p.label).length;
+    const hiddenLabels = placedLabels.filter(
+      (placed, index) => placed === null && 'label' in pts[index]! && pts[index]!.label
+    ).length;
 
     return (
       <svg
         data-chart-kind={chart.kind}
         data-point-size={sizedByWeight ? 'weight' : undefined}
         data-scatter-groups={colourByGroup ? String(groups.length) : undefined}
+        data-labels-shown={labelledCount ? String(labelledCount - hiddenLabels) : undefined}
+        data-labels-hidden={hiddenLabels ? String(hiddenLabels) : undefined}
         viewBox={`0 0 ${scatterLayout.width} ${scatterLayout.height}`}
         className="h-auto w-full max-w-full"
         aria-hidden
@@ -572,12 +597,14 @@ function ChartBody({
                 strokeWidth={sizedByWeight ? 0.5 : undefined}
                 opacity={fill ? 0.85 : undefined}
               />
-              {drawPointLabels && 'label' in p && p.label ? (
+              {drawPointLabels && 'label' in p && p.label && placedLabels[i] ? (
                 <text
-                  x={scatterSx(p.x) + 6}
-                  y={sy(p.y) - 4}
+                  data-point-label={p.label}
+                  x={placedLabels[i]!.x}
+                  y={placedLabels[i]!.y}
+                  textAnchor={placedLabels[i]!.anchor}
                   fill="#3f3f46"
-                  style={{ fontSize: scatterLayout.density === 'comfortable' ? 11 : 10 }}
+                  style={{ fontSize: pointLabelSize }}
                 >
                   {p.label}
                 </text>
@@ -600,6 +627,18 @@ function ChartBody({
           xAxisLabel={chart.x_label}
           yAxisLabel={chart.y_label}
         />
+        {hiddenLabels > 0 ? (
+          <text
+            data-chart-footnote="labels-left-off"
+            x={scatterLayout.padL + scatterLayout.plotW}
+            y={scatterLayout.padT - 4}
+            textAnchor="end"
+            fill="#71717a"
+            style={{ fontSize: scatterLayout.fontSize }}
+          >
+            {`${hiddenLabels} ${hiddenLabels === 1 ? 'label' : 'labels'} left off to avoid overlap`}
+          </text>
+        ) : null}
         {colourByGroup ? (
           <g
             transform={`translate(${scatterLayout.padL + scatterLayout.plotW + 10} ${scatterLayout.padT + 4})`}
@@ -1672,6 +1711,275 @@ function ChartBody({
             </g>
           );
         })}
+      </svg>
+    );
+  }
+
+  if (chart.kind === 'bump') {
+    const layout = baseLayout;
+    const W = layout.width;
+    const comfortable = layout.density === 'comfortable';
+    const periods = chart.periods;
+    const series = chart.series.filter(item => item.ranks.some(rank => rank !== null));
+    const H = Math.max(layout.height, comfortable ? 340 : 240);
+    if (!periods.length || !series.length) {
+      return (
+        <svg
+          data-chart-kind="bump"
+          viewBox={`0 0 ${W} ${H}`}
+          className="h-auto w-full max-w-full"
+          aria-hidden
+        >
+          <ChartTitle layout={{ ...layout, height: H }} title={chart.title} />
+        </svg>
+      );
+    }
+    const gutterR = comfortable ? 130 : 96;
+    const padL = comfortable ? 40 : 30;
+    const padT = layout.titleSize + (comfortable ? 24 : 16);
+    const padB = comfortable ? 44 : 34;
+    const plotW = Math.max(40, W - padL - gutterR);
+    const plotH = Math.max(40, H - padT - padB);
+    const maxRank = Math.max(
+      series.length,
+      ...series.flatMap(item => item.ranks.filter((rank): rank is number => rank !== null))
+    );
+    const sx = (index: number) =>
+      periods.length === 1 ? padL + plotW / 2 : padL + (plotW * index) / (periods.length - 1);
+    const sy = (rank: number) =>
+      maxRank === 1 ? padT + plotH / 2 : padT + (plotH * (rank - 1)) / (maxRank - 1);
+    const dot = comfortable ? 9 : 7;
+    const labelChars = comfortable ? 18 : 13;
+    const periodStep = Math.max(
+      1,
+      Math.ceil(periods.length / Math.max(2, Math.floor(plotW / (layout.fontSize * 6))))
+    );
+
+    return (
+      <svg
+        data-chart-kind="bump"
+        viewBox={`0 0 ${W} ${H}`}
+        className="h-auto w-full max-w-full"
+        aria-hidden
+      >
+        <ChartTitle layout={{ ...layout, height: H }} title={chart.title} />
+        {Array.from({ length: maxRank }, (_, i) => i + 1).map(rank => (
+          <g key={`rank-${rank}`}>
+            <line
+              x1={padL}
+              x2={padL + plotW}
+              y1={sy(rank)}
+              y2={sy(rank)}
+              stroke="#e4e4e7"
+              strokeDasharray="2 4"
+            />
+            <text
+              x={padL - 12}
+              y={sy(rank) + layout.fontSize * 0.35}
+              textAnchor="end"
+              fill="#71717a"
+              style={{ fontSize: layout.fontSize }}
+            >
+              {rank}
+            </text>
+          </g>
+        ))}
+        {periods.map((period, index) =>
+          index % periodStep === 0 || index === periods.length - 1 ? (
+            <text
+              key={`period-${index}`}
+              x={sx(index)}
+              y={H - padB + layout.fontSize + 8}
+              textAnchor="middle"
+              fill="#52525b"
+              style={{ fontSize: layout.fontSize }}
+            >
+              {truncateLabel(period, 12)}
+            </text>
+          ) : null
+        )}
+        {series.map((item, seriesIndex) => {
+          const colour = seriesFill[seriesIndex % seriesFill.length];
+          const segments: { x: number; y: number }[][] = [];
+          let current: { x: number; y: number }[] = [];
+          item.ranks.forEach((rank, index) => {
+            if (rank === null) {
+              if (current.length) segments.push(current);
+              current = [];
+              return;
+            }
+            current.push({ x: sx(index), y: sy(rank) });
+          });
+          if (current.length) segments.push(current);
+          let lastIndex = -1;
+          item.ranks.forEach((rank, index) => {
+            if (rank !== null) lastIndex = index;
+          });
+          const lastRank = lastIndex >= 0 ? item.ranks[lastIndex] : null;
+          return (
+            <g key={item.name} data-bump-series={item.name}>
+              {segments.map((points, segmentIndex) =>
+                points.length > 1 ? (
+                  <polyline
+                    key={segmentIndex}
+                    fill="none"
+                    stroke={colour}
+                    strokeWidth={comfortable ? 3.5 : 2.5}
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                    opacity={0.85}
+                    points={points.map(point => `${point.x},${point.y}`).join(' ')}
+                  />
+                ) : null
+              )}
+              {item.ranks.map((rank, index) =>
+                rank === null ? null : (
+                  <g key={index}>
+                    <circle cx={sx(index)} cy={sy(rank)} r={dot} fill={colour} />
+                    <text
+                      x={sx(index)}
+                      y={sy(rank) + (comfortable ? 3.5 : 3)}
+                      textAnchor="middle"
+                      fill="#fff"
+                      style={{ fontSize: comfortable ? 10 : 8, fontWeight: 600 }}
+                    >
+                      {rank}
+                    </text>
+                  </g>
+                )
+              )}
+              {lastRank !== null && lastIndex >= 0 ? (
+                <text
+                  x={sx(lastIndex) + dot + 6}
+                  y={sy(lastRank) + layout.fontSize * 0.35}
+                  fill="#3f3f46"
+                  style={{ fontSize: layout.fontSize }}
+                >
+                  {truncateLabel(item.name, labelChars)}
+                </text>
+              ) : null}
+            </g>
+          );
+        })}
+      </svg>
+    );
+  }
+
+  if (chart.kind === 'venn') {
+    const layout = baseLayout;
+    const W = layout.width;
+    const comfortable = layout.density === 'comfortable';
+    const H = Math.max(layout.height, comfortable ? 320 : 230);
+    const [a, b] = chart.sets;
+    const regionTotal = chart.regions.only_a + chart.regions.both + chart.regions.only_b;
+    if (!a || !b || regionTotal <= 0) {
+      return (
+        <svg
+          data-chart-kind="venn"
+          viewBox={`0 0 ${W} ${H}`}
+          className="h-auto w-full max-w-full"
+          aria-hidden
+        >
+          <ChartTitle layout={{ ...layout, height: H }} title={chart.title} />
+        </svg>
+      );
+    }
+    const padT = layout.titleSize + (comfortable ? 34 : 28);
+    const padB = comfortable ? 34 : 26;
+    const minX = Math.min(a.cx - a.r, b.cx - b.r);
+    const maxX = Math.max(a.cx + a.r, b.cx + b.r);
+    const spanY = 2 * Math.max(a.r, b.r) || 1;
+    const availW = W - 2 * (comfortable ? 48 : 32);
+    const availH = H - padT - padB;
+    const scale = Math.min(availW / (maxX - minX || 1), availH / spanY);
+    const originX = W / 2 - ((minX + maxX) / 2) * scale;
+    const originY = padT + availH / 2;
+    const px = (v: number) => originX + v * scale;
+    const lensL = Math.max(a.cx - a.r, b.cx - b.r);
+    const lensR = Math.min(a.cx + a.r, b.cx + b.r);
+    const onlyAx = ((a.cx - a.r + lensL) / 2) * scale + originX;
+    const onlyBx = ((lensR + b.cx + b.r) / 2) * scale + originX;
+    const bothX = ((lensL + lensR) / 2) * scale + originX;
+    const fmt = (value: number) =>
+      Number.isInteger(value) ? value.toLocaleString('en-US') : value.toFixed(1);
+    const regionText = (x: number, value: number, key: string, show: boolean) =>
+      show ? (
+        <text
+          key={key}
+          data-venn-region={key}
+          x={x}
+          y={originY + layout.fontSize * 0.35}
+          textAnchor="middle"
+          fill="#27272a"
+          style={{ fontSize: layout.fontSize + 1, fontWeight: 600 }}
+        >
+          {fmt(value)}
+        </text>
+      ) : null;
+    return (
+      <svg
+        data-chart-kind="venn"
+        viewBox={`0 0 ${W} ${H}`}
+        className="h-auto w-full max-w-full"
+        aria-hidden
+      >
+        <ChartTitle layout={{ ...layout, height: H }} title={chart.title} />
+        <circle
+          cx={px(a.cx)}
+          cy={originY}
+          r={a.r * scale}
+          fill={seriesFill[0]}
+          fillOpacity={0.45}
+          stroke={seriesFill[0]}
+        />
+        <circle
+          cx={px(b.cx)}
+          cy={originY}
+          r={b.r * scale}
+          fill={seriesFill[1 % seriesFill.length]}
+          fillOpacity={0.45}
+          stroke={seriesFill[1 % seriesFill.length]}
+        />
+        {regionText(
+          onlyAx,
+          chart.regions.only_a,
+          'only_a',
+          lensL - (a.cx - a.r) > 0.12 && chart.regions.only_a > 0
+        )}
+        {regionText(bothX, chart.regions.both, 'both', chart.regions.both > 0)}
+        {regionText(
+          onlyBx,
+          chart.regions.only_b,
+          'only_b',
+          b.cx + b.r - lensR > 0.12 && chart.regions.only_b > 0
+        )}
+        <text
+          x={px(a.cx)}
+          y={originY - a.r * scale - 8}
+          textAnchor="middle"
+          fill="#3f3f46"
+          style={{ fontSize: layout.fontSize, fontWeight: 600 }}
+        >
+          {truncateLabel(a.label, comfortable ? 28 : 20)}
+        </text>
+        <text
+          x={px(b.cx)}
+          y={originY - b.r * scale - 8}
+          textAnchor="middle"
+          fill="#3f3f46"
+          style={{ fontSize: layout.fontSize, fontWeight: 600 }}
+        >
+          {truncateLabel(b.label, comfortable ? 28 : 20)}
+        </text>
+        <text
+          x={W / 2}
+          y={H - 8}
+          textAnchor="middle"
+          fill="#71717a"
+          style={{ fontSize: layout.fontSize }}
+        >
+          {`Neither: ${fmt(chart.regions.neither)}`}
+        </text>
       </svg>
     );
   }

@@ -80,3 +80,17 @@ export function sentContextLabels(fileName: string | null | undefined): string[]
   const name = (fileName || '').trim();
   return name ? [name] : [];
 }
+
+/**
+ * What a message went out with, for the line under it: the open file, then the
+ * model and effort when the workspace offers a choice (TEN-174).
+ */
+export function sentWithLabels(
+  fileName: string | null | undefined,
+  choices: ModelChoices | null,
+  pick: { model?: string | null; effort?: string | null }
+): string[] {
+  const labels = sentContextLabels(fileName);
+  if (hasModelChoice(choices)) labels.push(modelButtonLabel(choices, pick));
+  return labels;
+}

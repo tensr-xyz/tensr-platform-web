@@ -1,6 +1,6 @@
 'use client';
 
-import { saveProjectOutputStyle } from '@/lib/output-preferences';
+import { chosenOutputStyle, saveProjectOutputStyle } from '@/lib/output-preferences';
 import {
   outputStyleSwitchedNote,
   parseOutputStyleQualifier,
@@ -19,6 +19,7 @@ import {
   hasModelChoice,
   loadModelChoices,
   sentContextLabels,
+  sentWithLabels,
   validChoice,
   type ModelChoices,
 } from '@/lib/model-choice';
@@ -326,6 +327,22 @@ function reportPagesFromResult(result: AgentLoopResponse): number {
   return 0;
 }
 
+/** The pills under a sent message: what it went out with (TEN-174). */
+function SentWithLine({ labels }: { labels: string[] }) {
+  const shown = labels.filter(Boolean);
+  if (!shown.length) return null;
+  return (
+    <div className="chat-files chat-sent-line" aria-label="Sent with this message">
+      <span className="chat-sent-label">Sent with</span>
+      {shown.map(name => (
+        <span key={name} className="chat-file chat-sent-pill">
+          {name}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 export function useAgentThread({
   projectId,
   datasetId,
@@ -340,6 +357,13 @@ export function useAgentThread({
 }: AgentThreadOptions) {
   const [question, setQuestion] = useState('');
   const [sent, setSent] = useState('');
+  // TEN-174: what the latest message went out with, shown as pills under it.
+  const [sentContext, setSentContext] = useState<{ labels: string[]; recipeId: string | null }>({
+    labels: [],
+    recipeId: null,
+  });
+  const sentContextRef = useRef(sentContext);
+  sentContextRef.current = sentContext;
   const [past, setPast] = useState<ChatExchange[]>([]);
   const [mode, setMode] = useState<Mode>('agent');
   const [answer, setAnswer] = useState('');
@@ -654,6 +678,8 @@ export function useAgentThread({
           sentRef.current
             ? {
                 user: sentRef.current,
+                sentWith: sentContextRef.current.labels,
+                recipeId: sentContextRef.current.recipeId,
                 note: noteRef.current,
                 answer: answerRef.current,
                 toolResults: toolResultsRef.current,
@@ -662,6 +688,14 @@ export function useAgentThread({
         )
       );
       setSent(text);
+      setSentContext({
+        labels: sentWithLabels(
+          datasetId ? rememberedFileName(datasetId) : '',
+          modelChoicesRef.current,
+          modelPickRef.current
+        ),
+        recipeId: turnRecipeId,
+      });
       setAttachedNote(
         [
           turnFiles.length ? `Attached: ${turnFiles.map(item => item.filename).join(', ')}` : '',
@@ -867,6 +901,8 @@ export function useAgentThread({
           attachments: turnFiles,
           agentVersion: 'v2',
           recipeId: turnRecipeId,
+          // A style asked for here, else the one chosen for the project. None when nobody chose.
+          outputStyle: styleQualified?.style ?? chosenOutputStyle(projectId || null),
           ...turnModelPick(),
           sessionId: sessionRef.current,
           // Wide banners often exceed two minutes; keep the stream open (TEN-242).
@@ -1255,6 +1291,7 @@ export function useAgentThread({
     rememberChat(null);
     setPast([]);
     setSent('');
+    setSentContext({ labels: [], recipeId: null });
     setAttachedNote('');
     setAnswer('');
     setNextSteps([]);
@@ -1279,6 +1316,7 @@ export function useAgentThread({
     rememberChat(null);
     setPast([]);
     setSent('');
+    setSentContext({ labels: [], recipeId: null });
     setAttachedNote('');
     setAnswer('');
     setPlan(null);
@@ -1385,6 +1423,7 @@ export function useAgentThread({
           shown(() => {
             setPast(last ? exchanges.slice(0, -1) : exchanges);
             setSent(last?.user || '');
+            setSentContext({ labels: [], recipeId: null });
             setAttachedNote('');
             setAnswer(pending ? '' : restoredAnswer);
             if (!questionRef.current && projectId) {
@@ -1663,6 +1702,7 @@ export function useAgentThread({
     modelChoices,
     modelPick,
     setModelPick,
+    sentContext,
     recipePick,
     setRecipePick,
     attachError,
@@ -1934,6 +1974,9 @@ export function AgentThreadColumn({
                 {item.user}
                 {item.note ? <div className="flow-muted">{item.note}</div> : null}
               </div>
+              <SentWithLine
+                labels={[...(item.sentWith || []), ...recipeSentLabels(recipes, item.recipeId)]}
+              />
               <ThreadResult
                 results={item.toolResults}
                 answer={item.answer}
@@ -1956,6 +1999,14 @@ export function AgentThreadColumn({
             {thread.sent}
             {thread.attachedNote ? <div className="flow-muted">{thread.attachedNote}</div> : null}
           </div>
+        ) : null}
+        {thread.sent ? (
+          <SentWithLine
+            labels={[
+              ...thread.sentContext.labels,
+              ...recipeSentLabels(recipes, thread.sentContext.recipeId),
+            ]}
+          />
         ) : null}
         {thread.steps.length > 0 ? (
           <div className="chat-steps">

@@ -27,15 +27,21 @@ import {
 } from '@/components/molecules/dialog';
 import { apiClient } from '@/lib/api-client';
 import {
+  CHOICE_VARIABLE_GROUPS,
+  choiceVariablesBody,
+  choiceVariablesProblem,
   maxdiffAnalyzeBody,
   rolesFromSavedChoiceBody,
   suggestChoiceRoles,
   type ChoiceRole,
+  type ChoiceVariableKey,
 } from '@/lib/choice-roles';
+import { saveChoiceVariables } from '@/lib/dataset-data-ops';
+import { getAccessToken } from '@/utils/auth';
 import { useAnalysisSetupStore } from '@/stores/analysis-setup-store';
 import { openAnalysisResultTab } from '@/lib/open-analysis-result-tab';
 import { getDatasetIdFromTab, WORKSPACE_DATASET_REQUIRED } from '@/lib/workspace-dataset';
-import { LINEAGE_HIDDEN_COLUMNS } from '@/lib/adopt-derived-dataset';
+import { adoptDerivedDataset, LINEAGE_HIDDEN_COLUMNS } from '@/lib/adopt-derived-dataset';
 import { useTabsStore } from '@/stores/tabs-store';
 
 type Mode = 'cbc' | 'maxdiff';
@@ -105,6 +111,10 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
   );
   const individual = estimate === 'utilities';
   const [summary, setSummary] = useState('');
+  const [saveKinds, setSaveKinds] = useState<ChoiceVariableKey[]>([]);
+  const [kAlternatives, setKAlternatives] = useState('4');
+  const [topItems, setTopItems] = useState('3');
+  const [segments, setSegments] = useState('3');
   const [layout, setLayout] = useState<'long' | 'wide'>('long');
   const [wideLines, setWideLines] = useState('brand=b1, price=p1\nbrand=b2, price=p2');
   const [designRows, setDesignRows] = useState<Record<string, string>[]>([]);
@@ -332,6 +342,49 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
       sourceTabName: tabName,
       activate: false,
     });
+  };
+
+  const runSaveVariables = async () => {
+    if (!datasetId) throw new Error(WORKSPACE_DATASET_REQUIRED);
+    const current = Object.keys(roles).length ? roles : suggestChoiceRoles(columns);
+    const segmentCount = Number(segments);
+    const problem = choiceVariablesProblem({
+      mode,
+      roles: current,
+      kinds: saveKinds,
+      segments: segmentCount,
+      topItems: Number(topItems),
+    });
+    if (problem) throw new Error(problem);
+    const result = await saveChoiceVariables(
+      datasetId,
+      choiceVariablesBody({
+        mode,
+        roles: current,
+        columns,
+        kinds: saveKinds,
+        savedSetColumns: savedSets,
+        kAlternatives: Number(kAlternatives) || undefined,
+        topItems: Number(topItems) || undefined,
+        segments: segmentCount,
+      }),
+      getAccessToken()
+    );
+    adoptDerivedDataset(result);
+    const count = result.saved_variables?.length ?? 0;
+    const blank = result.choice_summary?.n_rows_blank ?? 0;
+    const classes = (result.choice_summary?.classes ?? [])
+      .map(item => `${item.class} ${(item.share * 100).toFixed(0)}%`)
+      .join(', ');
+    setSummary(
+      [
+        `Saved ${count} new variable${count === 1 ? '' : 's'} to a copy of the file.`,
+        blank ? `${blank} rows were left blank because the model could not use those people.` : '',
+        classes ? `Segments: ${classes}.` : '',
+      ]
+        .filter(Boolean)
+        .join(' ')
+    );
   };
 
   const runSimulator = async () => {
@@ -680,6 +733,79 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
                 </Button>
               </div>
             ) : null}
+            {individual ? (
+              <div className="space-y-2" data-testid="save-choice-variables">
+                <FormSectionLabel>Save as variables</FormSectionLabel>
+                <p className="text-xs text-muted-foreground">
+                  Adds new variables to a copy of the file. Each person&apos;s value repeats on
+                  their rows. People the model could not use stay blank.
+                </p>
+                <div className="grid gap-x-8 gap-y-3 sm:grid-cols-2">
+                  {CHOICE_VARIABLE_GROUPS.filter(
+                    group => !group.itemsOnly || mode === 'maxdiff'
+                  ).map(group => (
+                    <div key={group.title} className="space-y-1.5">
+                      <p className="text-xs font-medium text-muted-foreground">{group.title}</p>
+                      {group.options.map(option => (
+                        <label
+                          key={option.value}
+                          className="flex cursor-pointer items-center gap-2 text-sm"
+                        >
+                          <Checkbox
+                            checked={saveKinds.includes(option.value)}
+                            onCheckedChange={checked =>
+                              setSaveKinds(current =>
+                                checked
+                                  ? [...current.filter(key => key !== option.value), option.value]
+                                  : current.filter(key => key !== option.value)
+                              )
+                            }
+                          />
+                          {option.label}
+                        </label>
+                      ))}
+                      {group.title === 'Preference shares' &&
+                      saveKinds.includes('preference_shares_k') ? (
+                        <Label className="flex items-center gap-2 text-sm font-normal text-muted-foreground">
+                          Alternatives shown together
+                          <Input
+                            className="h-8 w-16"
+                            inputMode="numeric"
+                            value={kAlternatives}
+                            onChange={event => setKAlternatives(event.target.value)}
+                          />
+                        </Label>
+                      ) : null}
+                      {group.title === 'Top items for reach (TURF)' &&
+                      saveKinds.includes('top_items') ? (
+                        <Label className="flex items-center gap-2 text-sm font-normal text-muted-foreground">
+                          Items to flag per person
+                          <Input
+                            className="h-8 w-16"
+                            inputMode="numeric"
+                            value={topItems}
+                            onChange={event => setTopItems(event.target.value)}
+                          />
+                        </Label>
+                      ) : null}
+                      {group.title === 'Segments from choices' &&
+                      (saveKinds.includes('class_membership') ||
+                        saveKinds.includes('class_probabilities')) ? (
+                        <Label className="flex items-center gap-2 text-sm font-normal text-muted-foreground">
+                          Number of segments
+                          <Input
+                            className="h-8 w-16"
+                            inputMode="numeric"
+                            value={segments}
+                            onChange={event => setSegments(event.target.value)}
+                          />
+                        </Label>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
             {summary ? <p className="text-xs text-muted-foreground">{summary}</p> : null}
           </div>
         )}
@@ -705,6 +831,24 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
               onClick={() => downloadText(`${mode}-qualtrics.csv`, qualtrics)}
             >
               Download Qualtrics CSV
+            </Button>
+          ) : null}
+          {pane === 'analyse' && individual ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy || !saveKinds.length}
+              onClick={() => {
+                setBusy(true);
+                setError(null);
+                void runSaveVariables()
+                  .catch(err =>
+                    setError(err instanceof Error ? err.message : 'Could not save variables')
+                  )
+                  .finally(() => setBusy(false));
+              }}
+            >
+              Save variables
             </Button>
           ) : null}
           <Button

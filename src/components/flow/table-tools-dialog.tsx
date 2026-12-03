@@ -52,6 +52,7 @@ export function TableToolsDialog({
   const [columnsOff, setColumnsOff] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [failedNotes, setFailedNotes] = useState<string[]>([]);
   const [copied, setCopied] = useState(false);
   const runId = useRef(0);
 
@@ -63,9 +64,11 @@ export function TableToolsDialog({
     setRowsOff([]);
     setColumnsOff([]);
     setError('');
+    setFailedNotes([]);
   }, [open]);
 
   const tab = toolTab(operation);
+  const pickable = useMemo(() => uniqueTables(tables), [tables]);
   const ready = toolReady(operation, picked.length);
   const labels = useMemo(() => selectableLabels(fullGrid), [fullGrid]);
 
@@ -77,6 +80,7 @@ export function TableToolsDialog({
     setRowsOff([]);
     setColumnsOff([]);
     setError('');
+    setFailedNotes([]);
   }
 
   async function run(
@@ -88,6 +92,7 @@ export function TableToolsDialog({
     const mine = ++runId.current;
     setBusy(true);
     setError('');
+    setFailedNotes([]);
     try {
       const result = await flowJson<ToolGrid>(`/datasets/${datasetId}/tables/tools`, {
         method: 'POST',
@@ -97,6 +102,7 @@ export function TableToolsDialog({
       if (result.ok === false) {
         setGrid(null);
         setError(result.error || 'Could not build this table.');
+        setFailedNotes(result.notes || []);
         return;
       }
       setGrid(result);
@@ -118,6 +124,7 @@ export function TableToolsDialog({
     setRowsOff([]);
     setColumnsOff([]);
     setError('');
+    setFailedNotes([]);
     // Select and stack show their result as soon as a table is picked.
     if (tab.single && next.length) void run(next);
   }
@@ -144,7 +151,7 @@ export function TableToolsDialog({
         <div className="tidy-dialog-head flow-modal-head">
           <DialogTitle className="tidy-dialog-title">Table tools</DialogTitle>
           <span className="tidy-dialog-count">
-            {tables.length} {tables.length === 1 ? 'table' : 'tables'}
+            {pickable.length} {pickable.length === 1 ? 'table' : 'tables'}
           </span>
         </div>
         <div className="flow-modal-body tools-dialog-body">
@@ -167,7 +174,7 @@ export function TableToolsDialog({
           </DialogDescription>
 
           <ul className="tools-dialog-pick" aria-label="Tables">
-            {tables.map(table => {
+            {pickable.map(table => {
               const position = pickedPosition(picked, table.id);
               return (
                 <li key={table.id}>
@@ -183,7 +190,7 @@ export function TableToolsDialog({
                 </li>
               );
             })}
-            {!tables.length ? <li className="tidy-dialog-empty">No saved tables yet.</li> : null}
+            {!pickable.length ? <li className="tidy-dialog-empty">No saved tables yet.</li> : null}
           </ul>
 
           {operation === 'select' && labels.columns.length ? (
@@ -253,6 +260,13 @@ export function TableToolsDialog({
             <p className="tools-dialog-note">{prompt}</p>
           ) : null}
           {error ? <p className="tidy-dialog-error">{error}</p> : null}
+          {error
+            ? failedNotes.map(note => (
+                <p key={note} className="tools-dialog-note" data-warn="true">
+                  {note}
+                </p>
+              ))
+            : null}
         </div>
 
         <div className="tidy-dialog-foot flow-modal-foot">
@@ -294,6 +308,16 @@ export function TableToolsDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+/** One row per saved table, even if the list hands over the same table twice. */
+function uniqueTables(tables: ToolTable[]): ToolTable[] {
+  const seen = new Set<string>();
+  return tables.filter(table => {
+    if (!table.id || seen.has(table.id)) return false;
+    seen.add(table.id);
+    return true;
+  });
 }
 
 function toggled(list: string[], label: string): string[] {
