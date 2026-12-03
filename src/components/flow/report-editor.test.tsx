@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { flowJson } from '@/lib/flow-api';
 import {
@@ -12,6 +13,7 @@ import {
   shareBarsFromBannerBook,
 } from './report-editor';
 import { tablePreviewTitle } from '@/lib/report-document';
+import { projectQueryKeys } from '@/lib/project-query-cache';
 import { DEFAULT_TABLE_STYLE, normalizeTableEdits } from '@/lib/table-presentation';
 
 jest.mock('@/lib/flow-api', () => ({
@@ -809,7 +811,7 @@ describe('ReportEditor formatting', () => {
     // Layout mounts headline + empty chart placeholders (not a blank page).
     const slide = screen.getByLabelText(/^Page 2$/);
     expect(within(slide).getByText('Page 2')).toBeTruthy();
-    expect(within(slide).getByText('Chart')).toBeTruthy();
+    expect(within(slide).getByText(/Link a saved table to draw this chart/)).toBeTruthy();
     expect(slide.querySelector('.report-editor-object[data-kind="chart"]')).toBeTruthy();
     expect(slide.querySelector('.report-editor-object[data-kind="text"]')).toBeTruthy();
 
@@ -1344,5 +1346,353 @@ describe('live text follows its table in the editor (TEN-149)', () => {
     expect(await screen.findByText('12%')).toBeTruthy();
     await new Promise(resolve => setTimeout(resolve, 50));
     expect(document.querySelector('[data-stale="true"]')).toBeNull();
+  });
+});
+
+function documentWith(pageCount: number, extra?: (index: number) => Record<string, unknown>[]) {
+  return {
+    ok: true,
+    has_document: true,
+    document: {
+      pages: Array.from({ length: pageCount }, (_, index) => ({
+        id: `p${index + 1}`,
+        title: `Slide ${index + 1}`,
+        layout_id: 'blank',
+        objects: extra ? extra(index) : [],
+      })),
+      default_labels: { net: 'NET', total: 'Total' },
+    },
+  };
+}
+
+function renderWithClient(ui: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+  return client;
+}
+
+describe('a background read never overwrites fresh edits (TEN-144)', () => {
+  it.each([
+    { name: 'two stored pages, one added', stored: 2 },
+    { name: 'one stored page, one added', stored: 1 },
+    { name: 'five stored pages, one added', stored: 5 },
+  ])('keeps an added page when a stale copy arrives: $name', async ({ stored }) => {
+    const initial = documentWith(stored);
+    mockedFlowJson.mockImplementation((async (path: string, init?: { method?: string }) => {
+      if (String(path).includes('/report/document') && (!init?.method || init.method === 'GET')) {
+        return initial;
+      }
+      return { ok: true };
+    }) as typeof flowJson);
+    const client = renderWithClient(<ReportEditor datasetId="ds-stale" pins={[]} />);
+    expect(await screen.findByLabelText(`Page ${stored}: Slide ${stored}`)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add page' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Blank$/i }));
+    await waitFor(() =>
+      expect(screen.getByLabelText(new RegExp(`^Page ${stored + 1}:`))).toBeTruthy()
+    );
+
+    // A read that started before the edit lands now with the old copy.
+    const stale = documentWith(stored);
+    stale.document.pages[0]!.title = 'Older title';
+    act(() => {
+      client.setQueryData(projectQueryKeys.reportDocument('ds-stale'), stale);
+    });
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(screen.getByLabelText(new RegExp(`^Page ${stored + 1}:`))).toBeTruthy();
+    expect(
+      screen.getByText(String(stored + 1), { selector: '.report-editor-pages-count' })
+    ).toBeTruthy();
+  });
+
+  it('keeps a table rule added after the stored copy was read', async () => {
+    const withTable = documentWith(1, () => [
+      {
+        id: 'tbl',
+        kind: 'table',
+        table_spec_id: 'spec-live',
+        frame: { x: 0.08, y: 0.3, w: 0.84, h: 0.4 },
+        table_style: { preset: 'default' },
+        table_rules: [],
+        table_edits: {},
+        z_index: 1,
+      },
+    ]);
+    const puts: string[] = [];
+    mockedFlowJson.mockImplementation((async (
+      path: string,
+      init?: { method?: string; body?: string }
+    ) => {
+      if (init?.method === 'PUT') {
+        puts.push(String(init.body));
+        return { ok: true };
+      }
+      if (String(path).includes('/report/document')) return withTable;
+      return defaultFlowJson(path, init);
+    }) as typeof flowJson);
+    const client = renderWithClient(<ReportEditor datasetId="ds-rule" pins={[]} />);
+    const table = await waitFor(() => {
+      const el = document.querySelector('.report-editor-object[data-kind="table"]');
+      if (!el) throw new Error('no table yet');
+      return el as HTMLElement;
+    });
+    fireEvent.click(table);
+    const inspector = screen.getByLabelText('Object inspector');
+    fireEvent.click(within(inspector).getByRole('button', { name: '+ Add rule' }));
+    fireEvent.click(within(inspector).getByRole('option', { name: 'Amber when base under 50' }));
+    expect(
+      await within(inspector).findByRole('button', { name: 'Amber when base under 50' })
+    ).toBeTruthy();
+
+    const stale = JSON.parse(JSON.stringify(withTable));
+    stale.document.pages[0].title = 'Older title';
+    act(() => {
+      client.setQueryData(projectQueryKeys.reportDocument('ds-rule'), stale);
+    });
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(
+      within(screen.getByLabelText('Object inspector')).getByRole('button', {
+        name: 'Amber when base under 50',
+      })
+    ).toBeTruthy();
+    await waitFor(() => expect(puts.length).toBeGreaterThan(0));
+  });
+
+  it.each([2, 4])(
+    'ignores a read that was already in flight when an edit saved (%i pages)',
+    async stored => {
+      const initial = documentWith(stored);
+      const stale = documentWith(stored);
+      stale.document.pages[0]!.title = 'Older title';
+      let reads = 0;
+      let release: (value: unknown) => void = () => undefined;
+      const late = new Promise(resolve => {
+        release = resolve;
+      });
+      mockedFlowJson.mockImplementation((async (path: string, init?: { method?: string }) => {
+        if (init?.method === 'PUT') return { ok: true };
+        if (String(path).includes('/report/document')) {
+          reads += 1;
+          return reads === 1 ? initial : late;
+        }
+        return { ok: true };
+      }) as typeof flowJson);
+      const client = renderWithClient(<ReportEditor datasetId="ds-inflight" pins={[]} />);
+      expect(await screen.findByLabelText(`Page ${stored}: Slide ${stored}`)).toBeTruthy();
+
+      // A background refetch starts, then the user edits and the edit saves.
+      void client.invalidateQueries({ queryKey: projectQueryKeys.reportDocument('ds-inflight') });
+      await waitFor(() => expect(reads).toBe(2));
+      fireEvent.click(screen.getByRole('button', { name: 'Add page' }));
+      fireEvent.click(await screen.findByRole('button', { name: /^Blank$/i }));
+      await waitFor(() => expect(screen.getByText('Saved')).toBeTruthy());
+
+      await act(async () => {
+        release(stale);
+        await new Promise(resolve => setTimeout(resolve, 30));
+      });
+      expect(screen.getByLabelText(new RegExp(`^Page ${stored + 1}:`))).toBeTruthy();
+      expect(screen.queryByLabelText('Page 1: Older title')).toBeNull();
+    }
+  );
+
+  it('adopts a newer stored copy when nothing here is waiting to save', async () => {
+    const first = documentWith(2);
+    mockedFlowJson.mockImplementation((async (path: string, init?: { method?: string }) => {
+      if (String(path).includes('/report/document') && (!init?.method || init.method === 'GET')) {
+        return first;
+      }
+      return { ok: true };
+    }) as typeof flowJson);
+    const client = renderWithClient(<ReportEditor datasetId="ds-fresh" pins={[]} />);
+    expect(await screen.findByLabelText('Page 2: Slide 2')).toBeTruthy();
+    act(() => {
+      client.setQueryData(projectQueryKeys.reportDocument('ds-fresh'), documentWith(3));
+    });
+    expect(await screen.findByLabelText('Page 3: Slide 3')).toBeTruthy();
+  });
+});
+
+describe('charts and tables draw something real (TEN-144)', () => {
+  it.each([
+    {
+      name: 'crosstab without a Total column uses the first column',
+      book: {
+        banner_columns: [
+          { id: 'north', label: 'North' },
+          { id: 'south', label: 'South' },
+        ],
+        rows: [
+          {
+            id: 'a',
+            kind: 'value',
+            label: 'Aware',
+            cells: [
+              { banner_id: 'north', percent: 60 },
+              { banner_id: 'south', percent: 30 },
+            ],
+          },
+          {
+            id: 'b',
+            kind: 'value',
+            label: 'Unaware',
+            cells: [
+              { banner_id: 'north', percent: 40 },
+              { banner_id: 'south', percent: 70 },
+            ],
+          },
+        ],
+      },
+      labels: ['Aware', 'Unaware'],
+      first: 60,
+    },
+    {
+      name: 'a lone Total column',
+      book: {
+        banner_columns: [{ id: 'total', label: 'Total' }],
+        rows: [
+          {
+            id: 'a',
+            kind: 'value',
+            label: 'Low',
+            cells: [{ banner_id: 'total', percent: 25 }],
+          },
+          {
+            id: 'b',
+            kind: 'value',
+            label: 'High',
+            cells: [{ banner_id: 'total', percent: 75 }],
+          },
+        ],
+      },
+      labels: ['Low', 'High'],
+      first: 25,
+    },
+    {
+      name: 'a single unnamed column',
+      book: {
+        banner_columns: [{ id: 'c1', label: 'All' }],
+        rows: [
+          { id: 'a', kind: 'value', label: 'One', cells: [{ banner_id: 'c1', percent: 5 }] },
+          { id: 'n', kind: 'net', label: 'Top 2', cells: [{ banner_id: 'c1', percent: 50 }] },
+        ],
+      },
+      labels: ['One'],
+      first: 5,
+    },
+  ])('builds bars: $name', ({ book, labels, first }) => {
+    const bars = shareBarsFromBannerBook(book);
+    expect(bars.map(bar => bar.label)).toEqual(labels);
+    expect(bars[0]?.percent).toBe(first);
+  });
+
+  it.each([
+    { name: 'a book with no banner columns', book: { banner_columns: [], rows: [] } },
+    {
+      name: 'a book with only mean rows',
+      book: {
+        banner_columns: [{ id: 'total' }],
+        rows: [
+          { id: 'm', kind: 'mean', label: 'Mean', cells: [{ banner_id: 'total', percent: 3 }] },
+        ],
+      },
+    },
+    { name: 'nothing at all', book: null },
+  ])('draws no bars for $name', ({ book }) => {
+    expect(shareBarsFromBannerBook(book as Record<string, unknown> | null)).toEqual([]);
+  });
+
+  it.each(['spec-nope', 'spec-other'])(
+    'says so when a chart on %s has nothing to draw',
+    async spec => {
+      mockedFlowJson.mockImplementation((async (path: string, init?: { method?: string }) => {
+        if (String(path).includes('/report/document') && (!init?.method || init.method === 'GET')) {
+          return documentWith(1, () => [
+            {
+              id: 'ch',
+              kind: 'chart',
+              table_spec_id: spec,
+              frame: { x: 0.1, y: 0.2, w: 0.8, h: 0.6 },
+              z_index: 1,
+            },
+          ]);
+        }
+        if (String(path).includes('/tables/')) {
+          return { ok: true, banner_columns: [], rows: [] };
+        }
+        return { ok: true };
+      }) as typeof flowJson);
+      renderEditor(<ReportEditor datasetId="ds-chart" pins={[]} />);
+      expect(await screen.findByText('Could not draw this chart.')).toBeTruthy();
+      expect(screen.queryByText(/^Chart$/)).toBeNull();
+    }
+  );
+});
+
+describe('table and chart content follows the zoom (TEN-144)', () => {
+  it('scales content with the page and leaves it alone at 100%', async () => {
+    mockedFlowJson.mockImplementation(defaultFlowJson as typeof flowJson);
+    renderEditor(<ReportEditor datasetId="ds-zoom" pins={[]} />);
+    await screen.findByText('Awareness is up');
+    const zoomBar = screen.getByRole('group', { name: 'Zoom' });
+    const scaleOf = () =>
+      document.querySelector(
+        '.report-editor-object[data-kind="table"] .report-editor-object-scale'
+      ) as HTMLElement;
+    fireEvent.click(within(zoomBar).getByRole('button', { name: 'Zoom in' }));
+    fireEvent.click(within(zoomBar).getByRole('button', { name: 'Zoom in' }));
+    expect(within(zoomBar).getByText('150%')).toBeTruthy();
+    expect(scaleOf().style.transform).toBe('scale(1.5)');
+    expect(scaleOf().style.width).toBe(`${100 / 1.5}%`);
+    const text = screen
+      .getByText('Awareness is up')
+      .closest('.report-editor-object') as HTMLElement;
+    expect(text.style.fontSize).toBe('33pt');
+    fireEvent.click(within(zoomBar).getByRole('button', { name: 'Zoom out' }));
+    fireEvent.click(within(zoomBar).getByRole('button', { name: 'Zoom out' }));
+    fireEvent.click(within(zoomBar).getByRole('button', { name: 'Zoom out' }));
+    expect(within(zoomBar).getByText('75%')).toBeTruthy();
+    expect(scaleOf().style.transform).toBe('scale(0.75)');
+  });
+});
+
+describe('page sections collapse (TEN-144)', () => {
+  it.each([
+    {
+      sections: ['One', 'One', 'Two'],
+      collapse: 'One',
+      hidden: ['Slide 1', 'Slide 2'],
+      shown: ['Slide 3'],
+    },
+    {
+      sections: ['A', 'B', 'B', 'B'],
+      collapse: 'B',
+      hidden: ['Slide 2', 'Slide 3', 'Slide 4'],
+      shown: ['Slide 1'],
+    },
+    { sections: ['Only'], collapse: 'Only', hidden: ['Slide 1'], shown: [] as string[] },
+  ])('hides and restores the pages of $collapse', async ({ sections, collapse, hidden, shown }) => {
+    mockedFlowJson.mockImplementation((async (path: string, init?: { method?: string }) => {
+      if (String(path).includes('/report/document') && (!init?.method || init.method === 'GET')) {
+        const doc = documentWith(sections.length);
+        doc.document.pages.forEach((item, index) => {
+          (item as Record<string, unknown>).section = sections[index];
+        });
+        return doc;
+      }
+      return { ok: true };
+    }) as typeof flowJson);
+    renderEditor(<ReportEditor datasetId="ds-sec" pins={[]} />);
+    const heading = await screen.findByRole('button', {
+      name: new RegExp(`^${collapse}, \\d+ page`),
+    });
+    expect(heading.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(heading);
+    expect(heading.getAttribute('aria-expanded')).toBe('false');
+    for (const title of hidden) expect(screen.queryByTitle(title)).toBeNull();
+    for (const title of shown) expect(screen.getByTitle(title)).toBeTruthy();
+    fireEvent.click(heading);
+    for (const title of hidden) expect(screen.getByTitle(title)).toBeTruthy();
   });
 });
