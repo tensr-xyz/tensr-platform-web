@@ -7,6 +7,14 @@ import { MessageSquare } from 'lucide-react';
 import { recipesUsedLines } from '@/lib/recipe-instructions';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  hasModelChoice,
+  loadModelChoices,
+  sentContextLabels,
+  validChoice,
+  type ModelChoices,
+} from '@/lib/model-choice';
+import { rememberedFileName } from '@/components/flow/sources-screen';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   useDatasetAudiences,
@@ -313,6 +321,33 @@ export function useAgentThread({
   const [awayNote, setAwayNote] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const [attachments, setAttachments] = useState<AgentLoopAttachment[]>([]);
+  // TEN-174: the model and effort for the next messages. Unlisted picks are never sent.
+  const [modelChoices, setModelChoices] = useState<ModelChoices | null>(null);
+  const [modelPick, setModelPick] = useState<{ model: string | null; effort: string | null }>({
+    model: null,
+    effort: null,
+  });
+  const modelPickRef = useRef(modelPick);
+  modelPickRef.current = modelPick;
+  const modelChoicesRef = useRef<ModelChoices | null>(null);
+  modelChoicesRef.current = modelChoices;
+  useEffect(() => {
+    let live = true;
+    loadModelChoices()
+      .then(next => {
+        if (live) setModelChoices(next);
+      })
+      .catch(() => {
+        // No picker when the list cannot be read; the server default applies.
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const turnModelPick = () =>
+    modelChoicesRef.current
+      ? validChoice(modelChoicesRef.current, modelPickRef.current)
+      : { model: null, effort: null };
   const [attachError, setAttachError] = useState<string | null>(null);
   const [attachedNote, setAttachedNote] = useState('');
   const [sessions, setSessions] = useState<AgentChatSession[] | null>(null);
@@ -788,6 +823,7 @@ export function useAgentThread({
           attachments: turnFiles,
           agentVersion: 'v2',
           recipeId: turnRecipeId,
+          ...turnModelPick(),
           sessionId: sessionRef.current,
           // Wide banners often exceed two minutes; keep the stream open (TEN-242).
           signal: AbortSignal.timeout(300_000),
@@ -1052,6 +1088,7 @@ export function useAgentThread({
       agentVersion: 'v2',
       sessionId: plan.session_id || sessionRef.current,
       approvedToolCalls: calls,
+      ...turnModelPick(),
       approvedBatch:
         batch && typeof batch.mac === 'string' ? { batch: batch.batch, mac: batch.mac } : null,
       signal: AbortSignal.timeout(300_000),
@@ -1550,6 +1587,9 @@ export function useAgentThread({
     setPanelOpen,
     attachments,
     setAttachments,
+    modelChoices,
+    modelPick,
+    setModelPick,
     attachError,
     attachedNote,
     sessions,
@@ -2280,6 +2320,17 @@ export function AgentThreadColumn({
           thread.setAttachments(current => current.filter(item => item.filename !== filename))
         }
         attachError={thread.attachError}
+        sentWith={sentContextLabels(thread.datasetId ? rememberedFileName(thread.datasetId) : '')}
+        modelChoice={
+          hasModelChoice(thread.modelChoices)
+            ? {
+                choices: thread.modelChoices,
+                model: thread.modelPick.model,
+                effort: thread.modelPick.effort,
+                onChange: thread.setModelPick,
+              }
+            : null
+        }
       />
       <TableCheckDialog
         datasetId={thread.turn?.table_check?.dataset_id}

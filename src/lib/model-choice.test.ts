@@ -59,3 +59,35 @@ describe('model choice', () => {
     await expect(fetchModelChoices('tok')).rejects.toThrow('500');
   });
 });
+
+import { hasModelChoice, modelButtonLabel, sentContextLabels } from './model-choice';
+
+describe('composer model button and sent-with pill', () => {
+  it.each([
+    [{ model: 'big', effort: 'low' }, 'Model · Most capable · Quick'],
+    [{ model: null, effort: null }, 'Model · Default · Thorough'],
+    [{ model: 'gone', effort: 'extreme' }, 'Model · Default · Thorough'],
+    [{ model: 'base', effort: 'high' }, 'Model · Default · Thorough'],
+  ])('labels %j as %s', (pick, label) => {
+    expect(modelButtonLabel(choices, pick)).toBe(label);
+  });
+
+  it('only shows the picker when there is something to choose', () => {
+    expect(hasModelChoice(null)).toBe(false);
+    expect(hasModelChoice({ ...choices, models: [], efforts: [] })).toBe(false);
+    expect(
+      hasModelChoice({ ...choices, models: [choices.models[0]], efforts: [choices.efforts[0]] })
+    ).toBe(false);
+    expect(hasModelChoice(choices)).toBe(true);
+    expect(hasModelChoice({ ...choices, models: [choices.models[0]] })).toBe(true);
+  });
+
+  it.each([
+    ['survey.sav', ['survey.sav']],
+    ['  Wave 2 tracker.csv  ', ['Wave 2 tracker.csv']],
+    ['', []],
+    [null, []],
+  ])('names the open file %j in the pill', (name, expected) => {
+    expect(sentContextLabels(name)).toEqual(expected);
+  });
+});

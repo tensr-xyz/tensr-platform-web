@@ -20,6 +20,8 @@ import { Input } from '@/components/ui/input';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/atoms/popover';
 import { Segmented } from '@/components/ui/segmented';
 import { Textarea } from '@/components/ui/textarea';
+import { ComposerModelMenu } from '@/components/flow/composer-model-menu';
+import type { ModelChoices } from '@/lib/model-choice';
 
 export const CHAT_ATTACHMENT_LIMIT = 8 * 1024 * 1024;
 
@@ -81,6 +83,8 @@ export function FlowComposer({
   attachError,
   layout,
   showModes = true,
+  sentWith,
+  modelChoice,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -96,6 +100,14 @@ export function FlowComposer({
   attachError?: string | null;
   layout: 'hero' | 'thread';
   showModes?: boolean;
+  /** Names of what goes to the assistant with this message (Paper TEN-174 pill). */
+  sentWith?: string[];
+  modelChoice?: {
+    choices: ModelChoices;
+    model: string | null;
+    effort: string | null;
+    onChange: (pick: { model: string | null; effort: string | null }) => void;
+  } | null;
 }) {
   const [open, setOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -140,8 +152,16 @@ export function FlowComposer({
               : 'composer-shell flow-composer'
           }
         >
-          {attachments.length ? (
+          {sentWith?.length || attachments.length ? (
             <div className="chat-files">
+              {sentWith?.length ? (
+                <span className="chat-sent-label">Sent with this message</span>
+              ) : null}
+              {(sentWith || []).map(name => (
+                <span key={name} className="chat-file chat-sent-pill">
+                  {name}
+                </span>
+              ))}
               {attachments.map(file => (
                 <Button
                   key={file.filename}
@@ -218,6 +238,7 @@ export function FlowComposer({
             {layout === 'hero' ? (
               <span className="chat-composer-hint">Attach a file or mention a column with @</span>
             ) : null}
+            {modelChoice ? <ComposerModelMenu {...modelChoice} /> : null}
             {showModes ? modes : null}
             <Button
               className="chat-send"
