@@ -20726,3 +20726,24 @@ button.audience-op {
   color: var(--color-warn);
   font-weight: 600;
 }
+
+.sources-join-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.sources-join-hint {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--color-well);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.sources-join-hint p {
+  margin: 0;
+}
