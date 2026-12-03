@@ -1,7 +1,11 @@
 'use client';
 
 import { saveProjectOutputStyle } from '@/lib/output-preferences';
-import { outputStyleSwitchedNote, parseOutputStyleRequest } from '@/lib/output-styles';
+import {
+  outputStyleSwitchedNote,
+  parseOutputStyleQualifier,
+  parseOutputStyleRequest,
+} from '@/lib/output-styles';
 import Link from 'next/link';
 import { MessageSquare } from 'lucide-react';
 import { recipesUsedLines } from '@/lib/recipe-instructions';
@@ -601,7 +605,11 @@ export function useAgentThread({
       const refusedNote = refusedAttachmentNote(
         attachErrorRef.current ? [attachErrorRef.current] : []
       );
-      const agentText = refusedNote ? `${text}\n\n${refusedNote}` : text;
+      // An analysis ask that names a style ("... in APA 7 style") sets the project style, so the
+      // result prints in it. The model gets the ask without the style words.
+      const styleQualified = parseOutputStyleQualifier(text);
+      const askText = styleQualified ? styleQualified.rest : text;
+      const agentText = refusedNote ? `${askText}\n\n${refusedNote}` : askText;
       const turnRecipeId = recipeRef.current;
       recipeRef.current = null;
       if (refusedNote) setAttachError(null);
@@ -814,6 +822,7 @@ export function useAgentThread({
           }
         }
 
+        if (styleQualified) saveProjectOutputStyle(styleQualified.style, projectId || null);
         let previewResults: AgentLoopResponse['tool_results'] | undefined;
         const result = await runAgentLoop({
           message: agentText,
@@ -2004,6 +2013,7 @@ export function AgentThreadColumn({
               duplication={thread.resultView.duplication}
               standout={thread.resultView.standout}
               audience={thread.resultView.audience}
+              metrics={thread.resultView.metrics}
               onStandoutAddProfileSlide={
                 thread.resultView.standout ? sendStandoutProfileSlide : undefined
               }

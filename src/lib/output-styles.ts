@@ -497,6 +497,42 @@ function hexToGray(hex: string): string {
   return `#${level}${level}${level}`;
 }
 
+/** A pale gray such as #e5e7eb: a stroke nobody draws data or an axis in. */
+function isPaleStroke(stroke: string): boolean {
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(stroke.trim());
+  if (!hex) return /^(?:lightgr[ae]y|gainsboro|whitesmoke)$/i.test(stroke.trim());
+  const full = hex[1].length === 3 ? hex[1].replace(/(.)/g, '$1$1') : hex[1];
+  const level = [0, 2, 4].map(at => parseInt(full.slice(at, at + 2), 16));
+  const spread = Math.max(...level) - Math.min(...level);
+  return Math.min(...level) >= 200 && spread <= 24;
+}
+
+/**
+ * Remove gridlines from a chart svg however the chart library names them: elements or groups
+ * whose class or id says "grid", and dashed or hairline pale-gray rules that run across the plot
+ * (a chart that does not label its gridlines still draws them that way).
+ */
+function withoutGridlines(svg: string): string {
+  let out = svg;
+  const named = /(?:class|id)="[^"]*grid[^"]*"/i;
+  // A group named for the grid, with only lines and paths inside it.
+  out = out.replace(/<g\b[^>]*>(?:\s*<(?:line|path)\b[^>]*\/>)*\s*<\/g>/gi, group =>
+    named.test(group.slice(0, group.indexOf('>') + 1)) ? '' : group
+  );
+  out = out.replace(/<(?:line|path)\b[^>]*\/>/gi, element => {
+    if (named.test(element)) return '';
+    if (!/^<line\b/i.test(element)) return element;
+    const stroke = /\bstroke="([^"]*)"/i.exec(element)?.[1] ?? '';
+    const dashed = /\bstroke-dasharray="[^"]*[1-9][^"]*"/i.test(element);
+    const [x1, x2, y1, y2] = ['x1', 'x2', 'y1', 'y2'].map(name =>
+      Number(new RegExp(`\\b${name}="(-?[\\d.]+)"`, 'i').exec(element)?.[1])
+    );
+    const straight = x1 === x2 || y1 === y2;
+    return straight && dashed && isPaleStroke(stroke) ? '' : element;
+  });
+  return out;
+}
+
 /**
  * A chart in the style: its font, no gridlines where the style has none, and an optional
  * grayscale for print. Works on any svg string, so every chart type follows the style.
@@ -509,9 +545,7 @@ export function styleChartSvg(
   const st = typeof style === 'object' && style ? style : getOutputStyle(style);
   const look = chartLook(st, options);
   let out = svg;
-  if (!st.chartGridlines) {
-    out = out.replace(/<line\b[^>]*class="[^"]*grid[^"]*"[^>]*\/>/gi, '');
-  }
+  if (!st.chartGridlines) out = withoutGridlines(out);
   out = out.replace(/font-family="[^"]*"/g, `font-family="${look.fontFamily}"`);
   out = out.replace(/<svg\b(?![^>]*font-family=)/i, `<svg font-family="${look.fontFamily}"`);
   if (options.grayscale) {
@@ -525,6 +559,17 @@ const STYLE_VERB =
   /\b(put|switch|change|convert|reformat|format|write|show|give|use|make|set|redo|rewrite|do|print|present|restyle|can i (?:have|get)|i(?:'d| would) like)\b/i;
 const STYLE_QUESTION =
   /^\s*(what|why|how|which|who|when|explain|describe|tell me (?:about|what))\b/i;
+
+/** Words around a pure switch ("put that in APA 7 for my thesis"). Any other word is an ask. */
+const SWITCH_FILLER = new Set(
+  `a an the that this it them those these there here all everything results result tables table
+   output outputs analysis analyses numbers stats sentence sentences text reply answer one ones
+   style format formatting please now again instead also just can could would you i id i'd me my
+   our to in as into using with for from of and or thanks thank thesis paper dissertation essay
+   report assignment coursework write-up writeup document going want like`
+    .split(/\s+/)
+    .filter(Boolean)
+);
 
 /**
  * The academic style a message asks to switch to ("put that in APA 7", "Harvard style"), or
@@ -545,10 +590,58 @@ export function parseOutputStyleRequest(message: string): OutputStyleId | null {
     String.raw`\b(?:in|to|as|into|using|with)\s+(?:the\s+)?${STYLE_NAME}\b`,
     'i'
   );
-  const match =
-    bare.exec(textValue) ||
-    (STYLE_VERB.test(textValue) ? trailing.exec(textValue) || phrased.exec(textValue) : null);
-  return match ? resolveOutputStyleId(match[1]) : null;
+  const bareMatch = bare.exec(textValue);
+  if (bareMatch) return resolveOutputStyleId(bareMatch[1]);
+  if (!STYLE_VERB.test(textValue)) return null;
+  const match = trailing.exec(textValue) || phrased.exec(textValue);
+  if (!match) return null;
+  // "show satisfaction by region in APA 7 style" is an analysis ask with a style, not a switch.
+  const remainder = `${textValue.slice(0, match.index)} ${textValue.slice(match.index + match[0].length)}`;
+  const content = remainder
+    .toLowerCase()
+    .replace(/[^a-z0-9'\s-]/g, ' ')
+    .split(/\s+/)
+    .filter(word => word && !SWITCH_FILLER.has(word) && !STYLE_VERB.test(word));
+  return content.length ? null : resolveOutputStyleId(match[1]);
+}
+
+const QUALIFIER_SUFFIX = String.raw`(?:\s+(?:style|format|formatting|tables?|referencing))`;
+// "in APA 7 style", "using Harvard", "with an SPSS-style table", ", MLA format".
+const QUALIFIER_PREPOSED = new RegExp(
+  String.raw`[\s,;]*\b(?:(?:in|using|with|as|into|formatted\s+(?:in|as))\s+(?:the\s+|an?\s+)?)?${STYLE_NAME}${QUALIFIER_SUFFIX}\b[\s,.;!?]*`,
+  'i'
+);
+// A bare name is only a style when a preposition leads it and the name cannot be a place or
+// a program ("in Chicago", "in SPSS").
+const QUALIFIER_BARE = new RegExp(
+  String.raw`[\s,;]*\b(?:in|using|with|as|into)\s+(?:the\s+)?(apa(?:\s*7(?:th)?)?|harvard|mla(?:\s*9)?)\b[\s,.;!?]*`,
+  'i'
+);
+
+/**
+ * An analysis ask that carries a style ("satisfaction by region in APA 7 style"): the style it
+ * names and the ask without it. Null when the message names no style, is a question about one,
+ * or is nothing but a style (that is a switch, see parseOutputStyleRequest).
+ */
+export function parseOutputStyleQualifier(
+  message: string
+): { style: OutputStyleId; rest: string } | null {
+  const textValue = String(message || '').trim();
+  if (!textValue || STYLE_QUESTION.test(textValue) || parseOutputStyleRequest(textValue)) {
+    return null;
+  }
+  const match = QUALIFIER_PREPOSED.exec(textValue) || QUALIFIER_BARE.exec(textValue);
+  if (!match) return null;
+  const style = resolveOutputStyleId(match[1]);
+  if (!style) return null;
+  const rest =
+    `${textValue.slice(0, match.index)} ${textValue.slice(match.index + match[0].length)}`
+      .replace(/\s+/g, ' ')
+      .replace(/\s+([,.;!?])/g, '$1')
+      .replace(/\b(?:and|but|then|also|please|plus|,)\s*$/i, '')
+      .trim();
+  if (rest.split(/\s+/).filter(Boolean).length < 2) return null;
+  return { style, rest };
 }
 
 /** What the agent says after a style switch. Nothing was run again. */
@@ -581,6 +674,7 @@ const EFFECT_LABELS: Array<[RegExp, string]> = [
 const DF_LABEL =
   /^(?:df|degrees of freedom)(?:\s*\d)?(?:\s+(?:between|within|numerator|denominator|error|residual))?$/;
 const P_LABEL = /^(?:p|p[- ]?value|sig\.?|significance)$/;
+const N_LABEL = /^(?:n|total n|sample size|n used|valid n|complete rows|rows used)$/;
 
 function plainNumber(textValue: string): number | null {
   const cleaned = textValue.replace(/,/g, '').trim();
@@ -603,6 +697,7 @@ export function reportedResultFromMetrics(
   const df: number[] = [];
   let p: number | null = null;
   const effects: Array<[string, number]> = [];
+  let total: number | null = null;
   for (const metric of metrics) {
     const label = String(metric.label || '')
       .replace(/\s*\([^)]*\)\s*$/, '')
@@ -613,6 +708,11 @@ export function reportedResultFromMetrics(
       if (p !== null) continue;
       const parsed = parseShownP(raw);
       if (parsed !== null) p = raw.startsWith('<') ? 0 : parsed;
+      continue;
+    }
+    if (N_LABEL.test(label)) {
+      const number = plainNumber(raw);
+      if (number !== null && total === null) total = number;
       continue;
     }
     if (DF_LABEL.test(label)) {
@@ -641,6 +741,8 @@ export function reportedResultFromMetrics(
     df,
     p,
     effects,
+    // APA reports the sample size with a chi-square: χ²(4, N = 2118) = 18.40.
+    n: statistic.symbol === 'χ²' ? total : null,
     decimals: options.decimals,
     markup: options.markup,
   });

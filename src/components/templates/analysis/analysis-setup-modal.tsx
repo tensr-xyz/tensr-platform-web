@@ -31,6 +31,10 @@ import {
 import { AnalysisDialogShell } from '@/components/molecules/analysis-dialog';
 import { Checkbox } from '@/components/atoms/checkbox';
 import { Input } from '@/components/atoms/input';
+import { ChoiceSelect } from '@/components/ui/select';
+import { useOutputStyle } from '@/hooks/use-output-style';
+import { projectIdFromLocation } from '@/lib/output-preferences';
+import { OUTPUT_STYLES, OUTPUT_STYLE_ORDER, resolveOutputStyleId } from '@/lib/output-styles';
 import { Label } from '@/components/atoms/label';
 import { renderAnalysisForm } from '@/components/templates/analysis/analysis-setup-forms';
 import { SpecDrivenSetup } from '@/components/templates/analysis/spec-driven-setup';
@@ -123,6 +127,7 @@ export function AnalysisSetupModal({
   const [outputPrefs, setOutputPrefs] = React.useState<OutputPreferences>(() =>
     loadOutputPreferences()
   );
+  const [outputStyle, chooseOutputStyle] = useOutputStyle(projectIdFromLocation());
   const [activeWeight, setActiveWeight] = React.useState<string | null>(null);
   const [specValues, setSpecValues] = React.useState<Record<string, unknown>>({});
   // The catalog is module-cached. Read it on first paint so the spec form does not swap in later.
@@ -292,9 +297,13 @@ export function AnalysisSetupModal({
       return;
     }
     try {
-      const body = spec
-        ? analyzeRunBody(bodyFromSpec(spec, specValues, initialBody), outputPrefs)
-        : analyzeRunBody(buildBodyFromForm(form), outputPrefs);
+      const body = {
+        ...(spec
+          ? analyzeRunBody(bodyFromSpec(spec, specValues, initialBody), outputPrefs)
+          : analyzeRunBody(buildBodyFromForm(form), outputPrefs)),
+        // The academic style prints the result's tables, p values and written result.
+        outputStyle,
+      };
       const effectiveOp =
         !spec && form.analysis === 'chi_square' && form.chiUseFishersExact
           ? 'fishers_exact'
@@ -353,6 +362,24 @@ export function AnalysisSetupModal({
           )}
           <div className="mt-6 space-y-3 border-t border-border pt-4">
             <p className="text-xs font-medium text-foreground">Report output</p>
+            <div className="space-y-1">
+              <Label className="text-sm">Style</Label>
+              <ChoiceSelect
+                aria-label="Output style"
+                value={outputStyle}
+                onValueChange={value => {
+                  const id = resolveOutputStyleId(value);
+                  if (id) chooseOutputStyle(id);
+                }}
+                options={OUTPUT_STYLE_ORDER.map(id => ({
+                  value: id,
+                  label: OUTPUT_STYLES[id].label,
+                }))}
+              />
+              <p className="text-xs text-muted-foreground">
+                Sets the tables, p values and written result. It becomes this project&apos;s style.
+              </p>
+            </div>
             <div className="flex items-center gap-2">
               <Checkbox
                 id="apa-format"

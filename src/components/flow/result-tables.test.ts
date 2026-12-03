@@ -2668,3 +2668,65 @@ describe('funnelHeadline', () => {
     }
   });
 });
+
+describe('the run figures behind a written result (TEN-251)', () => {
+  const run = (report: Record<string, unknown>, extra: Record<string, unknown> = {}) => [
+    {
+      procedure: 'chi_square',
+      result: {
+        analysis_type: 'chi_square',
+        summary: { columns: ['Group', 'n'], rows: [['North', '12']] },
+        ...extra,
+      },
+      report,
+    },
+  ];
+
+  it.each([
+    [
+      [
+        { label: 'χ²', value: '9.1' },
+        { label: 'df', value: '2' },
+        { label: 'p-value', value: '0.011' },
+      ],
+    ],
+    [
+      [
+        { label: 't statistic', value: '2.31' },
+        { label: 'df', value: '98' },
+        { label: 'p-value', value: '0.023' },
+      ],
+    ],
+    [
+      [
+        { label: 'F', value: '4.2' },
+        { label: 'ndf', value: '3' },
+        { label: 'p-value', value: '0.001' },
+      ],
+    ],
+  ])('keeps the metrics a result carries', metrics => {
+    const view = resultViewFromToolResults(run({ metrics }));
+    expect(view.metrics).toEqual(metrics);
+  });
+
+  it('prefers the list that holds a test statistic over an earlier descriptive list', () => {
+    const results = [
+      { procedure: 'frequencies', report: { metrics: [{ label: 'Respondents', value: '300' }] } },
+      {
+        procedure: 'chi_square',
+        report: {
+          metrics: [
+            { label: 'χ²', value: '9.1' },
+            { label: 'p-value', value: '0.011' },
+          ],
+        },
+      },
+    ];
+    const view = resultViewFromToolResults(results);
+    expect(view.metrics?.map(item => item.label)).toEqual(['χ²', 'p-value']);
+  });
+
+  it('has no metrics when the run reports none', () => {
+    expect(resultViewFromToolResults(run({})).metrics).toBeUndefined();
+  });
+});

@@ -21,20 +21,41 @@ function classifyHeuristic(prompt, mode) {
     /\b(put|switch|change|convert|reformat|format|write|show|give|use|make|set|redo|rewrite|do|print|present|restyle|can i (?:have|get)|i(?:'d| would) like)\b/i;
   const styleQuestion =
     /^\s*(what|why|how|which|who|when|explain|describe|tell me (?:about|what))\b/i;
-  const styleSwitch =
-    !styleQuestion.test(text) &&
-    (new RegExp(
-      '^\\s*(?:in\\s+)?' + styleName + '(?:\\s+(?:style|format|formatting))?\\s*[.!]?\\s*$',
-      'i'
-    ).test(text) ||
-      (styleVerb.test(text) &&
-        (new RegExp('\\b' + styleName + '\\s+(?:style|format|formatting|tables?)\\b', 'i').test(
-          text
-        ) ||
-          new RegExp(
-            '\\b(?:in|to|as|into|using|with)\\s+(?:the\\s+)?' + styleName + '\\b',
-            'i'
-          ).test(text))));
+  const switchFiller = new Set(
+    (
+      'a an the that this it them those these there here all everything results result tables table ' +
+      'output outputs analysis analyses numbers stats sentence sentences text reply answer one ones ' +
+      "style format formatting please now again instead also just can could would you i id i'd me my " +
+      'our to in as into using with for from of and or thanks thank thesis paper dissertation essay ' +
+      'report assignment coursework write-up writeup document going want like'
+    ).split(/\s+/)
+  );
+  const styleSwitch = (() => {
+    if (styleQuestion.test(text)) return false;
+    if (
+      new RegExp(
+        '^\\s*(?:in\\s+)?' + styleName + '(?:\\s+(?:style|format|formatting))?\\s*[.!]?\\s*$',
+        'i'
+      ).test(text)
+    ) {
+      return true;
+    }
+    if (!styleVerb.test(text)) return false;
+    const found =
+      new RegExp('\\b' + styleName + '\\s+(?:style|format|formatting|tables?)\\b', 'i').exec(
+        text
+      ) ||
+      new RegExp('\\b(?:in|to|as|into|using|with)\\s+(?:the\\s+)?' + styleName + '\\b', 'i').exec(
+        text
+      );
+    if (!found) return false;
+    const remainder = text.slice(0, found.index) + ' ' + text.slice(found.index + found[0].length);
+    return !remainder
+      .toLowerCase()
+      .replace(/[^a-z0-9'\s-]/g, ' ')
+      .split(/\s+/)
+      .some(word => word && !switchFiller.has(word) && !styleVerb.test(word));
+  })();
   const greeting = /^(hi|hello|hey)\b/i.test(text);
   const ambiguousRun = /^(run one( for me)?|do (that|it|one))\b/i.test(text);
   const ambiguousWhy = /^why is that significant\b/i.test(text);

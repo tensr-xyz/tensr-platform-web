@@ -22,6 +22,17 @@ import {
   type StandoutPanelData,
 } from '@/components/flow/standout-stats-panel';
 import { workbookFromRunDocument } from '@/components/flow/export-dialog';
+import { useOutputStyle } from '@/hooks/use-output-style';
+import {
+  getOutputStyle,
+  isItalicHeader,
+  reportedResultFromMetrics,
+  restyleColumnHeaders,
+  restylePValueCells,
+  tableCaption,
+  type OutputStyleId,
+  type ReportedMetric,
+} from '@/lib/output-styles';
 
 /** Column role for a theme table so the count, share, and quote each keep their own space. */
 export function quoteColumnFit(header: string): 'count' | 'share' | 'quote' | 'label' {
@@ -54,6 +65,8 @@ export function AnalysisResult({
   onStandoutCompare,
   standoutCompareAudienceLabel,
   askOnly = false,
+  outputStyle,
+  metrics,
 }: {
   lead?: string;
   tables: RunTable[];
@@ -76,7 +89,13 @@ export function AnalysisResult({
   standoutCompareAudienceLabel?: string;
   /** Can ask members download answers but cannot append to a saved deck. */
   askOnly?: boolean;
+  /** The academic style to print in. Defaults to the project's style (APA 7 until changed). */
+  outputStyle?: OutputStyleId;
+  /** The run's headline figures, used to write the reported result in the style. */
+  metrics?: ReportedMetric[];
 }) {
+  const [projectStyle] = useOutputStyle(projectId);
+  const style = getOutputStyle(outputStyle ?? projectStyle);
   const [places, setPlaces] = useState(() =>
     typeof window === 'undefined' ? 1 : loadOutputPreferences().decimalPlaces
   );
@@ -237,6 +256,7 @@ export function AnalysisResult({
     : '';
   const headline = duplication && splitLead.length > 1 ? splitLead[0] : '';
   const bodyLead = duplication && splitLead.length > 1 ? splitLead.slice(1).join('\n\n') : leadText;
+  const reported = shownTables.length ? reportedResultFromMetrics(metrics, style) : '';
   return (
     <div className="analysis-result" ref={card}>
       <ExplainThisPanel
@@ -377,6 +397,14 @@ export function AnalysisResult({
           <FlowMarkdown>{leadText}</FlowMarkdown>
         </div>
       ) : null}
+      {reported ? (
+        <div>
+          <p className="analysis-reported" data-testid="analysis-reported">
+            {reported}
+          </p>
+          <p className="analysis-reported-note">Reported in {style.label}</p>
+        </div>
+      ) : null}
       {charts.length ? (
         <div className="analysis-charts">
           {charts.map((chart, index) => (
@@ -388,16 +416,34 @@ export function AnalysisResult({
         </div>
       ) : null}
       {shownTables.map((table, index) => {
-        const columns = Array.isArray(table.columns) ? table.columns : [];
-        const rows = Array.isArray(table.rows) ? table.rows : [];
-        if (!columns.length || !rows.length) return null;
-        const quoteTable = columns.includes('Quote');
+        const sourceColumns = Array.isArray(table.columns) ? table.columns : [];
+        const sourceRows = Array.isArray(table.rows) ? table.rows : [];
+        if (!sourceColumns.length || !sourceRows.length) return null;
+        const quoteTable = sourceColumns.includes('Quote');
+        // Every table prints in the style: p values, the p heading, italic symbols, the caption.
+        const columns = restyleColumnHeaders(sourceColumns, style);
+        const rows = restylePValueCells(sourceRows, sourceColumns, style);
+        const [captionLabel, captionTitle] = table.title
+          ? tableCaption(style, index + 1, table.title)
+          : ['', ''];
         return (
           <section
             key={`${table.title}-${index}-${columns.join('-')}`}
             className={quoteTable ? 'analysis-table analysis-table-quote' : 'analysis-table'}
+            data-rules={style.tableRules}
           >
-            {table.title ? <h3>{table.title}</h3> : null}
+            {table.title ? (
+              <h3>
+                {captionTitle ? (
+                  <>
+                    <span className="analysis-table-label">{captionLabel}</span>
+                    <span className="analysis-table-title">{captionTitle}</span>
+                  </>
+                ) : (
+                  captionLabel
+                )}
+              </h3>
+            ) : null}
             <Table className="flow-table output-grid">
               {quoteTable ? (
                 <colgroup>
@@ -413,7 +459,7 @@ export function AnalysisResult({
                       key={`${column}-${index}`}
                       data-fit={quoteTable ? quoteColumnFit(column) : undefined}
                     >
-                      {column}
+                      {isItalicHeader(column, style) ? <i>{column}</i> : column}
                     </th>
                   ))}
                 </tr>

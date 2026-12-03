@@ -130,6 +130,7 @@ export function ThreadResult({
       duplication={view.duplication}
       standout={view.standout}
       audience={view.audience}
+      metrics={view.metrics}
     />
   );
 }

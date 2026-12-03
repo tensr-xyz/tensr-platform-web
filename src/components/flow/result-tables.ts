@@ -9,6 +9,7 @@ import {
   formatProjectedThousands,
   formatUniverseThousands,
 } from '@/lib/flow-survey';
+import { reportedResultFromMetrics } from '@/lib/output-styles';
 
 export type ResultView = {
   tables: RunTable[];
@@ -37,6 +38,8 @@ export type ResultView = {
   duplication?: DuplicationPanelData;
   /** Paper 14a themed standout stats card when the run is standout_stats. */
   standout?: StandoutPanelData;
+  /** The run's own headline figures (label, value), used to write the reported result in a style. */
+  metrics?: Array<{ label: string; value: string }>;
 };
 
 /** The builder table replaces the engine copy. A coefficients table with SE replaces the empty one. */
@@ -2167,6 +2170,21 @@ export function resultViewFromToolResults(results: unknown): ResultView {
     }
     takeDuplicationPanel(record);
     takeStandoutPanel(record);
+    if (Array.isArray(record.metrics) && !reportedResultFromMetrics(view.metrics, 'apa7')) {
+      const figures = record.metrics.flatMap(item => {
+        if (!item || typeof item !== 'object') return [];
+        const { label, value } = item as { label?: unknown; value?: unknown };
+        const shown =
+          typeof value === 'number' || typeof value === 'string' ? String(value).trim() : '';
+        return typeof label === 'string' && label.trim() && shown
+          ? [{ label: label.trim(), value: shown }]
+          : [];
+      });
+      // Keep the first list that holds a test statistic and p value; else the first list at all.
+      if (reportedResultFromMetrics(figures, 'apa7') || (figures.length && !view.metrics)) {
+        view.metrics = figures;
+      }
+    }
     const mark = record.r_syntax_verification;
     if (mark && typeof mark === 'object') {
       const verification = mark as { kind?: unknown; statement?: unknown; status?: unknown };

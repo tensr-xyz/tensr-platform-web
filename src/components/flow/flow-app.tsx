@@ -3649,6 +3649,8 @@ function ChatScreen({
                       projectId={chatProjectId || undefined}
                       duplication={resultView.duplication}
                       audience={resultView.audience}
+                      outputStyle={outputStyle}
+                      metrics={resultView.metrics}
                     />
                   ) : (
                     <>

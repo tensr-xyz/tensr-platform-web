@@ -3184,6 +3184,70 @@ select.flow-input {
   vertical-align: top;
 }
 
+/* TEN-251: a result in an academic style. APA, Harvard, MLA and Chicago print horizontal rules
+   only; SPSS-style boxes every cell. The rules table lives in src/lib/output-styles.ts. */
+.analysis-table[data-rules='horizontal'] .output-grid {
+  border-collapse: collapse;
+}
+
+.analysis-table[data-rules='horizontal'] .output-grid th,
+.analysis-table[data-rules='horizontal'] .output-grid td {
+  border-left: 0;
+  border-right: 0;
+}
+
+.analysis-table[data-rules='horizontal'] .output-grid thead th {
+  border-top: 1.5px solid var(--color-ink, #1b1c1a);
+  border-bottom: 1px solid var(--color-ink, #1b1c1a);
+  font-weight: 400;
+}
+
+.analysis-table[data-rules='horizontal'] .output-grid tbody td {
+  border-top: 0;
+  border-bottom: 0;
+}
+
+.analysis-table[data-rules='horizontal'] .output-grid tbody tr:last-child td {
+  border-bottom: 1.5px solid var(--color-ink, #1b1c1a);
+}
+
+.analysis-table[data-rules='grid'] .output-grid {
+  border-collapse: collapse;
+}
+
+.analysis-table[data-rules='grid'] .output-grid th,
+.analysis-table[data-rules='grid'] .output-grid td {
+  border: 1px solid var(--color-ink, #1b1c1a);
+}
+
+.analysis-table[data-rules='grid'] .output-grid thead th {
+  font-weight: 500;
+}
+
+.analysis-table-label {
+  display: block;
+  font-weight: 500;
+}
+
+.analysis-table-title {
+  display: block;
+  font-style: italic;
+  font-weight: 400;
+}
+
+.analysis-reported {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-ink, #1b1c1a);
+}
+
+.analysis-reported-note {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--color-muted, #6a6b66);
+}
+
 .analysis-table-quote {
   overflow-x: auto;
 }

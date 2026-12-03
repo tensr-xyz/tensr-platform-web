@@ -9,6 +9,7 @@ import {
   getOutputStyle,
   outputStyleSwitchedNote,
   pPhrase,
+  parseOutputStyleQualifier,
   parseOutputStyleRequest,
   referenceSection,
   reportedResultFromMetrics,
@@ -400,6 +401,117 @@ describe('asking the agent for a style', () => {
       expect(note).toContain(OUTPUT_STYLES[id].label);
       expect(note).toContain('Nothing was re-run');
     }
+  });
+});
+
+describe('an analysis ask that names a style', () => {
+  it.each([
+    ['satisfaction by region in APA 7 style', 'apa7', 'satisfaction by region'],
+    ['show satisfaction by region in APA 7 style', 'apa7', 'show satisfaction by region'],
+    [
+      'run a t test of spend by gender, Harvard format',
+      'harvard',
+      'run a t test of spend by gender',
+    ],
+    ['compare brand scores across waves using MLA', 'mla', 'compare brand scores across waves'],
+    [
+      'crosstab of age band by usage with an SPSS-style table',
+      'spss',
+      'crosstab of age band by usage',
+    ],
+    ['correlate income and spend in Chicago style please', 'chicago', 'correlate income and spend'],
+  ])('%p keeps the ask and takes the style', (message, id, rest) => {
+    expect(parseOutputStyleQualifier(message)).toEqual({ style: id, rest });
+    // It is an ask, not a switch: the analysis still runs.
+    expect(parseOutputStyleRequest(message)).toBeNull();
+  });
+
+  it.each([
+    'put that in APA 7',
+    'Harvard style',
+    'switch the results to SPSS-style tables',
+    'What is Harvard referencing?',
+    'average spend in Chicago',
+    'what does APA 7 style look like',
+    'run a t test of spend by gender',
+    '',
+  ])('%p is not an ask with a style', message => {
+    expect(parseOutputStyleQualifier(message)).toBeNull();
+  });
+
+  it.each([
+    'put those results in APA 7 for my thesis',
+    'Please can you use Harvard style now',
+    'change it to MLA format',
+  ])('%p is still a pure switch', message => {
+    expect(parseOutputStyleRequest(message)).not.toBeNull();
+  });
+});
+
+describe('a chi-square reported with its sample size', () => {
+  const metrics = (n: string) => [
+    { label: 'χ²', value: '18.40' },
+    { label: 'df', value: '4' },
+    { label: 'p-value', value: '0.001' },
+    { label: 'N', value: n },
+  ];
+
+  it.each([
+    ['apa7', '2118', 'χ²(4, N = 2118) = 18.40, p = .001'],
+    ['apa7', '2,118', 'χ²(4, N = 2118) = 18.40, p = .001'],
+    ['harvard', '96', 'χ²(4, N = 96) = 18.40, p = 0.001'],
+    ['spss', '350', 'χ² = 18.400, df = 4, Sig. (2-tailed) = .001'],
+  ])('%s with N %s', (style, n, expected) => {
+    expect(reportedResultFromMetrics(metrics(n), style)).toBe(expected);
+  });
+
+  it('leaves the sample size out of a t statistic', () => {
+    expect(
+      reportedResultFromMetrics(
+        [
+          { label: 't', value: '2.31' },
+          { label: 'df', value: '98' },
+          { label: 'p-value', value: '0.023' },
+          { label: 'N', value: '100' },
+        ],
+        'apa7'
+      )
+    ).toBe('t(98) = 2.31, p = .023');
+  });
+});
+
+describe('gridlines in a chart that does not label them', () => {
+  const wrap = (inner: string) => `<svg xmlns="http://www.w3.org/2000/svg">${inner}</svg>`;
+
+  it.each([
+    [
+      'a group named for the grid',
+      '<g class="recharts-cartesian-grid"><line x1="0" y1="5" x2="9" y2="5"/></g>',
+    ],
+    [
+      'a dashed pale rule',
+      '<line x1="0" y1="5" x2="90" y2="5" stroke="#e5e7eb" stroke-dasharray="3 3"/>',
+    ],
+    [
+      'a dashed pale vertical rule',
+      '<line x1="30" y1="0" x2="30" y2="90" stroke="#ddd" stroke-dasharray="2"/>',
+    ],
+    ['a grid id', '<path id="y-grid" d="M0 0L9 9"/>'],
+  ])('removes %s', (_name, inner) => {
+    const out = styleChartSvg(
+      wrap(`${inner}<line x1="0" y1="0" x2="0" y2="90" stroke="#111"/>`),
+      'apa7'
+    );
+    expect(out).not.toMatch(/grid|stroke-dasharray/);
+    // The axis line stays.
+    expect(out).toContain('stroke="#111"');
+  });
+
+  it('keeps solid dark rules and every line in SPSS-style', () => {
+    const dashed = '<line x1="0" y1="5" x2="90" y2="5" stroke="#e5e7eb" stroke-dasharray="3 3"/>';
+    expect(styleChartSvg(wrap(dashed), 'spss')).toContain('stroke-dasharray');
+    const bar = '<line x1="0" y1="5" x2="90" y2="5" stroke="#333" stroke-dasharray="3 3"/>';
+    expect(styleChartSvg(wrap(bar), 'apa7')).toContain('stroke="#333"');
   });
 });
 

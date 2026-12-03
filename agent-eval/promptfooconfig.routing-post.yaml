@@ -21,6 +21,10 @@ tests:
     assert: [{ type: equals, value: "direct_text" }]
   - vars: { prompt: "What is Harvard referencing?", mode: agent }
     assert: [{ type: equals, value: "tool_or_clarify" }]
+  - vars: { prompt: "run a chi-square of satisfaction by region in APA 7 style", mode: agent }
+    assert: [{ type: equals, value: "run_analysis" }]
+  - vars: { prompt: "show the correlation between age and income, Harvard format", mode: agent }
+    assert: [{ type: equals, value: "run_analysis" }]
   - vars: { prompt: "Hello", mode: agent }
     assert: [{ type: equals, value: "ask_clarifying_question" }]
   - vars: { prompt: "run one for me", mode: agent }
