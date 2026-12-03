@@ -19718,6 +19718,51 @@ button.audience-op {
   border: 1.5px solid var(--color-accent);
 }
 
+.report-editor-floating-bar {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  box-sizing: border-box;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--color-ink);
+  box-shadow: 0 4px 14px #1b1c1a33;
+}
+
+.report-editor-floating-btn {
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #fff;
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.report-editor-floating-btn:hover:not(:disabled) {
+  background: #ffffff1f;
+}
+
+.report-editor-floating-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.report-editor-floating-btn[data-danger='true'] {
+  color: #ffb4a8;
+}
+
+.report-editor-floating-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 3px;
+  background: #ffffff40;
+}
+
 .report-editor-handle {
   position: absolute;
   width: 9px;

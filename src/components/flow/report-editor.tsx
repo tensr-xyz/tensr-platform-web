@@ -145,6 +145,7 @@ import {
   actionEnabled,
   dragFrames,
   fitPageWidth,
+  floatingToolbarPlacement,
   movePage,
   normalizeImageAddress,
   nudgeDistance,
@@ -155,6 +156,7 @@ import {
   rectFromPoints,
   resizeFrame,
   sectionNames,
+  selectionBounds,
   shortcutFor,
   stepZoom,
   toggleSelection,
@@ -216,6 +218,20 @@ const VERTICAL_ALIGN_OPTIONS: { value: VerticalAlign; label: string }[] = [
   { value: 'middle', label: 'Align middle' },
   { value: 'bottom', label: 'Align bottom' },
 ];
+
+const PAGE_HEIGHT_RATIO = 7.5 / 13.333;
+const FLOATING_BAR_SIZE = { w: 372, h: 36 };
+const FLOATING_BAR_ACTIONS: LayoutActionId[] = [
+  'duplicate',
+  'hide',
+  'bring_forward',
+  'send_backward',
+];
+const FLOATING_BAR_LABELS: Partial<Record<LayoutActionId, string>> = {
+  hide: 'Hide',
+  bring_forward: 'Forward',
+  send_backward: 'Back',
+};
 
 function emptyDocument(): ReportDocument {
   return addPage(normalizeReportDocument({}), { title: 'Page 1', layoutId: 'title_and_content' });
@@ -2065,6 +2081,16 @@ export function ReportEditor({
         : undefined
       : BASE_PAGE_PX * zoom;
   const effectiveZoom = zoom === 'fit' ? (pageWidthPx ? pageWidthPx / BASE_PAGE_PX : 1) : zoom;
+  const floatingBox = selectionBounds(selectedObjects.map(obj => preview?.[obj.id] || obj.frame));
+  const floatingPageW = pageWidthPx || BASE_PAGE_PX;
+  const floatingBar =
+    floatingBox && !preview && !marquee && phase === 'ready'
+      ? floatingToolbarPlacement(
+          floatingBox,
+          { w: floatingPageW, h: floatingPageW * PAGE_HEIGHT_RATIO },
+          FLOATING_BAR_SIZE
+        )
+      : null;
 
   useEffect(() => {
     const el = stageRef.current;
@@ -3243,6 +3269,80 @@ export function ReportEditor({
                         onPointerDown={event => beginResize(event, handle)}
                       />
                     ))}
+                  </div>
+                ) : null}
+                {floatingBar ? (
+                  <div
+                    className="report-editor-floating-bar"
+                    role="toolbar"
+                    aria-label="Selected objects"
+                    data-testid="report-editor-floating-bar"
+                    data-side={floatingBar.side}
+                    style={{
+                      left: `${floatingBar.left}px`,
+                      top: `${floatingBar.top}px`,
+                      width: `${FLOATING_BAR_SIZE.w}px`,
+                      height: `${FLOATING_BAR_SIZE.h}px`,
+                      zIndex: 10001,
+                    }}
+                    onPointerDown={event => event.stopPropagation()}
+                    onClick={event => event.stopPropagation()}
+                    onContextMenu={event => event.stopPropagation()}
+                  >
+                    {FLOATING_BAR_ACTIONS.map(id => {
+                      const action = LAYOUT_ACTIONS.find(item => item.id === id);
+                      if (!action) return null;
+                      return (
+                        <Button
+                          key={id}
+                          type="button"
+                          className="report-editor-floating-btn"
+                          data-danger={id === 'delete' ? 'true' : undefined}
+                          onClick={() => runAction(id)}
+                        >
+                          {FLOATING_BAR_LABELS[id] || action.label}
+                        </Button>
+                      );
+                    })}
+                    <span className="report-editor-floating-divider" aria-hidden="true" />
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          type="button"
+                          className="report-editor-floating-btn"
+                          disabled={activeIds.length < 2}
+                        >
+                          Align ▾
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        {LAYOUT_ACTIONS.filter(
+                          action => action.group === 'Arrange' && action.needs !== undefined
+                        )
+                          .filter(
+                            action =>
+                              action.id.startsWith('align_') || action.id.startsWith('distribute_')
+                          )
+                          .map(action => (
+                            <DropdownMenuItem
+                              key={action.id}
+                              disabled={!actionEnabled(action, actionContext)}
+                              onSelect={() => runAction(action.id)}
+                            >
+                              {action.label}
+                            </DropdownMenuItem>
+                          ))}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                    <span className="report-editor-floating-divider" aria-hidden="true" />
+                    <Button
+                      type="button"
+                      className="report-editor-floating-btn"
+                      data-danger="true"
+                      onClick={() => runAction('delete')}
+                    >
+                      Delete
+                    </Button>
                   </div>
                 ) : null}
                 {guides.map(guide => (

@@ -55,6 +55,36 @@ export function selectionBounds(frames: ReportFrame[]): ReportFrame | null {
   return frames.length ? boundsOf(frames) : null;
 }
 
+export type FloatingToolbarPlacement = {
+  /** Pixels from the page's left and top edges. */
+  left: number;
+  top: number;
+  side: 'above' | 'below' | 'inside';
+};
+
+/**
+ * Where the floating toolbar sits next to the selection. It prefers the space
+ * above, flips below when the selection is at the top of the page, and sits
+ * inside the selection when it fills the page. Always kept on the page and
+ * lined up with the selection's right edge.
+ */
+export function floatingToolbarPlacement(
+  bounds: ReportFrame,
+  page: { w: number; h: number },
+  bar: { w: number; h: number },
+  gap = 8
+): FloatingToolbarPlacement {
+  const objTop = bounds.y * page.h;
+  const objRight = (bounds.x + bounds.w) * page.w;
+  const objBottom = (bounds.y + bounds.h) * page.h;
+  const left = round(clamp(objRight - bar.w, 0, page.w - bar.w));
+  const above = objTop - gap - bar.h;
+  if (above >= 0) return { left, top: round(above), side: 'above' };
+  const below = objBottom + gap;
+  if (below + bar.h <= page.h) return { left, top: round(below), side: 'below' };
+  return { left, top: round(clamp(objTop + gap, 0, page.h - bar.h)), side: 'inside' };
+}
+
 /** Edges of other objects (and the page) a moving frame may line up with. */
 function guideTargets(others: ReportFrame[]): { x: number[]; y: number[] } {
   const x = [0, 0.5, 1];
