@@ -20,6 +20,7 @@ const PASSED_SHORT: Record<string, string> = {
   out_of_range: 'ranges',
   empty_column: 'empty columns',
   straightlining: 'straight-lining',
+  outlier: 'unusual values',
 };
 
 const LOOK_AT_CAP = 12;
@@ -66,6 +67,29 @@ export function dataCheckCards(report: DataChecksReport | null | undefined): Dat
     });
   }
 
+  for (const item of report.outliers || []) {
+    const count = Math.max(0, Number(item.count) || 0);
+    const label = String(item.label || '').trim() || 'Question';
+    const kindLabel = String(item.kind_label || 'Unusual values').trim();
+    const extremes = (item.extreme_values || [])
+      .slice(0, 3)
+      .map(value => value.toLocaleString('en-GB'))
+      .join(', ');
+    const message = String(item.message || '').trim();
+    cards.push({
+      id: `outlier:${item.column}:${cards.length}`,
+      kind: 'outlier',
+      title: `${kindLabel}: ${label} · ${count.toLocaleString('en-GB')}`,
+      detail:
+        [message, extremes ? `Furthest out: ${extremes}` : ''].filter(Boolean).join(' ') ||
+        undefined,
+      count,
+      column: item.column,
+      columns: [item.column],
+      showLabel: showPhrase(count || 1),
+    });
+  }
+
   cards.sort((a, b) => b.count - a.count || a.title.localeCompare(b.title));
   return cards.slice(0, LOOK_AT_CAP);
 }
@@ -86,6 +110,7 @@ export function dataChecksPassedLine(report: DataChecksReport | null | undefined
     if (item.kind) hit.add(String(item.kind));
   }
   if ((report.straightlining || []).length) hit.add('straightlining');
+  if ((report.outliers || []).length) hit.add('outlier');
 
   const known = Object.keys(report.issue_labels || PASSED_SHORT);
   const keys = known.length ? known : Object.keys(PASSED_SHORT);

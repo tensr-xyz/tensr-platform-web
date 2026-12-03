@@ -592,6 +592,7 @@ export type DataChecksReport = {
     out_of_range?: number;
     empty_columns?: number;
     straightline_questions?: number;
+    outlier_questions?: number;
     summary_table_candidates?: number;
   };
   construction: Array<{
@@ -615,6 +616,22 @@ export type DataChecksReport = {
     respondent_pct: number;
     /** True when the grid was inferred from same-scale ratings, not a saved group. */
     inferred?: boolean;
+    message: string;
+  }>;
+  /** Free numeric questions with answers far outside the rest (older reports omit this). */
+  outliers?: Array<{
+    kind: string;
+    kind_label: string;
+    column: string;
+    label: string;
+    count: number;
+    n_answered: number;
+    n_above: number;
+    n_below: number;
+    low_fence: number;
+    high_fence: number;
+    extreme_values: number[];
+    histogram: { edges: number[]; counts: number[] };
     message: string;
   }>;
   summary_tables: Array<{
