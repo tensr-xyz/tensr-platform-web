@@ -9,10 +9,18 @@ import {
   useState,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
+  type DragEvent as ReactDragEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
+import {
+  IMAGE_FILE_TYPES,
+  frameForPicture,
+  imageFileToDataUrl,
+  isAcceptedImageType,
+  type StoredPicture,
+} from '@/lib/report-image-file';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { OUTPUT_LANGUAGES, localiseGrid, localiseLabel } from '@/lib/output-labels';
@@ -150,6 +158,9 @@ import {
   dragFrames,
   fitPageWidth,
   floatingToolbarPlacement,
+  SAVED_TABLE_DRAG_TYPE,
+  filterSavedTables,
+  frameAtDrop,
   movePage,
   normalizeImageAddress,
   nudgeDistance,
@@ -1338,6 +1349,9 @@ export function ReportEditor({
   const [marquee, setMarquee] = useState<ReportFrame | null>(null);
   const [actionMenu, setActionMenu] = useState<{ x: number; y: number } | null>(null);
   const [imageOpen, setImageOpen] = useState(false);
+  const [tableQuery, setTableQuery] = useState('');
+  const [draggingTable, setDraggingTable] = useState<{ id: string; label: string } | null>(null);
+  const [dropOver, setDropOver] = useState(false);
   const [imageDraft, setImageDraft] = useState('');
   const [imageError, setImageError] = useState('');
   const [pageSearch, setPageSearch] = useState('');
@@ -1763,6 +1777,30 @@ export function ReportEditor({
       setSelectedRowIds([]);
     }
   };
+
+  /** Add a saved table to the page, centred on a drop point when there is one. */
+  const addSavedTable = (specId: string, point?: { x: number; y: number }) => {
+    if (!page || !specId) return;
+    const size = { w: 0.84, h: 0.52 };
+    const before = new Set(page.objects.map(obj => obj.id));
+    const next = insertTable(document, page.id, {
+      tableSpecId: specId,
+      frame: point ? frameAtDrop(point, size) : { x: 0.08, y: 0.28, ...size },
+      tableStyle: { preset: 'default' },
+    });
+    const created = next.pages
+      .find(item => item.id === page.id)
+      ?.objects.find(obj => !before.has(obj.id));
+    commit(next);
+    if (created) {
+      setSelectedId(created.id);
+      setEditCells(false);
+      setSelectedRowIds([]);
+    }
+  };
+
+  const draggedSpecId = (event: ReactDragEvent<HTMLElement>): string =>
+    event.dataTransfer?.getData(SAVED_TABLE_DRAG_TYPE) || draggingTable?.id || '';
 
   const preferredTable = (): ReportObject | null => {
     if (selectedTable) return selectedTable;
@@ -2434,6 +2472,33 @@ export function ReportEditor({
     setImageOpen(false);
   };
 
+  const addImageFromFile = async (file: File) => {
+    if (!page) return;
+    if (!isAcceptedImageType(file.type)) {
+      setImageError('Choose a PNG, JPEG, GIF or WebP picture.');
+      return;
+    }
+    setImageError('');
+    let stored: StoredPicture | null = null;
+    try {
+      stored = await imageFileToDataUrl(file);
+    } catch {
+      stored = null;
+    }
+    if (!stored) {
+      setImageError('That picture could not be read or is too large. Try a smaller one.');
+      return;
+    }
+    selectCreated(
+      insertImage(document, page.id, {
+        imageUrl: stored.dataUrl,
+        frame: frameForPicture(stored.width, stored.height),
+      })
+    );
+    setImageDraft('');
+    setImageOpen(false);
+  };
+
   const runAction = (id: LayoutActionId) => {
     if (!page) return;
     const ids = activeIds;
@@ -3059,6 +3124,19 @@ export function ReportEditor({
             <Button type="button" className="flow-btn primary" onClick={addImageFromAddress}>
               Insert image
             </Button>
+            <label className="report-editor-field">
+              <span>Or choose a picture from your computer</span>
+              <Input
+                type="file"
+                accept={IMAGE_FILE_TYPES.join(',')}
+                aria-label="Upload a picture"
+                onChange={event => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (file) void addImageFromFile(file);
+                }}
+              />
+            </label>
           </PopoverContent>
         </Popover>
         <DropdownMenu>
@@ -3307,6 +3385,36 @@ export function ReportEditor({
                 aria-label={page?.title || 'Page'}
                 ref={pageRef}
                 data-snap={snapOn}
+                data-drop={dropOver && draggingTable ? 'true' : undefined}
+                onDragOver={event => {
+                  if (!draggingTable && !event.dataTransfer?.types?.includes(SAVED_TABLE_DRAG_TYPE))
+                    return;
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = 'copy';
+                  if (!dropOver) setDropOver(true);
+                }}
+                onDragLeave={event => {
+                  if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                    setDropOver(false);
+                  }
+                }}
+                onDrop={event => {
+                  const specId = draggedSpecId(event);
+                  setDropOver(false);
+                  setDraggingTable(null);
+                  if (!specId || !pageRef.current) return;
+                  event.preventDefault();
+                  const rect = pageRef.current.getBoundingClientRect();
+                  addSavedTable(
+                    specId,
+                    rect.width && rect.height
+                      ? {
+                          x: (event.clientX - rect.left) / rect.width,
+                          y: (event.clientY - rect.top) / rect.height,
+                        }
+                      : undefined
+                  );
+                }}
                 style={{
                   fontFamily: cssFontStack(document.theme.fontFamily),
                   color: document.theme.secondaryColour,
@@ -3443,6 +3551,11 @@ export function ReportEditor({
                       Delete
                     </Button>
                   </div>
+                ) : null}
+                {dropOver && draggingTable ? (
+                  <span className="report-editor-drop-note" data-testid="report-editor-drop-note">
+                    Drop to add {draggingTable.label}
+                  </span>
                 ) : null}
                 {guides.map(guide => (
                   <span
@@ -4064,8 +4177,18 @@ export function ReportEditor({
                 </label>
               ) : (
                 <label className="report-editor-field">
-                  <span>Web address</span>
-                  <Input value={selected.imageUrl || ''} readOnly aria-readonly="true" />
+                  <span>
+                    {String(selected.imageUrl || '').startsWith('data:') ? 'Source' : 'Web address'}
+                  </span>
+                  <Input
+                    value={
+                      String(selected.imageUrl || '').startsWith('data:')
+                        ? 'Uploaded picture'
+                        : selected.imageUrl || ''
+                    }
+                    readOnly
+                    aria-readonly="true"
+                  />
                 </label>
               )}
             </>
@@ -4134,6 +4257,58 @@ export function ReportEditor({
 
           {inspectorTab === 'page' ? (
             <>
+              <div className="report-editor-divider" />
+              <h3>Saved tables</h3>
+              <p className="flow-muted">Drag one onto the slide, or press Add.</p>
+              {sourceOptions.length ? (
+                <>
+                  <Input
+                    value={tableQuery}
+                    aria-label="Find a table"
+                    placeholder="Find a table"
+                    onChange={event => setTableQuery(event.target.value)}
+                  />
+                  <div className="report-editor-tray" role="list" aria-label="Saved tables">
+                    {filterSavedTables(sourceOptions, tableQuery).map(option => (
+                      <div
+                        key={option.value}
+                        role="listitem"
+                        className="report-editor-tray-item"
+                        draggable
+                        data-testid="saved-table-item"
+                        onDragStart={event => {
+                          event.dataTransfer.setData(SAVED_TABLE_DRAG_TYPE, option.value);
+                          event.dataTransfer.setData('text/plain', option.label);
+                          event.dataTransfer.effectAllowed = 'copy';
+                          setDraggingTable({ id: option.value, label: option.label });
+                        }}
+                        onDragEnd={() => {
+                          setDraggingTable(null);
+                          setDropOver(false);
+                        }}
+                      >
+                        <span className="report-editor-tray-name">⋮⋮ {option.label}</span>
+                        <Button
+                          type="button"
+                          className="report-editor-tray-add"
+                          aria-label={`Add ${option.label} to this slide`}
+                          disabled={!page}
+                          onClick={() => addSavedTable(option.value)}
+                        >
+                          Add
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                  {!filterSavedTables(sourceOptions, tableQuery).length ? (
+                    <p className="flow-muted">No saved table matches that.</p>
+                  ) : null}
+                </>
+              ) : (
+                <p className="flow-muted">
+                  No saved tables yet. Save one in Tables and it appears here.
+                </p>
+              )}
               <div className="report-editor-divider" />
               <h3>Default labels</h3>
               <p className="flow-muted">Rename NET and Total everywhere in this report.</p>
