@@ -53,3 +53,43 @@ export async function pickReportDocumentDataset(
   const at = counts.findIndex(count => count > 0);
   return at >= 0 ? candidates[at] : '';
 }
+
+/**
+ * The file an export is built on: the project's current file first, the same one the Report
+ * reads. The file a saved table or pin was built on is only a fallback, because a table kept
+ * from an earlier file would otherwise send the export to that older file.
+ */
+export function currentExportDatasetId(
+  currentId: string | null | undefined,
+  ...fallbacks: Array<ReadonlyArray<string | null | undefined>>
+): string {
+  return reportExportCandidates([currentId], ...fallbacks)[0] || '';
+}
+
+export type ReportFileFormat = 'pdf' | 'docx';
+
+/** Word and PDF are built from the Report's own pages; only a project without a file falls back to pinned results. */
+export function reportFileSource(args: {
+  datasetId: string | null | undefined;
+  pinnedRunCount: number;
+}): 'report' | 'pins' | 'none' {
+  if (String(args.datasetId || '').trim()) return 'report';
+  return args.pinnedRunCount > 0 ? 'pins' : 'none';
+}
+
+/** The request that builds a Word or PDF file from the Report stored on `datasetId`. */
+export function reportFileRequest(args: {
+  datasetId: string;
+  format: ReportFileFormat;
+  pageIds: string[];
+  name: string;
+}): { path: string; init: { method: 'POST'; headers: Record<string, string>; body: string } } {
+  return {
+    path: `/datasets/${encodeURIComponent(args.datasetId)}/export/report?format=${args.format}`,
+    init: {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ page_ids: args.pageIds, name: args.name }),
+    },
+  };
+}

@@ -61,6 +61,11 @@ import {
   type ReportExportPage,
 } from '@/lib/office-deck-job';
 import {
+  reportFileRequest,
+  reportFileSource,
+  type ReportFileFormat,
+} from '@/lib/report-export-source';
+import {
   documentStyled,
   styledTable,
   documentCsv,
@@ -1232,10 +1237,25 @@ export function ExportDialog({
       soon?: boolean;
       run?: () => Promise<void> | void;
     }[] = reportExportFormatMeta().map(meta => {
-      if (meta.id === 'docx') {
+      if (meta.id === 'docx' || meta.id === 'pdf') {
+        const source = reportFileSource({ datasetId, pinnedRunCount: chosenRuns.length });
+        const format: ReportFileFormat = meta.id === 'docx' ? 'docx' : 'pdf';
+        const ext = format === 'docx' ? 'Word' : 'PDF';
         return {
           ...meta,
-          run: () => serverFor('docx', `${stem}.docx`, chosenRuns),
+          soon: source === 'none',
+          note:
+            source === 'none' ? `Open a file or pin a saved analysis to export ${ext}` : meta.note,
+          run: () => {
+            if (source === 'pins') return serverFor(format, `${stem}.${format}`, chosenRuns);
+            const request = reportFileRequest({
+              datasetId: datasetId || '',
+              format,
+              pageIds: totalPageCount > 0 ? selectedPageIds : [],
+              name: title,
+            });
+            return downloadExport(request.path, `${stem}.${format}`, request.init);
+          },
         };
       }
       if (meta.id === 'pptx') {
@@ -1273,14 +1293,6 @@ export function ExportDialog({
               excel,
               onProgress: message => setBusy(message),
             }),
-        };
-      }
-      if (meta.id === 'pdf') {
-        return {
-          ...meta,
-          soon: !chosenRuns.length,
-          note: chosenRuns.length ? meta.note : 'Pin a saved analysis to export PDF',
-          run: () => serverFor('pdf', `${stem}.pdf`, chosenRuns),
         };
       }
       if (meta.id === 'md') {
@@ -1986,7 +1998,7 @@ export function ExportDialog({
                   {estimatedSeconds ? ` Estimated time about ${estimatedSeconds} seconds.` : ''}
                 </span>
               ) : format.id === 'pdf' ? (
-                <span>Figures export at 300 dpi. Layout is fixed.</span>
+                <span>Every ticked page with its charts and tables. Layout is fixed.</span>
               ) : format.id === 'md' ? (
                 <span>Plain text, figures as files.</span>
               ) : format.id === 'csv' ? (
@@ -1998,7 +2010,9 @@ export function ExportDialog({
               ) : format.id === 'xlsx' ? (
                 <span>Every table as a sheet, with real numbers and significance letters.</span>
               ) : (
-                <span>Figures export at 300 dpi. Tables stay editable in Word.</span>
+                <span>
+                  Every ticked page with its text and tables. Tables stay editable in Word.
+                </span>
               )}
             </div>
             <Button className="flow-btn" type="button" onClick={onClose}>
@@ -2017,6 +2031,10 @@ export function ExportDialog({
                       (!groupColumn || !Object.values(pickedGroups).some(Boolean))) ||
                     (format.id === 'pptx' &&
                       !perGroup &&
+                      totalPageCount > 0 &&
+                      selectedPageCount === 0) ||
+                    ((format.id === 'docx' || format.id === 'pdf') &&
+                      Boolean(datasetId) &&
                       totalPageCount > 0 &&
                       selectedPageCount === 0) ||
                     (format.id !== 'pptx' &&

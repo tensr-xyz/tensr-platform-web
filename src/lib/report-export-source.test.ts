@@ -1,4 +1,10 @@
-import { pickReportDocumentDataset, reportExportCandidates } from '@/lib/report-export-source';
+import {
+  currentExportDatasetId,
+  pickReportDocumentDataset,
+  reportExportCandidates,
+  reportFileRequest,
+  reportFileSource,
+} from '@/lib/report-export-source';
 
 const withPages = (n: number) => ({
   has_document: true,
@@ -43,4 +49,46 @@ describe('pickReportDocumentDataset', () => {
     expect(await pickReportDocumentDataset(['a', 'c'], read)).toBe('');
     expect(await pickReportDocumentDataset([], read)).toBe('');
   });
+});
+
+describe('currentExportDatasetId', () => {
+  it.each([
+    ['current wins over the file a table was built on', ['now', ['old'], ['older']], 'now'],
+    ['a blank current falls back to the first table file', ['', ['old', 'x'], ['older']], 'old'],
+    ['then to a pin file', [undefined, [undefined, ''], [' pin ']], 'pin'],
+    ['nothing at all is an empty id', [null, [], []], ''],
+    ['the same file listed twice is still that file', ['a', ['a'], ['a']], 'a'],
+  ] as const)('%s', (_name, [current, tables, pins], want) => {
+    expect(currentExportDatasetId(current, [...tables], [...pins])).toBe(want);
+  });
+});
+
+describe('reportFileSource', () => {
+  it.each([
+    [{ datasetId: 'f1', pinnedRunCount: 0 }, 'report'],
+    [{ datasetId: 'f1', pinnedRunCount: 9 }, 'report'],
+    [{ datasetId: '', pinnedRunCount: 2 }, 'pins'],
+    [{ datasetId: undefined, pinnedRunCount: 0 }, 'none'],
+    [{ datasetId: '  ', pinnedRunCount: 0 }, 'none'],
+  ] as const)('%j builds from %s', (args, want) => {
+    expect(reportFileSource(args)).toBe(want);
+  });
+});
+
+describe('reportFileRequest', () => {
+  it.each([
+    ['pdf', 'f1', ['p1', 'p2'], 'Habits'],
+    ['docx', 'file with/odd chars', [], 'Q3 "wave" study'],
+    ['pdf', 'f2', Array.from({ length: 19 }, (_, i) => `page-${i}`), ''],
+  ] as const)(
+    '%s on %s sends the ticked pages and the name',
+    (format, datasetId, pageIds, name) => {
+      const request = reportFileRequest({ datasetId, format, pageIds: [...pageIds], name });
+      expect(request.path).toBe(
+        `/datasets/${encodeURIComponent(datasetId)}/export/report?format=${format}`
+      );
+      expect(request.init.method).toBe('POST');
+      expect(JSON.parse(request.init.body)).toEqual({ page_ids: pageIds, name });
+    }
+  );
 });

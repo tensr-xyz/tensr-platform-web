@@ -124,7 +124,11 @@ import {
   projectQueryKeys,
 } from '@/lib/project-query-cache';
 import { useQueryClient } from '@tanstack/react-query';
-import { pickReportDocumentDataset, reportExportCandidates } from '@/lib/report-export-source';
+import {
+  currentExportDatasetId,
+  pickReportDocumentDataset,
+  reportExportCandidates,
+} from '@/lib/report-export-source';
 import {
   rememberedFileName,
   sourceVersionTitle,
@@ -6481,8 +6485,13 @@ function ReportScreen({
     }
   };
 
-  const exportFileId =
-    selected[0]?.datasetId || reportPins.find(pin => pin.datasetId)?.datasetId || datasetId;
+  // The project's current file first (what the Report reads); a table's or pin's own file only
+  // when the project has none, so a table kept from an older file never sends an export there.
+  const exportFileId = currentExportDatasetId(
+    datasetId,
+    selected.map(row => row.datasetId),
+    reportPins.map(pin => pin.datasetId)
+  );
 
   const reloadMarketDecks = useCallback(async () => {
     if (!exportFileId) {
@@ -6693,8 +6702,12 @@ function ReportScreen({
     // Card copy is "Every saved table": every table in the report by id —
     // one current copy per title, never the Overview open/picked
     // subset, and never the wave dialog's last audience name as the file stem.
-    const exportDatasetId =
-      selected[0]?.datasetId || specs[0]?.datasetId || staleTables[0]?.datasetId || datasetId;
+    const exportDatasetId = currentExportDatasetId(
+      datasetId,
+      selected.map(row => row.datasetId),
+      specs.map(row => row.datasetId),
+      staleTables.map(table => table.datasetId)
+    );
     if (!exportDatasetId) {
       setError('Save a table before building a banner book.');
       return;
