@@ -14629,6 +14629,17 @@ a.chat-result-top {
   border-top: 1px solid var(--color-line);
 }
 
+.share-viewer-picker .share-picker-loading-note {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.share-viewer-picker .share-picker-row-loading {
+  min-height: 56px;
+}
+
 .share-viewer-picker .share-picker-row .share-who {
   flex: 1 1 auto;
   min-width: 0;

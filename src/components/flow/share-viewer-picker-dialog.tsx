@@ -115,7 +115,25 @@ export function ShareViewerPickerDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="share-body share-scroll flow-modal-body">
-          {options === null ? <Skeleton className="h-32" /> : null}
+          {options === null ? (
+            <div
+              className="share-picker-loading"
+              role="status"
+              aria-live="polite"
+              data-testid="share-picker-loading"
+            >
+              <span className="share-picker-loading-note">Loading the questions in your file…</span>
+              {[0, 1, 2].map(row => (
+                <div key={row} className="share-picker-row share-picker-row-loading" aria-hidden>
+                  <Skeleton className="h-4 w-4" />
+                  <span className="share-who">
+                    <Skeleton className="h-4 w-40" />
+                    <Skeleton className="mt-1 h-3 w-64" />
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : null}
           {options && options.filters.length ? (
             <section aria-label="Filters viewers can use" className="share-picker-section">
               <span className="share-label">Filters viewers can use</span>
@@ -180,7 +198,7 @@ export function ShareViewerPickerDialog({
           {error ? <p className="flow-error">{error}</p> : null}
         </div>
         <div className="share-foot flow-modal-foot">
-          <span className="share-foot-note">{summary}</span>
+          <span className="share-foot-note">{options === null ? 'Loading…' : summary}</span>
           <span className="share-picker-actions">
             <Button className="flow-btn" type="button" onClick={onClose}>
               Cancel

@@ -119,4 +119,44 @@ describe('ShareViewerPickerDialog', () => {
     expect(await screen.findByText(/Only the owner or an editor/)).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['a project link', { projectId: 'p1', shareId: 's1' }],
+    ['an output link', { projectId: 'p2', shareId: 's2', datasetId: 'd9' }],
+    ['a link with saved picks', { projectId: 'p3', shareId: 's3', currentControls: [] }],
+  ])(
+    'says it is loading, with a disabled save, until the questions arrive (%s)',
+    async (_n, props) => {
+      let resolve: (value: unknown) => void = () => undefined;
+      flowJson.mockImplementation(
+        () =>
+          new Promise(done => {
+            resolve = done;
+          })
+      );
+      render(
+        <ShareViewerPickerDialog {...props} onClose={() => undefined} onSaved={() => undefined} />
+      );
+      expect(screen.getByRole('status')).toHaveTextContent('Loading the questions in your file');
+      expect(screen.getByRole('button', { name: 'Save filters' })).toBeDisabled();
+      resolve(twoFilters);
+      expect(await screen.findByText('Store format')).toBeInTheDocument();
+      expect(screen.queryByTestId('share-picker-loading')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save filters' })).toBeEnabled();
+    }
+  );
+
+  it('replaces the loading state with the error when the list cannot load', async () => {
+    flowJson.mockRejectedValue(new Error('Could not load the filters'));
+    render(
+      <ShareViewerPickerDialog
+        projectId="p1"
+        shareId="s1"
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />
+    );
+    expect(await screen.findByText('Could not load the filters')).toBeInTheDocument();
+    expect(screen.queryByTestId('share-picker-loading')).not.toBeInTheDocument();
+  });
 });
