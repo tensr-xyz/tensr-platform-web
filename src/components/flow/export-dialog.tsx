@@ -419,6 +419,16 @@ export type SavedTableListRow = {
   origin?: string | null;
   label?: string | null;
   table_number?: number | null;
+  /** What the table counts (questions, weight/filter) and how wide it is. */
+  definition?: TableDefinition | null;
+};
+
+/** Mirrors the API's `definition_signature`: same stubs and scope, banner columns and stats. */
+export type TableDefinition = {
+  stub_key?: string;
+  scope_key?: string;
+  banners?: string[];
+  statistics?: string[];
 };
 
 /** True for Tables-tab / import saves; false for deck or overview working copies. */
@@ -517,15 +527,70 @@ export function bannerBookMembershipIds(args: {
   const keepAutomated = new Set(
     [...current.values()].filter((row): row is SavedTableListRow => Boolean(row)).map(tableRowId)
   );
-  return uniqueSpecIds(
-    rows
-      .filter(row => {
-        if (isUserSavedTableRow(row)) return true;
-        const key = tableLabelKey(row);
-        return !key || keepAutomated.has(tableRowId(row));
-      })
-      .map(tableRowId)
-  );
+  const kept = rows.filter(row => {
+    if (isUserSavedTableRow(row)) return true;
+    const key = tableLabelKey(row);
+    return !key || keepAutomated.has(tableRowId(row));
+  });
+  const replaced = supersededTableIds(kept, linked);
+  return uniqueSpecIds(kept.filter(row => !replaced.has(tableRowId(row))).map(tableRowId));
+}
+
+function isSubset(small: string[] | undefined, big: string[] | undefined): boolean {
+  const wide = new Set(big || []);
+  return (small || []).every(item => wide.has(item));
+}
+
+function sameMembers(a: string[] | undefined, b: string[] | undefined): boolean {
+  return isSubset(a, b) && isSubset(b, a);
+}
+
+/**
+ * Ids of tables replaced by a newer, wider copy of the same table (the API's
+ * `_superseded_ids`): same questions and scope, and the other table holds every
+ * banner column and cell stat this one has. Equal copies keep the Report-linked
+ * one, then the higher T. A saved table is never dropped for an automated one.
+ */
+export function supersededTableIds(rows: SavedTableListRow[], linked: Set<string>): Set<string> {
+  const entries = rows
+    .map((row, index) => ({ row, index, def: row.definition }))
+    .filter((item): item is { row: SavedTableListRow; index: number; def: TableDefinition } =>
+      Boolean(item.def && item.def.stub_key)
+    );
+  const rank = (item: { row: SavedTableListRow; index: number }): [number, number, number] => [
+    linked.has(tableRowId(item.row)) ? 1 : 0,
+    Number(item.row.table_number) || 0,
+    -item.index,
+  ];
+  const later = (a: [number, number, number], b: [number, number, number]): boolean => {
+    for (let i = 0; i < 3; i += 1) {
+      if (a[i] !== b[i]) return a[i] > b[i];
+    }
+    return false;
+  };
+  const out = new Set<string>();
+  for (const a of entries) {
+    const aAuto = !isUserSavedTableRow(a.row);
+    for (const b of entries) {
+      if (a === b || tableRowId(a.row) === tableRowId(b.row)) continue;
+      if (a.def.stub_key !== b.def.stub_key || a.def.scope_key !== b.def.scope_key) continue;
+      if (!aAuto && !isUserSavedTableRow(b.row)) continue;
+      if (
+        !isSubset(a.def.banners, b.def.banners) ||
+        !isSubset(a.def.statistics, b.def.statistics)
+      ) {
+        continue;
+      }
+      const wider =
+        !sameMembers(a.def.banners, b.def.banners) ||
+        !sameMembers(a.def.statistics, b.def.statistics);
+      if (wider || later(rank(b), rank(a))) {
+        out.add(tableRowId(a.row));
+        break;
+      }
+    }
+  }
+  return out;
 }
 
 /** Merge table lists so origin markers from either source still exclude scratch. */

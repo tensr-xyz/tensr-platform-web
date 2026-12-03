@@ -150,7 +150,11 @@ import {
   type ReportView,
 } from '@/components/flow/report-view';
 import { ShareDialog } from '@/components/flow/share-dialog';
-import { bannerBookMembershipIds, ExportDialog } from '@/components/flow/export-dialog';
+import {
+  bannerBookMembershipIds,
+  ExportDialog,
+  type TableDefinition,
+} from '@/components/flow/export-dialog';
 import { FindReplaceDialog } from '@/components/flow/find-replace-dialog';
 import { VersionHistoryDialog } from '@/components/flow/version-history-dialog';
 import { RecipeEditorDialog } from '@/components/flow/recipe-editor-dialog';
@@ -5872,6 +5876,7 @@ function ReportScreen({
         origin: (row as { origin?: string | null }).origin,
         label: String(row.label || ''),
         table_number: Number(row.table_number) || 0,
+        definition: (row as { definition?: TableDefinition | null }).definition,
       })),
       reportDocument: bannerReportDocument.data?.has_document
         ? bannerReportDocument.data.document
