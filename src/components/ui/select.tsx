@@ -25,6 +25,12 @@ export { Select, SelectContent, SelectItem, SelectTrigger, SelectValue };
 const EMPTY = '__empty__';
 const SEARCH_FROM = 12;
 
+/** The search box and empty line name what is in the list, not always "questions". */
+export function choiceSearchWords(noun?: string): { search: string; none: string } {
+  const word = String(noun || '').trim() || 'question';
+  return { search: `Search ${word}s…`, none: `No matching ${word}` };
+}
+
 export function ChoiceSelect({
   value,
   onValueChange,
@@ -34,6 +40,7 @@ export function ChoiceSelect({
   'aria-label': ariaLabel,
   disabled,
   searchable,
+  noun,
 }: {
   value: string;
   onValueChange: (value: string) => void;
@@ -44,7 +51,10 @@ export function ChoiceSelect({
   disabled?: boolean;
   /** Force a search box. Defaults on when there are many options. */
   searchable?: boolean;
+  /** What the options are, singular ("project", "file"). Names the search box. Defaults to "question". */
+  noun?: string;
 }) {
+  const words = choiceSearchWords(noun);
   const items = useMemo(
     () =>
       options
@@ -97,9 +107,9 @@ export function ChoiceSelect({
           sideOffset={4}
         >
           <Command>
-            <CommandInput placeholder="Search questions…" />
+            <CommandInput placeholder={words.search} />
             <CommandList>
-              <CommandEmpty>No matching question</CommandEmpty>
+              <CommandEmpty>{words.none}</CommandEmpty>
               <CommandGroup>
                 {listed.map(item => (
                   <CommandItem

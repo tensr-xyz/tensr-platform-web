@@ -328,6 +328,7 @@ export function JoinFiles({
       <div className="flow-stack sources-join">
         <ChoiceSelect
           aria-label="First file"
+          noun="file"
           value={leftId}
           onValueChange={value => {
             setLeftId(value);
@@ -337,6 +338,7 @@ export function JoinFiles({
         />
         <ChoiceSelect
           aria-label="Second file"
+          noun="file"
           value={rightId}
           onValueChange={setRightId}
           options={fileOptions.filter(option => option.value !== leftId)}
