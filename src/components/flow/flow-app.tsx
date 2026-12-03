@@ -2336,6 +2336,18 @@ function paletteMark(name: string): string {
   return letters || '—';
 }
 
+/** Open an analysis by its menu name, as ⌘K does (dialog, setup wizard, or unavailable notice). */
+function openAnalysisByName(name: string) {
+  const store = useAnalysisSetupStore.getState();
+  if (isDialogMenuItem(name)) {
+    store.openDialog(name);
+    return;
+  }
+  const op = getAnalysisOpForMenuName(name);
+  if (op) store.openSetupFromPalette(op);
+  else store.openUnavailable(name);
+}
+
 function Palette({
   datasetId,
   datasets,
@@ -4313,6 +4325,27 @@ function ResponsesScreen({
     setPaletteColumnContext({ label: activeLabel, kind: activeKind });
     return () => setPaletteColumnContext(null);
   }, [datasetId, sheetPhase, activeLabel, activeKind]);
+  /** Variable menu: type-fit actions for the clicked column, then recent actions. */
+  const columnMenuActions = useMemo(() => {
+    if (!colMenu) return { label: '', suggested: [], recent: [] };
+    const meta = columnMeta(colMenu.name) || columnMeta(colMenu.field);
+    const label = String(meta?.label || colMenu.name || '').trim();
+    const catalog = getAllAnalysisItems();
+    // Chat-only suggestions (no menu item) stay in ⌘K; this menu launches dialogs.
+    const suggested = suggestPaletteActionsForKind(
+      paletteColumnKindFromColumn(meta),
+      catalog,
+      label,
+      3
+    ).filter(row => row.item && row.item.name !== FULL_SURVEY_ANALYSIS);
+    const shown = new Set(suggested.map(row => row.item?.name));
+    const recent = recentPaletteItemsFromCatalog(readRecentPaletteActions(), catalog)
+      .filter(item => item.name !== FULL_SURVEY_ANALYSIS && !shown.has(item.name))
+      .slice(0, 3);
+    return { label, suggested, recent };
+    // columnMeta closes over `columns`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [colMenu, columns]);
   const codedColumn = (() => {
     if (frameName) {
       const resolvedFrame = resolveDatasetColumnName(frameName, columns);
@@ -5167,6 +5200,43 @@ function ResponsesScreen({
                   style={{ left: colMenu.x, top: colMenu.y }}
                   role="menu"
                 >
+                  {columnMenuActions.suggested.length ? (
+                    <>
+                      <p className="column-menu-label">{`For “${columnMenuActions.label}”`}</p>
+                      {columnMenuActions.suggested.map(row => (
+                        <Button
+                          key={row.label}
+                          type="button"
+                          onClick={() => {
+                            setColMenu(null);
+                            if (row.item) openAnalysisByName(row.item.name);
+                          }}
+                        >
+                          {row.label}
+                        </Button>
+                      ))}
+                    </>
+                  ) : null}
+                  {columnMenuActions.recent.length ? (
+                    <>
+                      <p className="column-menu-label">{RECENT_PALETTE_SECTION}</p>
+                      {columnMenuActions.recent.map(item => (
+                        <Button
+                          key={item.name}
+                          type="button"
+                          onClick={() => {
+                            setColMenu(null);
+                            openAnalysisByName(item.name);
+                          }}
+                        >
+                          {item.name}
+                        </Button>
+                      ))}
+                    </>
+                  ) : null}
+                  {columnMenuActions.suggested.length || columnMenuActions.recent.length ? (
+                    <hr className="column-menu-rule" />
+                  ) : null}
                   <Button
                     type="button"
                     onClick={() => {
