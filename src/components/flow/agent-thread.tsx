@@ -137,6 +137,20 @@ import {
 export type AgentChatSession = { session_id: string; title?: string; updated_at?: string };
 
 /** A finished run from another screen must not replace the chat that is already open. */
+/**
+ * A saved-session load may only land if it is still the latest load and the screen still
+ * shows that session. New chat, a send, or opening another session all move on, so a slow
+ * reply for an older session must never paint over them.
+ */
+export function openedSessionStillCurrent(
+  loadToken: number,
+  currentToken: number,
+  loadedSessionId: string,
+  shownSessionId: string | null
+): boolean {
+  return loadToken === currentToken && loadedSessionId === (shownSessionId || '');
+}
+
 export function liveRunShouldReplaceChat(openSessionId: string, liveSessionId: string): boolean {
   if (!liveSessionId) return false;
   if (!openSessionId) return true;
@@ -339,9 +353,15 @@ export function useAgentThread({
   const onReportUpdatedRef = useRef(onReportUpdated);
   const onAskedRef = useRef(onAsked);
   const deckWatchAbort = useRef<AbortController | null>(null);
-  const openChatRef = useRef<(sessionId: string, opts?: { allowFallback?: boolean }) => void>(
-    () => undefined
-  );
+  const openChatRef = useRef<
+    (sessionId: string, opts?: { allowFallback?: boolean; keepOnError?: boolean }) => void
+  >(() => undefined);
+  /** Drop any saved-session load still in flight; the thread is moving to another session. */
+  const cancelSessionLoad = useCallback(() => {
+    openToken.current += 1;
+    openAbort.current?.abort();
+    openAbort.current = null;
+  }, []);
   const reportPins = useProjectPins(projectId || '', datasetId ? [datasetId] : []);
   const reportPinsRef = useRef(reportPins);
   reportPinsRef.current = reportPins;
@@ -399,6 +419,7 @@ export function useAgentThread({
 
   const noteSession = useCallback(
     (sessionId: string, title: string) => {
+      if (sessionRef.current !== sessionId) cancelSessionLoad();
       sessionRef.current = sessionId;
       rememberChat(sessionId);
       const clipped = title.length > 80 ? `${title.slice(0, 77)}…` : title;
@@ -422,7 +443,7 @@ export function useAgentThread({
       });
       onSessionRef.current?.(row);
     },
-    [rememberChat, projectId, queryClient]
+    [cancelSessionLoad, rememberChat, projectId, queryClient]
   );
 
   const loadRail = useCallback(() => {
@@ -515,6 +536,8 @@ export function useAgentThread({
       if (statusRef.current === 'Thinking…') return false;
       // Lock before bumping the turn token so a second Enter cannot slip through.
       sendingRef.current = true;
+      // This turn is the thread now. A slow load of a saved session must not land on it.
+      cancelSessionLoad();
       setRunBusy(true);
       const turnToken = ++turnTokenRef.current;
       ensureChatNotificationPermission();
@@ -522,12 +545,15 @@ export function useAgentThread({
       const publish = (patch: Partial<NonNullable<ReturnType<typeof liveChatRun>>>) => {
         if (!projectId) return;
         const prior = liveChatRun();
+        // Only this turn's own run carries over. A finished run from another session must
+        // not lend this new turn its session id.
+        const ours = prior?.projectId === projectId && prior.running;
         publishLiveChatRun({
           projectId,
-          sessionId: prior?.projectId === projectId ? prior.sessionId : sessionRef.current,
+          sessionId: ours ? prior.sessionId : sessionRef.current,
           question: text,
-          answer: prior?.projectId === projectId ? prior.answer : '',
-          steps: prior?.projectId === projectId ? prior.steps : [],
+          answer: ours ? prior.answer : '',
+          steps: ours ? prior.steps : [],
           status: 'Thinking…',
           running: true,
           ...patch,
@@ -987,6 +1013,7 @@ export function useAgentThread({
     const calls = Array.isArray(plan.pending_approvals) ? plan.pending_approvals : null;
     const approvedSession = plan.session_id || sessionRef.current;
     approvingRef.current = true;
+    cancelSessionLoad();
     setApproving(true);
     setRunBusy(true);
     const turnToken = ++turnTokenRef.current;
@@ -1138,6 +1165,7 @@ export function useAgentThread({
   };
 
   const clearChat = () => {
+    cancelSessionLoad();
     turnTokenRef.current += 1;
     approvingRef.current = false;
     sendingRef.current = false;
@@ -1165,6 +1193,7 @@ export function useAgentThread({
   };
 
   const resetToEmptyChat = useCallback(() => {
+    cancelSessionLoad();
     sessionRef.current = null;
     rememberChat(null);
     setPast([]);
@@ -1180,10 +1209,10 @@ export function useAgentThread({
     setAttachError(null);
     setPanelOpen(false);
     setStatus(null);
-  }, [rememberChat]);
+  }, [cancelSessionLoad, rememberChat]);
 
   const openChat = useCallback(
-    (sessionId: string, opts?: { allowFallback?: boolean }) => {
+    (sessionId: string, opts?: { allowFallback?: boolean; keepOnError?: boolean }) => {
       if (!projectId || !sessionId) return;
       const allowFallback = opts?.allowFallback !== false;
       const token = ++openToken.current;
@@ -1205,7 +1234,9 @@ export function useAgentThread({
         signal: controller.signal,
       })
         .then(page => {
-          if (token !== openToken.current) return;
+          if (!openedSessionStillCurrent(token, openToken.current, sessionId, sessionRef.current)) {
+            return;
+          }
           const exchanges = (page.turns || []).flatMap(item =>
             item.user
               ? [
@@ -1279,12 +1310,32 @@ export function useAgentThread({
             const watchToken = ++turnTokenRef.current;
             void import('@/lib/client-deck-job').then(
               async ({ resolvePendingClientDeckInResponse }) => {
-                if (token !== openToken.current || controller.signal.aborted) return;
+                if (
+                  !openedSessionStillCurrent(
+                    token,
+                    openToken.current,
+                    sessionId,
+                    sessionRef.current
+                  ) ||
+                  controller.signal.aborted
+                ) {
+                  return;
+                }
                 const resolved = await resolvePendingClientDeckInResponse(restoredTurn, {
                   datasetId: datasetIdRef.current,
                   signal: controller.signal,
                 });
-                if (token !== openToken.current || controller.signal.aborted) return;
+                if (
+                  !openedSessionStillCurrent(
+                    token,
+                    openToken.current,
+                    sessionId,
+                    sessionRef.current
+                  ) ||
+                  controller.signal.aborted
+                ) {
+                  return;
+                }
                 const nextAnswer = readableTurnAnswer(
                   resolved.status,
                   keptModelAnswer('', resolved.answer_markdown || ''),
@@ -1310,7 +1361,9 @@ export function useAgentThread({
           }
         })
         .catch(err => {
-          if (token !== openToken.current) return;
+          if (!openedSessionStillCurrent(token, openToken.current, sessionId, sessionRef.current)) {
+            return;
+          }
           if (err instanceof DOMException && err.name === 'AbortError') return;
           // Prefer empty chat or one other session over "That chat could not be opened."
           const fallback = allowFallback
@@ -1321,6 +1374,7 @@ export function useAgentThread({
             openChatRef.current(fallback.session_id, { allowFallback: false });
             return;
           }
+          if (opts?.keepOnError) return;
           shown(() => resetToEmptyChat());
         });
     },
@@ -1351,7 +1405,11 @@ export function useAgentThread({
         rememberChat(run.sessionId);
       }
       // This screen did not send the run. Load the finished thread, including its card.
-      if (!run.running && run.sessionId && !sendingRef.current) openChatRef.current(run.sessionId);
+      if (!run.running && run.sessionId && !sendingRef.current) {
+        // A just-finished run that cannot be reloaded keeps what is on screen; it never
+        // falls back to a different, older session.
+        openChatRef.current(run.sessionId, { allowFallback: false, keepOnError: true });
+      }
     };
     apply();
     return subscribeLiveChatRun(apply);

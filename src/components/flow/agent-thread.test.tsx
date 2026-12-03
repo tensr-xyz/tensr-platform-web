@@ -1,9 +1,11 @@
-import type { ReactElement } from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import type { ReactElement, ReactNode } from 'react';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   AgentThread,
   liveRunShouldReplaceChat,
+  openedSessionStillCurrent,
+  useAgentThread,
   replyLines,
   stepLines,
   stepRowKey,
@@ -11,6 +13,7 @@ import {
 } from './agent-thread';
 import { livePublishMatches, publishLiveChatRun } from './chat-live-run';
 import { runAgentLoop } from '@/lib/run-agent-loop';
+import { flowJson } from '@/lib/flow-api';
 
 jest.mock('@/lib/flow-api', () => ({
   flowJson: jest.fn(() => Promise.resolve({ sessions: [] })),
@@ -182,5 +185,132 @@ describe('shared agent thread', () => {
     });
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
     expect(send.mock.calls[0][0].message).toBe('How many answered?');
+  });
+});
+
+type Deferred = { resolve: (value: unknown) => void; reject: (err: unknown) => void };
+
+/** Session GETs wait until the test releases them, so a slow, older load can land late. */
+function deferSessionLoads() {
+  const pending = new Map<string, Deferred>();
+  (flowJson as jest.Mock).mockImplementation((url: string) => {
+    const match = /\/sessions\/([^/?]+)$/.exec(url);
+    if (!match) return Promise.resolve({ sessions: [] });
+    return new Promise((resolve, reject) => pending.set(match[1]!, { resolve, reject }));
+  });
+  return pending;
+}
+
+function savedThread(question: string, answer: string) {
+  return { turns: [{ user: question, answer }] };
+}
+
+function useThreadHarness(projectId: string) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  return renderHook(
+    () =>
+      useAgentThread({
+        projectId,
+        datasetId: 'file',
+        columnNames: ['q1'],
+        columnLabels: [{ name: 'q1', label: 'Question one' }],
+      }),
+    { wrapper }
+  );
+}
+
+async function settle() {
+  await act(async () => {
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+}
+
+describe('switching or creating chats never shows another chat', () => {
+  beforeEach(() => {
+    window.sessionStorage.clear();
+    publishLiveChatRun(null);
+    send.mockReset();
+  });
+
+  afterAll(() => {
+    (flowJson as jest.Mock).mockImplementation(() => Promise.resolve({ sessions: [] }));
+  });
+
+  it('only lets the latest load for the shown session land', () => {
+    expect(openedSessionStillCurrent(3, 3, 'a', 'a')).toBe(true);
+    expect(openedSessionStillCurrent(2, 3, 'a', 'a')).toBe(false);
+    expect(openedSessionStillCurrent(3, 3, 'a', 'b')).toBe(false);
+    expect(openedSessionStillCurrent(3, 3, 'a', null)).toBe(false);
+  });
+
+  it.each([
+    ['a short follow-up', 'proj-1', 'older-1'],
+    ['Which brand do 18-24s prefer, by region?', 'proj-2', 'older-2'],
+    ['', 'proj-3', 'older-3'],
+  ])(
+    'keeps a new chat (%p) when the restored older chat loads late',
+    async (ask, project, older) => {
+      window.sessionStorage.setItem(`tensr-open-chat:${project}`, older);
+      const pending = deferSessionLoads();
+      send.mockImplementation(async (args: { onSession?: (id: string) => void }) => {
+        args.onSession?.('fresh');
+        return { status: 'ok', mode: 'agent', answer_markdown: 'New answer', session_id: 'fresh' };
+      });
+      const { result } = useThreadHarness(project);
+      await waitFor(() => expect(pending.has(older)).toBe(true));
+      act(() => result.current.clearChat());
+      if (ask) {
+        await act(async () => {
+          await result.current.sendText(ask);
+        });
+      }
+      await act(async () => {
+        pending.get(older)!.resolve(savedThread('Older question', 'Older answer'));
+      });
+      await settle();
+      expect(result.current.sent).toBe(ask);
+      expect(result.current.past).toEqual([]);
+      expect(result.current.answer).not.toBe('Older answer');
+      expect(result.current.openSessionId).toBe(ask ? 'fresh' : null);
+    }
+  );
+
+  it.each([
+    ['b', 'c'],
+    ['c', 'b'],
+  ])('shows session %s when it was picked after a slower load of %s', async (picked, slower) => {
+    const pending = deferSessionLoads();
+    const { result } = useThreadHarness('proj-switch');
+    act(() => result.current.openChat(slower));
+    act(() => result.current.openChat(picked));
+    await act(async () => {
+      pending.get(picked)!.resolve(savedThread(`Question ${picked}`, `Answer ${picked}`));
+    });
+    await act(async () => {
+      pending.get(slower)!.resolve(savedThread(`Question ${slower}`, `Answer ${slower}`));
+    });
+    await settle();
+    expect(result.current.openSessionId).toBe(picked);
+    expect(result.current.sent).toBe(`Question ${picked}`);
+    expect(result.current.answer).toBe(`Answer ${picked}`);
+  });
+
+  it('never falls back to another chat when a superseded load fails', async () => {
+    const pending = deferSessionLoads();
+    const { result } = useThreadHarness('proj-fail');
+    act(() => result.current.openChat('gone'));
+    act(() => result.current.openChat('kept'));
+    await act(async () => {
+      pending.get('kept')!.resolve(savedThread('Kept question', 'Kept answer'));
+    });
+    await act(async () => {
+      pending.get('gone')!.reject(new Error('Not found'));
+    });
+    await settle();
+    expect(result.current.openSessionId).toBe('kept');
+    expect(result.current.sent).toBe('Kept question');
   });
 });
