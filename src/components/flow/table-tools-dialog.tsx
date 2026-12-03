@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { flowJson } from '@/lib/flow-api';
 import {
@@ -171,11 +172,10 @@ export function TableToolsDialog({
               return (
                 <li key={table.id}>
                   <label>
-                    <input
-                      type={tab.single ? 'radio' : 'checkbox'}
-                      name="table-tools-pick"
+                    <Checkbox
                       checked={Boolean(position)}
-                      onChange={() => pick(table.id)}
+                      onCheckedChange={() => pick(table.id)}
+                      aria-label={table.label}
                     />
                     <span className="tools-dialog-pick-label">{table.label}</span>
                     <span className="tools-dialog-pick-n">{tab.single ? '' : position}</span>
@@ -192,10 +192,10 @@ export function TableToolsDialog({
                 <legend>Rows</legend>
                 {labels.rows.map(label => (
                   <label key={`r-${label}`}>
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={!rowsOff.includes(label)}
-                      onChange={() => toggleLabel('row', label)}
+                      onCheckedChange={() => toggleLabel('row', label)}
+                      aria-label={label}
                     />
                     <span>{label}</span>
                   </label>
@@ -205,10 +205,10 @@ export function TableToolsDialog({
                 <legend>Columns</legend>
                 {labels.columns.map(label => (
                   <label key={`c-${label}`}>
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={!columnsOff.includes(label)}
-                      onChange={() => toggleLabel('column', label)}
+                      onCheckedChange={() => toggleLabel('column', label)}
+                      aria-label={label}
                     />
                     <span>{label}</span>
                   </label>

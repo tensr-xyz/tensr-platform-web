@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { ChoiceSelect } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { flowJson } from '@/lib/flow-api';
 import {
@@ -140,18 +142,15 @@ export function CalcGridDialog({
           {tables.length ? (
             <label className="calc-dialog-start">
               <span>Start from</span>
-              <select
+              <ChoiceSelect
                 value=""
                 aria-label="Start from a table"
-                onChange={event => void startFrom(event.target.value)}
-              >
-                <option value="">An empty grid</option>
-                {tables.map(table => (
-                  <option key={table.id} value={table.id}>
-                    {table.label}
-                  </option>
-                ))}
-              </select>
+                onValueChange={next => void startFrom(next)}
+                options={[
+                  { value: '', label: 'An empty grid' },
+                  ...tables.map(table => ({ value: table.id, label: table.label })),
+                ]}
+              />
             </label>
           ) : null}
         </div>
@@ -165,7 +164,7 @@ export function CalcGridDialog({
             <span className="calc-dialog-ref" aria-label="Selected cell">
               {focusRef}
             </span>
-            <input
+            <Input
               className="calc-dialog-formula"
               aria-label="Formula or value"
               value={edit && edit.ref === focusRef ? edit.text : focusRaw}
@@ -181,12 +180,16 @@ export function CalcGridDialog({
                 if (event.key === 'Escape') setEdit(null);
               }}
             />
-            <select
+            <ChoiceSelect
               className="calc-dialog-functions"
               aria-label="Add a function"
               value=""
-              onChange={event => {
-                const name = event.target.value;
+              searchable={false}
+              options={[
+                { value: '', label: 'Function' },
+                ...(state?.functions || []).map(name => ({ value: name, label: name })),
+              ]}
+              onValueChange={name => {
                 if (!name) return;
                 const compact = name.replace(/\s+/g, '');
                 const many = selection.r1 !== selection.r2 || selection.c1 !== selection.c2;
@@ -204,14 +207,7 @@ export function CalcGridDialog({
                 if (many && spot) commit(spot, text);
                 else setEdit({ ref: focusRef, text: many ? `=${compact}()` : text });
               }}
-            >
-              <option value="">Function</option>
-              {(state?.functions || []).map(name => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
+            />
           </div>
 
           <div className="calc-dialog-grid" aria-busy={busy}>

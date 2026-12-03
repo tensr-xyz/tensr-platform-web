@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { fetchColumnValues, useOptionalQueryClient } from '@/hooks/api/use-project-data';
 import type { ColumnValues, FlowFilter } from './filters-panel-logic';
 import {
@@ -54,7 +55,7 @@ export function SourceStrip({
   return (
     <div className="source-strip" role="group" aria-label={label}>
       <strong>{label}</strong>
-      <button
+      <Button
         type="button"
         className="source-chip"
         data-active={!anyActive || undefined}
@@ -63,9 +64,9 @@ export function SourceStrip({
       >
         All sources
         <span>{chips.reduce((sum, chip) => sum + chip.count, 0).toLocaleString('en-US')}</span>
-      </button>
+      </Button>
       {chips.map(chip => (
-        <button
+        <Button
           key={chip.value}
           type="button"
           className="source-chip"
@@ -75,7 +76,7 @@ export function SourceStrip({
         >
           {chip.label}
           <span>{chip.count.toLocaleString('en-US')}</span>
-        </button>
+        </Button>
       ))}
       <span className="source-strip-sum">{sourceCaption(chips)}</span>
     </div>

@@ -7707,7 +7707,7 @@ a.chat-result-top {
   background: var(--color-well);
   color: var(--color-muted);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: var(--weight-medium);
   border-top: 0;
 }
 
@@ -7716,7 +7716,7 @@ a.chat-result-top {
 }
 
 .tools-dialog-grid tr[data-kind='header'] th {
-  font-weight: 600;
+  font-weight: var(--weight-medium);
   font-size: 12px;
 }
 
@@ -7792,7 +7792,7 @@ a.chat-result-top {
   background: var(--color-well);
   color: var(--color-muted);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: var(--weight-medium);
   padding: 7px 10px;
   text-align: left;
 }
@@ -13839,7 +13839,7 @@ a.chat-result-top {
   background: var(--color-accent-soft);
   color: var(--color-accent);
   font-size: 10px;
-  font-weight: 600;
+  font-weight: var(--weight-medium);
 }
 
 .xr-deck-file-name {
@@ -20724,7 +20724,7 @@ button.audience-op {
 
 .tab-spec-not-carried strong {
   color: var(--color-warn);
-  font-weight: 600;
+  font-weight: var(--weight-medium);
 }
 
 .sources-join-pair {

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ChoiceSelect } from '@/components/ui/select';
 import { flowJson } from '@/lib/flow-api';
@@ -187,7 +188,7 @@ export function CopyFromProject({
           <div className="copy-project-vars">
             <div className="copy-project-vars-head">
               <span>{variablesHeading(selected.length, copyable.length)}</span>
-              <button
+              <Button
                 type="button"
                 className="copy-project-link"
                 disabled={saved}
@@ -200,7 +201,7 @@ export function CopyFromProject({
                 }
               >
                 {selected.length === copyable.length ? 'Clear all' : 'Select all'}
-              </button>
+              </Button>
             </div>
             <ul className="copy-project-list">
               {options.variables
@@ -208,15 +209,15 @@ export function CopyFromProject({
                 .map(variable => (
                   <li key={variable.name} data-disabled={variable.already_here || undefined}>
                     <label>
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         disabled={variable.already_here || saved}
                         checked={!variable.already_here && selected.includes(variable.name)}
-                        onChange={event =>
+                        onCheckedChange={checked =>
                           setSelected(current =>
-                            toggleVariable(current, variable.name, event.target.checked)
+                            toggleVariable(current, variable.name, checked === true)
                           )
                         }
+                        aria-label={variable.label}
                       />
                       <span className="copy-project-label">{variable.label}</span>
                       {variable.already_here ? (
@@ -231,11 +232,10 @@ export function CopyFromProject({
 
         {options && idPick && options.tables_available > 0 ? (
           <label className="copy-project-tables">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={copyTables}
               disabled={saved}
-              onChange={event => setCopyTables(event.target.checked)}
+              onCheckedChange={checked => setCopyTables(checked === true)}
             />
             <span>
               <span className="copy-project-label">
