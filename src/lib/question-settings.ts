@@ -1,0 +1,150 @@
+/** Logic behind the question settings drawer on Details (TEN-163). Labels only, never codes in copy. */
+
+export type StructureOption = {
+  id: string;
+  label: string;
+  kind: string;
+  help: string;
+  needs_rows_and_columns?: boolean;
+};
+
+export type ValuesPayload = {
+  values?: string[];
+  counts?: Record<string, number>;
+  value_labels?: Record<string, string>;
+  flagged_missing?: string[];
+};
+
+export type AnswerRow = {
+  code: string;
+  label: string;
+  people: number | null;
+  missing: boolean;
+};
+
+export type ValueAttributeEdit = {
+  labels: Record<string, string>;
+  missing: string[];
+  not_missing: string[];
+};
+
+/** Normalise "1", "1.0" and 1 to one code string so labels and counts line up. */
+export function codeKey(value: unknown): string {
+  const text = String(value ?? '').trim();
+  if (/^-?\d+\.0+$/.test(text)) return text.replace(/\.0+$/, '');
+  return text;
+}
+
+/** One row per answer in the file, labelled, with its head count and missing flag. */
+export function answerRows(payload: ValuesPayload | null | undefined): AnswerRow[] {
+  if (!payload) return [];
+  const labels = new Map<string, string>();
+  for (const [code, label] of Object.entries(payload.value_labels || {})) {
+    labels.set(codeKey(code), String(label ?? ''));
+  }
+  const counts = new Map<string, number>();
+  for (const [code, count] of Object.entries(payload.counts || {})) {
+    counts.set(codeKey(code), Number(count));
+  }
+  const flagged = new Set((payload.flagged_missing || []).map(codeKey));
+  const codes: string[] = [];
+  for (const code of (payload.values || []).map(codeKey)) {
+    if (code && !codes.includes(code)) codes.push(code);
+  }
+  for (const code of flagged) if (!codes.includes(code)) codes.push(code);
+  return codes.map(code => ({
+    code,
+    label: labels.get(code) ?? '',
+    people: counts.has(code) ? (counts.get(code) as number) : null,
+    missing: flagged.has(code),
+  }));
+}
+
+/** Only what the user changed: new labels, and codes newly flagged or cleared. */
+export function valueAttributeEdit(before: AnswerRow[], after: AnswerRow[]): ValueAttributeEdit {
+  const original = new Map(before.map(row => [row.code, row]));
+  const edit: ValueAttributeEdit = { labels: {}, missing: [], not_missing: [] };
+  for (const row of after) {
+    const prior = original.get(row.code);
+    if (!prior) continue;
+    const label = row.label.replace(/\s+/g, ' ').trim();
+    if (label && label !== prior.label) edit.labels[row.code] = label;
+    if (row.missing && !prior.missing) edit.missing.push(row.code);
+    if (!row.missing && prior.missing) edit.not_missing.push(row.code);
+  }
+  return edit;
+}
+
+export function hasValueAttributeEdit(edit: ValueAttributeEdit): boolean {
+  return (
+    Object.keys(edit.labels).length > 0 || edit.missing.length > 0 || edit.not_missing.length > 0
+  );
+}
+
+/** Rows that still read as a bare code: nothing to show a reader. */
+export function unlabelledCount(rows: AnswerRow[]): number {
+  return rows.filter(row => !row.label.trim()).length;
+}
+
+export type SetOp = 'structure' | 'split' | 'combine' | 'combine_grid' | 'flatten';
+
+export type SetEditBody = {
+  op: SetOp;
+  set?: string;
+  sets?: string[];
+  name?: string;
+  structure?: string;
+  groups?: { name: string; columns: string[] }[];
+  by?: 'rows' | 'columns';
+};
+
+export function structureEdit(setRef: string, structure: string): SetEditBody {
+  return { op: 'structure', set: setRef, structure };
+}
+
+export function flattenEdit(setRef: string): SetEditBody {
+  return { op: 'flatten', set: setRef };
+}
+
+export function isGridStructure(structure: string | undefined | null): boolean {
+  return /grid$/.test(String(structure || ''));
+}
+
+/** Grids split by row or column. Anything else splits by picking the items to move out. */
+export function splitEdit(
+  setRef: string,
+  plan: { by: 'rows' | 'columns' } | { name: string; columns: string[] }
+): SetEditBody {
+  if ('by' in plan) return { op: 'split', set: setRef, by: plan.by };
+  return { op: 'split', set: setRef, groups: [{ name: plan.name.trim(), columns: plan.columns }] };
+}
+
+export function combineEdit(
+  setRefs: string[],
+  name: string,
+  asGrid: boolean,
+  structure?: string
+): SetEditBody {
+  return {
+    op: asGrid ? 'combine_grid' : 'combine',
+    sets: setRefs,
+    name: name.trim(),
+    ...(structure ? { structure } : {}),
+  };
+}
+
+/** Why a split or combine cannot be sent yet, in the customer's words. Empty when it can. */
+export function restructureProblem(
+  action: 'split' | 'combine',
+  state: { name: string; picked: string[]; grid: boolean }
+): string {
+  if (action === 'split') {
+    if (state.grid) return '';
+    if (!state.name.trim()) return 'Name the new question.';
+    if (state.picked.length < 1) return 'Pick at least one item to move into it.';
+    return '';
+  }
+  if (state.picked.length < 1) return 'Pick at least one other question to combine with.';
+  if (!state.name.trim()) return 'Name the combined question.';
+  return '';
+}

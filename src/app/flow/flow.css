@@ -19741,3 +19741,96 @@ button.audience-op {
   justify-content: space-between;
   gap: 8px;
 }
+
+/* TEN-163: question settings drawer on Details. */
+.details-q-open {
+  justify-content: flex-start;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.details-q-open:hover {
+  text-decoration: underline;
+}
+
+.question-settings-answers {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--color-muted);
+}
+
+.question-settings-table {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+}
+
+.question-settings-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 64px 92px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--color-line);
+  font-size: 13px;
+  color: var(--color-ink);
+}
+
+.question-settings-row:last-child {
+  border-bottom: 0;
+}
+
+.question-settings-row.head {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.question-settings-row .num {
+  text-align: right;
+}
+
+.question-settings-counts {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin: 0;
+}
+
+.question-settings-counts .is-missing {
+  color: var(--color-accent);
+  font-weight: var(--weight-medium);
+}
+
+.question-settings-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.question-settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  color: var(--color-ink);
+  font-size: 13px;
+}
+
+.question-settings-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
