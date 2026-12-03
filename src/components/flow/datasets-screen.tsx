@@ -24,6 +24,7 @@ import { ImportNoteCard } from '@/components/flow/import-note-card';
 import {
   exportDatasetFormat,
   exportDatasetSavAndSps,
+  exportDatasetScripts,
   exportStem,
   exportStemFromVersion,
 } from '@/lib/dataset-data-export';
@@ -422,11 +423,31 @@ export function DatasetsScreen({
         <DropdownMenuItem
           onSelect={() =>
             downloadAs(row, () =>
+              exportDatasetFormat(shellDatasetId(row), exportStemFromVersion(row), 'xlsx', {
+                values: 'labels',
+              })
+            )
+          }
+        >
+          Export as Excel (labels, to read)
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() =>
+            downloadAs(row, () =>
               exportDatasetFormat(shellDatasetId(row), exportStemFromVersion(row), 'dta')
             )
           }
         >
           Export as Stata (.dta)
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() =>
+            downloadAs(row, () =>
+              exportDatasetScripts(shellDatasetId(row), exportStemFromVersion(row))
+            )
+          }
+        >
+          Export steps as R, Python and SPSS scripts
         </DropdownMenuItem>
       </DatasetMenu>
     );

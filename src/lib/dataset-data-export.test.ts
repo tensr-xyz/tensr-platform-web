@@ -1,4 +1,9 @@
-import { exportDatasetFormat, exportStem, exportStemFromVersion } from '@/lib/dataset-data-export';
+import {
+  exportDatasetFormat,
+  exportStem,
+  exportStemFromVersion,
+  scriptFilesFrom,
+} from '@/lib/dataset-data-export';
 import { downloadExport } from '@/components/flow/survey-screens';
 
 jest.mock('@/components/flow/survey-screens', () => ({ downloadExport: jest.fn() }));
@@ -50,6 +55,19 @@ describe('exportDatasetFormat', () => {
       'wave.csv',
     ],
     ['csv', undefined, '/datasets/d1/export?format=csv&headers=labels', 'wave.csv'],
+    [
+      'xlsx',
+      { values: 'labels' as const },
+      '/datasets/d1/export?format=xlsx&values=labels',
+      'wave-labels.xlsx',
+    ],
+    ['xlsx', { values: 'codes' as const }, '/datasets/d1/export?format=xlsx', 'wave.xlsx'],
+    [
+      'csv',
+      { values: 'labels' as const },
+      '/datasets/d1/export?format=csv&headers=labels',
+      'wave.csv',
+    ],
   ])('asks for %s with the right query', async (format, opts, path, filename) => {
     await exportDatasetFormat('d1', 'wave', format as 'xlsx' | 'dta' | 'csv', opts);
     expect(downloadExport).toHaveBeenCalledWith(path, filename);
@@ -57,5 +75,24 @@ describe('exportDatasetFormat', () => {
 
   it('refuses to export before a file is open', async () => {
     await expect(exportDatasetFormat('', 'wave', 'xlsx')).rejects.toThrow('Open a file first.');
+  });
+});
+
+describe('scriptFilesFrom', () => {
+  it.each([
+    [
+      'all three languages',
+      { r_script: 'library(haven)', python_script: 'import pandas', spss_syntax: 'GET FILE.' },
+      ['wave.R', 'wave.py', 'wave-steps.sps'],
+    ],
+    [
+      'only R when the others came back empty',
+      { r_script: 'x <- 1', python_script: '  ', spss_syntax: '' },
+      ['wave.R'],
+    ],
+    ['nothing when no script was written', {}, []],
+    ['SPSS syntax alone', { spss_syntax: 'WEIGHT BY w.' }, ['wave-steps.sps']],
+  ])('names the files for %s', (_label, scripts, names) => {
+    expect(Object.keys(scriptFilesFrom('wave', scripts))).toEqual(names);
   });
 });

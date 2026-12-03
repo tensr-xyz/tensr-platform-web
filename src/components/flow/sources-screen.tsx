@@ -25,7 +25,10 @@ import { DatasetMenu } from '@/components/flow/dataset-actions';
 import {
   ACCEPTED_UPLOAD_ACCEPT,
   ACCEPTED_UPLOAD_SHORT_LABEL,
+  SETUP_FILE_ACCEPT,
   isAcceptedUploadExtension,
+  isSetupFileName,
+  setupFileNeedsDataMessage,
   uploadRejectionMessage,
 } from '@/lib/accepted-upload-types';
 import { importNoteFrom, type ImportNote } from '@/lib/import-note';
@@ -33,6 +36,7 @@ import { ImportNoteCard } from '@/components/flow/import-note-card';
 import {
   exportDatasetFormat,
   exportDatasetSavAndSps,
+  exportDatasetScripts,
   exportStemFromVersion,
 } from '@/lib/dataset-data-export';
 import { flowJson, type FlowProject } from '@/lib/flow-api';
@@ -47,6 +51,7 @@ import { UploadPrepCard } from '@/components/flow/upload-prep-card';
 import { UploadLimitCard, UploadProgressCard } from '@/components/flow/upload-progress-card';
 import type { PrepProposal } from '@/components/flow/upload-prep';
 import { ResponseQualityPanel } from '@/components/flow/response-quality-panel';
+import { TabSpecDialog } from '@/components/flow/tab-spec-dialog';
 import { ConnectSurveyDialog } from '@/components/flow/connect-survey-dialog';
 import { RefreshSurveyDialog } from '@/components/flow/refresh-survey-dialog';
 import { connectorLabel } from '@/lib/survey-connectors';
@@ -351,6 +356,8 @@ export function SourcesScreen({
   const [refreshingLink, setRefreshingLink] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [importNote, setImportNote] = useState<{ fileName: string; note: ImportNote } | null>(null);
+  const [setupFile, setSetupFile] = useState<File | null>(null);
+  const [setupNote, setSetupNote] = useState('');
   const [preparing, setPreparing] = useState(false);
   const [proposal, setProposal] = useState<{ id: string; prep: PrepProposal } | null>(null);
   const activeId = project?.active_dataset_id || '';
@@ -402,6 +409,17 @@ export function SourcesScreen({
   };
 
   const upload = (file: File) => {
+    // A WinCross job, Quantum axis or SPSS syntax holds tables, not responses: read it against the open file.
+    if (isSetupFileName(file.name)) {
+      if (!activeId) {
+        setError(setupFileNeedsDataMessage(file.name));
+        return;
+      }
+      setError(null);
+      setSetupNote('');
+      setSetupFile(file);
+      return;
+    }
     if (!isAcceptedUploadExtension(file.name)) {
       setError(uploadRejectionMessage(file.name));
       return;
@@ -575,9 +593,19 @@ export function SourcesScreen({
             Export as Excel (.xlsx)
           </DropdownMenuItem>
           <DropdownMenuItem
+            onSelect={() =>
+              exportFile(file, () => exportDatasetFormat(id, stem, 'xlsx', { values: 'labels' }))
+            }
+          >
+            Export as Excel (labels, to read)
+          </DropdownMenuItem>
+          <DropdownMenuItem
             onSelect={() => exportFile(file, () => exportDatasetFormat(id, stem, 'dta'))}
           >
             Export as Stata (.dta)
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => exportFile(file, () => exportDatasetScripts(id, stem))}>
+            Export steps as R, Python and SPSS scripts
           </DropdownMenuItem>
         </DatasetMenu>
       </div>
@@ -620,7 +648,7 @@ export function SourcesScreen({
             ref={fileInput}
             className="sources-file-input"
             type="file"
-            accept={ACCEPTED_UPLOAD_ACCEPT}
+            accept={`${ACCEPTED_UPLOAD_ACCEPT},${SETUP_FILE_ACCEPT}`}
             aria-label="Upload file"
             onChange={event => {
               const file = event.target.files?.[0];
@@ -825,7 +853,7 @@ export function SourcesScreen({
             ref={fileInput}
             className="sources-file-input"
             type="file"
-            accept={ACCEPTED_UPLOAD_ACCEPT}
+            accept={`${ACCEPTED_UPLOAD_ACCEPT},${SETUP_FILE_ACCEPT}`}
             aria-label="Upload file"
             onChange={event => {
               const file = event.target.files?.[0];
@@ -834,6 +862,12 @@ export function SourcesScreen({
             }}
           />
         </div>
+
+        {setupNote ? (
+          <p className="flow-muted" role="status">
+            {setupNote}
+          </p>
+        ) : null}
 
         {importNote ? (
           <ImportNoteCard
@@ -1188,6 +1222,24 @@ export function SourcesScreen({
           }}
         />
       ) : null}
+
+      <TabSpecDialog
+        datasetId={activeId || undefined}
+        open={Boolean(setupFile)}
+        initialFile={setupFile}
+        onOpenChange={next => {
+          if (!next) setSetupFile(null);
+        }}
+        onBuilt={result => {
+          const built = result.n_built ?? 0;
+          setSetupNote(
+            built === 1
+              ? 'Built 1 table from your setup file. Open Tables to see it.'
+              : `Built ${built} tables from your setup file. Open Tables to see them.`
+          );
+          onChanged();
+        }}
+      />
     </section>
   );
 }

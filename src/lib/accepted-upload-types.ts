@@ -26,20 +26,36 @@ export const ACCEPTED_UPLOAD_HELP =
 export const ACCEPTED_UPLOAD_SHORT_LABEL =
   '.sav .zsav .dta CSV TSV Excel Triple-S Dimensions Q package Parquet zip';
 
-/** Table definitions and syntax are not datasets. Say where each one goes. */
-const SCRIPT_UPLOAD_GUIDANCE: Record<string, string> = {
-  job: 'A WinCross job holds table definitions, not responses. Upload your data file first, then bring the job in from Tables.',
-  axis: 'A Quantum axis holds table definitions, not responses. Upload your data file first, then bring it in from Tables.',
-  sps: 'SPSS syntax holds labels and recodes, not responses. Upload the .sav or data file it was written for.',
-  spss: 'SPSS syntax holds labels and recodes, not responses. Upload the .sav or data file it was written for.',
-};
+/**
+ * Setup files from other tools hold table definitions, not responses. They are not datasets,
+ * so they are not in the upload allowlist. Sources reads them against the open file instead.
+ */
+export const SETUP_FILE_EXTENSIONS = ['job', 'axis', 'qax', 'sps', 'sp', 'spss'] as const;
+
+export const SETUP_FILE_ACCEPT = SETUP_FILE_EXTENSIONS.map(ext => `.${ext}`).join(',');
+
+export function isSetupFileName(name: string): boolean {
+  const ext = name.split('.').pop()?.toLowerCase() || '';
+  return (SETUP_FILE_EXTENSIONS as readonly string[]).includes(ext);
+}
+
+/** What to say when a setup file is dropped and no data file is open to read it against. */
+export function setupFileNeedsDataMessage(name: string): string {
+  const ext = name.split('.').pop()?.toLowerCase() || '';
+  const what =
+    ext === 'job'
+      ? 'A WinCross job'
+      : ext === 'axis' || ext === 'qax'
+        ? 'A Quantum axis'
+        : 'SPSS syntax';
+  return `${what} holds table definitions, not responses. Upload your data file first, then bring this in.`;
+}
 
 /** Why a file was turned away, in words that say what to do instead. */
+
 export function uploadRejectionMessage(name: string): string {
-  const ext = name.split('.').pop()?.toLowerCase() || '';
-  return (
-    SCRIPT_UPLOAD_GUIDANCE[ext] || `Use a file in one of these formats: ${ACCEPTED_UPLOAD_HELP}`
-  );
+  if (isSetupFileName(name)) return setupFileNeedsDataMessage(name);
+  return `Use a file in one of these formats: ${ACCEPTED_UPLOAD_HELP}`;
 }
 
 export function isAcceptedUploadExtension(name: string): boolean {

@@ -20684,3 +20684,21 @@ button.audience-op {
   height: 30px;
   font-size: 13px;
 }
+
+.tab-spec-not-carried {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid #ebd9bc;
+  border-radius: 8px;
+  background: #fbf5ec;
+  color: var(--color-ink);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.tab-spec-not-carried strong {
+  color: var(--color-warn);
+  font-weight: 600;
+}
