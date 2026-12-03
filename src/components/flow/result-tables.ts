@@ -496,10 +496,23 @@ function themeShareTable(rows: unknown): RunTable | null {
       (row as { weighted_percent?: unknown }).weighted_percent != null &&
       String((row as { weighted_percent?: unknown }).weighted_percent).trim() !== ''
   );
+  // One basis per table: a weighted run shows the weighted count beside the weighted %.
+  // Older results carry no weighted count, so they keep the people count.
+  const weightedCount =
+    weighted &&
+    rows.some(
+      row =>
+        row &&
+        typeof row === 'object' &&
+        (row as { weighted_n?: unknown }).weighted_n != null &&
+        String((row as { weighted_n?: unknown }).weighted_n).trim() !== ''
+    );
   const fields = weighted
     ? [
         { header: 'Theme', keys: ['label', 'code'] },
-        { header: 'Unweighted count', keys: ['n', 'count'] },
+        weightedCount
+          ? { header: 'Weighted count', keys: ['weighted_n'] }
+          : { header: 'Unweighted count', keys: ['n', 'count'] },
         { header: 'Weighted %', keys: ['weighted_percent'] },
       ]
     : [
