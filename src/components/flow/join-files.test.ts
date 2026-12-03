@@ -1,6 +1,10 @@
 import {
   columnDisplay,
+  defaultJoinKey,
   joinColumnSummary,
+  joinDuplicateGate,
+  joinKeyOptions,
+  joinKeyValue,
   joinFileTitles,
   manualJoinKey,
   noSharedColumnHint,
@@ -86,7 +90,8 @@ describe('columnDisplay', () => {
   it('reads the same on both sides: label with the name in brackets', () => {
     expect(columnDisplay({ name: 'id', label: 'Respondent ID' })).toBe('Respondent ID (id)');
     expect(columnDisplay({ name: 'q0' })).toBe('q0');
-    expect(columnDisplay({ name: 'Region', label: 'region' })).toBe('Region');
+    expect(columnDisplay({ name: 'region', label: 'Region' })).toBe('Region (region)');
+    expect(columnDisplay({ name: 'Region', label: 'Region' })).toBe('Region');
     expect(columnDisplay({ name: 'sat', label: ' Overall satisfaction ' })).toBe(
       'Overall satisfaction (sat)'
     );
@@ -221,5 +226,103 @@ describe('manualJoinKey', () => {
     expect(manualJoinKey(left, right, '', 'rid')).toBeNull();
     expect(manualJoinKey(left, right, 'resp', 'missing')).toBeNull();
     expect(manualJoinKey([], [], 'resp', 'rid')).toBeNull();
+  });
+});
+
+describe('joinKeyOptions', () => {
+  const left = [
+    { name: 'id', label: 'Respondent ID' },
+    { name: 'region', label: 'Region' },
+  ];
+  const right = [
+    { name: 'resp_no', label: 'Response number' },
+    { name: 'region', label: 'Region' },
+  ];
+
+  it('adds suggested pairs whose names differ, best first, and keeps shared names', () => {
+    const options = joinKeyOptions(left, right, [
+      { left: 'id', right: 'resp_no', matched: 10, share: 0.9, same_name: false },
+    ]);
+    expect(options.map(option => option.label)).toEqual([
+      'Respondent ID (id) ↔ Response number (resp_no)',
+      'Region (region)',
+    ]);
+  });
+
+  it('never repeats a shared pair the server also suggested, and ignores unknown columns', () => {
+    const options = joinKeyOptions(left, right, [
+      { left: 'region', right: 'region', matched: 3, share: 1, same_name: true },
+      { left: 'ghost', right: 'resp_no', matched: 3, share: 1, same_name: false },
+    ]);
+    expect(options).toHaveLength(1);
+    expect(options[0].leftName).toBe('region');
+  });
+
+  it('offers the pair for other names and sizes of file', () => {
+    const options = joinKeyOptions(
+      [{ name: 'CaseRef' }, { name: 'age' }],
+      [{ name: 'pid', label: 'Participant' }, { name: 'age' }],
+      [{ left: 'CaseRef', right: 'pid', matched: 400, share: 0.5, same_name: false }]
+    );
+    expect(options[0]).toEqual({
+      leftName: 'CaseRef',
+      rightName: 'pid',
+      label: 'CaseRef ↔ Participant (pid)',
+    });
+    expect(options.map(joinKeyValue)).toHaveLength(2);
+  });
+});
+
+describe('defaultJoinKey', () => {
+  const options = [
+    { leftName: 'region', rightName: 'region', label: 'Region (region)' },
+    { leftName: 'sat', rightName: 'sat', label: 'Overall satisfaction (sat)' },
+    { leftName: 'id', rightName: 'resp_no', label: 'id ↔ resp_no' },
+  ];
+
+  it('is the best suggestion, not the first column in the list', () => {
+    expect(
+      defaultJoinKey(options, [
+        { left: 'id', right: 'resp_no', matched: 9, share: 1, same_name: false },
+      ])?.leftName
+    ).toBe('id');
+  });
+
+  it('is nothing when no shared column is different on every row', () => {
+    expect(defaultJoinKey(options.slice(0, 2), [])).toBeNull();
+    expect(defaultJoinKey([], [])).toBeNull();
+  });
+
+  it('falls back to an ID-like name only when the check could not run', () => {
+    expect(defaultJoinKey(options.slice(0, 2), null)).toBeNull();
+    expect(
+      defaultJoinKey(
+        [
+          { leftName: 'region', rightName: 'region', label: 'region' },
+          { leftName: 'respondent_id', rightName: 'respondent_id', label: 'respondent_id' },
+        ],
+        null
+      )?.leftName
+    ).toBe('respondent_id');
+  });
+});
+
+describe('joinDuplicateGate', () => {
+  it('needs a say-so only when repeated IDs would multiply rows', () => {
+    expect(joinDuplicateGate(null)).toBe('none');
+    expect(joinDuplicateGate({ how: 'left' })).toBe('none');
+    expect(joinDuplicateGate({ how: 'left', duplicate_key_count_right: 3 })).toBe('multiplies');
+    expect(
+      joinDuplicateGate({ how: 'inner', duplicate_key_count_left: 3, duplicate_key_count_right: 3 })
+    ).toBe('multiplies');
+  });
+
+  it('lets repeats only in the first file through as many-to-one', () => {
+    expect(joinDuplicateGate({ how: 'left', duplicate_key_count_left: 5 })).toBe('many_to_one');
+    expect(joinDuplicateGate({ how: 'inner', duplicate_key_count_left: 1 })).toBe('many_to_one');
+  });
+
+  it('counts a repeat on either side when the join type is not known', () => {
+    expect(joinDuplicateGate({ duplicate_key_count_left: 1 })).toBe('multiplies');
   });
 });

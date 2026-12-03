@@ -80,3 +80,30 @@ describe('mergeUnmatchedReportLines', () => {
     ]);
   });
 });
+
+describe('mergeUnmatchedReportLines repeated IDs', () => {
+  it('does not say rows multiply when only the first file repeats an ID in a left join', () => {
+    const lines = mergeUnmatchedReportLines(
+      { how: 'left', row_count: 10, duplicate_key_count_left: 3, duplicate_key_count_right: 0 },
+      true
+    );
+    expect(lines).not.toContain('Duplicate keys multiply rows.');
+    expect(lines).toContain('Repeated IDs are only in this file, so no rows are added.');
+  });
+
+  it('says rows multiply when the other file repeats an ID', () => {
+    const lines = mergeUnmatchedReportLines(
+      { how: 'inner', row_count: 10, duplicate_key_count_left: 0, duplicate_key_count_right: 1 },
+      true
+    );
+    expect(lines).toContain('Duplicate keys multiply rows.');
+  });
+
+  it('says rows multiply for a repeat on both sides', () => {
+    const lines = mergeUnmatchedReportLines(
+      { how: 'left', row_count: 99, duplicate_key_count_left: 2, duplicate_key_count_right: 2 },
+      true
+    );
+    expect(lines).toContain('Duplicate keys multiply rows.');
+  });
+});
