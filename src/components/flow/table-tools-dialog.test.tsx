@@ -94,6 +94,46 @@ describe('TableToolsDialog', () => {
       expect(screen.getByText('No rows are labelled with a date or period.')).toBeTruthy()
     );
   });
+
+  it.each([
+    ['the first row', 'Satisfaction'],
+    ['the second row', 'Recommend'],
+    ['the last row', 'Awareness'],
+  ])('ticks %s when its words are clicked', (_name, label) => {
+    render(<TableToolsDialog datasetId="ds" tables={TABLES} open onOpenChange={() => undefined} />);
+    const box = screen.getByRole('checkbox', { name: label });
+    expect(box.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(screen.getByText(label));
+    expect(box.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByText(label));
+    expect(box.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('lists a table once even if it is handed over twice', () => {
+    const doubled = [...TABLES.slice(0, 2), TABLES[0]!, { id: '', label: 'No id' }, TABLES[2]!];
+    render(
+      <TableToolsDialog datasetId="ds" tables={doubled} open onOpenChange={() => undefined} />
+    );
+    expect(screen.getAllByRole('checkbox')).toHaveLength(3);
+    expect(screen.getByText('3 tables')).toBeTruthy();
+  });
+
+  it.each([
+    [
+      'Pick at least 2 tables that can be read.',
+      ['Left out “Age group”: the file changed since it was saved. Rebuild it first.'],
+    ],
+    ['Pick at least 2 tables that can be read.', ['Left out “A”: x.', 'Left out “B”: y.']],
+    ['Nothing to show.', ['Left out “Only”: it could not be read.']],
+  ])('says why tables were left out when nothing can be built: %s', async (error, notes) => {
+    mockedFlowJson.mockResolvedValue({ ok: false, error, notes });
+    render(<TableToolsDialog datasetId="ds" tables={TABLES} open onOpenChange={() => undefined} />);
+    fireEvent.click(screen.getByText('Satisfaction'));
+    fireEvent.click(screen.getByText('Recommend'));
+    fireEvent.click(screen.getByRole('button', { name: 'Build table' }));
+    await waitFor(() => expect(screen.getByText(error)).toBeTruthy());
+    for (const note of notes) expect(screen.getByText(note)).toBeTruthy();
+  });
 });
 
 describe('CalcGridDialog', () => {

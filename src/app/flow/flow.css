@@ -7725,11 +7725,17 @@ a.chat-result-top {
   padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 2px;
   max-height: 168px;
+  min-height: 72px;
+  flex-shrink: 0;
   overflow-y: auto;
   border-radius: var(--radius-md);
   background: var(--color-well);
+}
+
+.tools-dialog-pick li {
+  flex: none;
 }
 
 .tools-dialog-pick label,
@@ -7741,6 +7747,17 @@ a.chat-result-top {
   line-height: 16px;
   color: var(--color-ink);
   cursor: pointer;
+}
+
+/* The whole row is the click target, not just the 16px box. */
+.tools-dialog-pick label {
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+}
+
+.tools-dialog-pick label:hover {
+  background: var(--color-canvas);
 }
 
 .tools-dialog-pick-label {
