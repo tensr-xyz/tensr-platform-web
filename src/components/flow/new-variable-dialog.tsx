@@ -20,6 +20,7 @@ import {
   newVariableRequest,
   previewLabels,
   questionLabel,
+  questionOptionLabels,
   questionsFor,
   type QuestionChoice,
   type VariableOptions,
@@ -46,16 +47,21 @@ const TOOL_HINT: Partial<Record<VariableTool, string>> = {
   combinations: 'One category for each combination of answers.',
 };
 
+const NO_WEIGHTS: string[] = [];
+
 /** Responses overlay: add variables made from existing ones (TEN-162 artboard). */
 export function NewVariableDialog({
   datasetId,
   questions,
+  weightNames = NO_WEIGHTS,
   open,
   onOpenChange,
   onApplied,
 }: {
   datasetId?: string;
   questions: QuestionChoice[];
+  /** Weight columns: never offered as an input. */
+  weightNames?: string[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onApplied?: (datasetId: string, note: string) => void;
@@ -75,7 +81,11 @@ export function NewVariableDialog({
     setBusy(false);
   }, [open]);
 
-  const offered = useMemo(() => questionsFor(tool, questions), [tool, questions]);
+  const offered = useMemo(
+    () => questionsFor(tool, questions, weightNames),
+    [tool, questions, weightNames]
+  );
+  const optionLabels = useMemo(() => questionOptionLabels(offered), [offered]);
   const visiblePicked = picked.filter(name => offered.some(question => question.name === name));
   const labelOf = (name: string) => {
     const question = questions.find(item => item.name === name);
@@ -175,7 +185,9 @@ export function NewVariableDialog({
                     checked={picked.includes(question.name)}
                     onCheckedChange={() => toggle(question.name)}
                   />
-                  <span className="new-variable-question">{questionLabel(question)}</span>
+                  <span className="new-variable-question">
+                    {optionLabels[question.name] || questionLabel(question)}
+                  </span>
                 </label>
               </li>
             );

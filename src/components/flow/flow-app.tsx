@@ -5764,6 +5764,7 @@ function ResponsesScreen({
       <NewVariableDialog
         datasetId={datasetId || undefined}
         questions={columns.filter(column => !isInternalColumn(column.name))}
+        weightNames={weightColumns}
         open={newVariableOpen}
         onOpenChange={setNewVariableOpen}
         onApplied={(nextId, note) => adoptVersion(datasetId || '', nextId, note)}
