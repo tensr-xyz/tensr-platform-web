@@ -536,24 +536,32 @@ function shareTable(
 
 function marginTable(margins: unknown): RunTable | null {
   if (!Array.isArray(margins) || !margins.length) return null;
-  const rows = margins
-    .filter(row => row && typeof row === 'object')
-    .map(row => {
-      const record = row as Record<string, unknown>;
+  const list = margins.filter(
+    (row): row is Record<string, unknown> => Boolean(row) && typeof row === 'object'
+  );
+  // Before is a share of the file, so it only sits beside share targets.
+  const withBefore = list.some(row => row.before_percent != null && row.target_percent != null);
+  const rows = list
+    .map(record => {
       const category = cell(record.label || record.level);
       if (!category) return null;
-      return [
-        cell(record.column),
-        category,
-        cell(record.target_percent ?? record.target),
-        cell(record.achieved_percent ?? record.achieved),
-      ];
+      const cells = [cell(record.column_label || record.column), category];
+      if (withBefore) cells.push(cell(record.before_percent));
+      cells.push(cell(record.target_percent ?? record.target));
+      cells.push(cell(record.achieved_percent ?? record.achieved));
+      return cells;
     })
     .filter((row): row is string[] => Boolean(row));
   if (!rows.length) return null;
   return {
     title: 'Weighting',
-    columns: ['Variable', 'Category', 'Target %', 'Achieved %'],
+    columns: [
+      'Variable',
+      'Category',
+      ...(withBefore ? ['Before %'] : []),
+      'Target %',
+      'Achieved %',
+    ],
     rows,
   };
 }
@@ -2320,8 +2328,61 @@ export function resultViewFromToolResults(results: unknown): ResultView {
     // Bases are weighted but the book never named the column. Chip, footnote and base stay aligned.
     view.weight = 'Weighted';
   }
-  view.charts = chartsFromToolPayloads(results);
+  view.charts = withoutRestatedWeightTargets(chartsFromToolPayloads(results), view.tables);
   return view;
+}
+
+function shareNumber(text: string): number | null {
+  const value = Number(text.replace(/%/g, '').replace(/,/g, '').trim());
+  return Number.isFinite(value) ? value : null;
+}
+
+/**
+ * A weight's Targets table already lists each category's share before, target and achieved.
+ * A bar chart that only repeats one of those columns adds nothing, so the card drops it.
+ */
+export function withoutRestatedWeightTargets(
+  charts: AnalysisReportChart[],
+  tables: RunTable[]
+): AnalysisReportChart[] {
+  const targets = tables.filter(
+    table =>
+      ['targets', 'weighting'].includes(table.title.trim().toLowerCase()) &&
+      table.columns[1]?.trim().toLowerCase() === 'category'
+  );
+  if (!targets.length) return charts;
+  const columns = targets.flatMap(table =>
+    table.columns
+      .map((name, index) => ({ name, index }))
+      .filter(({ index }) => index >= 2)
+      .map(({ index }) => {
+        const byCategory = new Map<string, number>();
+        for (const row of table.rows) {
+          const value = shareNumber(row[index] || '');
+          const label = (row[1] || '').trim().toLowerCase();
+          if (label && value != null && !byCategory.has(label)) byCategory.set(label, value);
+        }
+        return byCategory;
+      })
+  );
+  return charts.filter(chart => {
+    if (!('categories' in chart) || !Array.isArray(chart.categories) || !('series' in chart)) {
+      return true;
+    }
+    const series = Array.isArray(chart.series) ? chart.series : [];
+    if (!chart.categories.length || !series.length) return true;
+    const restated = series.every(item => {
+      const values = Array.isArray(item?.values) ? item.values : [];
+      return columns.some(column =>
+        chart.categories.every((category: unknown, index: number) => {
+          const shown = column.get(String(category).trim().toLowerCase());
+          const value = values[index];
+          return shown != null && typeof value === 'number' && Math.abs(shown - value) < 0.06;
+        })
+      );
+    });
+    return !restated;
+  });
 }
 
 function answeredCount(record: Record<string, unknown>): number {
