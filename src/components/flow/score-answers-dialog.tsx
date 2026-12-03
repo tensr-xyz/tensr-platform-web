@@ -1,7 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
@@ -56,16 +58,6 @@ export function ScoreAnswersDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [progress, setProgress] = useState<ScoreProgress | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    setError('');
-    setProgress(null);
-    setConfirmed(false);
-    setColumn(current => current || initialColumn || textColumns[0]?.value || '');
-    // The column list arrives after the file loads; reset only when the dialog opens.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
 
   const blocker = scoreAnswersBlocker({ textColumn: column, kind, labelsText, confirmed });
 
@@ -157,7 +149,7 @@ export function ScoreAnswersDialog({
               <span>What to measure</span>
               <div className="score-answers-tiles" role="radiogroup" aria-label="What to measure">
                 {CLASSIFIER_OPTIONS.map(option => (
-                  <button
+                  <Button
                     key={option.kind}
                     type="button"
                     role="radio"
@@ -169,7 +161,7 @@ export function ScoreAnswersDialog({
                   >
                     <strong>{option.label}</strong>
                     <span>{option.hint}</span>
-                  </button>
+                  </Button>
                 ))}
               </div>
             </div>
@@ -187,7 +179,7 @@ export function ScoreAnswersDialog({
                 </label>
                 <label className="score-answers-field">
                   <span>Labels · one per line</span>
-                  <textarea
+                  <Textarea
                     className="flow-input score-answers-labels"
                     aria-label="Labels"
                     value={labelsText}
@@ -214,11 +206,10 @@ export function ScoreAnswersDialog({
               />
             </label>
             <label className="score-answers-consent">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={confirmed}
                 disabled={busy}
-                onChange={event => setConfirmed(event.target.checked)}
+                onCheckedChange={checked => setConfirmed(checked === true)}
               />
               Answers are sent to the model. Blank and “n/a” answers are left out.
             </label>

@@ -1073,21 +1073,23 @@ export function ThemesPanel({
           ]}
         />
       </div>
-      <ScoreAnswersDialog
-        datasetId={datasetId}
-        open={scoring}
-        onOpenChange={setScoring}
-        textColumns={openEnds.map(name => ({
-          value: name,
-          label: columns.find(column => column.name === name)?.label || name,
-        }))}
-        weightColumns={pickerColumns(columns).map(column => ({
-          value: column.name,
-          label: column.label,
-        }))}
-        initialColumn={stubColumn?.source_text_column || openEnds[0]}
-        onScored={nextId => onUseNewer?.(nextId)}
-      />
+      {scoring ? (
+        <ScoreAnswersDialog
+          datasetId={datasetId}
+          open={scoring}
+          onOpenChange={setScoring}
+          textColumns={openEnds.map(name => ({
+            value: name,
+            label: columns.find(column => column.name === name)?.label || name,
+          }))}
+          weightColumns={pickerColumns(columns).map(column => ({
+            value: column.name,
+            label: column.label,
+          }))}
+          initialColumn={stubColumn?.source_text_column || openEnds[0]}
+          onScored={nextId => onUseNewer?.(nextId)}
+        />
+      ) : null}
       <div className="themes-head">
         <div>
           <p className="flow-muted">
