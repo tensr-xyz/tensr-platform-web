@@ -140,6 +140,7 @@ import { FlowNotebook } from '@/components/flow/notebook-panel';
 import { AnovaModal } from '@/components/flow/anova-modal';
 import { MergeSmallAnswersDialog } from '@/components/flow/merge-small-answers-dialog';
 import { DataChecksDialog } from '@/components/flow/data-checks-dialog';
+import { NewVariableDialog } from '@/components/flow/new-variable-dialog';
 import { ReportEditor } from '@/components/flow/report-editor';
 import { ReportOutputs, ReportPaneSwitch } from '@/components/flow/report-outputs';
 import {
@@ -3979,6 +3980,7 @@ function ResponsesScreen({
     label: string;
   } | null>(null);
   const [dataChecksOpen, setDataChecksOpen] = useState(false);
+  const [newVariableOpen, setNewVariableOpen] = useState(false);
   const [columnCounts, setColumnCounts] = useState<Record<string, FileWideColumnPage>>({});
   const fileWideLoadedKeys = useRef(new Set<string>());
   const [columnDeps, setColumnDeps] = useState<ColumnDependencies | null>(null);
@@ -4679,6 +4681,15 @@ function ResponsesScreen({
                 onClick={() => setDataChecksOpen(true)}
               >
                 Check data
+              </Button>
+              <Button
+                className={surveyCell ? 'flow-btn hidden' : 'flow-btn'}
+                type="button"
+                data-active={newVariableOpen || undefined}
+                disabled={!datasetId}
+                onClick={() => setNewVariableOpen(true)}
+              >
+                New variable
               </Button>
               <ChoiceSelect
                 className="flow-input tables-weight"
@@ -5579,6 +5590,13 @@ function ResponsesScreen({
           }}
         />
       ) : null}
+      <NewVariableDialog
+        datasetId={datasetId || undefined}
+        questions={columns.filter(column => !isInternalColumn(column.name))}
+        open={newVariableOpen}
+        onOpenChange={setNewVariableOpen}
+        onApplied={(nextId, note) => adoptVersion(datasetId || '', nextId, note)}
+      />
       <DataChecksDialog
         datasetId={datasetId || undefined}
         open={dataChecksOpen}
