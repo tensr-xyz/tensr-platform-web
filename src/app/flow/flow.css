@@ -3623,6 +3623,9 @@ select.flow-input {
 
 .chat-sent-pill {
   color: var(--color-ink);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .chat-model-button {
@@ -6483,12 +6486,28 @@ a.chat-result-top {
   padding: 2px 4px;
 }
 
+/* Pills ("Sent with this message", attachments) take their own full-width line
+   above the text box, so a pick never squeezes the text box out of the row. */
 .flow-composer:not(.chat-composer) {
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
+}
+
+.flow-composer:not(.chat-composer) .chat-files {
+  flex: 0 0 100%;
+  min-width: 0;
+}
+
+.flow-composer:not(.chat-composer) .flow-text {
+  min-width: 160px;
 }
 
 .flow-composer:not(.chat-composer) .chat-composer-row {
   flex: none;
+}
+
+.chat-file,
+.chat-sent-label {
+  white-space: nowrap;
 }
 
 .chat-tool-lead {
