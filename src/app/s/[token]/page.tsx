@@ -10,7 +10,9 @@ import { PublicShareViewer } from '@/components/flow/public-share-viewer';
 import { flowJson } from '@/lib/flow-api';
 import {
   fetchPublicShare,
+  applyReportRefilter,
   fetchPublicShareView,
+  hiddenRunNotices,
   isEmbeddedOpen,
   recalledSharePassword,
   rememberSharePassword,
@@ -60,6 +62,10 @@ export default function PublicSharePage() {
   const [error, setError] = useState('');
   const [payload, setPayload] = useState<PublicSharePayload | null>(null);
   const [filterValues, setFilterValues] = useState<Record<string, unknown>>({});
+  const [refilter, setRefilter] = useState<Pick<
+    PublicSharePayload,
+    'runs' | 'hidden' | 'unfiltered'
+  > | null>(null);
   const [filterBusy, setFilterBusy] = useState(false);
   const [filterError, setFilterError] = useState('');
   const [sharePassword, setSharePassword] = useState('');
@@ -100,6 +106,14 @@ export default function PublicSharePage() {
   }, [token]);
 
   const controls = useMemo(() => viewerControls(payload), [payload]);
+  const shown = useMemo(() => {
+    if (!payload?.report || !refilter) return { payload, hiddenRuns: {} };
+    const { report } = applyReportRefilter(payload.report, refilter);
+    return {
+      payload: { ...payload, report },
+      hiddenRuns: hiddenRunNotices(payload.report, refilter.hidden),
+    };
+  }, [payload, refilter]);
   const savedViews = useMemo(() => viewerSavedViews(payload), [payload]);
 
   useEffect(() => {
@@ -147,6 +161,10 @@ export default function PublicSharePage() {
     setFilterError('');
     void fetchPublicShareView(token, next, sharePassword || undefined)
       .then(body => {
+        if (body.runs || body.hidden) {
+          // A published report: one pick re-ran every output on its pages.
+          setRefilter({ runs: body.runs, hidden: body.hidden, unfiltered: body.unfiltered });
+        }
         setPayload(previous =>
           previous
             ? {
@@ -247,7 +265,8 @@ export default function PublicSharePage() {
       <PublicShareViewer
         token={token}
         embedded={embedded}
-        payload={payload}
+        payload={shown.payload ?? payload}
+        hiddenRuns={shown.hiddenRuns}
         controls={controls}
         savedViews={savedViews}
         filterValues={filterValues}
@@ -287,7 +306,8 @@ export default function PublicSharePage() {
     <PublicShareViewer
       token={token}
       embedded={embedded}
-      payload={payload}
+      payload={shown.payload ?? payload}
+      hiddenRuns={shown.hiddenRuns}
       controls={controls}
       savedViews={savedViews}
       filterValues={filterValues}

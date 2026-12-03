@@ -14372,6 +14372,53 @@ a.chat-result-top {
   color: var(--color-accent);
 }
 
+/* TEN-152 · owner picks the filters viewers get */
+.share-viewer-picker .share-picker-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin-bottom: 12px;
+}
+
+.share-viewer-picker .share-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  border-top: 1px solid var(--color-line);
+}
+
+.share-viewer-picker .share-picker-row .share-who {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.share-viewer-picker .share-picker-type {
+  flex: 0 0 116px;
+  width: 116px;
+}
+
+.share-viewer-picker .share-picker-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.share-published-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.share-published-line .share-picker-open {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font-size: 13px;
+  font-weight: 500;
+}
+
 .share-published-hint {
   margin: -4px 0 0;
   font-size: 12px;
