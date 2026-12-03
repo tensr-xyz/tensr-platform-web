@@ -194,6 +194,16 @@ export function serverNextSteps(raw: unknown): NumberedNextStep[] {
   return out.slice(0, 3).map((item, index) => ({ n: index + 1, ...item }));
 }
 
+/**
+ * What the server decided for this turn. `null` means it sent no list, so the app
+ * picks from the turn. An empty list means "nothing fits this turn" (a how-to
+ * answer is not a finished report, so no deck chips) and must stay empty.
+ */
+export function serverDecidedNextSteps(raw: unknown): NumberedNextStep[] | null {
+  if (!Array.isArray(raw)) return null;
+  return serverNextSteps(raw);
+}
+
 /** Expand a lone "1" / "2." / "3)" into the matching next-step prompt. */
 export function resolveNumberedNextStep(input: string, steps: NumberedNextStep[]): string | null {
   const trimmed = input.trim();

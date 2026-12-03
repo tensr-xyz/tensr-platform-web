@@ -133,7 +133,7 @@ import {
   ensureChatNotificationPermission,
   notifyChatRunFinished,
   numberedNextStepsFromTurn,
-  serverNextSteps,
+  serverDecidedNextSteps,
   resolveNumberedNextStep,
   summarizeChatSteps,
   type NumberedNextStep,
@@ -279,8 +279,8 @@ function nextStepsForResult(
   columnLabels: ColumnLabels[],
   hasReportPins = false
 ): NumberedNextStep[] {
-  const fromServer = serverNextSteps(result.next_steps);
-  if (fromServer.length) return fromServer;
+  const fromServer = serverDecidedNextSteps(result.next_steps);
+  if (fromServer) return fromServer;
   return numberedNextStepsFromTurn({
     toolResults: result.tool_results,
     steps: replyLines(result),
