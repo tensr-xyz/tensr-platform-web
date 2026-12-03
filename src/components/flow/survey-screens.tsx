@@ -3908,6 +3908,7 @@ export function TablesBuilder({
                           <TableBars
                             series={chartSeriesFromBook(book)}
                             title={title}
+                            axisLabel={labelFor(stub)}
                             significanceNote={chartSignificanceNote(book)}
                             highlightAnswer={
                               typeof book.highlight_answer === 'string'

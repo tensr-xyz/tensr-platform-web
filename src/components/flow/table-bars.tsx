@@ -53,6 +53,7 @@ export function TableBars({
   significanceNote,
   highlightAnswer,
   projectHighlight,
+  axisLabel,
   onAddToReport,
 }: {
   series: BannerChartSeries[];
@@ -66,6 +67,8 @@ export function TableBars({
    * a table without it keeps the automatic top answer.
    */
   projectHighlight?: string;
+  /** Names the answers axis (the question) when the table has a single column. */
+  axisLabel?: string;
   onAddToReport?: () => void;
 }) {
   const [kind, setKind] = useState<BannerChartKind>('bar');
@@ -80,13 +83,16 @@ export function TableBars({
   const canSplit = panels.length > 1;
   const splitting = multiples && canSplit;
   const rankedLabels = useMemo(() => rankedHighlightCategoryLabels(series), [series]);
-  const preferredHighlight = String(
-    highlightAnswer || matchHighlightLabel(rankedLabels, projectHighlight) || rankedLabels[0] || ''
-  ).trim();
-  // null until the user picks one: the project's answer can arrive after the first draw.
-  const [picked, setHighlight] = useState<string | null>(null);
-  const highlight = picked !== null && rankedLabels.includes(picked) ? picked : preferredHighlight;
-  const activeHighlight = kind === 'ranked' ? highlight : undefined;
+  /** The user's own pick; empty means none. */
+  const [picked, setHighlight] = useState('');
+  const tableAnswer = String(highlightAnswer || '').trim();
+  const projectAnswer = String(matchHighlightLabel(rankedLabels, projectHighlight) || '').trim();
+  // Order: the user's pick, then the table's own answer, then the project's answer (TEN-206),
+  // otherwise undefined so the chart highlights its largest bar (TEN-146).
+  const activeHighlight =
+    kind === 'ranked'
+      ? [picked, tableAnswer, projectAnswer].find(label => label && rankedLabels.includes(label))
+      : undefined;
   const chartStyle = useMemo(
     () => ({
       sort,
@@ -102,10 +108,11 @@ export function TableBars({
           title,
           significanceNote,
           highlightAnswer: activeHighlight,
+          axisLabel,
         }),
         chartStyle
       ),
-    [series, kind, title, significanceNote, activeHighlight, chartStyle]
+    [series, kind, title, significanceNote, activeHighlight, chartStyle, axisLabel]
   );
   const panelCharts = useMemo(
     () =>
@@ -163,7 +170,12 @@ export function TableBars({
               <ChoiceSelect
                 className="flow-input"
                 aria-label="Highlighted answer"
-                value={activeHighlight || ''}
+                value={
+                  activeHighlight ||
+                  String(
+                    (chart as { highlight_category?: string } | null)?.highlight_category || ''
+                  )
+                }
                 onValueChange={setHighlight}
                 options={rankedLabels.map(label => ({ value: label, label }))}
                 placeholder="Highlighted answer"
