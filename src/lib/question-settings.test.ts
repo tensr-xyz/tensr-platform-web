@@ -17,6 +17,59 @@ import {
   type AnswerRow,
 } from '@/lib/question-settings';
 
+describe('answerRows for the answers a set shares', () => {
+  it.each([
+    [
+      'a 1 to 3 scale across four items',
+      {
+        shared: true,
+        values: ['1', '2', '3'],
+        value_labels: { '1': 'Poor', '2': 'Fair', '3': 'Good' },
+        counts: { '1': 40, '2': 52, '3': 28 },
+        flagged_missing: [],
+      },
+      ['Poor', 'Fair', 'Good'],
+      [40, 52, 28],
+      [false, false, false],
+    ],
+    [
+      'a yes/no list where one answer does not count',
+      {
+        shared: true,
+        values: ['1', '2'],
+        value_labels: { '1': 'Yes', '2': 'Unsure' },
+        counts: { '1': 9, '2': 3 },
+        flagged_missing: ['2'],
+      },
+      ['Yes', 'Unsure'],
+      [9, 3],
+      [false, true],
+    ],
+    [
+      'an answer that nobody gave yet',
+      {
+        shared: true,
+        values: ['1', '2', '5'],
+        value_labels: { '1': 'A', '2': 'B', '5': 'E' },
+        counts: { '1': 2, '2': 2 },
+        flagged_missing: [],
+      },
+      ['A', 'B', 'E'],
+      [2, 2, null],
+      [false, false, false],
+    ],
+  ])('lists %s', (_name, payload, labels, people, missing) => {
+    const rows = answerRows(payload);
+    expect(rows.map(row => row.label)).toEqual(labels);
+    expect(rows.map(row => row.people)).toEqual(people);
+    expect(rows.map(row => row.missing)).toEqual(missing);
+  });
+
+  it('lists nothing for a set with no shared answers', () => {
+    expect(answerRows({ shared: false })).toEqual([]);
+  });
+});
+
 describe('answerRows', () => {
   it.each([
     [

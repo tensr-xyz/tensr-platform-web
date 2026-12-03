@@ -13,6 +13,8 @@ export type ValuesPayload = {
   counts?: Record<string, number>;
   value_labels?: Record<string, string>;
   flagged_missing?: string[];
+  /** Sets only: whether every item has the same labelled answers. */
+  shared?: boolean;
 };
 
 export type AnswerRow = {

@@ -275,7 +275,74 @@ export function buildScreenRakeBody(
 }
 
 /** The other ways to build a weight, each posted to its own route. */
-export type OtherWeightMethod = 'ess' | 'frequency' | 'panel' | 'span';
+export type OtherWeightMethod = 'ess' | 'frequency' | 'panel' | 'span' | 'file';
+
+export type FileWeightChoices = {
+  otherId: string;
+  weightColumn: string;
+  /** Pairs of (column here, column in the other file) that identify the same case. */
+  keys: { here: string; other: string }[];
+  unmatched?: 'exclude' | 'neutral';
+  total?: string;
+};
+
+/** The request for a weight that lives in another file; null until every choice is made. */
+export function buildFileWeightBody(options: FileWeightChoices): Record<string, unknown> | null {
+  const otherId = options.otherId.trim();
+  const weightColumn = options.weightColumn.trim();
+  const keys = options.keys
+    .map(pair => ({ here: pair.here.trim(), other: pair.other.trim() }))
+    .filter(pair => pair.here && pair.other);
+  if (!otherId || !weightColumn || !keys.length) return null;
+  const total = Number((options.total || '').replace(/,/g, ''));
+  return {
+    other_dataset_id: otherId,
+    keys,
+    weight_column: weightColumn,
+    unmatched: options.unmatched || 'exclude',
+    ...(Number.isFinite(total) && total > 0 ? { total } : {}),
+  };
+}
+
+export type FileMatchReport = {
+  n_rows?: number;
+  matched?: number;
+  unmatched?: number;
+  unmatched_sample?: string[];
+  other_unused?: number;
+  other_file?: string;
+  unmatched_handling?: string;
+  efficiency?: number;
+  kish_ess?: number;
+  min_weight?: number;
+  max_weight?: number;
+};
+
+/** The lines under "Match check": how many cases matched and what happens to the rest. */
+export function fileMatchLines(report: FileMatchReport | null | undefined): string[] {
+  if (!report || report.matched == null || report.n_rows == null) return [];
+  const group = (value: number) => value.toLocaleString('en-GB');
+  const lines = [`${group(report.matched)} of ${group(report.n_rows)} cases matched`];
+  const missing = report.unmatched || 0;
+  if (missing) {
+    const what =
+      report.unmatched_handling === 'neutral'
+        ? 'get weight 1'
+        : 'are left out of the weighted base';
+    const sample = (report.unmatched_sample || []).filter(Boolean);
+    lines.push(
+      `${group(missing)} had no match and ${what}.${sample.length ? ` For example ${sample.join(', ')}.` : ''}`
+    );
+  }
+  const unused = report.other_unused || 0;
+  if (unused) {
+    const file = report.other_file || 'the other file';
+    lines.push(
+      `${group(unused)} ${unused === 1 ? 'case' : 'cases'} in ${file} matched no one here.`
+    );
+  }
+  return lines;
+}
 
 export function buildCalibrateEssBody(options: {
   stratum?: string;

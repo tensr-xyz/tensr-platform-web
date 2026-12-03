@@ -19,12 +19,15 @@ import {
   achievedShare,
   buildCalibrateEssBody,
   buildCombineWeightsBody,
+  buildFileWeightBody,
   buildFrequencyBody,
   buildPanelBody,
   buildScreenRakeBody,
   buildSpanBody,
   categoryMeanWeight,
   describeUncoveredRows,
+  type FileMatchReport,
+  fileMatchLines,
   formatEffectiveBase,
   marginFor,
   type NumericTargetRow,
@@ -154,6 +157,7 @@ const OTHER_METHOD_COPY: Record<OtherWeightMethod, string> = {
   frequency: 'Each row stands for the number of cases in a count column. Counts are used as given.',
   panel: 'Count each person once when they answered in several waves.',
   span: 'Weight only part of the file, such as some categories or a range. The rest stays out of the weighting.',
+  file: 'Each case takes the weight of the case with the same ID in another file. The other file is not changed.',
 };
 
 type ConstructedWeightPayload = {
@@ -237,6 +241,15 @@ export function WeightPanel({
   const [spanMax, setSpanMax] = useState('');
   const [spanStart, setSpanStart] = useState('');
   const [spanOutside, setSpanOutside] = useState<'neutral' | 'exclude'>('neutral');
+  const [fileOther, setFileOther] = useState('');
+  const [fileColumns, setFileColumns] = useState<{ name: string; label?: string }[]>([]);
+  const [fileWeight, setFileWeight] = useState('');
+  const [fileHereKey, setFileHereKey] = useState('');
+  const [fileOtherKey, setFileOtherKey] = useState('');
+  const [fileUnmatched, setFileUnmatched] = useState<'exclude' | 'neutral'>('exclude');
+  const [fileTotal, setFileTotal] = useState('');
+  const [fileCheck, setFileCheck] = useState<FileMatchReport | null>(null);
+  const [fileCheckError, setFileCheckError] = useState('');
 
   const outputColumn = rakeOutputColumn(columns.map(column => column.name));
   const openFile = datasets.find(row => rowId(row) === datasetId);
@@ -534,6 +547,74 @@ export function WeightPanel({
       .finally(() => setBusy(false));
   };
 
+  const fileChoices = {
+    otherId: fileOther,
+    weightColumn: fileWeight,
+    keys: [{ here: fileHereKey, other: fileOtherKey }],
+    unmatched: fileUnmatched,
+    total: fileTotal,
+  };
+  const fileBody = buildFileWeightBody(fileChoices);
+  const fileKey = fileBody ? JSON.stringify(fileBody) : '';
+
+  // The other file's columns, for its key and its weight.
+  useEffect(() => {
+    setFileColumns([]);
+    setFileWeight('');
+    setFileOtherKey('');
+    setFileCheck(null);
+    setFileCheckError('');
+    if (!fileOther) return;
+    let cancelled = false;
+    void flowJson<{ columns?: { name?: string; label?: string }[] }>(
+      `/datasets/${fileOther}/metadata`
+    )
+      .then(meta => {
+        if (cancelled) return;
+        setFileColumns(
+          (meta.columns || [])
+            .filter(column => column.name && !isInternalColumn(column.name))
+            .map(column => ({ name: column.name || '', label: column.label || '' }))
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setFileCheckError('Could not read that file.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [fileOther]);
+
+  // The match check: how many cases find a partner, before anything is saved.
+  useEffect(() => {
+    if (!datasetId || saved || otherMethod !== 'file' || tab !== 'other' || !fileKey) {
+      setFileCheck(null);
+      setFileCheckError('');
+      return;
+    }
+    let cancelled = false;
+    const handle = window.setTimeout(() => {
+      void flowJson<FileMatchReport>(`/datasets/${datasetId}/weights/from-file`, {
+        method: 'POST',
+        body: JSON.stringify({ ...JSON.parse(fileKey), preview: true }),
+      })
+        .then(report => {
+          if (cancelled) return;
+          setFileCheck(report);
+          setFileCheckError('');
+        })
+        .catch(err => {
+          if (cancelled) return;
+          setFileCheck(null);
+          setFileCheckError(err instanceof Error ? err.message : 'Could not check the match');
+        });
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(handle);
+    };
+  }, [datasetId, saved, otherMethod, tab, fileKey]);
+
   const otherRequest = (): { path: string; body: Record<string, unknown> } | null => {
     if (otherMethod === 'ess') {
       return {
@@ -554,6 +635,10 @@ export function WeightPanel({
       });
       return body ? { path: 'panel', body } : null;
     }
+    if (otherMethod === 'file') {
+      const body = buildFileWeightBody(fileChoices);
+      return body ? { path: 'from-file', body } : null;
+    }
     const body = buildSpanBody({
       column: spanColumn,
       levels: spanKind === 'levels' ? spanLevels : [],
@@ -564,7 +649,8 @@ export function WeightPanel({
     });
     return body ? { path: 'span', body } : null;
   };
-  const otherReady = otherRequest() != null;
+  const otherReady =
+    otherRequest() != null && (otherMethod !== 'file' || Boolean(fileCheck?.matched));
 
   const saveOther = () => {
     if (!datasetId) return;
@@ -1047,6 +1133,7 @@ export function WeightPanel({
                   { value: 'frequency', label: 'Frequency counts' },
                   { value: 'panel', label: 'Panel waves' },
                   { value: 'span', label: 'One span only' },
+                  { value: 'file', label: 'From another file' },
                 ]}
               />
               <p>{OTHER_METHOD_COPY[otherMethod]}</p>
@@ -1241,6 +1328,113 @@ export function WeightPanel({
                       ]}
                     />
                   </div>
+                </div>
+              ) : null}
+              {otherMethod === 'file' ? (
+                <div className="weight-other-fields">
+                  <label className="weight-other-field">
+                    Other file
+                    <ChoiceSelect
+                      className="weight-link"
+                      aria-label="File to take the weight from"
+                      value={fileOther}
+                      onValueChange={setFileOther}
+                      options={[
+                        { value: '', label: 'Choose a file' },
+                        ...datasets
+                          .filter(row => rowId(row) && rowId(row) !== datasetId)
+                          .map(row => ({
+                            value: rowId(row),
+                            label: [
+                              row.original_filename || rowId(row),
+                              row.n_rows ? `${row.n_rows.toLocaleString('en-GB')} rows` : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · '),
+                          })),
+                      ]}
+                    />
+                  </label>
+                  <label className="weight-other-field">
+                    Weight
+                    <ChoiceSelect
+                      className="weight-link"
+                      aria-label="Weight in the other file"
+                      value={fileWeight}
+                      onValueChange={setFileWeight}
+                      options={[
+                        { value: '', label: 'Choose a weight' },
+                        ...fileColumns.map(column => ({
+                          value: column.name,
+                          label: columnLabel(fileColumns, column.name),
+                        })),
+                      ]}
+                    />
+                  </label>
+                  <div className="weight-other-field">
+                    Match cases on
+                    <ChoiceSelect
+                      className="weight-link"
+                      aria-label="Matching column in this file"
+                      value={fileHereKey}
+                      onValueChange={setFileHereKey}
+                      options={columnOptions('Column in this file')}
+                    />
+                    <span className="weight-muted">is the same as</span>
+                    <ChoiceSelect
+                      className="weight-link"
+                      aria-label="Matching column in the other file"
+                      value={fileOtherKey}
+                      onValueChange={setFileOtherKey}
+                      options={[
+                        { value: '', label: 'Column in the other file' },
+                        ...fileColumns.map(column => ({
+                          value: column.name,
+                          label: columnLabel(fileColumns, column.name),
+                        })),
+                      ]}
+                    />
+                  </div>
+                  <div className="weight-other-field">
+                    No match
+                    <Segmented
+                      className="weight-pills"
+                      aria-label="Cases with no match"
+                      value={fileUnmatched}
+                      onValueChange={setFileUnmatched}
+                      options={[
+                        { value: 'exclude', label: 'Leave the case out' },
+                        { value: 'neutral', label: 'Give it weight 1' },
+                      ]}
+                    />
+                  </div>
+                  <label className="weight-other-field">
+                    Total
+                    <Input
+                      aria-label="Weighted total from the other file"
+                      value={fileTotal}
+                      placeholder="optional"
+                      onChange={event => setFileTotal(event.target.value)}
+                    />
+                  </label>
+                  {fileMatchLines(fileCheck).length ? (
+                    <div className="weight-choice" role="status" aria-label="Match check">
+                      {fileMatchLines(fileCheck).map((line, index) => (
+                        <p key={line}>{index === 0 ? <strong>{line}</strong> : line}</p>
+                      ))}
+                      {fileCheck?.efficiency != null ? (
+                        <p className="weight-muted">
+                          Efficiency {efficiencyPercent(fileCheck.efficiency) || '—'} · effective
+                          base {formatEffectiveBase(fileCheck.kish_ess) || '—'}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {fileCheckError ? (
+                    <p className="flow-error" role="alert">
+                      {fileCheckError}
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
             </div>

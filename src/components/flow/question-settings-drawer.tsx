@@ -70,15 +70,22 @@ export function QuestionSettingsDrawer({
     enabled: isSet && Boolean(datasetId),
     staleTime: 0,
   });
+  // One question edits its own answers; a set edits the answers its items share.
+  const answersUrl = isSet
+    ? `/datasets/${datasetId}/question-structures/${encodeURIComponent(setRef)}/answers`
+    : `/datasets/${datasetId}/columns/${encodeURIComponent(answerColumn)}/value-attributes`;
   const values = useQuery({
-    queryKey: ['question-values', datasetId, answerColumn],
+    queryKey: ['question-values', datasetId, isSet ? `set:${setRef}` : answerColumn],
     queryFn: () =>
       flowJson<ValuesPayload>(
-        `/datasets/${datasetId}/columns/${encodeURIComponent(answerColumn)}/values`
+        isSet
+          ? answersUrl
+          : `/datasets/${datasetId}/columns/${encodeURIComponent(answerColumn)}/values`
       ),
-    enabled: Boolean(answerColumn) && Boolean(datasetId),
+    enabled: (isSet || Boolean(answerColumn)) && Boolean(datasetId),
     staleTime: 0,
   });
+  const canEditAnswers = isSet ? values.data?.shared === true : Boolean(answerColumn);
 
   const options = structures.data?.structures || [];
   const currentStructure = structures.data?.current?.[setRef] || '';
@@ -143,11 +150,11 @@ export function QuestionSettingsDrawer({
         await sendSetEdit(structureEdit(setRef, structure));
         refresh();
       }
-      if (hasValueAttributeEdit(valueEdit) && answerColumn) {
-        const saved = await flowJson<{ dataset_id?: string }>(
-          `/datasets/${datasetId}/columns/${encodeURIComponent(answerColumn)}/value-attributes`,
-          { method: 'POST', body: JSON.stringify({ ...valueEdit, apply: true }) }
-        );
+      if (hasValueAttributeEdit(valueEdit) && canEditAnswers) {
+        const saved = await flowJson<{ dataset_id?: string }>(answersUrl, {
+          method: 'POST',
+          body: JSON.stringify({ ...valueEdit, apply: true }),
+        });
         const nextId = String(saved.dataset_id || '');
         if (!nextId || nextId === datasetId)
           throw new Error('Answers were not saved as a new version.');
@@ -168,13 +175,13 @@ export function QuestionSettingsDrawer({
 
   /** Read pasted code and label lines. Nothing is saved until Save changes. */
   const readPaste = () => {
-    if (busy || !pasteText.trim() || !answerColumn) return;
+    if (busy || !pasteText.trim() || !canEditAnswers) return;
     setBusy(true);
     setError(null);
-    flowJson<PasteResult>(
-      `/datasets/${datasetId}/columns/${encodeURIComponent(answerColumn)}/value-attributes`,
-      { method: 'POST', body: JSON.stringify({ paste: pasteText, apply: false }) }
-    )
+    flowJson<PasteResult>(answersUrl, {
+      method: 'POST',
+      body: JSON.stringify({ paste: pasteText, apply: false }),
+    })
       .then(result => {
         setRows(current => applyPastedLabels(current, result));
         setPasteNote(pasteSummary(result));
@@ -273,10 +280,14 @@ export function QuestionSettingsDrawer({
               {ranking.data ? <p className="flow-muted">{rankingBaseNote(ranking.data)}</p> : null}
             </div>
           ) : null}
-          {answerColumn ? (
+          {canEditAnswers ? (
             <div className="question-settings-answers">
               <div className="question-settings-head">
-                <span>Answers · label, and whether it counts</span>
+                <span>
+                  {isSet
+                    ? `Answers shared by all ${question.columns.length} items · label, and whether it counts`
+                    : 'Answers · label, and whether it counts'}
+                </span>
                 <Button
                   type="button"
                   className="question-settings-link"

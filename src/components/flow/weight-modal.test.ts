@@ -2,6 +2,7 @@ import {
   achievedShare,
   buildCalibrateEssBody,
   buildCombineWeightsBody,
+  buildFileWeightBody,
   buildFrequencyBody,
   buildPanelBody,
   buildScreenRakeBody,
@@ -9,6 +10,7 @@ import {
   categoryMeanWeight,
   countsFromPercents,
   describeUncoveredRows,
+  fileMatchLines,
   groupTargetsBody,
   formatEffectiveBase,
   marginFor,
@@ -254,6 +256,79 @@ describe('weight modal', () => {
     ],
   ])('builds a span-only body from categories or a range (%#)', (options, expected) => {
     expect(buildSpanBody(options)).toEqual(expected);
+  });
+
+  it.each([
+    [{ otherId: '', weightColumn: 'w', keys: [{ here: 'id', other: 'id' }] }, null],
+    [{ otherId: 'f2', weightColumn: '', keys: [{ here: 'id', other: 'id' }] }, null],
+    [{ otherId: 'f2', weightColumn: 'w', keys: [{ here: 'id', other: '' }] }, null],
+    [
+      { otherId: 'f2', weightColumn: 'dw', keys: [{ here: 'pid', other: 'panelist' }] },
+      {
+        other_dataset_id: 'f2',
+        keys: [{ here: 'pid', other: 'panelist' }],
+        weight_column: 'dw',
+        unmatched: 'exclude',
+      },
+    ],
+    [
+      {
+        otherId: ' f9 ',
+        weightColumn: ' w ',
+        keys: [
+          { here: 'wave', other: 'w' },
+          { here: '', other: '' },
+          { here: 'person', other: 'p' },
+        ],
+        unmatched: 'neutral' as const,
+        total: '2,400',
+      },
+      {
+        other_dataset_id: 'f9',
+        keys: [
+          { here: 'wave', other: 'w' },
+          { here: 'person', other: 'p' },
+        ],
+        weight_column: 'w',
+        unmatched: 'neutral',
+        total: 2400,
+      },
+    ],
+  ])(
+    'builds a weight-from-another-file body once every choice is made (%#)',
+    (options, expected) => {
+      expect(buildFileWeightBody(options)).toEqual(expected);
+    }
+  );
+
+  it.each([
+    [undefined, []],
+    [{ matched: 10, n_rows: 10 }, ['10 of 10 cases matched']],
+    [
+      {
+        matched: 1184,
+        n_rows: 1200,
+        unmatched: 16,
+        unmatched_sample: ['a1', 'b2'],
+        other_unused: 42,
+        other_file: 'panel.csv',
+      },
+      [
+        '1,184 of 1,200 cases matched',
+        '16 had no match and are left out of the weighted base. For example a1, b2.',
+        '42 cases in panel.csv matched no one here.',
+      ],
+    ],
+    [
+      { matched: 9, n_rows: 10, unmatched: 1, unmatched_handling: 'neutral', other_unused: 1 },
+      [
+        '9 of 10 cases matched',
+        '1 had no match and get weight 1.',
+        '1 case in the other file matched no one here.',
+      ],
+    ],
+  ])('says how well the cases matched (%#)', (report, expected) => {
+    expect(fileMatchLines(report)).toEqual(expected);
   });
 });
 
