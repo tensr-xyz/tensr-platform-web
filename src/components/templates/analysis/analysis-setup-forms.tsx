@@ -7,6 +7,7 @@ import type {
   AnalysisKey,
   ConfidenceLevelKey,
   DescriptiveStatKey,
+  SaveModelVariableKey,
 } from '@/lib/analysis-definitions';
 import { twoGroupColumnNames } from '@/lib/analysis-definitions';
 import {
@@ -731,6 +732,9 @@ function RegressionOptionsTab({
   countLike = false,
   showEntryMethod = false,
 }: FormSliceProps & { logistic?: boolean; countLike?: boolean; showEntryMethod?: boolean }) {
+  // Robust errors and saved variables run on the linear and logistic models only.
+  const modelExtras =
+    form.analysis === 'linear_regression' || form.analysis === 'logistic_regression';
   return (
     <div className="space-y-4">
       {showEntryMethod ? (
@@ -796,9 +800,15 @@ function RegressionOptionsTab({
                 { value: 'residuals_fitted' as const, label: 'Residuals vs fitted' },
                 { value: 'qq' as const, label: 'Q-Q plot' },
                 { value: 'both' as const, label: 'Both' },
+                { value: 'all' as const, label: 'All eight diagnostic plots' },
               ]}
               aria-label="Residual plots"
             />
+            <p className="text-[11px] text-muted-foreground">
+              All eight: residuals vs fitted, scale-location, residuals vs leverage, Cook&apos;s
+              distance, Cook&apos;s distance vs leverage, influence index, Q-Q of residuals and
+              observed vs fitted. Shapiro-Wilk and Breusch-Pagan tests always run.
+            </p>
           </div>
           <CheckboxRow
             id="reg-collinearity"
@@ -834,6 +844,13 @@ function RegressionOptionsTab({
           <DeriveSplitFields form={form} setForm={setForm} />
         </>
       ) : null}
+      {modelExtras ? (
+        <SaveModelVariablesField
+          logistic={Boolean(logistic)}
+          value={form.saveModelVariables}
+          onChange={saveModelVariables => setForm(f => ({ ...f, saveModelVariables }))}
+        />
+      ) : null}
       <AdvancedOptionsDisclosure>
         <ColumnSelect
           label="Cluster groups (cluster-robust standard errors)"
@@ -845,7 +862,65 @@ function RegressionOptionsTab({
           allowEmpty
           emptyLabel="No clustering"
         />
+        {modelExtras ? (
+          <CheckboxRow
+            id="reg-robust-se"
+            label="Robust standard errors (allow unequal spread)"
+            checked={form.regressionRobustSe && !form.clusterByCol.trim()}
+            onCheckedChange={regressionRobustSe => setForm(f => ({ ...f, regressionRobustSe }))}
+          />
+        ) : null}
       </AdvancedOptionsDisclosure>
+    </div>
+  );
+}
+
+const SAVE_VARIABLE_OPTIONS: Record<
+  'linear' | 'logistic',
+  { value: SaveModelVariableKey; label: string }[]
+> = {
+  linear: [
+    { value: 'fitted', label: 'Fitted values' },
+    { value: 'residuals', label: 'Residuals' },
+  ],
+  logistic: [
+    { value: 'probability', label: 'Probability of each answer' },
+    { value: 'predicted_class', label: 'Predicted answer' },
+    { value: 'residuals', label: 'Residuals' },
+  ],
+};
+
+function SaveModelVariablesField({
+  logistic,
+  value,
+  onChange,
+}: {
+  logistic: boolean;
+  value: SaveModelVariableKey[];
+  onChange: (next: SaveModelVariableKey[]) => void;
+}) {
+  const options = SAVE_VARIABLE_OPTIONS[logistic ? 'logistic' : 'linear'];
+  return (
+    <div className="flex flex-col gap-1.5" data-testid="save-model-variables">
+      <Label className="text-xs text-muted-foreground">Save as variables</Label>
+      {options.map(option => (
+        <CheckboxRow
+          key={option.value}
+          id={`save-var-${option.value}`}
+          label={option.label}
+          checked={value.includes(option.value)}
+          onCheckedChange={checked =>
+            onChange(
+              checked
+                ? [...value.filter(key => key !== option.value), option.value]
+                : value.filter(key => key !== option.value)
+            )
+          }
+        />
+      ))}
+      <p className="text-[11px] text-muted-foreground">
+        Adds new variables to a copy of the file. People left out of the model stay blank.
+      </p>
     </div>
   );
 }
