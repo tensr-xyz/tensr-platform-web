@@ -8,7 +8,7 @@ import {
 } from './project-tabs';
 
 describe('project tabs', () => {
-  it('shows Chat, Sources, Responses, Tables, Report and Asker questions', () => {
+  it('shows Chat, Sources, Responses, Tables, Report, Asker questions and Apps', () => {
     expect(PROJECT_TABS.map(([, label]) => label)).toEqual([
       'Chat',
       'Sources',
@@ -17,6 +17,7 @@ describe('project tabs', () => {
       'Tables',
       'Report',
       'Asker questions',
+      'Apps',
     ]);
   });
 

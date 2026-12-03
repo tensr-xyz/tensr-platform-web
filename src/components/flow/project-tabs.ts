@@ -7,6 +7,7 @@ export const PROJECT_TABS = [
   ['tables', 'Tables'],
   ['report', 'Report'],
   ['asker-questions', 'Asker questions'],
+  ['apps', 'Apps'],
 ] as const;
 
 export type ProjectTabKey = (typeof PROJECT_TABS)[number][0];
@@ -19,6 +20,10 @@ export function tabsForRole(
 ): readonly (typeof PROJECT_TABS)[number][] {
   if (role === 'asker') {
     return PROJECT_TABS.filter(([key]) => key === 'chat');
+  }
+  // Viewers can read a project but not build apps for it.
+  if (role === 'viewer') {
+    return PROJECT_TABS.filter(([key]) => key !== 'apps');
   }
   return PROJECT_TABS;
 }

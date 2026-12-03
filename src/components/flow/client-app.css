@@ -1,0 +1,381 @@
+.capp-root {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: #1b1c1a;
+  font-size: 14px;
+  line-height: 20px;
+}
+.capp-widget {
+  position: relative;
+  border-radius: 10px;
+}
+.capp-widget .capp-pick {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  border-radius: 10px;
+}
+.capp-widget[data-selected] {
+  outline: 1px solid #1e6b58;
+  outline-offset: 6px;
+}
+.capp-widget[data-issue='error'] {
+  outline: 1px dashed #a15c12;
+  outline-offset: 6px;
+}
+.capp-widget[data-issue='warning'] {
+  outline: 1px dotted #a15c12;
+  outline-offset: 6px;
+}
+.capp-heading {
+  margin: 0;
+  color: #1b1c1a;
+  font-weight: 500;
+}
+.capp-h1 {
+  font-size: 26px;
+  line-height: 32px;
+}
+.capp-h2 {
+  font-size: 20px;
+  line-height: 26px;
+}
+.capp-h3 {
+  font-size: 16px;
+  line-height: 22px;
+}
+.capp-text {
+  margin: 0;
+  color: #1b1c1a;
+}
+.capp-callout {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #e7e6e1;
+  background: #f6f6f3;
+}
+.capp-callout[data-tone='success'] {
+  background: #e8f1ed;
+  border-color: #1e6b58;
+}
+.capp-callout[data-tone='warning'] {
+  background: #fbf3e6;
+  border-color: #a15c12;
+}
+.capp-kpi {
+  padding: 14px 18px;
+  border: 1px solid #e7e6e1;
+  border-radius: 10px;
+  background: #fff;
+}
+.capp-kpi-value {
+  font-size: 32px;
+  line-height: 38px;
+  font-weight: 500;
+}
+.capp-kpi-caption {
+  color: #6a6b66;
+  font-size: 13px;
+}
+.capp-image {
+  max-width: 100%;
+  border-radius: 10px;
+}
+.capp-frame {
+  width: 100%;
+  min-height: 160px;
+  border: 1px solid #e7e6e1;
+  border-radius: 10px;
+  background: #fff;
+}
+.capp-control-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.capp-control-label {
+  color: #6a6b66;
+  font-size: 12px;
+}
+.capp-segmented {
+  display: inline-flex;
+  gap: 4px;
+}
+.capp-segmented button {
+  border: 1px solid #e7e6e1;
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 13px;
+  background: #fff;
+}
+.capp-segmented button[data-active='true'] {
+  background: #e8f1ed;
+  border-color: #1e6b58;
+}
+.capp-missing {
+  margin: 0;
+  padding: 14px 18px;
+  border: 1px dashed #e7e6e1;
+  border-radius: 10px;
+  color: #a15c12;
+  font-size: 13px;
+}
+
+/* Builder shell (TEN-173 · Apps · builder) */
+.capps {
+  display: flex;
+  min-height: 0;
+  height: 100%;
+  background: #fff;
+  font-size: 14px;
+}
+.capps-side {
+  width: 260px;
+  flex-shrink: 0;
+  border-right: 1px solid #e7e6e1;
+  overflow-y: auto;
+}
+.capps-side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 20px;
+  border-bottom: 1px solid #e7e6e1;
+}
+.capps-eyebrow {
+  color: #6a6b66;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.capps-app-row {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 12px 20px;
+  border-bottom: 1px solid #e7e6e1;
+  border-left: 3px solid transparent;
+  border-radius: 0;
+  text-align: left;
+}
+.capps-app-row strong {
+  font-weight: 500;
+}
+.capps-app-row span {
+  color: #6a6b66;
+  font-size: 12px;
+}
+.capps-app-row[data-active] {
+  background: #e8f1ed;
+  border-left-color: #1e6b58;
+}
+.capps-empty {
+  padding: 16px 20px;
+}
+.capps-library {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px;
+}
+.capps-library-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.capps-lib-btn {
+  border: 1px solid #e7e6e1;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+  justify-content: flex-start;
+}
+.capps-canvas {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: #f6f6f3;
+  padding: 20px 32px;
+  overflow-y: auto;
+}
+.capps-blank {
+  align-items: flex-start;
+  justify-content: center;
+  padding: 48px;
+}
+.capps-canvas-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.capps-preview-as {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #6a6b66;
+  font-size: 12px;
+}
+.capps-summary {
+  font-size: 12px;
+  color: #6a6b66;
+}
+.capps-summary[data-state='warn'] {
+  color: #a15c12;
+}
+.capps-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 8px;
+}
+.capps-issues {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.capps-issues li button {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  color: #a15c12;
+  font-size: 13px;
+}
+.capps-inspector {
+  width: 340px;
+  flex-shrink: 0;
+  border-left: 1px solid #e7e6e1;
+  overflow-y: auto;
+}
+.capps-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 14px 20px;
+  border-bottom: 1px solid #e7e6e1;
+}
+.capps-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.capps-seg button {
+  border: 1px solid #e7e6e1;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+.capps-seg button[data-active='true'] {
+  background: #1b1c1a;
+  color: #fff;
+  border-color: #1b1c1a;
+}
+.capps-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+}
+.capps-kind {
+  margin: 0;
+  color: #6a6b66;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.capps-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.capps-field > span {
+  color: #6a6b66;
+  font-size: 12px;
+}
+.capps-field small {
+  color: #6a6b66;
+  font-size: 12px;
+}
+.capps-code {
+  font-family: ui-monospace, 'JetBrains Mono', Menlo, monospace;
+  font-size: 12px;
+}
+.capps-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.capps-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.capps-reruns {
+  background: #f6f6f3;
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+.capps-reruns p {
+  margin: 4px 0 0;
+}
+.capps-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.capps-group-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #e7e6e1;
+  border-radius: 10px;
+}
+.capps-field [data-state],
+.capps .flow-btn {
+  font-weight: 400;
+}
+
+/* Published app page (TEN-173 · Apps · published app) */
+.capp-page {
+  min-height: 100vh;
+  background: #f6f6f3;
+}
+.capp-page-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 28px;
+  background: #fff;
+  border-bottom: 1px solid #e7e6e1;
+}
+.capp-page-bar div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.capp-page-bar strong {
+  font-weight: 500;
+  font-size: 14px;
+}
+.capp-page-bar span {
+  color: #6a6b66;
+  font-size: 12px;
+}
+.capp-page-body {
+  max-width: 760px;
+  margin: 28px auto;
+  padding: 0 16px;
+}

@@ -151,6 +151,7 @@ import {
   writeStoredReportView,
   type ReportView,
 } from '@/components/flow/report-view';
+import { AppsScreen } from '@/components/flow/apps-screen';
 import { ShareDialog } from '@/components/flow/share-dialog';
 import {
   bannerBookMembershipIds,
@@ -1146,6 +1147,24 @@ export function FlowApp({ slug }: { slug: string[] }) {
                     data-project-tab="asker-questions"
                   >
                     <AskerQuestionsScreen projectId={projectId} />
+                  </div>
+                ) : null}
+                {visitedTabs.has('apps') && myRole !== 'asker' && myRole !== 'viewer' ? (
+                  <div
+                    className="project-tab-pane"
+                    hidden={page !== 'apps'}
+                    data-project-tab="apps"
+                  >
+                    <AppsScreen
+                      projectId={projectId}
+                      projectName={project?.name || ''}
+                      files={datasets
+                        .filter(row => row.project_id === projectId)
+                        .map(row => ({
+                          id: datasetRowId(row),
+                          name: row.original_filename || 'Dataset',
+                        }))}
+                    />
                   </div>
                 ) : null}
                 {section === 'interviews' ? <InterviewsScreen projectId={projectId} /> : null}
