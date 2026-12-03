@@ -1,34 +1,138 @@
 import {
+  columnDisplay,
   joinColumnSummary,
+  joinFileTitles,
   manualJoinKey,
   noSharedColumnHint,
   sharedIdOptions,
 } from './join-files';
 
 describe('sharedIdOptions', () => {
-  it('matches columns by label when the variable names differ', () => {
-    const options = sharedIdOptions(
-      [
-        { name: 'resp_id', label: 'Respondent ID' },
-        { name: 'age', label: 'Age' },
-      ],
-      [
-        { name: 'id', label: 'Respondent ID' },
-        { name: 'age', label: 'Age' },
-      ]
-    );
-    expect(options).toEqual([
-      { leftName: 'resp_id', rightName: 'id', label: 'Respondent ID' },
-      { leftName: 'age', rightName: 'age', label: 'Age' },
+  it('matches on the column name whatever the labels say', () => {
+    expect(
+      sharedIdOptions(
+        [{ name: 'id' }, { name: 'q0' }, { name: 'q1' }],
+        [
+          { name: 'id', label: 'Respondent ID' },
+          { name: 'region', label: 'Region' },
+        ]
+      )
+    ).toEqual([{ leftName: 'id', rightName: 'id', label: 'Respondent ID (id)' }]);
+    expect(
+      sharedIdOptions(
+        [{ name: 'CaseNo', label: 'Case' }],
+        [{ name: 'caseno', label: 'Interview number' }]
+      )
+    ).toEqual([
+      {
+        leftName: 'CaseNo',
+        rightName: 'caseno',
+        label: 'Case (CaseNo) ↔ Interview number (caseno)',
+      },
+    ]);
+    expect(
+      sharedIdOptions([{ name: 'wave_a_id', label: 'Respondent ID' }], [{ name: 'wave_a_id' }])[0]
+        .label
+    ).toBe('Respondent ID (wave_a_id)');
+    expect(
+      sharedIdOptions(
+        [{ name: 'a', label: 'Same text' }],
+        [
+          { name: 'b', label: 'Same text' },
+          { name: 'a', label: 'Other' },
+        ]
+      )[0].rightName
+    ).toBe('a');
+  });
+
+  it('does not match a name in one file against a label in the other', () => {
+    expect(
+      sharedIdOptions([{ name: 'id', label: 'Respondent' }], [{ name: 'rid', label: 'id' }])
+    ).toEqual([]);
+  });
+
+  it('pairs leftover columns whose labels read the same when the names differ', () => {
+    expect(
+      sharedIdOptions(
+        [
+          { name: 'resp_id', label: 'Respondent ID' },
+          { name: 'age', label: 'Age of respondent' },
+        ],
+        [
+          { name: 'id', label: 'Respondent ID' },
+          { name: 'age', label: 'Age of respondent' },
+        ]
+      )
+    ).toEqual([
+      { leftName: 'age', rightName: 'age', label: 'Age of respondent (age)' },
+      {
+        leftName: 'resp_id',
+        rightName: 'id',
+        label: 'Respondent ID (resp_id) ↔ Respondent ID (id)',
+      },
     ]);
   });
 
-  it('falls back to the column name when there is no label', () => {
+  it('shows a bare name when there is no label', () => {
     const options = sharedIdOptions(
       [{ name: 'case_id' }, { name: 'score' }],
       [{ name: 'case_id' }, { name: 'score' }]
     );
     expect(options.map(option => option.label)).toEqual(['case_id', 'score']);
+  });
+});
+
+describe('columnDisplay', () => {
+  it('reads the same on both sides: label with the name in brackets', () => {
+    expect(columnDisplay({ name: 'id', label: 'Respondent ID' })).toBe('Respondent ID (id)');
+    expect(columnDisplay({ name: 'q0' })).toBe('q0');
+    expect(columnDisplay({ name: 'Region', label: 'region' })).toBe('Region');
+    expect(columnDisplay({ name: 'sat', label: ' Overall satisfaction ' })).toBe(
+      'Overall satisfaction (sat)'
+    );
+  });
+});
+
+describe('joinFileTitles', () => {
+  it('gives two versions of one upload different titles', () => {
+    const titles = joinFileTitles([
+      { dataset_id: 'a', original_filename: 'tracker.sav' },
+      {
+        dataset_id: 'b',
+        original_filename: 'tracker.sav',
+        parent_dataset_id: 'a',
+        lineage_label: 'create variables',
+        created_at: '2026-12-03T15:19:10',
+      },
+    ] as never);
+    expect(titles[0]).toBe('tracker.sav');
+    expect(titles[1]).toMatch(/^Create variables · 3 Dec 15:19/);
+  });
+
+  it('stamps same-named copies and numbers any that still collide', () => {
+    const copy = (id: string, at?: string) => ({
+      dataset_id: id,
+      original_filename: 'wave.sav',
+      parent_dataset_id: 'root',
+      lineage_label: 'weighted',
+      created_at: at,
+    });
+    const titles = joinFileTitles([
+      copy('1', '2026-12-02T10:00:00'),
+      copy('2', '2026-12-02T11:30:00'),
+      copy('3'),
+      copy('4'),
+    ] as never);
+    expect(new Set(titles).size).toBe(4);
+  });
+
+  it('leaves unique names alone', () => {
+    expect(
+      joinFileTitles([
+        { dataset_id: 'a', original_filename: 'a.sav' },
+        { dataset_id: 'b', original_filename: 'b.sav' },
+      ] as never)
+    ).toEqual(['a.sav', 'b.sav']);
   });
 });
 
@@ -95,20 +199,22 @@ describe('noSharedColumnHint', () => {
 describe('manualJoinKey', () => {
   const left = [
     { name: 'resp', label: 'Respondent ID' },
-    { name: 'age', label: 'Age' },
+    { name: 'age', label: 'Age band' },
   ];
   const right = [
     { name: 'rid', label: 'Response number' },
-    { name: 'age2', label: 'Age' },
+    { name: 'age2', label: 'Age band' },
   ];
 
   it('pairs a column from each file and labels the pair', () => {
     expect(manualJoinKey(left, right, 'resp', 'rid')).toEqual({
       leftName: 'resp',
       rightName: 'rid',
-      label: 'Respondent ID ↔ Response number',
+      label: 'Respondent ID (resp) ↔ Response number (rid)',
     });
-    expect(manualJoinKey(left, right, 'age', 'age2')?.label).toBe('Age');
+    expect(manualJoinKey(left, right, 'age', 'age2')?.label).toBe(
+      'Age band (age) ↔ Age band (age2)'
+    );
   });
 
   it('needs a real column on both sides', () => {
