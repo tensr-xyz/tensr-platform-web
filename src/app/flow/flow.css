@@ -19844,7 +19844,7 @@ button.audience-op {
   background: var(--color-accent);
   color: #fff;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: var(--weight-medium);
   line-height: 16px;
   pointer-events: none;
   z-index: 10002;
@@ -19889,7 +19889,7 @@ button.audience-op {
   background: transparent;
   color: var(--color-accent);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: var(--weight-medium);
   cursor: pointer;
 }
 
@@ -21159,7 +21159,7 @@ button.audience-op {
   margin-top: 2px;
 }
 
-.tab-spec-labels-use input {
+.tab-spec-labels-use [role='checkbox'] {
   margin-top: 2px;
 }
 
@@ -21334,7 +21334,7 @@ button.audience-op {
 .turf-card-title {
   margin: 0;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: var(--weight-medium);
   line-height: 18px;
   color: var(--color-ink);
 }
@@ -21366,14 +21366,14 @@ button.audience-op {
 
 .turf-figure-value {
   font-size: 30px;
-  font-weight: 700;
+  font-weight: var(--weight-medium);
   line-height: 36px;
   color: var(--color-ink);
 }
 
 .turf-figure-small .turf-figure-value {
   font-size: 20px;
-  font-weight: 600;
+  font-weight: var(--weight-medium);
   line-height: 26px;
 }
 
@@ -21432,7 +21432,7 @@ button.audience-op {
   flex: 0 0 110px;
   text-align: right;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: var(--weight-medium);
   line-height: 16px;
   color: var(--color-ink);
   white-space: nowrap;

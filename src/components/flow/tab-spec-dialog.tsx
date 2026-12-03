@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
@@ -492,11 +493,10 @@ export function TabSpecDialog({
                     <span key={`${position}-${line}`}>{line}</span>
                   ))}
                   <label className="tab-spec-labels-use">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={useLabels}
                       disabled={building}
-                      onChange={event => setUseLabels(event.target.checked)}
+                      onCheckedChange={checked => setUseLabels(checked === true)}
                     />
                     <span>
                       Use these labels. This saves a new version of the file; answer codes in the
