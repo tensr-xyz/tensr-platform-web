@@ -21240,3 +21240,147 @@ button.audience-op {
   background: var(--color-ink);
   color: #fff;
 }
+
+/* Paper TEN-96 · Output · TURF */
+.turf-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  min-width: 0;
+}
+
+.turf-card {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md, 10px);
+  background: var(--color-canvas);
+}
+
+.turf-card-wide {
+  flex: 1.4 1 340px;
+  gap: 12px;
+}
+
+.turf-card-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--color-ink);
+}
+
+.turf-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.turf-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--color-ink);
+  color: #fff;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.turf-figure {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+}
+
+.turf-figure-value {
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 36px;
+  color: var(--color-ink);
+}
+
+.turf-figure-small .turf-figure-value {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 26px;
+}
+
+.turf-figure-label {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-muted);
+}
+
+.turf-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.turf-step {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.turf-step-label {
+  flex: 0 0 140px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
+.turf-bar {
+  flex: 1;
+  display: flex;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--color-well);
+  overflow: hidden;
+}
+
+.turf-bar-before {
+  background: var(--color-accent);
+}
+
+.turf-bar-added {
+  background: #8dbbaa;
+}
+
+.turf-step:first-child .turf-bar-added {
+  background: var(--color-accent);
+}
+
+.turf-step-value {
+  flex: 0 0 110px;
+  text-align: right;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--color-ink);
+  white-space: nowrap;
+}
+
+.turf-step-added {
+  font-weight: 400;
+  color: var(--color-muted);
+}
+
+.turf-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted);
+}

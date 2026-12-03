@@ -16,6 +16,7 @@ import { AgentInlineChart } from '@/components/organisms/agent-inline-chart';
 import { exportSvgElementAsPng } from '@/utils/chart-export';
 import { ExplainThisPanel } from '@/components/flow/explain-this-panel';
 import { DuplicationPanel, type DuplicationPanelData } from '@/components/flow/duplication-panel';
+import { TURF_PANEL_TABLES, TurfPanel, turfPanelFromTables } from '@/components/flow/turf-panel';
 import {
   StandoutStatsPanel,
   standoutMetaLine,
@@ -259,7 +260,13 @@ export function AnalysisResult({
     tables.find(table => table.title)?.title ||
     (charts[0] && 'title' in charts[0] ? String(charts[0].title || '') : '') ||
     'This output';
-  const shownTables = duplication || standout || held ? [] : tables;
+  const turf = duplication || standout || held ? null : turfPanelFromTables(tables);
+  const shownTables =
+    duplication || standout || held
+      ? []
+      : turf
+        ? tables.filter(table => !TURF_PANEL_TABLES.includes(String(table.title || '').trim()))
+        : tables;
   const shownCharts = held ? [] : charts;
   const splitLead = leadText
     ? leadText
@@ -448,6 +455,7 @@ export function AnalysisResult({
           <p className="analysis-reported-note">Reported in {style.label}</p>
         </div>
       ) : null}
+      {turf ? <TurfPanel panel={turf} /> : null}
       {shownCharts.length ? (
         <div className="analysis-charts">
           {shownCharts.map((chart, index) => (
