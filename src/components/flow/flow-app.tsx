@@ -118,6 +118,7 @@ import {
 import {
   invalidateDatasetSheetPages,
   invalidateDatasetTables,
+  invalidateProjectData,
   invalidateProjectOverview,
   invalidateReportDocument,
   projectQueryKeys,
@@ -1305,6 +1306,13 @@ export function FlowApp({ slug }: { slug: string[] }) {
           onOpenChange={setFindReplaceOpen}
           onApplied={() => {
             setFindReplaceTick(tick => tick + 1);
+            // Question and answer labels are cached by every tab (Responses, Details,
+            // Tables), so drop those reads, not only the Report.
+            void invalidateProjectData(
+              projectQueryClient,
+              projectId || '',
+              openDatasetId ? [openDatasetId] : []
+            );
             void reload();
           }}
         />
@@ -1312,7 +1320,14 @@ export function FlowApp({ slug }: { slug: string[] }) {
           datasetId={openDatasetId || undefined}
           open={historyOpen && Boolean(openDatasetId)}
           onOpenChange={setHistoryOpen}
-          onRestored={() => setFindReplaceTick(tick => tick + 1)}
+          onRestored={() => {
+            setFindReplaceTick(tick => tick + 1);
+            void invalidateProjectData(
+              projectQueryClient,
+              projectId || '',
+              openDatasetId ? [openDatasetId] : []
+            );
+          }}
         />
         <AnalysisSetupHost />
       </div>

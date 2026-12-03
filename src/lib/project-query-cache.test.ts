@@ -347,3 +347,25 @@ describe('getFreshQueryData', () => {
     expect(getFreshQueryData(client, key, 60_000)).toBeUndefined();
   });
 });
+
+describe('label changes reach every tab that caches labels', () => {
+  it.each([
+    ['one file', 'dA', ['dA']],
+    ['a file with an older version open elsewhere', 'dB', ['dB']],
+    ['another project', 'dC', ['dC']],
+  ])('drops reads for %s and leaves other files', async (_name, datasetId, ids) => {
+    const client = new QueryClient();
+    const keys = [
+      projectQueryKeys.columns(datasetId),
+      projectQueryKeys.sheetPage(datasetId, '0:50:[]'),
+      projectQueryKeys.tableBook(datasetId, 'spec-1'),
+      projectQueryKeys.tableList(datasetId),
+      projectQueryKeys.pageTable(datasetId, 'page-1', 'spec-1'),
+    ];
+    const other = projectQueryKeys.columns('other-file');
+    for (const key of [...keys, other]) client.setQueryData(key, { ok: true });
+    await invalidateProjectData(client, 'p-labels', ids);
+    for (const key of keys) expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(other)?.isInvalidated).toBeFalsy();
+  });
+});

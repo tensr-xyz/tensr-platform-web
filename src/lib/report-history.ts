@@ -6,6 +6,8 @@ export type ReportRevision = {
   reason?: string;
   summary?: string;
   n_pages?: number;
+  /** A person's name, resolved by the API. Never a user id. */
+  created_by_name?: string | null;
 };
 
 export type ReportRevisionList = {
@@ -54,9 +56,11 @@ export function revisionTitle(revision: ReportRevision): string {
   return text || 'Edited report';
 }
 
-/** Second line of a row: "12 pages · Today, 14:32". */
+/** Second line of a row: "12 pages · Today, 14:32 · Sam Rivera" (name only when known). */
 export function revisionMeta(revision: ReportRevision, now: Date = new Date()): string {
-  return `${revisionPagesLabel(revision.n_pages)} · ${formatRevisionWhen(revision.created_at, now)}`;
+  const base = `${revisionPagesLabel(revision.n_pages)} · ${formatRevisionWhen(revision.created_at, now)}`;
+  const who = String(revision.created_by_name || '').trim();
+  return who ? `${base} · ${who}` : base;
 }
 
 export function revisionsEmptyLabel(): string {

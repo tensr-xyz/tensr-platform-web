@@ -35,6 +35,26 @@ describe('report version history copy', () => {
     ).toBe('12 pages · Today, 14:32');
   });
 
+  it.each([
+    ['Sam Rivera', '3 pages · Today, 14:32 · Sam Rivera'],
+    ['  Priya  ', '3 pages · Today, 14:32 · Priya'],
+    ['', '3 pages · Today, 14:32'],
+    [null, '3 pages · Today, 14:32'],
+    [undefined, '3 pages · Today, 14:32'],
+  ])('adds who made the change only when a name is known (%p)', (name, expected) => {
+    expect(
+      revisionMeta(
+        {
+          id: 'r',
+          n_pages: 3,
+          created_at: new Date(2026, 11, 2, 14, 32).toISOString(),
+          created_by_name: name,
+        },
+        now
+      )
+    ).toBe(expected);
+  });
+
   it('shows the stored summary, never an id', () => {
     expect(revisionTitle({ id: 'abc-123', summary: 'Pinned an output to the report' })).toBe(
       'Pinned an output to the report'
