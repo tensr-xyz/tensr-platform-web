@@ -2476,6 +2476,23 @@ select.flow-input {
   border-bottom: 1px solid var(--color-line);
 }
 
+/* On Details the card spans the page like the brief below it, rows in two columns (TEN-163). */
+.details-ai-wrap .project-ai {
+  max-width: none;
+}
+
+.details-ai-wrap .project-ai-rows {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 48px;
+}
+
+@media (max-width: 900px) {
+  .details-ai-wrap .project-ai-rows {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* Paper 2d / 2f · Study brief on Details; 6a one-line on Overview */
 .study-brief-panel {
   display: flex;
@@ -20611,6 +20628,10 @@ button.audience-op {
   color: var(--color-ink);
 }
 
+.question-settings-row.ranking {
+  grid-template-columns: minmax(0, 1fr) 64px 56px 56px 56px;
+}
+
 .question-settings-row:last-child {
   border-bottom: 0;
 }
@@ -20659,6 +20680,39 @@ button.audience-op {
   align-items: center;
   gap: 8px;
   margin: 0;
+}
+
+.question-settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* Paper "TEN-163 · Details · Question settings (drawer)": Paste labels link beside the heading. */
+.question-settings-link.question-settings-link {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  font-size: 12px;
+  font-weight: var(--weight-medium);
+}
+
+.question-settings-link.question-settings-link:hover {
+  background: transparent;
+  text-decoration: underline;
+}
+
+.question-settings-paste {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  resize: vertical;
 }
 
 /* TEN-196. Copy from another project (Paper "TEN-196 · Sources · Copy from another project"). */

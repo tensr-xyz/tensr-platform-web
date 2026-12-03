@@ -714,6 +714,18 @@ export function ensureProjectDetail(
   });
 }
 
+/** Read /api/projects/:id again, skipping the cache, after a version is saved or undone. */
+export function refreshProjectDetail(
+  client: QueryClient,
+  projectId: string
+): Promise<ProjectDetailPayload> {
+  return client.fetchQuery({
+    queryKey: projectQueryKeys.detail(projectId),
+    queryFn: () => fetchProjectDetail(projectId),
+    staleTime: 0,
+  });
+}
+
 export function ensureProjectMembers(
   client: QueryClient,
   projectId: string

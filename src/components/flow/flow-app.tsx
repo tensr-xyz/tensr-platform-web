@@ -96,6 +96,7 @@ import {
   ensureMe,
   ensureProjectAskerLog,
   ensureProjectDetail,
+  refreshProjectDetail,
   ensureProjectMembers,
   ensureWorkspaceDatasets,
   fetchColumnDependencies,
@@ -510,6 +511,8 @@ export function FlowApp({ slug }: { slug: string[] }) {
   const [findReplaceTick, setFindReplaceTick] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [workspacePhase, setWorkspacePhase] = useState<'loading' | 'ready' | 'error'>('loading');
+  // Bumped by reload so the open project re-reads its files after a version is saved or undone.
+  const [detailTick, setDetailTick] = useState(0);
   // The shell has drawn, so a sign-in that led here has landed.
   useEffect(() => clearSigningIn(), []);
   const routeProjectId = slug[0] === 'p' ? slug[1] || '' : '';
@@ -581,6 +584,9 @@ export function FlowApp({ slug }: { slug: string[] }) {
       setFolders(folderPage.folders || []);
       setError(null);
       setWorkspacePhase('ready');
+      // A saved or undone version changes the project's files and its current file. Read the
+      // project again so every tab sees the same current version.
+      if (routeProjectId) setDetailTick(tick => tick + 1);
       // Drop a stale tips list so home / Datasets re-reads after uploads.
       // Project tabs keep using /api/projects/:id and never wait on this.
       void projectQueryClient.invalidateQueries({
@@ -701,7 +707,11 @@ export function FlowApp({ slug }: { slug: string[] }) {
   useEffect(() => {
     if (!isAuthenticated || !projectId) return;
     let cancelled = false;
-    void ensureProjectDetail(projectQueryClient, projectId)
+    const read =
+      detailTick > 0
+        ? refreshProjectDetail(projectQueryClient, projectId)
+        : ensureProjectDetail(projectQueryClient, projectId);
+    void read
       .then(page => {
         if (cancelled) return;
         const found = page.project as FlowProject | undefined;
@@ -754,7 +764,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, projectId, projectQueryClient]);
+  }, [isAuthenticated, projectId, projectQueryClient, detailTick]);
   const tabReady = workspacePhase === 'ready' || projectReady === projectId;
   const finishedRun = useAnalysisSetupStore(s => s.lastRun);
   const handledRun = useRef(finishedRun?.nonce || 0);
@@ -3976,8 +3986,11 @@ function ResponsesScreen({
   const [chosenId, setChosenId] = useState<string | null>(null);
   const projectKey = project?.id || '';
   const fallback = datasets.find(row => row.project_id === project?.id);
-  const datasetId =
-    chosenId || project?.active_dataset_id || (fallback ? datasetRowId(fallback) : '');
+  const projectActiveId = project?.active_dataset_id || '';
+  // The project's current version is the one source of truth. A pick made here lasts only until
+  // the project's current version changes (a save, an Undo, or a change on Details).
+  useEffect(() => setChosenId(null), [projectKey, projectActiveId]);
+  const datasetId = chosenId || projectActiveId || (fallback ? datasetRowId(fallback) : '');
   const [tab, setTab] = useState<'sheet' | 'notebook' | 'evidence' | 'themes'>('sheet');
   const [columns, setColumns] = useState<FlowColumn[]>([]);
   const [headers, setHeaders] = useState<string[]>([]);

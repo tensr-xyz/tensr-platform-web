@@ -7,21 +7,28 @@ import { type OutlineQuestion } from '@/lib/flow-columns';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { ChoiceSelect } from '@/components/ui/select';
 import { showDatasetVersionUndoToast } from '@/lib/dataset-version-undo';
 import { projectQueryKeys } from '@/lib/project-query-cache';
 import {
   answerRows,
+  applyPastedLabels,
   combineEdit,
   flattenEdit,
   hasValueAttributeEdit,
   isGridStructure,
+  pasteSummary,
+  rankingBaseNote,
+  rankingRows,
   restructureProblem,
   splitEdit,
   structureEdit,
   unlabelledCount,
   valueAttributeEdit,
   type AnswerRow,
+  type PasteResult,
+  type RankingPayload,
   type SetEditBody,
   type StructureOption,
   type ValuesPayload,
@@ -75,6 +82,16 @@ export function QuestionSettingsDrawer({
 
   const options = structures.data?.structures || [];
   const currentStructure = structures.data?.current?.[setRef] || '';
+  const ranking = useQuery({
+    queryKey: ['question-ranking', datasetId, setRef],
+    queryFn: () =>
+      flowJson<RankingPayload>(
+        `/datasets/${datasetId}/question-structures/${encodeURIComponent(setRef)}/ranking`
+      ),
+    enabled: isSet && currentStructure === 'ranking' && Boolean(datasetId),
+    staleTime: 0,
+  });
+  const rankRows = rankingRows(ranking.data);
   const [structure, setStructure] = useState('');
   const picked = structure || currentStructure;
   const pickedOption = options.find(option => option.id === picked);
@@ -89,6 +106,9 @@ export function QuestionSettingsDrawer({
   const [asGrid, setAsGrid] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState('');
+  const [pasteNote, setPasteNote] = useState('');
 
   const grid = isGridStructure(currentStructure);
   const valueEdit = valueAttributeEdit(original, rows);
@@ -145,6 +165,23 @@ export function QuestionSettingsDrawer({
         refresh();
       }
     }, 'Could not save those changes.');
+
+  /** Read pasted code and label lines. Nothing is saved until Save changes. */
+  const readPaste = () => {
+    if (busy || !pasteText.trim() || !answerColumn) return;
+    setBusy(true);
+    setError(null);
+    flowJson<PasteResult>(
+      `/datasets/${datasetId}/columns/${encodeURIComponent(answerColumn)}/value-attributes`,
+      { method: 'POST', body: JSON.stringify({ paste: pasteText, apply: false }) }
+    )
+      .then(result => {
+        setRows(current => applyPastedLabels(current, result));
+        setPasteNote(pasteSummary(result));
+      })
+      .catch(err => setError(err instanceof Error ? err.message : 'Could not read that paste.'))
+      .finally(() => setBusy(false));
+  };
 
   const restructure = (body: SetEditBody) =>
     run(async () => {
@@ -206,11 +243,72 @@ export function QuestionSettingsDrawer({
               {pickedOption ? <span>{pickedOption.help}</span> : null}
             </div>
           ) : null}
+          {isSet && currentStructure === 'ranking' ? (
+            <div className="question-settings-answers">
+              <div className="question-settings-head">
+                <span>Average rank · 1 is best</span>
+              </div>
+              {ranking.isLoading ? <p className="flow-muted">Loading ranks…</p> : null}
+              {ranking.isError ? <p role="alert">The ranks could not be read.</p> : null}
+              {rankRows.length ? (
+                <div className="question-settings-table" role="table" aria-label="Average rank">
+                  <div className="question-settings-row ranking head" role="row">
+                    <span>Item</span>
+                    <span className="num">Average</span>
+                    <span className="num">First</span>
+                    <span className="num">Top 2</span>
+                    <span className="num">Top 3</span>
+                  </div>
+                  {rankRows.map(row => (
+                    <div key={row.label} className="question-settings-row ranking" role="row">
+                      <span>{row.label}</span>
+                      <span className="num">{row.average}</span>
+                      <span className="num">{row.first}</span>
+                      <span className="num">{row.topTwo}</span>
+                      <span className="num">{row.topThree}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+              {ranking.data ? <p className="flow-muted">{rankingBaseNote(ranking.data)}</p> : null}
+            </div>
+          ) : null}
           {answerColumn ? (
             <div className="question-settings-answers">
               <div className="question-settings-head">
                 <span>Answers · label, and whether it counts</span>
+                <Button
+                  type="button"
+                  className="question-settings-link"
+                  aria-expanded={pasteOpen}
+                  onClick={() => setPasteOpen(open => !open)}
+                >
+                  Paste labels
+                </Button>
               </div>
+              {pasteOpen ? (
+                <div className="question-settings-panel">
+                  <span>Paste one answer per line: the code, then its label.</span>
+                  <Textarea
+                    className="question-settings-paste"
+                    aria-label="Pasted labels"
+                    rows={5}
+                    value={pasteText}
+                    onChange={event => setPasteText(event.target.value)}
+                  />
+                  <div className="question-settings-actions">
+                    <Button
+                      type="button"
+                      className="flow-btn"
+                      disabled={busy || !pasteText.trim()}
+                      onClick={readPaste}
+                    >
+                      Use these labels
+                    </Button>
+                  </div>
+                  {pasteNote ? <span className="flow-muted">{pasteNote}</span> : null}
+                </div>
+              ) : null}
               {values.isLoading ? <p className="flow-muted">Loading answers…</p> : null}
               {values.isError ? <p role="alert">The answers could not be loaded.</p> : null}
               {rows.length ? (
