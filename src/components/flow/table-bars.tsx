@@ -11,6 +11,7 @@ import {
   type BannerChartSeries,
   type BannerChartSort,
   chartFromBannerSeries,
+  matchHighlightLabel,
   rankedHighlightCategoryLabels,
   smallMultipleSeries,
   styleBannerChart,
@@ -51,6 +52,7 @@ export function TableBars({
   title = '',
   significanceNote,
   highlightAnswer,
+  projectHighlight,
   onAddToReport,
 }: {
   series: BannerChartSeries[];
@@ -59,6 +61,11 @@ export function TableBars({
   significanceNote?: string;
   /** Optional project/book highlight label for ranked charts. */
   highlightAnswer?: string;
+  /**
+   * The project's highlighted answer (TEN-206). Used when this table has that answer;
+   * a table without it keeps the automatic top answer.
+   */
+  projectHighlight?: string;
   onAddToReport?: () => void;
 }) {
   const [kind, setKind] = useState<BannerChartKind>('bar');
@@ -73,15 +80,13 @@ export function TableBars({
   const canSplit = panels.length > 1;
   const splitting = multiples && canSplit;
   const rankedLabels = useMemo(() => rankedHighlightCategoryLabels(series), [series]);
-  const [highlight, setHighlight] = useState(() =>
-    String(highlightAnswer || rankedLabels[0] || '').trim()
-  );
-  const activeHighlight =
-    kind === 'ranked'
-      ? rankedLabels.includes(highlight)
-        ? highlight
-        : String(highlightAnswer || rankedLabels[0] || '').trim()
-      : undefined;
+  const preferredHighlight = String(
+    highlightAnswer || matchHighlightLabel(rankedLabels, projectHighlight) || rankedLabels[0] || ''
+  ).trim();
+  // null until the user picks one: the project's answer can arrive after the first draw.
+  const [picked, setHighlight] = useState<string | null>(null);
+  const highlight = picked !== null && rankedLabels.includes(picked) ? picked : preferredHighlight;
+  const activeHighlight = kind === 'ranked' ? highlight : undefined;
   const chartStyle = useMemo(
     () => ({
       sort,

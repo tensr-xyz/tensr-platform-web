@@ -19484,3 +19484,66 @@ button.audience-op {
 .flow-rail .chat-recipe-starter > span:first-child {
   color: var(--color-muted);
 }
+
+/* TEN-206 · Details side column: project highlight. */
+.project-highlight {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.project-highlight-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.project-highlight-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--color-ink);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.project-highlight-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.project-highlight-input > :last-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.project-highlight-swatch {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: #8a8b86;
+}
+
+.project-highlight-swatch.accent {
+  background: var(--color-accent);
+}
+
+.project-highlight-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.project-highlight-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}

@@ -651,23 +651,28 @@ function seriesLetters(values: BannerChartValue[], categories: string[]): string
   return letters.some(Boolean) ? letters : undefined;
 }
 
+/** The label a named answer points at (exact, then partial), or undefined when none does. */
+export function matchHighlightLabel(
+  labels: string[],
+  answer: string | undefined
+): string | undefined {
+  const needle = String(answer || '')
+    .trim()
+    .toLowerCase();
+  if (!needle) return undefined;
+  const exact = labels.find(label => label.toLowerCase() === needle);
+  if (exact) return exact;
+  return labels.find(
+    label => label.toLowerCase().includes(needle) || needle.includes(label.toLowerCase())
+  );
+}
+
 function pickHighlightLabel(
   labels: string[],
   highlightAnswer: string | undefined
 ): string | undefined {
   if (!labels.length) return undefined;
-  const needle = String(highlightAnswer || '')
-    .trim()
-    .toLowerCase();
-  if (needle) {
-    const exact = labels.find(label => label.toLowerCase() === needle);
-    if (exact) return exact;
-    const partial = labels.find(
-      label => label.toLowerCase().includes(needle) || needle.includes(label.toLowerCase())
-    );
-    if (partial) return partial;
-  }
-  return labels[0];
+  return matchHighlightLabel(labels, highlightAnswer) ?? labels[0];
 }
 
 /**

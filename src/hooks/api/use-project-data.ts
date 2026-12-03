@@ -634,6 +634,7 @@ export type ProjectDetailPayload = {
     name?: string;
     ai_enabled?: boolean;
     ai_settings?: unknown;
+    highlight?: unknown;
     [key: string]: unknown;
   };
   datasets?: unknown[];

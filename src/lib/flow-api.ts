@@ -11,6 +11,8 @@ export type FlowProject = {
   active_dataset_id?: string | null;
   ai_enabled?: boolean;
   ai_settings?: Record<string, unknown>;
+  /** TEN-206: the answer every chart and deck shows in the accent colour. */
+  highlight?: { answer?: string; comparator?: string };
   output_style?: string;
 };
 

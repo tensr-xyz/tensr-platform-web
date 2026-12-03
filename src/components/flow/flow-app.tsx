@@ -3,6 +3,7 @@
 import { useOutputStyle } from '@/hooks/use-output-style';
 import { OUTPUT_STYLES } from '@/lib/output-styles';
 import Link from 'next/link';
+import { useProjectHighlightAnswer } from '@/lib/project-highlight';
 import {
   Empty,
   EmptyDescription,
@@ -5612,6 +5613,7 @@ function TablesScreen({
   datasets: DatasetRow[];
   ready?: boolean;
 }) {
+  const projectHighlight = useProjectHighlightAnswer(project?.id, project?.highlight);
   const [chosen, setChosen] = useState('');
   const [initialStub, setInitialStub] = useState('');
   const [initialBanner, setInitialBanner] = useState('');
@@ -5636,6 +5638,7 @@ function TablesScreen({
       key={datasetId}
       datasetId={datasetId}
       projectId={project?.id}
+      projectHighlight={projectHighlight || undefined}
       initialStub={initialStub}
       initialBanner={initialBanner}
       ready={ready}
@@ -5751,6 +5754,7 @@ function ReportScreen({
   labelsRevision?: number;
 }) {
   const queryClient = useQueryClient();
+  const projectHighlight = useProjectHighlightAnswer(projectId, project?.highlight);
   const datasetId =
     project?.active_dataset_id || datasets.find(row => row.project_id === projectId)?.dataset_id;
   // Overview chrome (6a) paints immediately; Key findings keep their own skeleton.
@@ -6685,6 +6689,7 @@ function ReportScreen({
             templateSummary={templateSummary || undefined}
             datasetId={exportFileId || undefined}
             projectLabel={project?.name || undefined}
+            projectHighlight={projectHighlight || undefined}
             dataLabel={
               datasets.find(row => datasetRowId(row) === exportFileId)?.original_filename ||
               undefined
