@@ -167,6 +167,32 @@ export function openedSessionStillCurrent(
   return loadToken === currentToken && loadedSessionId === (shownSessionId || '');
 }
 
+/**
+ * Opening a saved chat. A chat that picked from the rail always shows that chat or says it
+ * could not be opened; it never lands on a different one.
+ */
+export type OpenChatOptions = {
+  /** A finished live run that cannot reload keeps what is on screen. */
+  keepOnError?: boolean;
+  /** Restoring the chat remembered for this project, so a chat that is gone starts empty. */
+  restore?: boolean;
+};
+
+export const CHAT_NOT_OPENED_MESSAGE = 'That chat could not be opened. Click it again to retry.';
+
+/** A load worth one more try: the network dropped or the server hiccuped, not "not found". */
+export function sessionLoadIsTransient(err: unknown): boolean {
+  if (err instanceof DOMException && err.name === 'AbortError') return false;
+  const status = (err as { status?: number } | null)?.status;
+  if (typeof status !== 'number') return true;
+  return status >= 500 || status === 408 || status === 429;
+}
+
+export function sessionLoadIsGone(err: unknown): boolean {
+  const status = (err as { status?: number } | null)?.status;
+  return status === 404 || status === 403;
+}
+
 export function liveRunShouldReplaceChat(openSessionId: string, liveSessionId: string): boolean {
   if (!liveSessionId) return false;
   if (!openSessionId) return true;
@@ -402,9 +428,7 @@ export function useAgentThread({
   const onReportUpdatedRef = useRef(onReportUpdated);
   const onAskedRef = useRef(onAsked);
   const deckWatchAbort = useRef<AbortController | null>(null);
-  const openChatRef = useRef<
-    (sessionId: string, opts?: { allowFallback?: boolean; keepOnError?: boolean }) => void
-  >(() => undefined);
+  const openChatRef = useRef<(sessionId: string, opts?: OpenChatOptions) => void>(() => undefined);
   /** Drop any saved-session load still in flight; the thread is moving to another session. */
   const cancelSessionLoad = useCallback(() => {
     openToken.current += 1;
@@ -1268,28 +1292,53 @@ export function useAgentThread({
     setStatus(null);
   }, [cancelSessionLoad, rememberChat]);
 
+  const showChatNotOpened = useCallback(() => {
+    setPast([]);
+    setSent('');
+    setAttachedNote('');
+    setAnswer('');
+    setPlan(null);
+    setTurn(null);
+    setSteps([]);
+    setNextSteps([]);
+    setDownloads([]);
+    setAttachments([]);
+    setAttachError(null);
+    setPanelOpen(false);
+    setRunBusy(false);
+    setStatus(CHAT_NOT_OPENED_MESSAGE);
+  }, []);
+
   const openChat = useCallback(
-    (sessionId: string, opts?: { allowFallback?: boolean; keepOnError?: boolean }) => {
+    (sessionId: string, opts?: OpenChatOptions) => {
       if (!projectId || !sessionId) return;
-      const allowFallback = opts?.allowFallback !== false;
       const token = ++openToken.current;
       openAbort.current?.abort();
       const controller = new AbortController();
       openAbort.current = controller;
       sessionRef.current = sessionId;
       rememberChat(sessionId);
-      void flowJson<
-        {
-          turns?: {
-            user?: string;
-            answer?: string;
-            tool_results?: AgentLoopResponse['tool_results'];
-            steps?: { name?: string; message?: string }[];
-          }[];
-        } & StoredChatSession
-      >(`/api/projects/${projectId}/sessions/${sessionId}`, {
-        signal: controller.signal,
-      })
+      const sessionUrl = `/api/projects/${projectId}/sessions/${sessionId}`;
+      type SessionPage = {
+        turns?: {
+          user?: string;
+          answer?: string;
+          tool_results?: AgentLoopResponse['tool_results'];
+          steps?: { name?: string; message?: string }[];
+        }[];
+      } & StoredChatSession;
+      const loadPage = async (): Promise<SessionPage> => {
+        try {
+          return await flowJson<SessionPage>(sessionUrl, { signal: controller.signal });
+        } catch (err) {
+          if (!sessionLoadIsTransient(err) || controller.signal.aborted) throw err;
+          // One quiet retry: a cold start or a dropped request should not lose the click.
+          await new Promise(resolve => setTimeout(resolve, 400));
+          if (controller.signal.aborted) throw err;
+          return flowJson<SessionPage>(sessionUrl, { signal: controller.signal });
+        }
+      };
+      void loadPage()
         .then(page => {
           if (!openedSessionStillCurrent(token, openToken.current, sessionId, sessionRef.current)) {
             return;
@@ -1422,20 +1471,24 @@ export function useAgentThread({
             return;
           }
           if (err instanceof DOMException && err.name === 'AbortError') return;
-          // Prefer empty chat or one other session over "That chat could not be opened."
-          const fallback = allowFallback
-            ? (sessions || []).find(item => item.session_id !== sessionId)
-            : null;
-          if (fallback?.session_id) {
-            // One fallback attempt only — avoid A↔B loops when both sessions 404.
-            openChatRef.current(fallback.session_id, { allowFallback: false });
+          if (opts?.keepOnError) return;
+          // The chat that was picked stays picked. It is never swapped for another one.
+          if (opts?.restore && sessionLoadIsGone(err)) {
+            shown(() => resetToEmptyChat());
             return;
           }
-          if (opts?.keepOnError) return;
-          shown(() => resetToEmptyChat());
+          shown(() => showChatNotOpened());
         });
     },
-    [columnLabels, projectId, rememberChat, resetToEmptyChat, sessions, shown, startDeckWatch]
+    [
+      columnLabels,
+      projectId,
+      rememberChat,
+      resetToEmptyChat,
+      shown,
+      showChatNotOpened,
+      startDeckWatch,
+    ]
   );
   openChatRef.current = openChat;
 
@@ -1465,7 +1518,7 @@ export function useAgentThread({
       if (!run.running && run.sessionId && !sendingRef.current) {
         // A just-finished run that cannot be reloaded keeps what is on screen; it never
         // falls back to a different, older session.
-        openChatRef.current(run.sessionId, { allowFallback: false, keepOnError: true });
+        openChatRef.current(run.sessionId, { keepOnError: true });
       }
     };
     apply();
@@ -1479,7 +1532,7 @@ export function useAgentThread({
     const sessionId = fromUrl || stored;
     const draft = window.sessionStorage.getItem(draftKey(projectId)) || '';
     if (draft) setQuestion(draft);
-    if (sessionId) openChat(sessionId);
+    if (sessionId) openChat(sessionId, { restore: true });
     // Read the open chat once for this project. A later keystroke must not reload it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, syncAddress]);

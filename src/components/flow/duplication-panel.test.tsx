@@ -98,3 +98,28 @@ describe('DuplicationPanel', () => {
     expect(screen.queryByText(/Base: all respondents/)).not.toBeInTheDocument();
   });
 });
+
+describe('duplication grid layout (TEN-192)', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const css: string = require('fs').readFileSync(
+    require('path').join(__dirname, '../../app/flow/flow.css'),
+    'utf8'
+  );
+  const block = (selector: string) => {
+    const start = css.indexOf(`${selector} {`);
+    return start < 0 ? '' : css.slice(start, css.indexOf('}', start));
+  };
+
+  it('keeps figure columns wide enough to read in a narrow panel', () => {
+    const grid = block('.duplication-grid');
+    expect(grid).toContain('min-width: max-content');
+    expect(grid).not.toContain('table-layout: fixed');
+    const cells = block('.duplication-grid td:not(:first-child)');
+    expect(cells).toMatch(/min-width: \d+px/);
+    expect(cells).toContain('white-space: nowrap');
+  });
+
+  it('never breaks a figure one digit per line', () => {
+    expect(block('.duplication-grid .flow-cell-stack')).toContain('overflow-wrap: normal');
+  });
+});
