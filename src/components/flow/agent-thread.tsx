@@ -1,6 +1,6 @@
 'use client';
 
-import { saveProjectOutputStyle } from '@/lib/output-preferences';
+import { chosenOutputStyle, saveProjectOutputStyle } from '@/lib/output-preferences';
 import {
   outputStyleSwitchedNote,
   parseOutputStyleQualifier,
@@ -901,6 +901,8 @@ export function useAgentThread({
           attachments: turnFiles,
           agentVersion: 'v2',
           recipeId: turnRecipeId,
+          // A style asked for here, else the one chosen for the project. None when nobody chose.
+          outputStyle: styleQualified?.style ?? chosenOutputStyle(projectId || null),
           ...turnModelPick(),
           sessionId: sessionRef.current,
           // Wide banners often exceed two minutes; keep the stream open (TEN-242).

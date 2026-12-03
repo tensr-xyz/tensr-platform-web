@@ -607,14 +607,15 @@ export function parseOutputStyleRequest(message: string): OutputStyleId | null {
 
 const QUALIFIER_SUFFIX = String.raw`(?:\s+(?:style|format|formatting|tables?|referencing))`;
 // "in APA 7 style", "using Harvard", "with an SPSS-style table", ", MLA format".
+const QUALIFIER_PREPOSITION = String.raw`(?:in|using|with|as|into|formatted\s+(?:in|as)|(?:write|written|writing)(?:\s+(?:it|this|that|them|these|those))?\s+up(?:\s+(?:in|as|using))?)`;
 const QUALIFIER_PREPOSED = new RegExp(
-  String.raw`[\s,;]*\b(?:(?:in|using|with|as|into|formatted\s+(?:in|as))\s+(?:the\s+|an?\s+)?)?${STYLE_NAME}${QUALIFIER_SUFFIX}\b[\s,.;!?]*`,
+  String.raw`[\s,;]*\b(?:${QUALIFIER_PREPOSITION}\s+(?:the\s+|an?\s+)?)?${STYLE_NAME}${QUALIFIER_SUFFIX}\b[\s,.;!?]*`,
   'i'
 );
 // A bare name is only a style when a preposition leads it and the name cannot be a place or
 // a program ("in Chicago", "in SPSS").
 const QUALIFIER_BARE = new RegExp(
-  String.raw`[\s,;]*\b(?:in|using|with|as|into)\s+(?:the\s+)?(apa(?:\s*7(?:th)?)?|harvard|mla(?:\s*9)?)\b[\s,.;!?]*`,
+  String.raw`[\s,;]*\b${QUALIFIER_PREPOSITION}\s+(?:the\s+)?(apa(?:\s*7(?:th)?)?|harvard|mla(?:\s*9)?)\b[\s,.;!?]*`,
   'i'
 );
 

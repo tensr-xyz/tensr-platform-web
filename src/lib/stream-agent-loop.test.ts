@@ -75,6 +75,27 @@ describe('streamAgentLoop', () => {
     ]);
   });
 
+  it.each([
+    ['apa7', 'apa7'],
+    ['harvard', 'harvard'],
+    [undefined, null],
+    [null, null],
+  ])('sends the chosen style %p to a v2 turn as %p', async (picked, sent) => {
+    (global.fetch as jest.Mock).mockResolvedValue(
+      sseFetchResponse(
+        'data: {"type":"result","response":{"status":"ok","mode":"agent","answer_markdown":"Done."}}\n\n'
+      )
+    );
+
+    await streamAgentLoop(
+      { message: 'go', mode: 'agent', agentVersion: 'v2', outputStyle: picked },
+      {}
+    );
+
+    const body = JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body);
+    expect(body.output_style).toBe(sent);
+  });
+
   it('surfaces a v2 tool event as panel progress', async () => {
     const onProgress = jest.fn();
     (global.fetch as jest.Mock).mockResolvedValue(

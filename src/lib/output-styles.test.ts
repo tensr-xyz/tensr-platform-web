@@ -3,6 +3,7 @@ import { tableToStyledHtml } from '@/utils/apa-clipboard';
 import {
   OUTPUT_STYLES,
   OUTPUT_STYLE_ORDER,
+  type OutputStyleId,
   citationLines,
   formatPValue,
   formatStatNumber,
@@ -24,6 +25,7 @@ import {
 } from '@/lib/output-styles';
 import {
   adoptProjectOutputStyle,
+  chosenOutputStyle,
   loadOutputStyle,
   saveOutputStyle,
   saveProjectOutputStyle,
@@ -420,6 +422,23 @@ describe('an analysis ask that names a style', () => {
       'crosstab of age band by usage',
     ],
     ['correlate income and spend in Chicago style please', 'chicago', 'correlate income and spend'],
+    // A write-up ask names the style without a preposition; the filler goes with it.
+    [
+      'Does satisfaction differ by age group? Write it up APA style',
+      'apa7',
+      'Does satisfaction differ by age group?',
+    ],
+    ['Is spend related to region? Write this up in APA 7', 'apa7', 'Is spend related to region?'],
+    [
+      'compare usage across three waves and write it up in Harvard',
+      'harvard',
+      'compare usage across three waves',
+    ],
+    [
+      'Do men and women differ on trust? Written up as MLA',
+      'mla',
+      'Do men and women differ on trust?',
+    ],
   ])('%p keeps the ask and takes the style', (message, id, rest) => {
     expect(parseOutputStyleQualifier(message)).toEqual({ style: id, rest });
     // It is an ask, not a switch: the analysis still runs.
@@ -528,6 +547,26 @@ describe('project style', () => {
     saveOutputStyle('mla');
     expect(loadOutputStyle('p3')).toBe('mla');
     expect(loadOutputStyle('p1')).toBe('harvard');
+  });
+});
+
+describe('a style the person chose, as the assistant sees it', () => {
+  beforeEach(() => window.localStorage.clear());
+
+  it('is none until a style is picked, so APA 7 as a default is not a request', () => {
+    expect(chosenOutputStyle('p1')).toBeNull();
+    expect(chosenOutputStyle(null)).toBeNull();
+    expect(loadOutputStyle('p1')).toBe('apa7');
+  });
+
+  it.each([
+    ['harvard', 'p1', 'p1', 'harvard'],
+    ['apa7', 'p1', 'p1', 'apa7'],
+    ['spss', 'p1', 'p2', null],
+    ['mla', null, 'p9', 'mla'],
+  ])('%s saved for %s reads as %s for %s', (style, savedFor, readFor, expected) => {
+    saveOutputStyle(style as OutputStyleId, savedFor);
+    expect(chosenOutputStyle(readFor)).toBe(expected);
   });
 });
 

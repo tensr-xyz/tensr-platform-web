@@ -98,6 +98,16 @@ export function loadOutputStyle(projectId?: string | null): OutputStyleId {
   return resolveOutputStyleId(own) ?? resolveOutputStyleId(stored.fallback) ?? DEFAULT_OUTPUT_STYLE;
 }
 
+/**
+ * The style a person picked for a project (or for every project), or null when none was picked.
+ * `loadOutputStyle` reads APA 7 then; the assistant must not treat that default as a request.
+ */
+export function chosenOutputStyle(projectId?: string | null): OutputStyleId | null {
+  const stored = readStyles();
+  const own = projectId ? stored.projects?.[projectId] : undefined;
+  return resolveOutputStyleId(own) ?? resolveOutputStyleId(stored.fallback) ?? null;
+}
+
 /** Make a style the default for a project (or for every project when none is named). */
 export function saveOutputStyle(style: OutputStyleId, projectId?: string | null): void {
   if (typeof window === 'undefined') return;
