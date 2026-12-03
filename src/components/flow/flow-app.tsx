@@ -182,6 +182,8 @@ import {
 import { documentFromPins, reportDocumentForApi } from '@/lib/report-document';
 import { SettingsScreen } from '@/components/flow/settings-screen';
 import { FiltersPanel, type FlowFilter } from '@/components/flow/filters-panel';
+import { SourceStrip } from '@/components/flow/source-strip';
+import { findSourceColumn } from '@/components/flow/source-strip-logic';
 import { describeFilters } from '@/components/flow/filters-panel-logic';
 import { CodingReview } from '@/components/flow/coding-review';
 import { shouldAdoptCodingVersion } from '@/components/flow/coding-versions';
@@ -4203,6 +4205,7 @@ function ResponsesScreen({
       })
       .catch(err => setSheetNote(err instanceof Error ? err.message : 'The row was not deleted.'));
   };
+  const sourceColumn = findSourceColumn(columns);
   const columnMeta = (name: string) =>
     columns.find(column => column.name === name || column.label === name);
   const fieldAt = (index: number, header: string) =>
@@ -4732,6 +4735,18 @@ function ResponsesScreen({
             </>
           )}
         </div>
+        {sourceColumn && datasetId && tab === 'sheet' ? (
+          <SourceStrip
+            datasetId={datasetId}
+            column={sourceColumn}
+            label="Source file"
+            filters={filters}
+            onChange={next => {
+              setFilters(next);
+              setPageOffset(0);
+            }}
+          />
+        ) : null}
         {filters.length ? (
           <div className="sheet-toolbar sheet-filter-bar">
             <span>
