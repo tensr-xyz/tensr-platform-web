@@ -39,8 +39,10 @@ import {
   pendingUploadPrep,
   skipUploadPrep,
   uploadDatasetFile,
+  UploadTooLargeError,
 } from '@/lib/upload-dataset';
 import { UploadPrepCard } from '@/components/flow/upload-prep-card';
+import { UploadLimitCard, UploadProgressCard } from '@/components/flow/upload-progress-card';
 import type { PrepProposal } from '@/components/flow/upload-prep';
 import { ResponseQualityPanel } from '@/components/flow/response-quality-panel';
 import { ConnectSurveyDialog } from '@/components/flow/connect-survey-dialog';
@@ -327,6 +329,13 @@ export function SourcesScreen({
   const [docKind, setDocKind] = useState('brief');
   const [docText, setDocText] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState<{
+    name: string;
+    size: number;
+    pct: number;
+    resumedFraction?: number;
+  } | null>(null);
+  const [overLimit, setOverLimit] = useState<{ name: string; message: string } | null>(null);
   const [olderOpen, setOlderOpen] = useState(false);
   const [connectOpen, setConnectOpen] = useState(false);
   const [connectMode, setConnectMode] = useState<'platform' | 'request'>('platform');
@@ -401,8 +410,17 @@ export function SourcesScreen({
     }
     setUploading(true);
     setError(null);
+    setOverLimit(null);
     setImportNote(null);
-    void uploadDatasetFile(file, token, 'workspace')
+    setProgress({ name: file.name, size: file.size, pct: 5 });
+    void uploadDatasetFile(file, token, 'workspace', (pct, info) =>
+      setProgress(prev => ({
+        name: file.name,
+        size: file.size,
+        pct: Math.max(prev?.pct ?? 0, pct),
+        resumedFraction: info?.resumedFraction ?? prev?.resumedFraction,
+      }))
+    )
       .then(result => {
         const note = importNoteFrom(result.import_note);
         if (note) setImportNote({ fileName: file.name, note });
@@ -413,8 +431,17 @@ export function SourcesScreen({
         return moveDatasetToProject(projectId, result.dataset_id);
       })
       .then(() => onChanged())
-      .catch(err => setError(err instanceof Error ? err.message : 'The file did not upload.'))
-      .finally(() => setUploading(false));
+      .catch(err => {
+        if (err instanceof UploadTooLargeError) {
+          setOverLimit({ name: file.name, message: err.message });
+          return;
+        }
+        setError(err instanceof Error ? err.message : 'The file did not upload.');
+      })
+      .finally(() => {
+        setUploading(false);
+        setProgress(null);
+      });
   };
 
   const refreshLink = async (target: SourceFile) => {
@@ -676,6 +703,24 @@ export function SourcesScreen({
               if (bearer) void skipUploadPrep(proposal.id, bearer);
               setProposal(null);
             }}
+          />
+        ) : null}
+
+        {progress ? (
+          <UploadProgressCard
+            fileName={progress.name}
+            mark={fileMark(progress.name)}
+            size={progress.size}
+            pct={progress.pct}
+            resumedFraction={progress.resumedFraction}
+          />
+        ) : null}
+        {overLimit ? (
+          <UploadLimitCard
+            fileName={overLimit.name}
+            mark={fileMark(overLimit.name)}
+            message={overLimit.message}
+            onDismiss={() => setOverLimit(null)}
           />
         ) : null}
 

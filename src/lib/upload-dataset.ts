@@ -93,6 +93,23 @@ export async function applyUploadPrep(
   return { dataset_id: saved.dataset_id };
 }
 
+/** The plan's size limit refused the file. Carries the server's words for the limit card. */
+export class UploadTooLargeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UploadTooLargeError';
+  }
+}
+
+/** The error an upload failure should throw: the limit card for a size refusal, plain otherwise. */
+export function uploadFailure(status: number, bodyText: string): Error {
+  const error = new ApiRequestError(status, bodyText);
+  const message = formatApiErrorMessage(error);
+  return status === 413 && /file_too_large/.test(bodyText)
+    ? new UploadTooLargeError(message)
+    : new Error(message);
+}
+
 export type DatasetUploadResult = {
   dataset_id: string;
   [key: string]: unknown;
@@ -218,12 +235,17 @@ export async function resumeMultipartPlan(
   };
 }
 
+export type UploadProgressInfo = {
+  /** Share of the file storage already held when a dropped upload was picked up, 0-1. */
+  resumedFraction?: number;
+};
+
 /** Presigned S3 upload when bucket is configured; direct POST for local dev only. */
 export async function uploadDatasetFile(
   file: File,
   token: string,
   requestedScope: UploadScope,
-  onProgress?: (pct: number) => void,
+  onProgress?: (pct: number, info?: UploadProgressInfo) => void,
   sheet?: string,
   putPart: PutPart = putPartWithXhr
 ): Promise<DatasetUploadResult> {
@@ -271,9 +293,7 @@ export async function uploadDatasetFile(
       throw new Error('Session expired');
     }
     if (!uploadUrlRes.ok) {
-      throw new Error(
-        formatApiErrorMessage(new ApiRequestError(uploadUrlRes.status, await uploadUrlRes.text()))
-      );
+      throw uploadFailure(uploadUrlRes.status, await uploadUrlRes.text());
     }
     presign = (await uploadUrlRes.json()) as typeof presign;
   }
@@ -293,6 +313,11 @@ export async function uploadDatasetFile(
     if (inParts) {
       const plan = presign as MultipartPlan;
       rememberMultipart(file, scope, plan);
+      const heldBytes = (plan.uploaded || []).reduce((sum, part) => sum + part.size, 0);
+      const info: UploadProgressInfo =
+        heldBytes > 0 && file.size > 0
+          ? { resumedFraction: Math.min(1, heldBytes / file.size) }
+          : {};
       await uploadParts({
         file,
         plan,
@@ -302,7 +327,7 @@ export async function uploadDatasetFile(
           if (!next) throw new Error('The upload is no longer available.');
           return next;
         },
-        onProgress: fraction => onProgress?.(5 + Math.round(fraction * 85)),
+        onProgress: fraction => onProgress?.(5 + Math.round(fraction * 85), info),
       });
     } else {
       await new Promise<void>((resolve, reject) => {
@@ -369,7 +394,7 @@ export async function uploadDatasetFile(
       if (completeRes.status === 202) {
         throw new Error('The file is still being prepared. Try again in a moment.');
       }
-      throw new Error(formatApiErrorMessage(new ApiRequestError(completeRes.status, bodyText)));
+      throw uploadFailure(completeRes.status, bodyText);
     }
     const body = (await completeRes.json()) as DatasetUploadResult;
     if (!body.dataset_id) {
@@ -403,9 +428,7 @@ export async function uploadDatasetFile(
           reject(new Error('Invalid response from server'));
         }
       } else {
-        reject(
-          new Error(formatApiErrorMessage(new ApiRequestError(xhr.status, xhr.responseText || '')))
-        );
+        reject(uploadFailure(xhr.status, xhr.responseText || ''));
       }
     });
     xhr.addEventListener('error', () =>
