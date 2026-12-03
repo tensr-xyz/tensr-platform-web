@@ -4943,6 +4943,14 @@ a.chat-result-top {
   line-height: 1.45;
 }
 
+/* TEN-174: what a sent message went out with, right under it. */
+.chat-sent-line {
+  align-self: flex-end;
+  justify-content: flex-end;
+  max-width: 440px;
+  margin: 4px 0 6px auto;
+}
+
 .chat-plan {
   align-self: stretch;
   background: var(--color-well);

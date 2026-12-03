@@ -4,6 +4,10 @@ export type ChatExchange = {
   user: string;
   note: string;
   answer: string;
+  /** What the message went out with (file, model and effort), shown under it (TEN-174). */
+  sentWith?: string[];
+  /** The recipe picked for this message, if any. */
+  recipeId?: string | null;
   /** Full tool rows — keep slim lineage fields for the change list (TEN-136). */
   toolResults?: Array<{
     name: string;
