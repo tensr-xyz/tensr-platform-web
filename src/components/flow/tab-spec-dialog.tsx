@@ -18,12 +18,17 @@ import {
   tabSpecFileLine,
   tabSpecHeading,
   tabSpecIsMatched,
+  tabSpecIsRepeat,
+  tabSpecLabelLines,
+  tabSpecLabelsToApply,
   tabSpecNotCarried,
   tabSpecOpenCount,
   tabSpecPickKey,
   tabSpecPickable,
   tabSpecPickerOptions,
   tabSpecPreviewRows,
+  tabSpecPrimaryLabel,
+  tabSpecRepeatLabel,
   tabSpecReviewLabel,
   tabSpecRowReady,
   tabSpecStatusLabel,
@@ -182,12 +187,22 @@ export function TabSpecDialog({
   open,
   onOpenChange,
   onBuilt,
+  onLabelsApplied,
   initialFile,
 }: {
   datasetId?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onBuilt?: (result: TabSpecBuildResult) => void;
+  /**
+   * Labels in a setup file are saved as a new version of the file. The screen that owns the
+   * project makes that version the open one. Without this, the labels are not offered.
+   */
+  onLabelsApplied?: (
+    nextDatasetId: string,
+    previousDatasetId: string,
+    count: number
+  ) => Promise<void> | void;
   /** A file already chosen elsewhere (a setup file dropped on Sources). Read as soon as the dialog opens. */
   initialFile?: File | null;
 }) {
@@ -200,9 +215,15 @@ export function TabSpecDialog({
   const [reviewOnly, setReviewOnly] = useState(false);
   const [picks, setPicks] = useState<TabSpecPicks>({});
   const [saved, setSaved] = useState<TabSpecSavedPlan | null>(null);
+  const [planFile, setPlanFile] = useState<{ name: string; content: string } | null>(null);
+  const [useLabels, setUseLabels] = useState(true);
 
   const buildable = tabSpecBuildableCount(report, picks);
   const needs = tabSpecOpenCount(report, picks);
+  const labelCount = onLabelsApplied ? tabSpecLabelsToApply(report) : 0;
+  const applyLabels = labelCount > 0 && useLabels && Boolean(planFile);
+  const labelsOnly = applyLabels && (report?.n_tables ?? 0) === 0;
+  const canBuild = buildable > 0 || labelsOnly;
   const rows = tabSpecPreviewRows(report, {
     reviewOnly,
     limit: reviewOnly ? 40 : 8,
@@ -230,10 +251,14 @@ export function TabSpecDialog({
     setReviewOnly(false);
     setReport(null);
     setPicks({});
+    setPlanFile(null);
+    setUseLabels(true);
     setFileName(request.file?.name || saved?.filename || '');
     try {
+      const content = request.file ? await fileToBase64(request.file) : '';
+      if (request.file) setPlanFile({ name: request.file.name, content });
       const body = request.file
-        ? { filename: request.file.name, content_base64: await fileToBase64(request.file) }
+        ? { filename: request.file.name, content_base64: content }
         : { use_saved: true };
       const next = await flowJson<TabSpecReport>(`/datasets/${datasetId}/tab-spec/parse`, {
         method: 'POST',
@@ -264,18 +289,43 @@ export function TabSpecDialog({
   }
 
   async function buildMatched() {
-    if (!datasetId || !report || buildable <= 0) return;
+    if (!datasetId || !report || !canBuild) return;
     setBuilding(true);
     setError('');
     try {
-      const result = await flowJson<TabSpecBuildResult>(`/datasets/${datasetId}/tab-spec/build`, {
+      // Labels first: they are a new version of the file, and the tables are saved on it.
+      let targetId = datasetId;
+      if (applyLabels && planFile && onLabelsApplied) {
+        const saved = await flowJson<{ dataset_id?: string }>(
+          `/datasets/${datasetId}/tab-spec/labels`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              filename: planFile.name,
+              content_base64: planFile.content,
+              apply: true,
+            }),
+          }
+        );
+        const nextId = String(saved.dataset_id || '');
+        if (!nextId || nextId === datasetId)
+          throw new Error('Labels were not saved as a new version.');
+        await onLabelsApplied(nextId, datasetId, labelCount);
+        targetId = nextId;
+      }
+      if (labelsOnly) {
+        onBuilt?.({ ok: true, n_built: 0, n_skipped: 0, n_repeats: 0, labels_applied: labelCount });
+        onOpenChange(false);
+        return;
+      }
+      const result = await flowJson<TabSpecBuildResult>(`/datasets/${targetId}/tab-spec/build`, {
         method: 'POST',
         body: JSON.stringify({
           report: stripReport(report),
           choices: tabSpecChoices(report, picks),
         }),
       });
-      onBuilt?.(result);
+      onBuilt?.(applyLabels ? { ...result, labels_applied: labelCount } : result);
       onOpenChange(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not build those tables');
@@ -294,6 +344,7 @@ export function TabSpecDialog({
           setFileName('');
           setReviewOnly(false);
           setPicks({});
+          setPlanFile(null);
         }
         onOpenChange(next);
       }}
@@ -376,7 +427,8 @@ export function TabSpecDialog({
                   <span role="columnheader">Status</span>
                 </div>
                 {rows.map(row => {
-                  const ready = tabSpecRowReady(row, picks);
+                  const repeat = tabSpecIsRepeat(row);
+                  const ready = repeat || tabSpecRowReady(row, picks);
                   const matchedRow = tabSpecIsMatched(row);
                   const score = tabSpecConfidenceLabel(row.confidence);
                   return (
@@ -388,8 +440,12 @@ export function TabSpecDialog({
                         role="cell"
                         className={ready ? 'tab-spec-status ok' : 'tab-spec-status warn'}
                       >
-                        {ready && !matchedRow ? 'Picked' : tabSpecStatusLabel(row)}
-                        {score && matchedRow ? (
+                        {repeat
+                          ? tabSpecRepeatLabel(row)
+                          : ready && !matchedRow
+                            ? 'Picked'
+                            : tabSpecStatusLabel(row)}
+                        {score && matchedRow && !repeat ? (
                           <span className="tab-spec-confidence"> · {score}</span>
                         ) : null}
                       </span>
@@ -426,6 +482,27 @@ export function TabSpecDialog({
                   {tabSpecNotCarried(report).map((line, position) => (
                     <span key={`${position}-${line}`}>{line}</span>
                   ))}
+                </div>
+              ) : null}
+
+              {labelCount > 0 ? (
+                <div className="tab-spec-labels" role="note">
+                  <strong>Labels in the file</strong>
+                  {tabSpecLabelLines(report).map((line, position) => (
+                    <span key={`${position}-${line}`}>{line}</span>
+                  ))}
+                  <label className="tab-spec-labels-use">
+                    <input
+                      type="checkbox"
+                      checked={useLabels}
+                      disabled={building}
+                      onChange={event => setUseLabels(event.target.checked)}
+                    />
+                    <span>
+                      Use these labels. This saves a new version of the file; answer codes in the
+                      data do not change.
+                    </span>
+                  </label>
                 </div>
               ) : null}
 
@@ -468,10 +545,10 @@ export function TabSpecDialog({
             <Button
               type="button"
               className="tab-spec-primary"
-              disabled={buildable <= 0 || building}
+              disabled={!canBuild || building}
               onClick={() => void buildMatched()}
             >
-              {building ? 'Building…' : tabSpecBuildLabel(buildable)}
+              {building ? 'Building…' : tabSpecPrimaryLabel(buildable, labelsOnly)}
             </Button>
           </div>
         ) : null}

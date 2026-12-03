@@ -21069,6 +21069,35 @@ button.audience-op {
   font-weight: var(--weight-medium);
 }
 
+.tab-spec-labels {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid #cfe3db;
+  border-radius: 8px;
+  background: var(--color-accent-soft);
+  color: var(--color-ink);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.tab-spec-labels strong {
+  color: var(--color-accent);
+  font-weight: var(--weight-medium);
+}
+
+.tab-spec-labels-use {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.tab-spec-labels-use input {
+  margin-top: 2px;
+}
+
 .sources-join-pair {
   display: grid;
   grid-template-columns: 1fr 1fr;

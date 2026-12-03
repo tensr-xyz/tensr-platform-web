@@ -20,6 +20,11 @@ import {
   tabSpecStatusLabel,
   tabSpecSummaryLine,
   type TabSpecReport,
+  tabSpecIsRepeat,
+  tabSpecLabelLines,
+  tabSpecLabelsToApply,
+  tabSpecPrimaryLabel,
+  tabSpecRepeatLabel,
 } from './tab-spec-panel';
 
 const report: TabSpecReport = {
@@ -209,5 +214,67 @@ describe('setup files from another tool', () => {
       '2 recodes were not applied.',
     ]);
     expect(tabSpecNotCarried({ not_carried: ['a', 'b', 'c'] })).toHaveLength(3);
+  });
+
+  const row = (index: number, extra: Partial<TabSpecRow> = {}): TabSpecRow => ({
+    index,
+    title: `Table ${index}`,
+    banner_label: 'Region',
+    status: 'matched',
+    ...extra,
+  });
+
+  it.each([
+    [[row(1), row(2, { duplicate_of: 1 })], 1, 0],
+    [[row(1), row(2, { duplicate_of: 1 }), row(3, { duplicate_of: 1 }), row(4)], 2, 0],
+    [[row(1), row(2, { status: 'needs_question' }), row(3, { duplicate_of: 1 })], 1, 1],
+  ])(
+    'a repeat of an earlier table is never counted or left open on its own',
+    (tables, built, open) => {
+      const plan: TabSpecReport = { tables };
+      expect(tabSpecBuildableCount(plan, {})).toBe(built);
+      expect(tabSpecOpenCount(plan, {})).toBe(open);
+    }
+  );
+
+  it('names the table a repeat is the same as', () => {
+    expect(tabSpecIsRepeat(row(2, { duplicate_of: 1 }))).toBe(true);
+    expect(tabSpecIsRepeat(row(2))).toBe(false);
+    expect(tabSpecRepeatLabel(row(3, { duplicate_of: 2 }))).toBe('Same as 2');
+    expect(tabSpecRepeatLabel(row(3))).toBe('');
+  });
+
+  it('shows the labels a setup file would change as words, with a count of the rest', () => {
+    const labels = {
+      n_changes: 7,
+      line: "The file's own words differ from this data for 1 question label and 6 answer labels on 2 questions.",
+      questions: [{ before: 'Region', after: 'UK region' }],
+      answers: [
+        {
+          question: 'Satisfaction',
+          n_changed: 5,
+          examples: [{ before: '5', after: 'Very satisfied' }],
+        },
+        {
+          question: 'Awareness',
+          n_changed: 1,
+          examples: [{ before: '(no label)', after: 'Aware' }],
+        },
+      ],
+    };
+    const lines = tabSpecLabelLines({ labels });
+    expect(lines[0]).toMatch(/differ from this data/);
+    expect(lines).toContain('Region → UK region');
+    expect(lines).toContain('Satisfaction: 5 → Very satisfied and 4 more');
+    expect(lines).toContain('Awareness: (no label) → Aware');
+    expect(tabSpecLabelsToApply({ labels })).toBe(7);
+    expect(tabSpecLabelLines({ labels: null })).toEqual([]);
+    expect(tabSpecLabelsToApply({ labels: { n_changes: 0 } })).toBe(0);
+    expect(tabSpecLabelsToApply(undefined)).toBe(0);
+  });
+
+  it('offers to apply labels when the file had labels and no tables', () => {
+    expect(tabSpecPrimaryLabel(0, true)).toBe('Apply labels');
+    expect(tabSpecPrimaryLabel(3, false)).toBe('Build 3 tables');
   });
 });
