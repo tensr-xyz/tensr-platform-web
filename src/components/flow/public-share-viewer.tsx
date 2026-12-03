@@ -9,6 +9,8 @@ import { runDocument } from '@/components/flow/run-document';
 import { ShareViewerFilters } from '@/components/flow/share-viewer-filters';
 import {
   formatShareUpdated,
+  viewerBaseLabel,
+  type HiddenRunNotice,
   type PublicSharePayload,
   type PublicShareReportPage,
 } from '@/lib/public-share';
@@ -155,6 +157,7 @@ export function PublicShareViewer({
   token,
   embedded = false,
   payload,
+  hiddenRuns = {},
   controls,
   savedViews,
   filterValues,
@@ -168,6 +171,8 @@ export function PublicShareViewer({
   /** Opened inside an iframe (`?embed=1`): no sign-in or print actions around the report. */
   embedded?: boolean;
   payload: PublicSharePayload;
+  /** Outputs not shown under the viewer's picks (too few respondents), by output id. */
+  hiddenRuns?: Record<string, HiddenRunNotice>;
   controls: PublicViewerControl[];
   savedViews: SavedViewerView[];
   filterValues: Record<string, unknown>;
@@ -198,9 +203,11 @@ export function PublicShareViewer({
   const insightBlocks = textObjects.slice(1).map(obj => publicTextSegments(obj, sharedPageIds));
   const headlineFallback = activePage?.title || payload.share.title || projectName;
   const runMap = payload.report?.runs || {};
-  const pageRuns = pageRunIds(activePage)
+  const pageRunIdList = pageRunIds(activePage);
+  const pageRuns = pageRunIdList
     .map(id => runMap[id])
     .filter((row): row is Record<string, unknown> => Boolean(row));
+  const pageHidden = pageRunIdList.filter(id => hiddenRuns[id]);
   const outputRun = payload.run;
   const sharedCount = payload.report?.shared_count ?? pages.length;
   const totalCount = payload.report?.total_count ?? pages.length;
@@ -273,6 +280,20 @@ export function PublicShareViewer({
           </aside>
         ) : null}
         <main className="pv-main">
+          {!isOutput && controls.length ? (
+            <div className="pv-switcher">
+              <ShareViewerFilters
+                controls={controls}
+                savedViews={savedViews}
+                values={filterValues}
+                busy={filterBusy}
+                error={filterError}
+                onChange={onFilterChange}
+                onSaveView={onSaveView}
+                onApplyView={onApplyView}
+              />
+            </div>
+          ) : null}
           <article className="pv-slide">
             {isOutput ? (
               <>
@@ -314,9 +335,23 @@ export function PublicShareViewer({
                   />
                 ))}
                 {pageRuns.map(run => (
-                  <RunBlock key={String(run.id)} run={run} />
+                  <div key={String(run.id)} className="pv-run">
+                    <RunBlock run={run} />
+                    {viewerBaseLabel(run) ? (
+                      <p className="pv-run-base">{viewerBaseLabel(run)}</p>
+                    ) : null}
+                  </div>
                 ))}
-                {!pageRuns.length && !headlineSegments.length && !insightBlocks.length ? (
+                {pageHidden.map(id => (
+                  <div key={id} className="pv-run-hidden" role="status">
+                    <strong>{hiddenRuns[id].title}</strong>
+                    <span>{hiddenRuns[id].reason}</span>
+                  </div>
+                ))}
+                {!pageRuns.length &&
+                !pageHidden.length &&
+                !headlineSegments.length &&
+                !insightBlocks.length ? (
                   <p className="pv-muted">This page has nothing to show yet.</p>
                 ) : null}
                 {evidencePages.length ? (

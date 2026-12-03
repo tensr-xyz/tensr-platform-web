@@ -10,6 +10,7 @@ import {
   weightChipName,
   weightNote,
   withoutEngineCopies,
+  withoutRestatedWeightTargets,
 } from './result-tables';
 
 const payloads = [
@@ -2666,5 +2667,162 @@ describe('funnelHeadline', () => {
       expect(view.baseDetail || '').toContain(sample.expect);
       expect(view.baseDetail || '').not.toContain(sample.forbid);
     }
+  });
+});
+
+describe('the run figures behind a written result (TEN-251)', () => {
+  const run = (report: Record<string, unknown>, extra: Record<string, unknown> = {}) => [
+    {
+      procedure: 'chi_square',
+      result: {
+        analysis_type: 'chi_square',
+        summary: { columns: ['Group', 'n'], rows: [['North', '12']] },
+        ...extra,
+      },
+      report,
+    },
+  ];
+
+  it.each([
+    [
+      [
+        { label: 'χ²', value: '9.1' },
+        { label: 'df', value: '2' },
+        { label: 'p-value', value: '0.011' },
+      ],
+    ],
+    [
+      [
+        { label: 't statistic', value: '2.31' },
+        { label: 'df', value: '98' },
+        { label: 'p-value', value: '0.023' },
+      ],
+    ],
+    [
+      [
+        { label: 'F', value: '4.2' },
+        { label: 'ndf', value: '3' },
+        { label: 'p-value', value: '0.001' },
+      ],
+    ],
+  ])('keeps the metrics a result carries', metrics => {
+    const view = resultViewFromToolResults(run({ metrics }));
+    expect(view.metrics).toEqual(metrics);
+  });
+
+  it('prefers the list that holds a test statistic over an earlier descriptive list', () => {
+    const results = [
+      { procedure: 'frequencies', report: { metrics: [{ label: 'Respondents', value: '300' }] } },
+      {
+        procedure: 'chi_square',
+        report: {
+          metrics: [
+            { label: 'χ²', value: '9.1' },
+            { label: 'p-value', value: '0.011' },
+          ],
+        },
+      },
+    ];
+    const view = resultViewFromToolResults(results);
+    expect(view.metrics?.map(item => item.label)).toEqual(['χ²', 'p-value']);
+  });
+
+  it('has no metrics when the run reports none', () => {
+    expect(resultViewFromToolResults(run({})).metrics).toBeUndefined();
+  });
+});
+
+describe('a weight shows what changed', () => {
+  const targets = (rows: string[][]) => [
+    {
+      title: 'Targets',
+      columns: ['Variable', 'Category', 'Before %', 'Target %', 'Achieved %'],
+      rows,
+    },
+  ];
+  const bars = (categories: string[], values: number[]) =>
+    ({
+      kind: 'bar_grouped',
+      title: 'Count by x',
+      x_label: 'x',
+      y_label: 'Percent',
+      categories,
+      series: [{ name: 'Percent', values }],
+    }) as never;
+
+  it.each([
+    [
+      ['North', 'South'],
+      [30, 70],
+      [
+        ['Region', 'North', '30.0%', '50.0%', '50.0%'],
+        ['Region', 'South', '70.0%', '50.0%', '50.0%'],
+      ],
+    ],
+    [
+      ['a', 'b', 'c'],
+      [20, 30, 50],
+      [
+        ['Q', 'a', '25.0%', '20.0%', '20.0%'],
+        ['Q', 'b', '25.0%', '30.0%', '30.0%'],
+        ['Q', 'c', '50.0%', '50.0%', '50.0%'],
+      ],
+    ],
+  ])('drops a chart that only repeats a Targets column (%#)', (categories, values, rows) => {
+    const kept = withoutRestatedWeightTargets(
+      [bars(categories as string[], values as number[])],
+      targets(rows as string[][])
+    );
+    expect(kept).toEqual([]);
+  });
+
+  it('keeps a chart whose figures are not in the Targets table, and any chart without one', () => {
+    const rows = [['Region', 'North', '30.0%', '50.0%', '50.0%']];
+    const other = bars(['North'], [412]);
+    expect(withoutRestatedWeightTargets([other], targets(rows))).toEqual([other]);
+    expect(withoutRestatedWeightTargets([other], [])).toEqual([other]);
+    const same = bars(['North'], [50]);
+    expect(
+      withoutRestatedWeightTargets(
+        [same],
+        [{ title: 'Changes', columns: ['Item', 'Before', 'After'], rows: [['North', '50', '50']] }]
+      )
+    ).toEqual([same]);
+  });
+
+  it('shows Before % and the variable label on the margin table', () => {
+    const view = resultViewFromToolResults([
+      {
+        diagnostics: {
+          margins: [
+            {
+              column: 'region',
+              column_label: 'Region',
+              label: 'North',
+              before_percent: 31,
+              target_percent: 25,
+              achieved_percent: 25,
+            },
+            {
+              column: 'region',
+              column_label: 'Region',
+              label: 'South',
+              before_percent: 69,
+              target_percent: 75,
+              achieved_percent: 75,
+            },
+          ],
+        },
+      },
+    ]);
+    const weighting = view.tables.find(table => table.title === 'Weighting');
+    expect(weighting?.columns).toEqual([
+      'Variable',
+      'Category',
+      'Before %',
+      'Target %',
+      'Achieved %',
+    ]);
+    expect(weighting?.rows[0]).toEqual(['Region', 'North', '31', '25', '25']);
   });
 });

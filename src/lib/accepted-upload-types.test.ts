@@ -3,6 +3,7 @@ import {
   CHAT_ATTACHMENT_ACCEPT,
   isAcceptedChatAttachment,
   isAcceptedUploadExtension,
+  isSetupFileName,
   refusedAttachmentNote,
   uploadRejectionMessage,
 } from './accepted-upload-types';
@@ -35,9 +36,9 @@ describe('accepted upload types', () => {
   });
 
   it('points table definitions and syntax to where they belong', () => {
-    expect(uploadRejectionMessage('tabs.job')).toMatch(/WinCross.*Tables/);
-    expect(uploadRejectionMessage('Axes.AXIS')).toMatch(/Quantum.*Tables/);
-    expect(uploadRejectionMessage('recode.sps')).toMatch(/SPSS syntax.*data file/);
+    expect(uploadRejectionMessage('tabs.job')).toMatch(/WinCross.*data file first/);
+    expect(uploadRejectionMessage('Axes.AXIS')).toMatch(/Quantum.*data file first/);
+    expect(uploadRejectionMessage('recode.sps')).toMatch(/SPSS syntax.*data file first/);
     expect(uploadRejectionMessage('labels.spss')).toMatch(/SPSS syntax/);
     for (const name of ['notes.docx', 'noextension']) {
       expect(uploadRejectionMessage(name)).toContain('Triple-S (.sss)');
@@ -69,5 +70,23 @@ describe('accepted upload types', () => {
     expect(refusedAttachmentNote(['a.pdf must be X', 'b.exe is larger than 8 MB'])).toContain(
       'these files'
     );
+  });
+
+  it('knows a setup file from another tool by its extension, and never uploads one as a dataset', () => {
+    for (const name of [
+      'tabs.job',
+      'TABS.JOB',
+      'axes.axis',
+      'axes.qax',
+      'run.sps',
+      'run.SP',
+      'x.spss',
+    ]) {
+      expect(isSetupFileName(name)).toBe(true);
+      expect(isAcceptedUploadExtension(name)).toBe(false);
+    }
+    for (const name of ['wave.sav', 'plan.xlsx', 'noextension', 'job']) {
+      expect(isSetupFileName(name)).toBe(name === 'job');
+    }
   });
 });

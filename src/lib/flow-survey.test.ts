@@ -905,3 +905,130 @@ describe('banner chart families, styling and small multiples', () => {
     expect(smallMultipleSeries(make(['a', 'b'], ['Only'], () => 1))).toEqual([]);
   });
 });
+
+describe('single-column and ranked charts', () => {
+  const one = (rows: [string, number, string?][], column = 'Total'): BannerChartSeries[] =>
+    rows.map(([label, value, letter]) => ({
+      label,
+      values: [{ name: column, value, ...(letter ? { letter } : {}) }],
+    }));
+
+  it.each([
+    [
+      'two answers',
+      one([
+        ['Yes', 40],
+        ['No', 60],
+      ]),
+    ],
+    [
+      'five answers with letters',
+      one(
+        [
+          ['A', 10, 'B'],
+          ['B', 20],
+          ['C', 30],
+          ['D', 25, 'A'],
+          ['E', 15],
+        ],
+        'All'
+      ),
+    ],
+    ['one answer', one([['Only', 100]])],
+  ])('puts the answers on the axis with one series for one column (%s)', (_name, series) => {
+    for (const kind of ['bar', 'horizontal', 'line', 'area'] as const) {
+      const chart = chartFromBannerSeries(series, kind, { axisLabel: 'Question' });
+      expect(chart).not.toBeNull();
+      const plotted = chart as {
+        categories: string[];
+        series: { name: string; values: number[]; letters?: string[] }[];
+        x_label: string;
+        y_label: string;
+      };
+      expect(plotted.categories).toEqual(series.map(row => row.label));
+      expect(plotted.series).toHaveLength(1);
+      expect(plotted.series[0]!.name).toBe(series[0]!.values[0]!.name);
+      expect(plotted.series[0]!.values).toEqual(series.map(row => row.values[0]!.value));
+      expect([plotted.x_label, plotted.y_label]).toContain('Question');
+      const letters = series.map(row => row.values[0]!.letter ?? '');
+      expect(plotted.series[0]!.letters).toEqual(letters.some(Boolean) ? letters : undefined);
+    }
+  });
+
+  it('keeps the answers as stacked segments and several columns as series', () => {
+    const stacked = chartFromBannerSeries(
+      one([
+        ['A', 30],
+        ['B', 70],
+      ]),
+      'stacked'
+    ) as {
+      categories: string[];
+      series: unknown[];
+    };
+    expect(stacked.categories).toEqual(['Total']);
+    expect(stacked.series).toHaveLength(2);
+    const wide = chartFromBannerSeries(
+      [
+        {
+          label: 'A',
+          values: [
+            { name: 'N', value: 1 },
+            { name: 'S', value: 2 },
+          ],
+        },
+        {
+          label: 'B',
+          values: [
+            { name: 'N', value: 3 },
+            { name: 'S', value: 4 },
+          ],
+        },
+      ],
+      'bar'
+    ) as { categories: string[]; series: unknown[] };
+    expect(wide.categories).toEqual(['N', 'S']);
+    expect(wide.series).toHaveLength(2);
+  });
+
+  it.each([
+    [
+      [
+        ['Low', 10],
+        ['Mid', 30],
+        ['High', 60],
+      ],
+    ],
+    [
+      [
+        ['High', 60],
+        ['Low', 10],
+      ],
+    ],
+    [
+      [
+        ['x', 1],
+        ['y', 9],
+        ['z', 5],
+        ['w', 7],
+      ],
+    ],
+  ] as [[string, number][]][])(
+    'highlights the largest bar unless an answer is picked (%#)',
+    rows => {
+      const series = one(rows);
+      const top = [...rows].sort((a, b) => b[1] - a[1])[0]![0];
+      const byDefault = chartFromBannerSeries(series, 'ranked') as {
+        highlight_category?: string;
+        categories: string[];
+      };
+      expect(byDefault.highlight_category).toBe(top);
+      expect(byDefault.categories[0]).toBe(top);
+      const pick = rows[rows.length - 1]![0];
+      const picked = chartFromBannerSeries(series, 'ranked', { highlightAnswer: pick }) as {
+        highlight_category?: string;
+      };
+      expect(picked.highlight_category).toBe(pick);
+    }
+  );
+});

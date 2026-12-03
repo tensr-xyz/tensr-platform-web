@@ -1,0 +1,414 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { flowJson } from '@/lib/flow-api';
+import { type OutlineQuestion } from '@/lib/flow-columns';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { ChoiceSelect } from '@/components/ui/select';
+import { showDatasetVersionUndoToast } from '@/lib/dataset-version-undo';
+import { projectQueryKeys } from '@/lib/project-query-cache';
+import {
+  answerRows,
+  combineEdit,
+  flattenEdit,
+  hasValueAttributeEdit,
+  isGridStructure,
+  restructureProblem,
+  splitEdit,
+  structureEdit,
+  unlabelledCount,
+  valueAttributeEdit,
+  type AnswerRow,
+  type SetEditBody,
+  type StructureOption,
+  type ValuesPayload,
+} from '@/lib/question-settings';
+
+type Panel = null | 'split' | 'combine';
+
+/** Details drawer: a question's structure, answer labels, what counts, and split / combine / flatten. */
+export function QuestionSettingsDrawer({
+  datasetId,
+  projectId,
+  question,
+  itemLabels,
+  otherSets,
+  onClose,
+  onChanged,
+}: {
+  datasetId: string;
+  projectId: string;
+  question: OutlineQuestion;
+  /** Item labels in column order, for a set. */
+  itemLabels: string[];
+  /** The other sets in the outline that this question can be combined with. */
+  otherSets: OutlineQuestion[];
+  onClose: () => void;
+  onChanged?: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const isSet = question.columns.length > 1;
+  const setRef = String(question.key);
+  const answerColumn = isSet ? '' : question.measureColumn || question.columns[0] || '';
+
+  const structures = useQuery({
+    queryKey: ['question-structures', datasetId],
+    queryFn: () =>
+      flowJson<{ structures: StructureOption[]; current?: Record<string, string> }>(
+        `/datasets/${datasetId}/question-structures`
+      ),
+    enabled: isSet && Boolean(datasetId),
+    staleTime: 0,
+  });
+  const values = useQuery({
+    queryKey: ['question-values', datasetId, answerColumn],
+    queryFn: () =>
+      flowJson<ValuesPayload>(
+        `/datasets/${datasetId}/columns/${encodeURIComponent(answerColumn)}/values`
+      ),
+    enabled: Boolean(answerColumn) && Boolean(datasetId),
+    staleTime: 0,
+  });
+
+  const options = structures.data?.structures || [];
+  const currentStructure = structures.data?.current?.[setRef] || '';
+  const [structure, setStructure] = useState('');
+  const picked = structure || currentStructure;
+  const pickedOption = options.find(option => option.id === picked);
+
+  const original = useMemo(() => answerRows(values.data), [values.data]);
+  const [rows, setRows] = useState<AnswerRow[]>([]);
+  useEffect(() => setRows(original), [original]);
+
+  const [panel, setPanel] = useState<Panel>(null);
+  const [name, setName] = useState('');
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [asGrid, setAsGrid] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const grid = isGridStructure(currentStructure);
+  const valueEdit = valueAttributeEdit(original, rows);
+  const structureChanged = Boolean(structure && structure !== currentStructure);
+  const dirty = structureChanged || hasValueAttributeEdit(valueEdit);
+  const unlabelled = unlabelledCount(rows);
+
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: projectQueryKeys.columns(datasetId) });
+    onChanged?.();
+  };
+
+  const sendSetEdit = (body: SetEditBody) =>
+    flowJson(`/datasets/${datasetId}/variable-sets/edit`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+
+  const run = (work: () => Promise<unknown>, fallback: string) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    work()
+      .then(() => onClose())
+      .catch(err => setError(err instanceof Error ? err.message : fallback))
+      .finally(() => setBusy(false));
+  };
+
+  const save = () =>
+    run(async () => {
+      if (structureChanged) {
+        await sendSetEdit(structureEdit(setRef, structure));
+        refresh();
+      }
+      if (hasValueAttributeEdit(valueEdit) && answerColumn) {
+        const saved = await flowJson<{ dataset_id?: string }>(
+          `/datasets/${datasetId}/columns/${encodeURIComponent(answerColumn)}/value-attributes`,
+          { method: 'POST', body: JSON.stringify({ ...valueEdit, apply: true }) }
+        );
+        const nextId = String(saved.dataset_id || '');
+        if (!nextId || nextId === datasetId)
+          throw new Error('Answers were not saved as a new version.');
+        await flowJson(`/api/projects/${projectId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ active_dataset_id: nextId }),
+        });
+        showDatasetVersionUndoToast({
+          projectId,
+          previousDatasetId: datasetId,
+          currentDatasetId: nextId,
+          title: 'Answers saved as a new version',
+          onRestored: () => refresh(),
+        });
+        refresh();
+      }
+    }, 'Could not save those changes.');
+
+  const restructure = (body: SetEditBody) =>
+    run(async () => {
+      await sendSetEdit(body);
+      refresh();
+    }, 'Could not change that question.');
+
+  const problem =
+    panel === 'split'
+      ? restructureProblem('split', { name, picked: chosen, grid })
+      : panel === 'combine'
+        ? restructureProblem('combine', { name, picked: chosen, grid: false })
+        : '';
+
+  const toggle = (key: string, on: boolean) =>
+    setChosen(current => (on ? [...current, key] : current.filter(item => item !== key)));
+  const open = (next: Panel) => {
+    setPanel(current => (current === next ? null : next));
+    setName('');
+    setChosen([]);
+    setAsGrid(false);
+    setError(null);
+  };
+
+  const columnLabel = (index: number) => itemLabels[index] || `Item ${index + 1}`;
+
+  return (
+    <div className="audience-scrim">
+      <div className="audience-drawer" role="dialog" aria-label={`Settings for ${question.label}`}>
+        <header className="audience-drawer-head">
+          <div>
+            <h2>Question settings</h2>
+            <p>
+              {question.label}
+              {isSet ? ` · ${question.columns.length} items` : ''}. Saved as a new version of the
+              data.
+            </p>
+          </div>
+          <Button
+            type="button"
+            className="flow-btn audience-close"
+            aria-label="Close"
+            onClick={onClose}
+          >
+            ×
+          </Button>
+        </header>
+        <div className="audience-drawer-body">
+          {isSet ? (
+            <div className="audience-field">
+              <span>Structure · how tables and tests treat this question</span>
+              <ChoiceSelect
+                aria-label="Structure"
+                value={picked}
+                placeholder={structures.isLoading ? 'Loading…' : 'Choose a structure'}
+                options={options.map(option => ({ value: option.id, label: option.label }))}
+                onValueChange={setStructure}
+              />
+              {pickedOption ? <span>{pickedOption.help}</span> : null}
+            </div>
+          ) : null}
+          {answerColumn ? (
+            <div className="question-settings-answers">
+              <div className="question-settings-head">
+                <span>Answers · label, and whether it counts</span>
+              </div>
+              {values.isLoading ? <p className="flow-muted">Loading answers…</p> : null}
+              {values.isError ? <p role="alert">The answers could not be loaded.</p> : null}
+              {rows.length ? (
+                <div className="question-settings-table" role="table" aria-label="Answers">
+                  <div className="question-settings-row head" role="row">
+                    <span>Code</span>
+                    <span>Label</span>
+                    <span className="num">People</span>
+                    <span className="num">Counts</span>
+                  </div>
+                  {rows.map(row => (
+                    <div key={row.code} className="question-settings-row" role="row">
+                      <span className="flow-muted">{row.code}</span>
+                      <Input
+                        aria-label={`Label for answer ${row.code}`}
+                        value={row.label}
+                        placeholder="No label"
+                        onChange={event =>
+                          setRows(current =>
+                            current.map(item =>
+                              item.code === row.code ? { ...item, label: event.target.value } : item
+                            )
+                          )
+                        }
+                      />
+                      <span className="num">
+                        {row.people === null ? '' : row.people.toLocaleString()}
+                      </span>
+                      <label className="num question-settings-counts">
+                        <Checkbox
+                          checked={!row.missing}
+                          aria-label={`Count ${row.label || `answer ${row.code}`}`}
+                          onCheckedChange={value =>
+                            setRows(current =>
+                              current.map(item =>
+                                item.code === row.code ? { ...item, missing: value !== true } : item
+                              )
+                            )
+                          }
+                        />
+                        <span className={row.missing ? 'is-missing' : undefined}>
+                          {row.missing ? 'Missing' : 'Counted'}
+                        </span>
+                      </label>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+              <p className="flow-muted">
+                {unlabelled
+                  ? `${unlabelled} ${unlabelled === 1 ? 'answer has' : 'answers have'} no label yet. `
+                  : ''}
+                Missing answers leave the base of every table and test.
+              </p>
+            </div>
+          ) : null}
+          {isSet ? (
+            <div className="audience-field">
+              <span>Restructure · saved as a new version of the sets</span>
+              <div className="question-settings-actions">
+                <Button
+                  type="button"
+                  className="flow-btn"
+                  aria-pressed={panel === 'split'}
+                  onClick={() => open('split')}
+                >
+                  Split
+                </Button>
+                <Button
+                  type="button"
+                  className="flow-btn"
+                  aria-pressed={panel === 'combine'}
+                  disabled={!otherSets.length}
+                  onClick={() => open('combine')}
+                >
+                  Combine with…
+                </Button>
+                <Button
+                  type="button"
+                  className="flow-btn"
+                  disabled={!grid || busy}
+                  onClick={() => restructure(flattenEdit(setRef))}
+                >
+                  Flatten grid
+                </Button>
+              </div>
+              {panel === 'split' ? (
+                grid ? (
+                  <div className="question-settings-panel">
+                    <span>Split this grid into one question per…</span>
+                    <div className="question-settings-actions">
+                      <Button
+                        type="button"
+                        className="flow-btn"
+                        disabled={busy}
+                        onClick={() => restructure(splitEdit(setRef, { by: 'rows' }))}
+                      >
+                        Row
+                      </Button>
+                      <Button
+                        type="button"
+                        className="flow-btn"
+                        disabled={busy}
+                        onClick={() => restructure(splitEdit(setRef, { by: 'columns' }))}
+                      >
+                        Column
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="question-settings-panel">
+                    <span>Move these items into a new question. The rest stay together.</span>
+                    <Input
+                      aria-label="Name of the new question"
+                      placeholder="Name of the new question"
+                      value={name}
+                      onChange={event => setName(event.target.value)}
+                    />
+                    {question.columns.map((column, index) => (
+                      <label key={column} className="question-settings-pick">
+                        <Checkbox
+                          checked={chosen.includes(column)}
+                          onCheckedChange={value => toggle(column, value === true)}
+                        />
+                        <span>{columnLabel(index)}</span>
+                      </label>
+                    ))}
+                    {problem ? <span className="flow-muted">{problem}</span> : null}
+                    <Button
+                      type="button"
+                      className="flow-btn primary"
+                      disabled={busy || Boolean(problem)}
+                      onClick={() => restructure(splitEdit(setRef, { name, columns: chosen }))}
+                    >
+                      Split
+                    </Button>
+                  </div>
+                )
+              ) : null}
+              {panel === 'combine' ? (
+                <div className="question-settings-panel">
+                  <span>Combine {question.label} with…</span>
+                  {otherSets.map(other => (
+                    <label key={other.key} className="question-settings-pick">
+                      <Checkbox
+                        checked={chosen.includes(other.key)}
+                        onCheckedChange={value => toggle(other.key, value === true)}
+                      />
+                      <span>{other.label}</span>
+                    </label>
+                  ))}
+                  <Input
+                    aria-label="Name of the combined question"
+                    placeholder="Name of the combined question"
+                    value={name}
+                    onChange={event => setName(event.target.value)}
+                  />
+                  <label className="question-settings-pick">
+                    <Checkbox
+                      checked={asGrid}
+                      onCheckedChange={value => setAsGrid(value === true)}
+                    />
+                    <span>Combine as a grid: one row per question</span>
+                  </label>
+                  {problem ? <span className="flow-muted">{problem}</span> : null}
+                  <Button
+                    type="button"
+                    className="flow-btn primary"
+                    disabled={busy || Boolean(problem)}
+                    onClick={() => restructure(combineEdit([setRef, ...chosen], name, asGrid))}
+                  >
+                    Combine
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {error ? <p role="alert">{error}</p> : null}
+        </div>
+        <footer className="audience-footer">
+          <p className="audience-try">
+            Codes in the data stay as they are. Only labels and what counts change.
+          </p>
+          <div className="audience-footer-actions">
+            <Button type="button" className="flow-btn" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="flow-btn primary"
+              disabled={busy || !dirty}
+              onClick={save}
+            >
+              {busy ? 'Saving…' : 'Save changes'}
+            </Button>
+          </div>
+        </footer>
+      </div>
+    </div>
+  );
+}

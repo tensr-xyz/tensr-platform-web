@@ -1,12 +1,28 @@
 'use client';
 
 import { saveProjectOutputStyle } from '@/lib/output-preferences';
-import { outputStyleSwitchedNote, parseOutputStyleRequest } from '@/lib/output-styles';
+import {
+  outputStyleSwitchedNote,
+  parseOutputStyleQualifier,
+  parseOutputStyleRequest,
+} from '@/lib/output-styles';
 import Link from 'next/link';
 import { MessageSquare } from 'lucide-react';
-import { recipesUsedLines } from '@/lib/recipe-instructions';
+import {
+  composerRecipeOptions,
+  recipesUsedLines,
+  recipeSentLabels,
+} from '@/lib/recipe-instructions';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  hasModelChoice,
+  loadModelChoices,
+  sentContextLabels,
+  validChoice,
+  type ModelChoices,
+} from '@/lib/model-choice';
+import { rememberedFileName } from '@/components/flow/sources-screen';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   useDatasetAudiences,
@@ -313,6 +329,33 @@ export function useAgentThread({
   const [awayNote, setAwayNote] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const [attachments, setAttachments] = useState<AgentLoopAttachment[]>([]);
+  // TEN-174: the model and effort for the next messages. Unlisted picks are never sent.
+  const [modelChoices, setModelChoices] = useState<ModelChoices | null>(null);
+  const [modelPick, setModelPick] = useState<{ model: string | null; effort: string | null }>({
+    model: null,
+    effort: null,
+  });
+  const modelPickRef = useRef(modelPick);
+  modelPickRef.current = modelPick;
+  const modelChoicesRef = useRef<ModelChoices | null>(null);
+  modelChoicesRef.current = modelChoices;
+  useEffect(() => {
+    let live = true;
+    loadModelChoices()
+      .then(next => {
+        if (live) setModelChoices(next);
+      })
+      .catch(() => {
+        // No picker when the list cannot be read; the server default applies.
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const turnModelPick = () =>
+    modelChoicesRef.current
+      ? validChoice(modelChoicesRef.current, modelPickRef.current)
+      : { model: null, effort: null };
   const [attachError, setAttachError] = useState<string | null>(null);
   const [attachedNote, setAttachedNote] = useState('');
   const [sessions, setSessions] = useState<AgentChatSession[] | null>(null);
@@ -340,6 +383,12 @@ export function useAgentThread({
   const sendingRef = useRef(false);
   /** A recipe picked for the next turn only; its instructions guide that answer. */
   const recipeRef = useRef<string | null>(null);
+  /** The recipe picked in the chat box for the next message (Paper TEN-139). */
+  const [recipePick, setRecipePickState] = useState<string | null>(null);
+  const setRecipePick = (recipeId: string | null) => {
+    recipeRef.current = recipeId;
+    setRecipePickState(recipeId);
+  };
   const approvingRef = useRef(false);
   const turnTokenRef = useRef(0);
   const streamedRef = useRef('');
@@ -566,9 +615,14 @@ export function useAgentThread({
       const refusedNote = refusedAttachmentNote(
         attachErrorRef.current ? [attachErrorRef.current] : []
       );
-      const agentText = refusedNote ? `${text}\n\n${refusedNote}` : text;
+      // An analysis ask that names a style ("... in APA 7 style") sets the project style, so the
+      // result prints in it. The model gets the ask without the style words.
+      const styleQualified = parseOutputStyleQualifier(text);
+      const askText = styleQualified ? styleQualified.rest : text;
+      const agentText = refusedNote ? `${askText}\n\n${refusedNote}` : askText;
       const turnRecipeId = recipeRef.current;
       recipeRef.current = null;
+      setRecipePickState(null);
       if (refusedNote) setAttachError(null);
       setPast(current =>
         archiveChatTurn(
@@ -779,6 +833,7 @@ export function useAgentThread({
           }
         }
 
+        if (styleQualified) saveProjectOutputStyle(styleQualified.style, projectId || null);
         let previewResults: AgentLoopResponse['tool_results'] | undefined;
         const result = await runAgentLoop({
           message: agentText,
@@ -788,6 +843,7 @@ export function useAgentThread({
           attachments: turnFiles,
           agentVersion: 'v2',
           recipeId: turnRecipeId,
+          ...turnModelPick(),
           sessionId: sessionRef.current,
           // Wide banners often exceed two minutes; keep the stream open (TEN-242).
           signal: AbortSignal.timeout(300_000),
@@ -1052,6 +1108,7 @@ export function useAgentThread({
       agentVersion: 'v2',
       sessionId: plan.session_id || sessionRef.current,
       approvedToolCalls: calls,
+      ...turnModelPick(),
       approvedBatch:
         batch && typeof batch.mac === 'string' ? { batch: batch.batch, mac: batch.mac } : null,
       signal: AbortSignal.timeout(300_000),
@@ -1550,6 +1607,11 @@ export function useAgentThread({
     setPanelOpen,
     attachments,
     setAttachments,
+    modelChoices,
+    modelPick,
+    setModelPick,
+    recipePick,
+    setRecipePick,
     attachError,
     attachedNote,
     sessions,
@@ -1628,6 +1690,7 @@ export function AgentThreadColumn({
   emptyTitle = 'Ask about the open file',
   emptyDescription = 'Questions here stay in the same chat as Chat and Tables.',
   emptySuggestions = [],
+  recipes,
 }: {
   thread: AgentThreadState;
   placeholder: string;
@@ -1636,6 +1699,8 @@ export function AgentThreadColumn({
   emptyTitle?: string;
   emptyDescription?: string;
   emptySuggestions?: string[];
+  /** The team's saved recipes: they fill the recipe menu in the chat box. */
+  recipes?: Parameters<typeof composerRecipeOptions>[0];
 }) {
   const router = useRouter();
   const [stepsOpen, setStepsOpen] = useState(true);
@@ -1964,6 +2029,7 @@ export function AgentThreadColumn({
               duplication={thread.resultView.duplication}
               standout={thread.resultView.standout}
               audience={thread.resultView.audience}
+              metrics={thread.resultView.metrics}
               onStandoutAddProfileSlide={
                 thread.resultView.standout ? sendStandoutProfileSlide : undefined
               }
@@ -2280,6 +2346,25 @@ export function AgentThreadColumn({
           thread.setAttachments(current => current.filter(item => item.filename !== filename))
         }
         attachError={thread.attachError}
+        sentWith={[
+          ...sentContextLabels(thread.datasetId ? rememberedFileName(thread.datasetId) : ''),
+          ...recipeSentLabels(recipes, thread.recipePick),
+        ]}
+        recipePicker={{
+          recipes: composerRecipeOptions(recipes),
+          selectedId: thread.recipePick,
+          onChange: thread.setRecipePick,
+        }}
+        modelChoice={
+          hasModelChoice(thread.modelChoices)
+            ? {
+                choices: thread.modelChoices,
+                model: thread.modelPick.model,
+                effort: thread.modelPick.effort,
+                onChange: thread.setModelPick,
+              }
+            : null
+        }
       />
       <TableCheckDialog
         datasetId={thread.turn?.table_check?.dataset_id}

@@ -8,9 +8,10 @@ import {
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
@@ -23,6 +24,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/rest';
 import { flowJson } from '@/lib/flow-api';
+import { bookFromRunTable } from '@/lib/run-table-book';
 import {
   useDatasetTableList,
   isTableGoneError,
@@ -149,6 +151,7 @@ import {
   objectsInRect,
   pageSignificanceScores,
   pageTreeRows,
+  toggleSectionCollapsed,
   rectFromPoints,
   resizeFrame,
   sectionNames,
@@ -675,67 +678,81 @@ function LiveTableGrid({
   );
 }
 
+type RunTablePage = { title: string; rows: string[][]; footer: string };
+
+/** The table an analysis result gave, as the page shows it (labels, no codes). */
+function useRunTablePage(runId: string) {
+  return useQuery({
+    queryKey: ['report-run-table', runId],
+    enabled: Boolean(runId),
+    staleTime: 60_000,
+    retry: false,
+    queryFn: async (): Promise<RunTablePage | null> => {
+      const { fetchAnalysisRun } = await import('@/lib/analysis-runs');
+      const run = await fetchAnalysisRun(runId);
+      if (!run) return null;
+      const { runDocument } = await import('@/components/flow/run-document');
+      const document = runDocument({
+        op: run.op,
+        title: run.report?.meta?.title,
+        report: run.report,
+        result: run.result,
+        created_at: run.created_at,
+      });
+      const audienceMatch = document.summary.match(
+        /(?:among|for|audience[:\s]+)\s*([^.(]{3,80}?)(?:\.|,|$)/i
+      );
+      const labelled = labelledPageTableFromRunTables(document.tables, {
+        audienceLabel: audienceMatch?.[1]?.trim() || '',
+      });
+      if (!labelled?.rows.length) return null;
+      return {
+        title: labelled.title || document.title || '',
+        rows: labelled.rows,
+        footer: labelled.baseFooter || '',
+      };
+    },
+  });
+}
+
 function AnalysisRunTablePreview({
+  obj,
   runId,
   style,
-  banded,
-  minimal,
   pinFooter,
   defaultLabels,
   outputLanguage,
+  rowActions,
 }: {
+  obj: ReportObject;
   runId: string;
   style: ReportObject['tableStyle'];
-  banded: boolean;
-  minimal: boolean;
   pinFooter?: string;
   defaultLabels?: DefaultLabels;
   outputLanguage?: string;
+  rowActions?: TableRowActions;
 }) {
-  const [rows, setRows] = useState<string[][] | null>(null);
-  const [title, setTitle] = useState('');
-  const [footer, setFooter] = useState('');
-  const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
-  useEffect(() => {
-    let live = true;
-    void import('@/lib/analysis-runs').then(({ fetchAnalysisRun }) =>
-      fetchAnalysisRun(runId).then(run => {
-        if (!live) return;
-        if (!run) {
-          setPhase('error');
-          return;
-        }
-        void import('@/components/flow/run-document').then(({ runDocument }) => {
-          if (!live) return;
-          const document = runDocument({
-            op: run.op,
-            title: run.report?.meta?.title,
-            report: run.report,
-            result: run.result,
-            created_at: run.created_at,
-          });
-          const audienceMatch = document.summary.match(
-            /(?:among|for|audience[:\s]+)\s*([^.(]{3,80}?)(?:\.|,|$)/i
-          );
-          const labelled = labelledPageTableFromRunTables(document.tables, {
-            audienceLabel: audienceMatch?.[1]?.trim() || '',
-          });
-          if (!labelled?.rows.length) {
-            setPhase('error');
-            return;
-          }
-          setTitle(labelled.title || document.title || '');
-          setRows(labelled.rows);
-          setFooter(labelled.baseFooter || '');
-          setPhase('ready');
-        });
-      })
-    );
-    return () => {
-      live = false;
-    };
-  }, [runId]);
-  if (phase === 'loading') {
+  const query = useRunTablePage(runId);
+  const page = query.data || null;
+  const book = useMemo(() => bookFromRunTable(page?.rows), [page]);
+  const grid = useMemo(
+    () =>
+      canvasGridForTableObject(book as Record<string, unknown> | undefined, obj, {
+        defaultLabels,
+        outputLanguage,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      book,
+      obj.tableRules,
+      obj.tableEdits,
+      obj.tableStyle,
+      defaultLabels?.net,
+      defaultLabels?.total,
+      outputLanguage,
+    ]
+  );
+  if (query.isPending) {
     return (
       <div className="report-editor-table-skeleton" aria-busy="true" aria-label="Loading table">
         <div className="report-editor-table-skeleton-bar" />
@@ -744,19 +761,27 @@ function AnalysisRunTablePreview({
       </div>
     );
   }
-  if (phase === 'error' || !rows?.length) {
+  if (!page?.rows.length) {
     return <p className="report-editor-table-empty">Could not load this table.</p>;
   }
-  const caption = (pinFooter || footer || '').trim();
+  const caption = (pinFooter || page.footer || '').trim();
+  const minimal = style.preset === 'compact';
   return (
     <div className="report-editor-table-preview" data-preset={style.preset} data-phase="ready">
-      {title ? <p className="report-editor-table-title">{title}</p> : null}
-      <RunTableGrid
-        rows={localiseGrid(rows, { language: outputLanguage, renames: defaultLabels })}
-        style={style}
-        banded={banded}
-        minimal={minimal}
-      />
+      {page.title ? <p className="report-editor-table-title">{page.title}</p> : null}
+      {!book ? (
+        // Results that are not a grid of answers by columns (for example one line of text).
+        <RunTableGrid
+          rows={localiseGrid(page.rows, { language: outputLanguage, renames: defaultLabels })}
+          style={style}
+          banded={style.preset === 'banded'}
+          minimal={minimal}
+        />
+      ) : grid.rows.length ? (
+        <LiveTableGrid grid={grid} style={style} minimal={minimal} actions={rowActions} />
+      ) : (
+        <p className="report-editor-table-empty">Every row or column of this table is hidden.</p>
+      )}
       {caption ? <p className="report-editor-chart-footer">{caption}</p> : null}
     </div>
   );
@@ -794,9 +819,10 @@ export function shareBarsFromBannerBook(
   const banners = (Array.isArray(book.banner_columns) ? book.banner_columns : []).filter(
     col => col && typeof col === 'object'
   ) as Array<{ id?: string }>;
+  // Total when there is one; otherwise the first column, so a crosstab with no Total
+  // column still draws instead of leaving an empty chart frame.
   const totalId =
-    banners.find(col => String(col.id || '') === 'total')?.id ||
-    (banners.length === 1 ? String(banners[0]?.id || '') : '');
+    banners.find(col => String(col.id || '') === 'total')?.id || String(banners[0]?.id || '');
   if (!totalId) return [];
   const rows = preferAffirmativeRowFirst(
     (Array.isArray(book.rows) ? book.rows : []).filter(
@@ -866,7 +892,25 @@ function ChartObjectPreview({
         </div>
       );
     }
-    return <span className="report-editor-object-label">{kindLabel(obj.kind)}</span>;
+    // A chart added from an analysis run has a run but no saved table to read.
+    const runId = String(obj.runId || '').trim();
+    if (!specId && runId) {
+      return (
+        <AnalysisRunTablePreview
+          obj={obj}
+          runId={runId}
+          style={obj.tableStyle}
+          pinFooter={baseFooter}
+        />
+      );
+    }
+    return (
+      <p className="report-editor-table-empty">
+        {specId && datasetId
+          ? 'Could not draw this chart.'
+          : 'Link a saved table to draw this chart.'}
+      </p>
+    );
   }
   return (
     <div className="report-editor-chart-preview" aria-label="Chart">
@@ -910,7 +954,6 @@ function TableObjectPreview({
   rowActions?: TableRowActions;
 }) {
   const style = obj.tableStyle;
-  const banded = style.preset === 'banded';
   const minimal = style.preset === 'compact';
   const specId = String(obj.tableSpecId || '').trim();
   const runId = String(obj.runId || '').trim();
@@ -956,13 +999,13 @@ function TableObjectPreview({
   if (!specId && runId) {
     return (
       <AnalysisRunTablePreview
+        obj={obj}
         runId={runId}
         style={style}
-        banded={banded}
-        minimal={minimal}
         pinFooter={pinFooter}
         defaultLabels={defaultLabels}
         outputLanguage={outputLanguage}
+        rowActions={rowActions}
       />
     );
   }
@@ -1005,6 +1048,31 @@ function TableObjectPreview({
   );
 }
 
+/**
+ * Tables and charts are drawn in fixed pixels. At any zoom other than 100% the frame
+ * grows or shrinks with the page, so their content is scaled by the same factor to stay
+ * the size the frame was fitted for.
+ */
+function ScaledContent({ scale, children }: { scale: number; children: ReactNode }) {
+  if (!Number.isFinite(scale) || scale <= 0 || Math.abs(scale - 1) < 0.005) {
+    return <div className="report-editor-object-scale">{children}</div>;
+  }
+  return (
+    <div
+      className="report-editor-object-scale"
+      data-scaled="true"
+      style={{
+        width: `${100 / scale}%`,
+        height: `${100 / scale}%`,
+        transform: `scale(${scale})`,
+        transformOrigin: 'top left',
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
 function CanvasObjectView({
   obj,
   selected,
@@ -1015,6 +1083,7 @@ function CanvasObjectView({
   defaultLabels,
   outputLanguage,
   frame,
+  scale = 1,
   rowActions,
   onSelect,
   onPointerDown,
@@ -1030,6 +1099,8 @@ function CanvasObjectView({
   outputLanguage?: string;
   /** Live frame while dragging or resizing; the saved frame otherwise. */
   frame?: ReportFrame;
+  /** Page zoom against the base page width. */
+  scale?: number;
   rowActions?: TableRowActions;
   onSelect: () => void;
   onPointerDown?: (event: ReactPointerEvent<HTMLElement>) => void;
@@ -1068,7 +1139,7 @@ function CanvasObjectView({
         height: `${box.h * 100}%`,
         zIndex: obj.zIndex,
         fontFamily: isText ? cssFontStack(style.fontFamily) : undefined,
-        fontSize: isText ? `${style.fontSizePt}pt` : undefined,
+        fontSize: isText ? `${style.fontSizePt * scale}pt` : undefined,
         color: isText && !binding ? style.color : undefined,
         fontWeight: isText ? (style.bold ? 700 : 400) : undefined,
         fontStyle: isText ? (style.italic ? 'italic' : 'normal') : undefined,
@@ -1082,7 +1153,7 @@ function CanvasObjectView({
               ? 'flex-end'
               : 'flex-start'
           : 'flex-start',
-        paddingLeft: isText ? indent : undefined,
+        paddingLeft: isText ? indent * scale : undefined,
       }}
       onPointerDown={onPointerDown}
       onContextMenu={onContextMenu}
@@ -1120,17 +1191,21 @@ function CanvasObjectView({
           )}
         </span>
       ) : obj.kind === 'table' ? (
-        <TableObjectPreview
-          obj={obj}
-          datasetId={datasetId}
-          pageId={pageId}
-          pins={pins}
-          defaultLabels={defaultLabels}
-          outputLanguage={outputLanguage}
-          rowActions={rowActions}
-        />
+        <ScaledContent scale={scale}>
+          <TableObjectPreview
+            obj={obj}
+            datasetId={datasetId}
+            pageId={pageId}
+            pins={pins}
+            defaultLabels={defaultLabels}
+            outputLanguage={outputLanguage}
+            rowActions={rowActions}
+          />
+        </ScaledContent>
       ) : obj.kind === 'chart' ? (
-        <ChartObjectPreview obj={obj} pins={pins} datasetId={datasetId} pageId={pageId} />
+        <ScaledContent scale={scale}>
+          <ChartObjectPreview obj={obj} pins={pins} datasetId={datasetId} pageId={pageId} />
+        </ScaledContent>
       ) : obj.kind === 'shape' ? (
         <ShapeObjectPreview obj={obj} />
       ) : obj.kind === 'image' ? (
@@ -1178,6 +1253,7 @@ export function ReportEditor({
   const [pageSearch, setPageSearch] = useState('');
   const [dropMark, setDropMark] = useState<{ pageId: string; after: boolean } | null>(null);
   const [sectionDraft, setSectionDraft] = useState('');
+  const [collapsedSections, setCollapsedSections] = useState<string[]>([]);
   const dragPageId = useRef<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -1228,6 +1304,10 @@ export function ReportEditor({
   const fitRestTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const skipSave = useRef(true);
   const bootedFor = useRef('');
+  /** Edits made here that the server may not hold yet. A refetch must not overwrite them. */
+  const dirtyRef = useRef(false);
+  const editSeq = useRef(0);
+  const flushSave = useRef<(() => void) | null>(null);
 
   const page = useMemo(
     () => document.pages.find(item => item.id === pageId) || document.pages[0] || null,
@@ -1242,17 +1322,31 @@ export function ReportEditor({
     (next: ReportDocument) => {
       if (!datasetId) return;
       if (saveTimer.current) clearTimeout(saveTimer.current);
-      saveTimer.current = setTimeout(() => {
+      const seq = editSeq.current;
+      const key = projectQueryKeys.reportDocument(datasetId);
+      void queryClient.cancelQueries({ queryKey: key });
+      const send = () => {
+        flushSave.current = null;
         const payload = { document: reportDocumentForApi(next), has_document: true };
+        // A read that started before this edit would come back with the old copy.
+        void queryClient.cancelQueries({ queryKey: key });
         void flowJson(`/datasets/${datasetId}/report/document`, {
           method: 'PUT',
           body: JSON.stringify({ document: payload.document }),
         })
           .then(() => {
-            queryClient.setQueryData(projectQueryKeys.reportDocument(datasetId), payload);
+            // Only the newest save may settle the cache; an older one is already out of date.
+            if (seq !== editSeq.current) return;
+            dirtyRef.current = false;
+            queryClient.setQueryData(key, payload);
             setSaveNote('Saved');
           })
           .catch(() => setSaveNote('Could not save'));
+      };
+      flushSave.current = send;
+      saveTimer.current = setTimeout(() => {
+        saveTimer.current = null;
+        send();
       }, 400);
     },
     [datasetId, queryClient]
@@ -1266,7 +1360,11 @@ export function ReportEditor({
         setPageId(ensured.pages[0]?.id || '');
         setSelectedId(null);
       }
-      if (!skipSave.current) persist(ensured);
+      if (!skipSave.current) {
+        editSeq.current += 1;
+        dirtyRef.current = true;
+        persist(ensured);
+      }
     },
     [pageId, persist, setSelectedId]
   );
@@ -1302,10 +1400,30 @@ export function ReportEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the book versions, not their identity
   }, [liveBooksKey, document, phase, liveSpecIds]);
 
+  // Leaving Slides inside the save delay must not lose the last edit.
+  useEffect(
+    () => () => {
+      if (!saveTimer.current) return;
+      clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+      flushSave.current?.();
+    },
+    []
+  );
+
   const pinKey = pins.map(pin => pin.id || pin.runId || '').join(',');
   useEffect(() => {
-    skipSave.current = true;
     const bootKey = `${datasetId || ''}:${labelsRevision}:${pinKey}:${focusRunId || ''}`;
+    const sameBoot = bootedFor.current === bootKey;
+    // A background read of the saved copy must never overwrite edits made here that are
+    // still waiting to save, or being saved. The save settles the cache itself.
+    if (sameBoot && dirtyRef.current) return;
+    if (!sameBoot) {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+      dirtyRef.current = false;
+    }
+    skipSave.current = true;
     const stored = storedDocument.data;
     const waiting = Boolean(datasetId) && storedDocument.isPending && !stored;
     const settledEmpty =
@@ -1322,7 +1440,6 @@ export function ReportEditor({
         setPhase('loading');
       }
       return () => {
-        if (saveTimer.current) clearTimeout(saveTimer.current);
         if (fitRestTimer.current) clearTimeout(fitRestTimer.current);
       };
     }
@@ -1368,7 +1485,6 @@ export function ReportEditor({
     }
 
     return () => {
-      if (saveTimer.current) clearTimeout(saveTimer.current);
       if (fitRestTimer.current) clearTimeout(fitRestTimer.current);
     };
     // pins content is covered by pinKey; avoid re-booting on a new [] each render.
@@ -1411,6 +1527,20 @@ export function ReportEditor({
     datasetId,
     page?.id || '',
     String(selectedTable?.tableSpecId || '').trim()
+  );
+  // A table added from an analysis result has no saved table; its rows come from the result.
+  const selectedRunId =
+    selectedTable && !String(selectedTable.tableSpecId || '').trim()
+      ? String(selectedTable.runId || '').trim()
+      : '';
+  const selectedRunTable = useRunTablePage(selectedRunId);
+  const selectedBook = useMemo(
+    () =>
+      selectedRunId
+        ? ((bookFromRunTable(selectedRunTable.data?.rows) as Record<string, unknown> | null) ??
+          undefined)
+        : (selectedTableBook.data as Record<string, unknown> | undefined),
+    [selectedRunId, selectedRunTable.data, selectedTableBook.data]
   );
   const tableList = useDatasetTableList(datasetId);
   const sourceOptions = useMemo(() => {
@@ -1717,23 +1847,20 @@ export function ReportEditor({
     );
   };
 
-  const liveRows = useMemo(
-    () => tableRowsForEditing(selectedTableBook.data as Record<string, unknown> | undefined),
-    [selectedTableBook.data]
-  );
+  const liveRows = useMemo(() => tableRowsForEditing(selectedBook), [selectedBook]);
   const liveRowLabels = useMemo(
     () => new Map(liveRows.map(row => [row.id, row.label] as const)),
     [liveRows]
   );
   const columnLabels = useMemo(() => {
     const out: Record<string, string> = {};
-    const book = selectedTableBook.data as { banner_columns?: Array<Record<string, unknown>> };
+    const book = selectedBook as { banner_columns?: Array<Record<string, unknown>> } | undefined;
     for (const col of book?.banner_columns || []) {
       const id = String(col?.id || '').trim();
       if (id) out[id] = String(col?.label || '').trim();
     }
     return out;
-  }, [selectedTableBook.data]);
+  }, [selectedBook]);
 
   const editableRowIds = useMemo(() => {
     if (!selectedTable) return [] as string[];
@@ -1928,7 +2055,13 @@ export function ReportEditor({
   const pageWidthPx =
     zoom === 'fit'
       ? stageSize.width > 0
-        ? fitPageWidth(stageSize, { padding: 16 })
+        ? fitPageWidth(stageSize, {
+            padding: 16,
+            viewport:
+              typeof window === 'undefined'
+                ? null
+                : { width: window.innerWidth, height: window.innerHeight },
+          })
         : undefined
       : BASE_PAGE_PX * zoom;
   const effectiveZoom = zoom === 'fit' ? (pageWidthPx ? pageWidthPx / BASE_PAGE_PX : 1) : zoom;
@@ -2873,12 +3006,27 @@ export function ReportEditor({
           ) : null}
           {pageTreeRows(
             shownPages.map(entry => entry.item),
-            shownPages.map(entry => entry.index)
+            shownPages.map(entry => entry.index),
+            // A search lists every match, so nothing it finds hides inside a closed section.
+            pageSearch.trim() ? [] : collapsedSections
           ).map(row =>
             row.type === 'section' ? (
-              <p key={`section-${row.section}-${row.pageCount}`} className="report-editor-section">
-                {row.section}
-              </p>
+              <Button
+                key={`section-${row.section}-${row.pageCount}`}
+                type="button"
+                className="report-editor-section"
+                aria-expanded={!row.collapsed}
+                aria-label={`${row.section}, ${row.pageCount} ${row.pageCount === 1 ? 'page' : 'pages'}`}
+                onClick={() =>
+                  setCollapsedSections(current => toggleSectionCollapsed(current, row.section))
+                }
+              >
+                <span aria-hidden="true">{row.collapsed ? '▸' : '▾'}</span>
+                <span>{row.section}</span>
+                {row.collapsed ? (
+                  <span className="report-editor-section-count">{row.pageCount}</span>
+                ) : null}
+              </Button>
             ) : (
               <Button
                 key={`${row.page.id}-${row.index}`}
@@ -3065,6 +3213,7 @@ export function ReportEditor({
                       defaultLabels={document.defaultLabels}
                       outputLanguage={tableOutputLanguage(document, obj)}
                       frame={preview?.[obj.id]}
+                      scale={effectiveZoom}
                       rowActions={obj.kind === 'table' ? rowActionsFor(obj) : undefined}
                       onSelect={() => {
                         if (Date.now() - pointerHandledAt.current < 400) return;
@@ -3212,7 +3361,11 @@ export function ReportEditor({
                   options={[
                     {
                       value: '',
-                      label: sourceOptions.length ? 'Choose a saved table' : 'No saved tables yet',
+                      label: selectedRunId
+                        ? 'This analysis result'
+                        : sourceOptions.length
+                          ? 'Choose a saved table'
+                          : 'No saved tables yet',
                     },
                     ...(selectedTable.tableSpecId &&
                     !sourceOptions.some(option => option.value === selectedTable.tableSpecId)
@@ -3259,10 +3412,7 @@ export function ReportEditor({
                   <p className="flow-muted">No rules yet. Add one to re-apply on every refresh.</p>
                 ) : (
                   selectedTable.tableRules.map(rule => {
-                    const skipReason = tableRuleSkipReason(
-                      selectedTableBook.data as Record<string, unknown> | undefined,
-                      rule
-                    );
+                    const skipReason = tableRuleSkipReason(selectedBook, rule);
                     return (
                       <div
                         key={rule.id}

@@ -264,16 +264,31 @@ export function stepZoom(current: number, direction: 1 | -1): number {
   return lower[lower.length - 1] ?? value;
 }
 
-/** Width in pixels of the largest 16:9 page that fits the stage with some air. */
+/**
+ * Width in pixels of the largest 16:9 page that fits the stage with some air.
+ * `viewport` caps the stage when its box grows with the page (a stage with no height of
+ * its own would otherwise read its own growth as room and keep enlarging the page), and
+ * the page never fits larger than the biggest zoom stop.
+ */
 export function fitPageWidth(
   stage: { width: number; height: number },
-  options?: { padding?: number; aspect?: number }
+  options?: {
+    padding?: number;
+    aspect?: number;
+    viewport?: { width: number; height: number } | null;
+  }
 ): number {
   const padding = options?.padding ?? 56;
   const aspect = options?.aspect ?? 16 / 9;
-  const width = Math.max(120, stage.width - padding);
-  const height = Math.max(120, stage.height - padding);
-  return Math.floor(Math.min(width, height * aspect));
+  const viewport = options?.viewport;
+  const stageWidth =
+    viewport && viewport.width > 0 ? Math.min(stage.width, viewport.width) : stage.width;
+  const stageHeight =
+    viewport && viewport.height > 0 ? Math.min(stage.height, viewport.height) : stage.height;
+  const width = Math.max(120, stageWidth - padding);
+  const height = Math.max(120, stageHeight - padding);
+  const largest = BASE_PAGE_PX * (ZOOM_LEVELS[ZOOM_LEVELS.length - 1] ?? 2);
+  return Math.floor(Math.min(width, height * aspect, largest));
 }
 
 export function zoomLabel(zoom: number | 'fit'): string {
@@ -576,11 +591,18 @@ export function movePage(
 }
 
 export type PageSectionRow =
-  | { type: 'section'; section: string; pageCount: number }
+  | { type: 'section'; section: string; pageCount: number; collapsed: boolean }
   | { type: 'page'; page: ReportPage; index: number };
 
-/** Pages in order with a heading row wherever the section changes. */
-export function pageTreeRows(pages: ReportPage[], indices?: number[]): PageSectionRow[] {
+/**
+ * Pages in order with a heading row wherever the section changes. Pages in a collapsed
+ * section keep their place in the numbering but are not listed.
+ */
+export function pageTreeRows(
+  pages: ReportPage[],
+  indices?: number[],
+  collapsedSections: string[] = []
+): PageSectionRow[] {
   const rows: PageSectionRow[] = [];
   let last: string | null | undefined;
   pages.forEach((page, i) => {
@@ -588,13 +610,26 @@ export function pageTreeRows(pages: ReportPage[], indices?: number[]): PageSecti
     if (section !== last) {
       if (section) {
         const count = pages.filter(other => (other.section || null) === section).length;
-        rows.push({ type: 'section', section, pageCount: count });
+        rows.push({
+          type: 'section',
+          section,
+          pageCount: count,
+          collapsed: collapsedSections.includes(section),
+        });
       }
       last = section;
     }
+    if (section && collapsedSections.includes(section)) return;
     rows.push({ type: 'page', page, index: indices ? (indices[i] ?? i) : i });
   });
   return rows;
+}
+
+/** Collapse a section, or open it again. */
+export function toggleSectionCollapsed(collapsed: string[], section: string): string[] {
+  return collapsed.includes(section)
+    ? collapsed.filter(item => item !== section)
+    : [...collapsed, section];
 }
 
 export function sectionNames(pages: ReportPage[]): string[] {

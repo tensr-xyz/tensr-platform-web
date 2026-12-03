@@ -445,14 +445,14 @@ async function resolveOfficeDeckExport(
 
 /**
  * POST /export/deck and, when the gateway returns a pending job, poll until the
- * file is ready (or failed with a reason).
+ * file is ready (or failed with a reason). Returns the stored export without downloading it.
  */
-export async function exportOfficeDeckAndDownload(
+export async function createOfficeDeck(
   datasetId: string,
   stem: string,
   body: Record<string, unknown>,
   opts?: { onProgress?: (message: string) => void }
-): Promise<void> {
+): Promise<{ exportId: string; filename: string; result: Record<string, unknown> }> {
   const created = await flowJson<{
     export_id?: string;
     filename?: string;
@@ -464,8 +464,20 @@ export async function exportOfficeDeckAndDownload(
     method: 'POST',
     body: JSON.stringify(body),
   });
+  return resolveOfficeDeckExport(datasetId, stem, created, opts);
+}
 
-  const resolved = await resolveOfficeDeckExport(datasetId, stem, created, opts);
+/**
+ * POST /export/deck and, when the gateway returns a pending job, poll until the
+ * file is ready (or failed with a reason).
+ */
+export async function exportOfficeDeckAndDownload(
+  datasetId: string,
+  stem: string,
+  body: Record<string, unknown>,
+  opts?: { onProgress?: (message: string) => void }
+): Promise<void> {
+  const resolved = await createOfficeDeck(datasetId, stem, body, opts);
   await downloadExport(`/exports/${resolved.exportId}`, resolved.filename);
 }
 

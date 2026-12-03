@@ -67,6 +67,10 @@ export type TabSpecReport = {
   nothing_to_build?: boolean;
   variables?: TabSpecCandidate[];
   ignored_columns?: string[];
+  /** Which tool wrote a setup file (WinCross job, Quantum axis, SPSS syntax). Empty for a tab plan. */
+  source_kind?: string;
+  /** What the setup file held that was not brought across, in plain words. */
+  not_carried?: string[];
   changes?: TabSpecChange[];
   saved_plan?: TabSpecSavedPlan | null;
   tables?: TabSpecRow[];
@@ -300,4 +304,19 @@ export function tabSpecChangeLine(change: TabSpecChange): string {
   const verb =
     change.kind === 'added' ? 'Added' : change.kind === 'removed' ? 'Removed' : 'Changed';
   return change.detail ? `${verb}: ${change.title}. ${change.detail}` : `${verb}: ${change.title}`;
+}
+
+/** Heading for the review: a tab plan, or tables brought in from another tool's setup file. */
+export function tabSpecHeading(report: TabSpecReport | null | undefined): {
+  eyebrow: string;
+  title: string;
+} {
+  const kind = String(report?.source_kind || '').trim();
+  if (!kind) return { eyebrow: 'Tables → Build from a spec', title: 'Build tables from your spec' };
+  return { eyebrow: 'Sources → Add data → Setup file', title: `Bring in your tables from ${kind}` };
+}
+
+/** The lines to show under "Not carried across". Blank lines never reach the screen. */
+export function tabSpecNotCarried(report: TabSpecReport | null | undefined): string[] {
+  return (report?.not_carried || []).map(line => String(line || '').trim()).filter(Boolean);
 }

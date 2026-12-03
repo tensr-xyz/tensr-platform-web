@@ -21,6 +21,7 @@ import { inviteCreatedToast, mapApiInvitation } from '@/lib/organization-invitat
 import { publicShareEmbedSnippet, shareUsageLabel, type ShareUsage } from '@/lib/public-share';
 import { outputKindLabel, outputRuns, type OutputRun } from '@/components/flow/report-output-runs';
 import { SharePagesDialog } from '@/components/flow/share-pages-dialog';
+import { ShareViewerPickerDialog } from '@/components/flow/share-viewer-picker-dialog';
 import { pagesSharedLabel } from '@/lib/report-page-sharing';
 
 type Person = { user_id: string; role: string; email: string; name: string };
@@ -41,9 +42,10 @@ type Share = {
   role?: string;
   access?: 'signed_in' | 'anonymous';
   run_id?: string | null;
+  dataset_id?: string | null;
   title?: string | null;
   password_required?: boolean;
-  viewer_controls?: { label?: string; column?: string }[] | null;
+  viewer_controls?: { label?: string; column?: string; type?: string }[] | null;
   usage?: ShareUsage;
 };
 
@@ -91,6 +93,7 @@ export function ShareDialog({
   const [settingsShareId, setSettingsShareId] = useState<string | null>(null);
   const [pageCounts, setPageCounts] = useState<{ shared: number; total: number } | null>(null);
   const [pagesOpen, setPagesOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   const projectShare = shares.find(share => share.kind === 'project_link');
   const outputShare = shares.find(share => share.kind === 'output');
@@ -734,16 +737,23 @@ export function ShareDialog({
                     </div>
                     <div className="share-published-line">
                       <span>Viewers can change filters</span>
-                      <strong data-on={filterLabels.length ? 'true' : 'false'}>
-                        {filterLabels.length ? 'On' : 'Off'}
-                      </strong>
+                      <span className="share-published-actions">
+                        <strong data-on={filterLabels.length ? 'true' : 'false'}>
+                          {filterLabels.length ? 'On' : 'Off'}
+                        </strong>
+                        <Button
+                          className="share-picker-open"
+                          type="button"
+                          onClick={() => setFiltersOpen(true)}
+                        >
+                          Choose
+                        </Button>
+                      </span>
                     </div>
                     <p className="share-published-hint">
                       {filterLabels.length
                         ? `On the shared page: ${filterLabels.join(', ')}`
-                        : settingsShare.kind === 'output'
-                          ? 'Filters appear on the shared page when set on this output'
-                          : 'Use a one-output link to offer viewer filters'}
+                        : 'Pick the filters and weighting viewers can change on the shared page'}
                     </p>
                     <div className="share-published-line">
                       <span>Link expires</span>
@@ -817,6 +827,19 @@ export function ShareDialog({
           </div>
         </DialogContent>
       </Dialog>
+      {filtersOpen && settingsShare ? (
+        <ShareViewerPickerDialog
+          projectId={projectId}
+          shareId={settingsShare.id}
+          datasetId={settingsShare.kind === 'output' ? settingsShare.dataset_id : null}
+          currentControls={settingsShare.viewer_controls}
+          onClose={() => setFiltersOpen(false)}
+          onSaved={count => {
+            setNote(count ? 'Viewer filters saved.' : 'Viewers can no longer change filters.');
+            void loadShares();
+          }}
+        />
+      ) : null}
       {pagesOpen && datasetId ? (
         <SharePagesDialog
           datasetId={datasetId}

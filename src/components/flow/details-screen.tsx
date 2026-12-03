@@ -10,6 +10,7 @@ import {
   questionKind,
   questionnaireOutline,
   type FlowColumn,
+  type OutlineQuestion,
   type OutlineSet,
 } from '@/lib/flow-columns';
 import { datasetRowId, downloadExport, fileToBase64 } from '@/components/flow/survey-screens';
@@ -28,6 +29,7 @@ import { ChoiceSelect } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/rest';
 import { Textarea } from '@/components/ui/textarea';
 import { AudiencePanel } from '@/components/flow/audience-panel';
+import { QuestionSettingsDrawer } from '@/components/flow/question-settings-drawer';
 import { showDatasetVersionUndoToast } from '@/lib/dataset-version-undo';
 import {
   labelChangeLine,
@@ -227,6 +229,23 @@ function objectiveLines(text: string): string[] {
     .filter(Boolean);
 }
 
+/** Item labels of a set in column order, for the question settings drawer. */
+export function settingItemLabels(
+  question: OutlineQuestion,
+  sets: OutlineSet[],
+  columns: FlowColumn[]
+): string[] {
+  const found = sets.find(item => String(item.id || item.name) === question.key);
+  const byColumn = new Map<string, string>();
+  for (const item of found?.items || []) {
+    if (item.column && item.label) byColumn.set(item.column, String(item.label));
+  }
+  return question.columns.map(name => {
+    const column = columns.find(item => item.name === name);
+    return byColumn.get(name) || String(column?.label || '').trim() || name;
+  });
+}
+
 export function DetailsScreen({
   project,
   datasets,
@@ -351,6 +370,7 @@ export function DetailsScreen({
   const [memberError, setMemberError] = useState<string | null>(null);
   const [inviteNote, setInviteNote] = useState<string | null>(null);
   const [templateOpen, setTemplateOpen] = useState(false);
+  const [settingsFor, setSettingsFor] = useState<OutlineQuestion | null>(null);
 
   const brief = (docs || [])
     .filter(doc => !doc.kind || doc.kind === 'brief')
@@ -868,7 +888,14 @@ export function DetailsScreen({
                   return (
                     <div key={question.key} className="details-q-row">
                       <span className="details-q-num">Q{index + 1}</span>
-                      <span className="details-q-name">{question.label}</span>
+                      <Button
+                        type="button"
+                        className="details-q-name details-q-open"
+                        aria-label={`Settings for ${question.label}`}
+                        onClick={() => setSettingsFor(question)}
+                      >
+                        {question.label}
+                      </Button>
                       <span
                         className="details-q-kind"
                         data-kind={kind.startsWith('scale') ? 'scale' : kind}
@@ -1016,6 +1043,19 @@ export function DetailsScreen({
           </div>
         </SidePanel>
       </div>
+      {settingsFor && datasetId ? (
+        <QuestionSettingsDrawer
+          datasetId={datasetId}
+          projectId={projectId}
+          question={settingsFor}
+          itemLabels={settingItemLabels(settingsFor, variableSets, columns || [])}
+          otherSets={outline.filter(
+            item => item.columns.length > 1 && item.key !== settingsFor.key && item.kind !== 'open'
+          )}
+          onClose={() => setSettingsFor(null)}
+          onChanged={onChanged}
+        />
+      ) : null}
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent>
           <DialogHeader>

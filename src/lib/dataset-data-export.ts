@@ -67,7 +67,7 @@ export async function exportDatasetFormat(
   datasetId: string,
   stem: string,
   format: 'csv' | 'sav' | 'dta' | 'xlsx' | 'sps' | 'json',
-  opts?: { headers?: 'labels' | 'names' }
+  opts?: { headers?: 'labels' | 'names'; values?: 'codes' | 'labels' }
 ) {
   if (!datasetId) throw new Error('Open a file first.');
   const headers =
@@ -76,10 +76,47 @@ export async function exportDatasetFormat(
       : format === 'csv'
         ? '&headers=labels'
         : '';
+  // Excel for reading: answer words and question labels. The default Excel keeps codes so it re-imports.
+  const readable = format === 'xlsx' && opts?.values === 'labels';
   await downloadExport(
-    `/datasets/${datasetId}/export?format=${format}${headers}`,
-    `${stem}.${format}`
+    `/datasets/${datasetId}/export?format=${format}${headers}${readable ? '&values=labels' : ''}`,
+    readable ? `${stem}-labels.xlsx` : `${stem}.${format}`
   );
+}
+
+type PipelineScripts = {
+  r_script?: string;
+  python_script?: string;
+  spss_syntax?: string;
+};
+
+/** Which script files a pipeline script response holds, by name and text. Empty scripts are left out. */
+export function scriptFilesFrom(stem: string, scripts: PipelineScripts): Record<string, string> {
+  const files: Record<string, string> = {};
+  if (scripts.r_script?.trim()) files[`${stem}.R`] = scripts.r_script;
+  if (scripts.python_script?.trim()) files[`${stem}.py`] = scripts.python_script;
+  if (scripts.spss_syntax?.trim()) files[`${stem}-steps.sps`] = scripts.spss_syntax;
+  return files;
+}
+
+/** The steps that made this version, as R, Python and SPSS scripts in one zip. */
+export async function exportDatasetScripts(datasetId: string, stem: string) {
+  if (!datasetId) throw new Error('Open a file first.');
+  const response = await flowFetch(`/datasets/${datasetId}/script`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+  if (!response.ok) {
+    const body = await response.text();
+    throw new Error(formatApiErrorMessage(new ApiRequestError(response.status, body)));
+  }
+  const files = scriptFilesFrom(stem, (await response.json()) as PipelineScripts);
+  if (!Object.keys(files).length) {
+    throw new Error('There are no steps to write as a script for this file yet.');
+  }
+  const zip = new JSZip();
+  for (const [name, text] of Object.entries(files)) zip.file(name, text);
+  triggerBlobDownload(await zip.generateAsync({ type: 'blob' }), `${stem}-scripts.zip`);
 }
 
 /**

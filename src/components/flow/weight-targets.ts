@@ -110,8 +110,43 @@ export type ScreenRakeOptions = {
   startFrom?: string;
   /** After raking, rescale so sum(w) matches this total. */
   weightedTotal?: number;
+  /** The typed targets are head counts for the whole population, not shares. */
+  targetsAreCounts?: boolean;
+  /** Scale each variable's shares so they add up to 100%. */
+  forceTo100?: boolean;
+  /** Numeric variables to weight to a total, for example spend. */
+  numericTargets?: NumericTargetRow[];
+  /** Rake separately inside each level of this column (per wave, per sub-sample). */
+  recomputeBy?: string;
   preview?: boolean;
 };
+
+export type NumericTargetRow = { column: string; target: string };
+
+/** Numeric targets as the API takes them: only rows with a column and a finite number. */
+export function numericTargetsBody(rows: NumericTargetRow[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const row of rows) {
+    const column = row.column.trim();
+    const text = row.target.trim().replace(/,/g, '');
+    const value = Number(text);
+    if (!column || !text || !Number.isFinite(value)) continue;
+    out[column] = value;
+  }
+  return out;
+}
+
+/** What the typed targets for one variable add up to, or null when none are filled in. */
+export function targetSum(codes: { code: string; percent: string }[]): number | null {
+  const values = Object.values(targetPercents(codes));
+  if (!values.length) return null;
+  return values.reduce((sum, value) => sum + value, 0);
+}
+
+/** True when shares are off 100 enough to be misread as head counts by the API. */
+export function sharesMissHundred(sum: number | null): boolean {
+  return sum != null && sum > 1.01 && Math.abs(sum - 100) > 1;
+}
 
 /** Body the weighting screen posts to /weights/rake (percents, caps, design weight). */
 export function buildScreenRakeBody(
@@ -123,7 +158,9 @@ export function buildScreenRakeBody(
     const targets = targetPercents(group.codes);
     if (Object.keys(targets).length) categorical[group.column] = targets;
   }
-  if (!Object.keys(categorical).length) return null;
+  const numeric = numericTargetsBody(options.numericTargets || []);
+  if (!Object.keys(categorical).length && !Object.keys(numeric).length) return null;
+  const recomputeBy = (options.recomputeBy || '').trim();
 
   const handling = options.missingHandling || '';
   const missingTargets = Object.fromEntries(
@@ -150,6 +187,84 @@ export function buildScreenRakeBody(
         ? { design_weight_column: startFrom }
         : {}),
     ...(weightedTotal != null && weightedTotal > 0 ? { weighted_total: weightedTotal } : {}),
+    ...(Object.keys(numeric).length ? { numeric_targets: numeric } : {}),
+    ...(options.targetsAreCounts && Object.keys(categorical).length
+      ? { targets_are_counts: true }
+      : {}),
+    ...(options.forceTo100 && !options.targetsAreCounts && Object.keys(categorical).length
+      ? { force_targets_to_100: true }
+      : {}),
+    ...(recomputeBy && Object.keys(categorical).length ? { recompute_by: recomputeBy } : {}),
     ...(options.preview ? { preview: true } : {}),
+  };
+}
+
+/** The other ways to build a weight, each posted to its own route. */
+export type OtherWeightMethod = 'ess' | 'frequency' | 'panel' | 'span';
+
+export function buildCalibrateEssBody(options: {
+  stratum?: string;
+  designWeight?: string;
+}): Record<string, string> {
+  const stratum = (options.stratum || '').trim();
+  const design = (options.designWeight || '').trim();
+  return {
+    ...(stratum ? { stratum_column: stratum } : {}),
+    ...(design ? { design_weight_column: design } : {}),
+  };
+}
+
+export function buildFrequencyBody(options: {
+  column: string;
+  roundCounts?: boolean;
+}): { column: string; round_counts?: boolean } | null {
+  const column = options.column.trim();
+  if (!column) return null;
+  return { column, ...(options.roundCounts ? { round_counts: true } : {}) };
+}
+
+export type PanelMode = 'per_respondent' | 'consistent';
+
+export function buildPanelBody(options: {
+  respondent: string;
+  weightColumn?: string;
+  mode?: PanelMode;
+  total?: string;
+}): Record<string, unknown> | null {
+  const respondent = options.respondent.trim();
+  if (!respondent) return null;
+  const weightColumn = (options.weightColumn || '').trim();
+  const total = Number((options.total || '').replace(/,/g, ''));
+  return {
+    respondent_column: respondent,
+    mode: options.mode || 'per_respondent',
+    ...(weightColumn ? { weight_column: weightColumn } : {}),
+    ...(Number.isFinite(total) && total > 0 ? { total } : {}),
+  };
+}
+
+export function buildSpanBody(options: {
+  column: string;
+  levels?: string[];
+  minimum?: string;
+  maximum?: string;
+  weightColumn?: string;
+  outside?: 'neutral' | 'exclude';
+}): Record<string, unknown> | null {
+  const column = options.column.trim();
+  if (!column) return null;
+  const levels = (options.levels || []).filter(Boolean);
+  const minimum = options.minimum?.trim() ? Number(options.minimum) : NaN;
+  const maximum = options.maximum?.trim() ? Number(options.maximum) : NaN;
+  const hasRange = Number.isFinite(minimum) || Number.isFinite(maximum);
+  if (!levels.length && !hasRange) return null;
+  const weightColumn = (options.weightColumn || '').trim();
+  return {
+    column,
+    ...(levels.length ? { levels } : {}),
+    ...(!levels.length && Number.isFinite(minimum) ? { minimum } : {}),
+    ...(!levels.length && Number.isFinite(maximum) ? { maximum } : {}),
+    ...(weightColumn ? { weight_column: weightColumn } : {}),
+    outside: options.outside || 'neutral',
   };
 }

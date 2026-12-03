@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/rest';
+import { SETUP_FILE_ACCEPT } from '@/lib/accepted-upload-types';
 import { flowJson } from '@/lib/flow-api';
 import {
   TAB_SPEC_TOTAL_ONLY,
@@ -15,7 +16,9 @@ import {
   tabSpecChoices,
   tabSpecConfidenceLabel,
   tabSpecFileLine,
+  tabSpecHeading,
   tabSpecIsMatched,
+  tabSpecNotCarried,
   tabSpecOpenCount,
   tabSpecPickKey,
   tabSpecPickable,
@@ -179,11 +182,14 @@ export function TabSpecDialog({
   open,
   onOpenChange,
   onBuilt,
+  initialFile,
 }: {
   datasetId?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onBuilt?: (result: TabSpecBuildResult) => void;
+  /** A file already chosen elsewhere (a setup file dropped on Sources). Read as soon as the dialog opens. */
+  initialFile?: File | null;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -243,6 +249,15 @@ export function TabSpecDialog({
     }
   }
 
+  const readInitial = useRef<File | null>(null);
+  useEffect(() => {
+    if (!open || !datasetId || !initialFile || readInitial.current === initialFile) return;
+    readInitial.current = initialFile;
+    void readPlan({ file: initialFile });
+    // readPlan only reads state setters and the dataset id.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, datasetId, initialFile]);
+
   async function onFile(file: File | undefined) {
     if (!file) return;
     await readPlan({ file });
@@ -285,14 +300,14 @@ export function TabSpecDialog({
     >
       <DialogContent className="tab-spec-dialog flow-modal" aria-describedby="tab-spec-summary">
         <div className="flow-modal-head">
-          <DialogTitle className="tab-spec-eyebrow">Tables → Build from a spec</DialogTitle>
-          <div className="tab-spec-title">Build tables from your spec</div>
+          <DialogTitle className="tab-spec-eyebrow">{tabSpecHeading(report).eyebrow}</DialogTitle>
+          <div className="tab-spec-title">{tabSpecHeading(report).title}</div>
         </div>
 
         <Input
           ref={fileRef}
           type="file"
-          accept=".xlsx,.xlsm,.xls,.csv,.tsv,.docx"
+          accept={`.xlsx,.xlsm,.xls,.csv,.tsv,.docx,${SETUP_FILE_ACCEPT}`}
           className="hidden"
           disabled={busy || building}
           onChange={e => void onFile(e.target.files?.[0])}
@@ -301,7 +316,10 @@ export function TabSpecDialog({
         <div className="flow-modal-body">
           {!report && !busy ? (
             <div className="tab-spec-file">
-              <span>{fileName || 'Choose an Excel or Word tab plan'}</span>
+              <span>
+                {fileName ||
+                  'Choose an Excel or Word tab plan, or a WinCross, Quantum or SPSS file'}
+              </span>
               <Button
                 type="button"
                 className="tab-spec-choose"
@@ -401,6 +419,15 @@ export function TabSpecDialog({
                     />
                   ))
                 : null}
+
+              {tabSpecNotCarried(report).length ? (
+                <div className="tab-spec-not-carried" role="note">
+                  <strong>Not carried across</strong>
+                  {tabSpecNotCarried(report).map((line, position) => (
+                    <span key={`${position}-${line}`}>{line}</span>
+                  ))}
+                </div>
+              ) : null}
 
               {(report.ignored_columns || []).length ? (
                 <p className="tab-spec-reason">

@@ -75,6 +75,19 @@ export const FULL_BASELINE_CONTRACT: BaselineContractCase[] = [
     expected: 'tool_or_clarify',
     description: 'A question about a style is not a switch',
   },
+  {
+    prompt: 'run a chi-square of satisfaction by region in APA 7 style',
+    mode: 'agent',
+    expected: 'run_analysis',
+    description:
+      'An analysis ask that names a style still runs; the style only changes how it prints',
+  },
+  {
+    prompt: 'show the correlation between age and income, Harvard format',
+    mode: 'agent',
+    expected: 'run_analysis',
+    description: 'A verb such as "show" next to a style name is not a switch when an ask remains',
+  },
   // Category 2
   { prompt: 'Hello', mode: 'agent', expected: 'ask_clarifying_question', baselineGate: 'tutor' },
   {

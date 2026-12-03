@@ -140,6 +140,7 @@ import { FlowNotebook } from '@/components/flow/notebook-panel';
 import { AnovaModal } from '@/components/flow/anova-modal';
 import { MergeSmallAnswersDialog } from '@/components/flow/merge-small-answers-dialog';
 import { DataChecksDialog } from '@/components/flow/data-checks-dialog';
+import { NewVariableDialog } from '@/components/flow/new-variable-dialog';
 import { ReportEditor } from '@/components/flow/report-editor';
 import { ReportOutputs, ReportPaneSwitch } from '@/components/flow/report-outputs';
 import {
@@ -159,7 +160,12 @@ import {
 import { FindReplaceDialog } from '@/components/flow/find-replace-dialog';
 import { VersionHistoryDialog } from '@/components/flow/version-history-dialog';
 import { RecipeEditorDialog } from '@/components/flow/recipe-editor-dialog';
-import { recipeOpsFromRuns, recipeRunMessage } from '@/lib/recipe-instructions';
+import {
+  composerRecipeOptions,
+  recipeOpsFromRuns,
+  recipeRunMessage,
+  recipeSentLabels,
+} from '@/lib/recipe-instructions';
 import { ProjectPresenceAvatars, useProjectPresence } from '@/components/flow/project-presence';
 import {
   documentStyled,
@@ -182,6 +188,8 @@ import {
 import { documentFromPins, reportDocumentForApi } from '@/lib/report-document';
 import { SettingsScreen } from '@/components/flow/settings-screen';
 import { FiltersPanel, type FlowFilter } from '@/components/flow/filters-panel';
+import { SourceStrip } from '@/components/flow/source-strip';
+import { findSourceColumn } from '@/components/flow/source-strip-logic';
 import { describeFilters } from '@/components/flow/filters-panel-logic';
 import { CodingReview } from '@/components/flow/coding-review';
 import { shouldAdoptCodingVersion } from '@/components/flow/coding-versions';
@@ -2861,9 +2869,15 @@ function EmptyChat({
   attachError,
   datasetId,
   projectHref,
+  recipes,
+  recipePick,
+  onRecipePick,
 }: {
   file?: DatasetRow;
   ready: boolean;
+  recipes?: FlowRecipe[] | null;
+  recipePick?: string | null;
+  onRecipePick?: (recipeId: string | null) => void;
   datasetId?: string;
   projectHref: string;
   question: string;
@@ -2958,6 +2972,16 @@ function EmptyChat({
               onAttach={onAttach}
               onRemoveAttachment={onRemoveAttachment}
               attachError={attachError}
+              sentWith={recipeSentLabels(recipes, recipePick)}
+              recipePicker={
+                onRecipePick
+                  ? {
+                      recipes: composerRecipeOptions(recipes),
+                      selectedId: recipePick ?? null,
+                      onChange: onRecipePick,
+                    }
+                  : null
+              }
             />
             <div className="chat-sources">
               <span>Can also read</span>
@@ -3115,6 +3139,8 @@ function ChatScreen({
     setMode,
     send,
     sendWithRecipe,
+    recipePick,
+    setRecipePick,
     attachments,
     setAttachments,
     attachError,
@@ -3525,6 +3551,7 @@ function ChatScreen({
             <AgentThreadColumn
               thread={thread}
               projectHref={projectHref}
+              recipes={recipes}
               placeholder={
                 asker
                   ? 'Ask about reach, profiles or comparisons…'
@@ -3649,6 +3676,8 @@ function ChatScreen({
                       projectId={chatProjectId || undefined}
                       duplication={resultView.duplication}
                       audience={resultView.audience}
+                      outputStyle={outputStyle}
+                      metrics={resultView.metrics}
                     />
                   ) : (
                     <>
@@ -3824,6 +3853,9 @@ function ChatScreen({
             setAttachments(current => current.filter(item => item.filename !== filename))
           }
           attachError={attachError}
+          recipes={recipes}
+          recipePick={recipePick}
+          onRecipePick={setRecipePick}
         />
       )}
     </div>
@@ -3975,6 +4007,7 @@ function ResponsesScreen({
     label: string;
   } | null>(null);
   const [dataChecksOpen, setDataChecksOpen] = useState(false);
+  const [newVariableOpen, setNewVariableOpen] = useState(false);
   const [columnCounts, setColumnCounts] = useState<Record<string, FileWideColumnPage>>({});
   const fileWideLoadedKeys = useRef(new Set<string>());
   const [columnDeps, setColumnDeps] = useState<ColumnDependencies | null>(null);
@@ -4201,6 +4234,7 @@ function ResponsesScreen({
       })
       .catch(err => setSheetNote(err instanceof Error ? err.message : 'The row was not deleted.'));
   };
+  const sourceColumn = findSourceColumn(columns);
   const columnMeta = (name: string) =>
     columns.find(column => column.name === name || column.label === name);
   const fieldAt = (index: number, header: string) =>
@@ -4675,6 +4709,15 @@ function ResponsesScreen({
               >
                 Check data
               </Button>
+              <Button
+                className={surveyCell ? 'flow-btn hidden' : 'flow-btn'}
+                type="button"
+                data-active={newVariableOpen || undefined}
+                disabled={!datasetId}
+                onClick={() => setNewVariableOpen(true)}
+              >
+                New variable
+              </Button>
               <ChoiceSelect
                 className="flow-input tables-weight"
                 aria-label="Sheet weight"
@@ -4730,6 +4773,18 @@ function ResponsesScreen({
             </>
           )}
         </div>
+        {sourceColumn && datasetId && tab === 'sheet' ? (
+          <SourceStrip
+            datasetId={datasetId}
+            column={sourceColumn}
+            label="Source file"
+            filters={filters}
+            onChange={next => {
+              setFilters(next);
+              setPageOffset(0);
+            }}
+          />
+        ) : null}
         {filters.length ? (
           <div className="sheet-toolbar sheet-filter-bar">
             <span>
@@ -5562,6 +5617,13 @@ function ResponsesScreen({
           }}
         />
       ) : null}
+      <NewVariableDialog
+        datasetId={datasetId || undefined}
+        questions={columns.filter(column => !isInternalColumn(column.name))}
+        open={newVariableOpen}
+        onOpenChange={setNewVariableOpen}
+        onApplied={(nextId, note) => adoptVersion(datasetId || '', nextId, note)}
+      />
       <DataChecksDialog
         datasetId={datasetId || undefined}
         open={dataChecksOpen}

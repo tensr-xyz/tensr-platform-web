@@ -94,4 +94,68 @@ describe('Analyse this survey', () => {
       deck: true,
     });
   });
+
+  it.each([
+    [{ finding_pages: 5, reused_pages: 0 }, 5],
+    [{ finding_pages: 0, reused_pages: 2 }, 2],
+    [{ finding_pages: 1, reused_pages: 1 }, 2],
+  ])('links to the Report when key findings landed pages: %j', async (report, n) => {
+    mockedFlowJson.mockResolvedValueOnce(proposalFor(['A', 'B'], ['G'], 80));
+    mockedFlowJson.mockResolvedValueOnce({
+      ok: true,
+      results: [
+        { procedure: 'banner_table', ok: true, run_id: 'r2', summary: { line: 'Built' } },
+        {
+          procedure: 'key_findings',
+          ok: true,
+          run_id: 'r3',
+          n_findings: n,
+          report,
+          summary: { line: `${n} findings with a chart and a lead each` },
+        },
+      ],
+      pending: [{ procedure: 'code_open_text' }],
+    });
+    render(
+      <SurveyAnalysisChat
+        datasetId="ds-3"
+        fileName="f.csv"
+        projectHref="/flow/p/9"
+        onAsk={jest.fn()}
+      />
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Run analysis' }));
+    const link = await screen.findByRole('link', { name: 'Open the Report' });
+    expect(link.getAttribute('href')).toBe('/flow/p/9/report?pane=slides');
+    expect(screen.getByText(new RegExp(`${n} findings with a chart`))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Write the key findings' })).toBeNull();
+  });
+
+  it('shows no Report link when nothing landed', async () => {
+    mockedFlowJson.mockResolvedValueOnce(proposalFor(['A'], ['G'], 40));
+    mockedFlowJson.mockResolvedValueOnce({
+      ok: true,
+      results: [
+        {
+          procedure: 'key_findings',
+          ok: true,
+          n_findings: 0,
+          report: { finding_pages: 0, reused_pages: 0 },
+          summary: { line: 'No difference between groups was big enough to report.' },
+        },
+      ],
+      pending: [],
+    });
+    render(
+      <SurveyAnalysisChat
+        datasetId="ds-4"
+        fileName="f.csv"
+        projectHref="/flow/p/9"
+        onAsk={jest.fn()}
+      />
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Run analysis' }));
+    await screen.findByText(/big enough to report/);
+    expect(screen.queryByRole('link', { name: 'Open the Report' })).toBeNull();
+  });
 });

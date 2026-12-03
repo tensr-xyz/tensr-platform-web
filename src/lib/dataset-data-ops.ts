@@ -247,12 +247,27 @@ export type CreateVariablesOperation =
   | 'standardize'
   | 'rank'
   | 'unit_interval'
-  | 'case_shares';
+  | 'case_shares'
+  | 'set_missing'
+  | 'cap'
+  | 'midpoints'
+  | 'top_k'
+  | 'bottom_k'
+  | 'first_value'
+  | 'last_value'
+  | 'count_selected'
+  | 'one_of'
+  | 'combinations'
+  | 'date_period'
+  | 'date_contrast'
+  | 'date_shift';
 
 export type CreateVariablesScope = 'variable' | 'case';
 
 export type CreateVariablesResult = DerivedDatasetResult & {
   created_columns?: string[];
+  created?: { name: string; label: string }[];
+  notes?: string[];
 };
 
 /** Log/sqrt copies, within-case or within-variable scaling, and case-level shares. */
@@ -263,6 +278,19 @@ export function createDatasetVariables(
     operation: CreateVariablesOperation;
     scope?: CreateVariablesScope;
     suffix?: string | null;
+    label?: string;
+    above?: number;
+    below?: number;
+    high?: number;
+    low?: number;
+    k?: number;
+    period?: string;
+    week_start?: string;
+    year_start_month?: string;
+    ranges?: { label?: string; start?: string; end?: string }[];
+    amount?: number;
+    unit?: string;
+    to_timezone?: string;
   },
   token?: string | null
 ) {

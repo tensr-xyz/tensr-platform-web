@@ -743,6 +743,8 @@ export function chartFromBannerSeries(
     valueColumn?: string;
     accent?: string;
     muted?: string;
+    /** Names the answers axis (the question) on single-column charts. */
+    axisLabel?: string;
   }
 ): AnalysisReportChart | null {
   if (!series.length) return null;
@@ -845,6 +847,35 @@ export function chartFromBannerSeries(
       data_labels: true,
       ...(significance_note ? { significance_note } : {}),
     };
+  }
+
+  // One banner column (e.g. only Total): the answers are the categories and
+  // there is a single series, so bars share one colour and the axis names them.
+  // Stacked kinds keep the answers as segments of one bar.
+  const answersOnAxis =
+    series.every(row => row.values.length === 1) &&
+    (kind === 'bar' || kind === 'horizontal' || kind === 'line' || kind === 'area');
+  if (answersOnAxis) {
+    const column = series[0]!.values[0]!.name;
+    const answers = series.map(row => row.label);
+    const letters = series.map(row => row.values[0]?.letter?.trim() || '');
+    const single = [
+      {
+        name: column || y_label,
+        values: series.map(row => row.values[0]?.value ?? 0),
+        ...(letters.some(Boolean) ? { letters } : {}),
+      },
+    ];
+    const axisLabel = opts?.axisLabel?.trim() || '';
+    return {
+      kind: kind === 'bar' ? 'bar_grouped' : kind === 'horizontal' ? 'bar_horizontal' : kind,
+      title,
+      x_label: kind === 'horizontal' ? y_label : axisLabel,
+      y_label: kind === 'horizontal' ? axisLabel : y_label,
+      categories: answers,
+      series: single,
+      ...(significance_note ? { significance_note } : {}),
+    } as AnalysisReportChart;
   }
 
   const categories = series[0]!.values.map(item => item.name);

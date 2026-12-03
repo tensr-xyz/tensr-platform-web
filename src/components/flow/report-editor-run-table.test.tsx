@@ -1,0 +1,180 @@
+import type { ReactElement } from 'react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { flowJson } from '@/lib/flow-api';
+import { fetchAnalysisRun } from '@/lib/analysis-runs';
+import { runDocument } from '@/components/flow/run-document';
+import { ReportEditor } from './report-editor';
+
+jest.mock('@/lib/flow-api', () => ({ flowJson: jest.fn() }));
+jest.mock('@/lib/analysis-runs', () => ({ fetchAnalysisRun: jest.fn() }));
+
+let runTables: Array<{ title: string; columns: string[]; rows: string[][] }> = [];
+jest.mock('@/components/flow/run-document', () => ({
+  ...jest.requireActual('@/components/flow/run-document'),
+  runDocument: jest.fn(),
+}));
+
+const mockedFetchRun = fetchAnalysisRun as jest.MockedFunction<typeof fetchAnalysisRun>;
+const mockedRunDocument = runDocument as jest.MockedFunction<typeof runDocument>;
+const mockedFlowJson = flowJson as jest.MockedFunction<typeof flowJson>;
+
+function documentWithRunTable() {
+  return {
+    ok: true,
+    has_document: true,
+    document: {
+      pages: [
+        {
+          id: 'page-a',
+          title: 'Finding',
+          layout_id: 'title_and_content',
+          objects: [
+            {
+              id: 'table-run',
+              kind: 'table',
+              run_id: 'run-1',
+              frame: { x: 0.08, y: 0.2, w: 0.84, h: 0.5 },
+              table_style: { preset: 'default' },
+              table_rules: [],
+              table_edits: {},
+              z_index: 1,
+            },
+          ],
+        },
+      ],
+      default_labels: { net: 'NET', total: 'Total' },
+    },
+  };
+}
+
+function renderEditor(ui: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+}
+
+const rowLabels = () =>
+  Array.from(document.querySelectorAll('tr[data-row-id] td:first-child')).map(
+    cell => cell.textContent
+  );
+
+describe.each([
+  {
+    name: 'shares by region',
+    tables: [
+      {
+        title: 'Satisfaction by region',
+        columns: ['', 'North', 'South'],
+        rows: [
+          ['Satisfied', '55.0%', '20.5%'],
+          ['Neutral', '25.0%', '30.0%'],
+          ['Dissatisfied', '20.0%', '49.5%'],
+        ],
+      },
+    ],
+    first: 'Satisfied',
+    second: 'Neutral',
+  },
+  {
+    name: 'means by wave',
+    tables: [
+      {
+        title: 'Rating by wave',
+        columns: ['', 'Wave 1', 'Wave 2'],
+        rows: [
+          ['Taste', '6.1', '7.4'],
+          ['Price', '8.2', '5.0'],
+          ['Packaging', '7.7', '7.9'],
+          ['Delivery', '4.0', '6.5'],
+        ],
+      },
+    ],
+    first: 'Taste',
+    second: 'Price',
+  },
+  {
+    name: 'one value column',
+    tables: [
+      {
+        title: 'Brand use',
+        columns: ['', 'Share'],
+        rows: [
+          ['Brand A', '40%'],
+          ['Brand B', '35%'],
+        ],
+      },
+    ],
+    first: 'Brand A',
+    second: 'Brand B',
+  },
+])('a table added from an analysis result ($name)', ({ tables, first, second }) => {
+  beforeEach(() => {
+    runTables = tables;
+    mockedFetchRun.mockResolvedValue({ op: 'crosstab', result: {}, report: {} } as never);
+    mockedRunDocument.mockImplementation(
+      () => ({ title: 'Result', summary: '', tables: runTables }) as never
+    );
+    mockedFlowJson.mockImplementation((async (path: string, init?: { method?: string }) => {
+      if (String(path).includes('/report/document') && (!init?.method || init.method === 'GET')) {
+        return documentWithRunTable();
+      }
+      if (init?.method === 'PUT') return { ok: true };
+      if (/\/datasets\/[^/]+\/tables$/.test(String(path))) return { ok: true, specs: [] };
+      return { ok: true };
+    }) as unknown as typeof flowJson);
+  });
+
+  it('opens row actions on right-click and renames, moves and hides rows', async () => {
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    const firstCell = await screen.findByText(first);
+
+    fireEvent.contextMenu(firstCell);
+    const menu = await screen.findByRole('menu', { name: 'Row actions' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Rename' }));
+    fireEvent.change(within(menu).getByLabelText('New row label'), {
+      target: { value: 'Renamed row' },
+    });
+    fireEvent.click(within(menu).getByRole('button', { name: 'Save label' }));
+    expect(await screen.findByText('Renamed row')).toBeTruthy();
+
+    fireEvent.contextMenu(screen.getByText(second));
+    fireEvent.click(
+      within(await screen.findByRole('menu', { name: 'Row actions' })).getByRole('menuitem', {
+        name: 'Move up',
+      })
+    );
+    await waitFor(() => expect(rowLabels()[0]).toBe(second));
+
+    fireEvent.contextMenu(screen.getByText(second));
+    fireEvent.click(
+      within(await screen.findByRole('menu', { name: 'Row actions' })).getByRole('menuitem', {
+        name: 'Hide row',
+      })
+    );
+    await waitFor(() => expect(rowLabels()).not.toContain(second));
+  });
+
+  it('opens column actions on a column heading and sorts rows by it', async () => {
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    const heading = await screen.findByText(tables[0]!.columns[1]!);
+    fireEvent.contextMenu(heading);
+    fireEvent.click(
+      within(await screen.findByRole('menu', { name: 'Column actions' })).getByRole('menuitem', {
+        name: 'Sort by this column, low to high',
+      })
+    );
+    const inspector = screen.getByLabelText('Object inspector');
+    expect(
+      await within(inspector).findByRole('button', {
+        name: `Sort rows by ${tables[0]!.columns[1]} (low to high)`,
+      })
+    ).toBeTruthy();
+  });
+
+  it('names the source as this analysis result instead of leaving the picker blank', async () => {
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    fireEvent.click(await screen.findByText(first));
+    const inspector = screen.getByLabelText('Object inspector');
+    expect(await within(inspector).findByText('This analysis result')).toBeTruthy();
+  });
+});

@@ -17,6 +17,7 @@ import {
   sectionNames,
   shortcutFor,
   significanceScoreFromBook,
+  toggleSectionCollapsed,
   stepZoom,
   toggleSelection,
 } from '@/lib/report-canvas';
@@ -188,6 +189,31 @@ describe('zoom', () => {
     expect(fitPageWidth({ width: 600, height: 1400 })).toBe(544);
     expect(fitPageWidth({ width: 10, height: 10 })).toBe(120);
   });
+
+  it.each([
+    // A stage whose box grows with the page must not read its own growth as room.
+    {
+      stage: { width: 3000, height: 5000 },
+      viewport: { width: 1400, height: 800 },
+      expected: 1384,
+    },
+    {
+      stage: { width: 2400, height: 2400 },
+      viewport: { width: 2400, height: 700 },
+      expected: Math.floor(684 * (16 / 9)),
+    },
+    { stage: { width: 900, height: 600 }, viewport: { width: 1920, height: 1080 }, expected: 884 },
+  ])('caps the fit to the window: $stage', ({ stage, viewport, expected }) => {
+    expect(fitPageWidth(stage, { padding: 16, viewport })).toBe(expected);
+  });
+
+  it.each([
+    { stage: { width: 6000, height: 6000 }, viewport: null },
+    { stage: { width: 4000, height: 9000 }, viewport: { width: 5000, height: 9000 } },
+    { stage: { width: 3300, height: 3300 }, viewport: undefined },
+  ])('never fits larger than the biggest zoom stop: $stage', ({ stage, viewport }) => {
+    expect(fitPageWidth(stage, { padding: 16, viewport })).toBe(1640);
+  });
 });
 
 describe('image addresses', () => {
@@ -321,6 +347,39 @@ describe('page order and sections', () => {
     ).toEqual(['A', '# One (2)', 'B', 'C', '# Two (1)', 'D']);
     expect(sectionNames(doc.pages)).toEqual(['One', 'Two']);
     expect(pageTreeRows([])).toEqual([]);
+  });
+
+  it.each([
+    {
+      sections: ['One', 'One', 'Two', null],
+      collapsed: ['One'],
+      expected: ['# One (2) closed', '# Two (1) open', 'C', 'D'],
+    },
+    {
+      sections: ['One', 'Two', 'Two', 'Two'],
+      collapsed: ['Two', 'Missing'],
+      expected: ['# One (1) open', 'A', '# Two (3) closed'],
+    },
+    { sections: [null, null, null, null], collapsed: ['One'], expected: ['A', 'B', 'C', 'D'] },
+  ])(
+    'leaves out the pages of a collapsed section: $collapsed',
+    ({ sections, collapsed, expected }) => {
+      const doc = docWithPages(['A', 'B', 'C', 'D'], sections);
+      const rows = pageTreeRows(doc.pages, undefined, collapsed);
+      expect(
+        rows.map(row =>
+          row.type === 'section'
+            ? `# ${row.section} (${row.pageCount}) ${row.collapsed ? 'closed' : 'open'}`
+            : row.page.title
+        )
+      ).toEqual(expected);
+    }
+  );
+
+  it('toggles a section open and closed without touching the others', () => {
+    expect(toggleSectionCollapsed([], 'One')).toEqual(['One']);
+    expect(toggleSectionCollapsed(['One', 'Two'], 'One')).toEqual(['Two']);
+    expect(toggleSectionCollapsed(['Two'], 'Three')).toEqual(['Two', 'Three']);
   });
 
   it('keeps the original page number on filtered rows', () => {

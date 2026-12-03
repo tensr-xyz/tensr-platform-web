@@ -1,7 +1,9 @@
 import {
   applyReportRefilter,
   formatShareUpdated,
+  hiddenRunNotices,
   isEmbeddedOpen,
+  viewerBaseLabel,
   relativeTimeLabel,
   shareUsageLabel,
   publicShareEmbedSnippet,
@@ -144,5 +146,41 @@ describe('shareUsageLabel', () => {
     [{ opens: 4, embedded_opens: 90 }, 'Opened 4 times · 4 embedded'],
   ])('summarises %p', (usage, expected) => {
     expect(shareUsageLabel(usage, now)).toBe(expected);
+  });
+});
+
+describe('hiddenRunNotices', () => {
+  const report = {
+    pages: [],
+    runs: { a: { title: 'Awareness by brand' }, b: { title: '  ' }, c: {} },
+  };
+
+  it.each([
+    {
+      hidden: { a: 'Too few' },
+      expected: { a: { title: 'Awareness by brand', reason: 'Too few' } },
+    },
+    {
+      hidden: { b: 'Fewer than 30' },
+      expected: { b: { title: 'This output', reason: 'Fewer than 30' } },
+    },
+    { hidden: { zzz: 'Gone' }, expected: { zzz: { title: 'This output', reason: 'Gone' } } },
+    { hidden: undefined, expected: {} },
+  ])('names each hidden output with its reason', ({ hidden, expected }) => {
+    expect(hiddenRunNotices(report, hidden)).toEqual(expected);
+  });
+});
+
+describe('viewerBaseLabel', () => {
+  it.each([
+    [{ viewer_filter: { base_n: 412 } }, 'Base: 412 respondents'],
+    [{ viewer_filter: { base_n: 12034 } }, 'Base: 12,034 respondents'],
+    [{ viewer_filter: { base_n: 31.4 } }, 'Base: 31 respondents'],
+    [{ viewer_filter: { base_n: 0 } }, ''],
+    [{ viewer_filter: {} }, ''],
+    [{}, ''],
+    [undefined, ''],
+  ])('reads the base from %j', (run, expected) => {
+    expect(viewerBaseLabel(run as Record<string, unknown> | undefined)).toBe(expected);
   });
 });

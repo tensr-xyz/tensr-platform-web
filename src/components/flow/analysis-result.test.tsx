@@ -114,3 +114,88 @@ describe('export menu for Can ask members', () => {
     expect(screen.getByRole('menuitem', { name: /Add to a deck/ })).toBeTruthy();
   });
 });
+
+describe('a result prints in the chosen academic style (TEN-251)', () => {
+  const crosstab = (columns: string[], rows: string[][], title = 'Satisfaction by group') => [
+    { title, columns, rows },
+  ];
+  const association = [
+    { label: 'χ²', value: '12.50' },
+    { label: 'df', value: '3' },
+    { label: 'p-value', value: '0.006' },
+    { label: 'N', value: '480' },
+  ];
+
+  it.each([
+    ['apa7', '.006', 'χ²(3, N = 480) = 12.50, p = .006', 'horizontal', 'Table 1'],
+    ['harvard', '0.006', 'χ²(3, N = 480) = 12.50, p = 0.006', 'horizontal', 'Table 1:'],
+    ['mla', '0.006', 'χ²(3, N = 480) = 12.50, p = 0.006', 'horizontal', 'Table 1.'],
+    ['spss', '.006', 'Sig. (2-tailed)', 'grid', 'Satisfaction by group'],
+  ])(
+    '%s: p cells, the reported result and the table rules',
+    (style, p, reported, rules, caption) => {
+      const { container } = render(
+        <AnalysisResult
+          outputStyle={style as 'apa7'}
+          metrics={association}
+          tables={crosstab(
+            ['Group', 'n', 'p-value'],
+            [
+              ['North', '120', '0.006'],
+              ['South', '360', '0.0061'],
+            ]
+          )}
+        />
+      );
+      expect(screen.getAllByRole('cell', { name: p }).length).toBeGreaterThan(0);
+      expect(screen.getByTestId('analysis-reported').textContent).toContain(reported);
+      expect(container.querySelector('section')?.getAttribute('data-rules')).toBe(rules);
+      expect(container.querySelector('h3')?.textContent).toContain(caption);
+    }
+  );
+
+  it('italicises statistic symbols in the heading row for styles that do', () => {
+    const { container, rerender } = render(
+      <AnalysisResult
+        outputStyle="apa7"
+        tables={crosstab(['Group', 'n', 'M', 'SD'], [['North', '12', '4.1', '0.9']])}
+      />
+    );
+    expect(container.querySelectorAll('th i').length).toBe(3);
+    rerender(
+      <AnalysisResult
+        outputStyle="spss"
+        tables={crosstab(['Group', 'n', 'M', 'SD'], [['North', '12', '4.1', '0.9']])}
+      />
+    );
+    expect(container.querySelectorAll('th i').length).toBe(0);
+  });
+
+  it('writes no result sentence when the run has no test statistic', () => {
+    render(
+      <AnalysisResult
+        outputStyle="apa7"
+        metrics={[{ label: 'Respondents', value: '480' }]}
+        tables={crosstab(['Group', 'n'], [['North', '120']])}
+      />
+    );
+    expect(screen.queryByTestId('analysis-reported')).toBeNull();
+  });
+
+  it('follows the project style when none is passed, with no re-run', () => {
+    window.localStorage.setItem(
+      'tensr.outputStyle',
+      JSON.stringify({ projects: { p9: 'harvard' } })
+    );
+    render(
+      <AnalysisResult
+        projectId="p9"
+        metrics={association}
+        tables={crosstab(['Group', 'p'], [['North', '.006']])}
+      />
+    );
+    expect(screen.getByTestId('analysis-reported').textContent).toContain('p = 0.006');
+    expect(screen.getByRole('cell', { name: '0.006' })).toBeTruthy();
+    window.localStorage.clear();
+  });
+});

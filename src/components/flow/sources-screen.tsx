@@ -19,11 +19,16 @@ import { datasetRowId, WeightPanel } from '@/components/flow/survey-screens';
 import { moveDatasetToProject } from '@/components/flow/move-dataset';
 import { StackWaves } from '@/components/flow/stack-waves';
 import { JoinFiles } from '@/components/flow/join-files';
+import { CopyFromProject } from '@/components/flow/copy-from-project';
+import { mergeSourceChoices } from '@/lib/project-merge';
 import { DatasetMenu } from '@/components/flow/dataset-actions';
 import {
   ACCEPTED_UPLOAD_ACCEPT,
   ACCEPTED_UPLOAD_SHORT_LABEL,
+  SETUP_FILE_ACCEPT,
   isAcceptedUploadExtension,
+  isSetupFileName,
+  setupFileNeedsDataMessage,
   uploadRejectionMessage,
 } from '@/lib/accepted-upload-types';
 import { importNoteFrom, type ImportNote } from '@/lib/import-note';
@@ -31,6 +36,7 @@ import { ImportNoteCard } from '@/components/flow/import-note-card';
 import {
   exportDatasetFormat,
   exportDatasetSavAndSps,
+  exportDatasetScripts,
   exportStemFromVersion,
 } from '@/lib/dataset-data-export';
 import { flowJson, type FlowProject } from '@/lib/flow-api';
@@ -39,10 +45,13 @@ import {
   pendingUploadPrep,
   skipUploadPrep,
   uploadDatasetFile,
+  UploadTooLargeError,
 } from '@/lib/upload-dataset';
 import { UploadPrepCard } from '@/components/flow/upload-prep-card';
+import { UploadLimitCard, UploadProgressCard } from '@/components/flow/upload-progress-card';
 import type { PrepProposal } from '@/components/flow/upload-prep';
 import { ResponseQualityPanel } from '@/components/flow/response-quality-panel';
+import { TabSpecDialog } from '@/components/flow/tab-spec-dialog';
 import { ConnectSurveyDialog } from '@/components/flow/connect-survey-dialog';
 import { RefreshSurveyDialog } from '@/components/flow/refresh-survey-dialog';
 import { connectorLabel } from '@/lib/survey-connectors';
@@ -321,12 +330,20 @@ export function SourcesScreen({
   const [addOpen, setAddOpen] = useState(false);
   const [stackOpen, setStackOpen] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
+  const [copyOpen, setCopyOpen] = useState(false);
   const [weightOpen, setWeightOpen] = useState(false);
   const [qualityOpen, setQualityOpen] = useState(false);
   const [docName, setDocName] = useState('');
   const [docKind, setDocKind] = useState('brief');
   const [docText, setDocText] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState<{
+    name: string;
+    size: number;
+    pct: number;
+    resumedFraction?: number;
+  } | null>(null);
+  const [overLimit, setOverLimit] = useState<{ name: string; message: string } | null>(null);
   const [olderOpen, setOlderOpen] = useState(false);
   const [connectOpen, setConnectOpen] = useState(false);
   const [connectMode, setConnectMode] = useState<'platform' | 'request'>('platform');
@@ -339,6 +356,8 @@ export function SourcesScreen({
   const [refreshingLink, setRefreshingLink] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [importNote, setImportNote] = useState<{ fileName: string; note: ImportNote } | null>(null);
+  const [setupFile, setSetupFile] = useState<File | null>(null);
+  const [setupNote, setSetupNote] = useState('');
   const [preparing, setPreparing] = useState(false);
   const [proposal, setProposal] = useState<{ id: string; prep: PrepProposal } | null>(null);
   const activeId = project?.active_dataset_id || '';
@@ -390,6 +409,17 @@ export function SourcesScreen({
   };
 
   const upload = (file: File) => {
+    // A WinCross job, Quantum axis or SPSS syntax holds tables, not responses: read it against the open file.
+    if (isSetupFileName(file.name)) {
+      if (!activeId) {
+        setError(setupFileNeedsDataMessage(file.name));
+        return;
+      }
+      setError(null);
+      setSetupNote('');
+      setSetupFile(file);
+      return;
+    }
     if (!isAcceptedUploadExtension(file.name)) {
       setError(uploadRejectionMessage(file.name));
       return;
@@ -401,8 +431,17 @@ export function SourcesScreen({
     }
     setUploading(true);
     setError(null);
+    setOverLimit(null);
     setImportNote(null);
-    void uploadDatasetFile(file, token, 'workspace')
+    setProgress({ name: file.name, size: file.size, pct: 5 });
+    void uploadDatasetFile(file, token, 'workspace', (pct, info) =>
+      setProgress(prev => ({
+        name: file.name,
+        size: file.size,
+        pct: Math.max(prev?.pct ?? 0, pct),
+        resumedFraction: info?.resumedFraction ?? prev?.resumedFraction,
+      }))
+    )
       .then(result => {
         const note = importNoteFrom(result.import_note);
         if (note) setImportNote({ fileName: file.name, note });
@@ -413,8 +452,17 @@ export function SourcesScreen({
         return moveDatasetToProject(projectId, result.dataset_id);
       })
       .then(() => onChanged())
-      .catch(err => setError(err instanceof Error ? err.message : 'The file did not upload.'))
-      .finally(() => setUploading(false));
+      .catch(err => {
+        if (err instanceof UploadTooLargeError) {
+          setOverLimit({ name: file.name, message: err.message });
+          return;
+        }
+        setError(err instanceof Error ? err.message : 'The file did not upload.');
+      })
+      .finally(() => {
+        setUploading(false);
+        setProgress(null);
+      });
   };
 
   const refreshLink = async (target: SourceFile) => {
@@ -545,9 +593,19 @@ export function SourcesScreen({
             Export as Excel (.xlsx)
           </DropdownMenuItem>
           <DropdownMenuItem
+            onSelect={() =>
+              exportFile(file, () => exportDatasetFormat(id, stem, 'xlsx', { values: 'labels' }))
+            }
+          >
+            Export as Excel (labels, to read)
+          </DropdownMenuItem>
+          <DropdownMenuItem
             onSelect={() => exportFile(file, () => exportDatasetFormat(id, stem, 'dta'))}
           >
             Export as Stata (.dta)
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => exportFile(file, () => exportDatasetScripts(id, stem))}>
+            Export steps as R, Python and SPSS scripts
           </DropdownMenuItem>
         </DatasetMenu>
       </div>
@@ -590,7 +648,7 @@ export function SourcesScreen({
             ref={fileInput}
             className="sources-file-input"
             type="file"
-            accept={ACCEPTED_UPLOAD_ACCEPT}
+            accept={`${ACCEPTED_UPLOAD_ACCEPT},${SETUP_FILE_ACCEPT}`}
             aria-label="Upload file"
             onChange={event => {
               const file = event.target.files?.[0];
@@ -676,6 +734,24 @@ export function SourcesScreen({
               if (bearer) void skipUploadPrep(proposal.id, bearer);
               setProposal(null);
             }}
+          />
+        ) : null}
+
+        {progress ? (
+          <UploadProgressCard
+            fileName={progress.name}
+            mark={fileMark(progress.name)}
+            size={progress.size}
+            pct={progress.pct}
+            resumedFraction={progress.resumedFraction}
+          />
+        ) : null}
+        {overLimit ? (
+          <UploadLimitCard
+            fileName={overLimit.name}
+            mark={fileMark(overLimit.name)}
+            message={overLimit.message}
+            onDismiss={() => setOverLimit(null)}
           />
         ) : null}
 
@@ -777,7 +853,7 @@ export function SourcesScreen({
             ref={fileInput}
             className="sources-file-input"
             type="file"
-            accept={ACCEPTED_UPLOAD_ACCEPT}
+            accept={`${ACCEPTED_UPLOAD_ACCEPT},${SETUP_FILE_ACCEPT}`}
             aria-label="Upload file"
             onChange={event => {
               const file = event.target.files?.[0];
@@ -786,6 +862,12 @@ export function SourcesScreen({
             }}
           />
         </div>
+
+        {setupNote ? (
+          <p className="flow-muted" role="status">
+            {setupNote}
+          </p>
+        ) : null}
 
         {importNote ? (
           <ImportNoteCard
@@ -819,6 +901,11 @@ export function SourcesScreen({
                     >
                       Weight this file
                     </Button>
+                    {mergeSourceChoices(projectNames, projectId).length ? (
+                      <Button className="flow-btn" type="button" onClick={() => setCopyOpen(true)}>
+                        Copy from another project
+                      </Button>
+                    ) : null}
                   </>
                 ) : null}
                 {files.length >= 2 ? (
@@ -1095,6 +1182,19 @@ export function SourcesScreen({
         </DialogContent>
       </Dialog>
 
+      <Dialog open={copyOpen} onOpenChange={setCopyOpen}>
+        <DialogContent className="sources-copy-dialog">
+          <CopyFromProject
+            projectId={projectId}
+            projectName={project?.name || ''}
+            projectNames={projectNames}
+            activeDatasetId={activeId}
+            onChanged={onChanged}
+            onDone={() => setCopyOpen(false)}
+          />
+        </DialogContent>
+      </Dialog>
+
       {weightOpen && activeId ? (
         <WeightPanel
           datasetId={activeId}
@@ -1122,6 +1222,24 @@ export function SourcesScreen({
           }}
         />
       ) : null}
+
+      <TabSpecDialog
+        datasetId={activeId || undefined}
+        open={Boolean(setupFile)}
+        initialFile={setupFile}
+        onOpenChange={next => {
+          if (!next) setSetupFile(null);
+        }}
+        onBuilt={result => {
+          const built = result.n_built ?? 0;
+          setSetupNote(
+            built === 1
+              ? 'Built 1 table from your setup file. Open Tables to see it.'
+              : `Built ${built} tables from your setup file. Open Tables to see them.`
+          );
+          onChanged();
+        }}
+      />
     </section>
   );
 }

@@ -738,8 +738,8 @@ function ChartBody({
     const showDataLabels = Boolean(chart.data_labels);
     const highlightCategory = String(chart.highlight_category || '').trim();
     const hasLetters = series.some(s => s.letters?.some(letter => String(letter || '').trim()));
-    const hideLegend =
-      chart.show_legend === false || (Boolean(categoryFills?.length) && series.length === 1);
+    // One series: the legend would only repeat the axis labels.
+    const hideLegend = chart.show_legend === false || series.length === 1;
     // Grouped horizontal: each series is a parallel bar; use max absolute for scale.
     const ySamples = series.flatMap(s =>
       s.values.flatMap((value, index) => {
@@ -930,7 +930,8 @@ function ChartBody({
       chart.kind === 'bar_stacked' || chart.kind === 'bar_stacked_100' || isStackedArea;
     const isPercentStack = chart.kind === 'bar_stacked_100' || chart.kind === 'area_stacked_100';
     const showLabels = Boolean(chart.data_labels);
-    const showLegend = chart.show_legend !== false;
+    // One series: the legend would only repeat the axis labels.
+    const showLegend = chart.show_legend !== false && series.length > 1;
     const stackTotals = categories.map((_, gi) =>
       series.reduce((sum, ser) => sum + Math.max(0, ser.values[gi] ?? 0), 0)
     );

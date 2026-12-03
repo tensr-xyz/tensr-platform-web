@@ -52,6 +52,62 @@ export function sharedIdOptions(
   return options;
 }
 
+/** "Respondent ID, Age band, Region and 21 more": the labels a file offers, never the codes. */
+export function joinColumnSummary(columns: JoinColumn[], shown = 3): string {
+  const labels: string[] = [];
+  const seen = new Set<string>();
+  for (const column of columns) {
+    const label = columnLabel(column);
+    const key = label.toLowerCase();
+    if (!label || seen.has(key)) continue;
+    seen.add(key);
+    labels.push(label);
+  }
+  if (!labels.length) return 'no columns';
+  const head = labels.slice(0, shown);
+  const rest = labels.length - head.length;
+  if (rest <= 0) {
+    return head.length > 1
+      ? `${head.slice(0, -1).join(', ')} and ${head[head.length - 1]}`
+      : head[0];
+  }
+  return `${head.join(', ')} and ${rest} more`;
+}
+
+/** Why the ID picker is empty, in words a person can act on. */
+export function noSharedColumnHint(
+  firstName: string,
+  secondName: string,
+  left: JoinColumn[],
+  right: JoinColumn[]
+): { title: string; detail: string; action: string } {
+  return {
+    title: 'No column is shared by both files',
+    detail: `Columns are matched by name. ${firstName} has ${joinColumnSummary(left)}. ${secondName} has ${joinColumnSummary(right)}.`,
+    action:
+      'Pick the column that identifies each respondent in both files above, or rename one of them in Details so the names match.',
+  };
+}
+
+/** A key picked by hand from each file when no column has the same name in both. */
+export function manualJoinKey(
+  left: JoinColumn[],
+  right: JoinColumn[],
+  leftName: string,
+  rightName: string
+): { leftName: string; rightName: string; label: string } | null {
+  const a = left.find(column => column.name === leftName);
+  const b = right.find(column => column.name === rightName);
+  if (!a || !b) return null;
+  const leftLabel = columnLabel(a);
+  const rightLabel = columnLabel(b);
+  return {
+    leftName: a.name,
+    rightName: b.name,
+    label: leftLabel === rightLabel ? leftLabel : `${leftLabel} ↔ ${rightLabel}`,
+  };
+}
+
 /**
  * The two files the Join dialog starts on. The dialog can open before the file list has loaded,
  * so a missing or stale pick is replaced by the first listed file that isn't already the other side.
@@ -92,6 +148,8 @@ export function JoinFiles({
   const [rightId, setRightId] = useState(files[1] ? datasetRowId(files[1]) : '');
   const [how, setHow] = useState<JoinHow>('left');
   const [keyName, setKeyName] = useState('');
+  const [manualLeft, setManualLeft] = useState('');
+  const [manualRight, setManualRight] = useState('');
   const [columnsById, setColumnsById] = useState<Record<string, JoinColumn[]>>({});
   const [report, setReport] = useState<MergeReport | null>(null);
   const [busy, setBusy] = useState(false);
@@ -144,7 +202,20 @@ export function JoinFiles({
     [columnsById, leftId, rightId]
   );
 
-  const selectedKey = keyOptions.find(option => option.leftName === keyName) || null;
+  const leftColumns = columnsById[leftId];
+  const rightColumns = columnsById[rightId];
+  const columnsLoaded = Boolean(leftColumns && rightColumns);
+  const noSharedColumn = columnsLoaded && !keyOptions.length;
+  const selectedKey =
+    keyOptions.find(option => option.leftName === keyName) ||
+    (noSharedColumn
+      ? manualJoinKey(leftColumns || [], rightColumns || [], manualLeft, manualRight)
+      : null);
+
+  useEffect(() => {
+    setManualLeft('');
+    setManualRight('');
+  }, [leftId, rightId]);
 
   useEffect(() => {
     if (!keyOptions.length) {
@@ -161,7 +232,7 @@ export function JoinFiles({
 
   useEffect(() => {
     setReport(null);
-  }, [leftId, rightId, how, keyName]);
+  }, [leftId, rightId, how, keyName, manualLeft, manualRight]);
 
   const mergeBody = () => {
     if (!selectedKey) return null;
@@ -232,8 +303,18 @@ export function JoinFiles({
       .finally(() => setBusy(false));
   };
 
-  const canPreview = Boolean(leftId && rightId && keyName && leftId !== rightId);
+  const canPreview = Boolean(leftId && rightId && selectedKey && leftId !== rightId);
   const lines = report ? mergeUnmatchedReportLines(report, true) : [];
+  const fileName = (id: string) => {
+    const row = files.find(file => datasetRowId(file) === id);
+    return row ? sourceFileName(row) : 'The file';
+  };
+  const noSharedHint = noSharedColumnHint(
+    fileName(leftId),
+    fileName(rightId),
+    leftColumns || [],
+    rightColumns || []
+  );
 
   return (
     <>
@@ -269,17 +350,51 @@ export function JoinFiles({
             { value: 'inner', label: 'Inner join — only rows that match' },
           ]}
         />
-        <ChoiceSelect
-          aria-label="ID column"
-          value={keyName}
-          onValueChange={setKeyName}
-          options={keyOptions.map(option => ({
-            value: option.leftName,
-            label: option.label,
-          }))}
-          disabled={!keyOptions.length}
-          placeholder={keyOptions.length ? 'ID column' : 'No matching ID column'}
-        />
+        {noSharedColumn ? (
+          <>
+            <div className="sources-join-pair">
+              <ChoiceSelect
+                aria-label="Column in first file"
+                value={manualLeft}
+                onValueChange={setManualLeft}
+                options={(leftColumns || []).map(column => ({
+                  value: column.name,
+                  label: columnLabel(column),
+                }))}
+                placeholder="Column in first file"
+              />
+              <ChoiceSelect
+                aria-label="Column in second file"
+                value={manualRight}
+                onValueChange={setManualRight}
+                options={(rightColumns || []).map(column => ({
+                  value: column.name,
+                  label: columnLabel(column),
+                }))}
+                placeholder="Column in second file"
+              />
+            </div>
+            {leftId && rightId && leftId !== rightId ? (
+              <div className="sources-join-hint" role="note">
+                <strong>{noSharedHint.title}</strong>
+                <p>{noSharedHint.detail}</p>
+                <p className="flow-muted">{noSharedHint.action}</p>
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <ChoiceSelect
+            aria-label="ID column"
+            value={keyName}
+            onValueChange={setKeyName}
+            options={keyOptions.map(option => ({
+              value: option.leftName,
+              label: option.label,
+            }))}
+            disabled={!keyOptions.length}
+            placeholder="ID column"
+          />
+        )}
         {error ? <p className="flow-error">{error}</p> : null}
         {lines.length ? (
           <ul className="sources-join-report">

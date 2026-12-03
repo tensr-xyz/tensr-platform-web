@@ -1,5 +1,7 @@
 import {
   TAB_SPEC_TOTAL_ONLY,
+  tabSpecHeading,
+  tabSpecNotCarried,
   tabSpecBuildableCount,
   tabSpecBuildLabel,
   tabSpecChoiceFor,
@@ -180,5 +182,32 @@ describe('tab spec review picks', () => {
       banner_matches: [{ text: 'Shopper', column: 'shop', confidence: 0.6 }],
     });
     expect(tabSpecSuggestedPicks(row)).toEqual({ '1:stub:0': 'fmt', '1:banner:0': 'shop' });
+  });
+});
+
+describe('setup files from another tool', () => {
+  it.each([
+    ['WinCross job', 'Bring in your tables from WinCross job'],
+    ['Quantum axis', 'Bring in your tables from Quantum axis'],
+    ['SPSS syntax', 'Bring in your tables from SPSS syntax'],
+  ])('heads the review for %s', (kind, title) => {
+    const heading = tabSpecHeading({ source_kind: kind });
+    expect(heading.title).toBe(title);
+    expect(heading.eyebrow).toContain('Setup file');
+  });
+
+  it('keeps the tab plan heading when no setup file was read', () => {
+    for (const report of [undefined, null, {}, { source_kind: '  ' }]) {
+      expect(tabSpecHeading(report).title).toBe('Build tables from your spec');
+    }
+  });
+
+  it('lists only the lines that say something about what was not carried across', () => {
+    expect(tabSpecNotCarried(undefined)).toEqual([]);
+    expect(tabSpecNotCarried({ not_carried: [] })).toEqual([]);
+    expect(tabSpecNotCarried({ not_carried: ['  ', '2 recodes were not applied.', ''] })).toEqual([
+      '2 recodes were not applied.',
+    ]);
+    expect(tabSpecNotCarried({ not_carried: ['a', 'b', 'c'] })).toHaveLength(3);
   });
 });

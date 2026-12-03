@@ -1,0 +1,191 @@
+import {
+  UNWEIGHTED_CHOICE,
+  controlsFromSelection,
+  filterSummary,
+  normalizePickerOptions,
+  pickedCountLabel,
+  selectionFromControls,
+  weightingSummary,
+} from './share-viewer-picker';
+
+const options = normalizePickerOptions({
+  dataset_id: 'd1',
+  filters: [
+    {
+      column: 'col_a',
+      label: 'Store format',
+      type: 'dropdown',
+      option_count: 3,
+      options: [
+        { value: '1', label: 'Kiosk' },
+        { value: '2', label: 'Mall' },
+        { value: '3', label: 'Online' },
+      ],
+    },
+    {
+      column: 'col_b',
+      label: 'Tenure',
+      type: 'listbox',
+      option_count: 20,
+      options: Array.from({ length: 5 }, (_, i) => ({ value: String(i), label: `Band ${i}` })),
+    },
+    { column: 'col_d', label: 'Visit date', type: 'date', options: [] },
+  ],
+  weights: [
+    { column: 'w_main', label: 'Population weight' },
+    { column: 'w_alt', label: 'Sales weight' },
+  ],
+});
+
+describe('normalizePickerOptions', () => {
+  it('keeps labels, drops rows without a column, and defaults the type', () => {
+    const parsed = normalizePickerOptions({
+      filters: [
+        { column: 'x', label: '', options: [{ value: 'a' }, { label: 'no value' }] },
+        {},
+        null,
+      ],
+      weights: [{ column: '' }, { column: 'w' }],
+    });
+    expect(parsed.filters).toHaveLength(1);
+    expect(parsed.filters[0]).toMatchObject({ label: 'x', type: 'dropdown', optionCount: 1 });
+    expect(parsed.filters[0].options).toEqual([{ value: 'a', label: 'a' }]);
+    expect(parsed.weights).toEqual([{ column: 'w', label: 'w' }]);
+  });
+
+  it('copes with an empty or malformed body', () => {
+    for (const raw of [null, undefined, 'nope', {}, { filters: 'x', weights: 4 }]) {
+      expect(normalizePickerOptions(raw)).toEqual({ datasetId: null, filters: [], weights: [] });
+    }
+  });
+});
+
+describe('filterSummary and weightingSummary', () => {
+  it('lists the first answers and counts the rest', () => {
+    expect(filterSummary(options.filters[0])).toBe('3 answers · Kiosk, Mall, Online');
+    expect(filterSummary(options.filters[1])).toBe(
+      '20 answers · Band 0, Band 1, Band 2 and 17 more'
+    );
+    expect(filterSummary(options.filters[2])).toBe('Date range');
+  });
+
+  it('names every weight and Unweighted, in any count', () => {
+    expect(weightingSummary(options.weights)).toBe(
+      'They choose between Population weight, Sales weight and Unweighted'
+    );
+    expect(weightingSummary([{ column: 'w', label: 'Design weight' }])).toBe(
+      'They choose between Design weight and Unweighted'
+    );
+    expect(weightingSummary([])).toMatch(/no weight/);
+  });
+});
+
+describe('controlsFromSelection', () => {
+  it('saves only the ticked filters with labels for every answer', () => {
+    const controls = controlsFromSelection(options, {
+      filters: { col_a: { column: 'col_a', type: 'dropdown' } },
+      weighting: false,
+    });
+    expect(controls).toHaveLength(1);
+    expect(controls[0]).toMatchObject({
+      type: 'dropdown',
+      column: 'col_a',
+      label: 'Store format',
+      values: ['1', '2', '3'],
+      value_labels: { '1': 'Kiosk', '2': 'Mall', '3': 'Online' },
+    });
+  });
+
+  it('honours the owner choice of list box over the suggestion and keeps dates as dates', () => {
+    const controls = controlsFromSelection(options, {
+      filters: {
+        col_a: { column: 'col_a', type: 'listbox' },
+        col_d: { column: 'col_d', type: 'dropdown' },
+      },
+      weighting: false,
+    });
+    expect(controls.map(row => row.type)).toEqual(['listbox', 'date']);
+    expect(controls[1].values).toBeUndefined();
+  });
+
+  it('adds one weighting switch listing each weight plus Unweighted', () => {
+    const controls = controlsFromSelection(options, { filters: {}, weighting: true });
+    expect(controls).toHaveLength(1);
+    expect(controls[0]).toMatchObject({
+      type: 'weight',
+      values: ['w_main', 'w_alt', UNWEIGHTED_CHOICE],
+      value_labels: { w_main: 'Population weight', w_alt: 'Sales weight' },
+    });
+  });
+
+  it('skips weighting when the file has no weight', () => {
+    const none = normalizePickerOptions({ filters: [], weights: [] });
+    expect(controlsFromSelection(none, { filters: {}, weighting: true })).toEqual([]);
+  });
+
+  it('keeps the id of a control that was already on the share', () => {
+    const controls = controlsFromSelection(
+      options,
+      {
+        filters: { col_b: { column: 'col_b', type: 'listbox' } },
+        weighting: true,
+      },
+      [
+        { id: 'keep-1', type: 'listbox', column: 'col_b' },
+        { id: 'keep-w', type: 'weight' },
+      ]
+    );
+    expect(controls.map(row => row.id)).toEqual(['keep-1', 'keep-w']);
+  });
+
+  it('never puts a field name where a label belongs', () => {
+    const controls = controlsFromSelection(options, {
+      filters: { col_a: { column: 'col_a', type: 'dropdown' } },
+      weighting: true,
+    });
+    const labels = controls.map(row => String(row.label));
+    expect(labels).toEqual(['Store format', 'Weighting']);
+  });
+});
+
+describe('selectionFromControls', () => {
+  it('reads saved controls back into picks', () => {
+    const selection = selectionFromControls([
+      { type: 'dropdown', column: 'col_a' },
+      { type: 'date', column: 'col_d' },
+      { type: 'weight' },
+      { type: 'text', column: 'ignored' },
+      null,
+    ]);
+    expect(Object.keys(selection.filters)).toEqual(['col_a', 'col_d']);
+    expect(selection.weighting).toBe(true);
+  });
+
+  it('handles no saved controls', () => {
+    expect(selectionFromControls(undefined)).toEqual({ filters: {}, weighting: false });
+    expect(selectionFromControls([])).toEqual({ filters: {}, weighting: false });
+  });
+});
+
+describe('pickedCountLabel', () => {
+  it('counts filters and weighting together', () => {
+    expect(pickedCountLabel(options, { filters: {}, weighting: false })).toBe(
+      'No filters on the link.'
+    );
+    expect(
+      pickedCountLabel(options, {
+        filters: { col_a: { column: 'col_a', type: 'dropdown' } },
+        weighting: false,
+      })
+    ).toBe('1 filter on the link.');
+    expect(
+      pickedCountLabel(options, {
+        filters: {
+          col_a: { column: 'col_a', type: 'dropdown' },
+          col_b: { column: 'col_b', type: 'listbox' },
+        },
+        weighting: true,
+      })
+    ).toBe('3 filters on the link.');
+  });
+});

@@ -235,6 +235,31 @@ export function applyReportRefilter(
   return { report: { ...report, runs: next }, hidden };
 }
 
+export type HiddenRunNotice = { title: string; reason: string };
+
+/** Each hidden output with its title and the plain-English reason a viewer sees. */
+export function hiddenRunNotices(
+  report: NonNullable<PublicSharePayload['report']> | undefined,
+  hidden: Record<string, string> | undefined
+): Record<string, HiddenRunNotice> {
+  const out: Record<string, HiddenRunNotice> = {};
+  for (const [runId, reason] of Object.entries(hidden || {})) {
+    const run = report?.runs?.[runId];
+    const title = typeof run?.title === 'string' ? run.title.trim() : '';
+    out[runId] = { title: title || 'This output', reason: String(reason || '').trim() };
+  }
+  return out;
+}
+
+/** "Base: 412 respondents" for an output that was re-run under a viewer's picks. */
+export function viewerBaseLabel(run: Record<string, unknown> | undefined): string {
+  const filter = run?.viewer_filter;
+  if (!filter || typeof filter !== 'object') return '';
+  const base = Number((filter as { base_n?: unknown }).base_n);
+  if (!Number.isFinite(base) || base <= 0) return '';
+  return `Base: ${Math.round(base).toLocaleString('en-GB')} respondents`;
+}
+
 export type ShareUsage = {
   opens?: number;
   embedded_opens?: number;

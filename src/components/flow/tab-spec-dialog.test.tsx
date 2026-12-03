@@ -257,4 +257,60 @@ describe('TabSpecDialog', () => {
     );
     expect(screen.getByText(/Changed: Region\. Columns: Gender → Gender, Age/)).toBeInTheDocument();
   });
+
+  it.each([
+    ['WinCross job', 'tables.job', ['2 recodes were not applied.', 'Either sex: uses OR.']],
+    ['Quantum axis', 'study.axis', ['1 axis line was not recognised and skipped.']],
+    [
+      'SPSS syntax',
+      'run.sps',
+      ['1 SELECT IF command was not applied.', 'Macros: 1 command not carried across.', 'x'],
+    ],
+  ])(
+    'reads a dropped %s on open and says what was not carried across',
+    async (kind, name, lines) => {
+      mockedFlowJson.mockImplementation(async (path: string) => {
+        if (path.endsWith('/tab-spec/saved')) return { saved_plan: null };
+        return {
+          filename: name,
+          source_kind: kind,
+          not_carried: lines,
+          n_tables: 1,
+          n_matched: 1,
+          n_needs_you: 0,
+          tables: [
+            {
+              index: 1,
+              title: 'Table',
+              banner_label: 'Total',
+              status: 'matched',
+              status_label: 'Matched',
+            },
+          ],
+        };
+      });
+      const readerProto = FileReader.prototype as FileReader & {
+        result: string | ArrayBuffer | null;
+      };
+      readerProto.readAsDataURL = function readAsDataURL() {
+        Object.defineProperty(this, 'result', {
+          configurable: true,
+          value: 'data:application/octet-stream;base64,Zm9v',
+        });
+        this.onload?.({ target: this } as ProgressEvent<FileReader>);
+      };
+      const file = new File(['x'], name);
+      render(
+        <TabSpecDialog datasetId="ds-1" open initialFile={file} onOpenChange={() => undefined} />
+      );
+      expect(await screen.findByText(`Bring in your tables from ${kind}`)).toBeInTheDocument();
+      expect(screen.getByText('Not carried across')).toBeInTheDocument();
+      for (const line of lines) expect(screen.getByText(line)).toBeInTheDocument();
+      const parseCalls = mockedFlowJson.mock.calls.filter(([path]) =>
+        String(path).endsWith('/tab-spec/parse')
+      );
+      expect(parseCalls).toHaveLength(1);
+      expect(JSON.parse(String(parseCalls[0][1]?.body)).filename).toBe(name);
+    }
+  );
 });

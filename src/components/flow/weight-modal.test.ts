@@ -1,15 +1,22 @@
 import {
   achievedShare,
+  buildCalibrateEssBody,
   buildCombineWeightsBody,
+  buildFrequencyBody,
+  buildPanelBody,
   buildScreenRakeBody,
+  buildSpanBody,
   categoryMeanWeight,
   countsFromPercents,
   formatEffectiveBase,
   marginFor,
+  numericTargetsBody,
   PREVIOUS_WEIGHT,
   resolveWeightedTotal,
   shareLabel,
+  sharesMissHundred,
   targetPercents,
+  targetSum,
 } from './weight-targets';
 
 describe('weight modal', () => {
@@ -108,5 +115,141 @@ describe('weight modal', () => {
     expect(formatEffectiveBase(204.2)).toBe('204');
     expect(formatEffectiveBase(15272.7)).toBe('15,273');
     expect(formatEffectiveBase('not-a-number')).toBe('');
+  });
+
+  it.each([
+    [[{ column: 'spend', target: '1,200' }], { spend: 1200 }],
+    [
+      [
+        { column: 'people', target: ' 3.5 ' },
+        { column: '', target: '10' },
+        { column: 'age', target: 'abc' },
+      ],
+      { people: 3.5 },
+    ],
+    [[{ column: 'visits', target: '' }], {}],
+  ])('keeps only numeric targets with a variable and a number (%#)', (rows, expected) => {
+    expect(numericTargetsBody(rows)).toEqual(expected);
+  });
+
+  it('allows numeric targets on their own and mixed with category targets', () => {
+    expect(
+      buildScreenRakeBody([], { numericTargets: [{ column: 'spend', target: '500' }] })
+    ).toEqual({
+      categorical_targets: {},
+      numeric_targets: { spend: 500 },
+    });
+    expect(
+      buildScreenRakeBody([{ column: 'sex', codes: [{ code: 'F', percent: '52' }] }], {
+        numericTargets: [{ column: 'hh', target: '2.4' }],
+      })
+    ).toEqual({
+      categorical_targets: { sex: { F: 52 } },
+      numeric_targets: { hh: 2.4 },
+    });
+    expect(buildScreenRakeBody([], { numericTargets: [{ column: 'x', target: '' }] })).toBeNull();
+  });
+
+  it('flags counts, force-to-100 and per-group raking only when they apply', () => {
+    const groups = [{ column: 'region', codes: [{ code: 'N', percent: '6000' }] }];
+    expect(buildScreenRakeBody(groups, { targetsAreCounts: true, forceTo100: true })).toEqual({
+      categorical_targets: { region: { N: 6000 } },
+      targets_are_counts: true,
+    });
+    expect(buildScreenRakeBody(groups, { forceTo100: true, recomputeBy: 'wave' })).toEqual({
+      categorical_targets: { region: { N: 6000 } },
+      force_targets_to_100: true,
+      recompute_by: 'wave',
+    });
+    // Numeric targets alone have no categories to count or scale.
+    expect(
+      buildScreenRakeBody([], {
+        targetsAreCounts: true,
+        forceTo100: true,
+        recomputeBy: 'wave',
+        numericTargets: [{ column: 'spend', target: '10' }],
+      })
+    ).toEqual({ categorical_targets: {}, numeric_targets: { spend: 10 } });
+  });
+
+  it.each([
+    [
+      [
+        { code: 'a', percent: '40' },
+        { code: 'b', percent: '50' },
+      ],
+      90,
+      true,
+    ],
+    [
+      [
+        { code: 'a', percent: '49.5' },
+        { code: 'b', percent: '50.5' },
+      ],
+      100,
+      false,
+    ],
+    [
+      [
+        { code: 'a', percent: '0.6' },
+        { code: 'b', percent: '0.4' },
+      ],
+      1,
+      false,
+    ],
+    [[{ code: 'a', percent: '' }], null, false],
+  ])('warns when shares do not add up to 100 (%#)', (codes, sum, warn) => {
+    expect(targetSum(codes)).toBe(sum);
+    expect(sharesMissHundred(targetSum(codes))).toBe(warn);
+  });
+
+  it.each([
+    [{}, {}],
+    [{ stratum: 'region' }, { stratum_column: 'region' }],
+    [{ stratum: ' ', designWeight: 'dw' }, { design_weight_column: 'dw' }],
+  ])('builds a calibrate-to-effective-base body (%#)', (options, expected) => {
+    expect(buildCalibrateEssBody(options)).toEqual(expected);
+  });
+
+  it('builds frequency bodies and needs a count column', () => {
+    expect(buildFrequencyBody({ column: '' })).toBeNull();
+    expect(buildFrequencyBody({ column: 'n_cases' })).toEqual({ column: 'n_cases' });
+    expect(buildFrequencyBody({ column: ' cnt ', roundCounts: true })).toEqual({
+      column: 'cnt',
+      round_counts: true,
+    });
+  });
+
+  it.each([
+    [{ respondent: '' }, null],
+    [{ respondent: 'pid' }, { respondent_column: 'pid', mode: 'per_respondent' }],
+    [
+      { respondent: 'pid', weightColumn: 'dw', mode: 'consistent' as const, total: '1,500' },
+      { respondent_column: 'pid', mode: 'consistent', weight_column: 'dw', total: 1500 },
+    ],
+    [
+      { respondent: 'id', total: '-4' },
+      { respondent_column: 'id', mode: 'per_respondent' },
+    ],
+  ])('builds a panel weight body (%#)', (options, expected) => {
+    expect(buildPanelBody(options)).toEqual(expected);
+  });
+
+  it.each([
+    [{ column: 'seg' }, null],
+    [
+      { column: 'seg', levels: ['a', 'b'], minimum: '3' },
+      { column: 'seg', levels: ['a', 'b'], outside: 'neutral' },
+    ],
+    [
+      { column: 'age', minimum: '18', maximum: '34', outside: 'exclude' as const },
+      { column: 'age', minimum: 18, maximum: 34, outside: 'exclude' },
+    ],
+    [
+      { column: 'age', maximum: '65', weightColumn: 'dw' },
+      { column: 'age', maximum: 65, weight_column: 'dw', outside: 'neutral' },
+    ],
+  ])('builds a span-only body from categories or a range (%#)', (options, expected) => {
+    expect(buildSpanBody(options)).toEqual(expected);
   });
 });

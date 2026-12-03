@@ -92,7 +92,7 @@ export function canvasGridFromPresented(
     id?: string;
     label?: string;
     kind?: string;
-    cells?: Array<{ banner_id?: string; percent?: number | null; kind?: string }>;
+    cells?: Array<{ banner_id?: string; percent?: number | null; kind?: string; text?: string }>;
   }>;
   if (!banners.length || !bodySource.length) return { rows: [], hiddenBodyRows: 0 };
 
@@ -140,7 +140,10 @@ export function canvasGridFromPresented(
       (Array.isArray(row.cells) ? row.cells : []).map(cell => {
         const bannerId = String(cell.banner_id || '');
         const kind = String(cell.kind || kindById.get(bannerId) || '');
-        return [bannerId, formatPreviewCell(cell.percent, kind)] as const;
+        // Tables read from an analysis result keep the text the result gave for each cell.
+        const shown =
+          typeof cell.text === 'string' ? cell.text : formatPreviewCell(cell.percent, kind);
+        return [bannerId, shown] as const;
       })
     );
     rows.push({

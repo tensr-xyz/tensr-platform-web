@@ -1,4 +1,5 @@
 import {
+  UploadTooLargeError,
   contentTypeForDatasetUpload,
   uploadDatasetFile,
   pendingUploadPrep,
@@ -358,4 +359,70 @@ describe('uploadDatasetFile in parts', () => {
     ).rejects.toThrow(/free plan allows files up to 100 MB.*\.zsav.*zip/);
     expect(put).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['/upload-url', 'free plan'],
+    ['/complete-upload', 'your plan'],
+  ])('a size refusal from %s is raised as a limit error for the card', async (route413, plan) => {
+    const refusal = () =>
+      json(
+        {
+          detail: {
+            error: 'file_too_large',
+            message: `This file is 300 MB. The ${plan} allows files up to 100 MB.`,
+          },
+        },
+        413
+      );
+    route({
+      '/upload-url': route413 === '/upload-url' ? refusal : () => json(partPlan(2)),
+      '/complete-upload': refusal,
+    });
+    const put = async (_url: string, body: Blob, onProgress: (n: number) => void) =>
+      onProgress(body.size);
+    const error = await uploadDatasetFile(
+      bigFile('wave.sav', 128 * MB),
+      'tok',
+      'personal',
+      undefined,
+      undefined,
+      put
+    ).catch(e => e);
+    expect(error).toBeInstanceOf(UploadTooLargeError);
+    expect(error.message).toContain(`${plan} allows files up to 100 MB`);
+  });
+
+  it('does not call another 413 a limit error', async () => {
+    route({ '/upload-url': () => json({ detail: 'Request too large' }, 413) });
+    const error = await uploadDatasetFile(bigFile('wave.sav', 300 * MB), 'tok', 'personal').catch(
+      e => e
+    );
+    expect(error).not.toBeInstanceOf(UploadTooLargeError);
+  });
+
+  it.each([
+    [4, [1, 2], 0.5],
+    [5, [1], 0.2],
+    [3, [], undefined],
+  ])(
+    'reports the share already saved when %d parts have %j held',
+    async (count, held, fraction) => {
+      route({
+        '/upload-url': () => json(partPlan(count, held)),
+        '/complete-upload': () => json({ dataset_id: 'd9' }),
+      });
+      const infos: (number | undefined)[] = [];
+      await uploadDatasetFile(
+        bigFile('wave.sav', count * 64 * MB),
+        'tok',
+        'personal',
+        (_pct, info) => infos.push(info?.resumedFraction),
+        undefined,
+        async (_url, body, onProgress) => onProgress(body.size)
+      );
+      const seen = infos.filter(value => value !== undefined)[0];
+      if (fraction === undefined) expect(seen).toBeUndefined();
+      else expect(seen).toBeCloseTo(fraction, 5);
+    }
+  );
 });

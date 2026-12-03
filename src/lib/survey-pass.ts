@@ -30,6 +30,9 @@ export type SurveyPassResult = {
   run_id?: string;
   message?: string;
   summary?: { line?: string };
+  n_findings?: number;
+  /** Where the findings landed on Report. */
+  report?: { report_pages?: number; finding_pages?: number; reused_pages?: number };
 };
 
 export type SurveyPassRun = {
@@ -149,6 +152,17 @@ export function surveyStepRows(run: SurveyPassRun): SurveyStepRow[] {
     });
   }
   return rows;
+}
+
+/** Whether the run put pages on Report: the finding pages added and the ones already there. */
+export function surveyReportLanding(
+  run: SurveyPassRun
+): { added: number; reused: number; findings: number } | null {
+  const step = (run.results || []).find(item => item.procedure === 'key_findings');
+  const added = step?.report?.finding_pages ?? 0;
+  const reused = step?.report?.reused_pages ?? 0;
+  if (!step || step.ok === false || added + reused <= 0) return null;
+  return { added, reused, findings: step.n_findings ?? added + reused };
 }
 
 /** Steps still to start, one per kind, with the chat request that continues each. */

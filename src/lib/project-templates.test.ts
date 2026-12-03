@@ -1,5 +1,6 @@
 import {
   BLANK_START_OPTION,
+  canRenameTemplate,
   canSaveTemplate,
   cleanTemplateName,
   defaultKeepKeys,
@@ -171,5 +172,18 @@ describe('save as template choices (TEN-196)', () => {
       part('audiences', 'Saved audiences', 3),
     ];
     expect(keptLabels(parts, ['audiences', 'brief'])).toEqual(['Study brief', 'Saved audiences']);
+  });
+});
+
+describe('renaming a team template (TEN-196)', () => {
+  it.each([
+    ['Ad-hoc U&A', 'Ad-hoc U&A study', true],
+    ['Ad-hoc U&A', '  Ad-hoc   U&A  ', false],
+    ['Tracker', '   ', false],
+    ['', 'First name', true],
+    [null, 'Named', true],
+    ['House style', 'House style', false],
+  ])('%s -> %s is %s', (current, next, expected) => {
+    expect(canRenameTemplate(current, next)).toBe(expected);
   });
 });
