@@ -730,6 +730,41 @@ export function moveRowInOrder(order: string[], rowId: string, delta: -1 | 1): s
   return next;
 }
 
+export type RowDropPlacement = 'before' | 'after' | 'onto';
+
+/**
+ * Where a dragged row lands on the row it is dropped over: the top edge puts it before,
+ * the bottom edge after, and the middle drops it onto the row (merge into a NET).
+ */
+export function rowDropPlacement(offsetY: number, height: number): RowDropPlacement {
+  if (!(height > 0)) return 'onto';
+  const share = Math.min(1, Math.max(0, offsetY / height));
+  if (share < 0.3) return 'before';
+  if (share > 0.7) return 'after';
+  return 'onto';
+}
+
+/** Put one row before or after another. The rest keep their order. */
+export function moveRowTo(
+  order: string[],
+  rowId: string,
+  targetId: string,
+  placement: 'before' | 'after'
+): string[] {
+  if (rowId === targetId || !order.includes(rowId) || !order.includes(targetId)) return [...order];
+  const without = order.filter(id => id !== rowId);
+  const at = without.indexOf(targetId) + (placement === 'after' ? 1 : 0);
+  return [...without.slice(0, at), rowId, ...without.slice(at)];
+}
+
+/** Rows that can be merged into a NET by dragging: answers, not totals, bases or NETs. */
+export function canMergeRowKind(kind: string | undefined): boolean {
+  const value = String(kind || 'value')
+    .trim()
+    .toLowerCase();
+  return !['header', 'total', 'base', 'sd', 'net', 'nets', 'net_row'].includes(value);
+}
+
 /** One column sort rule for the table: replaces any earlier sort, never stacks them. */
 export function withColumnSort(
   rules: TableRule[],

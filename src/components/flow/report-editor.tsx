@@ -117,6 +117,10 @@ import {
   applyTablePresentation,
   currentRowOrder,
   moveRowInOrder,
+  moveRowTo,
+  canMergeRowKind,
+  rowDropPlacement,
+  type RowDropPlacement,
   tableRowsForEditing,
   tableRuleLabel,
   tableRuleSkipReason,
@@ -588,6 +592,13 @@ type TableRowActions = {
   selectedRowIds: string[];
   onRowClick: (rowId: string, event: ReactMouseEvent<HTMLElement>) => void;
   onCellContextMenu: (rowId: string, columnId: string, event: ReactMouseEvent<HTMLElement>) => void;
+  /** Drag a row: above or below another row to move it, onto the middle to merge into a NET. */
+  onRowDrop?: (
+    draggedId: string,
+    targetId: string,
+    placement: RowDropPlacement,
+    shownRowIds: string[]
+  ) => void;
 };
 
 /** Live table on the page: rule colours, per-cell format, frozen header, row actions. */
@@ -604,6 +615,20 @@ function LiveTableGrid({
 }) {
   const columnIds = grid.rows[0]?.cells.map(cell => cell.columnId) ?? [];
   const borderWidth = minimal ? 0 : style.borderWidthPt;
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dropHint, setDropHint] = useState<{ rowId: string; placement: RowDropPlacement } | null>(
+    null
+  );
+  const kindOf = (rowId: string) => grid.rows.find(row => row.id === rowId)?.kind;
+  const dropAllowed = (targetId: string, placement: RowDropPlacement) =>
+    Boolean(dragId) &&
+    dragId !== targetId &&
+    (placement !== 'onto' ||
+      (canMergeRowKind(kindOf(dragId!)) && canMergeRowKind(kindOf(targetId))));
+  const endDrag = () => {
+    setDragId(null);
+    setDropHint(null);
+  };
   return (
     <div className="report-editor-table-scroll" data-frozen={style.freezeHeader}>
       <table
@@ -638,6 +663,55 @@ function LiveTableGrid({
                 data-kind={row.kind}
                 data-selected={selected || undefined}
                 data-sticky={row.header && style.freezeHeader ? 'true' : undefined}
+                data-dragging={dragId === row.id || undefined}
+                data-drop={dropHint?.rowId === row.id ? dropHint.placement : undefined}
+                draggable={actions?.onRowDrop && !row.header ? true : undefined}
+                onDragStart={
+                  actions?.onRowDrop && !row.header
+                    ? event => {
+                        event.stopPropagation();
+                        event.dataTransfer.effectAllowed = 'move';
+                        event.dataTransfer.setData('text/plain', row.id);
+                        setDragId(row.id);
+                      }
+                    : undefined
+                }
+                onDragOver={
+                  actions?.onRowDrop && !row.header
+                    ? event => {
+                        const box = event.currentTarget.getBoundingClientRect();
+                        const placement = rowDropPlacement(event.clientY - box.top, box.height);
+                        if (!dropAllowed(row.id, placement)) return;
+                        event.preventDefault();
+                        event.dataTransfer.dropEffect = 'move';
+                        setDropHint(current =>
+                          current?.rowId === row.id && current.placement === placement
+                            ? current
+                            : { rowId: row.id, placement }
+                        );
+                      }
+                    : undefined
+                }
+                onDrop={
+                  actions?.onRowDrop && !row.header
+                    ? event => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        const box = event.currentTarget.getBoundingClientRect();
+                        const placement = rowDropPlacement(event.clientY - box.top, box.height);
+                        if (dragId && dropAllowed(row.id, placement)) {
+                          actions.onRowDrop?.(
+                            dragId,
+                            row.id,
+                            placement,
+                            grid.rows.filter(item => !item.header).map(item => item.id)
+                          );
+                        }
+                        endDrag();
+                      }
+                    : undefined
+                }
+                onDragEnd={endDrag}
                 style={{
                   height: style.rowHeights[row.id] ? `${style.rowHeights[row.id]}px` : undefined,
                 }}
@@ -1921,6 +1995,31 @@ export function ReportEditor({
 
   const rowActionsFor = (obj: ReportObject): TableRowActions => ({
     selectedRowIds: selectedId === obj.id ? selectedRowIds : [],
+    onRowDrop: (draggedId, targetId, placement, shownRowIds) => {
+      if (!page) return;
+      if (placement === 'onto') {
+        commit(
+          mergeTableRowsIntoNet(
+            document,
+            page.id,
+            obj.id,
+            [targetId, draggedId],
+            document.defaultLabels.net || 'NET'
+          )
+        );
+        setSelectedRowIds([]);
+        return;
+      }
+      // The order the page shows now, so the row lands exactly where it was dropped.
+      commit(
+        reorderTableRows(
+          document,
+          page.id,
+          obj.id,
+          moveRowTo(shownRowIds, draggedId, targetId, placement)
+        )
+      );
+    },
     onRowClick: (rowId, event) => {
       event.stopPropagation();
       if (selectedId !== obj.id) {

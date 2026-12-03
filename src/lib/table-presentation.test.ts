@@ -1,5 +1,8 @@
 import {
   applyTablePresentation,
+  canMergeRowKind,
+  moveRowTo,
+  rowDropPlacement,
   comparableBannerIds,
   normalizeTableEdits,
   normalizeTableRules,
@@ -432,4 +435,36 @@ describe('table presentation engine', () => {
       }
     }
   );
+});
+
+describe('dragging rows', () => {
+  it.each([
+    [0, 100, 'before'],
+    [29, 100, 'before'],
+    [50, 100, 'onto'],
+    [71, 100, 'after'],
+    [10, 20, 'onto'],
+    [5, 0, 'onto'],
+    [-20, 40, 'before'],
+    [999, 40, 'after'],
+  ])('drop at %s of %s lands %s', (offset, height, expected) => {
+    expect(rowDropPlacement(offset, height)).toBe(expected);
+  });
+
+  it.each([
+    [['a', 'b', 'c', 'd'], 'd', 'a', 'before', ['d', 'a', 'b', 'c']],
+    [['a', 'b', 'c', 'd'], 'a', 'c', 'after', ['b', 'c', 'a', 'd']],
+    [['a', 'b'], 'a', 'b', 'before', ['a', 'b']],
+    [['a', 'b', 'c'], 'b', 'b', 'after', ['a', 'b', 'c']],
+    [['a', 'b', 'c'], 'x', 'b', 'after', ['a', 'b', 'c']],
+  ] as const)('moveRowTo %j moves %s %s %s', (order, row, target, placement, expected) => {
+    expect(moveRowTo([...order], row, target, placement)).toEqual(expected);
+  });
+
+  it('only answers can be merged by dragging, not totals, bases or NETs', () => {
+    expect(['value', 'category', undefined, ''].every(kind => canMergeRowKind(kind))).toBe(true);
+    expect(
+      ['net', 'NET', 'total', 'base', 'sd', 'header'].some(kind => canMergeRowKind(kind))
+    ).toBe(false);
+  });
 });

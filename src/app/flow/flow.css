@@ -18713,6 +18713,29 @@ button.audience-op {
     inset 0 2px 0 var(--color-accent);
 }
 
+.report-editor-table-scroll tbody tr[data-row-id][draggable='true'] td {
+  cursor: grab;
+}
+
+.report-editor-table-scroll tr[data-dragging='true'] td {
+  opacity: 0.5;
+}
+
+.report-editor-table-scroll tr[data-drop='before'] td {
+  box-shadow: inset 0 2px 0 var(--color-accent);
+}
+
+.report-editor-table-scroll tr[data-drop='after'] td {
+  box-shadow: inset 0 -2px 0 var(--color-accent);
+}
+
+.report-editor-table-scroll tr[data-drop='onto'] td {
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--color-accent) 18%, transparent),
+    color-mix(in srgb, var(--color-accent) 18%, transparent)
+  );
+}
+
 .report-table-menu {
   min-width: 200px;
 }
