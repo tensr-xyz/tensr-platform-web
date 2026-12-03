@@ -11056,6 +11056,63 @@ a.chat-result-top {
   gap: 10px;
 }
 
+/* TEN-181 Paper: targets as counts, numeric targets, per-wave, and Other weights. */
+.weight-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 22px 0;
+  font-size: 13px;
+}
+
+.weight-numeric {
+  padding: 16px 22px 0;
+}
+
+.weight-numeric-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.weight-numeric-row input {
+  width: 140px;
+  height: 28px;
+}
+
+.weight-hint {
+  margin: 0;
+  padding: 4px 0;
+  color: var(--color-warn);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.weight-other-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.weight-other-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.weight-other-field > :first-child:not(button):not(input):not(div) {
+  min-width: 110px;
+}
+
+.weight-other-field input {
+  width: 140px;
+  height: 28px;
+}
+
 /* 4f ANOVA, from the Paper export. */
 .anova-dialog {
   width: min(1000px, 94vw);

@@ -17,14 +17,23 @@ import { efficiencyPercent } from '@/lib/flow-survey';
 import { RAKE_COPY } from '@/lib/rake-weights';
 import {
   achievedShare,
+  buildCalibrateEssBody,
   buildCombineWeightsBody,
+  buildFrequencyBody,
+  buildPanelBody,
   buildScreenRakeBody,
+  buildSpanBody,
   categoryMeanWeight,
   formatEffectiveBase,
   marginFor,
+  type NumericTargetRow,
+  type OtherWeightMethod,
+  type PanelMode,
   PREVIOUS_WEIGHT,
   resolveWeightedTotal,
   shareLabel,
+  sharesMissHundred,
+  targetSum,
   type WeightCode,
   type WeightMargin,
   type WeightedTotalMode,
@@ -68,6 +77,7 @@ export type RakePreview = {
   needs_choice?: boolean;
   message?: string;
   audit?: { affected_rows?: number; per_variable?: { column: string; missing_rows?: number }[] };
+  numeric_cells?: { column: string; label: string; target: number; achieved: number }[];
   cells?: {
     column: string;
     level: string;
@@ -130,7 +140,16 @@ type WeightGroup = {
   codes: WeightCode[];
 };
 
-type WeightTab = 'targets' | 'limits' | 'combine';
+type WeightTab = 'targets' | 'limits' | 'combine' | 'other';
+
+type TargetUnit = 'percent' | 'counts';
+
+const OTHER_METHOD_COPY: Record<OtherWeightMethod, string> = {
+  ess: 'Tighten a weight so its effective base matches the sample, so tables are not over-confident.',
+  frequency: 'Each row stands for the number of cases in a count column. Counts are used as given.',
+  panel: 'Count each person once when they answered in several waves.',
+  span: 'Weight only part of the file, such as some categories or a range. The rest stays out of the weighting.',
+};
 
 type ConstructedWeightPayload = {
   dataset_id?: string;
@@ -186,6 +205,27 @@ export function WeightPanel({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [needsRefresh, setNeedsRefresh] = useState(false);
+  const [targetUnit, setTargetUnit] = useState<TargetUnit>('percent');
+  const [forceTo100, setForceTo100] = useState(false);
+  const [numericRows, setNumericRows] = useState<NumericTargetRow[]>([]);
+  const [recomputeBy, setRecomputeBy] = useState('');
+  const [otherMethod, setOtherMethod] = useState<OtherWeightMethod>('panel');
+  const [essStratum, setEssStratum] = useState('');
+  const [essDesign, setEssDesign] = useState('');
+  const [freqColumn, setFreqColumn] = useState('');
+  const [freqRound, setFreqRound] = useState(false);
+  const [panelRespondent, setPanelRespondent] = useState('');
+  const [panelStart, setPanelStart] = useState('');
+  const [panelMode, setPanelMode] = useState<PanelMode>('per_respondent');
+  const [panelTotal, setPanelTotal] = useState('');
+  const [spanColumn, setSpanColumn] = useState('');
+  const [spanKind, setSpanKind] = useState<'levels' | 'range'>('levels');
+  const [spanLevels, setSpanLevels] = useState<string[]>([]);
+  const [spanChoices, setSpanChoices] = useState<string[]>([]);
+  const [spanMin, setSpanMin] = useState('');
+  const [spanMax, setSpanMax] = useState('');
+  const [spanStart, setSpanStart] = useState('');
+  const [spanOutside, setSpanOutside] = useState<'neutral' | 'exclude'>('neutral');
 
   const outputColumn = rakeOutputColumn(columns.map(column => column.name));
   const openFile = datasets.find(row => rowId(row) === datasetId);
@@ -325,6 +365,10 @@ export function WeightPanel({
         cap,
         startFrom,
         weightedTotal,
+        targetsAreCounts: targetUnit === 'counts',
+        forceTo100,
+        numericTargets: numericRows,
+        recomputeBy,
         preview: previewOnly,
       }
     );
@@ -338,6 +382,10 @@ export function WeightPanel({
     weightedTotal,
     handling,
     missingPct,
+    targetUnit,
+    forceTo100,
+    numericRows,
+    recomputeBy,
   ]);
   useEffect(() => {
     if (!datasetId || saved) return;
@@ -389,7 +437,7 @@ export function WeightPanel({
     }
     const body = requestBody(false);
     if (!body) {
-      setError('Enter a target percent for at least one code.');
+      setError('Add a category target or a numeric target first.');
       return;
     }
     if (needsChoice) {
@@ -440,10 +488,86 @@ export function WeightPanel({
       .finally(() => setBusy(false));
   };
 
+  const otherRequest = (): { path: string; body: Record<string, unknown> } | null => {
+    if (otherMethod === 'ess') {
+      return {
+        path: 'calibrate-ess',
+        body: buildCalibrateEssBody({ stratum: essStratum, designWeight: essDesign }),
+      };
+    }
+    if (otherMethod === 'frequency') {
+      const body = buildFrequencyBody({ column: freqColumn, roundCounts: freqRound });
+      return body ? { path: 'frequency', body } : null;
+    }
+    if (otherMethod === 'panel') {
+      const body = buildPanelBody({
+        respondent: panelRespondent,
+        weightColumn: panelStart,
+        mode: panelMode,
+        total: panelTotal,
+      });
+      return body ? { path: 'panel', body } : null;
+    }
+    const body = buildSpanBody({
+      column: spanColumn,
+      levels: spanKind === 'levels' ? spanLevels : [],
+      minimum: spanKind === 'range' ? spanMin : '',
+      maximum: spanKind === 'range' ? spanMax : '',
+      weightColumn: spanStart,
+      outside: spanOutside,
+    });
+    return body ? { path: 'span', body } : null;
+  };
+  const otherReady = otherRequest() != null;
+
+  const saveOther = () => {
+    if (!datasetId) return;
+    const request = otherRequest();
+    if (!request) {
+      setError('Fill in the choices for this method first.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    void flowJson<ConstructedWeightPayload>(`/datasets/${datasetId}/weights/${request.path}`, {
+      method: 'POST',
+      body: JSON.stringify(request.body),
+    })
+      .then(markSaved)
+      .catch(err => setError(err instanceof Error ? err.message : 'Could not build that weight'))
+      .finally(() => setBusy(false));
+  };
+
   const save = () => {
     if (tab === 'combine') saveCombine();
+    else if (tab === 'other') saveOther();
     else saveRake();
   };
+
+  const allColumns = columns.filter(column => !isInternalColumn(column.name));
+  const columnOptions = (blank: string) => [
+    { value: '', label: blank },
+    ...allColumns.map(column => ({ value: column.name, label: columnLabel(columns, column.name) })),
+  ];
+  const weightOptions = (blank: string) => [
+    { value: '', label: blank },
+    ...weightColumns.map(name => ({ value: name, label: columnLabel(columns, name) })),
+  ];
+
+  const chooseSpanColumn = (column: string) => {
+    setSpanColumn(column);
+    setSpanLevels([]);
+    setSpanChoices([]);
+    if (!column || !datasetId) return;
+    void loadColumn(column, datasetId)
+      .then(body => setSpanChoices((body.frequencies || []).map(row => String(row.value))))
+      .catch(() => setSpanChoices([]));
+  };
+  const levelLabel = (column: string, code: string) =>
+    labels[column]?.[code] || labels[column]?.[code.replace(/\.0$/, '')] || code;
+
+  const setNumericRow = (index: number, patch: Partial<NumericTargetRow>) =>
+    setNumericRows(current => current.map((row, i) => (i === index ? { ...row, ...patch } : row)));
 
   const sampleLabel = openFile?.n_rows
     ? `Same as sample (${openFile.n_rows.toLocaleString('en-GB')})`
@@ -495,8 +619,29 @@ export function WeightPanel({
             <TabsTrigger value="combine" isClosable={false} className="weight-tab">
               Combine weights
             </TabsTrigger>
+            <TabsTrigger value="other" isClosable={false} className="weight-tab">
+              Other weights
+            </TabsTrigger>
           </TabsList>
           <TabsContent value="targets" className="weight-tab-panel">
+            <div className="weight-options">
+              <span>Targets are</span>
+              <Segmented
+                className="weight-pills"
+                aria-label="Targets are"
+                value={targetUnit}
+                onValueChange={setTargetUnit}
+                options={[
+                  { value: 'percent', label: 'Percentages' },
+                  { value: 'counts', label: 'Counts of people' },
+                ]}
+              />
+              <span className="weight-muted">
+                {targetUnit === 'counts'
+                  ? 'Counts weight the file up to a population.'
+                  : 'Shares of the answering sample.'}
+              </span>
+            </div>
             <div className="weight-table">
               <div className="weight-row weight-head-row">
                 <span>Variable · code</span>
@@ -511,6 +656,29 @@ export function WeightPanel({
               {groups.map(group => (
                 <section key={group.column} className="weight-group">
                   <h3>{columnLabel(columns, group.column)}</h3>
+                  {targetUnit === 'percent' &&
+                  sharesMissHundred(
+                    targetSum(
+                      group.codes.map(code => ({
+                        code: code.code,
+                        percent: percents[group.column]?.[code.code] || '',
+                      }))
+                    )
+                  ) &&
+                  !forceTo100 ? (
+                    <p className="weight-hint" role="status">
+                      These add up to{' '}
+                      {Math.round(
+                        (targetSum(
+                          group.codes.map(code => ({
+                            code: code.code,
+                            percent: percents[group.column]?.[code.code] || '',
+                          }))
+                        ) || 0) * 10
+                      ) / 10}
+                      %. Tick &quot;Make each variable add up to 100%&quot; to scale them.
+                    </p>
+                  ) : null}
                   {group.codes.map(code => {
                     const cell = previewCell(preview, group.column, code.code);
                     const margin = cell
@@ -554,7 +722,7 @@ export function WeightPanel({
                               setPercent(group.column, code.code, event.target.value)
                             }
                           />
-                          %
+                          {targetUnit === 'percent' ? '%' : ''}
                         </span>
                         <span>
                           {cell
@@ -569,6 +737,83 @@ export function WeightPanel({
                   })}
                 </section>
               ))}
+            </div>
+            <section className="weight-limits-block weight-numeric">
+              <h3>Numeric targets</h3>
+              <p>Weighted total of a numeric variable, for example spend or household size.</p>
+              {numericRows.map((row, index) => {
+                const cell = (preview?.numeric_cells || []).find(
+                  item => item.column === row.column
+                );
+                return (
+                  <div key={`${row.column}-${index}`} className="weight-numeric-row">
+                    <ChoiceSelect
+                      className="weight-link"
+                      aria-label={`Numeric target variable ${index + 1}`}
+                      value={row.column}
+                      onValueChange={value => setNumericRow(index, { column: value })}
+                      options={[
+                        { value: '', label: 'Choose a variable' },
+                        ...targetColumns(columns, weightColumns).map(column => ({
+                          value: column.name,
+                          label: columnLabel(columns, column.name),
+                        })),
+                      ]}
+                    />
+                    <Input
+                      aria-label={`Numeric target total ${index + 1}`}
+                      value={row.target}
+                      placeholder="weighted total"
+                      onChange={event => setNumericRow(index, { target: event.target.value })}
+                    />
+                    {cell ? (
+                      <span className="weight-muted">
+                        gives {Math.round(cell.achieved).toLocaleString('en-GB')}
+                      </span>
+                    ) : null}
+                    <Button
+                      className="weight-text"
+                      type="button"
+                      onClick={() =>
+                        setNumericRows(current => current.filter((_, i) => i !== index))
+                      }
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                );
+              })}
+              <Button
+                className="weight-text"
+                type="button"
+                onClick={() => setNumericRows(current => [...current, { column: '', target: '' }])}
+              >
+                + Add numeric target
+              </Button>
+            </section>
+            <div className="weight-options">
+              {targetUnit === 'percent' ? (
+                <Button
+                  type="button"
+                  className="flow-btn"
+                  data-active={forceTo100 || undefined}
+                  aria-pressed={forceTo100}
+                  onClick={() => setForceTo100(current => !current)}
+                >
+                  Make each variable add up to 100%
+                </Button>
+              ) : null}
+              <span>Rake separately within</span>
+              <ChoiceSelect
+                className="weight-link"
+                aria-label="Rake separately within"
+                value={recomputeBy}
+                onValueChange={setRecomputeBy}
+                options={columnOptions('The whole file')}
+              />
+              <span className="weight-muted">
+                {recomputeBy ? 'The same targets are applied in each group.' : ''}
+              </span>
             </div>
           </TabsContent>
           <TabsContent value="limits" className="weight-tab-panel">
@@ -702,8 +947,219 @@ export function WeightPanel({
               </label>
             </div>
           </TabsContent>
+          <TabsContent value="other" className="weight-tab-panel">
+            <div className="weight-combine">
+              <h3>Method</h3>
+              <Segmented
+                className="weight-pills"
+                aria-label="Other weight method"
+                value={otherMethod}
+                onValueChange={setOtherMethod}
+                options={[
+                  { value: 'ess', label: 'Effective base' },
+                  { value: 'frequency', label: 'Frequency counts' },
+                  { value: 'panel', label: 'Panel waves' },
+                  { value: 'span', label: 'One span only' },
+                ]}
+              />
+              <p>{OTHER_METHOD_COPY[otherMethod]}</p>
+              {otherMethod === 'ess' ? (
+                <div className="weight-other-fields">
+                  <label className="weight-other-field">
+                    Weight to tighten
+                    <ChoiceSelect
+                      className="weight-link"
+                      aria-label="Weight to tighten"
+                      value={essDesign}
+                      onValueChange={setEssDesign}
+                      options={weightOptions('The current weight')}
+                    />
+                  </label>
+                  <label className="weight-other-field">
+                    Within groups of
+                    <ChoiceSelect
+                      className="weight-link"
+                      aria-label="Calibrate within groups of"
+                      value={essStratum}
+                      onValueChange={setEssStratum}
+                      options={columnOptions('The whole file')}
+                    />
+                  </label>
+                </div>
+              ) : null}
+              {otherMethod === 'frequency' ? (
+                <div className="weight-other-fields">
+                  <label className="weight-other-field">
+                    Count column
+                    <ChoiceSelect
+                      className="weight-link"
+                      aria-label="Count column"
+                      value={freqColumn}
+                      onValueChange={setFreqColumn}
+                      options={columnOptions('Choose a column')}
+                    />
+                  </label>
+                  <Button
+                    type="button"
+                    className="flow-btn"
+                    data-active={freqRound || undefined}
+                    aria-pressed={freqRound}
+                    onClick={() => setFreqRound(current => !current)}
+                  >
+                    Round to whole cases
+                  </Button>
+                </div>
+              ) : null}
+              {otherMethod === 'panel' ? (
+                <div className="weight-other-fields">
+                  <label className="weight-other-field">
+                    Respondent
+                    <ChoiceSelect
+                      className="weight-link"
+                      aria-label="Respondent column"
+                      value={panelRespondent}
+                      onValueChange={setPanelRespondent}
+                      options={columnOptions('Who is the respondent?')}
+                    />
+                  </label>
+                  <label className="weight-other-field">
+                    Start from
+                    <ChoiceSelect
+                      className="weight-link"
+                      aria-label="Panel start from weight"
+                      value={panelStart}
+                      onValueChange={setPanelStart}
+                      options={weightOptions('No weight')}
+                    />
+                  </label>
+                  <div className="weight-other-field">
+                    Rows per person
+                    <Segmented
+                      className="weight-pills"
+                      aria-label="Rows per person"
+                      value={panelMode}
+                      onValueChange={setPanelMode}
+                      options={[
+                        { value: 'per_respondent', label: 'Share the weight across their rows' },
+                        { value: 'consistent', label: 'Same weight in every wave' },
+                      ]}
+                    />
+                  </div>
+                  <label className="weight-other-field">
+                    Total
+                    <Input
+                      aria-label="Panel weighted total"
+                      value={panelTotal}
+                      placeholder="optional"
+                      onChange={event => setPanelTotal(event.target.value)}
+                    />
+                  </label>
+                </div>
+              ) : null}
+              {otherMethod === 'span' ? (
+                <div className="weight-other-fields">
+                  <label className="weight-other-field">
+                    Column
+                    <ChoiceSelect
+                      className="weight-link"
+                      aria-label="Span column"
+                      value={spanColumn}
+                      onValueChange={chooseSpanColumn}
+                      options={columnOptions('Choose a column')}
+                    />
+                  </label>
+                  <div className="weight-other-field">
+                    Weight
+                    <Segmented
+                      className="weight-pills"
+                      aria-label="Span kind"
+                      value={spanKind}
+                      onValueChange={setSpanKind}
+                      options={[
+                        { value: 'levels', label: 'Some categories' },
+                        { value: 'range', label: 'A from–to range' },
+                      ]}
+                    />
+                  </div>
+                  {spanKind === 'levels' ? (
+                    <div
+                      className="weight-combine-row"
+                      role="group"
+                      aria-label="Categories to weight"
+                    >
+                      {spanChoices.length === 0 ? (
+                        <span className="weight-muted">Choose a column to see its categories.</span>
+                      ) : null}
+                      {spanChoices.map(code => (
+                        <Button
+                          key={code}
+                          type="button"
+                          className="flow-btn"
+                          data-active={spanLevels.includes(code) || undefined}
+                          aria-pressed={spanLevels.includes(code)}
+                          onClick={() =>
+                            setSpanLevels(current =>
+                              current.includes(code)
+                                ? current.filter(item => item !== code)
+                                : [...current, code]
+                            )
+                          }
+                        >
+                          {levelLabel(spanColumn, code)}
+                        </Button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="weight-other-fields">
+                      <label className="weight-other-field">
+                        From
+                        <Input
+                          aria-label="Span from"
+                          value={spanMin}
+                          placeholder="no lower limit"
+                          onChange={event => setSpanMin(event.target.value)}
+                        />
+                      </label>
+                      <label className="weight-other-field">
+                        To
+                        <Input
+                          aria-label="Span to"
+                          value={spanMax}
+                          placeholder="no upper limit"
+                          onChange={event => setSpanMax(event.target.value)}
+                        />
+                      </label>
+                    </div>
+                  )}
+                  <label className="weight-other-field">
+                    Start from
+                    <ChoiceSelect
+                      className="weight-link"
+                      aria-label="Span start from weight"
+                      value={spanStart}
+                      onValueChange={setSpanStart}
+                      options={weightOptions('No weight')}
+                    />
+                  </label>
+                  <div className="weight-other-field">
+                    Everyone else
+                    <Segmented
+                      className="weight-pills"
+                      aria-label="Rows outside the span"
+                      value={spanOutside}
+                      onValueChange={setSpanOutside}
+                      options={[
+                        { value: 'neutral', label: 'Keep at weight 1' },
+                        { value: 'exclude', label: 'Leave out (weight 0)' },
+                      ]}
+                    />
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </TabsContent>
         </Tabs>
-        <div className="weight-stats">
+        <div className="weight-stats" style={tab === 'other' ? { display: 'none' } : undefined}>
           <div>
             <span>Efficiency</span>
             <strong>
@@ -862,7 +1318,7 @@ export function WeightPanel({
             </>
           ) : null}
           <span className="sheet-spacer" />
-          {previewing && !saved && tab !== 'combine' ? (
+          {previewing && !saved && (tab === 'targets' || tab === 'limits') ? (
             <span className="flow-muted weight-previewing">Updating…</span>
           ) : null}
           <Button className="flow-btn" type="button" onClick={onClose}>
@@ -888,7 +1344,9 @@ export function WeightPanel({
                 busy ||
                 (tab === 'combine'
                   ? combineColumns.length < 2
-                  : needsChoice || (totalMode !== 'sample' && weightedTotal == null))
+                  : tab === 'other'
+                    ? !otherReady
+                    : needsChoice || (totalMode !== 'sample' && weightedTotal == null))
               }
               onClick={save}
             >
