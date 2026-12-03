@@ -38,6 +38,17 @@ export function plainServerFailure(status: number, detail: string, statusText = 
   return text || 'The request failed.';
 }
 
+/**
+ * The sentence for a failed save. A server failure says nothing about what went wrong, so the
+ * caller's own sentence (what was and was not saved) replaces the generic "could not load".
+ */
+export function saveFailureMessage(err: unknown, fallback: string): string {
+  if (!(err instanceof Error)) return fallback;
+  const status = (err as Error & { status?: number }).status ?? 0;
+  if (status >= 500 || err.message === plainServerFailure(500, '')) return fallback;
+  return err.message.trim() || fallback;
+}
+
 /** A sentence from a FastAPI error body. Raw JSON is never shown in the product. */
 export function readableApiError(text: string, statusText = '', status = 0): string {
   const raw = text.trim();

@@ -1,5 +1,24 @@
 import type { MergeReport } from '@/lib/dataset-data-ops';
 
+/**
+ * True when a repeated ID would repeat rows in the result. A left join keeps one row per row of
+ * the first file unless the second file repeats an ID; repeats only in the first file stay
+ * many-to-one. With no join type given, a repeat on either side counts.
+ */
+export function duplicateKeysMultiplyRows(report: MergeReport): boolean {
+  const left = report.duplicate_key_count_left ?? 0;
+  const right = report.duplicate_key_count_right ?? 0;
+  switch (report.how) {
+    case 'left':
+    case 'inner':
+      return right > 0;
+    case 'right':
+      return left > 0;
+    default:
+      return left > 0 || right > 0;
+  }
+}
+
 export function mergeUnmatchedReportLines(report: MergeReport, keyed: boolean): string[] {
   const lines = [`${report.row_count ?? 0} rows in the result.`];
   if (report.rows_already_in_file) {
@@ -23,7 +42,11 @@ export function mergeUnmatchedReportLines(report: MergeReport, keyed: boolean): 
     if (leftDups || rightDups) {
       lines.push(`Duplicate keys on this file: ${leftDups}`);
       lines.push(`Duplicate keys on the other file: ${rightDups}`);
-      lines.push('Duplicate keys multiply rows.');
+      lines.push(
+        duplicateKeysMultiplyRows(report)
+          ? 'Duplicate keys multiply rows.'
+          : 'Repeated IDs are only in this file, so no rows are added.'
+      );
     }
   }
   if ((report.columns_only_left || []).length > 0) {

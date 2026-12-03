@@ -2726,6 +2726,31 @@ describe('the run figures behind a written result (TEN-251)', () => {
     expect(view.metrics).toEqual(metrics);
   });
 
+  it.each([
+    ['one-way ANOVA', 'F', [2, 97], 0.005],
+    ['Welch t test', 't', [41.2], 0.04],
+    ['chi-square test of independence', 'χ²', [6], 0.3],
+  ])('keeps the write-up figures of a %s', (test, symbol, df, p) => {
+    const view = resultViewFromToolResults([
+      {
+        procedure: 'anova_oneway',
+        report: {
+          metrics: [{ label: 'p-value', value: String(p) }],
+          write_up: {
+            kind: 'comparison',
+            test,
+            outcome: 'Score',
+            grouping: 'Arm',
+            statistic: { symbol, value: 4, df, p, effects: [], n: null },
+            groups: [{ label: 'A', n: 10, mean: 2, sd: 1 }],
+          },
+        },
+      },
+    ]);
+    expect(view.writeUp?.test).toBe(test);
+    expect(view.writeUp?.statistic.df).toEqual(df);
+  });
+
   it('prefers the list that holds a test statistic over an earlier descriptive list', () => {
     const results = [
       { procedure: 'frequencies', report: { metrics: [{ label: 'Respondents', value: '300' }] } },

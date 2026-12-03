@@ -141,6 +141,7 @@ export type QuestionChoice = {
   label?: string | null;
   type?: string | null;
   measure?: string | null;
+  role?: string | null;
   value_labels?: Record<string, string> | null;
 };
 
@@ -181,8 +182,34 @@ function isDateQuestion(question: QuestionChoice): boolean {
   return /date|time/i.test(String(question.type || ''));
 }
 
+/**
+ * Weights are not answers, so no tool takes them as input. A column listed twice is listed once
+ * (names compare without case or surrounding spaces).
+ */
+export function usableQuestions(
+  questions: QuestionChoice[],
+  weightNames: string[] = []
+): QuestionChoice[] {
+  const weights = new Set(weightNames.map(name => name.trim().toLowerCase()));
+  const seen = new Set<string>();
+  const kept: QuestionChoice[] = [];
+  for (const question of questions) {
+    const key = question.name.trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    if (String(question.role || '').toLowerCase() === 'weight' || weights.has(key)) continue;
+    seen.add(key);
+    kept.push(question);
+  }
+  return kept;
+}
+
 /** The questions a tool offers. A tool never offers an empty list: it falls back to every question. */
-export function questionsFor(tool: VariableTool, questions: QuestionChoice[]): QuestionChoice[] {
+export function questionsFor(
+  tool: VariableTool,
+  allQuestions: QuestionChoice[],
+  weightNames: string[] = []
+): QuestionChoice[] {
+  const questions = usableQuestions(allQuestions, weightNames);
   let narrowed: QuestionChoice[] = questions;
   if (isDateTool(tool)) narrowed = questions.filter(isDateQuestion);
   else if (NUMERIC_TOOLS.includes(tool)) {
@@ -196,6 +223,22 @@ export function questionsFor(tool: VariableTool, questions: QuestionChoice[]): Q
 export function questionLabel(question: QuestionChoice): string {
   const label = String(question.label || '').trim();
   return label || question.name.replace(/_/g, ' ');
+}
+
+/** What the list shows. Two questions with the same label also show their stored name. */
+export function questionOptionLabels(questions: QuestionChoice[]): Record<string, string> {
+  const counts = new Map<string, number>();
+  for (const question of questions) {
+    const key = questionLabel(question).toLowerCase();
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const labels: Record<string, string> = {};
+  for (const question of questions) {
+    const label = questionLabel(question);
+    labels[question.name] =
+      (counts.get(label.toLowerCase()) || 0) > 1 ? `${label} (${question.name})` : label;
+  }
+  return labels;
 }
 
 function parseNumber(text: string): number | null {

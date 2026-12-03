@@ -325,6 +325,37 @@ export function zoomLabel(zoom: number | 'fit'): string {
   return zoom === 'fit' ? 'Fit' : `${Math.round(zoom * 100)}%`;
 }
 
+/** The drag type a saved table carries from the tray to the slide. */
+export const SAVED_TABLE_DRAG_TYPE = 'application/x-tensr-saved-table';
+
+/**
+ * Where a table dropped on the page lands: centred on the drop point and kept
+ * on the page. The point and the size are shares of the page.
+ */
+export function frameAtDrop(
+  point: { x: number; y: number },
+  size: { w: number; h: number }
+): ReportFrame {
+  const w = clamp(size.w, 0.05, 1);
+  const h = clamp(size.h, 0.05, 1);
+  const x = clamp(point.x - w / 2, 0, 1 - w);
+  const y = clamp(point.y - h / 2, 0, 1 - h);
+  return { x: round(x), y: round(y), w: round(w), h: round(h) };
+}
+
+/** Saved tables whose name contains every word typed, in any order. */
+export function filterSavedTables<T extends { label: string }>(items: T[], query: string): T[] {
+  const words = String(query || '')
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!words.length) return items;
+  return items.filter(item => {
+    const label = item.label.toLowerCase();
+    return words.every(word => label.includes(word));
+  });
+}
+
 /** A web address an image may load from. Anything else is refused. */
 export function normalizeImageAddress(raw: string): string | null {
   const text = String(raw || '').trim();

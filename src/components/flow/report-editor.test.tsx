@@ -1,8 +1,9 @@
 import type { ReactElement } from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { act } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { flowJson } from '@/lib/flow-api';
+import { imageFileToDataUrl } from '@/lib/report-image-file';
 import {
   formatPreviewCell,
   labelledPageTableFromRunTables,
@@ -18,6 +19,11 @@ import { DEFAULT_TABLE_STYLE, normalizeTableEdits } from '@/lib/table-presentati
 
 jest.mock('@/lib/flow-api', () => ({
   flowJson: jest.fn(),
+}));
+
+jest.mock('@/lib/report-image-file', () => ({
+  ...jest.requireActual('@/lib/report-image-file'),
+  imageFileToDataUrl: jest.fn(),
 }));
 
 const mockedFlowJson = flowJson as jest.MockedFunction<typeof flowJson>;
@@ -1077,6 +1083,144 @@ describe('ReportEditor formatting', () => {
           )
         ).toBe('https://example.com/logo.png')
       );
+    });
+
+    it.each([
+      ['wide.png', 'image/png', 1600, 900],
+      ['tall.jpg', 'image/jpeg', 600, 1200],
+      ['logo.webp', 'image/webp', 300, 300],
+    ])('inserts %s chosen from a file at its own shape', async (name, type, w, h) => {
+      (imageFileToDataUrl as jest.Mock).mockResolvedValueOnce({
+        dataUrl: 'data:image/png;base64,AAAA',
+        width: w,
+        height: h,
+      });
+      const page = await ready();
+      fireEvent.click(screen.getByRole('button', { name: 'Image' }));
+      const input = await screen.findByLabelText('Upload a picture');
+      fireEvent.change(input, { target: { files: [new File(['x'], name, { type })] } });
+      await waitFor(() => {
+        const img = page.querySelector('img.report-editor-image') as HTMLImageElement | null;
+        expect(img?.getAttribute('src')).toBe('data:image/png;base64,AAAA');
+        const box = img?.closest('.report-editor-object') as HTMLElement | null;
+        const width = parseFloat(box?.style.width || '0');
+        const height = parseFloat(box?.style.height || '0');
+        expect((width * (16 / 9)) / height).toBeCloseTo(w / h, 1);
+      });
+    });
+
+    it.each([
+      ['notes.pdf', 'application/pdf', /Choose a PNG/],
+      ['drawing.svg', 'image/svg+xml', /Choose a PNG/],
+    ])('refuses %s as a picture', async (name, type, message) => {
+      (imageFileToDataUrl as jest.Mock).mockClear();
+      const page = await ready();
+      fireEvent.click(screen.getByRole('button', { name: 'Image' }));
+      const input = await screen.findByLabelText('Upload a picture');
+      fireEvent.change(input, { target: { files: [new File(['x'], name, { type })] } });
+      expect(await screen.findByText(message)).toBeTruthy();
+      expect(imageFileToDataUrl).not.toHaveBeenCalled();
+      expect(page.querySelector('img.report-editor-image')).toBeNull();
+    });
+
+    it('says so when a picture is too large to keep', async () => {
+      (imageFileToDataUrl as jest.Mock).mockResolvedValueOnce(null);
+      const page = await ready();
+      fireEvent.click(screen.getByRole('button', { name: 'Image' }));
+      const input = await screen.findByLabelText('Upload a picture');
+      fireEvent.change(input, {
+        target: { files: [new File(['x'], 'huge.png', { type: 'image/png' })] },
+      });
+      expect(await screen.findByText(/too large/)).toBeTruthy();
+      expect(page.querySelector('img.report-editor-image')).toBeNull();
+    });
+
+    function dataTransfer() {
+      const store: Record<string, string> = {};
+      return {
+        store,
+        setData: (type: string, value: string) => {
+          store[type] = value;
+        },
+        getData: (type: string) => store[type] || '',
+        get types() {
+          return Object.keys(store);
+        },
+        dropEffect: 'none',
+        effectAllowed: 'all',
+      };
+    }
+
+    it.each([
+      ['Awareness by age', 0.2, 0.3],
+      ['Brand use', 0.8, 0.8],
+      ['Awareness by age', 0.5, 0.5],
+    ])('drops saved table %s onto the slide at the drop point', async (name, fx, fy) => {
+      const page = await ready();
+      stubPageBox(page);
+      const before = page.querySelectorAll('.report-editor-object').length;
+      const items = await screen.findAllByTestId('saved-table-item');
+      const item = items.find(el => el.textContent?.includes(name)) as HTMLElement;
+      const dt = dataTransfer();
+      fireEvent.dragStart(item, { dataTransfer: dt });
+      fireEvent.dragOver(page, { dataTransfer: dt, clientX: fx * 1000, clientY: fy * 500 });
+      expect(screen.getByTestId('report-editor-drop-note').textContent).toContain(name);
+      const drop = createEvent.drop(page, { dataTransfer: dt });
+      Object.defineProperty(drop, 'clientX', { value: fx * 1000 });
+      Object.defineProperty(drop, 'clientY', { value: fy * 500 });
+      fireEvent(page, drop);
+      await waitFor(() =>
+        expect(page.querySelectorAll('.report-editor-object').length).toBe(before + 1)
+      );
+      expect(screen.queryByTestId('report-editor-drop-note')).toBeNull();
+      const handles = (await screen.findByTestId('report-editor-handles')) as HTMLElement;
+      const w = parseFloat(handles.style.width) / 100;
+      const h = parseFloat(handles.style.height) / 100;
+      const left = parseFloat(handles.style.left) / 100;
+      const top = parseFloat(handles.style.top) / 100;
+      // On the page, and centred on the drop point where there is room.
+      expect(left).toBeGreaterThanOrEqual(0);
+      expect(top).toBeGreaterThanOrEqual(0);
+      expect(left + w).toBeLessThanOrEqual(1.001);
+      expect(top + h).toBeLessThanOrEqual(1.001);
+      if (fy === 0.5) expect(top + h / 2).toBeCloseTo(0.5, 2);
+    });
+
+    it('ignores a drop that is not a saved table', async () => {
+      const page = await ready();
+      stubPageBox(page);
+      const before = page.querySelectorAll('.report-editor-object').length;
+      fireEvent.drop(page, { dataTransfer: dataTransfer() });
+      expect(page.querySelectorAll('.report-editor-object').length).toBe(before);
+    });
+
+    it.each([['Add Awareness by age to this slide'], ['Add Brand use to this slide']])(
+      'adds a saved table with its Add button: %s',
+      async label => {
+        const page = await ready();
+        const before = page.querySelectorAll('.report-editor-object').length;
+        const button = await screen.findByRole('button', {
+          name: new RegExp(label.replace(/^Add /, 'Add .*')),
+        });
+        fireEvent.click(button);
+        await waitFor(() =>
+          expect(page.querySelectorAll('.report-editor-object').length).toBe(before + 1)
+        );
+      }
+    );
+
+    it.each([
+      ['brand', ['Brand use']],
+      ['AGE awareness', ['Awareness by age']],
+      ['zzz', []],
+    ])('finds saved tables by "%s"', async (query, names) => {
+      await ready();
+      await screen.findAllByTestId('saved-table-item');
+      fireEvent.change(screen.getByLabelText('Find a table'), { target: { value: query } });
+      const shown = screen.queryAllByTestId('saved-table-item').map(el => el.textContent || '');
+      expect(shown.length).toBe(names.length);
+      names.forEach(name => expect(shown.some(text => text.includes(name))).toBe(true));
+      if (!names.length) expect(screen.getByText(/No saved table matches/)).toBeTruthy();
     });
 
     it('zooms in steps, fits, toggles snap and full screen', async () => {

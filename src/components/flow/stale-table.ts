@@ -38,7 +38,11 @@ export async function loadTablesSettled<
 >(
   rows: T[],
   fetchTable: (row: T) => Promise<Record<string, unknown>>,
-  opts?: { concurrency?: number }
+  opts?: {
+    concurrency?: number;
+    /** Called as each table opens, so a screen can fill it in before the rest have loaded. */
+    onReady?: (row: T, detail: Record<string, unknown>) => void;
+  }
 ): Promise<{
   ready: { row: T; detail: Record<string, unknown> }[];
   stale: StaleTable[];
@@ -59,6 +63,11 @@ export async function loadTablesSettled<
       try {
         const detail = await fetchTable(row);
         ready.push({ row, detail });
+        try {
+          opts?.onReady?.(row, detail);
+        } catch {
+          // A screen that cannot use one table early still gets it in the settled list.
+        }
       } catch (error) {
         if (isTableSourceChanged(error)) {
           stale.push({

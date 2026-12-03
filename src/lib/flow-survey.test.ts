@@ -1,6 +1,7 @@
 import {
   bannerFootnote,
   bannerHeading,
+  chartAxisTitles,
   chartFromBannerSeries,
   chartSeriesFromBook,
   chartSignificanceNote,
@@ -1031,4 +1032,100 @@ describe('single-column and ranked charts', () => {
       expect(picked.highlight_category).toBe(pick);
     }
   );
+});
+
+describe('chart text styling', () => {
+  const rowsOf = (...pairs: [string, number][]) =>
+    pairs.map(([label, value]) => ({ label, values: [{ name: 'Total', value }] }));
+  const shapes: { name: string; series: BannerChartSeries[] }[] = [
+    { name: 'three answers', series: rowsOf(['A', 50], ['B', 30], ['C', 20]) },
+    { name: 'two answers', series: rowsOf(['Yes', 64], ['No', 36]) },
+    {
+      name: 'two columns',
+      series: [
+        {
+          label: 'North',
+          values: [
+            { name: 'Men', value: 40 },
+            { name: 'Women', value: 55 },
+          ],
+        },
+        {
+          label: 'South',
+          values: [
+            { name: 'Men', value: 20 },
+            { name: 'Women', value: 25 },
+          ],
+        },
+      ],
+    },
+  ];
+  const axisKinds = ['bar', 'stacked', 'stacked_100', 'horizontal', 'line', 'area'] as const;
+
+  it.each(shapes)(
+    'replaces the title and both axis titles on any axis chart ($name)',
+    ({ series }) => {
+      for (const kind of axisKinds) {
+        const base = chartFromBannerSeries(series, kind, {
+          title: 'Original',
+          axisLabel: 'Question',
+        });
+        const styled = styleBannerChart(base, {
+          title: '  Shown title ',
+          answersTitle: 'Answers here',
+          valuesTitle: 'Values here',
+        }) as { title: string };
+        expect(styled.title).toBe('Shown title');
+        expect(chartAxisTitles(styled as never)).toEqual({
+          answers: 'Answers here',
+          values: 'Values here',
+        });
+      }
+    }
+  );
+
+  it.each(shapes)('keeps what it is not told to change ($name)', ({ series }) => {
+    for (const kind of axisKinds) {
+      const base = chartFromBannerSeries(series, kind, {
+        title: 'Original',
+        axisLabel: 'Question',
+      });
+      const before = chartAxisTitles(base);
+      const onlyValues = styleBannerChart(base, { valuesTitle: 'Only values' });
+      expect((onlyValues as { title: string }).title).toBe('Original');
+      expect(chartAxisTitles(onlyValues)).toEqual({
+        answers: before!.answers,
+        values: 'Only values',
+      });
+      const untouched = styleBannerChart(base, {});
+      expect(chartAxisTitles(untouched)).toEqual(before);
+    }
+  });
+
+  it.each(shapes)('removes a title when it is emptied ($name)', ({ series }) => {
+    const base = chartFromBannerSeries(series, 'bar', { title: 'Original', axisLabel: 'Question' });
+    const styled = styleBannerChart(base, { title: '', answersTitle: '', valuesTitle: '' });
+    expect((styled as { title: string }).title).toBe('');
+    expect(chartAxisTitles(styled)).toEqual({ answers: '', values: '' });
+  });
+
+  it('puts the answers title beside the answers on a horizontal bar', () => {
+    const base = chartFromBannerSeries(shapes[0]!.series, 'horizontal', { axisLabel: 'Question' });
+    const styled = styleBannerChart(base, { answersTitle: 'Left', valuesTitle: 'Bottom' }) as {
+      x_label: string;
+      y_label: string;
+    };
+    expect(styled.y_label).toBe('Left');
+    expect(styled.x_label).toBe('Bottom');
+  });
+
+  it.each(shapes)('has no axis titles on pies, funnels and heatmaps ($name)', ({ series }) => {
+    for (const kind of ['pie', 'donut', 'funnel', 'heatmap'] as const) {
+      const base = chartFromBannerSeries(series, kind, { title: 'Original' });
+      expect(chartAxisTitles(base)).toBeNull();
+      const styled = styleBannerChart(base, { title: 'New', answersTitle: 'x', valuesTitle: 'y' });
+      expect((styled as { title: string }).title).toBe('New');
+      expect(styled).not.toHaveProperty('answers_title');
+    }
+  });
 });

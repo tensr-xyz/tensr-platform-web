@@ -313,4 +313,100 @@ describe('TabSpecDialog', () => {
       expect(JSON.parse(String(parseCalls[0][1]?.body)).filename).toBe(name);
     }
   );
+
+  describe('labels and repeats from a setup file', () => {
+    const labelsReport = (nTables: number) => ({
+      filename: 'run.sps',
+      source_kind: 'SPSS syntax',
+      n_tables: nTables,
+      n_matched: nTables,
+      n_needs_you: 0,
+      labels: {
+        n_changes: 3,
+        line: "The file's own words differ from this data for 1 question label and 2 answer labels on 1 question.",
+        questions: [{ before: 'Region', after: 'UK region' }],
+        answers: [],
+      },
+      tables: Array.from({ length: nTables }, (_, i) => ({
+        index: i + 1,
+        title: 'Overall satisfaction by Region',
+        banner_label: 'Region',
+        status: 'matched',
+        status_label: 'Matched',
+        ...(i > 0 ? { duplicate_of: 1 } : {}),
+      })),
+    });
+
+    function open(onLabelsApplied?: jest.Mock, onBuilt?: jest.Mock, tables = 2) {
+      stubFileReader();
+      mockedFlowJson.mockImplementation(async (path: string) => {
+        if (path.endsWith('/tab-spec/saved')) return { saved_plan: null };
+        if (path.endsWith('/tab-spec/labels')) return { dataset_id: 'ds-2' };
+        if (path.endsWith('/tab-spec/build')) return { n_built: 1, n_repeats: 1 };
+        return labelsReport(tables);
+      });
+      render(
+        <TabSpecDialog
+          datasetId="ds-1"
+          open
+          initialFile={new File(['x'], 'run.sps')}
+          onOpenChange={() => undefined}
+          onLabelsApplied={onLabelsApplied}
+          onBuilt={onBuilt}
+        />
+      );
+    }
+
+    it('counts a repeat once and says which table it matches', async () => {
+      open(undefined, undefined, 3);
+      expect(await screen.findAllByText('Same as 1')).toHaveLength(2);
+      expect(screen.getByRole('button', { name: 'Build 1 table' })).toBeInTheDocument();
+      expect(screen.queryByText('Labels in the file')).not.toBeInTheDocument();
+    });
+
+    it('saves the labels as a new version first, then builds the tables on it', async () => {
+      const onLabelsApplied = jest.fn().mockResolvedValue(undefined);
+      const onBuilt = jest.fn();
+      open(onLabelsApplied, onBuilt);
+      expect(await screen.findByText('Labels in the file')).toBeInTheDocument();
+      expect(screen.getByText('Region → UK region')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Build 1 table' }));
+      await waitFor(() => expect(onBuilt).toHaveBeenCalled());
+      expect(onLabelsApplied).toHaveBeenCalledWith('ds-2', 'ds-1', 3);
+      const paths = mockedFlowJson.mock.calls.map(([path]) => String(path));
+      expect(paths.indexOf('/datasets/ds-1/tab-spec/labels')).toBeLessThan(
+        paths.indexOf('/datasets/ds-2/tab-spec/build')
+      );
+      expect(onBuilt.mock.calls[0][0].labels_applied).toBe(3);
+    });
+
+    it('builds on the open file when the labels are switched off', async () => {
+      const onLabelsApplied = jest.fn();
+      const onBuilt = jest.fn();
+      open(onLabelsApplied, onBuilt);
+      fireEvent.click(await screen.findByRole('checkbox'));
+      fireEvent.click(screen.getByRole('button', { name: 'Build 1 table' }));
+      await waitFor(() => expect(onBuilt).toHaveBeenCalled());
+      expect(onLabelsApplied).not.toHaveBeenCalled();
+      expect(
+        mockedFlowJson.mock.calls.some(([path]) => String(path).endsWith('/tab-spec/labels'))
+      ).toBe(false);
+      expect(mockedFlowJson).toHaveBeenCalledWith(
+        '/datasets/ds-1/tab-spec/build',
+        expect.anything()
+      );
+    });
+
+    it('applies labels alone when the file had no tables', async () => {
+      const onLabelsApplied = jest.fn().mockResolvedValue(undefined);
+      const onBuilt = jest.fn();
+      open(onLabelsApplied, onBuilt, 0);
+      fireEvent.click(await screen.findByRole('button', { name: 'Apply labels' }));
+      await waitFor(() => expect(onBuilt).toHaveBeenCalled());
+      expect(onLabelsApplied).toHaveBeenCalledWith('ds-2', 'ds-1', 3);
+      expect(
+        mockedFlowJson.mock.calls.some(([path]) => String(path).endsWith('/tab-spec/build'))
+      ).toBe(false);
+    });
+  });
 });

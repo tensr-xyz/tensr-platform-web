@@ -52,6 +52,7 @@ import { UploadLimitCard, UploadProgressCard } from '@/components/flow/upload-pr
 import type { PrepProposal } from '@/components/flow/upload-prep';
 import { ResponseQualityPanel } from '@/components/flow/response-quality-panel';
 import { TabSpecDialog } from '@/components/flow/tab-spec-dialog';
+import type { TabSpecBuildResult } from '@/lib/tab-spec-panel';
 import { ConnectSurveyDialog } from '@/components/flow/connect-survey-dialog';
 import { RefreshSurveyDialog } from '@/components/flow/refresh-survey-dialog';
 import { connectorLabel } from '@/lib/survey-connectors';
@@ -103,6 +104,36 @@ export function orderedVersionGroup(files: SourceFile[]): SourceFile[] {
  * Files on the project, plus a working version saved without a project id when its
  * parent or origin is already on the project. Matches the API `files_in_project` rule.
  */
+/** What the Sources screen says once a setup file has been brought in. */
+export function setupBuiltNote(result: TabSpecBuildResult): string {
+  const built = result.n_built ?? 0;
+  const labels = result.labels_applied ?? 0;
+  const parts: string[] = [];
+  if (built > 0) {
+    parts.push(
+      built === 1
+        ? 'Built 1 table from your setup file. Open Tables to see it.'
+        : `Built ${built} tables from your setup file. Open Tables to see them.`
+    );
+  }
+  if (labels > 0) {
+    parts.push(
+      labels === 1
+        ? 'Carried 1 label across.'
+        : `Carried ${labels.toLocaleString('en-GB')} labels across.`
+    );
+  }
+  const repeats = result.n_repeats ?? 0;
+  if (repeats > 0) {
+    parts.push(
+      repeats === 1
+        ? '1 table repeated another and was built once.'
+        : `${repeats} tables repeated others and were built once.`
+    );
+  }
+  return parts.join(' ') || 'Nothing was built from your setup file.';
+}
+
 export function filesInProject(rows: SourceFile[], projectId: string): SourceFile[] {
   const project = String(projectId || '');
   const chosen = rows.filter(row => String(row.project_id || '') === project && project);
@@ -1231,13 +1262,22 @@ export function SourcesScreen({
         onOpenChange={next => {
           if (!next) setSetupFile(null);
         }}
+        onLabelsApplied={async (nextId, previousId) => {
+          if (!projectId) return;
+          await flowJson(`/api/projects/${projectId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ active_dataset_id: nextId }),
+          });
+          showDatasetVersionUndoToast({
+            projectId,
+            previousDatasetId: previousId,
+            currentDatasetId: nextId,
+            title: 'Labels saved as a new version',
+            onRestored: () => onChanged(),
+          });
+        }}
         onBuilt={result => {
-          const built = result.n_built ?? 0;
-          setSetupNote(
-            built === 1
-              ? 'Built 1 table from your setup file. Open Tables to see it.'
-              : `Built ${built} tables from your setup file. Open Tables to see them.`
-          );
+          setSetupNote(setupBuiltNote(result));
           onChanged();
         }}
       />

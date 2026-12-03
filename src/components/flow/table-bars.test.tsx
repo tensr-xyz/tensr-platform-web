@@ -190,3 +190,160 @@ describe('TableBars styling', () => {
     ).toBe('High');
   });
 });
+
+describe('TableBars text and colour styling', () => {
+  const shapes = [
+    {
+      name: 'three answers',
+      title: 'Awareness',
+      series: single([
+        ['Alpha', 71],
+        ['Beta', 58],
+        ['Gamma', 42],
+      ]),
+    },
+    {
+      name: 'two answers',
+      title: 'Likelihood to switch',
+      series: single([
+        ['Yes', 20],
+        ['No', 80],
+      ]),
+    },
+    {
+      name: 'two columns',
+      title: 'Usage by age',
+      series: banner(
+        [
+          ['Daily', [30, 40]],
+          ['Weekly', [50, 20]],
+        ],
+        ['Under 35', '35 and over']
+      ),
+    },
+  ];
+
+  it.each(shapes)('shows and edits the title ($name)', ({ series, title }) => {
+    const { container } = render(<TableBars series={series} title={title} axisLabel="Question" />);
+    const input = screen.getByRole('textbox', { name: 'Chart title' }) as HTMLInputElement;
+    expect(input.value).toBe(title);
+    expect(container.textContent).toContain(title);
+    fireEvent.change(input, { target: { value: 'My own title' } });
+    expect(container.textContent).toContain('My own title');
+    expect(container.textContent).not.toContain(title);
+  });
+
+  it.each(shapes)('edits both axis titles ($name)', ({ series, title }) => {
+    const { container } = render(<TableBars series={series} title={title} axisLabel="Question" />);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Answers axis title' }), {
+      target: { value: 'Answer names' },
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Values axis title' }), {
+      target: { value: 'Share of people' },
+    });
+    expect(container.textContent).toContain('Answer names');
+    expect(container.textContent).toContain('Share of people');
+  });
+
+  it.each(shapes)('has no axis title fields on a pie ($name)', ({ series, title }) => {
+    render(<TableBars series={series} title={title} />);
+    pick('Pie');
+    expect(screen.queryByRole('textbox', { name: 'Answers axis title' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Values axis title' })).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Chart title' })).toBeTruthy();
+  });
+
+  it.each(shapes)('changes the type size with the text size buttons ($name)', ({ series }) => {
+    const { container } = render(<TableBars series={series} axisLabel="Question" />);
+    const sizeOf = () =>
+      Number(
+        (
+          Array.from(container.querySelectorAll('svg[data-chart-kind] text')).find(node =>
+            /Question|Under 35|Alpha|Yes/.test(node.textContent || '')
+          ) as SVGTextElement | undefined
+        )?.style.fontSize.replace('px', '') || 0
+      );
+    const base = sizeOf();
+    expect(base).toBeGreaterThan(0);
+    pick('Large');
+    expect(sizeOf()).toBeGreaterThan(base);
+    pick('Small');
+    expect(sizeOf()).toBeLessThan(base);
+    pick('Default');
+    expect(sizeOf()).toBe(base);
+  });
+
+  it.each(shapes)('paints bars in the custom colours ($name)', ({ series }) => {
+    const { container } = render(<TableBars series={series} />);
+    pick('Custom');
+    const first = screen.getByLabelText('Colour 1');
+    fireEvent.change(first, { target: { value: '#123456' } });
+    const fills = Array.from(container.querySelectorAll('svg[data-chart-kind] rect')).map(rect =>
+      (rect.getAttribute('fill') || '').toLowerCase()
+    );
+    expect(fills).toContain('#123456');
+    pick('Add colour');
+    expect(screen.getAllByLabelText(/^Colour \d+$/)).toHaveLength(4);
+    pick('Remove last colour');
+    expect(screen.getAllByLabelText(/^Colour \d+$/)).toHaveLength(3);
+  });
+
+  it('keeps the custom colours out of a ranked chart', () => {
+    render(<TableBars series={shapes[0]!.series} />);
+    pick('Custom');
+    pick('Ranked');
+    expect(screen.queryByLabelText('Colour 1')).toBeNull();
+  });
+});
+
+describe('TableBars hover text', () => {
+  const tips = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll('svg[data-chart-kind] title')).map(
+      node => node.textContent || ''
+    );
+
+  it.each([
+    [
+      'one column',
+      single([
+        ['Alpha', 71],
+        ['Beta', 58.5],
+        ['Gamma', 42],
+      ]),
+      ['Alpha: 71%', 'Beta: 58.5%', 'Gamma: 42%'],
+    ],
+    [
+      'two answers',
+      single([
+        ['Yes', 20],
+        ['No', 80],
+      ]),
+      ['Yes: 20%', 'No: 80%'],
+    ],
+  ])('names the answer and value on every bar and point (%s)', (_name, series, expected) => {
+    for (const kind of ['Bar', 'Horizontal', 'Line']) {
+      const { container, unmount } = render(<TableBars series={series} />);
+      pick(kind);
+      expect(tips(container)).toEqual(expect.arrayContaining(expected));
+      unmount();
+    }
+  });
+
+  it('adds the column name when there are several columns', () => {
+    const series = banner(
+      [
+        ['Daily', [30, 40]],
+        ['Weekly', [50, 20]],
+      ],
+      ['Under 35', '35 and over']
+    );
+    for (const kind of ['Bar', 'Stacked', 'Horizontal']) {
+      const { container, unmount } = render(<TableBars series={series} />);
+      pick(kind);
+      const found = tips(container);
+      expect(found.some(text => /·/.test(text) && text.includes('Under 35'))).toBe(true);
+      expect(found.some(text => /·/.test(text) && text.includes('35 and over'))).toBe(true);
+      unmount();
+    }
+  });
+});

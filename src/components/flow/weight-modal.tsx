@@ -19,17 +19,22 @@ import {
   achievedShare,
   buildCalibrateEssBody,
   buildCombineWeightsBody,
+  buildFileWeightBody,
   buildFrequencyBody,
   buildPanelBody,
   buildScreenRakeBody,
   buildSpanBody,
   categoryMeanWeight,
+  describeUncoveredRows,
+  type FileMatchReport,
+  fileMatchLines,
   formatEffectiveBase,
   marginFor,
   type NumericTargetRow,
   type OtherWeightMethod,
   type PanelMode,
   PREVIOUS_WEIGHT,
+  resolveCode,
   resolveWeightedTotal,
   shareLabel,
   sharesMissHundred,
@@ -76,7 +81,10 @@ export type RakePreview = {
   ok?: boolean;
   needs_choice?: boolean;
   message?: string;
-  audit?: { affected_rows?: number; per_variable?: { column: string; missing_rows?: number }[] };
+  audit?: {
+    affected_rows?: number;
+    per_variable?: { column: string; missing_rows?: number; untargeted?: Record<string, number> }[];
+  };
   numeric_cells?: { column: string; label: string; target: number; achieved: number }[];
   cells?: {
     column: string;
@@ -149,6 +157,7 @@ const OTHER_METHOD_COPY: Record<OtherWeightMethod, string> = {
   frequency: 'Each row stands for the number of cases in a count column. Counts are used as given.',
   panel: 'Count each person once when they answered in several waves.',
   span: 'Weight only part of the file, such as some categories or a range. The rest stays out of the weighting.',
+  file: 'Each case takes the weight of the case with the same ID in another file. The other file is not changed.',
 };
 
 type ConstructedWeightPayload = {
@@ -208,7 +217,13 @@ export function WeightPanel({
   const [targetUnit, setTargetUnit] = useState<TargetUnit>('percent');
   const [forceTo100, setForceTo100] = useState(false);
   const [numericRows, setNumericRows] = useState<NumericTargetRow[]>([]);
-  const [recomputeBy, setRecomputeBy] = useState('');
+  const [recomputeBy, setRecomputeByState] = useState('');
+  const [perGroup, setPerGroup] = useState(false);
+  const [groupLevels, setGroupLevels] = useState<string[]>([]);
+  const [activeGroup, setActiveGroup] = useState('');
+  const [groupPercents, setGroupPercents] = useState<
+    Record<string, Record<string, Record<string, string>>>
+  >({});
   const [otherMethod, setOtherMethod] = useState<OtherWeightMethod>('panel');
   const [essStratum, setEssStratum] = useState('');
   const [essDesign, setEssDesign] = useState('');
@@ -226,6 +241,15 @@ export function WeightPanel({
   const [spanMax, setSpanMax] = useState('');
   const [spanStart, setSpanStart] = useState('');
   const [spanOutside, setSpanOutside] = useState<'neutral' | 'exclude'>('neutral');
+  const [fileOther, setFileOther] = useState('');
+  const [fileColumns, setFileColumns] = useState<{ name: string; label?: string }[]>([]);
+  const [fileWeight, setFileWeight] = useState('');
+  const [fileHereKey, setFileHereKey] = useState('');
+  const [fileOtherKey, setFileOtherKey] = useState('');
+  const [fileUnmatched, setFileUnmatched] = useState<'exclude' | 'neutral'>('exclude');
+  const [fileTotal, setFileTotal] = useState('');
+  const [fileCheck, setFileCheck] = useState<FileMatchReport | null>(null);
+  const [fileCheckError, setFileCheckError] = useState('');
 
   const outputColumn = rakeOutputColumn(columns.map(column => column.name));
   const openFile = datasets.find(row => rowId(row) === datasetId);
@@ -281,8 +305,11 @@ export function WeightPanel({
             );
             const targetSum = Object.values(levels).reduce((sum, value) => sum + Number(value), 0);
             const columnPercents = Object.fromEntries(
-              Object.entries(levels).map(([code, value]) => [
-                code,
+              Object.entries(levels).map(([level, value]) => [
+                resolveCode(
+                  codes.map(row => row.code),
+                  level
+                ),
                 String(Math.round((Number(value) / (targetSum || 1)) * 1000) / 10),
               ])
             );
@@ -316,7 +343,35 @@ export function WeightPanel({
       .catch(err => setError(err instanceof Error ? err.message : 'Could not read that column'));
   };
 
+  const setRecomputeBy = (column: string) => {
+    setRecomputeByState(column);
+    setPerGroup(false);
+    setActiveGroup('');
+    setGroupPercents({});
+    setGroupLevels([]);
+    if (!column || !datasetId) return;
+    void loadColumn(column, datasetId)
+      .then(body => setGroupLevels((body.frequencies || []).map(row => String(row.value))))
+      .catch(() => setGroupLevels([]));
+  };
+
+  const editingGroup = perGroup && recomputeBy && activeGroup ? activeGroup : '';
+  const percentFor = (column: string, code: string) =>
+    editingGroup
+      ? (groupPercents[editingGroup]?.[column]?.[code] ?? '')
+      : percents[column]?.[code] || '';
+
   const setPercent = (column: string, code: string, percent: string) => {
+    if (editingGroup) {
+      setGroupPercents(current => ({
+        ...current,
+        [editingGroup]: {
+          ...current[editingGroup],
+          [column]: { ...current[editingGroup]?.[column], [code]: percent },
+        },
+      }));
+      return;
+    }
     setPercents(current => ({
       ...current,
       [column]: { ...current[column], [code]: percent },
@@ -334,8 +389,9 @@ export function WeightPanel({
           const next = { ...current };
           for (const item of loaded) {
             const columnPercents = { ...next[item.group.column] };
+            const known = item.group.codes.map(row => row.code);
             for (const frequency of item.body.frequencies || []) {
-              columnPercents[String(frequency.value)] = String(
+              columnPercents[resolveCode(known, String(frequency.value))] = String(
                 Math.round(Number(frequency.percentage) * 1000) / 10
               );
             }
@@ -369,6 +425,7 @@ export function WeightPanel({
         forceTo100,
         numericTargets: numericRows,
         recomputeBy,
+        groupTargets: perGroup ? groupPercents : undefined,
         preview: previewOnly,
       }
     );
@@ -386,6 +443,8 @@ export function WeightPanel({
     forceTo100,
     numericRows,
     recomputeBy,
+    perGroup,
+    groupPercents,
   ]);
   useEffect(() => {
     if (!datasetId || saved) return;
@@ -488,6 +547,74 @@ export function WeightPanel({
       .finally(() => setBusy(false));
   };
 
+  const fileChoices = {
+    otherId: fileOther,
+    weightColumn: fileWeight,
+    keys: [{ here: fileHereKey, other: fileOtherKey }],
+    unmatched: fileUnmatched,
+    total: fileTotal,
+  };
+  const fileBody = buildFileWeightBody(fileChoices);
+  const fileKey = fileBody ? JSON.stringify(fileBody) : '';
+
+  // The other file's columns, for its key and its weight.
+  useEffect(() => {
+    setFileColumns([]);
+    setFileWeight('');
+    setFileOtherKey('');
+    setFileCheck(null);
+    setFileCheckError('');
+    if (!fileOther) return;
+    let cancelled = false;
+    void flowJson<{ columns?: { name?: string; label?: string }[] }>(
+      `/datasets/${fileOther}/metadata`
+    )
+      .then(meta => {
+        if (cancelled) return;
+        setFileColumns(
+          (meta.columns || [])
+            .filter(column => column.name && !isInternalColumn(column.name))
+            .map(column => ({ name: column.name || '', label: column.label || '' }))
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setFileCheckError('Could not read that file.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [fileOther]);
+
+  // The match check: how many cases find a partner, before anything is saved.
+  useEffect(() => {
+    if (!datasetId || saved || otherMethod !== 'file' || tab !== 'other' || !fileKey) {
+      setFileCheck(null);
+      setFileCheckError('');
+      return;
+    }
+    let cancelled = false;
+    const handle = window.setTimeout(() => {
+      void flowJson<FileMatchReport>(`/datasets/${datasetId}/weights/from-file`, {
+        method: 'POST',
+        body: JSON.stringify({ ...JSON.parse(fileKey), preview: true }),
+      })
+        .then(report => {
+          if (cancelled) return;
+          setFileCheck(report);
+          setFileCheckError('');
+        })
+        .catch(err => {
+          if (cancelled) return;
+          setFileCheck(null);
+          setFileCheckError(err instanceof Error ? err.message : 'Could not check the match');
+        });
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(handle);
+    };
+  }, [datasetId, saved, otherMethod, tab, fileKey]);
+
   const otherRequest = (): { path: string; body: Record<string, unknown> } | null => {
     if (otherMethod === 'ess') {
       return {
@@ -508,6 +635,10 @@ export function WeightPanel({
       });
       return body ? { path: 'panel', body } : null;
     }
+    if (otherMethod === 'file') {
+      const body = buildFileWeightBody(fileChoices);
+      return body ? { path: 'from-file', body } : null;
+    }
     const body = buildSpanBody({
       column: spanColumn,
       levels: spanKind === 'levels' ? spanLevels : [],
@@ -518,7 +649,8 @@ export function WeightPanel({
     });
     return body ? { path: 'span', body } : null;
   };
-  const otherReady = otherRequest() != null;
+  const otherReady =
+    otherRequest() != null && (otherMethod !== 'file' || Boolean(fileCheck?.matched));
 
   const saveOther = () => {
     if (!datasetId) return;
@@ -661,7 +793,7 @@ export function WeightPanel({
                     targetSum(
                       group.codes.map(code => ({
                         code: code.code,
-                        percent: percents[group.column]?.[code.code] || '',
+                        percent: percentFor(group.column, code.code),
                       }))
                     )
                   ) &&
@@ -672,7 +804,7 @@ export function WeightPanel({
                         (targetSum(
                           group.codes.map(code => ({
                             code: code.code,
-                            percent: percents[group.column]?.[code.code] || '',
+                            percent: percentFor(group.column, code.code),
                           }))
                         ) || 0) * 10
                       ) / 10}
@@ -680,10 +812,13 @@ export function WeightPanel({
                     </p>
                   ) : null}
                   {group.codes.map(code => {
-                    const cell = previewCell(preview, group.column, code.code);
-                    const margin = cell
+                    const cell = editingGroup
                       ? undefined
-                      : marginFor(diagnostics?.margins, group.column, code.code);
+                      : previewCell(preview, group.column, code.code);
+                    const margin =
+                      cell || editingGroup
+                        ? undefined
+                        : marginFor(diagnostics?.margins, group.column, code.code);
                     const mean =
                       cell && cell.mean_weight != null
                         ? cell.mean_weight.toFixed(2)
@@ -717,7 +852,10 @@ export function WeightPanel({
                         <span className="weight-target">
                           <Input
                             aria-label={`Target percent ${group.column} ${code.code}`}
-                            value={percents[group.column]?.[code.code] || ''}
+                            value={percentFor(group.column, code.code)}
+                            placeholder={
+                              editingGroup ? percents[group.column]?.[code.code] || '' : undefined
+                            }
                             onChange={event =>
                               setPercent(group.column, code.code, event.target.value)
                             }
@@ -811,10 +949,45 @@ export function WeightPanel({
                 onValueChange={setRecomputeBy}
                 options={columnOptions('The whole file')}
               />
-              <span className="weight-muted">
-                {recomputeBy ? 'The same targets are applied in each group.' : ''}
-              </span>
+              {recomputeBy ? (
+                <Segmented
+                  className="weight-pills"
+                  aria-label="Targets in each group"
+                  value={perGroup ? 'different' : 'same'}
+                  onValueChange={value => {
+                    setPerGroup(value === 'different');
+                    setActiveGroup('');
+                  }}
+                  options={[
+                    { value: 'same', label: 'Same targets in every group' },
+                    { value: 'different', label: 'Different targets per group' },
+                  ]}
+                />
+              ) : null}
             </div>
+            {recomputeBy && perGroup ? (
+              <div className="weight-options">
+                <span>Editing targets for</span>
+                <Segmented
+                  className="weight-pills"
+                  aria-label="Group to edit"
+                  value={activeGroup}
+                  onValueChange={setActiveGroup}
+                  options={[
+                    { value: '', label: 'All other groups' },
+                    ...groupLevels.map(level => ({
+                      value: level,
+                      label: levelLabel(recomputeBy, level),
+                    })),
+                  ]}
+                />
+                <span className="weight-muted">
+                  {activeGroup
+                    ? `These targets apply to ${levelLabel(recomputeBy, activeGroup)} only. Leave a box empty to use the targets for all other groups.`
+                    : 'Groups you leave alone use these targets.'}
+                </span>
+              </div>
+            ) : null}
           </TabsContent>
           <TabsContent value="limits" className="weight-tab-panel">
             <div className="weight-limits">
@@ -960,6 +1133,7 @@ export function WeightPanel({
                   { value: 'frequency', label: 'Frequency counts' },
                   { value: 'panel', label: 'Panel waves' },
                   { value: 'span', label: 'One span only' },
+                  { value: 'file', label: 'From another file' },
                 ]}
               />
               <p>{OTHER_METHOD_COPY[otherMethod]}</p>
@@ -1156,16 +1330,125 @@ export function WeightPanel({
                   </div>
                 </div>
               ) : null}
+              {otherMethod === 'file' ? (
+                <div className="weight-other-fields">
+                  <label className="weight-other-field">
+                    Other file
+                    <ChoiceSelect
+                      className="weight-link"
+                      aria-label="File to take the weight from"
+                      value={fileOther}
+                      onValueChange={setFileOther}
+                      options={[
+                        { value: '', label: 'Choose a file' },
+                        ...datasets
+                          .filter(row => rowId(row) && rowId(row) !== datasetId)
+                          .map(row => ({
+                            value: rowId(row),
+                            label: [
+                              row.original_filename || rowId(row),
+                              row.n_rows ? `${row.n_rows.toLocaleString('en-GB')} rows` : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · '),
+                          })),
+                      ]}
+                    />
+                  </label>
+                  <label className="weight-other-field">
+                    Weight
+                    <ChoiceSelect
+                      className="weight-link"
+                      aria-label="Weight in the other file"
+                      value={fileWeight}
+                      onValueChange={setFileWeight}
+                      options={[
+                        { value: '', label: 'Choose a weight' },
+                        ...fileColumns.map(column => ({
+                          value: column.name,
+                          label: columnLabel(fileColumns, column.name),
+                        })),
+                      ]}
+                    />
+                  </label>
+                  <div className="weight-other-field">
+                    Match cases on
+                    <ChoiceSelect
+                      className="weight-link"
+                      aria-label="Matching column in this file"
+                      value={fileHereKey}
+                      onValueChange={setFileHereKey}
+                      options={columnOptions('Column in this file')}
+                    />
+                    <span className="weight-muted">is the same as</span>
+                    <ChoiceSelect
+                      className="weight-link"
+                      aria-label="Matching column in the other file"
+                      value={fileOtherKey}
+                      onValueChange={setFileOtherKey}
+                      options={[
+                        { value: '', label: 'Column in the other file' },
+                        ...fileColumns.map(column => ({
+                          value: column.name,
+                          label: columnLabel(fileColumns, column.name),
+                        })),
+                      ]}
+                    />
+                  </div>
+                  <div className="weight-other-field">
+                    No match
+                    <Segmented
+                      className="weight-pills"
+                      aria-label="Cases with no match"
+                      value={fileUnmatched}
+                      onValueChange={setFileUnmatched}
+                      options={[
+                        { value: 'exclude', label: 'Leave the case out' },
+                        { value: 'neutral', label: 'Give it weight 1' },
+                      ]}
+                    />
+                  </div>
+                  <label className="weight-other-field">
+                    Total
+                    <Input
+                      aria-label="Weighted total from the other file"
+                      value={fileTotal}
+                      placeholder="optional"
+                      onChange={event => setFileTotal(event.target.value)}
+                    />
+                  </label>
+                  {fileMatchLines(fileCheck).length ? (
+                    <div className="weight-choice" role="status" aria-label="Match check">
+                      {fileMatchLines(fileCheck).map((line, index) => (
+                        <p key={line}>{index === 0 ? <strong>{line}</strong> : line}</p>
+                      ))}
+                      {fileCheck?.efficiency != null ? (
+                        <p className="weight-muted">
+                          Efficiency {efficiencyPercent(fileCheck.efficiency) || '—'} · effective
+                          base {formatEffectiveBase(fileCheck.kish_ess) || '—'}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {fileCheckError ? (
+                    <p className="flow-error" role="alert">
+                      {fileCheckError}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           </TabsContent>
         </Tabs>
+        {tab !== 'other' && (preview?.weight_base_note || diagnostics?.weight_base_note) ? (
+          <p className="weight-base-note">
+            {preview?.weight_base_note || diagnostics?.weight_base_note}
+          </p>
+        ) : null}
         <div className="weight-stats" style={tab === 'other' ? { display: 'none' } : undefined}>
           <div>
             <span>Efficiency</span>
             <strong>
-              {preview?.weight_base_note || diagnostics?.weight_base_note ? (
-                <span>{preview?.weight_base_note || diagnostics?.weight_base_note}</span>
-              ) : null}
               {preview?.efficiency != null
                 ? efficiencyPercent(preview.efficiency) || '—'
                 : diagnostics
@@ -1206,13 +1489,18 @@ export function WeightPanel({
         {preview?.needs_choice ? (
           <div className="weight-choice" role="alert">
             <p>
-              <strong>{preview.audit?.affected_rows || 0} rows have no target category</strong> (
-              {(preview.audit?.per_variable || [])
-                .filter(item => item.missing_rows)
-                .map(item => `${item.column}: ${item.missing_rows} missing`)
-                .join('; ')}
-              ). Choose what happens to them before saving.
+              <strong>{preview.audit?.affected_rows || 0} rows have no target category.</strong>{' '}
+              Choose what happens to them before saving.
             </p>
+            <ul className="weight-choice-detail">
+              {describeUncoveredRows(
+                preview.audit?.per_variable || [],
+                column => columnLabel(columns, column),
+                levelLabel
+              ).map(line => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
             <div className="weight-choice-options">
               {(
                 [

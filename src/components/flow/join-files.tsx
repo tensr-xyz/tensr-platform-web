@@ -2,14 +2,21 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ChoiceSelect } from '@/components/ui/select';
 import { datasetRowId } from '@/components/flow/survey-screens';
 import { moveDatasetToProject } from '@/components/flow/move-dataset';
 import { sourceVersionTitle, versionWhen, type SourceFile } from '@/components/flow/sources-screen';
 import { flowJson } from '@/lib/flow-api';
-import { mergeDatasets, type MergePreviewResult, type MergeReport } from '@/lib/dataset-data-ops';
-import { mergeUnmatchedReportLines } from '@/lib/merge-unmatched-report';
+import {
+  mergeDatasets,
+  suggestJoinKeys,
+  type JoinKeySuggestion,
+  type MergePreviewResult,
+  type MergeReport,
+} from '@/lib/dataset-data-ops';
+import { duplicateKeysMultiplyRows, mergeUnmatchedReportLines } from '@/lib/merge-unmatched-report';
 import { pickObviousIdColumn } from '@/lib/obvious-id-column';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
 import { showDatasetVersionUndoToast } from '@/lib/dataset-version-undo';
@@ -26,9 +33,7 @@ function columnLabel(column: JoinColumn): string {
 /** "Respondent ID (id)": the label to read and the name that is matched. A bare name when unlabelled. */
 export function columnDisplay(column: JoinColumn): string {
   const label = String(column.label || '').trim();
-  return label && label.toLowerCase() !== column.name.toLowerCase()
-    ? `${label} (${column.name})`
-    : column.name;
+  return label && label !== column.name ? `${label} (${column.name})` : column.name;
 }
 
 function pairLabel(left: JoinColumn, right: JoinColumn): string {
@@ -87,6 +92,85 @@ export function sharedIdOptions(
     options.push({ leftName: column.name, rightName: match.name, label: pairLabel(column, match) });
   }
   return options;
+}
+
+export type JoinKeyOption = { leftName: string; rightName: string; label: string };
+
+export function joinKeyValue(option: { leftName: string; rightName: string }): string {
+  return `${option.leftName}\u0001${option.rightName}`;
+}
+
+/**
+ * Every pair the ID picker offers: columns the files share, then columns with different names
+ * that the server found to be different on every row and to hold the same values. Suggested
+ * pairs come first, best first.
+ */
+export function joinKeyOptions(
+  left: JoinColumn[],
+  right: JoinColumn[],
+  suggestions: JoinKeySuggestion[] = []
+): JoinKeyOption[] {
+  const options: JoinKeyOption[] = sharedIdOptions(left, right);
+  const used = new Set(options.map(joinKeyValue));
+  for (const pair of suggestions) {
+    const a = left.find(column => column.name === pair.left);
+    const b = right.find(column => column.name === pair.right);
+    if (!a || !b) continue;
+    const option = { leftName: a.name, rightName: b.name, label: pairLabel(a, b) };
+    if (used.has(joinKeyValue(option))) continue;
+    used.add(joinKeyValue(option));
+    options.push(option);
+  }
+  const rank = new Map(
+    suggestions.map((pair, index) => [
+      joinKeyValue({ leftName: pair.left, rightName: pair.right }),
+      index,
+    ])
+  );
+  return options
+    .map((option, index) => ({ option, index }))
+    .sort((a, b) => {
+      const ra = rank.get(joinKeyValue(a.option)) ?? Infinity;
+      const rb = rank.get(joinKeyValue(b.option)) ?? Infinity;
+      return ra === rb ? a.index - b.index : ra - rb;
+    })
+    .map(item => item.option);
+}
+
+/**
+ * The pair the dialog starts on: the best suggestion that is also offered, i.e. a column that is
+ * different on every row in both files and shares values. Never the first column in the list.
+ * With no suggestions to go on (the check failed), only a column named like an ID qualifies.
+ * Returns null when nothing looks like an ID, so the dialog says so rather than guessing.
+ */
+export function defaultJoinKey(
+  options: JoinKeyOption[],
+  suggestions: JoinKeySuggestion[] | null
+): JoinKeyOption | null {
+  if (suggestions) {
+    for (const pair of suggestions) {
+      const hit = options.find(
+        option => option.leftName === pair.left && option.rightName === pair.right
+      );
+      if (hit) return hit;
+    }
+    return null;
+  }
+  const obvious = pickObviousIdColumn(options.map(option => option.leftName));
+  return options.find(option => option.leftName === obvious) || null;
+}
+
+/**
+ * What a previewed join does with repeated IDs. 'multiplies' needs the user's say-so;
+ * 'many_to_one' (repeats only in the first file) is allowed on purpose without a prompt.
+ */
+export function joinDuplicateGate(
+  report: MergeReport | null
+): 'none' | 'many_to_one' | 'multiplies' {
+  if (!report) return 'none';
+  const repeats = (report.duplicate_key_count_left ?? 0) + (report.duplicate_key_count_right ?? 0);
+  if (!repeats) return 'none';
+  return duplicateKeysMultiplyRows(report) ? 'multiplies' : 'many_to_one';
 }
 
 /** One distinct title per file for the pickers, so two versions of one upload never read alike. */
@@ -197,6 +281,11 @@ export function JoinFiles({
   const [rightId, setRightId] = useState(files[1] ? datasetRowId(files[1]) : '');
   const [how, setHow] = useState<JoinHow>('left');
   const [keyName, setKeyName] = useState('');
+  const [pairMode, setPairMode] = useState(false);
+  const [keepRepeats, setKeepRepeats] = useState(false);
+  const [suggestionsByPair, setSuggestionsByPair] = useState<
+    Record<string, JoinKeySuggestion[] | 'failed'>
+  >({});
   const [manualLeft, setManualLeft] = useState('');
   const [manualRight, setManualRight] = useState('');
   const [columnsById, setColumnsById] = useState<Record<string, JoinColumn[]>>({});
@@ -247,44 +336,79 @@ export function JoinFiles({
     };
   }, [leftId, rightId, columnsById]);
 
-  const keyOptions = useMemo(
-    () => sharedIdOptions(columnsById[leftId] || [], columnsById[rightId] || []),
-    [columnsById, leftId, rightId]
-  );
+  const pairKey = leftId && rightId && leftId !== rightId ? `${leftId}|${rightId}` : '';
+  useEffect(() => {
+    if (!pairKey || suggestionsByPair[pairKey]) return;
+    let cancelled = false;
+    void suggestJoinKeys(leftId, rightId, getStytchBearerForTensrApi())
+      .then(result => {
+        if (!cancelled)
+          setSuggestionsByPair(current => ({ ...current, [pairKey]: result.pairs || [] }));
+      })
+      .catch(() => {
+        if (!cancelled) setSuggestionsByPair(current => ({ ...current, [pairKey]: 'failed' }));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pairKey, leftId, rightId, suggestionsByPair]);
+
+  const suggestionState = pairKey ? suggestionsByPair[pairKey] : undefined;
+  const suggestions = Array.isArray(suggestionState) ? suggestionState : null;
+  const suggestionsPending = Boolean(pairKey) && !suggestionState;
 
   const leftColumns = columnsById[leftId];
   const rightColumns = columnsById[rightId];
   const columnsLoaded = Boolean(leftColumns && rightColumns);
+  const keyOptions = useMemo(
+    () => joinKeyOptions(leftColumns || [], rightColumns || [], suggestions || []),
+    [leftColumns, rightColumns, suggestions]
+  );
   const noSharedColumn = columnsLoaded && !keyOptions.length;
+  const byHand = pairMode || noSharedColumn;
   const selectedKey =
-    keyOptions.find(option => option.leftName === keyName) ||
-    (noSharedColumn
+    (byHand
       ? manualJoinKey(leftColumns || [], rightColumns || [], manualLeft, manualRight)
-      : null);
+      : keyOptions.find(option => joinKeyValue(option) === keyName)) || null;
 
   useEffect(() => {
     setManualLeft('');
     setManualRight('');
+    setPairMode(false);
   }, [leftId, rightId]);
 
   useEffect(() => {
-    if (!keyOptions.length) {
+    if (!keyOptions.length || suggestionsPending) {
       setKeyName('');
       return;
     }
-    const obvious = pickObviousIdColumn(keyOptions.map(option => option.leftName));
+    const fallback = defaultJoinKey(keyOptions, suggestions);
     setKeyName(current =>
-      keyOptions.some(option => option.leftName === current)
+      keyOptions.some(option => joinKeyValue(option) === current)
         ? current
-        : obvious || keyOptions[0]?.leftName || ''
+        : fallback
+          ? joinKeyValue(fallback)
+          : ''
     );
-  }, [keyOptions]);
+  }, [keyOptions, suggestions, suggestionsPending]);
 
   useEffect(() => {
     setReport(null);
-  }, [leftId, rightId, how, keyName, manualLeft, manualRight]);
+    setKeepRepeats(false);
+  }, [leftId, rightId, how, keyName, manualLeft, manualRight, pairMode]);
 
-  const mergeBody = () => {
+  const startPairMode = () => {
+    setPairMode(true);
+    if (!manualLeft && !manualRight) {
+      const best = (suggestions || [])[0];
+      if (best) {
+        setManualLeft(best.left);
+        setManualRight(best.right);
+      }
+    }
+  };
+
+  const mergeBody = (allowMany = false) => {
     if (!selectedKey) return null;
     const keyMap =
       selectedKey.leftName === selectedKey.rightName
@@ -295,6 +419,7 @@ export function JoinFiles({
       merge_type: how,
       keys: [selectedKey.leftName],
       ...(keyMap ? { key_map: keyMap } : {}),
+      ...(allowMany ? { allow_many: true } : {}),
     };
   };
 
@@ -317,8 +442,9 @@ export function JoinFiles({
   };
 
   const join = () => {
-    const body = mergeBody();
+    const body = mergeBody(duplicateGate !== 'none');
     if (!leftId || !rightId || !body || leftId === rightId || !report || busy) return;
+    if (duplicateGate === 'multiplies' && !keepRepeats) return;
     const token = getStytchBearerForTensrApi();
     const previous = activeDatasetId || leftId;
     setBusy(true);
@@ -353,6 +479,7 @@ export function JoinFiles({
       .finally(() => setBusy(false));
   };
 
+  const duplicateGate = joinDuplicateGate(report);
   const canPreview = Boolean(leftId && rightId && selectedKey && leftId !== rightId);
   const lines = report ? mergeUnmatchedReportLines(report, true) : [];
   const fileName = (id: string) => {
@@ -402,7 +529,7 @@ export function JoinFiles({
             { value: 'inner', label: 'Inner join — only rows that match' },
           ]}
         />
-        {noSharedColumn ? (
+        {byHand ? (
           <>
             <div className="sources-join-pair">
               <ChoiceSelect
@@ -426,26 +553,50 @@ export function JoinFiles({
                 placeholder="Column in second file"
               />
             </div>
-            {leftId && rightId && leftId !== rightId ? (
+            {noSharedColumn && leftId && rightId && leftId !== rightId ? (
               <div className="sources-join-hint" role="note">
                 <strong>{noSharedHint.title}</strong>
                 <p>{noSharedHint.detail}</p>
                 <p className="flow-muted">{noSharedHint.action}</p>
               </div>
             ) : null}
+            {!noSharedColumn ? (
+              <Button className="flow-btn" type="button" onClick={() => setPairMode(false)}>
+                Pick from the matching columns
+              </Button>
+            ) : null}
           </>
         ) : (
-          <ChoiceSelect
-            aria-label="ID column"
-            value={keyName}
-            onValueChange={setKeyName}
-            options={keyOptions.map(option => ({
-              value: option.leftName,
-              label: option.label,
-            }))}
-            disabled={!keyOptions.length}
-            placeholder="ID column"
-          />
+          <>
+            <ChoiceSelect
+              aria-label="ID column"
+              value={keyName}
+              onValueChange={setKeyName}
+              options={keyOptions.map(option => ({
+                value: joinKeyValue(option),
+                label: option.label,
+              }))}
+              disabled={!keyOptions.length}
+              placeholder="ID column"
+            />
+            {keyOptions.length && !suggestionsPending && !keyName ? (
+              <div className="sources-join-hint" role="note">
+                <strong>No column looks like an ID</strong>
+                <p>
+                  None of the columns the files share is different on every row. Joining on one that
+                  repeats would multiply rows.
+                </p>
+                <p className="flow-muted">
+                  Pick one anyway, or match columns with different names.
+                </p>
+              </div>
+            ) : null}
+            {columnsLoaded ? (
+              <Button className="flow-btn" type="button" onClick={startPairMode}>
+                Match columns with different names
+              </Button>
+            ) : null}
+          </>
         )}
         {error ? <p className="flow-error">{error}</p> : null}
         {lines.length ? (
@@ -454,6 +605,23 @@ export function JoinFiles({
               <li key={line}>{line}</li>
             ))}
           </ul>
+        ) : null}
+        {duplicateGate === 'multiplies' ? (
+          <div className="sources-join-hint" role="note">
+            <strong>Repeated IDs would multiply rows</strong>
+            <p>
+              Some IDs appear more than once in the second file, so a matching row in the first file
+              would be repeated. Pick a column that is different on every row, or keep the repeats
+              on purpose.
+            </p>
+            <label className="flow-row">
+              <Checkbox
+                checked={keepRepeats}
+                onCheckedChange={checked => setKeepRepeats(checked === true)}
+              />
+              <span>Keep the repeats</span>
+            </label>
+          </div>
         ) : null}
         <div className="flow-row">
           <Button
@@ -467,7 +635,7 @@ export function JoinFiles({
           <Button
             className="flow-btn primary"
             type="button"
-            disabled={!report || busy}
+            disabled={!report || busy || (duplicateGate === 'multiplies' && !keepRepeats)}
             onClick={join}
           >
             {busy && report ? 'Joining…' : 'Join files'}

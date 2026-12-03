@@ -54,6 +54,23 @@ export type TabSpecRow = {
   refusal?: TabSpecRefusal | null;
   warnings?: TabSpecRefusal[];
   spec_body?: Record<string, unknown> | null;
+  /** Number of the earlier row this one repeats. A repeat is built once, through that row. */
+  duplicate_of?: number | null;
+};
+
+/** Question and answer words a setup file gives, compared with the open file. */
+export type TabSpecLabels = {
+  n_changes?: number;
+  n_questions?: number;
+  n_answers?: number;
+  unmatched?: number;
+  line?: string;
+  questions?: Array<{ before: string; after: string }>;
+  answers?: Array<{
+    question: string;
+    n_changed: number;
+    examples: Array<{ before: string; after: string }>;
+  }>;
 };
 
 export type TabSpecReport = {
@@ -64,6 +81,9 @@ export type TabSpecReport = {
   n_matched?: number;
   n_needs_you?: number;
   n_check?: number;
+  n_duplicates?: number;
+  /** Labels in a setup file (SPSS VARIABLE LABELS, VALUE LABELS). Null when it had none. */
+  labels?: TabSpecLabels | null;
   nothing_to_build?: boolean;
   variables?: TabSpecCandidate[];
   ignored_columns?: string[];
@@ -91,6 +111,9 @@ export type TabSpecBuildResult = {
   saved_plan?: TabSpecSavedPlan | null;
   n_built?: number;
   n_skipped?: number;
+  n_repeats?: number;
+  /** How many question and answer labels were saved as a new version before building. */
+  labels_applied?: number;
   built?: Array<{ index?: number; title?: string; spec_id?: string }>;
   skipped?: Array<{ index?: number; title?: string; reason?: string }>;
 };
@@ -125,6 +148,16 @@ export function tabSpecStatusLabel(row: TabSpecRow): string {
 
 export function tabSpecIsMatched(row: TabSpecRow): boolean {
   return row.status === 'matched';
+}
+
+/** A row that repeats an earlier table. It is built once, so it never counts on its own. */
+export function tabSpecIsRepeat(row: TabSpecRow): boolean {
+  return Boolean(row.duplicate_of);
+}
+
+/** What the status column says for a repeat. */
+export function tabSpecRepeatLabel(row: TabSpecRow): string {
+  return row.duplicate_of ? `Same as ${row.duplicate_of}` : '';
 }
 
 export function tabSpecBuildLabel(matched: number): string {
@@ -278,7 +311,8 @@ export function tabSpecBuildableCount(
   report: TabSpecReport | null | undefined,
   picks: TabSpecPicks
 ): number {
-  return (report?.tables || []).filter(row => tabSpecRowReady(row, picks)).length;
+  return (report?.tables || []).filter(row => !tabSpecIsRepeat(row) && tabSpecRowReady(row, picks))
+    .length;
 }
 
 /** Rows still waiting on a person once picks are counted. */
@@ -286,7 +320,8 @@ export function tabSpecOpenCount(
   report: TabSpecReport | null | undefined,
   picks: TabSpecPicks
 ): number {
-  return (report?.tables || []).length - tabSpecBuildableCount(report, picks);
+  const own = (report?.tables || []).filter(row => !tabSpecIsRepeat(row)).length;
+  return own - tabSpecBuildableCount(report, picks);
 }
 
 /** Variable options for a picker: the row's own candidates first, then everything else. */
@@ -319,4 +354,28 @@ export function tabSpecHeading(report: TabSpecReport | null | undefined): {
 /** The lines to show under "Not carried across". Blank lines never reach the screen. */
 export function tabSpecNotCarried(report: TabSpecReport | null | undefined): string[] {
   return (report?.not_carried || []).map(line => String(line || '').trim()).filter(Boolean);
+}
+
+/** Do the labels in a setup file differ from this data? Only then is there something to apply. */
+export function tabSpecLabelsToApply(report: TabSpecReport | null | undefined): number {
+  return Math.max(0, Number(report?.labels?.n_changes ?? 0));
+}
+
+/** The lines under "Labels in the file": the summary, then a few before and after pairs. */
+export function tabSpecLabelLines(report: TabSpecReport | null | undefined): string[] {
+  const labels = report?.labels;
+  if (!labels) return [];
+  const lines = [String(labels.line || '').trim()];
+  for (const item of labels.questions || []) lines.push(`${item.before} → ${item.after}`);
+  for (const item of labels.answers || []) {
+    const shown = (item.examples || []).map(pair => `${pair.before} → ${pair.after}`).join(', ');
+    const more = item.n_changed - (item.examples || []).length;
+    lines.push(`${item.question}: ${shown}${more > 0 ? ` and ${more} more` : ''}`);
+  }
+  return lines.filter(Boolean);
+}
+
+/** The main button: build tables, or only bring the labels across when the file had no tables. */
+export function tabSpecPrimaryLabel(buildable: number, labelsOnly: boolean): string {
+  return labelsOnly ? 'Apply labels' : tabSpecBuildLabel(buildable);
 }

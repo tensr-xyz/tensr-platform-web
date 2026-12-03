@@ -1,8 +1,9 @@
 import {
   DEFAULT_OUTPUT_STYLE,
   getOutputStyle,
+  parseWriteUp,
   referenceSection,
-  reportedResultFromMetrics,
+  reportedWriteUp,
   type ReportedMetric,
   restyleColumnHeaders,
   restylePValueCells,
@@ -10,6 +11,7 @@ import {
   roundCells,
   tableCaption,
   type OutputStyleId,
+  type WriteUpFigures,
 } from '@/lib/output-styles';
 
 export type RunTable = {
@@ -30,6 +32,8 @@ export type RunDocument = {
   script: string;
   /** The run's headline figures (label and value as printed), used to write the reported result. */
   metrics?: ReportedMetric[];
+  /** The figures behind a written result (test, df, group M and SD, post hoc pairs). */
+  writeUp?: WriteUpFigures | null;
 };
 
 function text(value: unknown): string {
@@ -241,6 +245,7 @@ export function runDocument(run: Record<string, unknown>): RunDocument {
     checks,
     script,
     metrics: reportMetrics(report.metrics),
+    writeUp: parseWriteUp(report.write_up),
   };
 }
 
@@ -321,9 +326,7 @@ export function documentStyled(
     parts.push(label, title, shown.columns.join('\t'), ...shown.rows.map(row => row.join('\t')));
   });
   const reported =
-    options.sentence === false
-      ? ''
-      : reportedResultFromMetrics(document.metrics, st, { decimals: options.decimals });
+    options.sentence === false ? '' : reportedWriteUp(st, document, { decimals: options.decimals });
   if (reported) parts.push(reported);
   if (document.summary) parts.push(`${st.notePrefix} ${restyleProseP(document.summary, st)}`);
   if (options.references !== false && document.tables.length) {

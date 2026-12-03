@@ -9,7 +9,7 @@ import {
   formatProjectedThousands,
   formatUniverseThousands,
 } from '@/lib/flow-survey';
-import { reportedResultFromMetrics } from '@/lib/output-styles';
+import { parseWriteUp, reportedResultFromMetrics, type WriteUpFigures } from '@/lib/output-styles';
 
 export type ResultView = {
   tables: RunTable[];
@@ -42,6 +42,8 @@ export type ResultView = {
   standout?: StandoutPanelData;
   /** The run's own headline figures (label, value), used to write the reported result in a style. */
   metrics?: Array<{ label: string; value: string }>;
+  /** The figures behind a written result: test, df, group M and SD, post hoc pairs. */
+  writeUp?: WriteUpFigures;
 };
 
 /** The builder table replaces the engine copy. A coefficients table with SE replaces the empty one. */
@@ -2193,6 +2195,10 @@ export function resultViewFromToolResults(results: unknown): ResultView {
     }
     takeDuplicationPanel(record);
     takeStandoutPanel(record);
+    if (!view.writeUp) {
+      const figures = parseWriteUp(record.write_up);
+      if (figures) view.writeUp = figures;
+    }
     if (Array.isArray(record.metrics) && !reportedResultFromMetrics(view.metrics, 'apa7')) {
       const figures = record.metrics.flatMap(item => {
         if (!item || typeof item !== 'object') return [];

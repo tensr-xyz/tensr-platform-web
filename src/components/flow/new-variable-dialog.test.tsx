@@ -104,3 +104,26 @@ describe('NewVariableDialog', () => {
     expect(await screen.findByText('Time zone not recognised.')).toBeInTheDocument();
   });
 });
+
+describe('weights in the From list', () => {
+  it('does not list weight columns or repeated columns', () => {
+    render(
+      <NewVariableDialog
+        datasetId="ds-1"
+        questions={[
+          ...questions,
+          { name: 'dw', label: 'Design weight', type: 'numeric', role: 'weight' } as never,
+          { name: 'rw', label: 'Raked weight', type: 'numeric' },
+          { name: 'rw', label: 'Raked weight', type: 'numeric' },
+          { name: 'v1', label: 'Monthly spend', type: 'numeric' },
+        ]}
+        weightNames={['rw']}
+        open
+        onOpenChange={jest.fn()}
+      />
+    );
+    expect(screen.queryByText('Design weight')).toBeNull();
+    expect(screen.queryByText('Raked weight')).toBeNull();
+    expect(screen.getAllByText('Monthly spend')).toHaveLength(1);
+  });
+});

@@ -16,6 +16,7 @@ import { AgentInlineChart } from '@/components/organisms/agent-inline-chart';
 import { exportSvgElementAsPng } from '@/utils/chart-export';
 import { ExplainThisPanel } from '@/components/flow/explain-this-panel';
 import { DuplicationPanel, type DuplicationPanelData } from '@/components/flow/duplication-panel';
+import { TURF_PANEL_TABLES, TurfPanel, turfPanelFromTables } from '@/components/flow/turf-panel';
 import {
   StandoutStatsPanel,
   standoutMetaLine,
@@ -26,12 +27,14 @@ import { useOutputStyle } from '@/hooks/use-output-style';
 import {
   getOutputStyle,
   isItalicHeader,
-  reportedResultFromMetrics,
+  leadWithoutRestatedFigures,
+  reportedWriteUp,
   restyleColumnHeaders,
   restylePValueCells,
   tableCaption,
   type OutputStyleId,
   type ReportedMetric,
+  type WriteUpFigures,
 } from '@/lib/output-styles';
 
 /** Column role for a theme table so the count, share, and quote each keep their own space. */
@@ -68,6 +71,7 @@ export function AnalysisResult({
   askOnly = false,
   outputStyle,
   metrics,
+  writeUp,
 }: {
   lead?: string;
   tables: RunTable[];
@@ -96,6 +100,8 @@ export function AnalysisResult({
   outputStyle?: OutputStyleId;
   /** The run's headline figures, used to write the reported result in the style. */
   metrics?: ReportedMetric[];
+  /** The figures behind a written result, so the write-up names the test, df, M and SD. */
+  writeUp?: WriteUpFigures | null;
 }) {
   const [projectStyle] = useOutputStyle(projectId);
   const style = getOutputStyle(outputStyle ?? projectStyle);
@@ -259,7 +265,13 @@ export function AnalysisResult({
     tables.find(table => table.title)?.title ||
     (charts[0] && 'title' in charts[0] ? String(charts[0].title || '') : '') ||
     'This output';
-  const shownTables = duplication || standout || held ? [] : tables;
+  const turf = duplication || standout || held ? null : turfPanelFromTables(tables);
+  const shownTables =
+    duplication || standout || held
+      ? []
+      : turf
+        ? tables.filter(table => !TURF_PANEL_TABLES.includes(String(table.title || '').trim()))
+        : tables;
   const shownCharts = held ? [] : charts;
   const splitLead = leadText
     ? leadText
@@ -272,7 +284,11 @@ export function AnalysisResult({
     : '';
   const headline = duplication && splitLead.length > 1 ? splitLead[0] : '';
   const bodyLead = duplication && splitLead.length > 1 ? splitLead.slice(1).join('\n\n') : leadText;
-  const reported = shownTables.length ? reportedResultFromMetrics(metrics, style) : '';
+  const reported = shownTables.length
+    ? reportedWriteUp(style, { metrics, writeUp }, { markup: 'html' })
+    : '';
+  // The write-up carries the statistic and the means, so the lead keeps only what it says in words.
+  const shownLead = reported && !headline ? leadWithoutRestatedFigures(bodyLead || '') : bodyLead;
   return (
     <div className="analysis-result" ref={card}>
       <ExplainThisPanel
@@ -435,19 +451,22 @@ export function AnalysisResult({
           />
         </div>
       ) : null}
-      {!duplication && !standout && !held && leadText ? (
+      {!duplication && !standout && !held && shownLead ? (
         <div className="analysis-lead">
-          <FlowMarkdown>{leadText}</FlowMarkdown>
+          <FlowMarkdown>{shownLead}</FlowMarkdown>
         </div>
       ) : null}
       {reported ? (
         <div>
-          <p className="analysis-reported" data-testid="analysis-reported">
-            {reported}
-          </p>
+          <p
+            className="analysis-reported"
+            data-testid="analysis-reported"
+            dangerouslySetInnerHTML={{ __html: reported }}
+          />
           <p className="analysis-reported-note">Reported in {style.label}</p>
         </div>
       ) : null}
+      {turf ? <TurfPanel panel={turf} /> : null}
       {shownCharts.length ? (
         <div className="analysis-charts">
           {shownCharts.map((chart, index) => (

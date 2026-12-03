@@ -9,6 +9,7 @@ import {
   sourceRowCount,
   orderedVersionGroup,
   sourceFileName,
+  setupBuiltNote,
   sourceVersionTitle,
   workingVersionSections,
 } from './sources-screen';
@@ -261,5 +262,21 @@ describe('sources screen', () => {
     expect(refreshTarget([root, later, newest, other], root).dataset_id).toBe('v3');
     expect(refreshTarget([root, other], root).dataset_id).toBe('root');
     expect(refreshTarget([], root).dataset_id).toBe('root');
+  });
+
+  it.each([
+    [{ n_built: 1 }, 'Built 1 table from your setup file. Open Tables to see it.'],
+    [
+      { n_built: 3, n_repeats: 1 },
+      'Built 3 tables from your setup file. Open Tables to see them. 1 table repeated another and was built once.',
+    ],
+    [{ n_built: 0, labels_applied: 1 }, 'Carried 1 label across.'],
+    [
+      { n_built: 2, labels_applied: 12, n_repeats: 2 },
+      'Built 2 tables from your setup file. Open Tables to see them. Carried 12 labels across. 2 tables repeated others and were built once.',
+    ],
+    [{ n_built: 0 }, 'Nothing was built from your setup file.'],
+  ])('says what a setup file brought in', (result, note) => {
+    expect(setupBuiltNote(result)).toBe(note);
   });
 });

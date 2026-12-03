@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { ReportChart } from './index';
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 
@@ -373,6 +373,82 @@ describe('ReportChart palette kinds', () => {
       return (text === '0' || text === '1') && node.getAttribute('fill') === '#3f3f46';
     });
     expect(pointLabels).toHaveLength(0);
+  });
+
+  describe('TEN-95: clicking a segment or a point focuses it on the map', () => {
+    const segmentMaps: { name: string; groups: string[] }[] = [
+      { name: 'two segments', groups: ['Loyal', 'Lapsed'] },
+      { name: 'three segments', groups: ['Early adopters', 'Mainstream', 'Sceptics'] },
+      { name: 'four segments', groups: ['A', 'B', 'C', 'D'] },
+    ];
+
+    it.each(segmentMaps)('fades the other segments when one is picked ($name)', ({ groups }) => {
+      const points = groups.flatMap((group, g) =>
+        [0, 1, 2].map(i => ({ x: g * 3 + i, y: g - i, group }))
+      );
+      const { container } = render(
+        <ReportChart
+          chart={{ kind: 'scatter', title: 'Map', x_label: 'X', y_label: 'Y', points }}
+        />
+      );
+      const svg = container.querySelector('[data-chart-kind="scatter"]')!;
+      expect(svg.querySelectorAll('[data-point-dimmed]').length).toBe(0);
+
+      const picked = groups[1]!;
+      fireEvent.click(svg.querySelector(`[data-legend-group="${picked}"]`)!);
+      const dimmed = svg.querySelectorAll('[data-point-dimmed="true"]');
+      expect(dimmed.length).toBe(points.length - 3);
+      expect(svg.getAttribute('data-map-focus')).toBe(`group:${picked}`);
+      expect(
+        svg.querySelector(`[data-legend-group="${picked}"]`)?.getAttribute('aria-pressed')
+      ).toBe('true');
+
+      fireEvent.click(svg.querySelector(`[data-legend-group="${picked}"]`)!);
+      expect(svg.querySelectorAll('[data-point-dimmed]').length).toBe(0);
+      expect(svg.getAttribute('data-map-focus')).toBeNull();
+    });
+
+    it.each([
+      ['three brands', ['Alpha', 'Beta', 'Gamma']],
+      ['five brands', ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon']],
+      ['two attributes', ['Price', 'Quality']],
+    ])('keeps the picked point and fades the rest on a labelled map (%s)', (_name, labels) => {
+      const points = labels.map((label, i) => ({ x: i * 2 - 3, y: (i % 2) * 4 - 2, label }));
+      const { container } = render(
+        <ReportChart
+          chart={{ kind: 'scatter', title: 'Brand map', x_label: 'X', y_label: 'Y', points }}
+        />
+      );
+      const first = screen.getByRole('button', { name: `Focus ${labels[0]}` });
+      fireEvent.click(first);
+      const svg = container.querySelector('[data-chart-kind="scatter"]')!;
+      expect(svg.querySelectorAll('[data-point-dimmed="true"]').length).toBe(labels.length - 1);
+      expect(first.getAttribute('aria-pressed')).toBe('true');
+      // Picking another point moves the focus rather than adding to it.
+      fireEvent.click(screen.getByRole('button', { name: `Focus ${labels[1]}` }));
+      expect(svg.getAttribute('data-map-focus')).toBe('point:1');
+    });
+
+    it('gives every point hover text with its label', () => {
+      const { container } = render(
+        <ReportChart
+          chart={{
+            kind: 'scatter',
+            title: 'Map',
+            x_label: 'X',
+            y_label: 'Y',
+            points: [
+              { x: 1, y: 1, label: 'North' },
+              { x: 4, y: 2, label: 'South' },
+            ],
+          }}
+        />
+      );
+      const tips = Array.from(container.querySelectorAll('g > title')).map(
+        node => node.textContent
+      );
+      expect(tips).toEqual(['North', 'South']);
+    });
   });
 
   it('sizes weighted scatter points by weight and leaves unweighted points equal', () => {

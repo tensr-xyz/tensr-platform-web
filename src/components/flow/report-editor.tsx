@@ -9,10 +9,18 @@ import {
   useState,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
+  type DragEvent as ReactDragEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
+import {
+  IMAGE_FILE_TYPES,
+  frameForPicture,
+  imageFileToDataUrl,
+  isAcceptedImageType,
+  type StoredPicture,
+} from '@/lib/report-image-file';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { OUTPUT_LANGUAGES, localiseGrid, localiseLabel } from '@/lib/output-labels';
@@ -117,6 +125,10 @@ import {
   applyTablePresentation,
   currentRowOrder,
   moveRowInOrder,
+  moveRowTo,
+  canMergeRowKind,
+  rowDropPlacement,
+  type RowDropPlacement,
   tableRowsForEditing,
   tableRuleLabel,
   tableRuleSkipReason,
@@ -146,6 +158,9 @@ import {
   dragFrames,
   fitPageWidth,
   floatingToolbarPlacement,
+  SAVED_TABLE_DRAG_TYPE,
+  filterSavedTables,
+  frameAtDrop,
   movePage,
   normalizeImageAddress,
   nudgeDistance,
@@ -588,6 +603,13 @@ type TableRowActions = {
   selectedRowIds: string[];
   onRowClick: (rowId: string, event: ReactMouseEvent<HTMLElement>) => void;
   onCellContextMenu: (rowId: string, columnId: string, event: ReactMouseEvent<HTMLElement>) => void;
+  /** Drag a row: above or below another row to move it, onto the middle to merge into a NET. */
+  onRowDrop?: (
+    draggedId: string,
+    targetId: string,
+    placement: RowDropPlacement,
+    shownRowIds: string[]
+  ) => void;
 };
 
 /** Live table on the page: rule colours, per-cell format, frozen header, row actions. */
@@ -604,6 +626,20 @@ function LiveTableGrid({
 }) {
   const columnIds = grid.rows[0]?.cells.map(cell => cell.columnId) ?? [];
   const borderWidth = minimal ? 0 : style.borderWidthPt;
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dropHint, setDropHint] = useState<{ rowId: string; placement: RowDropPlacement } | null>(
+    null
+  );
+  const kindOf = (rowId: string) => grid.rows.find(row => row.id === rowId)?.kind;
+  const dropAllowed = (targetId: string, placement: RowDropPlacement) =>
+    Boolean(dragId) &&
+    dragId !== targetId &&
+    (placement !== 'onto' ||
+      (canMergeRowKind(kindOf(dragId!)) && canMergeRowKind(kindOf(targetId))));
+  const endDrag = () => {
+    setDragId(null);
+    setDropHint(null);
+  };
   return (
     <div className="report-editor-table-scroll" data-frozen={style.freezeHeader}>
       <table
@@ -638,6 +674,55 @@ function LiveTableGrid({
                 data-kind={row.kind}
                 data-selected={selected || undefined}
                 data-sticky={row.header && style.freezeHeader ? 'true' : undefined}
+                data-dragging={dragId === row.id || undefined}
+                data-drop={dropHint?.rowId === row.id ? dropHint.placement : undefined}
+                draggable={actions?.onRowDrop && !row.header ? true : undefined}
+                onDragStart={
+                  actions?.onRowDrop && !row.header
+                    ? event => {
+                        event.stopPropagation();
+                        event.dataTransfer.effectAllowed = 'move';
+                        event.dataTransfer.setData('text/plain', row.id);
+                        setDragId(row.id);
+                      }
+                    : undefined
+                }
+                onDragOver={
+                  actions?.onRowDrop && !row.header
+                    ? event => {
+                        const box = event.currentTarget.getBoundingClientRect();
+                        const placement = rowDropPlacement(event.clientY - box.top, box.height);
+                        if (!dropAllowed(row.id, placement)) return;
+                        event.preventDefault();
+                        event.dataTransfer.dropEffect = 'move';
+                        setDropHint(current =>
+                          current?.rowId === row.id && current.placement === placement
+                            ? current
+                            : { rowId: row.id, placement }
+                        );
+                      }
+                    : undefined
+                }
+                onDrop={
+                  actions?.onRowDrop && !row.header
+                    ? event => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        const box = event.currentTarget.getBoundingClientRect();
+                        const placement = rowDropPlacement(event.clientY - box.top, box.height);
+                        if (dragId && dropAllowed(row.id, placement)) {
+                          actions.onRowDrop?.(
+                            dragId,
+                            row.id,
+                            placement,
+                            grid.rows.filter(item => !item.header).map(item => item.id)
+                          );
+                        }
+                        endDrag();
+                      }
+                    : undefined
+                }
+                onDragEnd={endDrag}
                 style={{
                   height: style.rowHeights[row.id] ? `${style.rowHeights[row.id]}px` : undefined,
                 }}
@@ -1264,6 +1349,9 @@ export function ReportEditor({
   const [marquee, setMarquee] = useState<ReportFrame | null>(null);
   const [actionMenu, setActionMenu] = useState<{ x: number; y: number } | null>(null);
   const [imageOpen, setImageOpen] = useState(false);
+  const [tableQuery, setTableQuery] = useState('');
+  const [draggingTable, setDraggingTable] = useState<{ id: string; label: string } | null>(null);
+  const [dropOver, setDropOver] = useState(false);
   const [imageDraft, setImageDraft] = useState('');
   const [imageError, setImageError] = useState('');
   const [pageSearch, setPageSearch] = useState('');
@@ -1690,6 +1778,30 @@ export function ReportEditor({
     }
   };
 
+  /** Add a saved table to the page, centred on a drop point when there is one. */
+  const addSavedTable = (specId: string, point?: { x: number; y: number }) => {
+    if (!page || !specId) return;
+    const size = { w: 0.84, h: 0.52 };
+    const before = new Set(page.objects.map(obj => obj.id));
+    const next = insertTable(document, page.id, {
+      tableSpecId: specId,
+      frame: point ? frameAtDrop(point, size) : { x: 0.08, y: 0.28, ...size },
+      tableStyle: { preset: 'default' },
+    });
+    const created = next.pages
+      .find(item => item.id === page.id)
+      ?.objects.find(obj => !before.has(obj.id));
+    commit(next);
+    if (created) {
+      setSelectedId(created.id);
+      setEditCells(false);
+      setSelectedRowIds([]);
+    }
+  };
+
+  const draggedSpecId = (event: ReactDragEvent<HTMLElement>): string =>
+    event.dataTransfer?.getData(SAVED_TABLE_DRAG_TYPE) || draggingTable?.id || '';
+
   const preferredTable = (): ReportObject | null => {
     if (selectedTable) return selectedTable;
     if (selectedLive?.sourceObjectId) {
@@ -1921,6 +2033,31 @@ export function ReportEditor({
 
   const rowActionsFor = (obj: ReportObject): TableRowActions => ({
     selectedRowIds: selectedId === obj.id ? selectedRowIds : [],
+    onRowDrop: (draggedId, targetId, placement, shownRowIds) => {
+      if (!page) return;
+      if (placement === 'onto') {
+        commit(
+          mergeTableRowsIntoNet(
+            document,
+            page.id,
+            obj.id,
+            [targetId, draggedId],
+            document.defaultLabels.net || 'NET'
+          )
+        );
+        setSelectedRowIds([]);
+        return;
+      }
+      // The order the page shows now, so the row lands exactly where it was dropped.
+      commit(
+        reorderTableRows(
+          document,
+          page.id,
+          obj.id,
+          moveRowTo(shownRowIds, draggedId, targetId, placement)
+        )
+      );
+    },
     onRowClick: (rowId, event) => {
       event.stopPropagation();
       if (selectedId !== obj.id) {
@@ -2332,6 +2469,33 @@ export function ReportEditor({
     selectCreated(insertImage(document, page.id, { imageUrl: url }));
     setImageDraft('');
     setImageError('');
+    setImageOpen(false);
+  };
+
+  const addImageFromFile = async (file: File) => {
+    if (!page) return;
+    if (!isAcceptedImageType(file.type)) {
+      setImageError('Choose a PNG, JPEG, GIF or WebP picture.');
+      return;
+    }
+    setImageError('');
+    let stored: StoredPicture | null = null;
+    try {
+      stored = await imageFileToDataUrl(file);
+    } catch {
+      stored = null;
+    }
+    if (!stored) {
+      setImageError('That picture could not be read or is too large. Try a smaller one.');
+      return;
+    }
+    selectCreated(
+      insertImage(document, page.id, {
+        imageUrl: stored.dataUrl,
+        frame: frameForPicture(stored.width, stored.height),
+      })
+    );
+    setImageDraft('');
     setImageOpen(false);
   };
 
@@ -2960,6 +3124,19 @@ export function ReportEditor({
             <Button type="button" className="flow-btn primary" onClick={addImageFromAddress}>
               Insert image
             </Button>
+            <label className="report-editor-field">
+              <span>Or choose a picture from your computer</span>
+              <Input
+                type="file"
+                accept={IMAGE_FILE_TYPES.join(',')}
+                aria-label="Upload a picture"
+                onChange={event => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (file) void addImageFromFile(file);
+                }}
+              />
+            </label>
           </PopoverContent>
         </Popover>
         <DropdownMenu>
@@ -3208,6 +3385,36 @@ export function ReportEditor({
                 aria-label={page?.title || 'Page'}
                 ref={pageRef}
                 data-snap={snapOn}
+                data-drop={dropOver && draggingTable ? 'true' : undefined}
+                onDragOver={event => {
+                  if (!draggingTable && !event.dataTransfer?.types?.includes(SAVED_TABLE_DRAG_TYPE))
+                    return;
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = 'copy';
+                  if (!dropOver) setDropOver(true);
+                }}
+                onDragLeave={event => {
+                  if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                    setDropOver(false);
+                  }
+                }}
+                onDrop={event => {
+                  const specId = draggedSpecId(event);
+                  setDropOver(false);
+                  setDraggingTable(null);
+                  if (!specId || !pageRef.current) return;
+                  event.preventDefault();
+                  const rect = pageRef.current.getBoundingClientRect();
+                  addSavedTable(
+                    specId,
+                    rect.width && rect.height
+                      ? {
+                          x: (event.clientX - rect.left) / rect.width,
+                          y: (event.clientY - rect.top) / rect.height,
+                        }
+                      : undefined
+                  );
+                }}
                 style={{
                   fontFamily: cssFontStack(document.theme.fontFamily),
                   color: document.theme.secondaryColour,
@@ -3344,6 +3551,11 @@ export function ReportEditor({
                       Delete
                     </Button>
                   </div>
+                ) : null}
+                {dropOver && draggingTable ? (
+                  <span className="report-editor-drop-note" data-testid="report-editor-drop-note">
+                    Drop to add {draggingTable.label}
+                  </span>
                 ) : null}
                 {guides.map(guide => (
                   <span
@@ -3965,8 +4177,18 @@ export function ReportEditor({
                 </label>
               ) : (
                 <label className="report-editor-field">
-                  <span>Web address</span>
-                  <Input value={selected.imageUrl || ''} readOnly aria-readonly="true" />
+                  <span>
+                    {String(selected.imageUrl || '').startsWith('data:') ? 'Source' : 'Web address'}
+                  </span>
+                  <Input
+                    value={
+                      String(selected.imageUrl || '').startsWith('data:')
+                        ? 'Uploaded picture'
+                        : selected.imageUrl || ''
+                    }
+                    readOnly
+                    aria-readonly="true"
+                  />
                 </label>
               )}
             </>
@@ -4035,6 +4257,58 @@ export function ReportEditor({
 
           {inspectorTab === 'page' ? (
             <>
+              <div className="report-editor-divider" />
+              <h3>Saved tables</h3>
+              <p className="flow-muted">Drag one onto the slide, or press Add.</p>
+              {sourceOptions.length ? (
+                <>
+                  <Input
+                    value={tableQuery}
+                    aria-label="Find a table"
+                    placeholder="Find a table"
+                    onChange={event => setTableQuery(event.target.value)}
+                  />
+                  <div className="report-editor-tray" role="list" aria-label="Saved tables">
+                    {filterSavedTables(sourceOptions, tableQuery).map(option => (
+                      <div
+                        key={option.value}
+                        role="listitem"
+                        className="report-editor-tray-item"
+                        draggable
+                        data-testid="saved-table-item"
+                        onDragStart={event => {
+                          event.dataTransfer.setData(SAVED_TABLE_DRAG_TYPE, option.value);
+                          event.dataTransfer.setData('text/plain', option.label);
+                          event.dataTransfer.effectAllowed = 'copy';
+                          setDraggingTable({ id: option.value, label: option.label });
+                        }}
+                        onDragEnd={() => {
+                          setDraggingTable(null);
+                          setDropOver(false);
+                        }}
+                      >
+                        <span className="report-editor-tray-name">⋮⋮ {option.label}</span>
+                        <Button
+                          type="button"
+                          className="report-editor-tray-add"
+                          aria-label={`Add ${option.label} to this slide`}
+                          disabled={!page}
+                          onClick={() => addSavedTable(option.value)}
+                        >
+                          Add
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                  {!filterSavedTables(sourceOptions, tableQuery).length ? (
+                    <p className="flow-muted">No saved table matches that.</p>
+                  ) : null}
+                </>
+              ) : (
+                <p className="flow-muted">
+                  No saved tables yet. Save one in Tables and it appears here.
+                </p>
+              )}
               <div className="report-editor-divider" />
               <h3>Default labels</h3>
               <p className="flow-muted">Rename NET and Total everywhere in this report.</p>

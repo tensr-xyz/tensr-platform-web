@@ -204,11 +204,15 @@ export function prepParts(proposal: PrepProposal | null | undefined): PrepPart[]
       if (!from && !to) return [];
       return [to ? `${from} → ${to}` : from];
     });
+    // "Shorten" only when every change is shorter; otherwise it is a tidy-up.
+    const allShorter = labels.every(
+      change => (change.to || '').trim().length < (change.from || '').trim().length
+    );
     parts.push(
       row(
         'labels',
-        `${labels.length} shortened labels`,
-        `Shorten ${labels.length} ${labels.length === 1 ? 'label' : 'labels'}`,
+        `${labels.length} ${allShorter ? 'shortened' : 'tidied'} labels`,
+        `${allShorter ? 'Shorten' : 'Tidy'} ${labels.length} ${labels.length === 1 ? 'label' : 'labels'}`,
         'Tables and answers use these',
         (first?.from || '').trim(),
         first?.to ? `→ ${first.to}` : '',

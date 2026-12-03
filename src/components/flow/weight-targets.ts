@@ -57,12 +57,61 @@ export function formatEffectiveBase(value: unknown): string {
   return Math.round(number).toLocaleString('en-GB');
 }
 
+/** A category code without stray spaces or a trailing ".0", so "2", "2.0" and " 2 " match. */
+export function normaliseLevel(code: string): string {
+  return String(code ?? '')
+    .trim()
+    .replace(/\.0+$/, '');
+}
+
+/** The code a level belongs to, matching "1" and "1.0"; the level itself when nothing matches. */
+export function resolveCode(codes: string[], level: string): string {
+  if (codes.includes(level)) return level;
+  const key = normaliseLevel(level);
+  return codes.find(code => normaliseLevel(code) === key) ?? level;
+}
+
 export function marginFor(
   margins: WeightMargin[] | undefined,
   column: string,
   code: string
 ): WeightMargin | undefined {
-  return (margins || []).find(row => row.column === column && row.level === code);
+  const key = normaliseLevel(code);
+  return (margins || []).find(row => row.column === column && normaliseLevel(row.level) === key);
+}
+
+export type CoverageItem = {
+  column: string;
+  missing_rows?: number;
+  untargeted?: Record<string, number>;
+};
+
+/**
+ * One plain line per variable for rows the targets do not cover: the categories that have no
+ * target and the blank answers, with counts. Variables with nothing uncovered are left out.
+ */
+export function describeUncoveredRows(
+  items: CoverageItem[],
+  nameOf: (column: string) => string,
+  levelOf: (column: string, code: string) => string
+): string[] {
+  const lines: string[] = [];
+  for (const item of items) {
+    const parts: string[] = [];
+    const uncovered = Object.entries(item.untargeted || {}).sort(
+      (a, b) => Number(b[1]) - Number(a[1])
+    );
+    for (const [code, count] of uncovered) {
+      if (Number(count) > 0) {
+        parts.push(`${Number(count).toLocaleString('en-GB')} in ${levelOf(item.column, code)}`);
+      }
+    }
+    if (Number(item.missing_rows) > 0) {
+      parts.push(`${Number(item.missing_rows).toLocaleString('en-GB')} blank`);
+    }
+    if (parts.length) lines.push(`${nameOf(item.column)}: ${parts.join(', ')}`);
+  }
+  return lines;
 }
 
 /** Start-from choice on the weighting screen. Empty = equal weights of 1. */
@@ -118,8 +167,27 @@ export type ScreenRakeOptions = {
   numericTargets?: NumericTargetRow[];
   /** Rake separately inside each level of this column (per wave, per sub-sample). */
   recomputeBy?: string;
+  /** Different targets for some groups: group level, then variable, then category code. */
+  groupTargets?: Record<string, Record<string, Record<string, string>>>;
   preview?: boolean;
 };
+
+/** Per-group targets as the API takes them: only groups and variables with a typed number. */
+export function groupTargetsBody(
+  groupTargets: Record<string, Record<string, Record<string, string>>> | undefined
+): Record<string, Record<string, Record<string, number>>> {
+  const out: Record<string, Record<string, Record<string, number>>> = {};
+  for (const [level, columns] of Object.entries(groupTargets || {})) {
+    for (const [column, codes] of Object.entries(columns || {})) {
+      const typed = targetPercents(
+        Object.entries(codes || {}).map(([code, percent]) => ({ code, percent }))
+      );
+      if (!Object.keys(typed).length) continue;
+      out[level] = { ...(out[level] || {}), [column]: typed };
+    }
+  }
+  return out;
+}
 
 export type NumericTargetRow = { column: string; target: string };
 
@@ -159,8 +227,12 @@ export function buildScreenRakeBody(
     if (Object.keys(targets).length) categorical[group.column] = targets;
   }
   const numeric = numericTargetsBody(options.numericTargets || []);
-  if (!Object.keys(categorical).length && !Object.keys(numeric).length) return null;
   const recomputeBy = (options.recomputeBy || '').trim();
+  const perGroup = recomputeBy ? groupTargetsBody(options.groupTargets) : {};
+  const hasGroupTargets = Object.keys(perGroup).length > 0;
+  if (!Object.keys(categorical).length && !Object.keys(numeric).length && !hasGroupTargets) {
+    return null;
+  }
 
   const handling = options.missingHandling || '';
   const missingTargets = Object.fromEntries(
@@ -194,13 +266,83 @@ export function buildScreenRakeBody(
     ...(options.forceTo100 && !options.targetsAreCounts && Object.keys(categorical).length
       ? { force_targets_to_100: true }
       : {}),
-    ...(recomputeBy && Object.keys(categorical).length ? { recompute_by: recomputeBy } : {}),
+    ...(recomputeBy && (Object.keys(categorical).length || hasGroupTargets)
+      ? { recompute_by: recomputeBy }
+      : {}),
+    ...(hasGroupTargets ? { group_targets: perGroup } : {}),
     ...(options.preview ? { preview: true } : {}),
   };
 }
 
 /** The other ways to build a weight, each posted to its own route. */
-export type OtherWeightMethod = 'ess' | 'frequency' | 'panel' | 'span';
+export type OtherWeightMethod = 'ess' | 'frequency' | 'panel' | 'span' | 'file';
+
+export type FileWeightChoices = {
+  otherId: string;
+  weightColumn: string;
+  /** Pairs of (column here, column in the other file) that identify the same case. */
+  keys: { here: string; other: string }[];
+  unmatched?: 'exclude' | 'neutral';
+  total?: string;
+};
+
+/** The request for a weight that lives in another file; null until every choice is made. */
+export function buildFileWeightBody(options: FileWeightChoices): Record<string, unknown> | null {
+  const otherId = options.otherId.trim();
+  const weightColumn = options.weightColumn.trim();
+  const keys = options.keys
+    .map(pair => ({ here: pair.here.trim(), other: pair.other.trim() }))
+    .filter(pair => pair.here && pair.other);
+  if (!otherId || !weightColumn || !keys.length) return null;
+  const total = Number((options.total || '').replace(/,/g, ''));
+  return {
+    other_dataset_id: otherId,
+    keys,
+    weight_column: weightColumn,
+    unmatched: options.unmatched || 'exclude',
+    ...(Number.isFinite(total) && total > 0 ? { total } : {}),
+  };
+}
+
+export type FileMatchReport = {
+  n_rows?: number;
+  matched?: number;
+  unmatched?: number;
+  unmatched_sample?: string[];
+  other_unused?: number;
+  other_file?: string;
+  unmatched_handling?: string;
+  efficiency?: number;
+  kish_ess?: number;
+  min_weight?: number;
+  max_weight?: number;
+};
+
+/** The lines under "Match check": how many cases matched and what happens to the rest. */
+export function fileMatchLines(report: FileMatchReport | null | undefined): string[] {
+  if (!report || report.matched == null || report.n_rows == null) return [];
+  const group = (value: number) => value.toLocaleString('en-GB');
+  const lines = [`${group(report.matched)} of ${group(report.n_rows)} cases matched`];
+  const missing = report.unmatched || 0;
+  if (missing) {
+    const what =
+      report.unmatched_handling === 'neutral'
+        ? 'get weight 1'
+        : 'are left out of the weighted base';
+    const sample = (report.unmatched_sample || []).filter(Boolean);
+    lines.push(
+      `${group(missing)} had no match and ${what}.${sample.length ? ` For example ${sample.join(', ')}.` : ''}`
+    );
+  }
+  const unused = report.other_unused || 0;
+  if (unused) {
+    const file = report.other_file || 'the other file';
+    lines.push(
+      `${group(unused)} ${unused === 1 ? 'case' : 'cases'} in ${file} matched no one here.`
+    );
+  }
+  return lines;
+}
 
 export function buildCalibrateEssBody(options: {
   stratum?: string;

@@ -44,6 +44,30 @@ export function UploadPrepCard({
     .join(' · ');
   const copyName = preparedCopyLabel(fileName);
 
+  // Nothing to suggest: say the file is ready. No rows, no "Apply 0 changes" footer.
+  if (changeCount === 0) {
+    return (
+      <section className="prep-card" aria-label="Prepare this file">
+        <div className="prep-card-head">
+          <div className="prep-card-mark">{extension}</div>
+          <div>
+            <strong>{arrived}</strong>
+            <p>Nothing to tidy. Your upload is ready as it is.</p>
+          </div>
+        </div>
+        <div className="prep-foot">
+          <p>
+            All {typeof respondents === 'number' ? `${respondents.toLocaleString('en-GB')} ` : ''}
+            rows stay.
+          </p>
+          <Button type="button" className="flow-btn primary" onClick={onSkip}>
+            Continue
+          </Button>
+        </div>
+      </section>
+    );
+  }
+
   const setPart = (id: PrepPart['id'], on: boolean) => {
     setKept(current => (on ? [...current, id] : current.filter(item => item !== id)));
   };

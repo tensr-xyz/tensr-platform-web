@@ -118,12 +118,17 @@ import {
 import {
   invalidateDatasetSheetPages,
   invalidateDatasetTables,
+  invalidateProjectData,
   invalidateProjectOverview,
   invalidateReportDocument,
   projectQueryKeys,
 } from '@/lib/project-query-cache';
 import { useQueryClient } from '@tanstack/react-query';
-import { pickReportDocumentDataset, reportExportCandidates } from '@/lib/report-export-source';
+import {
+  currentExportDatasetId,
+  pickReportDocumentDataset,
+  reportExportCandidates,
+} from '@/lib/report-export-source';
 import {
   rememberedFileName,
   sourceVersionTitle,
@@ -1305,6 +1310,13 @@ export function FlowApp({ slug }: { slug: string[] }) {
           onOpenChange={setFindReplaceOpen}
           onApplied={() => {
             setFindReplaceTick(tick => tick + 1);
+            // Question and answer labels are cached by every tab (Responses, Details,
+            // Tables), so drop those reads, not only the Report.
+            void invalidateProjectData(
+              projectQueryClient,
+              projectId || '',
+              openDatasetId ? [openDatasetId] : []
+            );
             void reload();
           }}
         />
@@ -1312,7 +1324,14 @@ export function FlowApp({ slug }: { slug: string[] }) {
           datasetId={openDatasetId || undefined}
           open={historyOpen && Boolean(openDatasetId)}
           onOpenChange={setHistoryOpen}
-          onRestored={() => setFindReplaceTick(tick => tick + 1)}
+          onRestored={() => {
+            setFindReplaceTick(tick => tick + 1);
+            void invalidateProjectData(
+              projectQueryClient,
+              projectId || '',
+              openDatasetId ? [openDatasetId] : []
+            );
+          }}
         />
         <AnalysisSetupHost />
       </div>
@@ -3762,6 +3781,7 @@ function ChatScreen({
                       audience={resultView.audience}
                       outputStyle={outputStyle}
                       metrics={resultView.metrics}
+                      writeUp={resultView.writeUp}
                     />
                   ) : (
                     <>
@@ -5764,6 +5784,7 @@ function ResponsesScreen({
       <NewVariableDialog
         datasetId={datasetId || undefined}
         questions={columns.filter(column => !isInternalColumn(column.name))}
+        weightNames={weightColumns}
         open={newVariableOpen}
         onOpenChange={setNewVariableOpen}
         onApplied={(nextId, note) => adoptVersion(datasetId || '', nextId, note)}
@@ -6296,7 +6317,26 @@ function ReportScreen({
           if (cached) return Promise.resolve(cached);
           return fetchTableBook(queryClient, row.datasetId, row.id, { timeoutMs: 30_000 });
         },
-        { concurrency: 4 }
+        {
+          concurrency: 4,
+          // Each finding gets its lead as soon as its table opens, not when all of them have.
+          onReady: (row, detail) => {
+            if (!live) return;
+            const note = tableFileNote(row, datasetId);
+            const named = titledWithQuestions(row.label, questions);
+            const label = note ? `${named} (${note})` : named;
+            const early = findingFromTable(
+              reportTableFromBook(row.id, label, row.number, detail, labels),
+              null,
+              null
+            );
+            setFindings(current =>
+              current.map(finding =>
+                finding.id === row.id ? { ...early, pending: false } : finding
+              )
+            );
+          },
+        }
       );
       if (!live) return;
       const readyRows = settled.ready.map(({ row, detail }) => {
@@ -6445,8 +6485,13 @@ function ReportScreen({
     }
   };
 
-  const exportFileId =
-    selected[0]?.datasetId || reportPins.find(pin => pin.datasetId)?.datasetId || datasetId;
+  // The project's current file first (what the Report reads); a table's or pin's own file only
+  // when the project has none, so a table kept from an older file never sends an export there.
+  const exportFileId = currentExportDatasetId(
+    datasetId,
+    selected.map(row => row.datasetId),
+    reportPins.map(pin => pin.datasetId)
+  );
 
   const reloadMarketDecks = useCallback(async () => {
     if (!exportFileId) {
@@ -6657,8 +6702,12 @@ function ReportScreen({
     // Card copy is "Every saved table": every table in the report by id —
     // one current copy per title, never the Overview open/picked
     // subset, and never the wave dialog's last audience name as the file stem.
-    const exportDatasetId =
-      selected[0]?.datasetId || specs[0]?.datasetId || staleTables[0]?.datasetId || datasetId;
+    const exportDatasetId = currentExportDatasetId(
+      datasetId,
+      selected.map(row => row.datasetId),
+      specs.map(row => row.datasetId),
+      staleTables.map(table => table.datasetId)
+    );
     if (!exportDatasetId) {
       setError('Save a table before building a banner book.');
       return;
@@ -7338,6 +7387,11 @@ function ReportScreen({
                           <h3>{headline}</h3>
                           {stale ? <Badge tone="warn">Out of date</Badge> : null}
                         </div>
+                        {finding.pending && !stale && !tablesSettled ? (
+                          <p className="flow-muted" aria-busy="true">
+                            Reading this table…
+                          </p>
+                        ) : null}
                         {support ? <p>{support}</p> : null}
                         {stale && staleErrors[stale.id] ? (
                           <p className="flow-error">{staleErrors[stale.id]}</p>

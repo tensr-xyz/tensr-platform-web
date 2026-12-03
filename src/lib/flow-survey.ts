@@ -604,7 +604,35 @@ export type BannerChartStyle = {
   sort?: BannerChartSort;
   dataLabels?: boolean;
   legend?: boolean;
+  /** Replaces the chart title. Undefined keeps the table's own title; '' removes it. */
+  title?: string;
+  /** Replaces the title on the answers axis. Undefined keeps the default; '' removes it. */
+  answersTitle?: string;
+  /** Replaces the title on the values axis. Undefined keeps the default; '' removes it. */
+  valuesTitle?: string;
 };
+
+type AxisTitledChart = AnalysisReportChart & { x_label: string; y_label: string };
+
+function hasAxisTitles(chart: AnalysisReportChart): chart is AxisTitledChart {
+  if (chart.kind === 'heatmap' || chart.kind === 'pie' || chart.kind === 'donut') return false;
+  return 'x_label' in chart && 'y_label' in chart && 'categories' in chart;
+}
+
+/**
+ * The titles on the two axes as the reader sees them: the answers (categories)
+ * and the values (percent). A horizontal bar has them the other way round on
+ * the page, so this names them by meaning rather than by side. Null when the
+ * chart has no axes (pie, donut, funnel, heatmap).
+ */
+export function chartAxisTitles(
+  chart: AnalysisReportChart | null
+): { answers: string; values: string } | null {
+  if (!chart || !hasAxisTitles(chart)) return null;
+  return chart.kind === 'bar_horizontal'
+    ? { answers: chart.y_label || '', values: chart.x_label || '' }
+    : { answers: chart.x_label || '', values: chart.y_label || '' };
+}
 
 export const BANNER_CHART_SORTS: { value: BannerChartSort; label: string }[] = [
   { value: 'table', label: 'Table order' },
@@ -1039,5 +1067,18 @@ export function styleBannerChart(
   if (style.dataLabels !== undefined)
     next = { ...next, data_labels: style.dataLabels } as typeof next;
   if (style.legend === false) next = { ...next, show_legend: false } as typeof next;
+  if (style.title !== undefined) next = { ...next, title: style.title.trim() } as typeof next;
+  if (
+    hasAxisTitles(next) &&
+    (style.answersTitle !== undefined || style.valuesTitle !== undefined)
+  ) {
+    const current = chartAxisTitles(next)!;
+    const answers = style.answersTitle !== undefined ? style.answersTitle.trim() : current.answers;
+    const values = style.valuesTitle !== undefined ? style.valuesTitle.trim() : current.values;
+    next =
+      next.kind === 'bar_horizontal'
+        ? ({ ...next, x_label: values, y_label: answers } as typeof next)
+        : ({ ...next, x_label: answers, y_label: values } as typeof next);
+  }
   return next;
 }

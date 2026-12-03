@@ -154,6 +154,58 @@ describe('a result prints in the chosen academic style (TEN-251)', () => {
     }
   );
 
+  const comparison = {
+    kind: 'comparison' as const,
+    test: 'one-way ANOVA',
+    outcome: 'Overall satisfaction',
+    grouping: 'Region',
+    statistic: {
+      symbol: 'F',
+      value: 7.505,
+      df: [4, 495],
+      p: 0.00001,
+      effects: [['η²', 0.057] as [string, number]],
+      n: null,
+    },
+    groups: [
+      { label: 'Scotland & Wales', n: 90, mean: 3.96, sd: 0.91 },
+      { label: 'South', n: 110, mean: 3.5, sd: 1.1 },
+      { label: 'London', n: 100, mean: 3.32, sd: 1.2 },
+    ],
+    weighted: true,
+  };
+
+  it('writes the full write-up from the result figures and does not repeat them in the lead', () => {
+    const { container } = render(
+      <AnalysisResult
+        outputStyle="apa7"
+        lead={
+          'Overall satisfaction differs by Region. Overall satisfaction by Region: Weighted F(4, 495) = 7.505, p < .001, η² = 0.057, unlikely to be chance. Means: Scotland & Wales 3.960, London 3.320. n = 500.'
+        }
+        writeUp={comparison}
+        metrics={[
+          { label: 'F statistic', value: '7.505' },
+          { label: 'p-value', value: '< .001' },
+        ]}
+        tables={crosstab(['Group', 'n', 'M', 'SD'], [['London', '100', '3.32', '1.20']])}
+      />
+    );
+    const reported = screen.getByTestId('analysis-reported');
+    expect(reported.textContent).toContain(
+      'A one-way ANOVA showed that overall satisfaction differed by region, F(4, 495) = 7.50, p < .001, η² = .06.'
+    );
+    expect(reported.textContent).toContain(
+      'Scotland & Wales (M = 3.96, SD = 0.91) had the highest mean'
+    );
+    expect(reported.innerHTML).toContain('<i>F</i>(4, 495)');
+    expect(reported.innerHTML).not.toContain('<i>η²</i>');
+    const lead = container.querySelector('.analysis-lead')?.textContent ?? '';
+    expect(lead).toContain('differs by Region');
+    expect(lead).toContain('n = 500');
+    expect(lead).not.toContain('7.505');
+    expect(lead).not.toContain('Means:');
+  });
+
   it('italicises statistic symbols in the heading row for styles that do', () => {
     const { container, rerender } = render(
       <AnalysisResult

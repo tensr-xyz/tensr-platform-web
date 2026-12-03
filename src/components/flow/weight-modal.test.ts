@@ -2,16 +2,21 @@ import {
   achievedShare,
   buildCalibrateEssBody,
   buildCombineWeightsBody,
+  buildFileWeightBody,
   buildFrequencyBody,
   buildPanelBody,
   buildScreenRakeBody,
   buildSpanBody,
   categoryMeanWeight,
   countsFromPercents,
+  describeUncoveredRows,
+  fileMatchLines,
+  groupTargetsBody,
   formatEffectiveBase,
   marginFor,
   numericTargetsBody,
   PREVIOUS_WEIGHT,
+  resolveCode,
   resolveWeightedTotal,
   shareLabel,
   sharesMissHundred,
@@ -251,5 +256,176 @@ describe('weight modal', () => {
     ],
   ])('builds a span-only body from categories or a range (%#)', (options, expected) => {
     expect(buildSpanBody(options)).toEqual(expected);
+  });
+
+  it.each([
+    [{ otherId: '', weightColumn: 'w', keys: [{ here: 'id', other: 'id' }] }, null],
+    [{ otherId: 'f2', weightColumn: '', keys: [{ here: 'id', other: 'id' }] }, null],
+    [{ otherId: 'f2', weightColumn: 'w', keys: [{ here: 'id', other: '' }] }, null],
+    [
+      { otherId: 'f2', weightColumn: 'dw', keys: [{ here: 'pid', other: 'panelist' }] },
+      {
+        other_dataset_id: 'f2',
+        keys: [{ here: 'pid', other: 'panelist' }],
+        weight_column: 'dw',
+        unmatched: 'exclude',
+      },
+    ],
+    [
+      {
+        otherId: ' f9 ',
+        weightColumn: ' w ',
+        keys: [
+          { here: 'wave', other: 'w' },
+          { here: '', other: '' },
+          { here: 'person', other: 'p' },
+        ],
+        unmatched: 'neutral' as const,
+        total: '2,400',
+      },
+      {
+        other_dataset_id: 'f9',
+        keys: [
+          { here: 'wave', other: 'w' },
+          { here: 'person', other: 'p' },
+        ],
+        weight_column: 'w',
+        unmatched: 'neutral',
+        total: 2400,
+      },
+    ],
+  ])(
+    'builds a weight-from-another-file body once every choice is made (%#)',
+    (options, expected) => {
+      expect(buildFileWeightBody(options)).toEqual(expected);
+    }
+  );
+
+  it.each([
+    [undefined, []],
+    [{ matched: 10, n_rows: 10 }, ['10 of 10 cases matched']],
+    [
+      {
+        matched: 1184,
+        n_rows: 1200,
+        unmatched: 16,
+        unmatched_sample: ['a1', 'b2'],
+        other_unused: 42,
+        other_file: 'panel.csv',
+      },
+      [
+        '1,184 of 1,200 cases matched',
+        '16 had no match and are left out of the weighted base. For example a1, b2.',
+        '42 cases in panel.csv matched no one here.',
+      ],
+    ],
+    [
+      { matched: 9, n_rows: 10, unmatched: 1, unmatched_handling: 'neutral', other_unused: 1 },
+      [
+        '9 of 10 cases matched',
+        '1 had no match and get weight 1.',
+        '1 case in the other file matched no one here.',
+      ],
+    ],
+  ])('says how well the cases matched (%#)', (report, expected) => {
+    expect(fileMatchLines(report)).toEqual(expected);
+  });
+});
+
+describe('rows the targets do not cover', () => {
+  const nameOf = (column: string) => ({ region: 'Region', q3: 'Brand used' })[column] || column;
+  const levelOf = (column: string, code: string) =>
+    ({ 'region:4': 'London', 'q3:9': 'Other' })[`${column}:${code}`] || code;
+
+  it('names the variable, the category and the count, never empty brackets', () => {
+    expect(
+      describeUncoveredRows(
+        [{ column: 'region', missing_rows: 0, untargeted: { '4': 497 } }],
+        nameOf,
+        levelOf
+      )
+    ).toEqual(['Region: 497 in London']);
+    expect(
+      describeUncoveredRows(
+        [{ column: 'q3', missing_rows: 12, untargeted: { '9': 1200, '8': 3 } }],
+        nameOf,
+        levelOf
+      )
+    ).toEqual(['Brand used: 1,200 in Other, 3 in 8, 12 blank']);
+    expect(describeUncoveredRows([{ column: 'region', missing_rows: 7 }], nameOf, levelOf)).toEqual(
+      ['Region: 7 blank']
+    );
+  });
+
+  it('leaves out variables with nothing uncovered', () => {
+    expect(
+      describeUncoveredRows(
+        [
+          { column: 'region', missing_rows: 0, untargeted: {} },
+          { column: 'q3', missing_rows: 2 },
+        ],
+        nameOf,
+        levelOf
+      )
+    ).toEqual(['Brand used: 2 blank']);
+    expect(describeUncoveredRows([], nameOf, levelOf)).toEqual([]);
+  });
+
+  it('matches stored target levels to the codes the column lists', () => {
+    expect(resolveCode(['1.0', '2.0'], '2')).toBe('2.0');
+    expect(resolveCode(['1', '2'], '2.0')).toBe('2');
+    expect(resolveCode(['East', 'West'], 'East')).toBe('East');
+    expect(resolveCode(['East'], 'North')).toBe('North');
+    expect(marginFor([{ column: 'a', level: '3.0', achieved: 5 }], 'a', '3')?.achieved).toBe(5);
+  });
+});
+
+describe('different targets for each group', () => {
+  const shared = [
+    {
+      column: 'sex',
+      codes: [
+        { code: '1', percent: '50' },
+        { code: '2', percent: '50' },
+      ],
+    },
+  ];
+
+  it('posts only the groups and variables with a typed number', () => {
+    expect(
+      groupTargetsBody({
+        '1': { sex: { '1': '48', '2': '52' } },
+        '2': { sex: { '1': '', '2': ' ' } },
+        '3': { sex: { '1': 'abc' }, age: { a: '60', b: '40' } },
+      })
+    ).toEqual({
+      '1': { sex: { '1': 48, '2': 52 } },
+      '3': { age: { a: 60, b: 40 } },
+    });
+    expect(groupTargetsBody(undefined)).toEqual({});
+    expect(groupTargetsBody({})).toEqual({});
+  });
+
+  it.each([
+    ['wave', { W1: { sex: { '1': '40', '2': '60' } } }],
+    ['region', { N: { sex: { '1': '45', '2': '55' } }, S: { sex: { '1': '55', '2': '45' } } }],
+    ['period', { Q4: { sex: { '1': '10.5', '2': '89.5' } } }],
+  ])('sends group targets next to the shared ones when raking within %s', (by, groupTargets) => {
+    const body = buildScreenRakeBody(shared, { recomputeBy: by, groupTargets });
+    expect(body?.recompute_by).toBe(by);
+    expect(body?.categorical_targets).toEqual({ sex: { '1': 50, '2': 50 } });
+    expect(body?.group_targets).toEqual(groupTargetsBody(groupTargets));
+  });
+
+  it('allows group targets alone, and drops them when not raking within a group', () => {
+    const groupTargets = { W1: { sex: { '1': '40', '2': '60' } } };
+    expect(
+      buildScreenRakeBody([{ column: 'sex', codes: [] }], { recomputeBy: 'wave', groupTargets })
+    ).toMatchObject({
+      recompute_by: 'wave',
+      group_targets: { W1: { sex: { '1': 40, '2': 60 } } },
+    });
+    expect(buildScreenRakeBody([{ column: 'sex', codes: [] }], { groupTargets })).toBeNull();
+    expect(buildScreenRakeBody(shared, { groupTargets })).not.toHaveProperty('group_targets');
   });
 });

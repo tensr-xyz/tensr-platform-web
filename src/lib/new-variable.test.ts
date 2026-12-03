@@ -7,7 +7,9 @@ import {
   newVariableProblem,
   newVariableRequest,
   previewLabels,
+  questionOptionLabels,
   questionsFor,
+  usableQuestions,
   type QuestionChoice,
   type VariableOptions,
   type VariableTool,
@@ -283,5 +285,59 @@ describe('button and note wording', () => {
   it('says what was added by label', () => {
     expect(addedNote(['Log of Spend'])).toBe('Added \u2018Log of Spend\u2019 as a new variable.');
     expect(addedNote(['A', 'B', 'C'])).toBe('Added 3 new variables.');
+  });
+});
+
+describe('weights and repeats are not offered as inputs', () => {
+  const base: QuestionChoice[] = [
+    { name: 'a', label: 'Spend', type: 'numeric' },
+    { name: 'b', label: 'Visits', type: 'numeric' },
+  ];
+
+  it.each<[string, QuestionChoice[], string[], string[]]>([
+    [
+      'role weight',
+      [...base, { name: 'w', label: 'Design weight', type: 'numeric', role: 'weight' }],
+      [],
+      ['a', 'b'],
+    ],
+    [
+      'listed weight names',
+      [...base, { name: 'rk', label: 'Raked weight', type: 'numeric' }],
+      ['RK '],
+      ['a', 'b'],
+    ],
+    [
+      'the same column twice',
+      [
+        ...base,
+        { name: 'a', label: 'Spend', type: 'numeric' },
+        { name: 'B', label: 'Visits', type: 'numeric' },
+      ],
+      [],
+      ['a', 'b'],
+    ],
+    ['no weights at all', base, [], ['a', 'b']],
+  ])('%s', (_case, input, weights, expected) => {
+    expect(usableQuestions(input, weights).map(question => question.name)).toEqual(expected);
+    expect(questionsFor('log', input, weights).map(question => question.name)).toEqual(expected);
+  });
+
+  it('keeps weights out of the fallback list too', () => {
+    const text: QuestionChoice[] = [
+      { name: 'a', label: 'A', type: 'text' },
+      { name: 'w', label: 'W', type: 'numeric', role: 'weight' },
+      { name: 'w2', label: 'W2', type: 'numeric' },
+    ];
+    expect(questionsFor('date_period', text, ['w2']).map(question => question.name)).toEqual(['a']);
+  });
+
+  it('shows the stored name only when two questions share a label', () => {
+    const labels = questionOptionLabels([
+      { name: 'q1', label: 'Trust' },
+      { name: 'q2', label: 'trust' },
+      { name: 'q3', label: 'Visits' },
+    ]);
+    expect(labels).toEqual({ q1: 'Trust (q1)', q2: 'trust (q2)', q3: 'Visits' });
   });
 });

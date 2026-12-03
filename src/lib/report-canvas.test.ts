@@ -4,7 +4,9 @@ import {
   clampZoom,
   dragFrame,
   dragFrames,
+  filterSavedTables,
   fitPageWidth,
+  frameAtDrop,
   floatingToolbarPlacement,
   movePage,
   normalizeImageAddress,
@@ -476,5 +478,52 @@ describe('floating toolbar placement', () => {
   it('keeps a bar wider than a small selection on the page at the left edge', () => {
     const at = floatingToolbarPlacement({ x: 0, y: 0.5, w: 0.05, h: 0.1 }, { w: 800, h: 450 }, bar);
     expect(at.left).toBe(0);
+  });
+});
+
+describe('saved tables dropped on a slide', () => {
+  it.each([
+    [
+      { x: 0.5, y: 0.5 },
+      { w: 0.84, h: 0.52 },
+      { x: 0.08, y: 0.24 },
+    ],
+    [
+      { x: 0.02, y: 0.02 },
+      { w: 0.4, h: 0.3 },
+      { x: 0, y: 0 },
+    ],
+    [
+      { x: 0.99, y: 0.99 },
+      { w: 0.4, h: 0.3 },
+      { x: 0.6, y: 0.7 },
+    ],
+    [
+      { x: 0.3, y: 0.6 },
+      { w: 0.2, h: 0.2 },
+      { x: 0.2, y: 0.5 },
+    ],
+  ])('centres on %j with size %j and stays on the page', (point, size, expected) => {
+    const frame = frameAtDrop(point, size);
+    expect(frame.x).toBeCloseTo(expected.x, 3);
+    expect(frame.y).toBeCloseTo(expected.y, 3);
+    expect(frame.x + frame.w).toBeLessThanOrEqual(1.0001);
+    expect(frame.y + frame.h).toBeLessThanOrEqual(1.0001);
+  });
+
+  const tables = [
+    { label: 'T3 · Awareness by age' },
+    { label: 'T4 · Consideration by region' },
+    { label: 'Brand ratings' },
+  ];
+  it.each([
+    ['', 3],
+    ['  ', 3],
+    ['age', 1],
+    ['REGION consideration', 1],
+    ['t', 3],
+    ['nothing', 0],
+  ])('filters saved tables by "%s"', (query, count) => {
+    expect(filterSavedTables(tables, query)).toHaveLength(count);
   });
 });

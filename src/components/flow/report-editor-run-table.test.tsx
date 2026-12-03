@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { flowJson } from '@/lib/flow-api';
 import { fetchAnalysisRun } from '@/lib/analysis-runs';
@@ -176,5 +176,123 @@ describe.each([
     fireEvent.click(await screen.findByText(first));
     const inspector = screen.getByLabelText('Object inspector');
     expect(await within(inspector).findByText('This analysis result')).toBeTruthy();
+  });
+});
+
+describe.each([
+  {
+    name: 'four shares',
+    rows: [
+      ['Red', '40%', '10%'],
+      ['Green', '30%', '20%'],
+      ['Blue', '20%', '30%'],
+      ['Other', '10%', '40%'],
+    ],
+    drag: 'Other',
+    over: 'Red',
+    moved: ['Other', 'Red', 'Green', 'Blue'],
+    mergeOver: 'Green',
+  },
+  {
+    name: 'three means',
+    rows: [
+      ['Taste', '6.1', '7.4'],
+      ['Price', '8.2', '5.0'],
+      ['Packaging', '7.7', '7.9'],
+    ],
+    drag: 'Taste',
+    over: 'Packaging',
+    moved: ['Price', 'Taste', 'Packaging'],
+    mergeOver: 'Price',
+  },
+  {
+    name: 'two rows',
+    rows: [
+      ['Brand A', '40%', '10%'],
+      ['Brand B', '35%', '20%'],
+    ],
+    drag: 'Brand B',
+    over: 'Brand A',
+    moved: ['Brand B', 'Brand A'],
+    mergeOver: 'Brand A',
+  },
+])('dragging rows on the page ($name)', ({ rows, drag, over, moved, mergeOver }) => {
+  beforeEach(() => {
+    mockedFetchRun.mockResolvedValue({ op: 'crosstab', result: {}, report: {} } as never);
+    mockedRunDocument.mockImplementation(
+      () =>
+        ({
+          title: 'Result',
+          summary: '',
+          tables: [{ title: 'T', columns: ['', 'North', 'South'], rows }],
+        }) as never
+    );
+    mockedFlowJson.mockImplementation((async (path: string, init?: { method?: string }) => {
+      if (String(path).includes('/report/document') && (!init?.method || init.method === 'GET')) {
+        return documentWithRunTable();
+      }
+      if (init?.method === 'PUT') return { ok: true };
+      if (/\/datasets\/[^/]+\/tables$/.test(String(path))) return { ok: true, specs: [] };
+      return { ok: true };
+    }) as unknown as typeof flowJson);
+    jest.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      height: 100,
+      bottom: 100,
+      left: 0,
+      right: 0,
+      width: 0,
+    } as DOMRect);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  const rowFor = (label: string) => screen.getByText(label).closest('tr') as HTMLTableRowElement;
+  // jsdom has no DragEvent, so the pointer position is set on the event itself.
+  const dragAt = (
+    kind: 'dragOver' | 'drop',
+    row: HTMLElement,
+    transfer: object,
+    clientY: number
+  ) => {
+    const event = createEvent[kind](row, { dataTransfer: transfer });
+    Object.defineProperty(event, 'clientY', { value: clientY });
+    fireEvent(row, event);
+  };
+  const dataTransfer = () => ({ setData: jest.fn(), effectAllowed: '', dropEffect: '' });
+
+  it('moves a row above another by dropping on its top edge', async () => {
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    await screen.findByText(drag);
+    const transfer = dataTransfer();
+    fireEvent.dragStart(rowFor(drag), { dataTransfer: transfer });
+    dragAt('dragOver', rowFor(over), transfer, 5);
+    expect(rowFor(over).getAttribute('data-drop')).toBe('before');
+    dragAt('drop', rowFor(over), transfer, 5);
+    await waitFor(() => expect(rowLabels().slice(0, moved.length)).toEqual(moved));
+  });
+
+  it('merges two rows into a NET by dropping on the middle of one', async () => {
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    await screen.findByText(drag);
+    const transfer = dataTransfer();
+    fireEvent.dragStart(rowFor(drag), { dataTransfer: transfer });
+    dragAt('dragOver', rowFor(mergeOver), transfer, 50);
+    expect(rowFor(mergeOver).getAttribute('data-drop')).toBe('onto');
+    dragAt('drop', rowFor(mergeOver), transfer, 50);
+    await waitFor(() => expect(rowLabels()).toContain('NET'));
+    expect(rowLabels()).not.toContain(drag);
+    expect(rowLabels()).not.toContain(mergeOver);
+  });
+
+  it('ignores a drop onto the row being dragged', async () => {
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    await screen.findByText(drag);
+    const before = rowLabels();
+    const transfer = dataTransfer();
+    fireEvent.dragStart(rowFor(drag), { dataTransfer: transfer });
+    dragAt('dragOver', rowFor(drag), transfer, 50);
+    expect(rowFor(drag).getAttribute('data-drop')).toBeNull();
+    dragAt('drop', rowFor(drag), transfer, 50);
+    expect(rowLabels()).toEqual(before);
   });
 });

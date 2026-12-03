@@ -160,6 +160,27 @@ export function mergeDatasets(
   );
 }
 
+export type JoinKeySuggestion = {
+  left: string;
+  right: string;
+  matched: number;
+  share: number;
+  same_name: boolean;
+};
+
+/** Column pairs that are different on every row in each file and share values. */
+export function suggestJoinKeys(
+  datasetId: string,
+  secondaryDatasetId: string,
+  token?: string | null
+) {
+  return authedJson<{ pairs: JoinKeySuggestion[] }>(
+    `/datasets/${datasetId}/merge/key-suggestions`,
+    { secondary_dataset_id: secondaryDatasetId },
+    token
+  );
+}
+
 export function standardizeDataset(
   datasetId: string,
   payload: { columns: string[]; suffix?: string },
