@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { ReportChart } from '@/components/molecules/report-chart';
 import {
@@ -10,6 +11,7 @@ import {
   type BannerChartKind,
   type BannerChartSeries,
   type BannerChartSort,
+  chartAxisTitles,
   chartFromBannerSeries,
   matchHighlightLabel,
   rankedHighlightCategoryLabels,
@@ -17,6 +19,7 @@ import {
   styleBannerChart,
 } from '@/lib/flow-survey';
 import { CHART_COLOURBLIND_SAFE } from '@/lib/chart-theme';
+import { CHART_TEXT_SCALES, type ChartTextSize } from '@/utils/chart-axis';
 
 const KIND_PATH: Record<BannerChartKind, string> = {
   bar: 'M3 12V7M7 12V3M11 12V5',
@@ -44,7 +47,17 @@ const FILL_KINDS = new Set<BannerChartKind>([
   'heatmap',
 ]);
 
-type PaletteMode = 'default' | 'colourblind';
+type PaletteMode = 'default' | 'colourblind' | 'custom';
+
+const TEXT_SIZES: { value: ChartTextSize; label: string }[] = [
+  { value: 'small', label: 'Small' },
+  { value: 'default', label: 'Default' },
+  { value: 'large', label: 'Large' },
+];
+
+/** A starting set for "Custom"; the user changes any of them or adds more. */
+const CUSTOM_START = ['#0072B2', '#E69F00', '#1E6B58'];
+const MAX_CUSTOM_COLOURS = 8;
 
 /** Same banner cells as a chart, with a type picker (bar / stacked / ranked / …). */
 export function TableBars({
@@ -79,6 +92,12 @@ export function TableBars({
   const [dataLabels, setDataLabels] = useState<boolean | null>(null);
   const [legend, setLegend] = useState(true);
   const [multiples, setMultiples] = useState(false);
+  /** undefined = the chart's own text; a string (even empty) is the user's. */
+  const [titleText, setTitleText] = useState<string | undefined>();
+  const [answersTitle, setAnswersTitle] = useState<string | undefined>();
+  const [valuesTitle, setValuesTitle] = useState<string | undefined>();
+  const [textSize, setTextSize] = useState<ChartTextSize>('default');
+  const [customColours, setCustomColours] = useState<string[]>(CUSTOM_START);
   const panels = useMemo(() => smallMultipleSeries(series), [series]);
   const canSplit = panels.length > 1;
   const splitting = multiples && canSplit;
@@ -98,8 +117,10 @@ export function TableBars({
       sort,
       legend,
       ...(dataLabels === null ? {} : { dataLabels }),
+      ...(answersTitle === undefined ? {} : { answersTitle }),
+      ...(valuesTitle === undefined ? {} : { valuesTitle }),
     }),
-    [sort, legend, dataLabels]
+    [sort, legend, dataLabels, answersTitle, valuesTitle]
   );
   const chart = useMemo(
     () =>
@@ -110,9 +131,22 @@ export function TableBars({
           highlightAnswer: activeHighlight,
           axisLabel,
         }),
-        chartStyle
+        titleText === undefined ? chartStyle : { ...chartStyle, title: titleText }
       ),
-    [series, kind, title, significanceNote, activeHighlight, chartStyle, axisLabel]
+    [series, kind, title, significanceNote, activeHighlight, chartStyle, axisLabel, titleText]
+  );
+  /** What the axes say before any edit, so the fields start with the real text. */
+  const defaultTitles = useMemo(
+    () =>
+      chartAxisTitles(
+        chartFromBannerSeries(series, kind, {
+          title,
+          significanceNote,
+          highlightAnswer: activeHighlight,
+          axisLabel,
+        })
+      ),
+    [series, kind, title, significanceNote, activeHighlight, axisLabel]
   );
   const panelCharts = useMemo(
     () =>
@@ -132,7 +166,12 @@ export function TableBars({
     [splitting, panels, kind, significanceNote, activeHighlight, chartStyle]
   );
   const seriesColors =
-    kind === 'ranked' || palette === 'default' ? undefined : [...CHART_COLOURBLIND_SAFE];
+    kind === 'ranked' || palette === 'default'
+      ? undefined
+      : palette === 'custom'
+        ? customColours
+        : [...CHART_COLOURBLIND_SAFE];
+  const textScale = CHART_TEXT_SCALES[textSize];
 
   return (
     <div className="table-chart">
@@ -202,6 +241,15 @@ export function TableBars({
               >
                 Colourblind-safe
               </Button>
+              <Button
+                className="flow-btn"
+                type="button"
+                data-active={palette === 'custom'}
+                aria-pressed={palette === 'custom'}
+                onClick={() => setPalette('custom')}
+              >
+                Custom
+              </Button>
             </div>
           ) : null}
           {onAddToReport ? (
@@ -269,6 +317,100 @@ export function TableBars({
           Small multiples
         </Button>
       </div>
+      <div className="table-chart-tools table-chart-text" role="group" aria-label="Chart text">
+        <label className="table-chart-field">
+          <span>Title</span>
+          <Input
+            className="flow-input"
+            aria-label="Chart title"
+            value={titleText ?? title}
+            placeholder="No title"
+            onChange={event => setTitleText(event.target.value)}
+          />
+        </label>
+        {defaultTitles ? (
+          <>
+            <label className="table-chart-field">
+              <span>Answers axis title</span>
+              <Input
+                className="flow-input"
+                aria-label="Answers axis title"
+                value={answersTitle ?? defaultTitles.answers}
+                placeholder="None"
+                onChange={event => setAnswersTitle(event.target.value)}
+              />
+            </label>
+            <label className="table-chart-field">
+              <span>Values axis title</span>
+              <Input
+                className="flow-input"
+                aria-label="Values axis title"
+                value={valuesTitle ?? defaultTitles.values}
+                placeholder="None"
+                onChange={event => setValuesTitle(event.target.value)}
+              />
+            </label>
+          </>
+        ) : null}
+        <div className="table-chart-palette" role="group" aria-label="Text size">
+          {TEXT_SIZES.map(option => (
+            <Button
+              key={option.value}
+              className="flow-btn"
+              type="button"
+              data-active={textSize === option.value}
+              aria-pressed={textSize === option.value}
+              onClick={() => setTextSize(option.value)}
+            >
+              {option.label}
+            </Button>
+          ))}
+        </div>
+        {palette === 'custom' && kind !== 'ranked' ? (
+          <div className="table-chart-swatches" role="group" aria-label="Custom colours">
+            {customColours.map((colour, index) => (
+              <label key={index} className="table-chart-swatch">
+                <span style={{ background: colour }} />
+                <Input
+                  type="color"
+                  value={colour}
+                  aria-label={`Colour ${index + 1}`}
+                  onChange={event =>
+                    setCustomColours(list =>
+                      list.map((item, at) => (at === index ? event.target.value : item))
+                    )
+                  }
+                />
+              </label>
+            ))}
+            {customColours.length < MAX_CUSTOM_COLOURS ? (
+              <Button
+                className="flow-btn"
+                type="button"
+                aria-label="Add colour"
+                onClick={() =>
+                  setCustomColours(list => [
+                    ...list,
+                    CHART_COLOURBLIND_SAFE[list.length % CHART_COLOURBLIND_SAFE.length]!,
+                  ])
+                }
+              >
+                +
+              </Button>
+            ) : null}
+            {customColours.length > 1 ? (
+              <Button
+                className="flow-btn"
+                type="button"
+                aria-label="Remove last colour"
+                onClick={() => setCustomColours(list => list.slice(0, -1))}
+              >
+                −
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
       {splitting ? (
         <div className="table-chart-multiples" data-small-multiples={panelCharts.length}>
           {panelCharts.map(panel =>
@@ -278,12 +420,18 @@ export function TableBars({
                 chart={panel.chart}
                 density="inline"
                 seriesColors={seriesColors}
+                textScale={textScale}
               />
             ) : null
           )}
         </div>
       ) : chart ? (
-        <ReportChart chart={chart} density="comfortable" seriesColors={seriesColors} />
+        <ReportChart
+          chart={chart}
+          density="comfortable"
+          seriesColors={seriesColors}
+          textScale={textScale}
+        />
       ) : null}
     </div>
   );

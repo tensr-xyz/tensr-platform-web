@@ -30,6 +30,8 @@ export type ReportChartProps = {
   preset?: ChartStylePreset;
   /** Team / template chart palette. Ignored when `preset` is `apa`. */
   seriesColors?: string[];
+  /** Scales axis, label and title text (chart styling panel). 1 keeps the default. */
+  textScale?: number;
   figureNumber?: number;
   note?: string;
 };
@@ -264,6 +266,17 @@ function formatPercentLabel(value: number): string {
   return Math.abs(value - Math.round(value)) < 0.05
     ? `${Math.round(value)}%`
     : `${value.toFixed(1)}%`;
+}
+
+/** Hover text for a bar, segment or point: the answer, the column when there are several, and the value. */
+function pointTip(
+  category: string | undefined,
+  seriesName: string | undefined,
+  value: number,
+  showSeries: boolean
+): string {
+  const name = showSeries && seriesName ? `${category ?? ''} · ${seriesName}` : (category ?? '');
+  return `${name}: ${formatPercentLabel(value)}`;
 }
 
 function ChartTitle({ layout, title }: { layout: ChartLayout; title: string }) {
@@ -878,7 +891,9 @@ function ChartBody({
                   height={Math.max(1, barH - 1)}
                   fill={fill}
                   rx={1}
-                />
+                >
+                  <title>{pointTip(cat, ser.name, v, series.length > 1)}</title>
+                </rect>
                 {showDataLabels ? (
                   <text
                     data-chart-data-label
@@ -1124,7 +1139,11 @@ function ChartBody({
                           cy={sy(v)}
                           r={layout.density === 'comfortable' ? 3.2 : 2.5}
                           fill={seriesFill[si % seriesFill.length]}
-                        />
+                        >
+                          <title>
+                            {pointTip(categories[gi], ser.name, labelValue, series.length > 1)}
+                          </title>
+                        </circle>
                         {showLabels ? (
                           <text
                             data-chart-data-label
@@ -1176,7 +1195,9 @@ function ChartBody({
                         height={Math.max(0, segH)}
                         fill={seriesFill[si % seriesFill.length]}
                         rx={si === ns - 1 || si === 0 ? 1 : 0}
-                      />
+                      >
+                        <title>{pointTip(categories[gi], ser.name, v, true)}</title>
+                      </rect>
                       {showLabels && v > 0 && segH >= letterSize + 2 ? (
                         <text
                           data-chart-data-label
@@ -1235,7 +1256,9 @@ function ChartBody({
                         height={Math.max(0, Math.abs(yZero - yVal))}
                         fill={seriesFill[si % seriesFill.length]}
                         rx={1}
-                      />
+                      >
+                        <title>{pointTip(categories[gi], ser.name, v, series.length > 1)}</title>
+                      </rect>
                       {error ? (
                         <g stroke="#27272a" strokeWidth={1.2}>
                           <line x1={xMid} x2={xMid} y1={sy(v - error)} y2={sy(v + error)} />
@@ -2376,6 +2399,7 @@ export function ReportChart({
   className,
   preset = 'default',
   seriesColors,
+  textScale = 1,
   figureNumber = 1,
   note = 'Axes are labelled in the units of the plotted variables.',
 }: ReportChartProps) {
@@ -2395,7 +2419,7 @@ export function ReportChart({
     return () => ro.disconnect();
   }, []);
 
-  const layout = computeLayout(density, width);
+  const layout = computeLayout(density, width, textScale);
   const seriesFill = resolveSeriesColors(preset, null, seriesColors);
 
   const apa = preset === 'apa';

@@ -135,7 +135,16 @@ export function maxCharsForWidth(pxWidth: number, fontSize: number): number {
   return Math.max(2, Math.floor(pxWidth / avgChar));
 }
 
-export function computeLayout(density: ChartDensity, measuredWidth: number): ChartLayout {
+/** Text sizes offered by the chart styling panel; the factor scales type and the room it needs. */
+export const CHART_TEXT_SCALES = { small: 0.85, default: 1, large: 1.2 } as const;
+export type ChartTextSize = keyof typeof CHART_TEXT_SCALES;
+
+export function computeLayout(
+  density: ChartDensity,
+  measuredWidth: number,
+  textScale = 1
+): ChartLayout {
+  const scale = Number.isFinite(textScale) && textScale > 0 ? Math.min(2, textScale) : 1;
   const fallback = density === 'inline' ? 420 : 880;
   const width = Math.round(
     Math.max(
@@ -146,10 +155,13 @@ export function computeLayout(density: ChartDensity, measuredWidth: number): Cha
   const height = Math.round(
     density === 'inline' ? Math.max(200, width * 0.5) : Math.max(360, width * 0.48)
   );
-  const padL = density === 'inline' ? 48 : 64;
+  // Larger text needs more room for tick labels; smaller text keeps the base room.
+  const room = Math.max(1, scale);
+  const padL = Math.round((density === 'inline' ? 48 : 64) * room);
   const padR = density === 'inline' ? 16 : 24;
-  const padT = density === 'inline' ? 22 : 30;
-  const padB = density === 'inline' ? 44 : 56;
+  const padT = Math.round((density === 'inline' ? 22 : 30) * room);
+  const padB = Math.round((density === 'inline' ? 44 : 56) * room);
+  const size = (value: number) => Math.round(value * scale * 2) / 2;
   return {
     width,
     height,
@@ -159,8 +171,8 @@ export function computeLayout(density: ChartDensity, measuredWidth: number): Cha
     padB,
     plotW: width - padL - padR,
     plotH: height - padT - padB,
-    fontSize: density === 'inline' ? 9 : 12,
-    titleSize: density === 'inline' ? 11 : 14,
+    fontSize: size(density === 'inline' ? 9 : 12),
+    titleSize: size(density === 'inline' ? 11 : 14),
     maxTicksX: density === 'inline' ? 5 : 9,
     maxTicksY: density === 'inline' ? 4 : 7,
     density,

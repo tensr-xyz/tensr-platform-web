@@ -1,4 +1,6 @@
 import {
+  CHART_TEXT_SCALES,
+  computeLayout,
   formatDateTick,
   formatNumberTick,
   inferDateResolution,
@@ -95,5 +97,35 @@ describe('datetime axis helpers', () => {
     const d = parseAxisDate(Date.UTC(2024, 0, 15));
     expect(d).not.toBeNull();
     expect(d!.getUTCFullYear()).toBe(2024);
+  });
+});
+
+describe('computeLayout text scale', () => {
+  it.each([
+    ['inline', 320],
+    ['inline', 600],
+    ['comfortable', 700],
+    ['comfortable', 1100],
+  ] as const)('scales type with the text size (%s, %i px)', (density, width) => {
+    const base = computeLayout(density, width);
+    const small = computeLayout(density, width, CHART_TEXT_SCALES.small);
+    const large = computeLayout(density, width, CHART_TEXT_SCALES.large);
+    expect(small.fontSize).toBeLessThan(base.fontSize);
+    expect(large.fontSize).toBeGreaterThan(base.fontSize);
+    expect(small.titleSize).toBeLessThan(base.titleSize);
+    expect(large.titleSize).toBeGreaterThan(base.titleSize);
+    // Bigger text gets more room; smaller text never takes room away.
+    expect(large.padL).toBeGreaterThan(base.padL);
+    expect(large.padB).toBeGreaterThan(base.padB);
+    expect(small.padL).toBe(base.padL);
+    expect(large.plotW).toBe(large.width - large.padL - large.padR);
+    expect(large.plotH).toBe(large.height - large.padT - large.padB);
+  });
+
+  it('treats a missing or odd scale as the default', () => {
+    const base = computeLayout('inline', 400);
+    for (const scale of [undefined, 0, -1, Number.NaN]) {
+      expect(computeLayout('inline', 400, scale)).toEqual(base);
+    }
   });
 });
