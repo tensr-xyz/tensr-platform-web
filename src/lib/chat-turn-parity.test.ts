@@ -169,20 +169,27 @@ describe('serverNextSteps', () => {
 });
 
 describe('prep edits count as chat edits', () => {
-  it.each(['clear_missing_value', 'relabel_other', 'complete_cases_filter', 'split_sample'])(
-    'lists %s in the change list',
-    operation => {
-      const changes = chatTurnChangesFromToolResults([
-        {
-          name: 'data_edit',
-          args: { operation },
-          result: { ok: true, executed: true, operation, answer_markdown: 'Done.' },
-        },
-      ]);
-      expect(changes).toHaveLength(1);
-      expect(changes[0]?.operation).toBe(operation);
-    }
-  );
+  it.each([
+    'clear_missing_value',
+    'relabel_other',
+    'complete_cases_filter',
+    'split_sample',
+    'hide_empty_end_categories',
+    'remove_cut_off_labels',
+    'filter_from_answers',
+    'filter_question_by_question',
+    'reorder_variables',
+  ])('lists %s in the change list', operation => {
+    const changes = chatTurnChangesFromToolResults([
+      {
+        name: 'data_edit',
+        args: { operation },
+        result: { ok: true, executed: true, operation, answer_markdown: 'Done.' },
+      },
+    ]);
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.operation).toBe(operation);
+  });
 });
 
 describe('resolveNumberedNextStep', () => {
