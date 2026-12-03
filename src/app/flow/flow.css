@@ -2721,10 +2721,24 @@ select.flow-input {
   overflow-x: auto;
 }
 
+/* Paper 6n: figure columns keep a readable width. In a narrow side panel the
+   matrix scrolls sideways instead of squeezing every figure to a digit a line. */
 .duplication-grid {
   width: 100%;
+  min-width: max-content;
   border-collapse: collapse;
-  table-layout: fixed;
+  table-layout: auto;
+}
+
+.duplication-grid th:not(:first-child),
+.duplication-grid td:not(:first-child) {
+  min-width: 84px;
+  white-space: nowrap;
+}
+
+.duplication-grid .flow-cell-stack {
+  overflow-wrap: normal;
+  white-space: nowrap;
 }
 
 .duplication-grid th,
@@ -2749,6 +2763,7 @@ select.flow-input {
 .duplication-grid thead th:first-child {
   text-align: left;
   width: 180px;
+  min-width: 140px;
 }
 
 .duplication-matrix-hint {
