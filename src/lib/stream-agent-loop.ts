@@ -534,8 +534,29 @@ function hasFinishedAnalysisResult(result: AgentLoopResponse): boolean {
   });
 }
 
+/**
+ * Stop reasons the server sets when it has ended a turn with no result, after its own
+ * retries. The turn is over; resuming it only repeats the same dead end.
+ */
+const SERVER_FINAL_STOP_REASONS = new Set([
+  'unfinished_stub',
+  'empty_stub',
+  'plan_intent_exhausted',
+  'lookup_only_exhausted',
+  'tools_ran_no_result',
+  'standout_scan_not_run',
+]);
+
+function serverEndedTurn(result: AgentLoopResponse): boolean {
+  if (result.status !== 'ok') return false;
+  const reason = (result.turn_state as { stop_reason?: unknown } | undefined)?.stop_reason;
+  return typeof reason === 'string' && SERVER_FINAL_STOP_REASONS.has(reason);
+}
+
 function isUnfinishedStreamStub(result: AgentLoopResponse): boolean {
   if (result.status === 'continuing') return false;
+  // TEN-277: the server's own end-of-turn is final. A cut stream carries no stop reason.
+  if (serverEndedTurn(result)) return false;
   // Finished analysis rows beat an unfinished stub; lookup-only hits do not.
   if (hasFinishedAnalysisResult(result)) return false;
   const answer = (result.answer_markdown || '').trim();

@@ -473,6 +473,62 @@ describe('streamAgentLoop', () => {
   });
 
   it.each([
+    { reason: 'unfinished_stub', answer: 'The reply did not finish. Ask again.' },
+    { reason: 'plan_intent_exhausted', answer: 'The reply did not finish. Ask again.' },
+    {
+      reason: 'lookup_only_exhausted',
+      answer:
+        'That did not produce a usable answer from the steps that ran. Ask again, or name the columns to use.',
+    },
+    { reason: 'empty_stub', answer: 'The reply did not finish. Ask again.' },
+  ])(
+    'TEN-277: a turn the server ended ($reason) is final and is not resumed again',
+    async ({ reason, answer }) => {
+      (global.fetch as jest.Mock).mockResolvedValueOnce(
+        sseFetchResponse(
+          `data: {"type":"result","response":{"status":"ok","mode":"agent","session_id":"sess-final","answer_markdown":${JSON.stringify(answer)},"turn_state":{"stop_reason":"${reason}"}}}\n\n`
+        )
+      );
+
+      const result = await streamAgentLoop(
+        {
+          message: 'Share of readers by title.',
+          mode: 'agent',
+          agentVersion: 'v2',
+          sessionId: 'sess-final',
+        },
+        {}
+      );
+
+      expect(result.status).toBe('ok');
+      expect(result.answer_markdown).toBe(answer);
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it('TEN-277: the same text without a server stop reason (a cut stream) still resumes', async () => {
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce(
+        sseFetchResponse(
+          'data: {"type":"result","response":{"status":"ok","mode":"agent","session_id":"sess-cut","answer_markdown":"The reply did not finish. Ask again."}}\n\n'
+        )
+      )
+      .mockResolvedValueOnce(
+        sseFetchResponse(
+          'data: {"type":"result","response":{"status":"ok","mode":"agent","session_id":"sess-cut","answer_markdown":"Alpha reaches 41%."}}\n\n'
+        )
+      );
+
+    const result = await streamAgentLoop(
+      { message: 'Reach of Alpha.', mode: 'agent', agentVersion: 'v2', sessionId: 'sess-cut' },
+      {}
+    );
+
+    expect(result.answer_markdown).toContain('41%');
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
     {
       name: 'lookup-only tool_results',
       first:
