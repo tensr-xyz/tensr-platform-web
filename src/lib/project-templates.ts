@@ -129,6 +129,12 @@ export function cleanTemplateName(name: string | null | undefined): string {
   return (name || '').replace(/\s+/g, ' ').trim();
 }
 
+/** A new name is worth saving when it has text and differs from the one shown. */
+export function canRenameTemplate(current: string | null | undefined, next: string): boolean {
+  const clean = cleanTemplateName(next);
+  return clean.length > 0 && clean !== cleanTemplateName(current);
+}
+
 export function canSaveTemplate(name: string, keep: string[], busy: boolean): boolean {
   return !busy && cleanTemplateName(name).length > 0 && keep.length > 0;
 }

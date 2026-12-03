@@ -52,6 +52,8 @@ import {
 import { formatApiErrorMessage } from '@/lib/api-error';
 import {
   BLANK_START_OPTION,
+  canRenameTemplate,
+  cleanTemplateName,
   copySetupDisclosureLabel,
   flattenStartOptions,
   parseStartSelection,
@@ -763,6 +765,9 @@ export function NewProjectDialog({
   const [templateNote, setTemplateNote] = useState('');
   const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
   const [removingTemplate, setRemovingTemplate] = useState<string | null>(null);
+  const [renamingTemplate, setRenamingTemplate] = useState<{ key: string; text: string } | null>(
+    null
+  );
   const createdProjectId = useRef<string | null>(null);
   const uploadedDataset = useRef<RememberedUpload | null>(null);
   const pendingQualtricsId = useRef<string | null>(null);
@@ -874,6 +879,27 @@ export function NewProjectDialog({
       setTemplateNote(
         `Removed “${option.name || option.title}”. Projects already started from it keep their setup.`
       );
+      await refreshStartOptions();
+    } catch (err) {
+      setError(formatApiErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const renameTemplate = async (option: ProjectStartOption, text: string) => {
+    const next = cleanTemplateName(text);
+    if (!option.id || !canRenameTemplate(option.name || option.title, next)) return;
+    setBusy(true);
+    setError('');
+    setTemplateNote('');
+    try {
+      await flowJson(`/api/projects/templates/${option.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ name: next }),
+      });
+      setRenamingTemplate(null);
+      setTemplateNote(`Renamed to “${next}”.`);
       await refreshStartOptions();
     } catch (err) {
       setError(formatApiErrorMessage(err));
@@ -1059,6 +1085,7 @@ export function NewProjectDialog({
                     {teamTemplates.map(option => {
                       const key = startSelectionKey(option);
                       const confirming = removingTemplate === key;
+                      const renaming = renamingTemplate?.key === key ? renamingTemplate : null;
                       return (
                         <div key={key} className="new-project-template-row">
                           <Button
@@ -1072,6 +1099,59 @@ export function NewProjectDialog({
                             <strong>{option.title}</strong>
                             <span>{option.blurb}</span>
                           </Button>
+                          {renaming ? (
+                            <span className="new-project-template-confirm">
+                              <Input
+                                aria-label="Template name"
+                                className="new-project-template-name"
+                                value={renaming.text}
+                                maxLength={200}
+                                onChange={event =>
+                                  setRenamingTemplate({ key, text: event.target.value })
+                                }
+                                onKeyDown={event => {
+                                  if (event.key === 'Enter')
+                                    void renameTemplate(option, renaming.text);
+                                  if (event.key === 'Escape') setRenamingTemplate(null);
+                                }}
+                              />
+                              <Button
+                                type="button"
+                                className="flow-btn"
+                                disabled={
+                                  busy ||
+                                  !canRenameTemplate(option.name || option.title, renaming.text)
+                                }
+                                onClick={() => void renameTemplate(option, renaming.text)}
+                              >
+                                Save name
+                              </Button>
+                              <Button
+                                type="button"
+                                className="flow-btn"
+                                disabled={busy}
+                                onClick={() => setRenamingTemplate(null)}
+                              >
+                                Cancel
+                              </Button>
+                            </span>
+                          ) : null}
+                          {!renaming && !confirming ? (
+                            <Button
+                              type="button"
+                              className="new-project-template-remove"
+                              aria-label={`Rename template ${option.name || option.title}`}
+                              disabled={busy}
+                              onClick={() =>
+                                setRenamingTemplate({
+                                  key,
+                                  text: option.name || option.title,
+                                })
+                              }
+                            >
+                              Rename
+                            </Button>
+                          ) : null}
                           {confirming ? (
                             <span className="new-project-template-confirm">
                               <span className="flow-muted">Remove this template?</span>
@@ -1092,7 +1172,7 @@ export function NewProjectDialog({
                                 Keep
                               </Button>
                             </span>
-                          ) : (
+                          ) : renaming ? null : (
                             <Button
                               type="button"
                               className="new-project-template-remove"

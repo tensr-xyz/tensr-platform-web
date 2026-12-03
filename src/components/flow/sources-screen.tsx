@@ -19,6 +19,8 @@ import { datasetRowId, WeightPanel } from '@/components/flow/survey-screens';
 import { moveDatasetToProject } from '@/components/flow/move-dataset';
 import { StackWaves } from '@/components/flow/stack-waves';
 import { JoinFiles } from '@/components/flow/join-files';
+import { CopyFromProject } from '@/components/flow/copy-from-project';
+import { mergeSourceChoices } from '@/lib/project-merge';
 import { DatasetMenu } from '@/components/flow/dataset-actions';
 import {
   ACCEPTED_UPLOAD_ACCEPT,
@@ -323,6 +325,7 @@ export function SourcesScreen({
   const [addOpen, setAddOpen] = useState(false);
   const [stackOpen, setStackOpen] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
+  const [copyOpen, setCopyOpen] = useState(false);
   const [weightOpen, setWeightOpen] = useState(false);
   const [qualityOpen, setQualityOpen] = useState(false);
   const [docName, setDocName] = useState('');
@@ -864,6 +867,11 @@ export function SourcesScreen({
                     >
                       Weight this file
                     </Button>
+                    {mergeSourceChoices(projectNames, projectId).length ? (
+                      <Button className="flow-btn" type="button" onClick={() => setCopyOpen(true)}>
+                        Copy from another project
+                      </Button>
+                    ) : null}
                   </>
                 ) : null}
                 {files.length >= 2 ? (
@@ -1136,6 +1144,19 @@ export function SourcesScreen({
             activeDatasetId={activeId}
             onChanged={onChanged}
             onDone={() => setJoinOpen(false)}
+          />
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={copyOpen} onOpenChange={setCopyOpen}>
+        <DialogContent className="sources-copy-dialog">
+          <CopyFromProject
+            projectId={projectId}
+            projectName={project?.name || ''}
+            projectNames={projectNames}
+            activeDatasetId={activeId}
+            onChanged={onChanged}
+            onDone={() => setCopyOpen(false)}
           />
         </DialogContent>
       </Dialog>

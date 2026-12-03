@@ -20329,3 +20329,140 @@ button.audience-op {
   gap: 8px;
   margin: 0;
 }
+
+/* TEN-196. Copy from another project (Paper "TEN-196 · Sources · Copy from another project"). */
+.sources-copy-dialog {
+  width: min(620px, 94vw);
+  max-width: 620px !important;
+  max-height: 92vh;
+  overflow-y: auto;
+}
+
+.copy-project-pickers {
+  display: flex;
+  gap: 14px;
+}
+
+.copy-project-field {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.copy-project-field > span,
+.copy-project-vars-head {
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.copy-project-vars-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.copy-project-link {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.copy-project-link:disabled {
+  color: var(--color-muted);
+  cursor: default;
+}
+
+.copy-project-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 232px;
+  overflow-y: auto;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+}
+
+.copy-project-list li + li {
+  border-top: 1px solid var(--color-line);
+}
+
+.copy-project-list li label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.copy-project-list li[data-disabled='true'] label {
+  background: var(--color-well);
+  color: var(--color-muted);
+  cursor: default;
+}
+
+.copy-project-label {
+  flex: 1;
+  font-size: 13px;
+}
+
+.copy-project-note {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.copy-project-tables {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.copy-project-tables > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.copy-project-report {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--color-accent-soft);
+  color: var(--color-ink);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.copy-project-report strong {
+  font-size: 14px;
+}
+
+.copy-project-report p {
+  margin: 0;
+}
+
+.copy-project-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 4px;
+  font-size: 12px;
+}
+
+.new-project-template-name {
+  width: 220px;
+  height: 30px;
+  font-size: 13px;
+}
