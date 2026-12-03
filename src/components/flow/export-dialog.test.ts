@@ -324,6 +324,127 @@ describe('bannerBookMembershipIds', () => {
   });
 });
 
+describe('bannerBookMembershipIds · older versions of a table', () => {
+  const def = (
+    banners: string[],
+    statistics: string[] = ['column_proportion'],
+    stub = '["age"]',
+    scope = '{}'
+  ) => ({
+    stub_key: stub,
+    scope_key: scope,
+    banners,
+    statistics,
+  });
+
+  it('replaces a table missing the audience column with its rebuild, across three shapes', () => {
+    // Demographics: Total-only then Total + audience.
+    expect(
+      bannerBookMembershipIds({
+        listRows: [
+          {
+            spec_id: 'old',
+            origin: 'tab_spec',
+            label: 'Age by Total',
+            table_number: 3,
+            definition: def([]),
+          },
+          {
+            spec_id: 'new',
+            origin: 'tab_spec',
+            label: 'Age by Market',
+            table_number: 8,
+            definition: def(['m']),
+          },
+        ],
+      })
+    ).toEqual(['new']);
+    // Same banner, the rebuild added Horz % and Index.
+    expect(
+      bannerBookMembershipIds({
+        listRows: [
+          {
+            spec_id: 'a',
+            label: 'Role',
+            table_number: 9,
+            definition: def(['r'], ['column_proportion', 'index']),
+          },
+          {
+            spec_id: 'b',
+            label: 'Role',
+            table_number: 2,
+            definition: def(['r'], ['column_proportion']),
+          },
+        ],
+      })
+    ).toEqual(['a']);
+    // Equal copies: the Report-linked one wins over a higher T.
+    expect(
+      bannerBookMembershipIds({
+        listRows: [
+          { spec_id: 'x', label: 'Sector', table_number: 1, definition: def(['r']) },
+          { spec_id: 'y', label: 'Sector ', table_number: 6, definition: def(['r']) },
+        ],
+        reportDocument: { pages: [{ objects: [{ table_spec_id: 'x' }] }] },
+      })
+    ).toEqual(['x']);
+  });
+
+  it('keeps tables that count different people or different audiences', () => {
+    expect(
+      bannerBookMembershipIds({
+        listRows: [
+          { spec_id: 'us', label: 'Reach', definition: def(['us'], undefined, '["s"]') },
+          { spec_id: 'uk', label: 'Reach', definition: def(['uk'], undefined, '["s"]') },
+          {
+            spec_id: 'men',
+            label: 'Reach',
+            definition: def(['us'], undefined, '["s"]', '{"filter":1}'),
+          },
+          { spec_id: 'nodef', label: 'Other' },
+        ],
+      })
+    ).toEqual(['us', 'uk', 'men', 'nodef']);
+  });
+
+  it('never drops a saved table for a wider automated copy, but drops a covered deck copy', () => {
+    expect(
+      bannerBookMembershipIds({
+        listRows: [
+          { spec_id: 'mine', origin: 'tab_spec', label: 'Q', table_number: 1, definition: def([]) },
+          {
+            spec_id: 'deck',
+            origin: 'client_deck',
+            label: 'Q wide',
+            table_number: 5,
+            definition: def(['m']),
+          },
+        ],
+      })
+    ).toEqual(['mine', 'deck']);
+    expect(
+      bannerBookMembershipIds({
+        listRows: [
+          {
+            spec_id: 'deck',
+            origin: 'client_deck',
+            label: 'Q',
+            table_number: 1,
+            definition: def([]),
+          },
+          {
+            spec_id: 'mine',
+            origin: 'tab_spec',
+            label: 'Q wide',
+            table_number: 5,
+            definition: def(['m']),
+          },
+        ],
+      })
+    ).toEqual(['mine']);
+  });
+});
+
 function mockRoutes(routes: Record<string, unknown>) {
   flowJson.mockImplementation(async (path: string) => {
     if (path in routes) {

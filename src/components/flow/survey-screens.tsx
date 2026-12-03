@@ -2162,6 +2162,7 @@ export function userNets(nets: { label?: string; values?: unknown[] }[] | undefi
 export function TablesBuilder({
   datasetId,
   projectId,
+  projectHighlight,
   files = [],
   datasets = [],
   onFile,
@@ -2172,6 +2173,8 @@ export function TablesBuilder({
 }: {
   datasetId?: string;
   projectId?: string;
+  /** The project's highlighted answer (TEN-206): charts default to it. */
+  projectHighlight?: string;
   ready?: boolean;
   files?: { id: string; name: string; inUse?: boolean }[];
   datasets?: {
@@ -3888,6 +3891,7 @@ export function TablesBuilder({
                                 ? book.highlight_answer
                                 : undefined
                             }
+                            projectHighlight={projectHighlight}
                             onAddToReport={
                               projectId && datasetId && (book.run_id || specId)
                                 ? () => {

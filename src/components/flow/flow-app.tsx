@@ -3,6 +3,7 @@
 import { useOutputStyle } from '@/hooks/use-output-style';
 import { OUTPUT_STYLES } from '@/lib/output-styles';
 import Link from 'next/link';
+import { useProjectHighlightAnswer } from '@/lib/project-highlight';
 import {
   Empty,
   EmptyDescription,
@@ -150,7 +151,11 @@ import {
   type ReportView,
 } from '@/components/flow/report-view';
 import { ShareDialog } from '@/components/flow/share-dialog';
-import { bannerBookMembershipIds, ExportDialog } from '@/components/flow/export-dialog';
+import {
+  bannerBookMembershipIds,
+  ExportDialog,
+  type TableDefinition,
+} from '@/components/flow/export-dialog';
 import { FindReplaceDialog } from '@/components/flow/find-replace-dialog';
 import { VersionHistoryDialog } from '@/components/flow/version-history-dialog';
 import { RecipeEditorDialog } from '@/components/flow/recipe-editor-dialog';
@@ -5608,6 +5613,7 @@ function TablesScreen({
   datasets: DatasetRow[];
   ready?: boolean;
 }) {
+  const projectHighlight = useProjectHighlightAnswer(project?.id, project?.highlight);
   const [chosen, setChosen] = useState('');
   const [initialStub, setInitialStub] = useState('');
   const [initialBanner, setInitialBanner] = useState('');
@@ -5632,6 +5638,7 @@ function TablesScreen({
       key={datasetId}
       datasetId={datasetId}
       projectId={project?.id}
+      projectHighlight={projectHighlight || undefined}
       initialStub={initialStub}
       initialBanner={initialBanner}
       ready={ready}
@@ -5747,6 +5754,7 @@ function ReportScreen({
   labelsRevision?: number;
 }) {
   const queryClient = useQueryClient();
+  const projectHighlight = useProjectHighlightAnswer(projectId, project?.highlight);
   const datasetId =
     project?.active_dataset_id || datasets.find(row => row.project_id === projectId)?.dataset_id;
   // Overview chrome (6a) paints immediately; Key findings keep their own skeleton.
@@ -5872,6 +5880,7 @@ function ReportScreen({
         origin: (row as { origin?: string | null }).origin,
         label: String(row.label || ''),
         table_number: Number(row.table_number) || 0,
+        definition: (row as { definition?: TableDefinition | null }).definition,
       })),
       reportDocument: bannerReportDocument.data?.has_document
         ? bannerReportDocument.data.document
@@ -6680,6 +6689,7 @@ function ReportScreen({
             templateSummary={templateSummary || undefined}
             datasetId={exportFileId || undefined}
             projectLabel={project?.name || undefined}
+            projectHighlight={projectHighlight || undefined}
             dataLabel={
               datasets.find(row => datasetRowId(row) === exportFileId)?.original_filename ||
               undefined

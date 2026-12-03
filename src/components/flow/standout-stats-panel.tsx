@@ -15,6 +15,10 @@ export type StandoutStatItem = {
   significant?: boolean;
   stub_label?: string;
   row_label?: string;
+  /** Share in the comparison base (same weight as the audience share). */
+  base_percent?: number;
+  /** Respondents in the audience who answered this question. */
+  audience_n?: number;
 };
 
 export type StandoutThemeGroup = {
@@ -83,6 +87,54 @@ function indexLine(stat: StandoutStatItem): string {
   return formatStandoutIndexPhrase(stat.index);
 }
 
+/** "6.7×" for the ranked list's Index column (index 100 = the comparison base). */
+export function formatStandoutIndexMultiple(index: number | undefined): string {
+  if (typeof index !== 'number' || !Number.isFinite(index) || index <= 0) return '–';
+  const multiple = index / 100;
+  const text =
+    Math.abs(multiple - Math.round(multiple)) < 0.05
+      ? `${Math.round(multiple)}`
+      : multiple.toFixed(1);
+  return `${text}×`;
+}
+
+/** Share for a table cell: one decimal under 10%, none above. */
+export function formatStandoutShare(value: number | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '–';
+  const text = value < 10 ? value.toFixed(1).replace(/\.0$/, '') : String(Math.round(value));
+  return `${text}%`;
+}
+
+/** Column heading for the comparison base ("Rest of the sample", "All respondents"). */
+export function standoutBaseHeading(comparison: string | undefined): string {
+  const text = String(comparison || '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  if (!text || text.toLowerCase() === 'total') return 'All respondents';
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export type StandoutRankedRow = StandoutStatItem & { theme: string };
+
+/** Every kept stat in one list, strongest index first (Paper TEN-269 ranked list). */
+export function standoutRankedRows(themes: StandoutThemeGroup[] | undefined): StandoutRankedRow[] {
+  const rows: StandoutRankedRow[] = [];
+  for (const group of themes || []) {
+    for (const stat of group?.stats || []) {
+      rows.push({ ...stat, theme: group.theme });
+    }
+  }
+  return rows
+    .map((row, order) => ({ row, order }))
+    .sort((a, b) => {
+      const byIndex = (b.row.index ?? 0) - (a.row.index ?? 0);
+      if (byIndex !== 0) return byIndex;
+      const byShare = (b.row.audience_percent ?? 0) - (a.row.audience_percent ?? 0);
+      return byShare !== 0 ? byShare : a.order - b.order;
+    })
+    .map(item => item.row);
+}
+
 function formatPeopleShort(people: number | undefined): string {
   if (typeof people !== 'number' || !Number.isFinite(people) || people <= 0) return '';
   if (people >= 1_000_000) {
@@ -138,6 +190,9 @@ export function StandoutStatsPanel({
   compareAudienceLabel?: string;
 }) {
   const [showAll, setShowAll] = useState(false);
+  // Ranked list (Paper TEN-269) is the default; "Group by theme" is the Paper 14a layout.
+  const [grouped, setGrouped] = useState(false);
+  const ranked = useMemo(() => standoutRankedRows(panel.themes), [panel.themes]);
   const themes = useMemo(() => {
     const groups = (panel.themes || []).filter(
       group => group && Array.isArray(group.stats) && group.stats.length
@@ -159,35 +214,100 @@ export function StandoutStatsPanel({
 
   if (!themes.length) return null;
 
+  const baseHeading = standoutBaseHeading(panel.comparison_label);
+  const rankedRules =
+    `Only answers significantly above ${baseHeading.toLowerCase()} at 95% are shown, ranked by index ` +
+    `(index 100 = ${baseHeading.toLowerCase()}). The base is the audience's own n for that question; ` +
+    `under ${lowMark} is marked “low base”.`;
+
   return (
     <div className="standout-stats-panel" data-testid="standout-stats-panel">
-      <div className="standout-stats-themes">
-        {themes.map(group => (
-          <div key={group.theme} className="standout-stats-theme">
-            <h3 className="standout-stats-theme-title">{group.theme}</h3>
-            <div className="standout-stats-list">
-              {group.stats.map((stat, index) => {
-                const pct = percentLabel(stat);
-                const subject = subjectLine(stat);
-                const lift = indexLine(stat);
-                return (
-                  <div
-                    key={`${group.theme}-${pct}-${subject}-${index}`}
-                    className="standout-stats-item"
-                  >
-                    {pct ? <div className="standout-stats-percent">{pct}</div> : null}
-                    {subject ? <div className="standout-stats-subject">{subject}</div> : null}
-                    {lift ? <div className="standout-stats-index">{lift}</div> : null}
-                    {stat.low_base ? <div className="standout-stats-low-base">low base</div> : null}
-                  </div>
-                );
-              })}
-            </div>
+      {!grouped ? (
+        <div className="standout-stats-ranked" data-testid="standout-stats-ranked" role="table">
+          <div className="standout-stats-ranked-row standout-stats-ranked-head" role="row">
+            <span role="columnheader">#</span>
+            <span role="columnheader">Stat</span>
+            <span role="columnheader" className="standout-stats-ranked-num">
+              Audience
+            </span>
+            <span role="columnheader" className="standout-stats-ranked-num">
+              {baseHeading}
+            </span>
+            <span role="columnheader" className="standout-stats-ranked-num">
+              Index
+            </span>
+            <span role="columnheader" className="standout-stats-ranked-num">
+              Base (n)
+            </span>
           </div>
-        ))}
-      </div>
+          {ranked.map((stat, position) => {
+            const subject = subjectLine(stat);
+            return (
+              <div
+                key={`${position}-${subject}`}
+                className="standout-stats-ranked-row"
+                role="row"
+                data-testid="standout-stats-ranked-row"
+              >
+                <span role="cell" className="standout-stats-ranked-rank">
+                  {position + 1}
+                </span>
+                <span role="cell" className="standout-stats-ranked-stat">
+                  <span className="standout-stats-ranked-subject">{subject}</span>
+                  <span className="standout-stats-ranked-theme">{stat.theme}</span>
+                </span>
+                <span role="cell" className="standout-stats-ranked-num standout-stats-ranked-pct">
+                  {formatStandoutShare(stat.audience_percent)}
+                </span>
+                <span role="cell" className="standout-stats-ranked-num">
+                  {formatStandoutShare(stat.base_percent)}
+                </span>
+                <span role="cell" className="standout-stats-ranked-num standout-stats-index">
+                  {formatStandoutIndexMultiple(stat.index)}
+                </span>
+                <span role="cell" className="standout-stats-ranked-num">
+                  {typeof stat.audience_n === 'number'
+                    ? stat.audience_n.toLocaleString('en-GB')
+                    : '–'}
+                  {stat.low_base ? (
+                    <span className="standout-stats-low-base"> low base</span>
+                  ) : null}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="standout-stats-themes">
+          {themes.map(group => (
+            <div key={group.theme} className="standout-stats-theme">
+              <h3 className="standout-stats-theme-title">{group.theme}</h3>
+              <div className="standout-stats-list">
+                {group.stats.map((stat, index) => {
+                  const pct = percentLabel(stat);
+                  const subject = subjectLine(stat);
+                  const lift = indexLine(stat);
+                  return (
+                    <div
+                      key={`${group.theme}-${pct}-${subject}-${index}`}
+                      className="standout-stats-item"
+                    >
+                      {pct ? <div className="standout-stats-percent">{pct}</div> : null}
+                      {subject ? <div className="standout-stats-subject">{subject}</div> : null}
+                      {lift ? <div className="standout-stats-index">{lift}</div> : null}
+                      {stat.low_base ? (
+                        <div className="standout-stats-low-base">low base</div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="standout-stats-footer">
-        <p className="standout-stats-rules">{rules}</p>
+        <p className="standout-stats-rules">{grouped ? rules : rankedRules}</p>
         <div className="standout-stats-actions">
           <Button
             type="button"
@@ -200,12 +320,21 @@ export function StandoutStatsPanel({
           <Button
             type="button"
             className="flow-btn standout-stats-action"
-            onClick={() => setShowAll(open => !open)}
+            onClick={() => setGrouped(open => !open)}
           >
-            {showAll
-              ? 'Show top standouts'
-              : `Show all ${above > 0 ? above : ''} above average`.replace(/\s+/g, ' ').trim()}
+            {grouped ? 'Show ranked list' : 'Group by theme'}
           </Button>
+          {grouped ? (
+            <Button
+              type="button"
+              className="flow-btn standout-stats-action"
+              onClick={() => setShowAll(open => !open)}
+            >
+              {showAll
+                ? 'Show top standouts'
+                : `Show all ${above > 0 ? above : ''} above average`.replace(/\s+/g, ' ').trim()}
+            </Button>
+          ) : null}
           <Button
             type="button"
             className="flow-btn standout-stats-action"
