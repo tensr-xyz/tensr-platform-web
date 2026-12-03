@@ -1,5 +1,6 @@
 'use client';
 
+import { ScoreAnswersDialog } from '@/components/flow/score-answers-dialog';
 import { useEffect, useRef, useState } from 'react';
 import { Quote } from 'lucide-react';
 import {
@@ -900,6 +901,8 @@ export function ThemesPanel({
   const [running, setRunning] = useState(false);
   const [savingReport, setSavingReport] = useState(false);
   const [columnsReady, setColumnsReady] = useState(false);
+  const [scoring, setScoring] = useState(false);
+  const [savingMain, setSavingMain] = useState(false);
   useEffect(() => {
     if (!datasetId) {
       setColumnsReady(true);
@@ -953,6 +956,26 @@ export function ThemesPanel({
   ).length;
   const notCoded = ((book?.stubs as { not_coded?: { unweighted_n?: number } }[]) || [])[0]
     ?.not_coded?.unweighted_n;
+  const stubIsMulti = Boolean(
+    stubColumn?.coded_multi || stubColumn?.multi_response || stubColumn?.code_delimiter
+  );
+  const saveMainTheme = () => {
+    if (!datasetId || !stub || savingMain) return;
+    setSavingMain(true);
+    setError('');
+    void flowJson<{ derived_dataset_id?: string }>(`/datasets/${datasetId}/open-end/first-theme`, {
+      method: 'POST',
+      body: JSON.stringify({ code_column: stub }),
+    })
+      .then(saved => {
+        setSavingMain(false);
+        if (saved.derived_dataset_id) onUseNewer?.(saved.derived_dataset_id);
+      })
+      .catch(err => {
+        setSavingMain(false);
+        setError(err instanceof Error ? err.message : 'Could not save the main theme');
+      });
+  };
   const runSeq = useRef(0);
   const run = () => {
     if (!datasetId || !stub) return;
@@ -1013,6 +1036,28 @@ export function ThemesPanel({
         >
           Edit code frame
         </Button>
+        <Button
+          className="flow-btn"
+          type="button"
+          disabled={!datasetId || openEnds.length === 0}
+          title={openEnds.length === 0 ? 'No open-end answers in this file' : undefined}
+          onClick={() => setScoring(true)}
+        >
+          Score answers
+        </Button>
+        <Button
+          className="flow-btn"
+          type="button"
+          disabled={!stubIsMulti || savingMain}
+          title={
+            stubIsMulti
+              ? 'Keep only the first theme of each answer as its own variable'
+              : 'Choose a theme where answers can have several themes'
+          }
+          onClick={saveMainTheme}
+        >
+          {savingMain ? 'Saving…' : 'Save main theme only'}
+        </Button>
         <span className="sheet-spacer" />
         <ChoiceSelect
           className="flow-input themes-weight"
@@ -1028,6 +1073,21 @@ export function ThemesPanel({
           ]}
         />
       </div>
+      <ScoreAnswersDialog
+        datasetId={datasetId}
+        open={scoring}
+        onOpenChange={setScoring}
+        textColumns={openEnds.map(name => ({
+          value: name,
+          label: columns.find(column => column.name === name)?.label || name,
+        }))}
+        weightColumns={pickerColumns(columns).map(column => ({
+          value: column.name,
+          label: column.label,
+        }))}
+        initialColumn={stubColumn?.source_text_column || openEnds[0]}
+        onScored={nextId => onUseNewer?.(nextId)}
+      />
       <div className="themes-head">
         <div>
           <p className="flow-muted">

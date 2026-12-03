@@ -25,6 +25,8 @@ export function isCodingVersion(row: {
     op.includes('open_end') ||
     op.includes('code_open') ||
     op.includes('sentiment') ||
+    op.includes('text_classification') ||
+    op.includes('first_theme') ||
     op === 'coded'
   );
 }

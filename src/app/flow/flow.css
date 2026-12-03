@@ -20820,3 +20820,125 @@ button.audience-op {
 .sources-join-hint p {
   margin: 0;
 }
+
+/* TEN-169: Score answers dialog (Paper "TEN-169 · Responses · Score answers"). */
+.score-answers-dialog {
+  width: min(720px, calc(100vw - 32px));
+  max-width: 720px;
+  padding: 0;
+  border-radius: 14px;
+  border: 1px solid var(--color-line);
+  background: var(--color-canvas);
+  box-shadow: #1b1c1a29 0 12px 32px;
+  display: flex;
+  flex-direction: column;
+  max-height: 85vh;
+  overflow: hidden;
+}
+.score-answers-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 22px 24px 16px;
+  border-bottom: 1px solid var(--color-line);
+}
+.score-answers-eyebrow,
+.score-answers-copy,
+.score-answers-note,
+.score-answers-field > span,
+.score-answers-field > small {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.score-answers-copy {
+  font-size: 13px;
+  line-height: 18px;
+}
+.score-answers-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 24px;
+}
+.score-answers-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 24px;
+  overflow: auto;
+}
+.score-answers-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.score-answers-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.score-answers-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 9px 12px;
+  text-align: left;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: var(--color-canvas);
+  font-size: 13px;
+}
+.score-answers-tile strong {
+  font-weight: 500;
+}
+.score-answers-tile span {
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.score-answers-tile[data-on='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+.score-answers-labels {
+  min-height: 96px;
+  resize: vertical;
+}
+.score-answers-consent {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--color-well);
+  font-size: 13px;
+}
+.score-answers-result {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 22px;
+}
+.score-answers-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 24px 16px;
+  border-top: 1px solid var(--color-line);
+}
+.score-answers-foot .score-answers-note {
+  flex: 1;
+}
+.score-answers-secondary {
+  border: 1px solid var(--color-line);
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+.score-answers-primary {
+  background: var(--color-ink);
+  color: #fff;
+}
