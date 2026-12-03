@@ -131,8 +131,11 @@ import {
 } from '@/components/flow/sources-screen';
 import {
   DATASET_VERSION_RESTORED_NOTE,
+  PROJECT_VERSION_RESTORED_EVENT,
   showDatasetVersionUndoToast,
+  type ProjectVersionRestoredDetail,
 } from '@/lib/dataset-version-undo';
+import { withCurrentVersion } from '@/lib/current-version';
 import {
   codingDerivedDatasetIdFromToolResults,
   toolResultsSavedWorkingVersion,
@@ -604,6 +607,20 @@ export function FlowApp({ slug }: { slug: string[] }) {
       setWorkspacePhase('error');
     }
   }, [membersFor, projectQueryClient, routeProjectId, mergeWorkspaceDatasets]);
+
+  // Undo on a chat change puts an earlier version back in use. Chat, Tables and Responses all
+  // read the current version from here, so move it now and read the project again.
+  useEffect(() => {
+    const onRestored = (event: Event) => {
+      const detail = (event as CustomEvent<ProjectVersionRestoredDetail>).detail;
+      if (!detail?.projectId || !detail.datasetId) return;
+      setProjects(current => withCurrentVersion(current, detail.projectId, detail.datasetId));
+      void invalidateDatasetSheetPages(projectQueryClient, detail.datasetId);
+      void reload();
+    };
+    window.addEventListener(PROJECT_VERSION_RESTORED_EVENT, onRestored);
+    return () => window.removeEventListener(PROJECT_VERSION_RESTORED_EVENT, onRestored);
+  }, [projectQueryClient, reload]);
 
   const loadMoreProjects = useCallback(async () => {
     if (!projectCursor || loadingMore) return;

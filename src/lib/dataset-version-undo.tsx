@@ -8,6 +8,24 @@ import { datasetRestorePath } from '@/lib/dataset-versions';
 /** Responses footer / chat status after Undo restores a prior dataset version. */
 export const DATASET_VERSION_RESTORED_NOTE = 'Restored the previous version.';
 
+/** Fired once an Undo has put an earlier version back in use. The shell re-reads the project. */
+export const PROJECT_VERSION_RESTORED_EVENT = 'tensr:project-version-restored';
+
+export type ProjectVersionRestoredDetail = { projectId: string; datasetId: string };
+
+/**
+ * Tell the shell which version is in use again. Chat, Tables and Responses each read the
+ * project's current file from the shell, so they stay on the undone version until it moves.
+ */
+export function announceProjectVersionRestored(projectId: string, datasetId: string): void {
+  if (typeof window === 'undefined' || !projectId || !datasetId) return;
+  window.dispatchEvent(
+    new CustomEvent<ProjectVersionRestoredDetail>(PROJECT_VERSION_RESTORED_EVENT, {
+      detail: { projectId, datasetId },
+    })
+  );
+}
+
 /** Restore an earlier dataset version and make it the project's active file. */
 export async function useDatasetVersion(opts: {
   projectId: string;

@@ -24,6 +24,28 @@ export function currentVersionId(activeId: string | null | undefined, files: Ver
 }
 
 /**
+ * The project list with one project's current version set. Used when Undo puts an earlier
+ * version back: every screen reads the current version from here, so it must move at once,
+ * before the project is read again. Other projects, and the same list when nothing changes,
+ * come back as they were.
+ */
+export function withCurrentVersion<T extends { id: string; active_dataset_id?: string | null }>(
+  projects: T[],
+  projectId: string,
+  datasetId: string
+): T[] {
+  const target = datasetId.trim();
+  if (!projectId || !target) return projects;
+  const needsChange = projects.some(
+    item => item.id === projectId && String(item.active_dataset_id || '') !== target
+  );
+  if (!needsChange) return projects;
+  return projects.map(item =>
+    item.id === projectId ? { ...item, active_dataset_id: target } : item
+  );
+}
+
+/**
  * The row for the current version. A version the list does not hold yet is stood in for by a
  * bare row, so a screen reads the new file rather than quietly showing an older one.
  */

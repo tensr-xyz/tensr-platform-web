@@ -1,10 +1,11 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ChatTurnChangesPanel } from './chat-turn-changes';
-import { useDatasetVersion } from '@/lib/dataset-version-undo';
+import { announceProjectVersionRestored, useDatasetVersion } from '@/lib/dataset-version-undo';
 
 jest.mock('@/lib/dataset-version-undo', () => ({
   useDatasetVersion: jest.fn(() => Promise.resolve('v0')),
   setProjectActiveDataset: jest.fn(() => Promise.resolve('v0')),
+  announceProjectVersionRestored: jest.fn(),
 }));
 
 jest.mock('@/hooks/ui/use-toast', () => ({
@@ -12,10 +13,12 @@ jest.mock('@/hooks/ui/use-toast', () => ({
 }));
 
 const restore = useDatasetVersion as jest.Mock;
+const announce = announceProjectVersionRestored as jest.Mock;
 
 describe('ChatTurnChangesPanel', () => {
   beforeEach(() => {
     restore.mockClear();
+    announce.mockClear();
   });
 
   it('shows the change list with Undo all and per-row Undo', async () => {
@@ -66,5 +69,55 @@ describe('ChatTurnChangesPanel', () => {
     });
     await waitFor(() => expect(onRestored).toHaveBeenCalledWith('v0'));
     expect(await screen.findByText('Undone')).toBeTruthy();
+  });
+
+  it.each([
+    [
+      'one change',
+      [{ label: 'New weight: Region', previousDatasetId: 'a', currentDatasetId: 'b' }],
+    ],
+    [
+      'a weight and a version row',
+      [
+        { label: 'New weight: Age', previousDatasetId: 'p', currentDatasetId: 'q' },
+        { label: 'File version switched', previousDatasetId: 'p', currentDatasetId: 'q' },
+      ],
+    ],
+    [
+      'two chained edits',
+      [
+        { label: 'Recoded', previousDatasetId: 'x', currentDatasetId: 'y' },
+        { label: 'Raked', previousDatasetId: 'y', currentDatasetId: 'z' },
+      ],
+    ],
+  ])(
+    'tells the shell which version is back in use after Undo all on %s',
+    async (_name, changes) => {
+      restore.mockImplementationOnce(({ versionId }: { versionId: string }) =>
+        Promise.resolve(versionId)
+      );
+      render(<ChatTurnChangesPanel projectId="proj-9" changes={changes} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Undo all' }));
+      await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
+      expect(announce).toHaveBeenCalledWith('proj-9', changes[0]!.previousDatasetId);
+    }
+  );
+
+  it('does not announce a version when the restore fails', async () => {
+    restore.mockImplementationOnce(() => Promise.reject(new Error('no')));
+    const { setProjectActiveDataset } = jest.requireMock('@/lib/dataset-version-undo');
+    (setProjectActiveDataset as jest.Mock).mockImplementationOnce(() =>
+      Promise.reject(new Error('no'))
+    );
+    render(
+      <ChatTurnChangesPanel
+        projectId="proj"
+        changes={[{ label: 'Raked', previousDatasetId: 'a', currentDatasetId: 'b' }]}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Undo all' }));
+    await waitFor(() => expect(restore).toHaveBeenCalled());
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(announce).not.toHaveBeenCalled();
   });
 });

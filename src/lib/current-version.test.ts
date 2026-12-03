@@ -2,6 +2,7 @@ import {
   currentVersionId,
   currentVersionRow,
   versionRowId,
+  withCurrentVersion,
   waveEntries,
   type VersionRow,
 } from './current-version';
@@ -80,5 +81,35 @@ describe('waveEntries', () => {
 
   it('handles an empty list', () => {
     expect(waveEntries([], 'x')).toEqual([]);
+  });
+});
+
+describe('withCurrentVersion', () => {
+  const projects = [
+    { id: 'p1', active_dataset_id: 'raked' },
+    { id: 'p2', active_dataset_id: 'other' },
+    { id: 'p3' },
+  ];
+
+  it.each([
+    ['moves the named project back to an earlier version', 'p1', 'before', 'before'],
+    ['sets a version on a project that had none', 'p3', 'first', 'first'],
+    ['trims the id it is given', 'p2', '  older  ', 'older'],
+  ])('%s', (_name, projectId, datasetId, expected) => {
+    const next = withCurrentVersion(projects, projectId, datasetId);
+    expect(next.find(item => item.id === projectId)?.active_dataset_id).toBe(expected);
+    // No other project moves.
+    for (const item of projects.filter(item => item.id !== projectId)) {
+      expect(next.find(entry => entry.id === item.id)).toBe(item);
+    }
+  });
+
+  it.each([
+    ['the version is already current', 'p1', 'raked'],
+    ['the project is not in the list', 'nope', 'before'],
+    ['no version is given', 'p1', '  '],
+    ['no project is given', '', 'before'],
+  ])('returns the same list when %s', (_name, projectId, datasetId) => {
+    expect(withCurrentVersion(projects, projectId, datasetId)).toBe(projects);
   });
 });
