@@ -1450,6 +1450,71 @@ export function PartialCorrelationForm({
   );
 }
 
+/** Save as variables for a segmentation: the segment each person is in, named by the user or from the inputs. */
+function SaveMembershipField({
+  form,
+  setForm,
+  idPrefix,
+}: Pick<FormSliceProps, 'form' | 'setForm'> & { idPrefix: string }) {
+  return (
+    <div className="flex flex-col gap-1.5" data-testid="save-membership">
+      <Label className="text-xs text-muted-foreground">Save as variables</Label>
+      <CheckboxRow
+        id={`${idPrefix}-save-membership`}
+        label="Segment membership"
+        checked={form.saveMembership}
+        onCheckedChange={saveMembership => setForm(f => ({ ...f, saveMembership }))}
+        hint="Adds the segment each person is in to a copy of the file. People left out of the run stay blank."
+      />
+      {form.saveMembership ? (
+        <label className="block space-y-1 pl-6 text-[11px]">
+          <span className="text-muted-foreground">Variable name (optional)</span>
+          <Input
+            inputSize="sm"
+            className="w-full text-[11px]"
+            maxLength={80}
+            placeholder="Named from the variables you picked"
+            value={form.membershipName}
+            onChange={event => {
+              const membershipName = event.target.value;
+              setForm(f => ({ ...f, membershipName }));
+            }}
+          />
+        </label>
+      ) : null}
+    </div>
+  );
+}
+
+/** Which two dimensions the map shows. Blank keeps the first two. */
+function MapDimensionsFields({
+  form,
+  setForm,
+  noun,
+}: Pick<FormSliceProps, 'form' | 'setForm'> & { noun: 'component' | 'dimension' }) {
+  return (
+    <div className="flex flex-col gap-1.5" data-testid="map-dimensions">
+      <FormSectionLabel>Map</FormSectionLabel>
+      <div className="grid grid-cols-2 gap-2">
+        <NumericField
+          label={`Across (${noun} number)`}
+          value={form.mapAcross}
+          onChange={mapAcross => setForm(f => ({ ...f, mapAcross }))}
+        />
+        <NumericField
+          label={`Up (${noun} number)`}
+          value={form.mapUp}
+          onChange={mapUp => setForm(f => ({ ...f, mapUp }))}
+        />
+      </div>
+      <p className="text-[10px] leading-snug text-muted-foreground">
+        Choose which two {noun}s the map shows. Leave blank for the first two. The others stay in
+        the tables.
+      </p>
+    </div>
+  );
+}
+
 export function PcaForm({ form, setForm, schema, notices, errors }: FormSliceProps) {
   return (
     <section className="space-y-3">
@@ -1468,6 +1533,11 @@ export function PcaForm({ form, setForm, schema, notices, errors }: FormSlicePro
         value={form.pcaNComponents}
         onChange={pcaNComponents => setForm(f => ({ ...f, pcaNComponents }))}
         hint="Leave blank for the Kaiser rule (eigenvalue greater than 1)."
+      />
+      <MapDimensionsFields
+        form={form}
+        setForm={setForm}
+        noun={form.analysis === 'multidimensional_scaling' ? 'dimension' : 'component'}
       />
     </section>
   );
@@ -1552,6 +1622,7 @@ export function ClusterForm({ form, setForm, schema, errors }: FormSliceProps) {
         checked={form.clusterStandardize}
         onCheckedChange={clusterStandardize => setForm(f => ({ ...f, clusterStandardize }))}
       />
+      <SaveMembershipField form={form} setForm={setForm} idPrefix="cluster" />
     </section>
   );
 }
@@ -1817,6 +1888,7 @@ export function DbscanForm({ form, setForm, schema, errors }: FormSliceProps) {
         checked={form.clusterStandardize}
         onCheckedChange={clusterStandardize => setForm(f => ({ ...f, clusterStandardize }))}
       />
+      <SaveMembershipField form={form} setForm={setForm} idPrefix="dbscan" />
     </section>
   );
 }
@@ -2205,6 +2277,7 @@ export function LcaForm({ form, setForm, schema, errors }: FormSliceProps) {
         value={form.pcaNComponents || '2'}
         onChange={pcaNComponents => setForm(f => ({ ...f, pcaNComponents }))}
       />
+      <SaveMembershipField form={form} setForm={setForm} idPrefix="lca" />
     </section>
   );
 }

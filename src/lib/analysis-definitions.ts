@@ -802,6 +802,38 @@ export function savedVariablesPayload(
   return keep.length ? { save_variables: keep } : {};
 }
 
+/**
+ * Which two dimensions the map shows (1 = first). Blank keeps the first two, so nothing is sent.
+ * Whole numbers from 1 up; anything else is left out rather than guessed.
+ */
+export function mapDimensionsPayload(form: Pick<AnalysisFormState, 'mapAcross' | 'mapUp'>): {
+  plot_x?: number;
+  plot_y?: number;
+} {
+  const whole = (text: string): number | undefined => {
+    const value = text.trim() ? Number(text) : NaN;
+    return Number.isInteger(value) && value >= 1 ? value : undefined;
+  };
+  const across = whole(form.mapAcross);
+  const up = whole(form.mapUp);
+  return {
+    ...(across != null ? { plot_x: across } : {}),
+    ...(up != null ? { plot_y: up } : {}),
+  };
+}
+
+/**
+ * Save as variables for a segmentation. Saving is the default, so only a choice to skip it, or a
+ * name typed for the variable, is sent.
+ */
+export function membershipPayload(
+  form: Pick<AnalysisFormState, 'saveMembership' | 'membershipName'>
+): { save_membership?: false; membership_name?: string } {
+  if (!form.saveMembership) return { save_membership: false };
+  const name = form.membershipName.replace(/\s+/g, ' ').trim().slice(0, 80);
+  return name ? { membership_name: name } : {};
+}
+
 function deriveBinaryPayload(form: AnalysisFormState): Record<string, unknown> {
   if (form.logisticDeriveMethod === 'none') return {};
   return {
@@ -1000,6 +1032,7 @@ export function buildBodyFromForm(form: AnalysisFormState): Record<string, unkno
     return {
       columns: selectedCols,
       n_components: n && !Number.isNaN(n) ? n : undefined,
+      ...mapDimensionsPayload(form),
     };
   }
   if (analysis === 'bartlett_sphericity') {
@@ -1062,6 +1095,7 @@ export function buildBodyFromForm(form: AnalysisFormState): Record<string, unkno
       method: clusterMethod,
       n_clusters: !Number.isNaN(k) && k >= 2 ? k : 3,
       standardize: clusterStandardize,
+      ...membershipPayload(form),
     };
   }
   if (analysis === 'manova') {
@@ -1323,6 +1357,7 @@ export function buildBodyFromForm(form: AnalysisFormState): Record<string, unkno
     return {
       columns: selectedCols,
       n_components: !Number.isNaN(n) && n >= 1 ? n : 2,
+      ...mapDimensionsPayload(form),
     };
   }
   if (analysis === 'hotelling_t2') {
@@ -1369,6 +1404,7 @@ export function buildBodyFromForm(form: AnalysisFormState): Record<string, unkno
       epsilon: eps,
       min_samples: minS,
       standardize: clusterStandardize,
+      ...membershipPayload(form),
     };
   }
   if (analysis === 'arima_sarima') {
@@ -1466,6 +1502,7 @@ export function buildBodyFromForm(form: AnalysisFormState): Record<string, unkno
     return {
       indicators: selectedCols,
       n_classes: k >= 2 && k <= 10 ? k : 2,
+      ...membershipPayload(form),
     };
   }
   if (analysis === 'confirmatory_factor_analysis') {
@@ -1836,6 +1873,10 @@ export function defaultFormFieldsFromSchema(
     factorBCol: categorical[1] ?? '',
     subjectCol: inferSubjectColumnFromSchema(schema),
     pcaNComponents: '',
+    mapAcross: '',
+    mapUp: '',
+    saveMembership: true,
+    membershipName: '',
     nClusters: '3',
     anovaInteraction: true,
     covariateCol: num[1] ?? usable[Math.min(1, Math.max(0, usable.length - 1))] ?? '',
@@ -1944,6 +1985,12 @@ export type AnalysisFormState = {
   factorBCol: string;
   subjectCol: string;
   pcaNComponents: string;
+  /** Map dimensions for principal components and MDS. Blank shows the first two. */
+  mapAcross: string;
+  mapUp: string;
+  /** Save as variables on cluster, DBSCAN and latent class. */
+  saveMembership: boolean;
+  membershipName: string;
   nClusters: string;
   anovaInteraction: boolean;
   covariateCol: string;
@@ -2137,6 +2184,14 @@ export function formStateFromBody(
   }
   if (op === 'pca' && body.n_components != null) {
     state.pcaNComponents = String(body.n_components);
+  }
+  if (op === 'pca' || op === 'multidimensional_scaling') {
+    if (body.plot_x != null) state.mapAcross = String(body.plot_x);
+    if (body.plot_y != null) state.mapUp = String(body.plot_y);
+  }
+  if (op === 'cluster_analysis' || op === 'dbscan' || op === 'latent_class_analysis') {
+    if (body.save_membership === false) state.saveMembership = false;
+    if (typeof body.membership_name === 'string') state.membershipName = body.membership_name;
   }
   if (op === 'efa' && body.n_factors != null) {
     state.pcaNComponents = String(body.n_factors);

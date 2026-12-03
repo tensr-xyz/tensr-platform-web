@@ -279,6 +279,21 @@ function pointTip(
   return `${name}: ${formatPercentLabel(value)}`;
 }
 
+/**
+ * Holds which segment or point a map is focused on. Clicking the same one again clears it.
+ * Kept out of ChartBody so the chart kinds that return early never change the hook order.
+ */
+function MapFocus({
+  children,
+}: {
+  children: (focus: string | null, toggle: (key: string) => void) => React.ReactNode;
+}) {
+  const [focus, setFocus] = useState<string | null>(null);
+  return <>{children(focus, key => setFocus(current => (current === key ? null : key)))}</>;
+}
+
+const MAP_FADED_OPACITY = 0.15;
+
 function ChartTitle({ layout, title }: { layout: ChartLayout; title: string }) {
   const maxChars = Math.max(
     24,
@@ -560,120 +575,186 @@ function ChartBody({
       (placed, index) => placed === null && 'label' in pts[index]! && pts[index]!.label
     ).length;
 
+    const interactive = chart.kind === 'scatter';
     return (
-      <svg
-        data-chart-kind={chart.kind}
-        data-point-size={sizedByWeight ? 'weight' : undefined}
-        data-scatter-groups={colourByGroup ? String(groups.length) : undefined}
-        data-labels-shown={labelledCount ? String(labelledCount - hiddenLabels) : undefined}
-        data-labels-hidden={hiddenLabels ? String(hiddenLabels) : undefined}
-        viewBox={`0 0 ${scatterLayout.width} ${scatterLayout.height}`}
-        className="h-auto w-full max-w-full"
-        aria-hidden
-      >
-        <ChartTitle layout={scatterLayout} title={chart.title} />
-        {line && (
-          <line
-            x1={scatterSx(line.x0)}
-            y1={sy(line.y0)}
-            x2={scatterSx(line.x1)}
-            y2={sy(line.y1)}
-            className="stroke-violet-600"
-            strokeWidth={2}
-            strokeLinecap="round"
-          />
-        )}
-        {pts.map((p, i) => {
-          const group =
-            colourByGroup && 'group' in p && typeof p.group === 'string' ? p.group.trim() : '';
-          const colourIndex = group ? groups.indexOf(group) : -1;
-          const fill =
-            colourIndex >= 0
-              ? seriesFill[colourIndex % seriesFill.length]
-              : sizedByWeight
-                ? undefined
-                : undefined;
-          return (
-            <g key={i}>
-              <circle
-                cx={scatterSx(p.x)}
-                cy={sy(p.y)}
-                r={pointRadius('weight' in p ? p.weight : undefined)}
-                fill={fill}
-                className={
-                  fill
-                    ? undefined
-                    : sizedByWeight
-                      ? 'fill-zinc-600/45 stroke-zinc-700/60'
-                      : 'fill-zinc-600/80'
-                }
-                strokeWidth={sizedByWeight ? 0.5 : undefined}
-                opacity={fill ? 0.85 : undefined}
+      <MapFocus>
+        {(focus, toggleFocus) => (
+          <svg
+            data-chart-kind={chart.kind}
+            data-point-size={sizedByWeight ? 'weight' : undefined}
+            data-scatter-groups={colourByGroup ? String(groups.length) : undefined}
+            data-map-focus={focus ?? undefined}
+            data-labels-shown={labelledCount ? String(labelledCount - hiddenLabels) : undefined}
+            data-labels-hidden={hiddenLabels ? String(hiddenLabels) : undefined}
+            viewBox={`0 0 ${scatterLayout.width} ${scatterLayout.height}`}
+            className="h-auto w-full max-w-full"
+            aria-hidden={interactive ? undefined : true}
+            role={interactive ? 'group' : undefined}
+            aria-label={interactive ? chart.title : undefined}
+          >
+            <ChartTitle layout={scatterLayout} title={chart.title} />
+            {line && (
+              <line
+                x1={scatterSx(line.x0)}
+                y1={sy(line.y0)}
+                x2={scatterSx(line.x1)}
+                y2={sy(line.y1)}
+                className="stroke-violet-600"
+                strokeWidth={2}
+                strokeLinecap="round"
               />
-              {drawPointLabels && 'label' in p && p.label && placedLabels[i] ? (
-                <text
-                  data-point-label={p.label}
-                  x={placedLabels[i]!.x}
-                  y={placedLabels[i]!.y}
-                  textAnchor={placedLabels[i]!.anchor}
-                  fill="#3f3f46"
-                  style={{ fontSize: pointLabelSize }}
+            )}
+            {pts.map((p, i) => {
+              const group =
+                colourByGroup && 'group' in p && typeof p.group === 'string' ? p.group.trim() : '';
+              const colourIndex = group ? groups.indexOf(group) : -1;
+              const fill =
+                colourIndex >= 0
+                  ? seriesFill[colourIndex % seriesFill.length]
+                  : sizedByWeight
+                    ? undefined
+                    : undefined;
+              const pointKey = `point:${i}`;
+              const pointName = 'label' in p && p.label ? p.label : '';
+              const dimmed =
+                focus != null && focus !== pointKey && (group ? focus !== `group:${group}` : true);
+              const pickable = interactive && !colourByGroup && Boolean(pointName);
+              const tip = [pointName || group, group && pointName ? group : '']
+                .filter(Boolean)
+                .join(' · ');
+              return (
+                <g
+                  key={i}
+                  data-point-dimmed={dimmed ? 'true' : undefined}
+                  opacity={dimmed ? MAP_FADED_OPACITY : 1}
+                  role={pickable ? 'button' : undefined}
+                  tabIndex={pickable ? 0 : undefined}
+                  aria-pressed={pickable ? focus === pointKey : undefined}
+                  aria-label={pickable ? `Focus ${pointName}` : undefined}
+                  style={pickable ? { cursor: 'pointer' } : undefined}
+                  onClick={pickable ? () => toggleFocus(pointKey) : undefined}
+                  onKeyDown={
+                    pickable
+                      ? event => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            toggleFocus(pointKey);
+                          }
+                        }
+                      : undefined
+                  }
                 >
-                  {p.label}
-                </text>
-              ) : null}
-            </g>
-          );
-        })}
-        <AxisFrame
-          layout={scatterLayout}
-          xTicks={scatterXTicks}
-          yTicks={yTicks}
-          xFormatter={v =>
-            (chart.kind === 'scatter' ? labelledTick(v, chart.x_tick_labels) : null) ??
-            formatAxisValue(v, xScale, xs, xDates)
-          }
-          yFormatter={v =>
-            (chart.kind === 'scatter' ? labelledTick(v, chart.y_tick_labels) : null) ??
-            formatAxisValue(v, yScale, ys, yDates)
-          }
-          xAxisLabel={chart.x_label}
-          yAxisLabel={chart.y_label}
-        />
-        {hiddenLabels > 0 ? (
-          <text
-            data-chart-footnote="labels-left-off"
-            x={scatterLayout.padL + scatterLayout.plotW}
-            y={scatterLayout.padT - 4}
-            textAnchor="end"
-            fill="#71717a"
-            style={{ fontSize: scatterLayout.fontSize }}
-          >
-            {`${hiddenLabels} ${hiddenLabels === 1 ? 'label' : 'labels'} left off to avoid overlap`}
-          </text>
-        ) : null}
-        {colourByGroup ? (
-          <g
-            transform={`translate(${scatterLayout.padL + scatterLayout.plotW + 10} ${scatterLayout.padT + 4})`}
-            data-chart-legend="groups"
-          >
-            {groups.map((name, index) => (
-              <g key={name} transform={`translate(0 ${index * (scatterLayout.fontSize + 4)})`}>
-                <circle
-                  cx={4}
-                  cy={4}
-                  r={4}
-                  fill={seriesFill[index % seriesFill.length]}
-                  opacity={0.85}
-                />
-                <text x={12} y={7} fill="#52525b" style={{ fontSize: scatterLayout.fontSize }}>
-                  {truncateLabel(name, legendMax)}
-                </text>
+                  {interactive && tip ? <title>{tip}</title> : null}
+                  <circle
+                    cx={scatterSx(p.x)}
+                    cy={sy(p.y)}
+                    r={pointRadius('weight' in p ? p.weight : undefined)}
+                    fill={fill}
+                    className={
+                      fill
+                        ? undefined
+                        : sizedByWeight
+                          ? 'fill-zinc-600/45 stroke-zinc-700/60'
+                          : 'fill-zinc-600/80'
+                    }
+                    strokeWidth={sizedByWeight ? 0.5 : undefined}
+                    opacity={fill ? 0.85 : undefined}
+                  />
+                  {drawPointLabels && 'label' in p && p.label && placedLabels[i] ? (
+                    <text
+                      data-point-label={p.label}
+                      x={placedLabels[i]!.x}
+                      y={placedLabels[i]!.y}
+                      textAnchor={placedLabels[i]!.anchor}
+                      fill="#3f3f46"
+                      style={{ fontSize: pointLabelSize }}
+                    >
+                      {p.label}
+                    </text>
+                  ) : null}
+                </g>
+              );
+            })}
+            <AxisFrame
+              layout={scatterLayout}
+              xTicks={scatterXTicks}
+              yTicks={yTicks}
+              xFormatter={v =>
+                (chart.kind === 'scatter' ? labelledTick(v, chart.x_tick_labels) : null) ??
+                formatAxisValue(v, xScale, xs, xDates)
+              }
+              yFormatter={v =>
+                (chart.kind === 'scatter' ? labelledTick(v, chart.y_tick_labels) : null) ??
+                formatAxisValue(v, yScale, ys, yDates)
+              }
+              xAxisLabel={chart.x_label}
+              yAxisLabel={chart.y_label}
+            />
+            {hiddenLabels > 0 ? (
+              <text
+                data-chart-footnote="labels-left-off"
+                x={scatterLayout.padL + scatterLayout.plotW}
+                y={scatterLayout.padT - 4}
+                textAnchor="end"
+                fill="#71717a"
+                style={{ fontSize: scatterLayout.fontSize }}
+              >
+                {`${hiddenLabels} ${hiddenLabels === 1 ? 'label' : 'labels'} left off to avoid overlap`}
+              </text>
+            ) : null}
+            {colourByGroup ? (
+              <g
+                transform={`translate(${scatterLayout.padL + scatterLayout.plotW + 10} ${scatterLayout.padT + 4})`}
+                data-chart-legend="groups"
+              >
+                {groups.map((name, index) => {
+                  const key = `group:${name}`;
+                  const faded = focus != null && focus !== key;
+                  return (
+                    <g
+                      key={name}
+                      transform={`translate(0 ${index * (scatterLayout.fontSize + 4)})`}
+                      role="button"
+                      tabIndex={0}
+                      aria-pressed={focus === key}
+                      aria-label={`Focus ${name}`}
+                      data-legend-group={name}
+                      opacity={faded ? 0.45 : 1}
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => toggleFocus(key)}
+                      onKeyDown={event => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          toggleFocus(key);
+                        }
+                      }}
+                    >
+                      <circle
+                        cx={4}
+                        cy={4}
+                        r={4}
+                        fill={seriesFill[index % seriesFill.length]}
+                        opacity={0.85}
+                      />
+                      <text
+                        x={12}
+                        y={7}
+                        fill="#52525b"
+                        style={{
+                          fontSize: scatterLayout.fontSize,
+                          fontWeight: focus === key ? 500 : 400,
+                        }}
+                      >
+                        {truncateLabel(name, legendMax)}
+                      </text>
+                    </g>
+                  );
+                })}
               </g>
-            ))}
-          </g>
-        ) : null}
-      </svg>
+            ) : null}
+          </svg>
+        )}
+      </MapFocus>
     );
   }
 
