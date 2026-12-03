@@ -779,6 +779,7 @@ function cellStat(
   if (!cell) return null;
   let value: unknown = cell[statistic];
   if (value == null && statistic === 'count') value = cell.weighted_n;
+  if (value == null || value === '') return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
 }
@@ -795,7 +796,7 @@ function rowSortKey(row: Record<string, unknown>, by: string): number {
   }
   if (by === 'average') {
     const values = cells
-      .map(cell => cellStat(cell, 'percent'))
+      .map(cell => cellStat(cell, 'percent') ?? cellStat(cell, 'sort_value'))
       .filter((value): value is number => value != null);
     return values.length
       ? values.reduce((a, b) => a + b, 0) / values.length
@@ -803,7 +804,8 @@ function rowSortKey(row: Record<string, unknown>, by: string): number {
   }
   for (const cell of cells) {
     if (String(cell.banner_id || '') === by) {
-      const value = cellStat(cell, 'percent');
+      // Tables read from an analysis result carry plain numbers (means, counts) as sort_value.
+      const value = cellStat(cell, 'percent') ?? cellStat(cell, 'sort_value');
       return value == null ? Number.NEGATIVE_INFINITY : value;
     }
   }

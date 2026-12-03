@@ -11,7 +11,7 @@ import {
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
@@ -24,6 +24,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/rest';
 import { flowJson } from '@/lib/flow-api';
+import { bookFromRunTable } from '@/lib/run-table-book';
 import {
   useDatasetTableList,
   isTableGoneError,
@@ -677,67 +678,81 @@ function LiveTableGrid({
   );
 }
 
+type RunTablePage = { title: string; rows: string[][]; footer: string };
+
+/** The table an analysis result gave, as the page shows it (labels, no codes). */
+function useRunTablePage(runId: string) {
+  return useQuery({
+    queryKey: ['report-run-table', runId],
+    enabled: Boolean(runId),
+    staleTime: 60_000,
+    retry: false,
+    queryFn: async (): Promise<RunTablePage | null> => {
+      const { fetchAnalysisRun } = await import('@/lib/analysis-runs');
+      const run = await fetchAnalysisRun(runId);
+      if (!run) return null;
+      const { runDocument } = await import('@/components/flow/run-document');
+      const document = runDocument({
+        op: run.op,
+        title: run.report?.meta?.title,
+        report: run.report,
+        result: run.result,
+        created_at: run.created_at,
+      });
+      const audienceMatch = document.summary.match(
+        /(?:among|for|audience[:\s]+)\s*([^.(]{3,80}?)(?:\.|,|$)/i
+      );
+      const labelled = labelledPageTableFromRunTables(document.tables, {
+        audienceLabel: audienceMatch?.[1]?.trim() || '',
+      });
+      if (!labelled?.rows.length) return null;
+      return {
+        title: labelled.title || document.title || '',
+        rows: labelled.rows,
+        footer: labelled.baseFooter || '',
+      };
+    },
+  });
+}
+
 function AnalysisRunTablePreview({
+  obj,
   runId,
   style,
-  banded,
-  minimal,
   pinFooter,
   defaultLabels,
   outputLanguage,
+  rowActions,
 }: {
+  obj: ReportObject;
   runId: string;
   style: ReportObject['tableStyle'];
-  banded: boolean;
-  minimal: boolean;
   pinFooter?: string;
   defaultLabels?: DefaultLabels;
   outputLanguage?: string;
+  rowActions?: TableRowActions;
 }) {
-  const [rows, setRows] = useState<string[][] | null>(null);
-  const [title, setTitle] = useState('');
-  const [footer, setFooter] = useState('');
-  const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
-  useEffect(() => {
-    let live = true;
-    void import('@/lib/analysis-runs').then(({ fetchAnalysisRun }) =>
-      fetchAnalysisRun(runId).then(run => {
-        if (!live) return;
-        if (!run) {
-          setPhase('error');
-          return;
-        }
-        void import('@/components/flow/run-document').then(({ runDocument }) => {
-          if (!live) return;
-          const document = runDocument({
-            op: run.op,
-            title: run.report?.meta?.title,
-            report: run.report,
-            result: run.result,
-            created_at: run.created_at,
-          });
-          const audienceMatch = document.summary.match(
-            /(?:among|for|audience[:\s]+)\s*([^.(]{3,80}?)(?:\.|,|$)/i
-          );
-          const labelled = labelledPageTableFromRunTables(document.tables, {
-            audienceLabel: audienceMatch?.[1]?.trim() || '',
-          });
-          if (!labelled?.rows.length) {
-            setPhase('error');
-            return;
-          }
-          setTitle(labelled.title || document.title || '');
-          setRows(labelled.rows);
-          setFooter(labelled.baseFooter || '');
-          setPhase('ready');
-        });
-      })
-    );
-    return () => {
-      live = false;
-    };
-  }, [runId]);
-  if (phase === 'loading') {
+  const query = useRunTablePage(runId);
+  const page = query.data || null;
+  const book = useMemo(() => bookFromRunTable(page?.rows), [page]);
+  const grid = useMemo(
+    () =>
+      canvasGridForTableObject(book as Record<string, unknown> | undefined, obj, {
+        defaultLabels,
+        outputLanguage,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      book,
+      obj.tableRules,
+      obj.tableEdits,
+      obj.tableStyle,
+      defaultLabels?.net,
+      defaultLabels?.total,
+      outputLanguage,
+    ]
+  );
+  if (query.isPending) {
     return (
       <div className="report-editor-table-skeleton" aria-busy="true" aria-label="Loading table">
         <div className="report-editor-table-skeleton-bar" />
@@ -746,19 +761,27 @@ function AnalysisRunTablePreview({
       </div>
     );
   }
-  if (phase === 'error' || !rows?.length) {
+  if (!page?.rows.length) {
     return <p className="report-editor-table-empty">Could not load this table.</p>;
   }
-  const caption = (pinFooter || footer || '').trim();
+  const caption = (pinFooter || page.footer || '').trim();
+  const minimal = style.preset === 'compact';
   return (
     <div className="report-editor-table-preview" data-preset={style.preset} data-phase="ready">
-      {title ? <p className="report-editor-table-title">{title}</p> : null}
-      <RunTableGrid
-        rows={localiseGrid(rows, { language: outputLanguage, renames: defaultLabels })}
-        style={style}
-        banded={banded}
-        minimal={minimal}
-      />
+      {page.title ? <p className="report-editor-table-title">{page.title}</p> : null}
+      {!book ? (
+        // Results that are not a grid of answers by columns (for example one line of text).
+        <RunTableGrid
+          rows={localiseGrid(page.rows, { language: outputLanguage, renames: defaultLabels })}
+          style={style}
+          banded={style.preset === 'banded'}
+          minimal={minimal}
+        />
+      ) : grid.rows.length ? (
+        <LiveTableGrid grid={grid} style={style} minimal={minimal} actions={rowActions} />
+      ) : (
+        <p className="report-editor-table-empty">Every row or column of this table is hidden.</p>
+      )}
       {caption ? <p className="report-editor-chart-footer">{caption}</p> : null}
     </div>
   );
@@ -874,10 +897,9 @@ function ChartObjectPreview({
     if (!specId && runId) {
       return (
         <AnalysisRunTablePreview
+          obj={obj}
           runId={runId}
           style={obj.tableStyle}
-          banded={obj.tableStyle.preset === 'banded'}
-          minimal={obj.tableStyle.preset === 'compact'}
           pinFooter={baseFooter}
         />
       );
@@ -932,7 +954,6 @@ function TableObjectPreview({
   rowActions?: TableRowActions;
 }) {
   const style = obj.tableStyle;
-  const banded = style.preset === 'banded';
   const minimal = style.preset === 'compact';
   const specId = String(obj.tableSpecId || '').trim();
   const runId = String(obj.runId || '').trim();
@@ -978,13 +999,13 @@ function TableObjectPreview({
   if (!specId && runId) {
     return (
       <AnalysisRunTablePreview
+        obj={obj}
         runId={runId}
         style={style}
-        banded={banded}
-        minimal={minimal}
         pinFooter={pinFooter}
         defaultLabels={defaultLabels}
         outputLanguage={outputLanguage}
+        rowActions={rowActions}
       />
     );
   }
@@ -1507,6 +1528,20 @@ export function ReportEditor({
     page?.id || '',
     String(selectedTable?.tableSpecId || '').trim()
   );
+  // A table added from an analysis result has no saved table; its rows come from the result.
+  const selectedRunId =
+    selectedTable && !String(selectedTable.tableSpecId || '').trim()
+      ? String(selectedTable.runId || '').trim()
+      : '';
+  const selectedRunTable = useRunTablePage(selectedRunId);
+  const selectedBook = useMemo(
+    () =>
+      selectedRunId
+        ? ((bookFromRunTable(selectedRunTable.data?.rows) as Record<string, unknown> | null) ??
+          undefined)
+        : (selectedTableBook.data as Record<string, unknown> | undefined),
+    [selectedRunId, selectedRunTable.data, selectedTableBook.data]
+  );
   const tableList = useDatasetTableList(datasetId);
   const sourceOptions = useMemo(() => {
     const seen = new Set<string>();
@@ -1812,23 +1847,20 @@ export function ReportEditor({
     );
   };
 
-  const liveRows = useMemo(
-    () => tableRowsForEditing(selectedTableBook.data as Record<string, unknown> | undefined),
-    [selectedTableBook.data]
-  );
+  const liveRows = useMemo(() => tableRowsForEditing(selectedBook), [selectedBook]);
   const liveRowLabels = useMemo(
     () => new Map(liveRows.map(row => [row.id, row.label] as const)),
     [liveRows]
   );
   const columnLabels = useMemo(() => {
     const out: Record<string, string> = {};
-    const book = selectedTableBook.data as { banner_columns?: Array<Record<string, unknown>> };
+    const book = selectedBook as { banner_columns?: Array<Record<string, unknown>> } | undefined;
     for (const col of book?.banner_columns || []) {
       const id = String(col?.id || '').trim();
       if (id) out[id] = String(col?.label || '').trim();
     }
     return out;
-  }, [selectedTableBook.data]);
+  }, [selectedBook]);
 
   const editableRowIds = useMemo(() => {
     if (!selectedTable) return [] as string[];
@@ -3329,7 +3361,11 @@ export function ReportEditor({
                   options={[
                     {
                       value: '',
-                      label: sourceOptions.length ? 'Choose a saved table' : 'No saved tables yet',
+                      label: selectedRunId
+                        ? 'This analysis result'
+                        : sourceOptions.length
+                          ? 'Choose a saved table'
+                          : 'No saved tables yet',
                     },
                     ...(selectedTable.tableSpecId &&
                     !sourceOptions.some(option => option.value === selectedTable.tableSpecId)
@@ -3376,10 +3412,7 @@ export function ReportEditor({
                   <p className="flow-muted">No rules yet. Add one to re-apply on every refresh.</p>
                 ) : (
                   selectedTable.tableRules.map(rule => {
-                    const skipReason = tableRuleSkipReason(
-                      selectedTableBook.data as Record<string, unknown> | undefined,
-                      rule
-                    );
+                    const skipReason = tableRuleSkipReason(selectedBook, rule);
                     return (
                       <div
                         key={rule.id}
