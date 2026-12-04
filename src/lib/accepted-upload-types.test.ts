@@ -35,6 +35,15 @@ describe('accepted upload types', () => {
     expect(ACCEPTED_UPLOAD_ACCEPT).toContain('.zip');
   });
 
+  it('takes delimited text under any common name and says so in the help text', () => {
+    for (const name of ['wave.tab', 'export.TXT', 'legacy.dat', 'my.data.tsv']) {
+      expect(isAcceptedUploadExtension(name)).toBe(true);
+      expect(isAcceptedChatAttachment(name)).toBe(true);
+    }
+    for (const ext of ['.tab', '.txt', '.dat']) expect(ACCEPTED_UPLOAD_ACCEPT).toContain(ext);
+    expect(uploadRejectionMessage('notes.rtf')).toContain('.tab, .txt, .dat');
+  });
+
   it('points table definitions and syntax to where they belong', () => {
     expect(uploadRejectionMessage('tabs.job')).toMatch(/WinCross.*data file first/);
     expect(uploadRejectionMessage('Axes.AXIS')).toMatch(/Quantum.*data file first/);

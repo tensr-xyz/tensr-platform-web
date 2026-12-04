@@ -161,16 +161,14 @@ describe('a date question in the report filter', () => {
   ])('applies %s as a rolling period', async (pick, period, bannerText) => {
     serve(dateQuestion);
     act(() =>
-      useReportFilterStore
-        .getState()
-        .set('d1', [
-          {
-            column: 'c_when',
-            label: 'Interview date',
-            answers: [],
-            period: { n: 6, unit: 'months' },
-          },
-        ])
+      useReportFilterStore.getState().set('d1', [
+        {
+          column: 'c_when',
+          label: 'Interview date',
+          answers: [],
+          period: { n: 6, unit: 'months' },
+        },
+      ])
     );
     render(<ReportFilterControl datasetId="d1" projectId="p1" />);
     fireEvent.click(screen.getByRole('button', { name: /Filter/ }));
