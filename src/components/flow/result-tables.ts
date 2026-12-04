@@ -2611,29 +2611,30 @@ function filterRestatesAudience(filter: string, audience: string, definition: st
   // Several conditions: the Filter line lists every one so nobody reading the work thinks a
   // condition was dropped (TEN-276). Only a lone clause can restate the audience.
   if (filterClauses(filt).length > 1) return false;
-  if (desc && (filt.includes(desc) || desc.includes(filt))) return true;
-  if (desc) {
-    const bits = (text: string) =>
-      new Set(
-        text
-          .split(/[=,;]| and | is /i)
-          .map(part => part.trim())
-          .filter(part => part.length > 2)
-      );
-    const filtBits = bits(filt);
-    const descBits = bits(desc);
-    // Shared value/label tokens (e.g. Metro, United Kingdom) mean the same subset.
-    const shared = [...filtBits].filter(bit => descBits.has(bit));
-    if (shared.length >= 1 && [...filtBits].every(bit => descBits.has(bit) || bit.length <= 2)) {
-      return true;
-    }
-    if (shared.some(bit => bit.length > 4)) return true;
+  if (!desc) {
+    // No written definition: the Filter line is the only place that says which question and which
+    // answers define the audience (TEN-276). A name that merely shares a word with it ("senior
+    // managers" / "Job level = Senior manager") does not say that, so only the name itself
+    // counts as a restatement.
+    const squash = (text: string) => text.trim().toLowerCase().split(/\s+/).join(' ');
+    return squash(filt) === squash(audience);
   }
-  return audience
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
-    .some(token => token.length > 2 && filt.includes(token));
+  if (filt.includes(desc) || desc.includes(filt)) return true;
+  const bits = (text: string) =>
+    new Set(
+      text
+        .split(/[=,;]| and | is /i)
+        .map(part => part.trim())
+        .filter(part => part.length > 2)
+    );
+  const filtBits = bits(filt);
+  const descBits = bits(desc);
+  // Shared value/label tokens (e.g. Metro, United Kingdom) mean the same subset.
+  const shared = [...filtBits].filter(bit => descBits.has(bit));
+  if (shared.length >= 1 && [...filtBits].every(bit => descBits.has(bit) || bit.length <= 2)) {
+    return true;
+  }
+  return shared.some(bit => bit.length > 4);
 }
 
 export function resultFootnote(
