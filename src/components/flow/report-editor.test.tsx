@@ -1903,7 +1903,7 @@ describe('typing on the canvas replaces the selected words (TEN-154)', () => {
     expect(field.selectionStart).toBe(0);
     expect(field.selectionEnd).toBe(box.length);
     fireEvent.change(field, { target: { value: typed } });
-    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.keyDown(field, { key: 'Enter', metaKey: true });
     await waitFor(() => expect(screen.queryByLabelText('Edit text')).toBeNull());
     expect(screen.getAllByText((_, node) => node?.textContent === typed).length).toBeGreaterThan(0);
     await waitFor(() => {

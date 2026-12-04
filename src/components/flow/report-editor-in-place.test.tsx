@@ -155,7 +155,7 @@ describe('typing into a text box on the page', () => {
     fireEvent.change(box, { target: { value: 'one ' } });
     expect(box.value).toBe('one ');
     fireEvent.change(box, { target: { value: 'one two\nthree' } });
-    fireEvent.keyDown(box, { key: 'Escape' });
+    fireEvent.keyDown(box, { key: 'Enter', metaKey: true });
     await waitFor(() => expect(screen.queryByTestId('report-inline-text')).toBeNull());
     await waitFor(() => expect(saved.length).toBeGreaterThan(0), { timeout: 2000 });
     const objects = (saved[saved.length - 1] as { pages: Array<{ objects: Obj[] }> }).pages[0]!
