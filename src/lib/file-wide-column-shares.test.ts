@@ -138,13 +138,28 @@ describe('code frame base and locks (TEN-148)', () => {
     expect(shown.uncoded).toBeNull();
   });
 
-  it('never prints a preview-window base before the file-wide page has loaded', () => {
-    expect(codeFrameBase(null, false)).toEqual({
-      base: 0,
-      caption: '% of all rows',
-      uncoded: null,
-    });
-    expect(codeFrameBase({ n: 50 }, false).caption).toBe('% of all rows');
+  it.each([null, { n: 50 }, { n: 50, missing: 20, answered_n: 30 }, { n: 5 }])(
+    'never prints a preview-window base before the file-wide page has loaded %#',
+    page => {
+      const shown = codeFrameBase(page, false);
+      expect(shown).toEqual({
+        base: 0,
+        caption: 'Loading shares for everyone who answered…',
+        uncoded: null,
+      });
+      expect(shown.caption).not.toContain('all rows');
+    }
+  );
+
+  it.each([
+    [7, 50, false, '–'],
+    [0, 0, true, '–'],
+    [101, 500, true, '20%'],
+    [3, 12, true, '25%'],
+    [480, 800, true, '60%'],
+  ])('prints a share only over a known base %#', (count, base, settled, shown) => {
+    const { codeFrameShare } = jest.requireActual('./file-wide-column-shares');
+    expect(codeFrameShare(count, base, settled)).toBe(shown);
   });
 
   it('counts locked answers per theme once each', () => {

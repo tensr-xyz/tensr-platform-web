@@ -21,7 +21,9 @@ import {
   type NamedColumn,
 } from '@/lib/dataset-column-name';
 import {
+  CODE_FRAME_FAILED_CAPTION,
   codeFrameBase,
+  codeFrameShare,
   lockedThemeCounts,
   shouldAcceptColumnValuesPage,
 } from '@/lib/file-wide-column-shares';
@@ -138,6 +140,8 @@ export function CodeFrameRail({
   const [fileMissing, setFileMissing] = useState(0);
   const [locked, setLocked] = useState<Record<string, number>>({});
   const [fileWideReady, setFileWideReady] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
   const [openId, setOpenId] = useState(codes[0]?.id || '');
   const [rename, setRename] = useState('');
@@ -170,43 +174,74 @@ export function CodeFrameRail({
   useEffect(() => {
     if (!datasetId || !apiColumn) return;
     let live = true;
+    let attempt = 0;
+    const timers: number[] = [];
     setFileWideReady(false);
-    void flowJson<{
-      counts?: Record<string, number>;
-      value_labels?: Record<string, string>;
-      missing?: number;
-      n?: number;
-      answered_n?: number;
-      locked_counts?: Record<string, number>;
-    }>(columnValuesRequestPath(datasetId, apiColumn))
-      .then(page => {
-        if (!live || !shouldAcceptColumnValuesPage(page)) return;
-        const next = rowsFromFileCounts(
-          page.counts || {},
-          page.value_labels || {},
-          page.missing || 0
-        );
-        setFrame(next);
-        setBaseN(Number(page.n) || 0);
-        setFileMissing(Number(page.missing) || 0);
-        setAnsweredN(page.answered_n == null ? null : Number(page.answered_n) || 0);
-        setLocked(page.locked_counts || {});
-        setFileWideReady(true);
-        setOpenId(current => current || next.codes[0]?.id || '');
-      })
-      .catch(() => {
-        /* Keep the preview-window tallies until a later retry. */
-      });
+    setLoadFailed(false);
+    const load = () => {
+      attempt += 1;
+      const giveUp = () => {
+        if (!live) return;
+        if (attempt < 3) {
+          timers.push(window.setTimeout(load, 300 * attempt));
+          return;
+        }
+        // Never fall back to preview shares under a whole-file caption: say it did not load.
+        setLoadFailed(true);
+      };
+      void flowJson<{
+        counts?: Record<string, number>;
+        value_labels?: Record<string, string>;
+        missing?: number;
+        n?: number;
+        answered_n?: number;
+        locked_counts?: Record<string, number>;
+      }>(columnValuesRequestPath(datasetId, apiColumn))
+        .then(page => {
+          if (!live) return;
+          if (!shouldAcceptColumnValuesPage(page)) {
+            giveUp();
+            return;
+          }
+          const next = rowsFromFileCounts(
+            page.counts || {},
+            page.value_labels || {},
+            page.missing || 0
+          );
+          setFrame(next);
+          setBaseN(Number(page.n) || 0);
+          setFileMissing(Number(page.missing) || 0);
+          setAnsweredN(page.answered_n == null ? null : Number(page.answered_n) || 0);
+          setLocked(page.locked_counts || {});
+          setFileWideReady(true);
+          setOpenId(current => current || next.codes[0]?.id || '');
+        })
+        .catch(giveUp);
+    };
+    load();
     return () => {
       live = false;
+      for (const timer of timers) window.clearTimeout(timer);
     };
-  }, [datasetId, apiColumn]);
-  const shown = codeFrameBase(
-    fileWideReady ? { n: baseN, missing: fileMissing, answered_n: answeredN ?? undefined } : null,
-    fileWideReady
-  );
-  const total = shown.base || baseN || values.length || 1;
-  const uncoded = shown.uncoded ?? blank;
+  }, [datasetId, apiColumn, reloadKey]);
+  // With no dataset there is no file to read: the rows given are the whole frame.
+  const settled = fileWideReady || !datasetId;
+  const shown = datasetId
+    ? codeFrameBase(
+        fileWideReady
+          ? { n: baseN, missing: fileMissing, answered_n: answeredN ?? undefined }
+          : null,
+        fileWideReady
+      )
+    : {
+        base: values.length || 1,
+        caption: `% of ${values.length.toLocaleString('en-GB')} rows`,
+        uncoded: null,
+      };
+  const total = shown.base;
+  const caption = loadFailed && !settled ? CODE_FRAME_FAILED_CAPTION : shown.caption;
+  // Until the whole-file page arrives the preview rows must not pose as the file's counts.
+  const uncoded = settled ? (shown.uncoded ?? blank) : 0;
   const textColumn = String(textColumnProp || '').trim() || textColumnFromCodeColumn(apiColumn);
   const headTitle = `${title || textColumn} · ${codes.length} theme${
     codes.length === 1 ? '' : 's'
@@ -250,7 +285,8 @@ export function CodeFrameRail({
     }
   };
 
-  const percent = (count: number) => `${Math.round((count / total) * 100)}%`;
+  const percent = (count: number) => codeFrameShare(count, total, settled);
+  const barWidth = (count: number) => (settled ? percent(count) : '0%');
 
   async function loadCurrentThemes(): Promise<CodeframeTheme[]> {
     if (!datasetId) return codes.map(row => ({ id: row.id, label: row.label }));
@@ -456,7 +492,12 @@ export function CodeFrameRail({
 
       <div className="code-frame-meta">
         <span>Code frame</span>
-        <span>{shown.caption}</span>
+        <span>{caption}</span>
+        {loadFailed && !settled ? (
+          <Button type="button" onClick={() => setReloadKey(key => key + 1)}>
+            Retry
+          </Button>
+        ) : null}
       </div>
       <div className="code-frame-list">
         {codes.map(code => {
@@ -486,7 +527,7 @@ export function CodeFrameRail({
               {open ? (
                 <div className="code-frame-detail">
                   <div className="code-frame-track">
-                    <i style={{ width: percent(code.count) }} />
+                    <i style={{ width: barWidth(code.count) }} />
                   </div>
                   {values
                     .map((value, index) => ({ value, text: texts[index] || '' }))
