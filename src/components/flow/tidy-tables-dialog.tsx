@@ -15,6 +15,7 @@ import {
   tidyNeedsRebuildNote,
   tidyReasonRows,
   tidyScanBody,
+  tidyScopeNote,
 } from '@/lib/tidy-tables';
 
 const MODES: { value: TidyMode; label: string; warn?: boolean }[] = [
@@ -106,10 +107,11 @@ export function TidyTablesDialog({
   }
 
   const rows = tidyReasonRows(scan, criteria);
-  const nTables = scan?.n_tables ?? 0;
+  const nTables = scan?.n_tables_total ?? scan?.n_tables ?? 0;
   const nPruned = scan?.n_pruned ?? 0;
   const nNeedsRebuild = tidyNeedsRebuildCount(scan);
   const rebuildNote = tidyNeedsRebuildNote(nNeedsRebuild);
+  const scopeNote = tidyScopeNote(scan);
   const decisions = (scan?.decisions || []).filter((item): item is TidyDecision =>
     Boolean(item && item.action && item.action !== 'keep')
   );
@@ -140,6 +142,7 @@ export function TidyTablesDialog({
                 <span className="tidy-dialog-reason-n">{row.count}</span>
               </div>
             ))}
+            {scopeNote ? <p className="tidy-dialog-rebuild-note">{scopeNote}</p> : null}
             {rebuildNote ? <p className="tidy-dialog-rebuild-note">{rebuildNote}</p> : null}
           </div>
 
