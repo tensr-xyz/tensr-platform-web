@@ -20,6 +20,7 @@ import {
   changedNames,
   controlDefaults,
   fillPlaceholders,
+  onlyOutputs,
   scopeCss,
   visibleToGroup,
   widgetFrameDocument,
@@ -30,6 +31,16 @@ import {
   type WidgetTimings,
 } from '@/lib/client-apps';
 import './client-app.css';
+
+/**
+ * Output numbers a published app works out for this viewer. `results` replace the saved output
+ * of a widget, `hidden` says why a widget shows no numbers, and `pending` are being worked out.
+ */
+export type AppOutputState = {
+  results: Record<string, Record<string, unknown>>;
+  hidden: Record<string, string>;
+  pending: string[];
+};
 
 export type ViewableApp = {
   id: string;
@@ -196,6 +207,7 @@ function WidgetBody({
   widget,
   values,
   runs,
+  outputs,
   appJs,
   css,
   version,
@@ -206,6 +218,7 @@ function WidgetBody({
   widget: AppWidget;
   values: AppValues;
   runs: Record<string, Record<string, unknown>>;
+  outputs?: AppOutputState;
   appJs: string;
   css: string;
   version: number;
@@ -248,7 +261,16 @@ function WidgetBody({
       );
     }
     case 'output': {
-      const run = runs[widget.run_id || ''];
+      const reason = outputs?.hidden[widget.id];
+      if (reason) return <p className="capp-missing">{reason}</p>;
+      if (outputs?.pending.includes(widget.id)) {
+        return (
+          <p className="capp-missing" role="status">
+            Updating the numbers…
+          </p>
+        );
+      }
+      const run = outputs?.results[widget.id] ?? runs[widget.run_id || ''];
       return run ? (
         <RunBlock run={run} />
       ) : (
@@ -283,6 +305,8 @@ export function ClientAppView({
   app,
   runs,
   groupIds,
+  outputs,
+  onNarrow,
   selectedId,
   issueIds,
   onSelect,
@@ -291,6 +315,10 @@ export function ClientAppView({
 }: {
   app: ViewableApp;
   runs: Record<string, Record<string, unknown>>;
+  /** Published apps: numbers worked out for this viewer, in place of the saved outputs. */
+  outputs?: AppOutputState;
+  /** A value changed: these output widgets need their numbers worked out again. */
+  onNarrow?: (values: AppValues, widgetIds: string[]) => void;
   /** Login groups to show the app as. null shows everything (the owner's preview). */
   groupIds: string[] | null;
   selectedId?: string;
@@ -313,6 +341,10 @@ export function ClientAppView({
   const errorsRef = useRef<Record<string, string>>({});
   const graphRef = useRef(app.graph);
   graphRef.current = app.graph;
+  const widgetsRef = useRef(widgets);
+  widgetsRef.current = widgets;
+  const onNarrowRef = useRef(onNarrow);
+  onNarrowRef.current = onNarrow;
 
   // A new app, or new controls, start from their own defaults and run everything once.
   useEffect(() => {
@@ -326,6 +358,8 @@ export function ClientAppView({
     valuesRef.current = after;
     setValues(after);
     const rerun = affectedWidgetIds(graphRef.current, changedNames(before, after));
+    const outputIds = onlyOutputs(widgetsRef.current, rerun);
+    if (outputIds.length) onNarrowRef.current?.(after, outputIds);
     if (rerun.length) {
       setVersions(current => {
         const next = { ...current };
@@ -385,6 +419,7 @@ export function ClientAppView({
                 widget={widget}
                 values={values}
                 runs={runs}
+                outputs={outputs}
                 appJs={app.js || ''}
                 css={app.css || ''}
                 version={versions[widget.id] || 0}

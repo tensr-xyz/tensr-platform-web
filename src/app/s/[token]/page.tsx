@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/rest';
 import { PublicShareViewer } from '@/components/flow/public-share-viewer';
-import { ClientAppView } from '@/components/flow/client-app-view';
+import { PublishedApp } from '@/components/flow/published-app';
 import { flowJson } from '@/lib/flow-api';
 import {
   fetchPublicShare,
@@ -299,7 +299,12 @@ export default function PublicSharePage() {
           )}
         </header>
         <div className="capp-page-body">
-          <ClientAppView app={payload.app} runs={payload.runs || {}} groupIds={groupIds} />
+          <PublishedApp
+            token={token}
+            payload={payload}
+            groupIds={groupIds}
+            password={sharePassword || undefined}
+          />
         </div>
       </main>
     );

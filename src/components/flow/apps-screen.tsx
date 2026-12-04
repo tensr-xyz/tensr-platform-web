@@ -17,6 +17,7 @@ import {
   browserIssues,
   issueSummary,
   issuesByWidget,
+  linkOutputFilter,
   newWidget,
   widgetName,
   widgetTypeLabel,
@@ -24,9 +25,19 @@ import {
   type AppWidget,
   type AppWidgetType,
   type ClientApp,
+  type GroupDataFilter,
   type LoginGroup,
   type WidgetTimings,
 } from '@/lib/client-apps';
+
+type ColumnChoice = {
+  column: string;
+  label: string;
+  options: { value: string; label: string }[];
+};
+
+/** Where an output's controls are not linked to any data column. */
+const NO_COLUMN = '__none__';
 
 type Share = { id: string; token: string; kind: string; app_id?: string | null };
 type Person = { user_id: string; name: string };
@@ -50,10 +61,15 @@ function parseChoices(text: string): string[] {
 function WidgetFields({
   widget,
   outputs,
+  controls,
+  columns,
   onChange,
 }: {
   widget: AppWidget;
   outputs: { value: string; label: string }[];
+  /** Labels of the controls in this app: each can narrow an output. */
+  controls: string[];
+  columns: ColumnChoice[];
   onChange: (patch: Partial<AppWidget>) => void;
 }) {
   const label = (
@@ -215,6 +231,38 @@ function WidgetFields({
             }
           />
           <small>Shows the table or chart exactly as it is in your Outputs.</small>
+          {controls.length ? (
+            <div className="capps-narrow" aria-label="Narrow by controls">
+              <span className="capps-eyebrow">Narrow by controls</span>
+              {controls.map(name => {
+                const link = (widget.filter_by || []).find(row => row.variable === name);
+                return (
+                  <div key={name} className="capps-narrow-row">
+                    <span>{name}</span>
+                    <ChoiceSelect
+                      aria-label={`Narrow by ${name}`}
+                      value={link?.column || NO_COLUMN}
+                      onValueChange={column =>
+                        onChange(
+                          linkOutputFilter(widget, name, column === NO_COLUMN ? null : column)
+                        )
+                      }
+                      options={[
+                        { value: NO_COLUMN, label: 'Do not narrow' },
+                        ...columns.map(choice => ({ value: choice.column, label: choice.label })),
+                      ]}
+                    />
+                  </div>
+                );
+              })}
+              <small>
+                When a reader picks an answer, the numbers are worked out again for those
+                respondents. The preview here shows the saved output.
+              </small>
+            </div>
+          ) : (
+            <small>Add a control to let readers narrow this output.</small>
+          )}
         </div>
       );
     default:
@@ -252,6 +300,94 @@ function WidgetFields({
   }
 }
 
+function GroupDataLimits({
+  group,
+  columns,
+  onChange,
+}: {
+  group: LoginGroup;
+  columns: ColumnChoice[];
+  onChange: (filters: GroupDataFilter[]) => void;
+}) {
+  const filters = group.data_filters || [];
+  const used = new Set(filters.map(row => row.column));
+  const free = columns.filter(choice => !used.has(choice.column));
+  const patch = (index: number, next: GroupDataFilter) =>
+    onChange(filters.map((row, i) => (i === index ? next : row)));
+  return (
+    <div className="capps-limits" aria-label={`Respondents ${group.label} sees`}>
+      <span className="capps-eyebrow">Respondents they see</span>
+      {filters.length ? null : (
+        <small>
+          Everyone in the data. Limit this group to some respondents and every output in the app is
+          worked out from them only.
+        </small>
+      )}
+      {filters.map((row, index) => {
+        const choice = columns.find(item => item.column === row.column);
+        return (
+          <div key={row.column} className="capps-limit-row">
+            <ChoiceSelect
+              aria-label="Question to limit by"
+              value={row.column}
+              onValueChange={column => patch(index, { column, values: [] })}
+              options={columns.map(item => ({ value: item.column, label: item.label }))}
+            />
+            {choice?.options.length ? (
+              <div className="capps-groups">
+                {choice.options.map(option => (
+                  <label key={option.value} className="capps-check">
+                    <Checkbox
+                      checked={row.values.includes(option.value)}
+                      onCheckedChange={checked =>
+                        patch(index, {
+                          ...row,
+                          values: checked
+                            ? [...row.values, option.value]
+                            : row.values.filter(value => value !== option.value),
+                        })
+                      }
+                    />
+                    <span>{option.label}</span>
+                  </label>
+                ))}
+              </div>
+            ) : (
+              <Textarea
+                aria-label="Answers they can see, one per line"
+                rows={3}
+                value={row.values.join('\n')}
+                onChange={event =>
+                  patch(index, { ...row, values: parseChoices(event.target.value) })
+                }
+              />
+            )}
+            <Button
+              type="button"
+              className="flow-btn"
+              onClick={() => onChange(filters.filter((_, i) => i !== index))}
+            >
+              Remove limit
+            </Button>
+          </div>
+        );
+      })}
+      {free.length ? (
+        <Button
+          type="button"
+          className="flow-btn"
+          onClick={() => onChange([...filters, { column: free[0].column, values: [] }])}
+        >
+          {filters.length ? 'Limit by another question' : 'Limit by a question'}
+        </Button>
+      ) : null}
+      {filters.length ? (
+        <small>Someone signed in who is in no limited group sees no numbers.</small>
+      ) : null}
+    </div>
+  );
+}
+
 export function AppsScreen({
   projectId,
   projectName,
@@ -276,6 +412,9 @@ export function AppsScreen({
   const [runtimeErrors, setRuntimeErrors] = useState<Record<string, string>>({});
   const [serverIssues, setServerIssues] = useState<AppIssue[]>([]);
   const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [columnSets, setColumnSets] = useState<Record<string, ColumnChoice[]>>({});
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -300,6 +439,7 @@ export function AppsScreen({
 
   useEffect(() => {
     let live = true;
+    setLoadError(false);
     void flowJson<{ apps?: ClientApp[] }>(base)
       .then(page => {
         if (!live) return;
@@ -307,7 +447,12 @@ export function AppsScreen({
         setApps(rows);
         setOpenId(current => current || rows[0]?.id || '');
       })
-      .catch(() => live && setApps([]));
+      .catch(() => {
+        if (!live) return;
+        // A failed load is not an empty list: say so, and let the user try again.
+        setLoadError(true);
+        setApps([]);
+      });
     void flowJson<{ groups?: LoginGroup[] }>(`/api/projects/${projectId}/login-groups`)
       .then(page => live && setGroups(page.groups || []))
       .catch(() => undefined);
@@ -341,7 +486,7 @@ export function AppsScreen({
     return () => {
       live = false;
     };
-  }, [base, projectId, queryClient, loadShares]);
+  }, [base, projectId, queryClient, loadShares, reloadKey]);
 
   useEffect(() => {
     const found = apps?.find(row => row.id === openId) || null;
@@ -366,6 +511,32 @@ export function AppsScreen({
         .catch(() => requestedRuns.current.delete(id));
     }
   }, [draft?.widgets]);
+
+  // Columns an output can be narrowed by, and a login group limited by, per dataset.
+  const pickedWidget = draft?.widgets.find(widget => widget.id === selected) || null;
+  const pickedDataset =
+    panel === 'widget' && pickedWidget?.type === 'output'
+      ? String(runs[pickedWidget.run_id || '']?.dataset_id || '')
+      : '';
+  const wantColumns = panel === 'logins' ? '' : pickedDataset;
+  const needsColumns = panel === 'logins' || pickedWidget?.type === 'output';
+  useEffect(() => {
+    if (!needsColumns || wantColumns in columnSets) return;
+    let live = true;
+    const query = wantColumns ? `?dataset_id=${encodeURIComponent(wantColumns)}` : '';
+    void flowJson<{ filters?: ColumnChoice[] }>(
+      `/api/projects/${projectId}/shares/viewer-control-options${query}`
+    )
+      .then(
+        page =>
+          live && setColumnSets(current => ({ ...current, [wantColumns]: page.filters || [] }))
+      )
+      .catch(() => live && setColumnSets(current => ({ ...current, [wantColumns]: [] })));
+    return () => {
+      live = false;
+    };
+  }, [needsColumns, wantColumns, columnSets, projectId]);
+  const columns = columnSets[wantColumns] || [];
 
   const save = useCallback(
     (next: ClientApp) => {
@@ -575,7 +746,7 @@ export function AppsScreen({
             </Button>
           );
         })}
-        {apps.length ? null : (
+        {apps.length || loadError ? null : (
           <p className="flow-muted capps-empty">
             Build a page for a client from widgets: text, outputs, controls and your own code.
           </p>
@@ -685,6 +856,10 @@ export function AppsScreen({
                     <WidgetFields
                       widget={picked}
                       outputs={outputRows}
+                      controls={draft.widgets
+                        .filter(widget => widget.type === 'control' && widget.variable)
+                        .map(widget => String(widget.variable))}
+                      columns={columns}
                       onChange={patch => editWidget(picked.id, patch)}
                     />
                     <div className="capps-field">
@@ -900,6 +1075,17 @@ export function AppsScreen({
                           </label>
                         ))}
                       </div>
+                      <GroupDataLimits
+                        group={group}
+                        columns={columns}
+                        onChange={data_filters =>
+                          saveGroups(
+                            groups.map(row =>
+                              row.id === group.id ? { ...row, data_filters } : row
+                            )
+                          )
+                        }
+                      />
                       <Button
                         type="button"
                         className="flow-btn"
@@ -938,6 +1124,14 @@ export function AppsScreen({
             Build a page your client opens on their own: outputs, filters and notes, with your
             styling, and different content for each login group.
           </p>
+          {loadError ? (
+            <p className="flow-error" role="alert">
+              Could not load your apps.{' '}
+              <Button type="button" className="flow-btn" onClick={() => setReloadKey(k => k + 1)}>
+                Try again
+              </Button>
+            </p>
+          ) : null}
           <Button type="button" className="flow-btn primary" onClick={createApp}>
             New app
           </Button>

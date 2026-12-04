@@ -64,6 +64,12 @@ export type PublicSharePayload = {
     graph?: AppGraph;
   };
   viewer_groups?: { id: string; label: string }[];
+  /**
+   * Published apps: "open" shows the saved outputs. "groups" means this viewer's login groups
+   * limit the respondents, so every output comes from the view route. "blocked" means a group
+   * limits the data and this viewer is in none of them.
+   */
+  data_restricted?: 'open' | 'groups' | 'blocked';
   /** A published report refilter, or the saved outputs a client app draws: outputs by id. */
   runs?: Record<string, Record<string, unknown>>;
   hidden?: Record<string, string>;
@@ -165,6 +171,37 @@ export async function fetchPublicShareView(
     }
   );
   return readShareResponse(response);
+}
+
+/**
+ * Work out a published app's outputs for this viewer: their login groups (from their session)
+ * and the control values they picked. Only the named output widgets are re-run.
+ */
+export async function fetchPublicAppOutputs(
+  token: string,
+  values: Record<string, string>,
+  widgetIds: string[] | null,
+  password?: string
+): Promise<{
+  runs: Record<string, Record<string, unknown>>;
+  hidden: Record<string, string>;
+  unfiltered?: Record<string, string>;
+}> {
+  const response = await fetch(
+    tensrApiUrl(`/api/public/shares/${encodeURIComponent(token)}/view`),
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        ...sessionHeaders(),
+        ...passwordHeaders(password),
+      },
+      body: JSON.stringify({ values, widget_ids: widgetIds }),
+    }
+  );
+  const body = await readShareResponse(response);
+  return { runs: body.runs || {}, hidden: body.hidden || {}, unfiltered: body.unfiltered };
 }
 
 /** Save a named set of control values on a shared output. */
