@@ -508,7 +508,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
   const [membersReady, setMembersReady] = useState(false);
   const [pendingAsk, setPendingAsk] = useState<string | null>(null);
   const [projects, setProjects] = useState<FlowProject[]>([]);
-  const [folders, setFolders] = useState<{ id: string; name: string }[]>([]);
+  const [folders, setFolders] = useState<{ id: string; name: string; ai_enabled?: boolean }[]>([]);
   const [folderName, setFolderName] = useState<string | null>(null);
   const [datasets, setDatasets] = useState<DatasetRow[]>([]);
   const [members, setMembers] = useState<Record<string, string[]>>({});
@@ -579,7 +579,9 @@ export function FlowApp({ slug }: { slug: string[] }) {
         flowJson<{ projects?: FlowProject[]; next_cursor?: string | null }>(
           `/api/projects?limit=${PROJECT_PAGE}`
         ),
-        flowJson<{ folders?: { id: string; name: string }[] }>('/api/project-folders'),
+        flowJson<{ folders?: { id: string; name: string; ai_enabled?: boolean }[] }>(
+          '/api/project-folders'
+        ),
       ]);
       const listed = projectPage.projects || [];
       void membersFor(listed).then(memberMap => {
@@ -1092,7 +1094,11 @@ export function FlowApp({ slug }: { slug: string[] }) {
               folders.some(item => item.name === folderName) ? (
               <FolderView
                 folder={
-                  folders.find(item => item.name === folderName) as { id: string; name: string }
+                  folders.find(item => item.name === folderName) as {
+                    id: string;
+                    name: string;
+                    ai_enabled?: boolean;
+                  }
                 }
                 projects={projects}
                 members={members}

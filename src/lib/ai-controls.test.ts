@@ -1,5 +1,6 @@
 import {
   aiDisabledMessage,
+  folderAiCopy,
   isAiEnabled,
   updateFolderAiEnabled,
   updateOrganizationAiEnabled,
@@ -84,5 +85,22 @@ describe('folder AI switch', () => {
     }) as unknown as typeof fetch;
     await expect(updateFolderAiEnabled('f1', false, 'tok')).rejects.toThrow('Owner role required');
     expect(aiDisabledMessage('folder')).toContain('folder');
+  });
+});
+
+describe('folder AI copy', () => {
+  it.each(['Octavia Energy', 'Halden Bank', '  Internal  '])(
+    'names %s in the menu detail',
+    name => {
+      const copy = folderAiCopy(name);
+      expect(copy.menuDetail).toContain(name.trim());
+      expect(copy.bannerTitle).toBe('AI is off for this folder');
+    }
+  );
+
+  it('falls back to a plain phrase for a blank name and never shows ids or codes', () => {
+    const copy = folderAiCopy('   ');
+    expect(copy.menuDetail).toContain('this folder');
+    for (const text of Object.values(copy)) expect(text).not.toMatch(/ai_enabled|folder_id|_/);
   });
 });

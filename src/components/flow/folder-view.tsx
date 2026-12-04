@@ -3,9 +3,15 @@
 import './folder-view.css';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/rest';
 import { Segmented } from '@/components/ui/segmented';
 import { Table } from '@/components/ui/table';
 import { Skeleton } from '@/components/ui/rest';
@@ -13,6 +19,7 @@ import { lowerWhen, relativeWhen } from '@/components/flow/datasets-screen';
 import { memberInitials, type ShellDataset } from '@/components/flow/flow-shell';
 import { flowJson, type FlowProject } from '@/lib/flow-api';
 import { useAuth } from '@/hooks/api/use-auth';
+import { folderAiCopy, isAiEnabled } from '@/lib/ai-controls';
 
 export type FolderFilter = 'active' | 'mine' | 'archived';
 
@@ -55,7 +62,7 @@ export function FolderView({
   onNewProject,
   onChanged,
 }: {
-  folder: { id: string; name: string };
+  folder: { id: string; name: string; ai_enabled?: boolean };
   projects: FlowProject[];
   members: Record<string, string[]>;
   datasets: ShellDataset[];
@@ -71,6 +78,47 @@ export function FolderView({
     'idle'
   );
   const [error, setError] = useState('');
+  const [aiOn, setAiOn] = useState(isAiEnabled(folder.ai_enabled));
+  const [aiBusy, setAiBusy] = useState(false);
+  const [isOwner, setIsOwner] = useState(false);
+  const aiCopy = folderAiCopy(folder.name);
+
+  useEffect(() => {
+    setAiOn(isAiEnabled(folder.ai_enabled));
+  }, [folder.id, folder.ai_enabled]);
+
+  // Only a workspace owner may switch AI for a folder, so only an owner sees the menu.
+  useEffect(() => {
+    let live = true;
+    void flowJson<{ active_organization?: { role?: string } }>('/api/me')
+      .then(page => {
+        if (live) setIsOwner(page.active_organization?.role === 'owner');
+      })
+      .catch(() => {
+        if (live) setIsOwner(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const toggleAi = async () => {
+    const next = !aiOn;
+    setAiBusy(true);
+    setError('');
+    try {
+      const page = await flowJson<{ folder?: { ai_enabled?: boolean } }>(
+        `/api/project-folders/${folder.id}`,
+        { method: 'PATCH', body: JSON.stringify({ ai_enabled: next }) }
+      );
+      setAiOn(isAiEnabled(page.folder?.ai_enabled ?? next));
+      await onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The AI setting did not save.');
+    } finally {
+      setAiBusy(false);
+    }
+  };
 
   const loadArchived = () => {
     setArchivedPhase('loading');
@@ -133,11 +181,55 @@ export function FolderView({
           </div>
         </div>
         <div className="fv-head-actions">
+          {isOwner ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button className="fv-more" type="button" aria-label="Folder options">
+                  ···
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="fv-menu">
+                <DropdownMenuItem
+                  className="fv-ai-row"
+                  disabled={aiBusy}
+                  onSelect={event => {
+                    event.preventDefault();
+                    void toggleAi();
+                  }}
+                >
+                  <span className="fv-ai-text">
+                    <span className="fv-ai-title">{aiCopy.menuTitle}</span>
+                    <span className="fv-ai-detail">{aiCopy.menuDetail}</span>
+                  </span>
+                  <span
+                    className="fv-switch"
+                    role="switch"
+                    aria-checked={aiOn}
+                    aria-label={aiCopy.menuTitle}
+                    data-on={aiOn}
+                  >
+                    <span className="fv-switch-knob" />
+                  </span>
+                </DropdownMenuItem>
+                <p className="fv-ai-note">{aiCopy.menuNote}</p>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
           <Button className="fv-primary" type="button" onClick={onNewProject}>
             + New project here
           </Button>
         </div>
       </div>
+
+      {aiOn ? null : (
+        <div className="fv-ai-off" role="status">
+          <span className="fv-ai-dot" aria-hidden />
+          <div className="fv-ai-text">
+            <span className="fv-ai-title">{aiCopy.bannerTitle}</span>
+            <span className="fv-ai-detail">{aiCopy.bannerDetail}</span>
+          </div>
+        </div>
+      )}
 
       <div className="fv-filters">
         <Segmented
