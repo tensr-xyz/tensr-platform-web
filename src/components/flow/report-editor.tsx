@@ -23,6 +23,7 @@ import {
 } from '@/lib/report-image-file';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import { OUTPUT_LANGUAGES, localiseGrid, localiseLabel } from '@/lib/output-labels';
 import {
   DropdownMenu,
@@ -1328,9 +1329,9 @@ function InlineTextEditor({
     onCancel();
   };
   return (
-    <textarea
+    <Textarea
       ref={ref}
-      className="report-editor-inline-text"
+      className="report-editor-inline-text min-h-0 rounded-[4px] border-[1.5px] border-[var(--color-accent)] bg-[var(--color-canvas,#fff)] p-1 focus-visible:ring-0"
       data-testid="report-inline-text"
       aria-label="Edit text"
       value={value}
