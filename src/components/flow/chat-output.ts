@@ -1,6 +1,7 @@
 /** Output panel text for a finished chat turn: title, takeaway, and the base note. */
 
 import { analysisDisplayName } from '@/lib/analysis-definitions';
+import { replaceNamesWithLabels } from '@/lib/question-label';
 import type { RunTable } from '@/components/flow/run-document';
 import { funnelHeadline } from '@/components/flow/result-tables';
 
@@ -398,15 +399,8 @@ function replaceColumnCodes(title: string, columns: QuestionLabel[]): string {
   }
   // Word-boundary code replace only. Never split on the letter x inside a word
   // (Luxury → Lu×ury). Only a standalone " x " between names becomes × (TEN-40).
-  let labelled = title;
-  if (byName.size) {
-    const usable = [...byName.entries()].sort((left, right) => right[0].length - left[0].length);
-    const pattern = usable.map(([name]) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-    labelled = title.replace(
-      new RegExp(`(?<![\\w])(?:${pattern})(?![\\w])`, 'gi'),
-      match => byName.get(match.toLowerCase()) || match
-    );
-  }
+  // A name that is also a plain word is not swapped inside a label the title already has.
+  const labelled = replaceNamesWithLabels(title, byName);
   return labelled.replace(/\s+x\s+/gi, ' × ');
 }
 

@@ -12,6 +12,7 @@ import {
   activeQuestions,
   canAddQuestion,
   isReportFilterActive,
+  plainQuestionLabel,
   removeQuestion,
   reportFilterAsFlowFilters,
   reportFilterBanner,
@@ -110,7 +111,7 @@ export function ReportFilterControl({
     active.length === 0
       ? 'Filter'
       : active.length === 1
-        ? `Filter · ${active[0].label}`
+        ? `Filter · ${plainQuestionLabel(active[0].label)}`
         : `Filter · ${active.length} questions`;
   const dirty =
     JSON.stringify(reportFilterAsFlowFilters(draft)) !==

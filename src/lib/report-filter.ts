@@ -6,6 +6,10 @@
  * Everything the reader sees here is a label. Codes only travel to the API.
  */
 
+import { plainQuestionLabel } from './question-label';
+
+export { plainQuestionLabel };
+
 export const MAX_REPORT_FILTER_QUESTIONS = 3;
 
 export type ReportFilterAnswer = { value: string; label: string };
@@ -56,11 +60,32 @@ function joinAnswers(answers: ReportFilterAnswer[], shown = 3): string {
   return `${names.slice(0, shown).join(', ')} and ${names.length - shown} more`;
 }
 
-/** "London", "London, Wales · Female": the answers kept, a question at a time. */
+const YES_LIKE = /^(selected|yes|true|ticked|checked|chosen|mentioned)$/i;
+const NO_LIKE = /^(not selected|no|false|unticked|unchecked|not chosen|not mentioned)$/i;
+
+/** An answer that says nothing without its question: "Selected", "Yes", "Not selected". */
+export function isGenericAnswer(label: string): boolean {
+  const text = String(label || '').trim();
+  return YES_LIKE.test(text) || NO_LIKE.test(text);
+}
+
+/**
+ * Who one question keeps. Plain answers stand alone ("London"). A lone "Selected" or
+ * "Yes" is the question itself ("C-suite"); any other answer that is meaningless
+ * alone keeps its question in front of it ("C-suite: Not selected").
+ */
+export function questionKeptText(question: ReportFilterQuestion): string {
+  const name = plainQuestionLabel(question.label);
+  const answers = question.answers;
+  const labels = answers.map(answer => String(answer.label || answer.value || '').trim());
+  if (!labels.some(isGenericAnswer)) return joinAnswers(answers);
+  if (labels.length === 1 && YES_LIKE.test(labels[0]) && name) return name;
+  return name ? `${name}: ${joinAnswers(answers)}` : joinAnswers(answers);
+}
+
+/** "London", "C-suite", "London, Wales · Female": who is kept, a question at a time. */
 export function reportFilterSummary(filter: ReportFilter): string {
-  return activeQuestions(filter)
-    .map(question => joinAnswers(question.answers))
-    .join(' · ');
+  return activeQuestions(filter).map(questionKeptText).join(' · ');
 }
 
 /** "Filtered: London · n = 249". The count is left off until it is known. */
@@ -122,7 +147,11 @@ export function reportFilterChoices(options: {
 }): ReportFilterChoice[] {
   return options.filters
     .filter(item => item.type !== 'date' && item.options.length > 0)
-    .map(item => ({ column: item.column, label: item.label, answers: item.options }));
+    .map(item => ({
+      column: item.column,
+      label: plainQuestionLabel(item.label),
+      answers: item.options,
+    }));
 }
 
 /** The same picks in the shape the Responses filter and chart-data count already speak. */

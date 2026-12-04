@@ -1,3 +1,4 @@
+import { replaceNamesWithLabels } from '@/lib/question-label';
 import { isNonAnswerTheme } from '@/components/flow/coding-review-data';
 import {
   bannerColumns,
@@ -129,13 +130,7 @@ export function titledWithQuestions(
     if (!labels.has(key)) labels.set(key, 'Source file');
   }
   if (!labels.has('source_wave')) labels.set('source_wave', 'Source file');
-  const usable = [...labels.entries()].sort((left, right) => right[0].length - left[0].length);
-  if (!usable.length) return title;
-  const pattern = usable.map(([name]) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-  return title.replace(
-    new RegExp(`(?<![\\w])(?:${pattern})(?![\\w])`, 'gi'),
-    match => labels.get(match.toLowerCase()) || match
-  );
+  return replaceNamesWithLabels(title, labels);
 }
 
 /** Live findings first; out-of-date tables are listed separately so the UI can collapse them. */
@@ -256,11 +251,34 @@ export function valueRows(table: ReportTable): NumberedRow[] {
   return table.rows.filter(isValueRow).map((row, index) => ({ row, number: index + 1 }));
 }
 
+/**
+ * A column nobody is left in, such as a group a report filter removed. Every cell of
+ * it says its base is zero. Total is never one: it describes the table.
+ */
+export function emptiedColumn(table: ReportTable, column: BannerColumn): boolean {
+  if (column.id === 'total') return false;
+  const cells = table.rows
+    .flatMap(row => row.cells || [])
+    .filter(cell => cell.banner_id === column.id);
+  return (
+    cells.length > 0 &&
+    cells.every(
+      cell => cell.column_unweighted_n === 0 && !(typeof cell.count === 'number' && cell.count > 0)
+    )
+  );
+}
+
 export function segmentChoices(tables: ReportTable[]): BannerColumn[] {
   const seen = new Map<string, BannerColumn>();
   tables.forEach(table => {
     table.columns.forEach(column => {
-      if (column.id && column.id !== 'total' && !missingBanner(column) && !seen.has(column.id)) {
+      if (
+        column.id &&
+        column.id !== 'total' &&
+        !missingBanner(column) &&
+        !emptiedColumn(table, column) &&
+        !seen.has(column.id)
+      ) {
         seen.set(column.id, column);
       }
     });
@@ -273,8 +291,9 @@ function visibleColumns(table: ReportTable, segmentId: string | null): BannerCol
     const match = table.columns.filter(column => column.id === segmentId);
     if (match.length) return match;
   }
-  const compared = table.columns.filter(column => column.id !== 'total' && !missingBanner(column));
-  return compared.length ? compared : table.columns.filter(column => !missingBanner(column));
+  const live = table.columns.filter(column => !emptiedColumn(table, column));
+  const compared = live.filter(column => column.id !== 'total' && !missingBanner(column));
+  return compared.length ? compared : live.filter(column => !missingBanner(column));
 }
 
 function cellFor(row: BannerRow, bannerId: string): BannerCell | undefined {

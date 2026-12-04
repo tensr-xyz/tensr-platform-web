@@ -1,6 +1,8 @@
 import {
   activeQuestions,
   canAddQuestion,
+  isGenericAnswer,
+  plainQuestionLabel,
   reportFilterAsFlowFilters,
   reportFilterBanner,
   reportFilterChoices,
@@ -141,5 +143,55 @@ describe('the questions on offer', () => {
       ],
     });
     expect(choices.map(choice => choice.label)).toEqual(['Region', 'Brands']);
+  });
+});
+
+describe('naming who is kept', () => {
+  it.each([
+    ['C-suite [NET] (S4)', 'C-suite'],
+    ['Region (Q3_2)', 'Region'],
+    ['Age group', 'Age group'],
+    ['Brand (2019)', 'Brand (2019)'],
+    ['Top spender [NET]', 'Top spender'],
+  ])('shows %s as %s', (label, expected) => {
+    expect(plainQuestionLabel(label)).toBe(expected);
+  });
+
+  it.each([
+    [{ label: 'C-suite [NET] (S4)', answers: [answer('1', 'Selected')] }, 'C-suite'],
+    [{ label: 'Bought online', answers: [answer('1', 'Yes')] }, 'Bought online'],
+    [
+      { label: 'Owns a car (D7)', answers: [answer('0', 'Not selected')] },
+      'Owns a car: Not selected',
+    ],
+    [
+      { label: 'Likes tea', answers: [answer('1', 'Yes'), answer('0', 'No')] },
+      'Likes tea: Yes, No',
+    ],
+    [{ label: 'Region', answers: [answer('1', 'London'), answer('2', 'Wales')] }, 'London, Wales'],
+  ])('names the question when the answer says nothing alone (%j)', (question, expected) => {
+    const filter: ReportFilter = [{ column: 'c', ...question }];
+    expect(reportFilterSummary(filter)).toBe(expected);
+    expect(reportFilterBanner(filter, 4675)).toBe(`Filtered: ${expected} · n = 4,675`);
+    expect(reportFilterBanner(filter)).not.toMatch(/\[NET\]|\(S4\)|\(D7\)/);
+  });
+
+  it('recognises the answers that are meaningless without their question', () => {
+    expect(['Selected', 'yes', 'Not selected', 'No'].every(isGenericAnswer)).toBe(true);
+    expect(['London', '18-34', 'Never'].some(isGenericAnswer)).toBe(false);
+  });
+
+  it('offers the question by its plain label', () => {
+    const choices = reportFilterChoices({
+      filters: [
+        {
+          column: 'c',
+          label: 'C-suite [NET] (S4)',
+          type: 'dropdown',
+          options: [answer('1', 'Selected')],
+        },
+      ],
+    });
+    expect(choices[0].label).toBe('C-suite');
   });
 });
