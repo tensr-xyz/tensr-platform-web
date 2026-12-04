@@ -5,7 +5,14 @@ import { tensrApiUrl } from '@/lib/tensr-api-url';
 import { ApiRequestError } from '@/lib/api-error';
 import { handleUnauthorizedResponse } from '@/lib/session-expired';
 import type { AgentLoopResponse, RunAgentLoopParams } from '@/lib/run-agent-loop';
-import { CONTINUING_TURN_ANSWER, readableTurnAnswer } from '@/components/flow/chat-output';
+import {
+  CONTINUING_TURN_ANSWER,
+  EMPTY_TURN_ANSWER,
+  UNFINISHED_TURN_ANSWER,
+  isDeferredResultProse,
+  isToolsRanDenial,
+  readableTurnAnswer,
+} from '@/components/flow/chat-output';
 import { isColdStartStatus } from '@/lib/cold-start-fetch';
 
 /** Match API `_RESUME_HOP_LIMIT` — banners often need more than three polls (TEN-192). */
@@ -168,7 +175,9 @@ function processSseLine(
       where: 'agent_stream',
       message: payload.message || 'Agent loop stream failed',
     });
-    throw new Error(payload.message || 'Agent loop stream failed');
+    const streamError = new Error(payload.message || 'Agent loop stream failed');
+    streamError.name = 'AgentStreamError';
+    throw streamError;
   }
 
   if (payload.type === 'timeout' && payload.response) {
@@ -204,6 +213,23 @@ function processSseLine(
       };
     }
   }
+}
+
+/**
+ * The reader failed (proxy cut, network drop) after the server had opened this turn. The run
+ * keeps going there, so the turn is resumed. The server's own error event, a caller abort
+ * and an HTTP error are not a cut stream.
+ */
+function connectionCutMidTurn(
+  error: unknown,
+  v2: boolean,
+  sessionId: string | null | undefined,
+  signal: AbortSignal | undefined
+): boolean {
+  if (!v2 || !sessionId || signal?.aborted) return false;
+  if (!(error instanceof Error)) return false;
+  if (error instanceof ApiRequestError) return false;
+  return !['AgentStreamError', 'AbortError', 'TimeoutError'].includes(error.name);
 }
 
 function withVisibleAnswer(result: AgentLoopResponse): AgentLoopResponse {
@@ -431,8 +457,15 @@ export async function streamAgentLoop(
     }
   } catch (error) {
     const saved = await readSavedTurn(handlers);
-    if (!saved) throw error;
-    acc.result = saved;
+    if (saved) {
+      acc.result = saved;
+    } else if (
+      !connectionCutMidTurn(error, v2, acc.sessionId ?? params.sessionId, handlers.signal)
+    ) {
+      throw error;
+    }
+    // A connection cut after the server opened the turn leaves acc.result empty: the code
+    // below turns that into "Still working…" and a resume of the same turn (TEN-277).
   } finally {
     if (acc.result) {
       try {
@@ -626,12 +659,36 @@ function serverEndedTurn(result: AgentLoopResponse): boolean {
   return typeof reason === 'string' && SERVER_FINAL_STOP_REASONS.has(reason);
 }
 
+function serverCompletedTurn(result: AgentLoopResponse): boolean {
+  const reason = (result.turn_state as { stop_reason?: unknown } | undefined)?.stop_reason;
+  return typeof reason === 'string' && reason.trim() !== '';
+}
+
+/** The reader would see a real sentence for this turn, not a stub or a refusal. */
+function hasReadableLead(result: AgentLoopResponse): boolean {
+  const shown = readableTurnAnswer(
+    result.status,
+    result.answer_markdown || '',
+    result.tool_results
+  ).trim();
+  if (!shown) return false;
+  if (shown === EMPTY_TURN_ANSWER || shown === CONTINUING_TURN_ANSWER) return false;
+  if (shown === UNFINISHED_TURN_ANSWER) return false;
+  if (isDeferredResultProse(shown) || isToolsRanDenial(shown)) return false;
+  return !/model call failed|this turn stopped/i.test(shown);
+}
+
 function isUnfinishedStreamStub(result: AgentLoopResponse): boolean {
   if (result.status === 'continuing') return false;
   // TEN-277: the server's own end-of-turn is final. A cut stream carries no stop reason.
   if (serverEndedTurn(result)) return false;
   // Finished analysis rows beat an unfinished stub; lookup-only hits do not.
-  if (hasFinishedAnalysisResult(result)) return false;
+  if (hasFinishedAnalysisResult(result)) {
+    // A table with no written lead is not finished when the turn came from a cut stream or
+    // the saved session: the server writes the lead after the table lands. A reply the
+    // server completed carries its own stop reason and is shown as it is.
+    return !serverCompletedTurn(result) && !hasReadableLead(result);
+  }
   const answer = (result.answer_markdown || '').trim();
   if (!answer) return result.status === 'error' || result.status === 'ok';
   if (/the reply did not finish/i.test(answer)) return true;

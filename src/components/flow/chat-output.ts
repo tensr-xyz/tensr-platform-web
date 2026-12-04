@@ -514,6 +514,26 @@ export function readableTurnAnswer(
   return kept;
 }
 
+/**
+ * The prose a chat turn shows under its card. A stub ("did not finish", a deferred promise)
+ * is never shown next to a table or lead that landed, nor next to a run that is still
+ * building: the card says "Still working…" and a failure line beside it says the opposite
+ * (TEN-277). With nothing landed and nothing building, the stub stays so the turn is never blank.
+ */
+export function threadProseText(
+  proseRaw: string,
+  state: { hasLandedOutput: boolean; runStillBuilding: boolean }
+): string {
+  const stub =
+    proseRaw === EMPTY_TURN_ANSWER ||
+    proseRaw === CONTINUING_TURN_ANSWER ||
+    proseRaw === UNFINISHED_TURN_ANSWER ||
+    isDeferredResultProse(proseRaw);
+  if (!stub) return proseRaw;
+  if (state.hasLandedOutput || state.runStillBuilding) return '';
+  return proseRaw || EMPTY_TURN_ANSWER;
+}
+
 /** Keep the streamed answer when the finished text is only a procedure line. */
 export function keptModelAnswer(streamed: string, finalText: string): string {
   const live = withoutResultTokens(streamed).trim();

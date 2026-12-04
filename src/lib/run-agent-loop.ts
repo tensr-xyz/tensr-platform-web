@@ -190,6 +190,10 @@ export function downloadLoopExcelExports(
 export async function runAgentLoop(params: RunAgentLoopParams): Promise<AgentLoopResponse> {
   let lastError: unknown;
   let liveSessionId = params.sessionId ?? null;
+  // TEN-277: once the server has opened this turn (it sent the session event), the ask is
+  // running or finished there. A retry after a 502/503/504 or a cut must resume that turn,
+  // never send the ask again: a second send starts a second run of the same ask.
+  let turnAccepted = false;
 
   for (let attempt = 0; attempt < AGENT_LOOP_MAX_ATTEMPTS; attempt++) {
     try {
@@ -212,7 +216,7 @@ export async function runAgentLoop(params: RunAgentLoopParams): Promise<AgentLoo
           effort: params.effort ?? null,
           openTableSpec: params.openTableSpec ?? null,
           sessionId: liveSessionId,
-          resume: params.resume,
+          resume: params.resume || (turnAccepted && params.agentVersion === 'v2'),
           approvedBatch: params.approvedBatch,
           resumeHops: params.resumeHops,
         },
@@ -223,6 +227,7 @@ export async function runAgentLoop(params: RunAgentLoopParams): Promise<AgentLoo
           onPreview: params.onPreview,
           onSession: sessionId => {
             liveSessionId = sessionId;
+            turnAccepted = true;
             params.onSession?.(sessionId);
           },
           recover: params.recover,

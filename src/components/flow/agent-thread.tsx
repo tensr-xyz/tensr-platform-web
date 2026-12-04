@@ -76,6 +76,7 @@ import {
   outputChecks,
   hasSummaryTable,
   isAnalysisPending,
+  threadProseText,
   isClientDeckResult,
   analysisReportHref,
   analysisSlideHref,
@@ -109,10 +110,12 @@ import { savePin, useProjectPins } from '@/components/flow/report-pins';
 import {
   answeredTurnCount,
   restoredChatAnswer,
+  turnEndedWithoutAnswer,
   savedChatTurn,
   type StoredChatSession,
   type StoredChatTurn,
 } from '@/lib/chat-session-turn';
+import { AGENT_TURN_MAX_MS } from '@/lib/agent-turn-limits';
 import { flowJson } from '@/lib/flow-api';
 import { clientDeckFinishedSummary, clientDeckNeedsLiveResolve } from '@/lib/client-deck-job';
 import {
@@ -285,6 +288,8 @@ function nextStepsForResult(
   hasReportPins = false
 ): NumberedNextStep[] {
   if (!turnOffersNextSteps(result.status)) return [];
+  // A turn that ended with no table and no usable reply has nothing to follow up on.
+  if (turnEndedWithoutAnswer(result)) return [];
   const fromServer = serverDecidedNextSteps(result.next_steps);
   if (fromServer) return fromServer;
   return numberedNextStepsFromTurn({
@@ -917,10 +922,11 @@ export function useAgentThread({
           ...turnOpenOutput(),
           sessionId: sessionRef.current,
           // Wide banners often exceed two minutes; keep the stream open (TEN-242).
-          signal: AbortSignal.timeout(300_000),
+          signal: AbortSignal.timeout(AGENT_TURN_MAX_MS),
           recover,
           onProgress: progress => {
-            if (progress.step === 'retry' && progress.message) {
+            if ((progress.step === 'retry' || progress.step === 'keepalive') && progress.message) {
+              // "Still working…" is the state of the run, not a step it took.
               shown(() => setStatus(progress.message));
               publish({ status: progress.message, answer: draft });
               return;
@@ -1182,10 +1188,10 @@ export function useAgentThread({
       ...turnModelPick(),
       approvedBatch:
         batch && typeof batch.mac === 'string' ? { batch: batch.batch, mac: batch.mac } : null,
-      signal: AbortSignal.timeout(300_000),
+      signal: AbortSignal.timeout(AGENT_TURN_MAX_MS),
       onProgress: progress => {
         if (turnToken !== turnTokenRef.current) return;
-        if (progress.step === 'retry' && progress.message) {
+        if ((progress.step === 'retry' || progress.step === 'keepalive') && progress.message) {
           shown(() => setStatus(progress.message));
           if (projectId) {
             const current = liveChatRun();
@@ -1673,16 +1679,13 @@ export function useAgentThread({
     resultCharts.length > 0 ||
     Boolean(resultView.duplication) ||
     Boolean(resultView.standout);
-  // Never leave a pending/deferred / "did not finish" stub as the chat body when a
-  // table or lead already landed. When nothing landed, keep the failure text so the
-  // turn never ends blank (TEN-242 travel / plan-stripped ask).
-  const stubProse =
-    proseRaw === EMPTY_TURN_ANSWER ||
-    proseRaw === CONTINUING_TURN_ANSWER ||
-    proseRaw === UNFINISHED_TURN_ANSWER ||
-    isDeferredResultProse(proseRaw);
   const clarificationOptions = clarificationOptionsFromTurn(turn);
-  const proseText = stubProse ? (hasLandedOutput ? '' : proseRaw || EMPTY_TURN_ANSWER) : proseRaw;
+  // A run still building shows its progress card, and a landed table or lead replaces a
+  // "did not finish" stub (TEN-242, TEN-277).
+  const proseText = threadProseText(proseRaw, {
+    hasLandedOutput,
+    runStillBuilding: isAnalysisPending(toolResults),
+  });
   // The options show as buttons, so the plain "Options: a; b" line is not printed twice.
   const prose = clarificationOptions.length ? questionWithoutOptionsLine(proseText) : proseText;
   const footnote = resultFootnote(
