@@ -6883,7 +6883,7 @@ function ReportScreen({
     const deckStem = (project?.name || 'deck').trim() || 'deck';
     const { exportOfficeDeckAndDownload } = await import('@/lib/office-deck-job');
     const { reportDeckBody } = await import('@/lib/office-deck-job');
-    await exportOfficeDeckAndDownload(
+    const built = await exportOfficeDeckAndDownload(
       exportFileId,
       deckStem,
       // Report pages carry their own titles; Overview findings are never sent by position,
@@ -6899,7 +6899,10 @@ function ReportScreen({
       }),
       { onProgress: message => setNote(message) }
     );
-    setNote('Deck downloaded.');
+    // Live text the export could not bring up to date is said out loud, not left in silently.
+    const { staleLiveTextWarning } = await import('@/lib/report-document');
+    const warning = staleLiveTextWarning(built?.stale_live_text, reportDocument);
+    setNote(warning ? `Deck downloaded. ${warning}` : 'Deck downloaded.');
     setDecksTick(value => value + 1);
   };
 

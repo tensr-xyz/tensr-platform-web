@@ -21770,3 +21770,31 @@ button.audience-op {
 .flow-split.is-asker.chat-empty {
   grid-template-columns: 280px minmax(0, 1fr);
 }
+
+.report-editor-live-flag {
+  margin: 0;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--color-warn-soft, #fbf3e6);
+  color: var(--color-warn);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.report-editor-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--color-ink);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.report-editor-check input {
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+.report-editor-object[data-live='commentary'][data-stale='true'] {
+  outline: 1px dashed var(--color-warn);
+}

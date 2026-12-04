@@ -1986,3 +1986,254 @@ describe('a table does not repeat the base the page already states (TEN-154)', (
     expect(screen.getByText(/Weighted · Letters: 95% vs column/)).toBeTruthy();
   });
 });
+
+describe('commentary linked to its table, and footer switches in the editor (TEN-149)', () => {
+  const tableBook = (percent: number) => ({
+    ok: true,
+    base_label: 'Base: all respondents (500)',
+    banner_columns: [{ id: 'total', label: 'Total' }],
+    rows: [
+      { id: 'r1', label: 'Brand A', kind: 'value', cells: [{ banner_id: 'total', percent }] },
+      {
+        id: 'r2',
+        label: 'Brand B',
+        kind: 'value',
+        cells: [{ banner_id: 'total', percent: 100 - percent }],
+      },
+    ],
+  });
+
+  function commentaryDocument(
+    binding: Record<string, unknown>,
+    text = 'Brand A leads at 60%.',
+    tables = 1
+  ) {
+    return {
+      ok: true,
+      has_document: true,
+      document: {
+        pages: [
+          {
+            id: 'page-1',
+            title: 'Brand tracker',
+            objects: [
+              {
+                id: 'note',
+                kind: 'text',
+                frame: { x: 0.1, y: 0.1, w: 0.6, h: 0.1 },
+                text,
+                binding,
+                z_index: 1,
+              },
+              ...Array.from({ length: tables }, (_, index) => ({
+                id: `tbl-${index}`,
+                kind: 'table',
+                table_spec_id: `spec-${index}`,
+                frame: { x: 0.08, y: 0.3, w: 0.84, h: 0.3 },
+                z_index: 2 + index,
+              })),
+            ],
+          },
+        ],
+        default_labels: { net: 'NET', total: 'Total' },
+      },
+    };
+  }
+
+  function serve(
+    stored: unknown,
+    options: {
+      percent: number;
+      rewriteTo?: string;
+      reply?: (body: Record<string, unknown>) => unknown;
+    }
+  ) {
+    mockedFlowJson.mockImplementation((async (
+      path: string,
+      init?: { method?: string; body?: string }
+    ) => {
+      const url = String(path);
+      if (url.includes('/report/document') && (!init?.method || init.method === 'GET'))
+        return stored;
+      if (url.includes('/report/live-text/refresh')) {
+        const body = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+        if (options.reply) return options.reply(body);
+        const document = body.document as {
+          pages: Array<{ objects: Array<Record<string, unknown>> }>;
+        };
+        document.pages[0]!.objects = document.pages[0]!.objects.map(obj =>
+          obj.id === 'note'
+            ? {
+                ...obj,
+                text: options.rewriteTo || 'Rewritten.',
+                binding: {
+                  ...(obj.binding as object),
+                  stale: false,
+                  reason: null,
+                  fingerprint: 'new',
+                },
+              }
+            : obj
+        );
+        return { ok: true, document, rewritten: [{ page_id: 'page-1', object_id: 'note' }] };
+      }
+      if (url.includes('/tables/')) return tableBook(options.percent);
+      return { ok: true };
+    }) as typeof flowJson);
+  }
+
+  const refreshCalls = () =>
+    mockedFlowJson.mock.calls.filter(([path]) => String(path).includes('/live-text/refresh'));
+
+  it.each([
+    { text: 'Brand A leads at 60%.', rewriteTo: 'Brand A now leads at 70%.' },
+    { text: 'Most people pick A.', rewriteTo: 'Brand A is picked by 70%.' },
+    { text: 'x', rewriteTo: 'Brand A: 70%.' },
+  ])(
+    'a flagged commentary says why and rewrites in one click: $text',
+    async ({ text, rewriteTo }) => {
+      serve(
+        commentaryDocument(
+          {
+            kind: 'commentary',
+            source_object_id: 'tbl-0',
+            table_spec_id: 'spec-0',
+            fingerprint: 'old',
+          },
+          text
+        ),
+        {
+          percent: 70,
+          rewriteTo,
+        }
+      );
+      renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+      fireEvent.click(await screen.findByText(text));
+      expect(await screen.findByText(/numbers changed since this was written/)).toBeTruthy();
+      expect(refreshCalls()).toHaveLength(0);
+      fireEvent.click(screen.getByRole('button', { name: 'Rewrite from current numbers' }));
+      expect(await screen.findByText(rewriteTo)).toBeTruthy();
+      expect(refreshCalls()).toHaveLength(1);
+      const sent = JSON.parse(String((refreshCalls()[0]![1] as { body: string }).body));
+      expect(sent.rewrite).toEqual([{ page_id: 'page-1', object_id: 'note' }]);
+      expect(sent.save).toBe(false);
+    }
+  );
+
+  it('commentary set to follow its table rewrites itself, and unflagged commentary is left alone', async () => {
+    serve(
+      commentaryDocument({
+        kind: 'commentary',
+        source_object_id: 'tbl-0',
+        table_spec_id: 'spec-0',
+        fingerprint: 'old',
+        auto: true,
+      }),
+      { percent: 70, rewriteTo: 'Brand A now leads at 70%.' }
+    );
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    expect(await screen.findByText('Brand A now leads at 70%.')).toBeTruthy();
+    expect(refreshCalls()).toHaveLength(1);
+  });
+
+  it('does not rewrite what the table still agrees with', async () => {
+    serve(
+      commentaryDocument({
+        kind: 'commentary',
+        source_object_id: 'tbl-0',
+        table_spec_id: 'spec-0',
+        auto: true,
+      }),
+      {
+        percent: 70,
+      }
+    );
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    await screen.findByText('Brand A leads at 60%.');
+    await new Promise(resolve => setTimeout(resolve, 80));
+    expect(refreshCalls()).toHaveLength(0);
+  });
+
+  it('says so when the table has no shares to cite and keeps the wording', async () => {
+    serve(
+      commentaryDocument({
+        kind: 'commentary',
+        source_object_id: 'tbl-0',
+        table_spec_id: 'spec-0',
+        fingerprint: 'old',
+      }),
+      {
+        percent: 70,
+        reply: body => ({ ok: true, document: body.document, rewritten: [] }),
+      }
+    );
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    fireEvent.click(await screen.findByText('Brand A leads at 60%.'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Rewrite from current numbers' }));
+    expect(await screen.findByText(/no shares to cite/)).toBeTruthy();
+    expect(screen.getAllByText('Brand A leads at 60%.').length).toBeGreaterThan(0);
+  });
+
+  it('the follow-the-table choice is saved on the commentary', async () => {
+    serve(
+      commentaryDocument({
+        kind: 'commentary',
+        source_object_id: 'tbl-0',
+        table_spec_id: 'spec-0',
+      }),
+      {
+        percent: 60,
+      }
+    );
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    fireEvent.click(await screen.findByText('Brand A leads at 60%.'));
+    const box = (await screen.findByLabelText(
+      'Rewrite by itself when the table changes'
+    )) as HTMLElement;
+    expect(box.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(box);
+    await waitFor(() => {
+      const put = mockedFlowJson.mock.calls.filter(
+        ([, init]) => (init as { method?: string } | undefined)?.method === 'PUT'
+      );
+      const body = JSON.parse(String((put.at(-1)![1] as { body: string }).body));
+      expect(
+        body.document.pages[0].objects.find((o: { id: string }) => o.id === 'note').binding.auto
+      ).toBe(true);
+    });
+  });
+
+  it.each([
+    { label: 'Page numbers on export', key: 'page_numbers' },
+    { label: 'Base line under each table', key: 'base_line' },
+  ])('the report-wide switch "$label" is saved with the report', async ({ label, key }) => {
+    serve(
+      commentaryDocument(
+        { kind: 'commentary', source_object_id: 'tbl-0', table_spec_id: 'spec-0' },
+        'Plain',
+        2
+      ),
+      {
+        percent: 60,
+      }
+    );
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    await screen.findByText('Plain');
+    fireEvent.click(await screen.findByLabelText(label));
+    await waitFor(() => {
+      const put = mockedFlowJson.mock.calls.filter(
+        ([, init]) => (init as { method?: string } | undefined)?.method === 'PUT'
+      );
+      expect(put.length).toBeGreaterThan(0);
+      const body = JSON.parse(String((put.at(-1)![1] as { body: string }).body));
+      expect(body.document.page_footer[key]).toBe(true);
+      if (key === 'base_line') {
+        const lines = body.document.pages[0].objects.filter(
+          (o: { binding?: { kind?: string; auto?: boolean } }) =>
+            o.binding?.kind === 'sample_size' && o.binding.auto
+        );
+        expect(lines).toHaveLength(2);
+      }
+    });
+  });
+});

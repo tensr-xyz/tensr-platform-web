@@ -2813,6 +2813,168 @@ export function refreshLiveText(
   };
 }
 
+/** Turn the auto base line and page numbers on or off for the whole report. */
+export function setPageFooter(
+  document: ReportDocument | unknown,
+  patch: Partial<PageFooter>
+): ReportDocument {
+  const doc = normalizeReportDocument(document);
+  const pageFooter: PageFooter = {
+    baseLine: patch.baseLine ?? doc.pageFooter.baseLine,
+    pageNumbers: patch.pageNumbers ?? doc.pageFooter.pageNumbers,
+    pageNumberTemplate:
+      String(patch.pageNumberTemplate ?? '').trim() || doc.pageFooter.pageNumberTemplate,
+  };
+  const next: ReportDocument = { ...doc, pageFooter };
+  // Off removes only the lines added automatically; a base line the author inserted stays.
+  if (!pageFooter.baseLine) {
+    return {
+      ...next,
+      pages: next.pages.map(page => {
+        const objects = page.objects.filter(
+          obj => !(obj.binding?.kind === 'sample_size' && obj.binding.auto)
+        );
+        return objects.length === page.objects.length ? page : { ...page, objects };
+      }),
+    };
+  }
+  return ensureAutoBaseLines(next);
+}
+
+/**
+ * With the report-wide base line on, give every page that holds a table one live base
+ * line under it. A table that already has a sample-size line keeps its own. Returns the
+ * same document when nothing needs adding.
+ */
+export function ensureAutoBaseLines(document: ReportDocument | unknown): ReportDocument {
+  const doc = normalizeReportDocument(document);
+  if (!doc.pageFooter.baseLine) return doc;
+  let next: ReportDocument = doc;
+  for (const page of doc.pages) {
+    const tables = page.objects.filter(
+      obj => obj.kind === 'table' && (obj.runId || obj.pinId || obj.tableSpecId)
+    );
+    for (const table of tables) {
+      const current = next.pages.find(item => item.id === page.id) || page;
+      const covered = current.objects.some(
+        obj =>
+          obj.binding?.kind === 'sample_size' &&
+          (!obj.binding.sourceObjectId || obj.binding.sourceObjectId === table.id)
+      );
+      if (covered) continue;
+      next = insertObject(next, page.id, {
+        kind: 'text',
+        text: 'Sample size',
+        frame: {
+          x: table.frame.x || 0.06,
+          y: Math.min(0.9, (table.frame.y || 0.2) + (table.frame.h || 0.6) + 0.01),
+          w: table.frame.w || 0.88,
+          h: 0.05,
+        },
+        text_style: { font_size_pt: 10, color: '#6A6B66' },
+        binding: {
+          kind: 'sample_size',
+          auto: true,
+          source_object_id: table.id,
+          run_id: table.runId,
+          pin_id: table.pinId,
+          table_spec_id: table.tableSpecId,
+        },
+      });
+    }
+  }
+  return next;
+}
+
+/**
+ * Tie a text object's commentary to a table on its page. The numbers it was written
+ * against are remembered the first time the table loads, so a later change flags it.
+ * With `auto` it rewrites itself when the table changes; otherwise the author rewrites
+ * in one step. `sourceObjectId: null` unlinks it.
+ */
+export function bindCommentary(
+  document: ReportDocument | unknown,
+  pageId: string,
+  objectId: string,
+  options: { sourceObjectId: string | null; auto?: boolean; source?: unknown }
+): ReportDocument {
+  const doc = normalizeReportDocument(document);
+  return {
+    ...doc,
+    pages: doc.pages.map(page => {
+      if (page.id !== String(pageId)) return page;
+      return {
+        ...page,
+        objects: page.objects.map(obj => {
+          if (obj.id !== String(objectId) || obj.kind !== 'text') return obj;
+          const table = options.sourceObjectId
+            ? page.objects.find(item => item.id === options.sourceObjectId && item.kind === 'table')
+            : null;
+          if (!table) return { ...obj, binding: null };
+          return {
+            ...obj,
+            binding: normalizeTextBinding({
+              kind: 'commentary',
+              source_object_id: table.id,
+              run_id: table.runId,
+              pin_id: table.pinId,
+              table_spec_id: table.tableSpecId,
+              auto: Boolean(options.auto),
+              fingerprint: options.source != null ? sourceFingerprint(options.source) : null,
+            }),
+          };
+        }),
+      };
+    }),
+  };
+}
+
+/** The commentary boxes the author can rewrite in one step: linked, flagged, numbers changed. */
+export function commentaryToRewrite(
+  document: ReportDocument | unknown,
+  options?: { autoOnly?: boolean }
+): Array<{ page_id: string; object_id: string }> {
+  const doc = normalizeReportDocument(document);
+  const out: Array<{ page_id: string; object_id: string }> = [];
+  for (const page of doc.pages) {
+    for (const obj of page.objects) {
+      const binding = obj.binding;
+      if (binding?.kind !== 'commentary' || !binding.stale) continue;
+      if (binding.reason !== 'numbers_changed') continue;
+      if (options?.autoOnly && !binding.auto) continue;
+      out.push({ page_id: page.id, object_id: obj.id });
+    }
+  }
+  return out;
+}
+
+/**
+ * One plain line for what an export left behind: live text still flagged when the file
+ * was built. Empty when nothing was.
+ */
+export function staleLiveTextWarning(raw: unknown, document: ReportDocument | unknown): string {
+  if (!Array.isArray(raw) || !raw.length) return '';
+  const doc = normalizeReportDocument(document);
+  const items = raw.filter(item => item && typeof item === 'object') as Array<
+    Record<string, unknown>
+  >;
+  if (!items.length) return '';
+  const where = items.map(item => {
+    const index = doc.pages.findIndex(page => page.id === String(item.page_id || ''));
+    return index >= 0 ? `page ${index + 1}` : 'a page that is no longer in the report';
+  });
+  const unique = [...new Set(where)];
+  const count = items.length;
+  const noun = count === 1 ? 'text box was' : 'text boxes were';
+  const reasons = [
+    ...new Set(items.map(item => String(item.message || '').trim()).filter(Boolean)),
+  ];
+  return (
+    `${count} ${noun} exported without up-to-date numbers (${unique.join(', ')}). ` +
+    `${reasons.join(' ')} Open Slides to rewrite or re-link.`
+  ).trim();
+}
+
 /** Every flagged live text object, so the editor can say which and why. */
 export function staleLiveText(
   document: ReportDocument | unknown

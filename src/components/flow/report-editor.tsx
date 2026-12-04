@@ -14,6 +14,7 @@ import {
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   IMAGE_FILE_TYPES,
   frameForPicture,
@@ -34,6 +35,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/rest';
 import { flowJson } from '@/lib/flow-api';
+import { rewriteCommentaryFromTables } from '@/lib/live-text-rewrite';
 import { bookFromRunTable } from '@/lib/run-table-book';
 import {
   useDatasetTableList,
@@ -72,6 +74,9 @@ import {
   insertShape,
   insertTable,
   insertTextBox,
+  bindCommentary,
+  commentaryToRewrite,
+  ensureAutoBaseLines,
   liveTextSignature,
   liveTextSpecIds,
   liveValueFromLabel,
@@ -93,6 +98,7 @@ import {
   sendToBack,
   setDefaultLabels,
   setOutputLanguage,
+  setPageFooter,
   setTableOutputLanguage,
   tableOutputLanguage,
   setDocumentTheme,
@@ -1728,6 +1734,63 @@ export function ReportEditor({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the book versions, not their identity
   }, [liveBooksKey, document, phase, liveSpecIds, reportFilterParam]);
+
+  // With the report-wide base line on, a table added later gets its base line too.
+  useEffect(() => {
+    if (phase !== 'ready') return;
+    const ensured = ensureAutoBaseLines(document);
+    if (
+      ensured.pages.some(
+        (item, index) => item.objects.length !== document.pages[index]?.objects.length
+      )
+    ) {
+      commit(ensured);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the document only
+  }, [document, phase]);
+
+  // Commentary set to follow its table rewrites itself once its numbers change. Under a
+  // report filter the numbers shown are for looking at only, so nothing is rewritten.
+  const [rewriting, setRewriting] = useState(false);
+  const [rewriteNote, setRewriteNote] = useState('');
+  const autoTried = useRef(new Set<string>());
+  const rewriteCommentary = useCallback(
+    async (items: Array<{ page_id: string; object_id: string }>) => {
+      if (!datasetId || !items.length) return;
+      setRewriting(true);
+      setRewriteNote('');
+      try {
+        const result = await rewriteCommentaryFromTables(datasetId, document, items);
+        if (result.rewritten) {
+          commit(result.document);
+          setRewriteNote(
+            result.rewritten === 1
+              ? 'Commentary rewritten from the current numbers.'
+              : `${result.rewritten} commentary boxes rewritten from the current numbers.`
+          );
+        } else {
+          setRewriteNote('The table has no shares to cite, so your wording was kept.');
+        }
+      } catch {
+        setRewriteNote('Could not rewrite the commentary. Your wording was kept.');
+      } finally {
+        setRewriting(false);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- commit is stable enough per render
+    [datasetId, document]
+  );
+  useEffect(() => {
+    if (phase !== 'ready' || reportFilterParam || rewriting) return;
+    const todo = commentaryToRewrite(document, { autoOnly: true }).filter(item => {
+      const key = `${item.page_id}:${item.object_id}:${liveBooksKey}`;
+      if (autoTried.current.has(key)) return false;
+      autoTried.current.add(key);
+      return true;
+    });
+    if (todo.length) void rewriteCommentary(todo);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the document and the table versions
+  }, [document, phase, reportFilterParam, liveBooksKey]);
 
   // Leaving Slides inside the save delay must not lose the last edit.
   useEffect(
@@ -4235,6 +4298,95 @@ export function ReportEditor({
                 </>
               ) : null}
             </>
+          ) : selectedLive?.kind === 'commentary' && selected?.kind === 'text' ? (
+            <>
+              <h3>Commentary</h3>
+              <label className="report-editor-field">
+                <span>Written from</span>
+                <ChoiceSelect
+                  className="report-editor-select"
+                  aria-label="Commentary table"
+                  value={selectedLive.sourceObjectId || ''}
+                  onValueChange={nextId => {
+                    if (!page) return;
+                    commit(
+                      bindCommentary(document, page.id, selected.id, {
+                        sourceObjectId: nextId || null,
+                        auto: selectedLive.auto,
+                      })
+                    );
+                  }}
+                  options={[
+                    { value: '', label: 'Not linked to a table' },
+                    ...pageTables.map((table, index) => ({
+                      value: table.id,
+                      label: tableSourceLabel(table, index, page?.title || ''),
+                    })),
+                  ]}
+                />
+              </label>
+              {selectedLive.stale ? (
+                <p
+                  className="report-editor-live-flag"
+                  role="status"
+                  data-reason={selectedLive.reason}
+                >
+                  {liveValueReasonText(selectedLive)}
+                  {selectedLive.reason === 'numbers_changed'
+                    ? ' Rewrite it from the current numbers, or keep your wording.'
+                    : ' Re-link it to a table on this page, or keep your wording.'}
+                </p>
+              ) : (
+                <p className="report-editor-live-note">
+                  This commentary matches the table. If the table&apos;s numbers change, it is
+                  flagged here.
+                </p>
+              )}
+              {selectedLive.stale && selectedLive.reason === 'numbers_changed' ? (
+                <Button
+                  type="button"
+                  className="flow-btn primary"
+                  disabled={rewriting || Boolean(reportFilterParam)}
+                  onClick={() =>
+                    page && void rewriteCommentary([{ page_id: page.id, object_id: selected.id }])
+                  }
+                >
+                  {rewriting ? 'Rewriting' : 'Rewrite from current numbers'}
+                </Button>
+              ) : null}
+              {reportFilterParam && selectedLive.stale ? (
+                <p className="report-editor-live-note">
+                  Clear the report filter to rewrite. The numbers shown are for the kept
+                  respondents.
+                </p>
+              ) : null}
+              <label className="report-editor-check">
+                <Checkbox
+                  checked={selectedLive.auto}
+                  onCheckedChange={checked => {
+                    if (!page) return;
+                    commit(
+                      bindCommentary(document, page.id, selected.id, {
+                        sourceObjectId: selectedLive.sourceObjectId,
+                        auto: checked === true,
+                      })
+                    );
+                  }}
+                />
+                <span>Rewrite by itself when the table changes</span>
+              </label>
+              {rewriteNote ? <p className="report-editor-live-note">{rewriteNote}</p> : null}
+              <Button
+                type="button"
+                className="flow-btn linkish"
+                onClick={() =>
+                  page &&
+                  commit(bindCommentary(document, page.id, selected.id, { sourceObjectId: null }))
+                }
+              >
+                Unlink from table
+              </Button>
+            </>
           ) : selectedLive && selected?.kind === 'text' ? (
             <>
               <h3>Live value</h3>
@@ -4399,6 +4551,38 @@ export function ReportEditor({
                   }}
                 />
               </label>
+              {pageTables.length ? (
+                <>
+                  <h3>Commentary</h3>
+                  <label className="report-editor-field">
+                    <span>Written from</span>
+                    <ChoiceSelect
+                      className="report-editor-select"
+                      aria-label="Commentary table"
+                      value=""
+                      onValueChange={nextId => {
+                        if (!page || !nextId) return;
+                        commit(
+                          bindCommentary(document, page.id, selected.id, {
+                            sourceObjectId: nextId,
+                          })
+                        );
+                      }}
+                      options={[
+                        { value: '', label: 'Not linked to a table' },
+                        ...pageTables.map((table, index) => ({
+                          value: table.id,
+                          label: tableSourceLabel(table, index, page?.title || ''),
+                        })),
+                      ]}
+                    />
+                  </label>
+                  <p className="report-editor-live-note">
+                    Link this text to its table and it is flagged when the table&apos;s numbers
+                    change.
+                  </p>
+                </>
+              ) : null}
               <h3>Hyperlink</h3>
               <label className="report-editor-field">
                 <span>Web address</span>
@@ -4598,6 +4782,30 @@ export function ReportEditor({
                   No saved tables yet. Save one in Tables and it appears here.
                 </p>
               )}
+              <div className="report-editor-divider" />
+              <h3>Every page</h3>
+              <label className="report-editor-check">
+                <Checkbox
+                  checked={document.pageFooter.baseLine}
+                  onCheckedChange={checked =>
+                    commit(setPageFooter(document, { baseLine: checked === true }))
+                  }
+                />
+                <span>Base line under each table</span>
+              </label>
+              <label className="report-editor-check">
+                <Checkbox
+                  checked={document.pageFooter.pageNumbers}
+                  onCheckedChange={checked =>
+                    commit(setPageFooter(document, { pageNumbers: checked === true }))
+                  }
+                />
+                <span>Page numbers on export</span>
+              </label>
+              <p className="report-editor-live-note">
+                The base line follows each table&apos;s base. Page numbers count the pages that are
+                exported.
+              </p>
               <div className="report-editor-divider" />
               <h3>Default labels</h3>
               <p className="flow-muted">Rename NET and Total everywhere in this report.</p>

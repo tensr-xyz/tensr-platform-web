@@ -598,9 +598,10 @@ export async function exportOfficeDeckAndDownload(
   stem: string,
   body: Record<string, unknown>,
   opts?: { onProgress?: (message: string) => void }
-): Promise<void> {
+): Promise<Record<string, unknown>> {
   const resolved = await createOfficeDeck(datasetId, stem, body, opts);
   await downloadExport(`/exports/${resolved.exportId}`, resolved.filename);
+  return resolved.result;
 }
 
 /**

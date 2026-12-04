@@ -1,4 +1,9 @@
 import {
+  bindCommentary,
+  commentaryToRewrite,
+  ensureAutoBaseLines,
+  setPageFooter,
+  staleLiveTextWarning,
   pageStatesBase,
   PAGE_ASPECT,
   PAGE_HEIGHT_IN,
@@ -1584,5 +1589,170 @@ describe('pageStatesBase (TEN-154)', () => {
     };
     expect(tablePreviewFootnote(book)).toContain('Weighted');
     expect(tablePreviewFootnote(book, { withoutBase: true })).toBe('Weighted');
+  });
+});
+
+describe('commentary linked to its table, and report-wide footer switches (TEN-149)', () => {
+  const book = (values: Record<string, number>) =>
+    liveBook({
+      shape: 'presented',
+      rows: [
+        ['r1', 'Brand A'],
+        ['r2', 'Brand B'],
+      ],
+      banners: [['total', 'Total']],
+      values,
+    });
+
+  function pageWith(tableCount: number, specPrefix = 'spec') {
+    let doc = normalizeReportDocument({ pages: [{ id: 'p1', title: 'Page', objects: [] }] });
+    for (let index = 0; index < tableCount; index += 1) {
+      doc = insertTable(doc, 'p1', { tableSpecId: `${specPrefix}-${index}` });
+    }
+    return doc;
+  }
+
+  it.each([
+    { tables: 1, wording: 'Brand A leads.' },
+    { tables: 2, wording: 'Two tables on this page.' },
+    { tables: 3, wording: '' },
+  ])(
+    'linked commentary is flagged only once its table changes ($tables tables)',
+    ({ tables, wording }) => {
+      const base = pageWith(tables);
+      const table = base.pages[0]!.objects.filter(obj => obj.kind === 'table').at(-1)!;
+      const withText = insertTextBox(base, 'p1', { text: wording || 'Commentary' });
+      const textId = withText.pages[0]!.objects.find(obj => obj.kind === 'text')!.id;
+      const linked = bindCommentary(withText, 'p1', textId, { sourceObjectId: table.id });
+      const binding = linked.pages[0]!.objects.find(obj => obj.id === textId)!.binding!;
+      expect(binding.kind).toBe('commentary');
+      expect(binding.tableSpecId).toBe(table.tableSpecId);
+      expect(binding.auto).toBe(false);
+
+      const sources = (values: Record<string, number>) => ({ [table.tableSpecId!]: book(values) });
+      // First load remembers the numbers; the same numbers never flag.
+      const first = refreshLiveText(linked, sources({ 'r1:total': 60, 'r2:total': 40 }));
+      expect(commentaryToRewrite(first)).toEqual([]);
+      const same = refreshLiveText(first, sources({ 'r1:total': 60, 'r2:total': 40 }));
+      expect(commentaryToRewrite(same)).toEqual([]);
+      // Any cell moving flags it, and the author's words are left alone.
+      const moved = refreshLiveText(same, sources({ 'r1:total': 60, 'r2:total': 41 }));
+      expect(commentaryToRewrite(moved)).toEqual([{ page_id: 'p1', object_id: textId }]);
+      expect(moved.pages[0]!.objects.find(obj => obj.id === textId)!.text).toBe(
+        wording || 'Commentary'
+      );
+    }
+  );
+
+  it('only auto commentary is picked for an automatic rewrite, and a gone table is not a rewrite', () => {
+    const base = pageWith(1);
+    const table = base.pages[0]!.objects.find(obj => obj.kind === 'table')!;
+    let doc = insertTextBox(base, 'p1', { text: 'One' });
+    doc = insertTextBox(doc, 'p1', { text: 'Two' });
+    const [one, two] = doc.pages[0]!.objects.filter(obj => obj.kind === 'text');
+    doc = bindCommentary(doc, 'p1', one!.id, { sourceObjectId: table.id, auto: true });
+    doc = bindCommentary(doc, 'p1', two!.id, { sourceObjectId: table.id, auto: false });
+    const spec = table.tableSpecId!;
+    doc = refreshLiveText(doc, { [spec]: book({ 'r1:total': 10, 'r2:total': 90 }) });
+    const changed = refreshLiveText(doc, { [spec]: book({ 'r1:total': 20, 'r2:total': 80 }) });
+    expect(commentaryToRewrite(changed, { autoOnly: true })).toEqual([
+      { page_id: 'p1', object_id: one!.id },
+    ]);
+    expect(
+      commentaryToRewrite(changed)
+        .map(item => item.object_id)
+        .sort()
+    ).toEqual([one!.id, two!.id].sort());
+    const gone = refreshLiveText(doc, {});
+    expect(commentaryToRewrite(gone)).toEqual([]);
+    expect(staleLiveText(gone)).toHaveLength(2);
+  });
+
+  it('unlinking or linking to a table that is not on the page leaves plain text', () => {
+    const base = pageWith(1);
+    const table = base.pages[0]!.objects.find(obj => obj.kind === 'table')!;
+    const withText = insertTextBox(base, 'p1', { text: 'Words' });
+    const textId = withText.pages[0]!.objects.find(obj => obj.kind === 'text')!.id;
+    const linked = bindCommentary(withText, 'p1', textId, { sourceObjectId: table.id });
+    const unlinked = bindCommentary(linked, 'p1', textId, { sourceObjectId: null });
+    expect(unlinked.pages[0]!.objects.find(obj => obj.id === textId)!.binding).toBeNull();
+    const elsewhere = bindCommentary(withText, 'p1', textId, { sourceObjectId: 'nope' });
+    expect(elsewhere.pages[0]!.objects.find(obj => obj.id === textId)!.binding).toBeNull();
+    expect(unlinked.pages[0]!.objects.find(obj => obj.id === textId)!.text).toBe('Words');
+  });
+
+  it.each([1, 2, 4])(
+    'the base line goes under each of %i tables once, and only where there is a table',
+    count => {
+      let doc = pageWith(count);
+      doc = { ...doc, pages: [...doc.pages, { ...doc.pages[0]!, id: 'p2', objects: [] }] };
+      const on = setPageFooter(doc, { baseLine: true });
+      const lines = (d: typeof on, pageId: string) =>
+        d.pages
+          .find(page => page.id === pageId)!
+          .objects.filter(obj => obj.binding?.kind === 'sample_size' && obj.binding.auto);
+      expect(lines(on, 'p1')).toHaveLength(count);
+      expect(lines(on, 'p2')).toHaveLength(0);
+      // Running it again adds nothing.
+      expect(lines(ensureAutoBaseLines(on), 'p1')).toHaveLength(count);
+      expect(on.pageFooter.baseLine).toBe(true);
+    }
+  );
+
+  it('turning the base line off removes only the automatic ones', () => {
+    const base = pageWith(2);
+    const table = base.pages[0]!.objects.find(obj => obj.kind === 'table')!;
+    const own = insertSampleSizeDescription(base, 'p1', {
+      sourceObjectId: table.id,
+      tableSpecId: table.tableSpecId,
+    });
+    const on = setPageFooter(own, { baseLine: true });
+    const sizeLines = (d: typeof on) =>
+      d.pages[0]!.objects.filter(obj => obj.binding?.kind === 'sample_size');
+    // The author's own line covers its table; only the other table gets an automatic one.
+    expect(sizeLines(on)).toHaveLength(2);
+    const off = setPageFooter(on, { baseLine: false });
+    expect(sizeLines(off)).toHaveLength(1);
+    expect(sizeLines(off)[0]!.binding!.auto).toBe(false);
+  });
+
+  it('page numbers are a report-wide switch that survives the API round trip', () => {
+    const on = setPageFooter(pageWith(1), { pageNumbers: true, baseLine: true });
+    const api = reportDocumentForApi(on) as { page_footer: Record<string, unknown> };
+    expect(api.page_footer).toMatchObject({ page_numbers: true, base_line: true });
+    const back = normalizeReportDocument(api);
+    expect(back.pageFooter.pageNumbers).toBe(true);
+    expect(setPageFooter(back, { pageNumbers: false }).pageFooter.baseLine).toBe(true);
+  });
+
+  it.each([
+    {
+      raw: [{ page_id: 'p1', message: "The table's numbers changed since this was written." }],
+      expected: ['1 text box was', 'page 1', 'numbers changed'],
+    },
+    {
+      raw: [
+        { page_id: 'p2', message: 'That row or column is no longer in the table.' },
+        { page_id: 'p2', message: 'That row or column is no longer in the table.' },
+        { page_id: 'p1', message: "The table's numbers changed since this was written." },
+      ],
+      expected: ['3 text boxes were', 'page 2, page 1', 'no longer in the table'],
+    },
+    { raw: [{ page_id: 'gone', message: '' }], expected: ['no longer in the report'] },
+  ])('the export warning names the pages left behind: $expected', ({ raw, expected }) => {
+    const doc = normalizeReportDocument({
+      pages: [
+        { id: 'p1', title: 'A', objects: [] },
+        { id: 'p2', title: 'B', objects: [] },
+      ],
+    });
+    const line = staleLiveTextWarning(raw, doc);
+    for (const part of expected) expect(line).toContain(part);
+  });
+
+  it('says nothing when the export left nothing behind', () => {
+    const doc = pageWith(1);
+    expect(staleLiveTextWarning([], doc)).toBe('');
+    expect(staleLiveTextWarning(undefined, doc)).toBe('');
   });
 });
