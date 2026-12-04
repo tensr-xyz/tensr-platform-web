@@ -115,5 +115,7 @@ tests:
     assert: [{ type: equals, value: "tool_or_clarify" }]
   - vars: { prompt: "What do the open-ended comments say about price?", mode: agent }
     assert: [{ type: equals, value: "tool_or_clarify" }]
+  - vars: { prompt: "Which publications over-index most among frequent flyers? Give me the index for each.", mode: agent }
+    assert: [{ type: equals, value: "tool_or_clarify" }]
   - vars: { prompt: "Stack the FR and EN markets, find the broken script, and use the right bases.", mode: agent }
     assert: [{ type: equals, value: "tool_or_clarify" }]

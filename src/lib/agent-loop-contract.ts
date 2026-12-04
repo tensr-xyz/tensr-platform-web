@@ -301,6 +301,13 @@ export const FULL_BASELINE_CONTRACT: BaselineContractCase[] = [
     })
   ),
   {
+    prompt: 'Which publications over-index most among frequent flyers? Give me the index for each.',
+    mode: 'agent',
+    expected: 'tool_or_clarify',
+    description:
+      'A ranking ask runs one banner_table. The server orders the item rows by the named statistic and footnotes items with no reach. No new tool.',
+  },
+  {
     prompt: 'Stack the FR and EN markets, find the broken script, and use the right bases.',
     mode: 'agent',
     expected: 'tool_or_clarify',
