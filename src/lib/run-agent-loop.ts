@@ -87,6 +87,8 @@ export type AgentLoopResponse = {
   recipes_used?: Array<{ recipe_id: string; version?: number; name: string; role?: string }>;
   /** Next steps the server chose for this turn (e.g. clean-ups after a prep check). */
   next_steps?: Array<{ label?: string; prompt?: string }>;
+  /** Short answers the assistant offers under a clarifying question; each sends itself as the reply. */
+  clarification_options?: string[];
   session_id?: string;
   /** Attached decks, reports or table exports, checked against the open data (Paper 10b). */
   table_check?: {

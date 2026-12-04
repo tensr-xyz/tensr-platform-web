@@ -109,6 +109,8 @@ export type AnalysisReportChart =
         weight?: number;
       }[];
       point_size?: 'weight';
+      /** Name every point (collision-aware) even when points also carry a legend group. */
+      label_points?: boolean;
       /** Value labels for coded/ordinal axes (codes → question labels). */
       x_tick_labels?: Record<string, string>;
       y_tick_labels?: Record<string, string>;

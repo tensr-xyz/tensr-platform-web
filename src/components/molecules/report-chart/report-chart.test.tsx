@@ -444,6 +444,48 @@ describe('ReportChart palette kinds', () => {
     expect(pointLabels).toHaveLength(0);
   });
 
+  describe('TEN-168: a perceptual map names every point as well as its legend', () => {
+    const maps = [
+      { groups: ['Region', 'Reasons'], names: ['North', 'South', 'Price', 'Taste'] },
+      { groups: ['Brand', 'Attribute'], names: ['Alpha', 'Beta', 'Gamma', 'Speed', 'Cost'] },
+      { groups: ['A', 'B', 'C'], names: ['One', 'Two', 'Three', 'Four', 'Five', 'Six'] },
+    ];
+    it.each(maps)('labels each point and keeps the legend ($groups)', ({ groups, names }) => {
+      const points = names.map((label, i) => ({
+        x: i * 2 - 3,
+        y: ((i * 7) % 5) - 2,
+        label,
+        group: groups[i % groups.length],
+      }));
+      const { container } = render(
+        <ReportChart
+          chart={{
+            kind: 'scatter',
+            title: 'Correspondence map',
+            x_label: 'Dimension 1 (62% of inertia)',
+            y_label: 'Dimension 2 (21% of inertia)',
+            label_points: true,
+            points,
+          }}
+          density="comfortable"
+        />
+      );
+      const svg = container.querySelector('[data-chart-kind="scatter"]')!;
+      const shown = Array.from(svg.querySelectorAll('[data-point-label]')).map(node =>
+        node.getAttribute('data-point-label')
+      );
+      const hidden = Number(svg.getAttribute('data-labels-hidden') ?? 0);
+      expect(shown.length + hidden).toBe(names.length);
+      expect(shown.length).toBeGreaterThan(0);
+      expect(container.querySelector('[data-chart-legend="groups"]')).toBeTruthy();
+      expect(svg.textContent).toContain('62% of inertia');
+      const spots = Array.from(svg.querySelectorAll('[data-point-label]')).map(
+        node => `${node.getAttribute('x')}|${node.getAttribute('y')}`
+      );
+      expect(new Set(spots).size).toBe(spots.length);
+    });
+  });
+
   describe('TEN-95: clicking a segment or a point focuses it on the map', () => {
     const segmentMaps: { name: string; groups: string[] }[] = [
       { name: 'two segments', groups: ['Loyal', 'Lapsed'] },

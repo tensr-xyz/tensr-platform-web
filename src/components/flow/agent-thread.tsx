@@ -134,8 +134,11 @@ import {
   chatTurnChangesFromToolResults,
   ensureChatNotificationPermission,
   notifyChatRunFinished,
+  clarificationOptionsFromTurn,
   numberedNextStepsFromTurn,
+  questionWithoutOptionsLine,
   serverDecidedNextSteps,
+  turnOffersNextSteps,
   resolveNumberedNextStep,
   summarizeChatSteps,
   type NumberedNextStep,
@@ -281,6 +284,7 @@ function nextStepsForResult(
   columnLabels: ColumnLabels[],
   hasReportPins = false
 ): NumberedNextStep[] {
+  if (!turnOffersNextSteps(result.status)) return [];
   const fromServer = serverDecidedNextSteps(result.next_steps);
   if (fromServer) return fromServer;
   return numberedNextStepsFromTurn({
@@ -1677,7 +1681,10 @@ export function useAgentThread({
     proseRaw === CONTINUING_TURN_ANSWER ||
     proseRaw === UNFINISHED_TURN_ANSWER ||
     isDeferredResultProse(proseRaw);
-  const prose = stubProse ? (hasLandedOutput ? '' : proseRaw || EMPTY_TURN_ANSWER) : proseRaw;
+  const clarificationOptions = clarificationOptionsFromTurn(turn);
+  const proseText = stubProse ? (hasLandedOutput ? '' : proseRaw || EMPTY_TURN_ANSWER) : proseRaw;
+  // The options show as buttons, so the plain "Options: a; b" line is not printed twice.
+  const prose = clarificationOptions.length ? questionWithoutOptionsLine(proseText) : proseText;
   const footnote = resultFootnote(
     { ...resultView, weight: resultView.weight || String(ledger.weight || '') },
     baseNote,
@@ -1747,6 +1754,7 @@ export function useAgentThread({
     checks,
     tables,
     prose,
+    clarificationOptions,
     lead,
     tableMode,
     ledger,
@@ -2179,6 +2187,21 @@ export function AgentThreadColumn({
               />
             )
           ) : null
+        ) : null}
+        {thread.clarificationOptions.length && thread.status !== 'Thinking…' ? (
+          <div className="chat-clarify-options" role="group" aria-label="Answer options">
+            {thread.clarificationOptions.map(option => (
+              <Button
+                key={option}
+                className="chat-next-step"
+                type="button"
+                disabled={thread.runBusy}
+                onClick={() => thread.send(option)}
+              >
+                {option}
+              </Button>
+            ))}
+          </div>
         ) : null}
         {askerActions}
         {showLiveChanges ? (

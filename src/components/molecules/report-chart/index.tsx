@@ -606,8 +606,10 @@ function ChartBody({
     const scatterXTicks = colourByGroup
       ? ticksInDomain(x0, x1, scatterLayout.maxTicksX).map(v => ({ value: v, x: scatterSx(v) }))
       : xTicks;
-    // Cluster scatters colour by group + legend. Sparse maps keep point labels.
-    const drawPointLabels = !colourByGroup;
+    // Cluster scatters colour by group + legend. Sparse maps keep point labels, and a
+    // perceptual map (label_points) names every point even when the legend says which side it is.
+    const drawPointLabels =
+      !colourByGroup || (chart.kind === 'scatter' && chart.label_points === true);
     const pointLabelSize = scatterLayout.density === 'comfortable' ? 11 : 10;
     const placedLabels = drawPointLabels
       ? placeLabels(

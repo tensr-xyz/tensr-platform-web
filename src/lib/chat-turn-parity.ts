@@ -194,6 +194,40 @@ export function serverNextSteps(raw: unknown): NumberedNextStep[] {
   return out.slice(0, 3).map((item, index) => ({ n: index + 1, ...item }));
 }
 
+/** A question or a plan waiting for approval is not a result, so it offers no next steps. */
+export function turnOffersNextSteps(status: string | undefined): boolean {
+  return status !== 'clarification' && status !== 'awaiting_approval';
+}
+
+/** Options to show as buttons under a clarifying question: two or more short, distinct strings. */
+export function clarificationOptionsFromTurn(
+  turn:
+    | {
+        status?: string;
+        clarification_options?: unknown;
+      }
+    | null
+    | undefined
+): string[] {
+  if (!turn || turn.status !== 'clarification' || !Array.isArray(turn.clarification_options)) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of turn.clarification_options) {
+    const text = typeof item === 'string' ? item.replace(/\s+/g, ' ').trim() : '';
+    if (!text || text.length > 90 || seen.has(text.toLowerCase())) continue;
+    seen.add(text.toLowerCase());
+    out.push(text);
+  }
+  return out.length >= 2 ? out.slice(0, 8) : [];
+}
+
+/** The question without its trailing "Options: a; b" line, once the options show as buttons. */
+export function questionWithoutOptionsLine(answer: string): string {
+  return answer.replace(/\n?[ \t]*options[ \t]*:[^\n]*$/i, '').trimEnd();
+}
+
 /**
  * What the server decided for this turn. `null` means it sent no list, so the app
  * picks from the turn. An empty list means "nothing fits this turn" (a how-to

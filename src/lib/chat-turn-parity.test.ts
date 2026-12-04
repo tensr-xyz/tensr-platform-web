@@ -3,6 +3,9 @@ import {
   chatRunFinishedWhileAway,
   chatTurnChangesFromToolResults,
   chatTurnUndoTarget,
+  clarificationOptionsFromTurn,
+  questionWithoutOptionsLine,
+  turnOffersNextSteps,
   formatChatTurnChangesHeadline,
   notifyChatRunFinished,
   numberedNextStepsFromTurn,
@@ -502,4 +505,49 @@ describe('serverDecidedNextSteps', () => {
       expect(serverDecidedNextSteps(raw)).toBeNull();
     }
   );
+});
+
+describe('TEN-168: a question offers its options, not next steps', () => {
+  it.each([
+    ['clarification', false],
+    ['awaiting_approval', false],
+    ['ok', true],
+    [undefined, true],
+  ])('turnOffersNextSteps(%s) is %s', (status, expected) => {
+    expect(turnOffersNextSteps(status)).toBe(expected);
+  });
+
+  it.each([
+    [
+      ['Main reason only', 'Every reason mentioned'],
+      ['Main reason only', 'Every reason mentioned'],
+    ],
+    [
+      ['Raked weight', ' Design  weight ', 'No weight', 'raked weight'],
+      ['Raked weight', 'Design weight', 'No weight'],
+    ],
+    [['Only one'], []],
+    [['', 'x'.repeat(120), 'Fine'], []],
+  ])('clarificationOptionsFromTurn cleans %j', (options, expected) => {
+    expect(
+      clarificationOptionsFromTurn({ status: 'clarification', clarification_options: options })
+    ).toEqual(expected);
+  });
+
+  it('shows no buttons unless the turn is a question', () => {
+    const options = ['A', 'B'];
+    expect(clarificationOptionsFromTurn({ status: 'ok', clarification_options: options })).toEqual(
+      []
+    );
+    expect(clarificationOptionsFromTurn(null)).toEqual([]);
+    expect(clarificationOptionsFromTurn({ status: 'clarification' })).toEqual([]);
+  });
+
+  it.each([
+    ['Which one?\nOptions: A; B', 'Which one?'],
+    ['Which one?\n\nOptions: Region; Segment; Age band', 'Which one?'],
+    ['No options line here.', 'No options line here.'],
+  ])('questionWithoutOptionsLine(%j)', (text, expected) => {
+    expect(questionWithoutOptionsLine(text)).toBe(expected);
+  });
 });
