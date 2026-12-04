@@ -117,6 +117,7 @@ import {
   useResponsesSheetPage,
 } from '@/hooks/api/use-project-data';
 import {
+  invalidateDatasetColumnReads,
   invalidateDatasetSheetPages,
   invalidateDatasetTables,
   invalidateProjectData,
@@ -5497,7 +5498,10 @@ function ResponsesScreen({
                         method: 'PUT',
                         body: JSON.stringify({ columns: { [colMenu.field]: { measure } } }),
                       })
-                        .then(() => setSheetNote('Measure level saved.'))
+                        .then(() => {
+                          void invalidateDatasetColumnReads(queryClient, datasetId);
+                          setSheetNote('Measure level saved.');
+                        })
                         .catch(err =>
                           setSheetNote(
                             err instanceof Error ? err.message : 'The measure was not saved.'
@@ -5517,7 +5521,10 @@ function ResponsesScreen({
                         method: 'PUT',
                         body: JSON.stringify({ columns: { [colMenu.field]: { label } } }),
                       })
-                        .then(() => setSheetNote('Label saved.'))
+                        .then(() => {
+                          void invalidateDatasetColumnReads(queryClient, datasetId);
+                          setSheetNote('Label saved.');
+                        })
                         .catch(err =>
                           setSheetNote(
                             err instanceof Error ? err.message : 'The label was not saved.'

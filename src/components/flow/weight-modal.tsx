@@ -12,6 +12,8 @@ import {
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { flowJson } from '@/lib/flow-api';
+import { fetchDatasetMetadata, useOptionalQueryClient } from '@/hooks/api/use-project-data';
+import { invalidateDatasetColumnReads } from '@/lib/project-query-cache';
 import {
   isAdminField,
   isIdColumn,
@@ -255,6 +257,7 @@ export function WeightPanel({
   /** Prefill the same targets from the file's weight record and focus on saving a new version. */
   rerake?: boolean;
 }) {
+  const queryClient = useOptionalQueryClient();
   const [columns, setColumns] = useState<WeightColumn[]>([]);
   const [labels, setLabels] = useState<Record<string, Record<string, string>>>({});
   const [weightColumns, setWeightColumns] = useState<string[]>([]);
@@ -341,7 +344,8 @@ export function WeightPanel({
 
   useEffect(() => {
     if (!datasetId) return;
-    void flowJson<{
+    // Through the shared cache: opening the panel costs no request while the file's columns are fresh.
+    void fetchDatasetMetadata<{
       columns?: {
         name?: string;
         label?: string;
@@ -358,7 +362,7 @@ export function WeightPanel({
         needs_refresh?: boolean;
         diagnostics?: { targets?: Record<string, Record<string, number>> };
       } | null;
-    }>(`/datasets/${datasetId}/metadata`)
+    }>(queryClient, datasetId)
       .then(async meta => {
         const listed = (meta.columns || []).filter(column => column.name);
         setColumns(
@@ -579,6 +583,10 @@ export function WeightPanel({
     setSavedName(name);
     const nextId = String(payload.derived_dataset_id || payload.dataset_id || '');
     if (nextId) setSaved({ id: nextId, name });
+    // A new weight changes the file's weight list and its refresh flag: the next read is fresh.
+    for (const id of new Set([datasetId, nextId].filter(Boolean))) {
+      void invalidateDatasetColumnReads(queryClient, String(id));
+    }
   };
 
   const saveRake = () => {
@@ -659,8 +667,9 @@ export function WeightPanel({
     setFileCheckError('');
     if (!fileOther) return;
     let cancelled = false;
-    void flowJson<{ columns?: { name?: string; label?: string }[] }>(
-      `/datasets/${fileOther}/metadata`
+    void fetchDatasetMetadata<{ columns?: { name?: string; label?: string }[] }>(
+      queryClient,
+      fileOther
     )
       .then(meta => {
         if (cancelled) return;

@@ -1,6 +1,7 @@
 import { fetchWithColdStartRetry } from '@/lib/cold-start-fetch';
 import { noteServerTiming } from '@/lib/dataset-open';
 import { tensrApiUrl } from '@/lib/tensr-api-url';
+import { getStytchBearerForTensrApi, getTensrApiHeaders } from '@/utils/auth';
 
 const TTL_MS = 15_000;
 
@@ -73,4 +74,24 @@ export function fetchDatasetSchema(datasetId: string, init?: RequestInit): Promi
 export function datasetIdFromSchemaPath(endpoint: string): string | null {
   const match = endpoint.split('?')[0]?.match(/^\/datasets\/([^/]+)\/schema$/);
   return match?.[1] ?? null;
+}
+
+/**
+ * Row and column counts of a file through the shared schema read: a dialog that opens
+ * while a screen already holds the schema costs no request. A failed read counts as zero.
+ */
+export async function fetchDatasetSchemaCounts(
+  datasetId: string
+): Promise<{ n_rows: number; n_cols: number }> {
+  try {
+    const token = getStytchBearerForTensrApi();
+    const response = await fetchDatasetSchema(datasetId, {
+      headers: { ...getTensrApiHeaders(), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    });
+    if (!response.ok) return { n_rows: 0, n_cols: 0 };
+    const body = (await response.json()) as { n_rows?: unknown; n_cols?: unknown };
+    return { n_rows: Number(body.n_rows) || 0, n_cols: Number(body.n_cols) || 0 };
+  } catch {
+    return { n_rows: 0, n_cols: 0 };
+  }
 }

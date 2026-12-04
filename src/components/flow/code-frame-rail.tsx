@@ -5,6 +5,8 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { flowJson } from '@/lib/flow-api';
+import { useOptionalQueryClient } from '@/hooks/api/use-project-data';
+import { invalidateDatasetColumnReads } from '@/lib/project-query-cache';
 import {
   CODEFRAME_IMPORT_MODES,
   codeframeImportSummary,
@@ -134,6 +136,7 @@ export function CodeFrameRail({
   onApplied?: (datasetId: string) => void;
 }) {
   const apiColumn = resolveDatasetColumnName(column, columnMeta);
+  const queryClient = useOptionalQueryClient();
   const [{ codes, blank }, setFrame] = useState(() => rowsFrom(values));
   const [baseN, setBaseN] = useState(values.length || 0);
   const [answeredN, setAnsweredN] = useState<number | null>(null);
@@ -257,6 +260,8 @@ export function CodeFrameRail({
       method: 'POST',
       body: JSON.stringify({ code_column: apiColumn, ...body }),
     });
+    // The frame lives in the file's column metadata: the next review reads it fresh.
+    void invalidateDatasetColumnReads(queryClient, datasetId);
   };
 
   const lockTheme = async (code: CodeRow, lock: boolean) => {
@@ -272,6 +277,7 @@ export function CodeFrameRail({
           body: JSON.stringify({ code_column: apiColumn, theme: code.id, locked: lock }),
         }
       );
+      void invalidateDatasetColumnReads(queryClient, datasetId);
       setLocked(lockedThemeCounts(saved.locked_assignments));
       setNote(
         lock

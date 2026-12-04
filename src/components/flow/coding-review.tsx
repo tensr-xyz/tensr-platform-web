@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
 import { Skeleton } from '@/components/ui/rest';
 import { flowJson } from '@/lib/flow-api';
+import { fetchDatasetMetadata, useOptionalQueryClient } from '@/hooks/api/use-project-data';
 import {
   buildOverrides,
   codesForApply,
@@ -62,6 +63,7 @@ export function CodingReview({
   codeColumn: string;
   onDone: (result?: CodingReviewResult) => void;
 }) {
+  const queryClient = useOptionalQueryClient();
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
   const [loadError, setLoadError] = useState('');
   const [codes, setCodes] = useState<FrameCode[]>([]);
@@ -89,7 +91,7 @@ export function CodingReview({
       filter_value: 'uncoded',
     });
     Promise.all([
-      flowJson<{ column_metadata?: Record<string, unknown> }>(`/datasets/${datasetId}/metadata`),
+      fetchDatasetMetadata<{ column_metadata?: Record<string, unknown> }>(queryClient, datasetId),
       flowJson<PreviewPage>(`/datasets/${datasetId}/preview?${params}`),
     ])
       .then(([meta, page]) => {
@@ -110,6 +112,7 @@ export function CodingReview({
     return () => {
       live = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [datasetId, textColumn, codeColumn]);
 
   const reviewed = useMemo(() => rows.filter(row => edits[row.row]), [rows, edits]);

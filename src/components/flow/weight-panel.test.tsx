@@ -1,6 +1,13 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { groupingColumns, WeightPanel } from './weight-modal';
+
+/** A fresh query cache per render, so one test's file columns never reach the next. */
+function renderPanel(panel: React.ReactElement) {
+  const client = new QueryClient();
+  return render(<QueryClientProvider client={client}>{panel}</QueryClientProvider>);
+}
 
 const mockFlowJson = jest.fn();
 jest.mock('@/lib/flow-api', () => ({
@@ -48,7 +55,7 @@ describe('weighting screen target boxes', () => {
     ['a decimal', [['Target percent sex 2', '12.5']]],
   ] as const)('keeps what was typed: %s', async (_name, typed) => {
     respond({ sex: { '1': 50 } }, { ok: true, cells: [] });
-    render(<WeightPanel datasetId="d1" datasets={[]} onClose={() => {}} rerake />);
+    renderPanel(<WeightPanel datasetId="d1" datasets={[]} onClose={() => {}} rerake />);
     for (const [label, value] of typed) {
       const input = (await screen.findByLabelText(label)) as HTMLInputElement;
       await act(async () => {
@@ -70,7 +77,7 @@ describe('weighting screen target boxes', () => {
         { ok: true, cells: [] },
         codes as [string, string]
       );
-      render(<WeightPanel datasetId="d1" datasets={[]} onClose={() => {}} rerake />);
+      renderPanel(<WeightPanel datasetId="d1" datasets={[]} onClose={() => {}} rerake />);
       const input = (await screen.findByLabelText(
         `Target percent sex ${code}`
       )) as HTMLInputElement;
@@ -94,7 +101,7 @@ describe('weighting screen target boxes', () => {
         },
       }
     );
-    render(<WeightPanel datasetId="d1" datasets={[]} onClose={() => {}} rerake />);
+    renderPanel(<WeightPanel datasetId="d1" datasets={[]} onClose={() => {}} rerake />);
     expect(
       await screen.findByText(`Gender: ${expected}`, {}, { timeout: 3000 })
     ).toBeInTheDocument();
@@ -111,7 +118,7 @@ describe('weighting screen target boxes', () => {
         weight_base_note: 'This rake starts from equal weights of 1.',
       }
     );
-    render(<WeightPanel datasetId="d1" datasets={[]} onClose={() => {}} rerake />);
+    renderPanel(<WeightPanel datasetId="d1" datasets={[]} onClose={() => {}} rerake />);
     const note = await screen.findByText(
       'This rake starts from equal weights of 1.',
       {},
@@ -132,7 +139,7 @@ describe('weighting screen target boxes', () => {
     ['a design-weight note', 'Used the previous weight as the design weight.'],
   ] as const)('shows the starting-weight message once: %s', async (_name, note) => {
     respond({ sex: { '1': 50, '2': 50 } }, { ok: true, cells: [], weight_base_note: note });
-    render(<WeightPanel datasetId="d1" datasets={[]} onClose={() => {}} rerake />);
+    renderPanel(<WeightPanel datasetId="d1" datasets={[]} onClose={() => {}} rerake />);
     await screen.findByText(note, {}, { timeout: 3000 });
     expect(screen.getAllByText(note)).toHaveLength(1);
     expect(document.body.textContent).not.toContain('Saved as a new weight');
@@ -142,7 +149,7 @@ describe('weighting screen target boxes', () => {
     mockFlowJson.mockImplementation(async (path: string) =>
       path.endsWith('/metadata') ? { columns: [], weight_columns: [] } : { ok: true, cells: [] }
     );
-    render(<WeightPanel datasetId="d1" datasets={[]} onClose={() => {}} />);
+    renderPanel(<WeightPanel datasetId="d1" datasets={[]} onClose={() => {}} />);
     expect(
       await screen.findByText('Starts from equal weights; your existing weight stays as it is.')
     ).toBeInTheDocument();
@@ -200,7 +207,7 @@ describe('each group raked on its own', () => {
       }
       return { ok: true, cells: [], groups };
     });
-    render(<WeightPanel datasetId="d1" datasets={[]} onClose={() => {}} rerake />);
+    renderPanel(<WeightPanel datasetId="d1" datasets={[]} onClose={() => {}} rerake />);
     expect(screen.queryByText('Each Wave on its own')).toBeNull();
     fireEvent.click(await screen.findByRole('combobox', { name: 'Rake separately within' }));
     fireEvent.click(await screen.findByRole('option', { name: 'Wave', hidden: true }));
