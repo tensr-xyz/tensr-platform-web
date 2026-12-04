@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@/components/atoms/button';
 import { isPulseOnlyWorkingLine } from '@/lib/agent-analysis-progress';
@@ -50,6 +50,32 @@ function loadedColumnProgress(lines: string[]): { loaded: number; total: number 
   return null;
 }
 
+/**
+ * Seconds left, from how fast the tables have landed since the card first saw any. Null until two
+ * tables have landed since then, so a guess never shows on one data point.
+ */
+export function tablesSecondsLeft(
+  first: { done: number; at: number } | null,
+  now: { done: number; at: number },
+  total: number
+): number | null {
+  if (!first || now.done < first.done + 2 || now.done >= total) return null;
+  const perTableMs = (now.at - first.at) / (now.done - first.done);
+  if (!Number.isFinite(perTableMs) || perTableMs <= 0) return null;
+  return Math.max(1, Math.round((perTableMs * (total - now.done)) / 1000));
+}
+
+/** "12 of 28 tables" as numbers, for the bar. */
+export function tableProgressCounts(
+  progress: string | undefined
+): { done: number; total: number } | null {
+  const match = String(progress || '').match(/([\d,]+)\s+of\s+([\d,]+)/i);
+  if (!match) return null;
+  const done = Number(match[1].replace(/,/g, ''));
+  const total = Number(match[2].replace(/,/g, ''));
+  return Number.isFinite(done) && Number.isFinite(total) && total > 0 ? { done, total } : null;
+}
+
 function formatElapsedHint(elapsedSec: number): string {
   // Paper 14b / TEN-277: short hops say "usually under 30s"; a live run past that
   // stays "Still working…" with the step list — never "did not finish".
@@ -61,10 +87,13 @@ export function BuildingTableCard({
   lines,
   isStreaming,
   className,
+  progress,
 }: {
   lines: string[];
   isStreaming: boolean;
   className?: string;
+  /** How far the worker is, as it reported it ("12 of 28 tables"). */
+  progress?: string;
 }) {
   const [elapsedSec, setElapsedSec] = useState(0);
   useEffect(() => {
@@ -78,13 +107,23 @@ export function BuildingTableCard({
   }, [isStreaming, lines[0]]);
 
   const columnProgress = loadedColumnProgress(lines);
+  const tableProgress = tableProgressCounts(progress);
+  const firstSeen = useRef<{ done: number; at: number } | null>(null);
+  let secondsLeft: number | null = null;
+  if (tableProgress) {
+    const now = { done: tableProgress.done, at: Date.now() };
+    if (!firstSeen.current || now.done < firstSeen.current.done) firstSeen.current = now;
+    secondsLeft = tablesSecondsLeft(firstSeen.current, now, tableProgress.total);
+  }
   const stepFraction =
     lines.length <= 1
       ? 0.2
       : Math.min(0.92, (lines.length - (isStreaming ? 0.35 : 0)) / Math.max(lines.length, 3));
-  const barPct = columnProgress
-    ? Math.min(92, Math.max(8, Math.round((columnProgress.loaded / columnProgress.total) * 100)))
-    : Math.round(stepFraction * 100);
+  const barPct = tableProgress
+    ? Math.min(96, Math.max(4, Math.round((tableProgress.done / tableProgress.total) * 100)))
+    : columnProgress
+      ? Math.min(92, Math.max(8, Math.round((columnProgress.loaded / columnProgress.total) * 100)))
+      : Math.round(stepFraction * 100);
 
   const titleLine = lines.find(line =>
     /building the (?:table|standout)|standout stats/i.test(line)
@@ -110,7 +149,11 @@ export function BuildingTableCard({
       <div className="flex items-center justify-between gap-3">
         <p className="text-[15px] font-semibold leading-[18px] text-[#1B1C1A]">{title}</p>
         <p className="shrink-0 text-[13px] leading-4 text-[#6A6B66]">
-          {formatElapsedHint(elapsedSec)}
+          {progress?.trim()
+            ? `${progress.trim()} · ${elapsedSec}s${
+                secondsLeft !== null ? ` · about ${secondsLeft}s left` : ''
+              }`
+            : formatElapsedHint(elapsedSec)}
         </p>
       </div>
       <div className="flex flex-col gap-2">

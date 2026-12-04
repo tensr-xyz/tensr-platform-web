@@ -1325,6 +1325,17 @@ export function isAnalysisPending(results: ToolResult[] | undefined): boolean {
   });
 }
 
+/** How far a building run is ("12 of 28 tables"), as the worker reported it; '' when unknown. */
+export function analysisProgressMessage(results: ToolResult[] | undefined): string {
+  for (const item of analysisItems(results)) {
+    const summary = summaryOf(item) as { pending?: unknown; progress_message?: unknown };
+    if (summary.pending !== true) continue;
+    const message = typeof summary.progress_message === 'string' ? summary.progress_message : '';
+    if (message.trim()) return message.trim();
+  }
+  return '';
+}
+
 /** Plain worker failure for the chat Retry card (TEN-269). */
 export function analysisFailureMessage(results: ToolResult[] | undefined): string {
   for (const item of analysisItems(results)) {

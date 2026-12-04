@@ -732,8 +732,12 @@ export function AgentPanel({ variant = 'default', compactHeader = false }: Agent
           }
           // The stream carries the summary and run id. The report reads the
           // full result stored for that id.
-          const { analysisEnvelopeFromStoredRun, fetchAnalysisRun, storedRunIdToHydrate } =
-            await import('@/lib/analysis-runs');
+          const {
+            analysisEnvelopeFromStoredRun,
+            fetchAnalysisRun,
+            storedRunIdToHydrate,
+            storedRunIsFinished,
+          } = await import('@/lib/analysis-runs');
           const streamedRunId = storedRunIdToHydrate({
             name: entry.name,
             analysis_type: (entry as { analysis_type?: string }).analysis_type,
@@ -743,7 +747,8 @@ export function AgentPanel({ variant = 'default', compactHeader = false }: Agent
           });
           if (streamedRunId) {
             const stored = await fetchAnalysisRun(streamedRunId);
-            if (stored?.result) {
+            // A run still building, or one that failed, has no result to open as an output.
+            if (stored?.result && storedRunIsFinished(stored)) {
               entry.result = analysisEnvelopeFromStoredRun(
                 stored,
                 (entry.result as Record<string, unknown> | undefined) ?? null

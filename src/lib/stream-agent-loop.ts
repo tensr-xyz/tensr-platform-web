@@ -30,10 +30,19 @@ export type AgentLoopStreamHandlers = {
   /** The saved session, when the stream has gone quiet or closed before a result. */
   recover?: () => Promise<AgentLoopResponse | null>;
   signal?: AbortSignal;
+  /** Wait between reads of the saved session once the hops run out. Tests shorten it. */
+  savedPollMs?: number;
 };
 
 /** How long a quiet stream waits before the saved session is read. */
 export const STREAM_QUIET_MS = 8_000;
+
+/**
+ * When the stream and every resume hop are spent but the server may still be writing the turn
+ * (a run keeps going after the stream closes), read the saved session this often, this many times.
+ */
+export const SAVED_TURN_POLL_MS = 5_000;
+export const SAVED_TURN_POLL_TRIES = 12;
 
 function readDistinctId(): string | undefined {
   try {
@@ -221,6 +230,57 @@ async function readSavedTurn(handlers: AgentLoopStreamHandlers): Promise<AgentLo
   } catch {
     return null;
   }
+}
+
+function pauseFor(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise(resolve => {
+    if (ms <= 0) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(done, ms);
+    function done() {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    }
+    signal?.addEventListener('abort', done, { once: true });
+  });
+}
+
+/**
+ * The turn the server saved, read after the stream and its resume hops gave up. The server
+ * keeps a run alive after the client disconnects and stores the lead when it lands, so the
+ * chat reads the session again instead of keeping "did not finish". Returns null when the
+ * saved turn is still unfinished after every try.
+ */
+async function settledSavedTurn(
+  handlers: AgentLoopStreamHandlers,
+  tries: number
+): Promise<AgentLoopResponse | null> {
+  if (!handlers.recover) return null;
+  const waitMs = handlers.savedPollMs ?? SAVED_TURN_POLL_MS;
+  for (let attempt = 0; attempt < tries; attempt += 1) {
+    if (handlers.signal?.aborted) return null;
+    const saved = await readSavedTurn(handlers);
+    if (saved && saved.status !== 'continuing' && !isUnfinishedStreamStub(saved)) return saved;
+    if (attempt < tries - 1) {
+      handlers.onProgress?.({ type: 'progress', step: 'keepalive', message: 'Still working…' });
+      await pauseFor(waitMs, handlers.signal);
+    }
+  }
+  return null;
+}
+
+/** A result with no finished table whose text is only a stub the reader should not see. */
+function endsOnStub(result: AgentLoopResponse): boolean {
+  if (hasFinishedAnalysisResult(result)) return false;
+  const answer = (result.answer_markdown || '').trim();
+  if (!answer) return true;
+  return (
+    /the reply did not finish|still running|nothing has been reported yet/i.test(answer) ||
+    /usable answer from the steps that ran|did not produce a usable answer/i.test(answer)
+  );
 }
 
 function nextStreamRead(
@@ -492,6 +552,9 @@ export async function streamAgentLoop(
     const hops = (params.resumeHops ?? 0) + 1;
     if (hops > RESUME_HOP_LIMIT) {
       // Prefer finished summary lines over a blank / deferred stub (TEN-192).
+      // The run may have landed (or still be landing) after the last hop: read the saved turn.
+      const landed = await settledSavedTurn(handlers, SAVED_TURN_POLL_TRIES);
+      if (landed) return withVisibleAnswer(landed);
       const forced = { ...acc.result, status: 'ok' as const };
       const salvaged = readableTurnAnswer('ok', forced.answer_markdown || '', forced.tool_results);
       return { ...forced, answer_markdown: salvaged };
@@ -514,6 +577,13 @@ export async function streamAgentLoop(
       },
       handlers
     );
+  }
+
+  // The server ended the turn on a stub (or a cut stream carried one): the lead it saved after
+  // that point is the answer. Read the session once before showing "did not finish".
+  if (acc.result.status !== 'continuing' && endsOnStub(acc.result)) {
+    const landed = await settledSavedTurn(handlers, 1);
+    if (landed) return withVisibleAnswer(landed);
   }
 
   return withVisibleAnswer(acc.result);
