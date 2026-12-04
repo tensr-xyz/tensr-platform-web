@@ -85,8 +85,12 @@ import {
   mergeTableRowsIntoNet,
   moveObject,
   normalizeReportDocument,
+  hrefOfRange,
   pageHref,
   pasteObjects,
+  replaceRunsText,
+  runsForText,
+  setRunsHref,
   renameTableRow,
   reorderTableRows,
   refreshLiveText,
@@ -290,34 +294,39 @@ function objectPlainText(obj: ReportObject): string {
   return obj.text;
 }
 
+/** The words of a text box a link applies to: a range typed over, or the whole box. */
+type TextRange = { id: string; start: number; end: number };
+
 function withObjectHref(
   document: ReportDocument,
   pageId: string,
   objectId: string,
-  href: string | null
+  href: string | null,
+  range?: { start: number; end: number } | null
 ): ReportDocument {
   const page = document.pages.find(item => item.id === pageId);
   const obj = page?.objects.find(item => item.id === objectId);
   if (!obj) return document;
   const text = objectPlainText(obj) || 'Link';
-  const style = obj.textStyle;
+  const base = runsForText(text, obj.runs, obj.textStyle);
+  const whole = { start: 0, end: text.length };
+  const target = range && range.end > range.start ? range : whole;
   return setObjectText(document, pageId, objectId, {
     text,
-    runs: [
-      {
-        text,
-        bold: style.bold,
-        italic: style.italic,
-        underline: style.underline,
-        strikethrough: style.strikethrough,
-        color: style.color,
-        fontFamily: style.fontFamily,
-        fontSizePt: style.fontSizePt,
-        href: href || null,
-        binding: null,
-      },
-    ],
+    runs: setRunsHref(base, target.start, target.end, href),
   });
+}
+
+/** The link on the selected words, or on the box when no words are selected. */
+function linkForTarget(obj: ReportObject, range: TextRange | null): string {
+  if (range && range.id === obj.id && range.end > range.start) {
+    return hrefOfRange(
+      runsForText(objectPlainText(obj), obj.runs, obj.textStyle),
+      range.start,
+      range.end
+    );
+  }
+  return objectHref(obj);
 }
 
 function objectHref(obj: ReportObject): string {
@@ -1304,6 +1313,7 @@ function InlineTextEditor({
   seed,
   onDone,
   onCancel,
+  onRange,
 }: {
   obj: ReportObject;
   frame: ReportFrame;
@@ -1311,6 +1321,8 @@ function InlineTextEditor({
   seed: string | null;
   onDone: (text: string) => void;
   onCancel: () => void;
+  /** The words currently selected in the box, so a link can go on just those. */
+  onRange?: (start: number, end: number) => void;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const finished = useRef(false);
@@ -1356,7 +1368,13 @@ function InlineTextEditor({
         textAlign: style.align,
         lineHeight: String(style.lineSpacing),
       }}
-      onChange={event => setValue(event.target.value)}
+      onChange={event => {
+        setValue(event.target.value);
+        onRange?.(event.target.selectionStart, event.target.selectionEnd);
+      }}
+      onSelect={event =>
+        onRange?.(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
+      }
       onBlur={event => finish(event.currentTarget.value)}
       onKeyDown={event => {
         event.stopPropagation();
@@ -1424,7 +1442,11 @@ function CanvasObjectView({
   const listPrefix =
     style.listStyle === 'bullet' ? '• ' : style.listStyle === 'number' ? '1. ' : '';
   const indent = Math.max(0, style.listIndent) * 16;
-  const linked = obj.kind === 'text' && Boolean(objectHref(obj));
+  const linked =
+    obj.kind === 'text' &&
+    obj.runs.length > 0 &&
+    obj.runs.every(run => Boolean(run.href) || !run.text);
+  const partlyLinked = obj.kind === 'text' && !linked && obj.runs.some(run => Boolean(run.href));
   const deco = [
     style.underline || linked ? 'underline' : '',
     style.strikethrough ? 'line-through' : '',
@@ -1433,6 +1455,7 @@ function CanvasObjectView({
     .join(' ');
   const isText = obj.kind === 'text';
   const hasRunBindings = obj.runs.some(run => run.binding);
+  const hasRunLinks = partlyLinked;
   return (
     <Button
       type="button"
@@ -1441,7 +1464,7 @@ function CanvasObjectView({
       data-selected={selected}
       data-paint={paintArmed}
       data-live={binding ? binding.kind : undefined}
-      data-linked={linked ? 'true' : undefined}
+      data-linked={linked || partlyLinked ? 'true' : undefined}
       data-stale={binding?.stale ? 'true' : undefined}
       style={{
         left: `${box.x * 100}%`,
@@ -1484,7 +1507,7 @@ function CanvasObjectView({
       {obj.kind === 'text' && editing ? null : obj.kind === 'text' ? (
         <span>
           {listPrefix}
-          {hasRunBindings ? (
+          {hasRunBindings || hasRunLinks ? (
             obj.runs.map((run, index) =>
               run.binding ? (
                 <span
@@ -1495,7 +1518,13 @@ function CanvasObjectView({
                   {run.text || '—'}
                 </span>
               ) : (
-                <span key={`${obj.id}-run-${index}`}>{run.text}</span>
+                <span
+                  key={`${obj.id}-run-${index}`}
+                  data-link={run.href ? 'true' : undefined}
+                  style={run.href ? { textDecoration: 'underline' } : undefined}
+                >
+                  {run.text}
+                </span>
               )
             )
           ) : binding ? (
@@ -1605,6 +1634,8 @@ export function ReportEditor({
   const [paintSourceId, setPaintSourceId] = useState<string | null>(null);
   const [linkDraft, setLinkDraft] = useState('');
   const [linkPageId, setLinkPageId] = useState('');
+  /** Words selected inside the text box last typed into; a link goes on just these. */
+  const [textRange, setTextRange] = useState<TextRange | null>(null);
   const [editCells, setEditCells] = useState(false);
   const [addingRule, setAddingRule] = useState(false);
   const [rowDraft, setRowDraft] = useState('');
@@ -1898,7 +1929,7 @@ export function ReportEditor({
       setLinkPageId('');
       return;
     }
-    const href = objectHref(selected);
+    const href = linkForTarget(selected, textRange);
     const resolved = resolveTextHref(href);
     if (resolved?.kind === 'page') {
       setLinkPageId(resolved.pageId);
@@ -1907,7 +1938,7 @@ export function ReportEditor({
       setLinkPageId('');
       setLinkDraft(resolved?.kind === 'url' ? resolved.url : '');
     }
-  }, [selected]);
+  }, [selected, textRange]);
 
   const patchStyle = (patch: Partial<TextBoxStyle>) => {
     if (!page || !selected) return;
@@ -1961,6 +1992,7 @@ export function ReportEditor({
     const target = page?.objects.find(item => item.id === objectId);
     if (!canEditTextInPlace(target)) return;
     setSelectedId(objectId);
+    setTextRange(null);
     setEditing({ id: objectId, seed });
   };
 
@@ -1970,7 +2002,14 @@ export function ReportEditor({
     if (!current || !page) return;
     const target = page.objects.find(item => item.id === current.id);
     if (!target || text === objectPlainText(target)) return;
-    commit(setObjectText(document, page.id, current.id, { text }));
+    commit(
+      setObjectText(
+        document,
+        page.id,
+        current.id,
+        target.runs.length ? { text, runs: replaceRunsText(target.runs, text) } : { text }
+      )
+    );
   };
 
   const selectObject = (objectId: string) => {
@@ -1982,6 +2021,7 @@ export function ReportEditor({
       return;
     }
     setSelectedId(objectId);
+    setTextRange(prev => (prev && prev.id === objectId ? prev : null));
     setSelectedRowIds([]);
     setAddingRule(false);
     setInspectorTab('page');
@@ -2496,9 +2536,23 @@ export function ReportEditor({
     setRowMenu(null);
   };
 
+  const linkScopeNote = (() => {
+    if (!selected || selected.kind !== 'text') return '';
+    if (!textRange || textRange.id !== selected.id || textRange.end <= textRange.start) {
+      return 'The link covers the whole text box. Select words in the box to link only those.';
+    }
+    const words = objectPlainText(selected).slice(textRange.start, textRange.end).trim();
+    const shown = words.length > 40 ? `${words.slice(0, 39)}…` : words;
+    return `The link covers only the selected words: “${shown}”.`;
+  })();
+
   const applyLink = (href: string | null) => {
     if (!page || !selected || selected.kind !== 'text') return;
-    commit(withObjectHref(document, page.id, selected.id, href));
+    const range = textRange && textRange.id === selected.id ? textRange : null;
+    // Leaving the field untouched is not a change; it must not strip a link.
+    if ((href || '') === linkForTarget(selected, range)) return;
+    commit(withObjectHref(document, page.id, selected.id, href, range));
+    setTextRange(null);
   };
 
   /* ---------------------------------------------------------- layout tools */
@@ -3283,7 +3337,7 @@ export function ReportEditor({
             <Button
               type="button"
               className="report-editor-chip quiet"
-              data-active={Boolean(selected && objectHref(selected))}
+              data-active={Boolean(selected && linkForTarget(selected, textRange))}
               aria-label="Hyperlink"
               disabled={!selected || selected.kind !== 'text'}
             >
@@ -3291,6 +3345,9 @@ export function ReportEditor({
             </Button>
           </PopoverTrigger>
           <PopoverContent align="start" className="report-image-popover">
+            <p className="report-editor-live-note" data-testid="report-link-scope">
+              {linkScopeNote}
+            </p>
             <label className="report-editor-field">
               <span>Web address</span>
               <Input
@@ -3336,7 +3393,7 @@ export function ReportEditor({
               >
                 Apply link
               </Button>
-              {selected && objectHref(selected) ? (
+              {selected && linkForTarget(selected, textRange) ? (
                 <Button
                   type="button"
                   className="flow-btn"
@@ -3806,6 +3863,7 @@ export function ReportEditor({
                     seed={editing.seed}
                     onDone={finishEditing}
                     onCancel={() => setEditing(null)}
+                    onRange={(start, end) => setTextRange({ id: editingObject.id, start, end })}
                   />
                 ) : null}
                 {selectedObjects.length === 1 && selectedObjects[0] ? (
@@ -4584,6 +4642,7 @@ export function ReportEditor({
                 </>
               ) : null}
               <h3>Hyperlink</h3>
+              <p className="report-editor-live-note">{linkScopeNote}</p>
               <label className="report-editor-field">
                 <span>Web address</span>
                 <Input
@@ -4617,7 +4676,7 @@ export function ReportEditor({
                   ]}
                 />
               </label>
-              {objectHref(selected) ? (
+              {linkForTarget(selected, textRange) ? (
                 <Button
                   type="button"
                   className="flow-btn"

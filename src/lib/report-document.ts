@@ -1296,6 +1296,126 @@ export function textFromRuns(runs: TextRun[]): string {
   return runs.map(run => run.text).join('');
 }
 
+function sameRunFormat(a: TextRun, b: TextRun): boolean {
+  if (a.binding || b.binding) return false;
+  return (
+    a.bold === b.bold &&
+    a.italic === b.italic &&
+    a.underline === b.underline &&
+    a.strikethrough === b.strikethrough &&
+    a.color === b.color &&
+    a.fontFamily === b.fontFamily &&
+    a.fontSizePt === b.fontSizePt &&
+    a.href === b.href
+  );
+}
+
+/** Join neighbouring runs that look the same and drop empty ones. */
+export function mergeTextRuns(runs: TextRun[]): TextRun[] {
+  const out: TextRun[] = [];
+  for (const run of runs) {
+    if (!run.text) continue;
+    const last = out[out.length - 1];
+    if (last && sameRunFormat(last, run))
+      out[out.length - 1] = { ...last, text: last.text + run.text };
+    else out.push(run);
+  }
+  return out;
+}
+
+/** Cut runs into [start, end) pieces, keeping each piece's own marks. */
+function sliceRuns(runs: TextRun[], start: number, end: number): TextRun[] {
+  const out: TextRun[] = [];
+  let at = 0;
+  for (const run of runs) {
+    const from = Math.max(start, at);
+    const to = Math.min(end, at + run.text.length);
+    if (to > from) out.push({ ...run, text: run.text.slice(from - at, to - at) });
+    at += run.text.length;
+  }
+  return out;
+}
+
+/**
+ * The runs of a text box as a plain list. A box with no runs is one run in the box's own
+ * style, so a link or mark can be set on part of it.
+ */
+export function runsForText(text: string, runs: TextRun[], style: TextBoxStyle): TextRun[] {
+  if (runs.length) return runs;
+  if (!text) return [];
+  return [
+    {
+      text,
+      bold: style.bold,
+      italic: style.italic,
+      underline: style.underline,
+      strikethrough: style.strikethrough,
+      color: style.color,
+      fontFamily: style.fontFamily,
+      fontSizePt: style.fontSizePt,
+      href: null,
+      binding: null,
+    },
+  ];
+}
+
+/**
+ * Put a link on the characters [start, end) of the text, or take it off with `null`.
+ * Words outside the range keep whatever link they had. A range that is empty or
+ * outside the text changes nothing.
+ */
+export function setRunsHref(
+  runs: TextRun[],
+  start: number,
+  end: number,
+  href: string | null
+): TextRun[] {
+  const total = textFromRuns(runs).length;
+  const from = Math.max(0, Math.min(start, end));
+  const to = Math.min(total, Math.max(start, end));
+  if (to <= from) return runs;
+  const next = href ? String(href).trim() || null : null;
+  const middle = sliceRuns(runs, from, to).map(run => (run.binding ? run : { ...run, href: next }));
+  return mergeTextRuns([...sliceRuns(runs, 0, from), ...middle, ...sliceRuns(runs, to, total)]);
+}
+
+/** The link shared by every character in [start, end), or '' when they differ or have none. */
+export function hrefOfRange(runs: TextRun[], start: number, end: number): string {
+  const pieces = sliceRuns(runs, Math.min(start, end), Math.max(start, end));
+  if (!pieces.length) return '';
+  const first = pieces[0].href || '';
+  return pieces.every(piece => (piece.href || '') === first) ? first : '';
+}
+
+/**
+ * Carry the existing runs over to edited text. Words before and after the edit keep their
+ * marks and links; new words take the marks of the word they were typed into, without its link.
+ */
+export function replaceRunsText(runs: TextRun[], next: string): TextRun[] {
+  const before = textFromRuns(runs);
+  if (before === next) return runs;
+  if (!next) return [];
+  if (!runs.length) return runs;
+  let prefix = 0;
+  const limit = Math.min(before.length, next.length);
+  while (prefix < limit && before[prefix] === next[prefix]) prefix += 1;
+  let suffix = 0;
+  while (
+    suffix < limit - prefix &&
+    before[before.length - 1 - suffix] === next[next.length - 1 - suffix]
+  ) {
+    suffix += 1;
+  }
+  const middleText = next.slice(prefix, next.length - suffix);
+  const head = sliceRuns(runs, 0, prefix);
+  const tail = sliceRuns(runs, before.length - suffix, before.length);
+  const model = head[head.length - 1] || sliceRuns(runs, prefix, before.length)[0] || runs[0];
+  const middle: TextRun[] = middleText
+    ? [{ ...model, text: middleText, href: null, binding: null }]
+    : [];
+  return mergeTextRuns([...head, ...middle, ...tail]);
+}
+
 export function normalizeDefaultLabels(raw: unknown): DefaultLabels {
   const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const net = String(source.net ?? source.NET ?? DEFAULT_LABELS.net).trim() || DEFAULT_LABELS.net;

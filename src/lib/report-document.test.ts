@@ -1,4 +1,10 @@
 import {
+  hrefOfRange,
+  replaceRunsText,
+  runsForText,
+  setRunsHref,
+  textFromRuns,
+  DEFAULT_TEXT_STYLE,
   bindCommentary,
   commentaryToRewrite,
   ensureAutoBaseLines,
@@ -1754,5 +1760,79 @@ describe('commentary linked to its table, and report-wide footer switches (TEN-1
     const doc = pageWith(1);
     expect(staleLiveTextWarning([], doc)).toBe('');
     expect(staleLiveTextWarning(undefined, doc)).toBe('');
+  });
+});
+
+describe('links on part of a text box', () => {
+  const plain = (text: string) => runsForText(text, [], DEFAULT_TEXT_STYLE);
+  const shown = (runs: ReturnType<typeof plain>) => runs.map(run => [run.text, run.href]);
+
+  it.each([
+    { text: 'See the full report here', start: 4, end: 8, linked: 'the ' },
+    { text: 'Alpha', start: 0, end: 5, linked: 'Alpha' },
+    { text: 'one two three', start: 8, end: 13, linked: 'three' },
+    { text: 'x', start: 0, end: 1, linked: 'x' },
+  ])('links only "$linked" and keeps the rest unlinked', ({ text, start, end, linked }) => {
+    const runs = setRunsHref(plain(text), start, end, 'https://example.com/a');
+    expect(textFromRuns(runs)).toBe(text);
+    expect(runs.filter(run => run.href).map(run => run.text)).toEqual([linked]);
+    expect(
+      runs
+        .filter(run => !run.href)
+        .map(run => run.text)
+        .join('')
+    ).toBe(text.slice(0, start) + text.slice(end));
+  });
+
+  it('is a no-op for an empty or out-of-range selection', () => {
+    const runs = plain('some words');
+    expect(setRunsHref(runs, 3, 3, 'https://example.com')).toBe(runs);
+    expect(setRunsHref(runs, 40, 50, 'https://example.com')).toBe(runs);
+  });
+
+  it('takes a link off just the selected words and leaves other links alone', () => {
+    let runs = setRunsHref(plain('first second third'), 0, 5, 'https://a.example');
+    runs = setRunsHref(runs, 13, 18, 'page:p2');
+    runs = setRunsHref(runs, 0, 5, null);
+    expect(shown(runs)).toEqual([
+      ['first second ', null],
+      ['third', 'page:p2'],
+    ]);
+  });
+
+  it('reads the link of a range only when every word in it shares one', () => {
+    const runs = setRunsHref(plain('aa bb cc'), 3, 5, 'https://a.example');
+    expect(hrefOfRange(runs, 3, 5)).toBe('https://a.example');
+    expect(hrefOfRange(runs, 0, 8)).toBe('');
+    expect(hrefOfRange(runs, 0, 2)).toBe('');
+  });
+
+  it.each([
+    { before: 'Read the guide today', after: 'Read the guide now', link: [9, 14], kept: 'guide' },
+    {
+      before: 'Read the guide today',
+      after: 'Please read the guide today',
+      link: [9, 14],
+      kept: 'guide',
+    },
+    { before: 'Read the guide', after: 'Read the guides', link: [9, 14], kept: 'guide' },
+  ])('keeps the link on its words when other words change', ({ before, after, link, kept }) => {
+    const linked = setRunsHref(plain(before), link[0], link[1], 'https://a.example');
+    const edited = replaceRunsText(linked, after);
+    expect(textFromRuns(edited)).toBe(after);
+    expect(edited.some(run => run.href && run.text === kept)).toBe(true);
+    expect(edited.filter(run => run.href).length).toBe(1);
+  });
+
+  it('does not extend a link over words typed into it, and clears runs when emptied', () => {
+    const linked = setRunsHref(plain('click here'), 0, 10, 'https://a.example');
+    const edited = replaceRunsText(linked, 'click here now');
+    expect(
+      edited
+        .filter(run => run.href)
+        .map(run => run.text)
+        .join('')
+    ).toBe('click here');
+    expect(replaceRunsText(linked, '')).toEqual([]);
   });
 });

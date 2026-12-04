@@ -1964,6 +1964,45 @@ describe('typing on the canvas replaces the selected words (TEN-154)', () => {
   });
 });
 
+describe('a link on selected words in a text box (TEN-143)', () => {
+  it.each([
+    { box: 'Awareness is up', start: 0, end: 9, words: 'Awareness' },
+    { box: 'Second box', start: 7, end: 10, words: 'box' },
+  ])('saves a link on "$words" only', async ({ box, start, end, words }) => {
+    renderEditor(<ReportEditor datasetId="ds-link" pins={[]} />);
+    fireEvent.doubleClick(await screen.findByText(box));
+    const field = (await screen.findByLabelText('Edit text')) as HTMLTextAreaElement;
+    field.setSelectionRange(start, end);
+    fireEvent.select(field);
+    fireEvent.blur(field);
+    await waitFor(() => expect(screen.queryByLabelText('Edit text')).toBeNull());
+    const toolbar = await screen.findByRole('toolbar', { name: 'Report formatting' });
+    fireEvent.click(within(toolbar).getByRole('button', { name: 'Hyperlink' }));
+    expect((await screen.findByTestId('report-link-scope')).textContent).toContain(words);
+    fireEvent.change(screen.getByLabelText('Link web address'), {
+      target: { value: 'https://example.com/more' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply link' }));
+    await waitFor(() => {
+      const puts = mockedFlowJson.mock.calls.filter(([, init]) => init?.method === 'PUT');
+      expect(puts.length).toBeGreaterThan(0);
+      const body = JSON.parse(String(puts[puts.length - 1]?.[1]?.body));
+      const objects = JSON.stringify(body);
+      expect(objects).toContain('https://example.com/more');
+      const runs = (body.document?.pages ?? body.pages)
+        .flatMap(
+          (page: { objects: { id: string; runs?: { text: string; href?: string }[] }[] }) =>
+            page.objects
+        )
+        .flatMap((obj: { runs?: { text: string; href?: string }[] }) => obj.runs ?? []);
+      expect(
+        runs.filter((run: { href?: string }) => run.href).map((run: { text: string }) => run.text)
+      ).toEqual([words]);
+      expect(runs.length).toBeGreaterThan(1);
+    });
+  });
+});
+
 describe('a table does not repeat the base the page already states (TEN-154)', () => {
   it('drops the base from the table footnote when a page text box says it', async () => {
     mockedFlowJson.mockImplementation((async (path: string, init?: { method?: string }) => {
