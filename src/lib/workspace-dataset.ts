@@ -86,3 +86,45 @@ export function resolveSpreadsheetContextTab(
       Boolean(t.data.filePath || t.data.datasetId || (t.data.initialColumns?.length ?? 0) > 0)
   );
 }
+
+/**
+ * The dataset a palette dialog runs on, wherever it was opened from. The project's active
+ * dataset (what the palette footer names) wins; without one the open sheet, a result's source
+ * sheet, or the project's own file decides. Never depends on which tab happens to be active.
+ */
+export function resolveDialogDataset(options: {
+  tabs: Tab[];
+  activeTab?: Tab;
+  activeDatasetId?: string | null;
+  projectId?: string | null;
+  fileSystem?: Array<{ fileId?: string }>;
+}): { datasetId: string | null; tab: Tab | undefined } {
+  const tab = resolveSpreadsheetContextTab(options.tabs, options.activeTab) ?? options.activeTab;
+  const explicit = options.activeDatasetId?.trim();
+  const datasetId =
+    explicit && isDatasetId(explicit)
+      ? explicit
+      : resolveWorkspaceDatasetId({
+          tab,
+          projectId: options.projectId,
+          fileSystem: options.fileSystem,
+        });
+  return { datasetId, tab };
+}
+
+/** Column names a loaded sheet already holds for this dataset (none until a sheet has loaded). */
+export function loadedColumnsForDataset(
+  tabs: Tab[],
+  datasetId: string | null,
+  hidden: ReadonlySet<string> = new Set()
+): string[] {
+  if (!datasetId) return [];
+  for (const tab of tabs) {
+    const columns = tab.data?.initialColumns;
+    if (!columns?.length) continue;
+    const tabDataset = tab.data?.sourceDatasetId ?? getDatasetIdFromTab(tab);
+    if (tabDataset !== datasetId) continue;
+    return columns.map(column => column.id).filter(id => !hidden.has(id));
+  }
+  return [];
+}

@@ -23,6 +23,7 @@ import { datasetRequest } from '@/lib/dataset-data-ops';
 import { formatApiErrorMessage } from '@/lib/api-error';
 import { getDatasetIdFromTab, WORKSPACE_DATASET_REQUIRED } from '@/lib/workspace-dataset';
 import { useTabsStore } from '@/stores/tabs-store';
+import { useWorkspaceDataset } from '@/hooks/use-workspace-dataset';
 
 type BookRow = { id: string; name: string; n_specs: number };
 type MatchRow = { from?: string; to?: string; reason?: string };
@@ -35,9 +36,8 @@ type RunResult = {
 
 export function BannerBookDialog({ children }: { children: ReactNode }) {
   const token = getAccessToken();
-  const { tabs, activeTabId } = useTabsStore();
-  const activeTab = useMemo(() => tabs.find(tab => tab.id === activeTabId), [tabs, activeTabId]);
-  const datasetId = getDatasetIdFromTab(activeTab);
+  const tabs = useTabsStore(state => state.tabs);
+  const { datasetId } = useWorkspaceDataset();
   const otherDatasets = useMemo(
     () =>
       tabs

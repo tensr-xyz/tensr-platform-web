@@ -1,6 +1,6 @@
 'use client';
 
-import { ReactNode, useMemo, useState } from 'react';
+import { ReactNode, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -36,21 +36,13 @@ import {
   openSurveyTechniqueReport,
   techniqueRun,
 } from '@/lib/survey-technique-report';
-import { getDatasetIdFromTab, WORKSPACE_DATASET_REQUIRED } from '@/lib/workspace-dataset';
-import { LINEAGE_HIDDEN_COLUMNS } from '@/lib/adopt-derived-dataset';
-import { useTabsStore } from '@/stores/tabs-store';
+import { WORKSPACE_DATASET_REQUIRED } from '@/lib/workspace-dataset';
+import { useWorkspaceDataset } from '@/hooks/use-workspace-dataset';
 
+/** The dataset every dialog here runs on: the project's active one, from any page. */
 function useWorkspaceColumns() {
-  const { tabs, activeTabId } = useTabsStore();
-  const activeTab = useMemo(() => tabs.find(t => t.id === activeTabId), [tabs, activeTabId]);
-  const datasetId = getDatasetIdFromTab(activeTab);
-  const columns = useMemo(() => {
-    if (!activeTab?.data?.initialColumns) return [];
-    return activeTab.data.initialColumns
-      .map(c => c.id)
-      .filter(id => !LINEAGE_HIDDEN_COLUMNS.has(id));
-  }, [activeTab?.data?.initialColumns]);
-  return { datasetId, columns };
+  const { datasetId, columns, loadingColumns } = useWorkspaceDataset();
+  return { datasetId, columns, loadingColumns };
 }
 
 function ColumnSelect({
@@ -95,7 +87,7 @@ function AgencyDialog({
   children: ReactNode;
   onRun: () => Promise<unknown>;
 }) {
-  const { tabs, activeTabId } = useTabsStore();
+  const { datasetId: workspaceDatasetId, tabName } = useWorkspaceDataset();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -123,14 +115,14 @@ function AgencyDialog({
               try {
                 const out = await onRun();
                 if (isTechniqueRun(out)) {
-                  const datasetId = getDatasetIdFromTab(tabs.find(t => t.id === activeTabId));
+                  const datasetId = workspaceDatasetId;
                   if (!datasetId) throw new Error(WORKSPACE_DATASET_REQUIRED);
                   openSurveyTechniqueReport({
                     datasetId,
                     op: out.reportRequest.op,
                     parameters: out.reportRequest.parameters,
                     response: out.payload,
-                    sourceTabName: tabs.find(t => t.id === activeTabId)?.name,
+                    sourceTabName: tabName,
                   });
                   setResult(null);
                   setOpen(false);
@@ -396,10 +388,12 @@ function MultiColumnPicker({
   value,
   onChange,
   columns,
+  loading = false,
 }: {
   value: string;
   onChange: (value: string) => void;
   columns: string[];
+  loading?: boolean;
 }) {
   const selected = new Set(
     value
@@ -425,7 +419,9 @@ function MultiColumnPicker({
           </label>
         ))
       ) : (
-        <p className="text-xs text-muted-foreground">Open a dataset to choose columns.</p>
+        <p className="text-xs text-muted-foreground">
+          {loading ? 'Loading columns…' : 'Open a dataset to choose columns.'}
+        </p>
       )}
     </div>
   );
@@ -456,7 +452,7 @@ function TechniqueColumnDialog({
   }[];
   children: ReactNode;
 }) {
-  const { datasetId, columns } = useWorkspaceColumns();
+  const { datasetId, columns, loadingColumns } = useWorkspaceColumns();
   const [values, setValues] = useState<Record<string, string>>({});
   return (
     <AgencyDialog
@@ -538,6 +534,7 @@ function TechniqueColumnDialog({
                 value={values[field.key] || ''}
                 onChange={next => setValues(v => ({ ...v, [field.key]: next }))}
                 columns={columns}
+                loading={loadingColumns}
               />
             ) : field.numeric ? (
               <Input
@@ -663,7 +660,7 @@ export const NpsDialog = ({ children }: { children: ReactNode }) => (
   </TechniqueColumnDialog>
 );
 export function CalibratedPurchaseIntentDialog({ children }: { children: ReactNode }) {
-  const { datasetId, columns } = useWorkspaceColumns();
+  const { datasetId, columns, loadingColumns } = useWorkspaceColumns();
   const [picked, setPicked] = useState('');
   const [group, setGroup] = useState('');
   const [rows, setRows] = useState<CalibrationRow[]>([]);
@@ -734,6 +731,7 @@ export function CalibratedPurchaseIntentDialog({ children }: { children: ReactNo
               if (nextFirst !== first) void loadAnswers(nextFirst);
             }}
             columns={columns}
+            loading={loadingColumns}
           />
         </div>
         <div>

@@ -928,6 +928,11 @@ export function FlowApp({ slug }: { slug: string[] }) {
   }, [findReplaceAllowed]);
 
   useEffect(() => {
+    useAnalysisSetupStore.getState().setWorkspaceDatasetId(openDatasetId || null);
+    return () => useAnalysisSetupStore.getState().setWorkspaceDatasetId(null);
+  }, [openDatasetId]);
+
+  useEffect(() => {
     if (!openDatasetId) return;
     const store = useTabsStore.getState();
     const existing = store.tabs.find(

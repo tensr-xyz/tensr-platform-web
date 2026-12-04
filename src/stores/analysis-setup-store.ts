@@ -14,6 +14,9 @@ type AnalysisSetupState = {
   unavailableName: string | null;
   unavailableKind: UnavailableKind | null;
   commandPaletteOpen: boolean;
+  /** The project's active dataset, set by the Flow shell so every dialog runs on it from any page. */
+  workspaceDatasetId: string | null;
+  setWorkspaceDatasetId: (datasetId: string | null) => void;
   lastRun: { op: string; runId: string; datasetId: string; nonce: number } | null;
   noteRun: (run: { op: string; runId: string; datasetId: string }) => void;
   openSetup: (op: AnalysisKey, initialBody?: Record<string, unknown> | null) => void;
@@ -46,6 +49,8 @@ export const useAnalysisSetupStore = create<AnalysisSetupState>(set => ({
   unavailableName: null,
   unavailableKind: null,
   commandPaletteOpen: false,
+  workspaceDatasetId: null,
+  setWorkspaceDatasetId: datasetId => set({ workspaceDatasetId: datasetId }),
   lastRun: null,
   noteRun: run => {
     recordRecentPaletteOp(run.op);
