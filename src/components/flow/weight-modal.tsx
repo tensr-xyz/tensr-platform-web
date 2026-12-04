@@ -12,7 +12,12 @@ import {
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { flowJson } from '@/lib/flow-api';
-import { isIdColumn, isInternalColumn } from '@/lib/flow-columns';
+import {
+  isAdminField,
+  isIdColumn,
+  isInternalColumn,
+  isOtherSpecifyField,
+} from '@/lib/flow-columns';
 import { efficiencyPercent } from '@/lib/flow-survey';
 import { RAKE_COPY } from '@/lib/rake-weights';
 import {
@@ -85,6 +90,15 @@ export type RakePreview = {
     affected_rows?: number;
     per_variable?: { column: string; missing_rows?: number; untargeted?: Record<string, number> }[];
   };
+  /** One line per group raked on its own ("Rake separately within"). */
+  groups?: {
+    level: string;
+    label: string;
+    n: number;
+    effective_base: number | null;
+    efficiency: number | null;
+    converged?: boolean;
+  }[];
   numeric_cells?: { column: string; label: string; target: number; achieved: number }[];
   cells?: {
     column: string;
@@ -108,7 +122,6 @@ export type RakePreview = {
 
 export type MissingChoice = '' | 'keep_unweighted' | 'missing_target' | 'exclude';
 
-/** Columns a target can use: no ids, no weights, no system columns. */
 /** The name the saved weight column gets; the same rule as the API's rake_output_column. */
 export function rakeOutputColumn(names: string[]): string {
   const taken = new Set(names.map(name => name.toLowerCase()));
@@ -119,6 +132,7 @@ export function rakeOutputColumn(names: string[]): string {
   return `weight_${suffix}`;
 }
 
+/** Columns a target can use: no ids, no weights, no system columns. */
 export function targetColumns(
   columns: { name: string; label?: string }[],
   weightColumns: string[]
@@ -132,6 +146,58 @@ export function targetColumns(
       !weights.has(column.name) &&
       !/(^|_)(weight|wt|wgt)s?($|_)/i.test(column.name)
   );
+}
+
+export type WeightColumn = {
+  name: string;
+  label?: string;
+  type?: string;
+  measure?: string;
+  role?: string | null;
+  n_unique?: number | null;
+  /** How many answer labels the column carries. */
+  label_count?: number;
+  multi_response?: boolean;
+};
+
+/** Most groups "Rake separately within" will offer. More than this is not a wave, region or segment. */
+export const RAKE_GROUP_MAX = 30;
+
+/**
+ * Columns that make sense as groups to rake within: a few categories each.
+ * Leaves out ids, system fields, weights, open ends, free numbers and anything
+ * with so many different answers that every group would be tiny.
+ */
+export function groupingColumns(
+  columns: WeightColumn[],
+  weightColumns: string[],
+  nRows?: number | null
+): WeightColumn[] {
+  const rows = Number(nRows);
+  return targetColumns(columns, weightColumns).filter(raw => {
+    const column = raw as WeightColumn;
+    const label = column.label || '';
+    if (isAdminField(column.name, label) || isOtherSpecifyField(column.name, label)) return false;
+    if (isIdColumn(column.name) || isIdColumn(label)) return false;
+    const role = String(column.role || '').toLowerCase();
+    if (role === 'weight' || role === 'id') return false;
+    if (column.multi_response) return false;
+    const type = String(column.type || '').toLowerCase();
+    if (type === 'text') return false;
+    const labelled = Number(column.label_count || 0);
+    const unique = Number(column.n_unique);
+    const knownUnique = Number.isFinite(unique) && unique > 0;
+    const groups = knownUnique ? unique : labelled;
+    if (labelled > RAKE_GROUP_MAX) return false;
+    if (knownUnique) {
+      if (unique < 2 || unique > RAKE_GROUP_MAX) return false;
+      if (Number.isFinite(rows) && rows >= 20 && unique >= rows / 2) return false;
+    }
+    // A free number (age in years, spend) is not a group unless its answers are labelled.
+    const measure = String(column.measure || '').toLowerCase();
+    if ((type === 'numeric' || measure === 'scale') && labelled === 0) return false;
+    return groups > 0 || type === 'string' || type === 'categorical' || labelled > 0;
+  });
 }
 
 /** The preview cell for a code, matching "1" and "1.0". */
@@ -189,7 +255,7 @@ export function WeightPanel({
   /** Prefill the same targets from the file's weight record and focus on saving a new version. */
   rerake?: boolean;
 }) {
-  const [columns, setColumns] = useState<{ name: string; label?: string }[]>([]);
+  const [columns, setColumns] = useState<WeightColumn[]>([]);
   const [labels, setLabels] = useState<Record<string, Record<string, string>>>({});
   const [weightColumns, setWeightColumns] = useState<string[]>([]);
   const [preview, setPreview] = useState<RakePreview | null>(null);
@@ -251,6 +317,13 @@ export function WeightPanel({
   const [fileCheck, setFileCheck] = useState<FileMatchReport | null>(null);
   const [fileCheckError, setFileCheckError] = useState('');
 
+  // One message about where the weights start. The API's note wins once a preview ran.
+  const startNote =
+    preview?.weight_base_note ||
+    diagnostics?.weight_base_note ||
+    (startFrom
+      ? 'Starts from the weight you chose; your existing weight stays as it is.'
+      : 'Starts from equal weights; your existing weight stays as it is.');
   const outputColumn = rakeOutputColumn(columns.map(column => column.name));
   const openFile = datasets.find(row => rowId(row) === datasetId);
   const lead = [
@@ -269,7 +342,16 @@ export function WeightPanel({
   useEffect(() => {
     if (!datasetId) return;
     void flowJson<{
-      columns?: { name?: string; label?: string; value_labels?: Record<string, string> | null }[];
+      columns?: {
+        name?: string;
+        label?: string;
+        type?: string;
+        measure?: string;
+        role?: string | null;
+        n_unique?: number | null;
+        multi_response?: boolean;
+        value_labels?: Record<string, string> | null;
+      }[];
       weight_columns?: string[];
       active_weight_column?: string | null;
       weight_vector?: {
@@ -279,7 +361,18 @@ export function WeightPanel({
     }>(`/datasets/${datasetId}/metadata`)
       .then(async meta => {
         const listed = (meta.columns || []).filter(column => column.name);
-        setColumns(listed.map(column => ({ name: column.name || '', label: column.label || '' })));
+        setColumns(
+          listed.map(column => ({
+            name: column.name || '',
+            label: column.label || '',
+            type: column.type,
+            measure: column.measure,
+            role: column.role,
+            n_unique: column.n_unique,
+            multi_response: column.multi_response,
+            label_count: Object.keys(column.value_labels || {}).length,
+          }))
+        );
         setLabels(
           Object.fromEntries(listed.map(column => [column.name || '', column.value_labels || {}]))
         );
@@ -727,7 +820,7 @@ export function WeightPanel({
           </DialogHeader>
           <div className="weight-versions-head">
             <span>Weight variable · {outputColumn}</span>
-            <span>Saved as a new weight; the old one stays available</span>
+            <span>{startNote}</span>
           </div>
           {needsRefresh || rerake ? (
             <p className="flow-banner warn weight-refresh" role="status">
@@ -947,7 +1040,13 @@ export function WeightPanel({
                 aria-label="Rake separately within"
                 value={recomputeBy}
                 onValueChange={setRecomputeBy}
-                options={columnOptions('The whole file')}
+                options={[
+                  { value: '', label: 'The whole file' },
+                  ...groupingColumns(columns, weightColumns, openFile?.n_rows).map(column => ({
+                    value: column.name,
+                    label: columnLabel(columns, column.name),
+                  })),
+                ]}
               />
               {recomputeBy ? (
                 <Segmented
@@ -1156,7 +1255,15 @@ export function WeightPanel({
                       aria-label="Calibrate within groups of"
                       value={essStratum}
                       onValueChange={setEssStratum}
-                      options={columnOptions('The whole file')}
+                      options={[
+                        { value: '', label: 'The whole file' },
+                        ...groupingColumns(columns, weightColumns, openFile?.n_rows).map(
+                          column => ({
+                            value: column.name,
+                            label: columnLabel(columns, column.name),
+                          })
+                        ),
+                      ]}
                     />
                   </label>
                 </div>
@@ -1440,11 +1547,6 @@ export function WeightPanel({
             </div>
           </TabsContent>
         </Tabs>
-        {tab !== 'other' && (preview?.weight_base_note || diagnostics?.weight_base_note) ? (
-          <p className="weight-base-note">
-            {preview?.weight_base_note || diagnostics?.weight_base_note}
-          </p>
-        ) : null}
         <div className="weight-stats" style={tab === 'other' ? { display: 'none' } : undefined}>
           <div>
             <span>Efficiency</span>
@@ -1486,6 +1588,24 @@ export function WeightPanel({
             </strong>
           </div>
         </div>
+        {tab !== 'other' && recomputeBy && preview?.groups?.length ? (
+          <div className="weight-groups" aria-label="Each group on its own">
+            <div className="weight-row weight-head-row">
+              <span>{`Each ${columnLabel(columns, recomputeBy)} on its own`}</span>
+              <span>Rows</span>
+              <span>Effective base</span>
+              <span>Efficiency</span>
+            </div>
+            {preview.groups.map(group => (
+              <div className="weight-row" key={group.level}>
+                <span>{group.label}</span>
+                <span>{group.n.toLocaleString('en-GB')}</span>
+                <span>{formatEffectiveBase(group.effective_base ?? undefined) || '—'}</span>
+                <span>{efficiencyPercent(group.efficiency ?? undefined) || '—'}</span>
+              </div>
+            ))}
+          </div>
+        ) : null}
         {preview?.needs_choice ? (
           <div className="weight-choice" role="alert">
             <p>

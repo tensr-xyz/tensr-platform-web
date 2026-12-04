@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { WeightPanel } from './weight-modal';
+import { groupingColumns, WeightPanel } from './weight-modal';
 
 const mockFlowJson = jest.fn();
 jest.mock('@/lib/flow-api', () => ({
@@ -121,5 +121,144 @@ describe('weighting screen target boxes', () => {
     expect(screen.getByText('Efficiency').parentElement?.textContent).not.toContain(
       'equal weights'
     );
+  });
+
+  it.each([
+    [
+      'the API note, once a preview ran',
+      'Starts from equal weights; your existing weight stays as it is.',
+    ],
+    ['a note about a named start weight', 'This rake starts from the weight column you named.'],
+    ['a design-weight note', 'Used the previous weight as the design weight.'],
+  ] as const)('shows the starting-weight message once: %s', async (_name, note) => {
+    respond({ sex: { '1': 50, '2': 50 } }, { ok: true, cells: [], weight_base_note: note });
+    render(<WeightPanel datasetId="d1" datasets={[]} onClose={() => {}} rerake />);
+    await screen.findByText(note, {}, { timeout: 3000 });
+    expect(screen.getAllByText(note)).toHaveLength(1);
+    expect(document.body.textContent).not.toContain('Saved as a new weight');
+  });
+
+  it('says the existing weight stays as it is before any preview', async () => {
+    mockFlowJson.mockImplementation(async (path: string) =>
+      path.endsWith('/metadata') ? { columns: [], weight_columns: [] } : { ok: true, cells: [] }
+    );
+    render(<WeightPanel datasetId="d1" datasets={[]} onClose={() => {}} />);
+    expect(
+      await screen.findByText('Starts from equal weights; your existing weight stays as it is.')
+    ).toBeInTheDocument();
+  });
+});
+
+describe('each group raked on its own', () => {
+  beforeEach(() => {
+    mockFlowJson.mockReset();
+    window.HTMLElement.prototype.scrollIntoView = jest.fn();
+  });
+
+  it.each([
+    [
+      'Wave',
+      [
+        { level: 'w1', label: 'Wave 1', n: 412, effective_base: 377.4, efficiency: 0.915 },
+        { level: 'w2', label: 'Wave 2', n: 388, effective_base: 352.2, efficiency: 0.907 },
+      ],
+      ['Wave 1', '412', '377', '91.5%'],
+    ],
+    [
+      'Wave',
+      [{ level: 'a', label: 'North', n: 1500, effective_base: 1200, efficiency: 0.8 }],
+      ['North', '1,500', '1,200', '80.0%'],
+    ],
+    [
+      'Wave',
+      [{ level: 'x', label: 'Tiny', n: 9, effective_base: null, efficiency: null }],
+      ['Tiny', '9', '—', '—'],
+    ],
+  ] as const)('lists the groups with their own base: %#', async (_label, groups, cells) => {
+    mockFlowJson.mockImplementation(async (path: string) => {
+      if (path.endsWith('/metadata')) {
+        return {
+          columns: [
+            { name: 'sex', label: 'Gender', value_labels: { '1': 'Male', '2': 'Female' } },
+            { name: 'wave', label: 'Wave', type: 'string', n_unique: 3 },
+          ],
+          weight_columns: [],
+          weight_vector: {
+            needs_refresh: true,
+            diagnostics: { targets: { sex: { '1': 50, '2': 50 } } },
+          },
+        };
+      }
+      if (path.endsWith('/explore/column_frequencies')) {
+        return {
+          total_count: 100,
+          frequencies: [
+            { value: '1', count: 40, percentage: 0.4 },
+            { value: '2', count: 60, percentage: 0.6 },
+          ],
+        };
+      }
+      return { ok: true, cells: [], groups };
+    });
+    render(<WeightPanel datasetId="d1" datasets={[]} onClose={() => {}} rerake />);
+    expect(screen.queryByText('Each Wave on its own')).toBeNull();
+    fireEvent.click(await screen.findByRole('combobox', { name: 'Rake separately within' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Wave', hidden: true }));
+    expect(
+      await screen.findByText('Each Wave on its own', {}, { timeout: 3000 })
+    ).toBeInTheDocument();
+    for (const text of cells) expect(screen.getAllByText(text).length).toBeGreaterThan(0);
+  });
+});
+
+describe('columns offered for "Rake separately within"', () => {
+  const names = (columns: ReturnType<typeof groupingColumns>) => columns.map(column => column.name);
+
+  it.each([
+    [
+      'an id by name and an open end by type',
+      [
+        { name: 'ResponseId', label: 'Respondent ID', type: 'string', n_unique: 800 },
+        { name: 'q9', label: 'Why?', type: 'text', n_unique: 700 },
+        { name: 'wave', label: 'Wave', type: 'string', n_unique: 3 },
+      ],
+      800,
+      ['wave'],
+    ],
+    [
+      'an id called by an odd name, caught by how many different answers it has',
+      [
+        { name: 'ref', label: 'Reference', type: 'string', n_unique: 480 },
+        { name: 'region', label: 'Region', type: 'categorical', n_unique: 5 },
+        { name: 'sex', label: 'Gender', type: 'numeric', n_unique: 2, label_count: 2 },
+      ],
+      500,
+      ['region', 'sex'],
+    ],
+    [
+      'free numbers, weights, one-answer columns and long lists',
+      [
+        { name: 'age', label: 'Age in years', type: 'numeric', measure: 'scale', n_unique: 60 },
+        { name: 'spend', label: 'Spend', type: 'numeric', n_unique: 12 },
+        { name: 'wt_final', label: 'Final', type: 'numeric', n_unique: 4, label_count: 4 },
+        { name: 'country', label: 'Country', type: 'string', n_unique: 1 },
+        { name: 'town', label: 'Town', type: 'string', n_unique: 45 },
+        { name: 'cohort', label: 'Cohort', type: 'string', n_unique: 6 },
+      ],
+      1000,
+      ['cohort'],
+    ],
+    [
+      'small files keep a column with a few answers, and columns without a count stay if labelled',
+      [
+        { name: 'seg', label: 'Segment', type: 'string', label_count: 4 },
+        { name: 'misc', label: 'Misc', type: 'numeric' },
+        { name: 'flags', label: 'Flags', type: 'string', n_unique: 3, multi_response: true },
+      ],
+      12,
+      ['seg'],
+    ],
+  ])('leaves out what is not a group: %s', (_name, columns, rows, expected) => {
+    expect(names(groupingColumns(columns, [], rows))).toEqual(expected);
   });
 });

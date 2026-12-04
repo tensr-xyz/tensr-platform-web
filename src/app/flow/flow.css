@@ -11403,6 +11403,12 @@ a.chat-result-top {
   font-size: 11px;
 }
 
+.weight-dialog .weight-groups {
+  padding: 8px 22px 10px;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
 .weight-table {
   max-height: 260px;
   overflow-y: auto;
