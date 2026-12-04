@@ -2,6 +2,8 @@ import {
   composerRecipeOptions,
   recipeSentLabels,
   normalizeRecipeReferenceFiles,
+  normalizeTableDefaults,
+  tableDefaultsSummary,
   recipeOpsFromRuns,
   recipeRunMessage,
   recipesUsedLines,
@@ -181,5 +183,42 @@ describe('recipe picker in the chat box', () => {
     expect(recipeSentLabels(recipes, 'gone')).toEqual(['House style · Agency voice']);
     expect(recipeSentLabels([], 'n')).toEqual([]);
     expect(recipeSentLabels(undefined, null)).toEqual([]);
+  });
+
+  it.each([
+    [
+      { decimal_places: 0, show_bases: true },
+      { decimal_places: 0, show_bases: true },
+    ],
+    [{ decimal_places: '2' }, { decimal_places: 2 }],
+    [{ decimal_places: 3, show_bases: false }, { decimal_places: 3 }],
+    [{ decimal_places: 7, colour: 'red' }, {}],
+    [{ decimal_places: 1.5, show_bases: 'yes' }, {}],
+    [null, {}],
+    ['0 decimals', {}],
+  ])('keeps only the two table settings from %j', (raw, expected) => {
+    expect(normalizeTableDefaults(raw)).toEqual(expected);
+  });
+
+  it.each([
+    [{ decimal_places: 0 }, 'whole numbers'],
+    [{ decimal_places: 1, show_bases: true }, '1 decimal place, bases shown'],
+    [{ decimal_places: 3 }, '3 decimal places'],
+    [{ show_bases: true }, 'bases shown'],
+    [{}, ''],
+  ])('describes %j as "%s"', (raw, text) => {
+    expect(tableDefaultsSummary(raw)).toBe(text);
+  });
+
+  it('lets a recipe that only sets table defaults be picked for a message', () => {
+    const recipes = [
+      { recipe_id: 'a', name: 'Plain numbers', table_defaults: { decimal_places: 0 } },
+      { recipe_id: 'b', name: 'Bases on', table_defaults: { show_bases: true } },
+      { recipe_id: 'c', name: 'Empty', table_defaults: {} },
+    ];
+    expect(composerRecipeOptions(recipes).map(option => option.name)).toEqual([
+      'Bases on',
+      'Plain numbers',
+    ]);
   });
 });

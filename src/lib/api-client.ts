@@ -13,6 +13,12 @@ export type RecipeReferenceFile = {
   note?: string;
 };
 
+/** Table settings a recipe applies to every table: decimals (0 to 3) and the base shown. */
+export type RecipeTableDefaults = {
+  decimal_places?: number;
+  show_bases?: boolean;
+};
+
 export type SavedRecipe = {
   recipe_id: string;
   version: number;
@@ -25,6 +31,7 @@ export type SavedRecipe = {
   instructions?: string;
   reference_files?: RecipeReferenceFile[];
   applies_as_house_style?: boolean;
+  table_defaults?: RecipeTableDefaults;
 };
 
 function mapDatasetListRow(d: Record<string, unknown>) {
@@ -989,6 +996,7 @@ class ApiClient {
       instructions?: string;
       reference_files?: RecipeReferenceFile[];
       applies_as_house_style?: boolean;
+      table_defaults?: RecipeTableDefaults;
     }) =>
       this.request<SavedRecipe>('/datasets/recipes', {
         method: 'POST',
@@ -1005,6 +1013,7 @@ class ApiClient {
         instructions?: string;
         reference_files?: RecipeReferenceFile[];
         applies_as_house_style?: boolean;
+        table_defaults?: RecipeTableDefaults;
         ops?: unknown[];
         column_map?: Record<string, string>;
       }

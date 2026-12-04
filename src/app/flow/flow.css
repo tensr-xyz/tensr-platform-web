@@ -15831,6 +15831,51 @@ body:has(.flow) :is([role='dialog'], [data-radix-popper-content-wrapper]) :where
   margin-top: 2px;
 }
 
+.recipe-editor-default-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.recipe-editor-default-name {
+  width: 120px;
+  flex-shrink: 0;
+  color: var(--color-ink);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.recipe-editor-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.recipe-editor-choice {
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-size: 13px;
+  line-height: 16px;
+  padding: 7px 12px;
+  cursor: pointer;
+}
+
+.recipe-editor-choice[aria-pressed='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+.recipe-editor-hint {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
 .recipe-editor-foot {
   display: flex;
   align-items: center;

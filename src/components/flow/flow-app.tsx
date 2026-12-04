@@ -371,6 +371,7 @@ type FlowRecipe = {
   instructions?: string;
   reference_files?: { label: string; filename?: string; dataset_id?: string; note?: string }[];
   applies_as_house_style?: boolean;
+  table_defaults?: { decimal_places?: number; show_bases?: boolean };
 };
 
 type DatasetRow = {
