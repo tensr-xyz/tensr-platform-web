@@ -41,6 +41,7 @@ import {
   useReportDocument,
 } from '@/hooks/api/use-project-data';
 import { invalidateReportDocument, projectQueryKeys } from '@/lib/project-query-cache';
+import { useReportFilterParam } from '@/stores/report-filter-store';
 import {
   addPage,
   alignObjects,
@@ -1693,6 +1694,9 @@ export function ReportEditor({
   // tables, and the numbers, base lines and flags here follow.
   const liveSpecIds = useMemo(() => liveTextSpecIds(document), [document]);
   const liveBooks = useLiveTextBooks(datasetId, liveSpecIds);
+  // Under a report filter the live numbers show the kept respondents. They are for looking
+  // at only: they are never saved into the document, so clearing the filter restores them.
+  const reportFilterParam = useReportFilterParam(datasetId);
   const liveBooksKey = liveBooks
     .map(query => `${query.status}:${query.dataUpdatedAt}:${query.errorUpdatedAt}`)
     .join(',');
@@ -1710,9 +1714,12 @@ export function ReportEditor({
       )
     );
     const refreshed = refreshLiveText(document, sources, { sourcesComplete: settled });
-    if (liveTextSignature(refreshed) !== liveTextSignature(document)) commit(refreshed);
+    if (liveTextSignature(refreshed) !== liveTextSignature(document)) {
+      if (reportFilterParam) setDocument(ensurePages(normalizeReportDocument(refreshed)));
+      else commit(refreshed);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the book versions, not their identity
-  }, [liveBooksKey, document, phase, liveSpecIds]);
+  }, [liveBooksKey, document, phase, liveSpecIds, reportFilterParam]);
 
   // Leaving Slides inside the save delay must not lose the last edit.
   useEffect(

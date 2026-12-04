@@ -20,6 +20,8 @@ import { previewPageUrl } from '@/lib/dataset-open';
 import { flowJson } from '@/lib/flow-api';
 import { getFreshQueryData, PROJECT_STALE_MS, projectQueryKeys } from '@/lib/project-query-cache';
 import { getSessionMe } from '@/lib/session-me-cache';
+import { tableBookPath } from '@/lib/report-filter';
+import { useReportFilterParam } from '@/stores/report-filter-store';
 
 export type DatasetColumnsPayload = {
   columns?: {
@@ -156,12 +158,14 @@ export function usePageTableBook(
   pageId: string,
   specId: string
 ) {
+  // A report filter re-runs the table on the kept respondents; its books are cached apart.
+  const reportFilter = useReportFilterParam(datasetId);
   return useQuery({
-    queryKey: projectQueryKeys.pageTable(datasetId || '', pageId, specId),
+    queryKey: [...projectQueryKeys.pageTable(datasetId || '', pageId, specId), reportFilter],
     queryFn: async () => {
       const { resolveTablePayload } = await import('@/lib/tables-async');
       const body = await flowJson<Record<string, unknown>>(
-        `/datasets/${datasetId}/tables/${specId}`
+        tableBookPath(datasetId || '', specId, reportFilter)
       );
       return resolveTablePayload(body);
     },
@@ -185,13 +189,17 @@ export function isTableGoneError(error: unknown): boolean {
  * as the page tables, so a new filter or wave that refreshes them refreshes these.
  */
 export function useLiveTextBooks(datasetId: string | undefined | null, specIds: string[]) {
+  const reportFilter = useReportFilterParam(datasetId);
   return useQueries({
     queries: specIds.map(specId => ({
-      queryKey: projectQueryKeys.pageTable(datasetId || '', LIVE_TEXT_PAGE_ID, specId),
+      queryKey: [
+        ...projectQueryKeys.pageTable(datasetId || '', LIVE_TEXT_PAGE_ID, specId),
+        reportFilter,
+      ],
       queryFn: async () => {
         const { resolveTablePayload } = await import('@/lib/tables-async');
         const body = await flowJson<Record<string, unknown>>(
-          `/datasets/${datasetId}/tables/${specId}`
+          tableBookPath(datasetId || '', specId, reportFilter)
         );
         return resolveTablePayload(body);
       },

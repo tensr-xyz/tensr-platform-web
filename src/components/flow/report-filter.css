@@ -1,0 +1,130 @@
+.report-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: 380px;
+  padding: 0;
+}
+
+.report-filter-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.report-filter-head strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.report-filter-head p,
+.report-filter-status {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted);
+}
+
+.report-filter-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+
+.report-filter-skel {
+  height: 28px;
+}
+
+.report-filter-error {
+  margin: 0;
+  padding: 12px 16px;
+  font-size: 13px;
+  color: var(--color-warn);
+}
+
+.report-filter-question {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.report-filter-question-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.report-filter-answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.report-filter-answer {
+  padding: 5px 10px;
+  border: 1px solid var(--color-line);
+  border-radius: 14px;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.report-filter-answer[data-on='true'] {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: #fff;
+}
+
+.report-filter-link {
+  border: 0;
+  background: transparent;
+  color: var(--color-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.report-filter-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--color-line);
+  background: var(--color-well);
+  border-radius: 0 0 12px 12px;
+}
+
+.report-filter-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  background: var(--color-accent-soft);
+  border-bottom: 1px solid var(--color-line);
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--color-ink);
+}
+
+.report-filter-banner-sub {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.report-filter-banner .report-filter-link {
+  color: var(--color-accent);
+  font-size: 13px;
+  font-weight: 500;
+}

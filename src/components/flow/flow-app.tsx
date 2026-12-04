@@ -200,6 +200,9 @@ import {
 import { documentFromPins, reportDocumentForApi } from '@/lib/report-document';
 import { SettingsScreen } from '@/components/flow/settings-screen';
 import { FiltersPanel, type FlowFilter } from '@/components/flow/filters-panel';
+import { ReportFilterBanner, ReportFilterControl } from '@/components/flow/report-filter-control';
+import { reportFilterErrorText, reportFilterKey, tableBookPath } from '@/lib/report-filter';
+import { useReportFilter } from '@/stores/report-filter-store';
 import { SourceStrip } from '@/components/flow/source-strip';
 import { findSourceColumn } from '@/components/flow/source-strip-logic';
 import { describeFilters } from '@/components/flow/filters-panel-logic';
@@ -262,7 +265,6 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Command, CommandInput } from '@/components/ui/command';
 import {
   Dialog,
@@ -281,9 +283,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
   RadioGroup,
   RadioGroupItem,
   ScrollArea,
@@ -300,7 +299,6 @@ import {
   shownPercent,
   titledWithQuestions,
   segmentChoices,
-  valueRows,
   type ReportFinding,
   type ReportTable,
   type RowCut,
@@ -6017,8 +6015,6 @@ function ReportScreen({
   );
   const [findingsError, setFindingsError] = useState('');
   const [segmentId, setSegmentId] = useState<string | null>(null);
-  const [rowCut, setRowCut] = useState<RowCut[] | null>(null);
-  const [filterDraft, setFilterDraft] = useState<RowCut[]>([]);
   const [template, setTemplate] = useState('');
   const [templateName, setTemplateName] = useState('');
   const [templateSummary, setTemplateSummary] = useState('');
@@ -6402,7 +6398,6 @@ function ReportScreen({
       const nextTables = distinctTables(readyRows.map(row => row.table));
       setTables(nextTables);
       setSegmentId(null);
-      setRowCut(null);
       writeFindings(nextTables, null, null);
     })().catch(err => {
       if (!live) return;
@@ -6522,6 +6517,75 @@ function ReportScreen({
       cancelled = true;
     };
   }, [exportFileId]);
+
+  // A report filter re-runs every saved table on the kept respondents; the findings follow it.
+  const reportFilter = useReportFilter(exportFileId);
+  const reportFilterParamKey = reportFilterKey(reportFilter);
+  const [filteredTables, setFilteredTables] = useState<ReportTable[] | null>(null);
+  const wasFiltered = useRef(false);
+  const segmentForFilter = useRef<string | null>(null);
+  segmentForFilter.current = segmentId;
+  useEffect(() => {
+    if (!exportFileId || !specs.length) return;
+    if (!reportFilterParamKey) {
+      if (!wasFiltered.current) return;
+      wasFiltered.current = false;
+      setFilteredTables(null);
+      setFindingsError('');
+      writeFindings(tables, segmentForFilter.current, null);
+      return;
+    }
+    wasFiltered.current = true;
+    let live = true;
+    setFindingsPhase('loading');
+    setFindingsError('');
+    void (async () => {
+      const meta = await fetchDatasetMetadata<{
+        columns?: { name?: string; value_labels?: Record<string, string> | null }[];
+      }>(queryClient, exportFileId).catch(() => ({ columns: [] }));
+      if (!live) return;
+      const labels = Object.fromEntries(
+        (meta.columns || []).map(column => [column.name || '', column.value_labels || null])
+      );
+      const { resolveTablePayload } = await import('@/lib/tables-async');
+      const opened: ReportTable[] = [];
+      let failure = '';
+      for (let start = 0; start < specs.length; start += 4) {
+        const chunk = specs.slice(start, start + 4);
+        const results = await Promise.all(
+          chunk.map(async row => {
+            try {
+              const body = await flowJson<Record<string, unknown>>(
+                tableBookPath(row.datasetId || exportFileId, row.id, reportFilterParamKey)
+              );
+              const book = await resolveTablePayload(body);
+              return reportTableFromBook(row.id, row.label, row.number || 0, book, labels);
+            } catch (err) {
+              failure ||= reportFilterErrorText(err, 'Could not re-run the tables on that filter.');
+              return null;
+            }
+          })
+        );
+        if (!live) return;
+        opened.push(...results.filter((table): table is ReportTable => Boolean(table)));
+      }
+      if (!live) return;
+      const next = distinctTables(opened);
+      setFilteredTables(next);
+      if (!next.length) {
+        setFindings([]);
+        setFindingsError(failure || 'Could not re-run the tables on that filter.');
+      } else {
+        setFindingsError('');
+      }
+      if (next.length) writeFindings(next, segmentForFilter.current, null);
+      else setFindingsPhase('ready');
+    })();
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-run on the filter and the tables, not on every segment pick
+  }, [exportFileId, reportFilterParamKey, specs, tables]);
 
   const reloadMarketDecks = useCallback(async () => {
     if (!exportFileId) {
@@ -6813,78 +6877,7 @@ function ReportScreen({
 
   const filterSegmentActions = (
     <>
-      {tables.some(table => valueRows(table).length) ? (
-        <Popover
-          onOpenChange={open => {
-            if (!open) return;
-            setFilterDraft(
-              rowCut ||
-                tables.flatMap(table =>
-                  valueRows(table).map(item => ({ tableId: table.id, number: item.number }))
-                )
-            );
-          }}
-        >
-          <PopoverTrigger asChild>
-            <Button className="flow-btn" type="button" data-active={rowCut != null}>
-              Filter{rowCut ? ` ${rowCut.length}` : ''}
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent className="report-filter" align="end">
-            {tables.flatMap(table =>
-              valueRows(table).map(item => {
-                const checked = filterDraft.some(
-                  row => row.tableId === table.id && row.number === item.number
-                );
-                const name =
-                  tables.length > 1
-                    ? `T${table.index} ${item.row.label}`
-                    : item.row.label || `Row ${item.number}`;
-                return (
-                  <label key={`${table.id}-${item.number}`}>
-                    <Checkbox
-                      checked={checked}
-                      onCheckedChange={value => {
-                        const next = { tableId: table.id, number: item.number };
-                        setFilterDraft(current => {
-                          const without = current.filter(
-                            row => !(row.tableId === next.tableId && row.number === next.number)
-                          );
-                          return value === true ? [...without, next] : without;
-                        });
-                      }}
-                    />
-                    {item.number}. {name}
-                  </label>
-                );
-              })
-            )}
-            <div className="report-filter-actions">
-              <Button
-                className="flow-btn"
-                type="button"
-                onClick={() => {
-                  setRowCut(null);
-                  writeFindings(tables, segmentId, null);
-                }}
-              >
-                All rows
-              </Button>
-              <Button
-                className="flow-btn"
-                type="button"
-                disabled={!filterDraft.length}
-                onClick={() => {
-                  setRowCut(filterDraft);
-                  writeFindings(tables, segmentId, filterDraft);
-                }}
-              >
-                Apply
-              </Button>
-            </div>
-          </PopoverContent>
-        </Popover>
-      ) : null}
+      {exportFileId ? <ReportFilterControl datasetId={exportFileId} projectId={projectId} /> : null}
       {segmentChoices(tables).length ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -6899,7 +6892,7 @@ function ReportScreen({
             <DropdownMenuItem
               onSelect={() => {
                 setSegmentId(null);
-                writeFindings(tables, null, rowCut);
+                writeFindings(filteredTables ?? tables, null, null);
               }}
             >
               All segments
@@ -6909,7 +6902,7 @@ function ReportScreen({
                 key={column.id}
                 onSelect={() => {
                   setSegmentId(column.id);
-                  writeFindings(tables, column.id, rowCut);
+                  writeFindings(filteredTables ?? tables, column.id, null);
                 }}
               >
                 {bannerHeading(column)}
@@ -6962,6 +6955,7 @@ function ReportScreen({
         </div>
         {busy === 'deck' && note ? <p className="flow-muted">{note}</p> : null}
         {error ? <p className="flow-error">{error}</p> : null}
+        <ReportFilterBanner datasetId={exportFileId || null} />
         <ReportEditor
           datasetId={exportFileId || null}
           pins={reportPins}
@@ -7001,6 +6995,7 @@ function ReportScreen({
         <ReportPaneSwitch pane={pane} onChange={setView} />
         <div className="report-toolbar-actions">{filterSegmentActions}</div>
       </div>
+      <ReportFilterBanner datasetId={exportFileId || null} />
       <div className="report-sheet">
         <div className="report-lead">
           <h1>{project?.name || 'Report'}</h1>
