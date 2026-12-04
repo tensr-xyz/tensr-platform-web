@@ -1,0 +1,65 @@
+/**
+ * What a palette dialog shows for a column: the question label, and what kind of answers it
+ * holds, so a picker can offer only the columns a technique can use.
+ */
+
+export type SchemaColumn = {
+  name: string;
+  label?: string | null;
+  type?: string | null;
+  measure?: string | null;
+};
+
+export type DialogColumnKind = 'any' | 'volume';
+
+export type ColumnOption = {
+  name: string;
+  /** The question label, or the name when the file stores none. */
+  label: string;
+  /** Numeric means a count or an amount, not a coded choice. */
+  numeric: boolean;
+};
+
+/**
+ * Options for the given column names, in order, using the schema's labels and types.
+ * While the schema is still loading (`null`) nothing counts as numeric yet, so a volume picker
+ * never briefly offers every column. A column the schema doesn't list stays selectable.
+ */
+export function columnOptions(
+  names: readonly string[],
+  schema: readonly SchemaColumn[] | null | undefined
+): ColumnOption[] {
+  const byName = new Map((schema ?? []).map(column => [column.name, column]));
+  return names.map(name => {
+    const column = byName.get(name);
+    const label = (column?.label ?? '').toString().trim();
+    return {
+      name,
+      label: label || name,
+      numeric: schema ? (column ? column.type === 'numeric' : true) : false,
+    };
+  });
+}
+
+/** The options a dialog field may offer. `volume` keeps counts and amounts only. */
+export function optionsForKind(
+  options: readonly ColumnOption[],
+  kind: DialogColumnKind = 'any'
+): ColumnOption[] {
+  return kind === 'volume' ? options.filter(option => option.numeric) : [...options];
+}
+
+/** The label to show for a column name, falling back to the name itself. */
+export function labelFor(options: readonly ColumnOption[], name: string): string {
+  return options.find(option => option.name === name)?.label ?? name;
+}
+
+/** The plain sentence for a picker that has nothing to offer. */
+export function emptyColumnsMessage(kind: DialogColumnKind, loading: boolean, hasColumns: boolean) {
+  if (loading) return 'Loading columns…';
+  if (!hasColumns) return 'Open a dataset to choose columns.';
+  if (kind === 'volume') {
+    return 'This file has no numeric volume or spend questions. Share of wallet needs a count or an amount for each brand.';
+  }
+  return 'This file has no questions this can use.';
+}

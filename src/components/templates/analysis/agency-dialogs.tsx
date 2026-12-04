@@ -36,24 +36,34 @@ import {
   openSurveyTechniqueReport,
   techniqueRun,
 } from '@/lib/survey-technique-report';
+import {
+  emptyColumnsMessage,
+  labelFor,
+  optionsForKind,
+  type ColumnOption,
+  type DialogColumnKind,
+} from '@/lib/dialog-columns';
 import { WORKSPACE_DATASET_REQUIRED } from '@/lib/workspace-dataset';
 import { useWorkspaceDataset } from '@/hooks/use-workspace-dataset';
 
 /** The dataset every dialog here runs on: the project's active one, from any page. */
 function useWorkspaceColumns() {
-  const { datasetId, columns, loadingColumns } = useWorkspaceDataset();
-  return { datasetId, columns, loadingColumns };
+  const { datasetId, columns, options, loadingColumns } = useWorkspaceDataset();
+  return { datasetId, columns, options, loadingColumns };
 }
 
 function ColumnSelect({
   value,
   onValueChange,
   columns,
+  options,
   emptyLabel = 'Select',
 }: {
   value: string;
   onValueChange: (value: string) => void;
   columns: string[];
+  /** Question labels for the columns. Without them the column names show. */
+  options?: ColumnOption[];
   emptyLabel?: string;
 }) {
   return (
@@ -68,7 +78,7 @@ function ColumnSelect({
         <SelectItem value="__none__">{emptyLabel}</SelectItem>
         {columns.map(column => (
           <SelectItem key={column} value={column}>
-            {column}
+            {options ? labelFor(options, column) : column}
           </SelectItem>
         ))}
       </SelectContent>
@@ -388,13 +398,19 @@ function MultiColumnPicker({
   value,
   onChange,
   columns,
+  options,
+  kind = 'any',
   loading = false,
 }: {
   value: string;
   onChange: (value: string) => void;
   columns: string[];
+  /** Question labels and kinds. Without them every column is offered by its name. */
+  options?: ColumnOption[];
+  kind?: DialogColumnKind;
   loading?: boolean;
 }) {
+  const offered = options ? optionsForKind(options, kind).map(option => option.name) : columns;
   const selected = new Set(
     value
       .split(',')
@@ -403,8 +419,8 @@ function MultiColumnPicker({
   );
   return (
     <div className="max-h-40 space-y-1 overflow-auto rounded-md border border-border p-2">
-      {columns.length ? (
-        columns.map(column => (
+      {offered.length ? (
+        offered.map(column => (
           <label key={column} className="flex items-center gap-2 text-sm">
             <Checkbox
               checked={selected.has(column)}
@@ -412,15 +428,15 @@ function MultiColumnPicker({
                 const next = new Set(selected);
                 if (checked === true) next.add(column);
                 else next.delete(column);
-                onChange(columns.filter(name => next.has(name)).join(', '));
+                onChange(offered.filter(name => next.has(name)).join(', '));
               }}
             />
-            {column}
+            {options ? labelFor(options, column) : column}
           </label>
         ))
       ) : (
         <p className="text-xs text-muted-foreground">
-          {loading ? 'Loading columns…' : 'Open a dataset to choose columns.'}
+          {emptyColumnsMessage(kind, loading, columns.length > 0)}
         </p>
       )}
     </div>
@@ -441,6 +457,8 @@ function TechniqueColumnDialog({
     key: string;
     label: string;
     multi?: boolean;
+    /** Only counts and amounts are offered, never coded choices. */
+    kind?: DialogColumnKind;
     numeric?: boolean;
     /** Free text (a point on the map), not a column. */
     text?: boolean;
@@ -452,7 +470,7 @@ function TechniqueColumnDialog({
   }[];
   children: ReactNode;
 }) {
-  const { datasetId, columns, loadingColumns } = useWorkspaceColumns();
+  const { datasetId, columns, options, loadingColumns } = useWorkspaceColumns();
   const [values, setValues] = useState<Record<string, string>>({});
   return (
     <AgencyDialog
@@ -534,6 +552,8 @@ function TechniqueColumnDialog({
                 value={values[field.key] || ''}
                 onChange={next => setValues(v => ({ ...v, [field.key]: next }))}
                 columns={columns}
+                options={options}
+                kind={field.kind}
                 loading={loadingColumns}
               />
             ) : field.numeric ? (
@@ -548,6 +568,7 @@ function TechniqueColumnDialog({
                 value={values[field.key] || ''}
                 onValueChange={next => setValues(v => ({ ...v, [field.key]: next }))}
                 columns={columns}
+                options={options}
               />
             )}
           </div>
@@ -660,7 +681,7 @@ export const NpsDialog = ({ children }: { children: ReactNode }) => (
   </TechniqueColumnDialog>
 );
 export function CalibratedPurchaseIntentDialog({ children }: { children: ReactNode }) {
-  const { datasetId, columns, loadingColumns } = useWorkspaceColumns();
+  const { datasetId, columns, options, loadingColumns } = useWorkspaceColumns();
   const [picked, setPicked] = useState('');
   const [group, setGroup] = useState('');
   const [rows, setRows] = useState<CalibrationRow[]>([]);
@@ -731,6 +752,7 @@ export function CalibratedPurchaseIntentDialog({ children }: { children: ReactNo
               if (nextFirst !== first) void loadAnswers(nextFirst);
             }}
             columns={columns}
+            options={options}
             loading={loadingColumns}
           />
         </div>
@@ -740,6 +762,7 @@ export function CalibratedPurchaseIntentDialog({ children }: { children: ReactNo
             value={group}
             onValueChange={setGroup}
             columns={columns}
+            options={options}
             emptyLabel="No group"
           />
         </div>
@@ -797,7 +820,7 @@ export const ShareOfWalletDialog = ({ children }: { children: ReactNode }) => (
     path="share-of-wallet"
     analysisOp="share_of_wallet"
     fields={[
-      { key: 'columns', label: 'Volume by brand', multi: true },
+      { key: 'columns', label: 'Volume by brand', multi: true, kind: 'volume' },
       {
         key: 'method',
         label: 'How to share it out',

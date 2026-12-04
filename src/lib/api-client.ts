@@ -1054,7 +1054,13 @@ class ApiClient {
     getSchema: (datasetId: string) =>
       this.request<{
         dataset_id: string;
-        schema: { name: string; type: string; missing_count: number }[];
+        schema: {
+          name: string;
+          label?: string | null;
+          type: string;
+          measure?: string;
+          missing_count: number;
+        }[];
         n_rows: number;
         n_cols: number;
       }>(`/datasets/${datasetId}/schema`),
