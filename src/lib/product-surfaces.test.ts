@@ -13,7 +13,10 @@ const SURFACE_FILE = 'app/assistant/v2/product_surfaces.py';
 
 function surfaceSource(): string | null {
   const parent = path.dirname(REPO_ROOT);
-  const candidates = ['tensr-api-prep2', 'tensr-api', 'tensr-api-prep'].map(name =>
+  // tensr-web-prep pairs with tensr-api-prep, tensr-web-prep2 with tensr-api-prep2, so a
+  // loop checkout is never compared with another loop's API branch.
+  const paired = path.basename(REPO_ROOT).replace(/^tensr-web/, 'tensr-api');
+  const candidates = [paired, 'tensr-api-prep2', 'tensr-api', 'tensr-api-prep'].map(name =>
     path.join(parent, name, SURFACE_FILE)
   );
   const found = candidates.find(file => fs.existsSync(file));

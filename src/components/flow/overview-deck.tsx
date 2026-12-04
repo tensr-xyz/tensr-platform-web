@@ -1239,7 +1239,7 @@ export function OverviewDeck({
                         <span className="num">{formatCount(row.people)}</span>
                         {builtCopy?.export_id ? (
                           <span className={statusClass}>
-                            <button
+                            <Button
                               type="button"
                               className="deck-markets-link"
                               data-testid={`overview-deck-download-${row.value}`}
@@ -1249,11 +1249,11 @@ export function OverviewDeck({
                               }}
                             >
                               Done · Download
-                            </button>
+                            </Button>
                           </span>
                         ) : missed ? (
                           <span className={statusClass}>
-                            <button
+                            <Button
                               type="button"
                               className="deck-markets-link"
                               title={missed.reason || undefined}
@@ -1264,7 +1264,7 @@ export function OverviewDeck({
                               }}
                             >
                               Failed · Retry
-                            </button>
+                            </Button>
                           </span>
                         ) : (
                           <span className={statusClass}>{statusLabel}</span>

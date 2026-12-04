@@ -18117,7 +18117,7 @@ button.audience-op {
 
 .deck-markets-result-title {
   font-size: 13px;
-  font-weight: 600;
+  font-weight: var(--weight-medium);
   line-height: 16px;
   margin-bottom: 3px;
 }
