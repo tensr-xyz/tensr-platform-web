@@ -241,7 +241,7 @@ function AxisFrame({
           fill="#a1a1aa"
           style={{ fontSize: fontSize }}
         >
-          {truncateLabel(xAxisLabel, layout.density === 'comfortable' ? 48 : 32)}
+          {clipped(xAxisLabel, layout.density === 'comfortable' ? 48 : 32)}
         </text>
       ) : null}
 
@@ -254,7 +254,7 @@ function AxisFrame({
           style={{ fontSize }}
           transform={`rotate(-90 12 ${padT + plotH / 2})`}
         >
-          {truncateLabel(yAxisLabel, layout.density === 'comfortable' ? 40 : 28)}
+          {clipped(yAxisLabel, layout.density === 'comfortable' ? 40 : 28)}
         </text>
       ) : null}
     </g>
@@ -293,6 +293,21 @@ function MapFocus({
 }
 
 const MAP_FADED_OPACITY = 0.15;
+
+/**
+ * A label cut to fit. The full text stays one hover away (an SVG title), so a long answer or
+ * column name is never lost to the "…".
+ */
+function clipped(label: string, maxChars: number) {
+  const shown = truncateLabel(label, maxChars);
+  if (shown === String(label ?? '')) return shown;
+  return (
+    <>
+      <title>{label}</title>
+      {shown}
+    </>
+  );
+}
 
 function ChartTitle({ layout, title }: { layout: ChartLayout; title: string }) {
   const maxChars = Math.max(
@@ -745,7 +760,7 @@ function ChartBody({
                           fontWeight: focus === key ? 500 : 400,
                         }}
                       >
-                        {truncateLabel(name, legendMax)}
+                        {clipped(name, legendMax)}
                       </text>
                     </g>
                   );
@@ -1007,7 +1022,7 @@ function ChartBody({
                     fill={labelFill}
                     style={{ fontSize: layout.fontSize, fontWeight: isHighlight ? 600 : 450 }}
                   >
-                    {truncateLabel(cat, labelChars)}
+                    {clipped(cat, labelChars)}
                   </text>
                 ) : null}
               </g>
@@ -1027,7 +1042,7 @@ function ChartBody({
               <g key={ser.name} transform={`translate(0 ${si * (layout.fontSize + 4)})`}>
                 <rect width={8} height={8} fill={seriesFill[si % seriesFill.length]} rx={1} />
                 <text x={12} y={7} fill="#52525b" style={{ fontSize: layout.fontSize }}>
-                  {truncateLabel(ser.name, legendMax)}
+                  {clipped(ser.name, legendMax)}
                 </text>
               </g>
             ))}
@@ -1409,7 +1424,7 @@ function ChartBody({
               <g key={ser.name} transform={`translate(0 ${si * (layout.fontSize + 4)})`}>
                 <rect width={8} height={8} fill={seriesFill[si % seriesFill.length]} rx={1} />
                 <text x={12} y={7} fill="#52525b" style={{ fontSize: layout.fontSize }}>
-                  {truncateLabel(ser.name, legendMax)}
+                  {clipped(ser.name, legendMax)}
                 </text>
               </g>
             ))}
@@ -1488,7 +1503,13 @@ function ChartBody({
                 fill={seriesFill[0]}
                 fillOpacity={Math.max(0.35, 1 - i * (0.55 / Math.max(1, stages.length - 1)))}
                 rx={2}
-              />
+              >
+                <title>
+                  {step === null
+                    ? pointTip(stage, undefined, v, false)
+                    : `${pointTip(stage, undefined, v, false)} · ${formatPercentLabel(step)} of the step before`}
+                </title>
+              </rect>
               <text
                 x={padL - 8}
                 y={y + barH / 2 + layout.fontSize * 0.35}
@@ -1496,7 +1517,7 @@ function ChartBody({
                 fill="#52525b"
                 style={{ fontSize: layout.fontSize }}
               >
-                {truncateLabel(stage, labelChars)}
+                {clipped(stage, labelChars)}
               </text>
               {chart.data_labels !== false ? (
                 <text
@@ -1608,7 +1629,7 @@ function ChartBody({
             fill="#52525b"
             style={{ fontSize: layout.fontSize }}
           >
-            {truncateLabel(name, colChars)}
+            {clipped(name, colChars)}
           </text>
         ))}
         {chart.rows.map((rowLabel, ri) => (
@@ -1620,7 +1641,7 @@ function ChartBody({
               fill="#52525b"
               style={{ fontSize: layout.fontSize }}
             >
-              {truncateLabel(rowLabel, labelChars)}
+              {clipped(rowLabel, labelChars)}
             </text>
             {chart.columns.map((name, ci) => {
               const v = chart.values[ri]?.[ci] ?? 0;
@@ -1784,7 +1805,7 @@ function ChartBody({
                 fill="#3f3f46"
                 style={{ fontSize: layout.fontSize }}
               >
-                {truncateLabel(nameById.get(id) || id, labelChars)}
+                {clipped(nameById.get(id) || id, labelChars)}
               </text>
             </g>
           );
@@ -1898,7 +1919,7 @@ function ChartBody({
               fill="#52525b"
               style={{ fontSize: layout.fontSize }}
             >
-              {truncateLabel(period, 12)}
+              {clipped(period, 12)}
             </text>
           ) : null
         )}
@@ -1959,7 +1980,7 @@ function ChartBody({
                   fill="#3f3f46"
                   style={{ fontSize: layout.fontSize }}
                 >
-                  {truncateLabel(item.name, labelChars)}
+                  {clipped(item.name, labelChars)}
                 </text>
               ) : null}
             </g>
@@ -2064,7 +2085,7 @@ function ChartBody({
           fill="#3f3f46"
           style={{ fontSize: layout.fontSize, fontWeight: 600 }}
         >
-          {truncateLabel(a.label, comfortable ? 28 : 20)}
+          {clipped(a.label, comfortable ? 28 : 20)}
         </text>
         <text
           x={px(b.cx)}
@@ -2073,7 +2094,7 @@ function ChartBody({
           fill="#3f3f46"
           style={{ fontSize: layout.fontSize, fontWeight: 600 }}
         >
-          {truncateLabel(b.label, comfortable ? 28 : 20)}
+          {clipped(b.label, comfortable ? 28 : 20)}
         </text>
         <text
           x={W / 2}
@@ -2193,7 +2214,7 @@ function ChartBody({
                 fill="#3f3f46"
                 style={{ fontSize: layout.fontSize }}
               >
-                {truncateLabel(n.label, labelChars)}
+                {clipped(n.label, labelChars)}
               </text>
             </g>
           );
@@ -2275,7 +2296,11 @@ function ChartBody({
       >
         <ChartTitle layout={layout} title={chart.title} />
         {slices.map((slice, i) =>
-          slice.d ? <path key={`${slice.label}-${i}`} d={slice.d} fill={slice.fill} /> : null
+          slice.d ? (
+            <path key={`${slice.label}-${i}`} d={slice.d} fill={slice.fill}>
+              <title>{pointTip(slice.label, undefined, chart.values[i] ?? 0, false)}</title>
+            </path>
+          ) : null
         )}
         {showLabels
           ? slices.map((slice, i) =>
@@ -2307,7 +2332,7 @@ function ChartBody({
               >
                 <rect width={8} height={8} fill={slice.fill} rx={1} />
                 <text x={12} y={7} fill="#52525b" style={{ fontSize: layout.fontSize }}>
-                  {truncateLabel(slice.label, legendMax)}
+                  {clipped(slice.label, legendMax)}
                 </text>
               </g>
             ))}

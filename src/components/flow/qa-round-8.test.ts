@@ -5,6 +5,7 @@ import {
   liveOfTotalLabel,
   loadProjectTables,
   numberTables,
+  mergeTableLists,
   projectTableRows,
   projectTablesPath,
   savedTableTotal,
@@ -199,5 +200,45 @@ describe('QA round 8: stack scale check', () => {
       '4': '2',
       '5': '1',
     });
+  });
+});
+
+describe('a saved table is listed once per run id', () => {
+  const row = (id: string, datasetId: string, extra = {}) => ({
+    id,
+    label: id,
+    datasetId,
+    filename: '',
+    number: 0,
+    ...extra,
+  });
+
+  it.each([
+    [[row('a', 'd1')], [row('a', '')], 1],
+    [[row('a', 'd1'), row('b', 'd1')], [row('b', 'd2'), row('c', 'd2')], 3],
+    [[], [row('x', 'd1'), row('x', 'd1'), row('y', 'd1')], 2],
+    [[row('r', 'old'), row('r', 'new')], [], 1],
+  ])('merges project and file lists without repeats (%#)', (project, file, count) => {
+    const merged = mergeTableLists(project, file);
+    const ids = merged.map(table => table.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toHaveLength(count);
+  });
+
+  it('keeps the file name and T number only one list had', () => {
+    const [merged] = mergeTableLists(
+      [row('a', '', { number: 0 })],
+      [row('a', 'd9', { filename: 'wave.sav', number: 4 })]
+    );
+    expect(merged).toMatchObject({ datasetId: 'd9', filename: 'wave.sav', number: 4 });
+  });
+
+  it('counts a run id once when one page names it for two files', () => {
+    const listed = projectTableRows([
+      { spec_id: 'same', dataset_id: 'a' },
+      { spec_id: 'same', dataset_id: 'b' },
+      { spec_id: 'other', dataset_id: 'b' },
+    ]);
+    expect(listed.map(table => table.id)).toEqual(['same', 'other']);
   });
 });
