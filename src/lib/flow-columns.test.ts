@@ -893,4 +893,34 @@ describe('TEN-41 person-facing labels', () => {
     // Non-period tilde stems stay (item ~ question), aside from survey codes.
     expect(cleanPersonLabel('Golf ~ Personal interests (I1)')).toBe('Golf ~ Personal interests');
   });
+
+  it('opens the Themes screen on the newest main-theme column', () => {
+    const { defaultThemeColumn } = jest.requireActual('./flow-columns');
+    // Both roles present: the main theme wins, and the later question wins.
+    expect(
+      defaultThemeColumn([
+        { name: 'a_themes', label: 'A themes (all mentioned)', coded_multi: true },
+        { name: 'a_themes_main', label: 'A themes (main theme)' },
+        { name: 'region', label: 'Region' },
+        { name: 'b_first_theme', label: 'B first theme' },
+        { name: 'b_codes', label: 'B themes', coded_multi: true },
+      ])
+    ).toBe('b_first_theme');
+    // Only an all-mentioned column: open on it rather than an empty pane.
+    expect(
+      defaultThemeColumn([
+        { name: 'region', label: 'Region' },
+        { name: 'why_themes', label: 'Why themes', coded_multi: true },
+      ])
+    ).toBe('why_themes');
+    // A role label alone marks the main theme.
+    expect(
+      defaultThemeColumn([
+        { name: 'x_codes', label: 'X themes (all mentioned)', coded_multi: true },
+        { name: 'x_main', label: 'X themes (main theme)', source_text_column: 'x' },
+      ])
+    ).toBe('x_main');
+    // No coded open end: nothing to open.
+    expect(defaultThemeColumn([{ name: 'region', label: 'Region' }])).toBe('');
+  });
 });

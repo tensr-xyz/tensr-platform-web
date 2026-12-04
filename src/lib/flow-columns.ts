@@ -761,6 +761,27 @@ export function themeColumns(
     });
 }
 
+/**
+ * The theme column the Themes screen opens on when none was chosen: the newest
+ * main-theme column (one theme per answer, so a plain frequency table), else the
+ * newest coded column of any kind. Empty when the file has no coded open end.
+ */
+export function defaultThemeColumn(
+  columns: Array<
+    Pick<
+      FlowColumn,
+      'name' | 'label' | 'source_text_column' | 'coded_multi' | 'multi_response' | 'codeframe'
+    >
+  >
+): string {
+  const coded = columns.filter(column => isCodedOpenEndColumn(column));
+  const isMain = (column: (typeof coded)[number]) =>
+    isMainThemeColumnName(column.name) || /\(main theme\)\s*$/i.test(String(column.label || ''));
+  const main = coded.filter(isMain);
+  const pick = main.length ? main : coded;
+  return pick.length ? pick[pick.length - 1].name : '';
+}
+
 /** True when a short integer run may be shown as a rating scale pill. */
 function looksLikeRatingScale(
   column: FlowColumn,

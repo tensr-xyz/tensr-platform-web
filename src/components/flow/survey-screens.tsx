@@ -53,6 +53,7 @@ import {
   pickerColumns,
   questionnaireOutline,
   tableStubPickerOptions,
+  defaultThemeColumn,
   themeColumns,
   type FlowColumn,
   type OutlineQuestion,
@@ -948,6 +949,14 @@ export function ThemesPanel({
         setColumnsReady(true);
       });
   }, [datasetId]);
+  // Open on the main-theme frequency table instead of an empty "Choose a theme" pane.
+  const defaultedFor = useRef('');
+  useEffect(() => {
+    if (!columnsReady || stub || !datasetId || defaultedFor.current === datasetId) return;
+    defaultedFor.current = datasetId;
+    const first = defaultThemeColumn(columns);
+    if (first) setStub(first);
+  }, [columnsReady, columns, stub, datasetId]);
   const stubColumn = columns.find(column => column.name === stub);
   const themes = themeColumns(columns);
   const stubLabel = themes.find(item => item.value === stub)?.label || stubColumn?.label || stub;
