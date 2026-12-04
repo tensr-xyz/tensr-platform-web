@@ -23,7 +23,11 @@ import { useWorkspaceDataset } from '@/hooks/use-workspace-dataset';
 import {
   builderColumns,
   defaultChartWeight,
+  metadataLabels,
   orderColumnsForChart,
+  weightChoicesFor,
+  yesNoColumnsFromMetadata,
+  type ChartMetadata,
 } from '@/lib/chart-builder-columns';
 import { openAnalysisResultTab } from '@/lib/open-analysis-result-tab';
 import { chartBuilderParameters } from '@/lib/chart-builder-parameters';
@@ -41,16 +45,40 @@ import { ApiRequestError } from '@/lib/api-error';
 type Props = { children: ReactNode; chartMenuName?: string };
 
 export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Props) {
-  const { datasetId, columns: columnNames, tab: sheetTab, tabName } = useWorkspaceDataset();
+  const {
+    datasetId,
+    columns: columnNames,
+    options: columnLabelOptions,
+    tab: sheetTab,
+    tabName,
+  } = useWorkspaceDataset();
   const kind = PALETTE_MENU_TO_KIND[chartMenuName];
+  const [meta, setMeta] = useState<{ datasetId: string; data: ChartMetadata } | null>(null);
+  const metadata = meta && meta.datasetId === datasetId ? meta.data : null;
+  const labels = useMemo(() => {
+    const merged = metadataLabels(metadata);
+    for (const option of columnLabelOptions ?? []) {
+      if (option.label && option.label !== option.name) merged.set(option.name, option.label);
+    }
+    return merged;
+  }, [metadata, columnLabelOptions]);
+  const flagged = useMemo(() => yesNoColumnsFromMetadata(metadata), [metadata]);
   const columns = useMemo(
     () =>
       orderColumnsForChart(
         kind,
-        builderColumns(columnNames, sheetTab?.data?.initialColumns),
-        sheetTab?.data?.initialData as Record<string, unknown>[] | undefined
+        builderColumns(columnNames, sheetTab?.data?.initialColumns, labels),
+        sheetTab?.data?.initialData as Record<string, unknown>[] | undefined,
+        flagged
       ),
-    [columnNames, kind, sheetTab?.data?.initialColumns, sheetTab?.data?.initialData]
+    [
+      columnNames,
+      kind,
+      labels,
+      flagged,
+      sheetTab?.data?.initialColumns,
+      sheetTab?.data?.initialData,
+    ]
   );
   const [xCol, setXCol] = useState('');
   const [yCol, setYCol] = useState('');
@@ -76,6 +104,7 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
       .getMetadata(datasetId)
       .then(meta => {
         if (cancelled) return;
+        setMeta({ datasetId, data: meta as ChartMetadata });
         if (weightTouchedRef.current) return;
         setWeightCol(defaultChartWeight(meta.active_weight_column));
       })
@@ -85,13 +114,11 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
     };
   }, [datasetId]);
 
-  const weightChoices = useMemo(
-    () =>
-      weightCol !== '__none__' && !columns.some(c => c.id === weightCol)
-        ? [...columns, { id: weightCol, header: weightCol }]
-        : columns,
-    [columns, weightCol]
-  );
+  const weightChoices = useMemo(() => {
+    const offered = weightChoicesFor(columns, metadata, metadata?.active_weight_column, labels);
+    if (weightCol === '__none__' || offered.some(c => c.id === weightCol)) return offered;
+    return [...offered, { id: weightCol, header: labels.get(weightCol) || weightCol }];
+  }, [columns, metadata, labels, weightCol]);
   const roles = chartColumnRoles(kind);
   const needsLabel = Boolean(roles.label);
 

@@ -956,6 +956,17 @@ class ApiClient {
       this.request<{
         dataset_id: string;
         active_weight_column?: string | null;
+        weight_columns?: string[] | null;
+        columns?: {
+          name: string;
+          label?: string | null;
+          value_labels?: Record<string, unknown> | null;
+          binary_dichotomy?: boolean | null;
+        }[];
+        multiple_response_sets?: {
+          type?: string | null;
+          columns?: (string | { column?: string | null })[] | null;
+        }[];
         operation_list?: { schema_version?: number; ops?: unknown[] } | null;
       }>(`/datasets/${datasetId}/metadata`),
 
