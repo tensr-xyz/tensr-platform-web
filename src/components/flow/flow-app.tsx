@@ -143,6 +143,7 @@ import {
 import { withCurrentVersion } from '@/lib/current-version';
 import {
   codingDerivedDatasetIdFromToolResults,
+  segmentVersionFromToolResults,
   toolResultsSavedWorkingVersion,
   weightingDerivedDatasetIdFromToolResults,
 } from '@/lib/adopt-derived-dataset';
@@ -3237,6 +3238,29 @@ function ChatScreen({
             method: 'PATCH',
             body: JSON.stringify({ active_dataset_id: weightedId }),
           }).then(() => onChanged?.());
+          return;
+        }
+      }
+      // A segmentation saved its membership as a variable in a new version. Put that version
+      // in use so Tables and Details list it, and offer Undo to go back to the file before.
+      const segment = segmentVersionFromToolResults(result.tool_results);
+      if (segment && project?.id) {
+        const previousId = project.active_dataset_id || datasetId || '';
+        if (segment.datasetId !== previousId) {
+          void flowJson(`/api/projects/${project.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ active_dataset_id: segment.datasetId }),
+          }).then(() => {
+            showDatasetVersionUndoToast({
+              projectId: project.id,
+              previousDatasetId: previousId,
+              currentDatasetId: segment.datasetId,
+              title: `Now working in the file with ${segment.column}`,
+              description: 'Tables and Details list it. Undo goes back to the file before.',
+              onRestored: () => onChanged?.(),
+            });
+            onChanged?.();
+          });
           return;
         }
       }

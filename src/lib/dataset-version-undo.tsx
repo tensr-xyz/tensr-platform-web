@@ -60,6 +60,7 @@ export function showDatasetVersionUndoToast(opts: {
   previousDatasetId: string;
   currentDatasetId?: string;
   title?: string;
+  description?: string;
   onRestored?: (datasetId: string) => void;
 }): void {
   const previous = opts.previousDatasetId.trim();
@@ -67,7 +68,7 @@ export function showDatasetVersionUndoToast(opts: {
   if (!opts.projectId || !previous || (current && previous === current)) return;
   toast({
     title: opts.title || 'Saved as a new version',
-    description: 'Undo returns this project to the previous version.',
+    description: opts.description || 'Undo returns this project to the previous version.',
     duration: 12_000,
     action: (
       <ToastAction

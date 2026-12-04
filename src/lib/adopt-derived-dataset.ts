@@ -195,6 +195,51 @@ export function weightingDerivedDatasetIdFromToolResults(
   return latest;
 }
 
+/**
+ * A segmentation that saved its membership as a variable. The variable lives in a new working
+ * version of the file; return it so the project can switch to it and tables can use it.
+ */
+export function segmentVersionFromToolResults(
+  toolResults:
+    | Array<{
+        name?: string;
+        result?: Record<string, unknown> | null;
+        derived_dataset_id?: string;
+        saved_dataset_id?: string;
+      }>
+    | undefined
+): { datasetId: string; column: string } | null {
+  let latest: { datasetId: string; column: string } | null = null;
+  for (const entry of toolResults ?? []) {
+    const result = entry.result;
+    if (!result || typeof result !== 'object' || result.ok === false) continue;
+    const nested =
+      result.result && typeof result.result === 'object'
+        ? (result.result as Record<string, unknown>)
+        : null;
+    for (const bag of [nested, result]) {
+      if (!bag) continue;
+      const column = String(bag.saved_column || '').trim();
+      const segmented = Boolean(
+        bag.segment_dataset_id || bag.cluster_sizes || bag.segment_labels || bag.class_size_rows
+      );
+      const id = String(
+        bag.segment_dataset_id ||
+          bag.saved_dataset_id ||
+          bag.derived_dataset_id ||
+          result.derived_dataset_id ||
+          entry.derived_dataset_id ||
+          ''
+      ).trim();
+      if (column && id && segmented) {
+        latest = { datasetId: id, column };
+        break;
+      }
+    }
+  }
+  return latest;
+}
+
 export function derivedDatasetFromToolResults(
   toolResults: Array<{ name?: string; result?: Record<string, unknown> | null }> | undefined
 ): DerivedDatasetPayload | null {
