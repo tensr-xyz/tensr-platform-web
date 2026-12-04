@@ -55,6 +55,15 @@ describe('TEN-277: a queued run that is still building or has failed', () => {
 
   it.each([
     [{ progress_message: '12 of 28 tables' }, '12 of 28 tables'],
+    [{ progress_message: 'Scanning 48 of 155 questions' }, 'Scanning 48 of 155 questions'],
+    [
+      { progress_message: 'Checking 12 of 36 strongest answers' },
+      'Checking 12 of 36 strongest answers',
+    ],
+    [
+      { progress_message: '  Scanning 3 of 40 questions  ', tables_done: 1, tables_total: 2 },
+      'Scanning 3 of 40 questions',
+    ],
     [{ tables_done: 3, tables_total: 9 }, '3 of 9 tables'],
     [{ tables_done: 50, tables_total: 4 }, '4 of 4 tables'],
     [{}, ''],
