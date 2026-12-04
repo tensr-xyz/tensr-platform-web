@@ -30,7 +30,7 @@ function firstSentence(text: string): string {
   return match ? match[1] : trimmed;
 }
 
-function warnChecks(checks: string[] | undefined): string[] {
+export function warnChecks(checks: string[] | undefined): string[] {
   return (checks || [])
     .map(check => clean(check))
     .filter(Boolean)

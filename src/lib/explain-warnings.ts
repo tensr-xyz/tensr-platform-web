@@ -1,3 +1,4 @@
+import { warnChecks } from '@/lib/explain-this';
 import { tensrApiUrl } from '@/lib/tensr-api-url';
 
 /** One warning chip or structured warning for Explain this / Explain all (TEN-174). */
@@ -90,4 +91,34 @@ export async function explainWarnings(
     throw new Error(text || `Explain warnings failed (${res.status})`);
   }
   return (await res.json()) as ExplainWarningsResponse;
+}
+
+/**
+ * One line per warning for the card list on an output (Paper TEN-174 · Warnings as cards).
+ * Flagged chips win; with none flagged, the check lines that read as cautions (low base, few
+ * answers, outliers …) count. Repeats (ignoring case and spacing) merge.
+ */
+export function warningLines(input: {
+  checkItems?: Array<{ label: string; warn?: boolean }>;
+  checks?: string[];
+}): string[] {
+  const flagged = (input.checkItems || []).filter(item => item.warn).map(item => item.label);
+  const source = flagged.length ? flagged : warnChecks(input.checks);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of source) {
+    const line = String(raw || '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const key = line.toLowerCase();
+    if (!line || seen.has(key)) continue;
+    seen.add(key);
+    out.push(line);
+  }
+  return out;
+}
+
+/** The plain count under the panel title: "1 warning on this output". */
+export function warningCountLabel(count: number): string {
+  return `${count} warning${count === 1 ? '' : 's'} on this output`;
 }
