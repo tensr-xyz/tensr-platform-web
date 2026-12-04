@@ -123,6 +123,8 @@ export type RunAgentLoopParams = {
   /** A model and effort picked for this turn; the server ignores unlisted values. */
   model?: string | null;
   effort?: string | null;
+  /** The output open beside the chat. An empty object clears what an earlier turn sent. */
+  openTableSpec?: Record<string, unknown> | null;
   sessionId?: string | null;
   resume?: boolean;
   approvedBatch?: { batch: unknown; mac: string } | null;
@@ -206,6 +208,7 @@ export async function runAgentLoop(params: RunAgentLoopParams): Promise<AgentLoo
           outputStyle: params.outputStyle ?? null,
           model: params.model ?? null,
           effort: params.effort ?? null,
+          openTableSpec: params.openTableSpec ?? null,
           sessionId: liveSessionId,
           resume: params.resume,
           approvedBatch: params.approvedBatch,

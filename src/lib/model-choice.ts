@@ -88,9 +88,11 @@ export function sentContextLabels(fileName: string | null | undefined): string[]
 export function sentWithLabels(
   fileName: string | null | undefined,
   choices: ModelChoices | null,
-  pick: { model?: string | null; effort?: string | null }
+  pick: { model?: string | null; effort?: string | null },
+  openOutput?: string | null
 ): string[] {
   const labels = sentContextLabels(fileName);
+  if (openOutput) labels.push(openOutput);
   if (hasModelChoice(choices)) labels.push(modelButtonLabel(choices, pick));
   return labels;
 }
