@@ -42,6 +42,7 @@ import { SidePanel } from '@/components/flow/side-panel';
 import { sourceVersionTitle } from '@/components/flow/version-title';
 import { formatStat } from '@/lib/number-format';
 import { loadProjectTables, numberTables } from '@/components/flow/project-tables';
+import { unmatchedQuestionsNotice } from '@/lib/unmatched-questions-notice';
 import { isNonAnswerTheme } from '@/components/flow/coding-review-data';
 import {
   isAdminField,
@@ -2348,6 +2349,7 @@ export function TablesBuilder({
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [railReady, setRailReady] = useState(false);
+  const [unmatchedQuestions, setUnmatchedQuestions] = useState<string[]>([]);
   const [opening, setOpening] = useState(false);
   const [view, setView] = useState<'table' | 'chart'>('table');
   const [summaryBusy, setSummaryBusy] = useState(false);
@@ -2364,7 +2366,18 @@ export function TablesBuilder({
       return;
     }
     setRailReady(false);
+    setUnmatchedQuestions([]);
     let live = true;
+    // Questions a carry-over could not find in this version (a new wave, applied labels, a re-rake).
+    void fetchDatasetTableList<{ saved_work_unmatched?: string[] }>(queryClient, datasetId)
+      .then(page => {
+        if (live) {
+          setUnmatchedQuestions(
+            Array.isArray(page.saved_work_unmatched) ? page.saved_work_unmatched : []
+          );
+        }
+      })
+      .catch(() => {});
     // A table picked on another file opens once that file is the one showing.
     let pendingOpen = '';
     try {
@@ -3182,10 +3195,17 @@ export function TablesBuilder({
   );
   const baseLine = baseCopy.line;
   const totalBase = baseCopy.foot;
+  const unmatchedNotice = unmatchedQuestionsNotice(unmatchedQuestions);
 
   return (
     <div className="flow-split tables-board">
       <aside className="tables-rail">
+        {unmatchedNotice ? (
+          <div className="tables-rail-notice" role="status">
+            <strong>{unmatchedNotice.title}</strong>
+            <span>{unmatchedNotice.detail}</span>
+          </div>
+        ) : null}
         <div className="tables-rail-head">
           <span>Tables</span>
           <span>{railReady ? activeSpecs.length : ''}</span>

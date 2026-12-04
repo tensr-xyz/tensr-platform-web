@@ -1402,6 +1402,26 @@ body:has(.flow) [data-radix-popper-content-wrapper],
   padding: 8px 8px 4px;
 }
 
+.tables-rail-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 10px;
+  border: 1px solid #ead3a8;
+  border-radius: var(--radius-sm);
+  background: #fbf3e6;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.tables-rail-notice strong {
+  color: var(--color-ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+
 .tables-rail-hint {
   margin: 0;
   padding: 6px 12px;
