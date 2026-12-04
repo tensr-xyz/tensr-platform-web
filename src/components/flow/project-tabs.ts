@@ -6,7 +6,6 @@ export const PROJECT_TABS = [
   ['responses', 'Responses'],
   ['tables', 'Tables'],
   ['report', 'Report'],
-  ['asker-questions', 'Asker questions'],
   ['apps', 'Apps'],
 ] as const;
 
@@ -14,7 +13,7 @@ export type ProjectTabKey = (typeof PROJECT_TABS)[number][0];
 
 const TAB_KEYS = new Set<string>(PROJECT_TABS.map(([key]) => key));
 
-/** Askers only see the ask workspace (Chat). Owners/editors also get Asker questions. */
+/** Askers only see the ask workspace (Chat). */
 export function tabsForRole(
   role: string | null | undefined
 ): readonly (typeof PROJECT_TABS)[number][] {

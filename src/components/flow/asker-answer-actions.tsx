@@ -28,6 +28,9 @@ export function AskerAnswerActions({
   tables,
   runId,
   projectId,
+  sessionId,
+  alreadyAsked = false,
+  onAsked,
   facts,
   setStatus,
 }: {
@@ -37,10 +40,16 @@ export function AskerAnswerActions({
   tables: RunTable[];
   runId?: string;
   projectId?: string;
+  /** The chat the answer is in. "Ask owner to check" flags this chat for the owner. */
+  sessionId?: string | null;
+  /** The chat was already flagged, for example before the page was reloaded. */
+  alreadyAsked?: boolean;
+  onAsked?: () => void;
   facts: readonly (readonly [string, string])[];
   setStatus: (text: string) => void;
 }) {
   const [askedOwner, setAskedOwner] = useState(false);
+  const flagged = askedOwner || alreadyAsked;
   const [workedOutOpen, setWorkedOutOpen] = useState(false);
   const shown = askerFactsShown(facts);
   const hasTable = tables.length > 0;
@@ -64,16 +73,19 @@ export function AskerAnswerActions({
   };
 
   const askOwner = () => {
-    if (!projectId) return;
-    void flowJson(`/api/projects/${projectId}/asker-log/request-check`, {
+    if (!projectId || !sessionId) return;
+    void flowJson(`/api/projects/${projectId}/sessions/${sessionId}/ask-owner-to-check`, {
       method: 'POST',
       body: '{}',
     })
       .then(() => {
         setAskedOwner(true);
+        onAsked?.();
         setStatus('Sent to the owner to check.');
       })
-      .catch(() => setStatus('Could not ask the owner to check that answer.'));
+      .catch(err =>
+        setStatus(err instanceof Error && err.message ? err.message : 'Could not ask the owner.')
+      );
   };
 
   return (
@@ -113,12 +125,12 @@ export function AskerAnswerActions({
         <Button
           className="flow-btn"
           type="button"
-          disabled={askedOwner || !projectId}
+          disabled={flagged || !projectId || !sessionId}
           onClick={askOwner}
         >
           Ask owner to check
         </Button>
-        {askedOwner ? <span className="flow-muted">Not checked yet</span> : null}
+        {flagged ? <span className="flow-muted">Not checked yet</span> : null}
       </div>
       {workedOutOpen ? (
         <div className="asker-chips" aria-label="How this answer was worked out">

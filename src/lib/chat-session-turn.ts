@@ -1,6 +1,12 @@
 import {
   CONTINUING_TURN_ANSWER,
   EMPTY_TURN_ANSWER,
+  UNFINISHED_TURN_ANSWER,
+  isDeferredResultProse,
+  isInvalidContractLead,
+  isToolsRanDenial,
+  outputCardReady,
+  readableTurnAnswer,
   resultLead,
 } from '@/components/flow/chat-output';
 import type { AgentLoopResponse } from '@/lib/run-agent-loop';
@@ -51,14 +57,54 @@ function turnHasAnswer(turn: StoredChatTurn): boolean {
   return true;
 }
 
+/** A short saved reply that is only a placeholder, never a lead (TEN-277). */
+function isStubReply(text: string): boolean {
+  const stored = text.trim();
+  if (!stored) return true;
+  if (stored === EMPTY_TURN_ANSWER || stored === CONTINUING_TURN_ANSWER) return true;
+  if (stored.length > 200) return false;
+  return isInvalidContractLead(stored);
+}
+
 /**
- * Text shown when reopening a chat. Prefer the stored reply; if it was lost,
- * use the result lead so a finished analysis is not "did not finish".
+ * A turn that ended with no answer a reader could use: still running, failed, or only a
+ * stub, with no table or card on it. It offers no next steps (TEN-277).
+ */
+export function turnEndedWithoutAnswer(turn: {
+  status?: string;
+  answer_markdown?: string;
+  tool_results?: AgentLoopResponse['tool_results'];
+}): boolean {
+  if (turn.status === 'continuing' || turn.status === 'error' || turn.status === 'timeout') {
+    return true;
+  }
+  if (
+    outputCardReady(turn, false) ||
+    turnHasFinishedAnalysis({ tool_results: turn.tool_results })
+  ) {
+    return false;
+  }
+  const shown = readableTurnAnswer(
+    turn.status,
+    turn.answer_markdown || '',
+    turn.tool_results
+  ).trim();
+  if (!shown) return true;
+  if (shown === EMPTY_TURN_ANSWER || shown === CONTINUING_TURN_ANSWER) return true;
+  if (shown === UNFINISHED_TURN_ANSWER) return true;
+  if (isDeferredResultProse(shown) || isToolsRanDenial(shown)) return true;
+  return /model call failed|this turn stopped/i.test(shown);
+}
+
+/**
+ * Text shown when reopening a chat. Prefer the stored reply; if it was lost or is only a
+ * placeholder ("The results are ready."), use the result lead so a finished analysis is
+ * not "did not finish" and not a bare stub.
  */
 export function restoredChatAnswer(turn: StoredChatTurn | undefined): string {
   if (!turn) return '';
   const stored = (turn.answer || '').trim();
-  if (stored && stored !== EMPTY_TURN_ANSWER) return stored;
+  if (stored && !isStubReply(stored)) return stored;
   const salvaged = resultLead(stored || '', turn.tool_results).trim();
   if (salvaged) return salvaged;
   if (stored) return stored;

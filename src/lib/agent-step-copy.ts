@@ -11,12 +11,14 @@ const HIDDEN = new Set([
   'resume',
   'tool',
   'continuing',
+  // TEN-277: "Still working…" is the run's status line, never one of its steps.
+  'keepalive',
   'ask user',
   'ask_user',
 ]);
 
 const FILLER =
-  /^(warming up|thinking…|thinking\.\.\.|continuing this turn|running finish|running get result|running set requirements|running warming)$/i;
+  /^(still working…|still working\.\.\.|warming up|thinking…|thinking\.\.\.|continuing this turn|running finish|running get result|running set requirements|running warming)$/i;
 
 const PLAIN: Record<string, string> = {
   'run analysis': 'Ran the analysis',

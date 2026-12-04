@@ -39,7 +39,15 @@ describe('visibleAgentStep', () => {
     );
   });
 
-  it('TEN-277: keeps Still working… while a hop is alive', () => {
-    expect(visibleAgentStep('keepalive', 'Still working…')).toBe('Still working…');
-  });
+  it.each([
+    ['keepalive', 'Still working…'],
+    ['keepalive', 'Still working...'],
+    ['', 'Still working…'],
+    ['progress', 'still working…'],
+  ])(
+    'TEN-277: %j / %j is the status of a live run, never a step it took (so it cannot stay in the step list after the answer lands)',
+    (step, message) => {
+      expect(visibleAgentStep(step, message)).toBeNull();
+    }
+  );
 });

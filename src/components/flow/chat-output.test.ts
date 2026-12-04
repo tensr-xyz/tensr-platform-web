@@ -11,6 +11,7 @@ import {
   hasSummaryTable,
   analysisFailureMessage,
   isAnalysisPending,
+  pendingAnalysisKind,
   outputCardReady,
   outputKind,
   restoreListBreaks,
@@ -1129,6 +1130,47 @@ describe('chat output panel', () => {
     ];
     expect(isAnalysisPending(landed)).toBe(false);
     expect(outputCardReady({ status: 'ok', tool_results: landed }, false)).toBe(true);
+  });
+
+  it.each([
+    ['standout_stats', 'standout'],
+    ['banner_table', 'table'],
+    ['batch_tables', 'table'],
+  ])('TEN-269: a pending %s run is named as %s for the Building card', (procedure, kind) => {
+    const pending = [
+      {
+        ok: true,
+        procedure,
+        run_id: 'run-x',
+        summary: { pending: true },
+        result: { ok: true, pending: true, status: 'pending', run_id: 'run-x' },
+      },
+    ];
+    expect(pendingAnalysisKind(pending)).toBe(kind);
+  });
+
+  it('TEN-269: nothing pending, a finished scan or a failed run names no kind', () => {
+    expect(pendingAnalysisKind(undefined)).toBe('');
+    expect(
+      pendingAnalysisKind([
+        {
+          ok: true,
+          procedure: 'standout_stats',
+          summary: { pending: true, themes: [{ theme: 'Media', stats: [{ index: 200 }] }] },
+          result: { ok: true, pending: true, status: 'pending' },
+        },
+      ])
+    ).toBe('');
+    expect(
+      pendingAnalysisKind([
+        {
+          ok: false,
+          procedure: 'standout_stats',
+          error: 'The worker timed out.',
+          result: { ok: false, status: 'failed' },
+        },
+      ])
+    ).toBe('');
   });
 
   it('TEN-269: failed standout surfaces the real reason for Retry', () => {

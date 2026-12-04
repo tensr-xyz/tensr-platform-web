@@ -1,4 +1,10 @@
-import { keepFirstSessionTitle, recentChatSessions, sortSessionsByRecency } from './chat-sessions';
+import {
+  askerShortName,
+  chatCheckNote,
+  keepFirstSessionTitle,
+  recentChatSessions,
+  sortSessionsByRecency,
+} from './chat-sessions';
 
 describe('chat session rails', () => {
   it('keeps the first question when a follow-up lands', () => {
@@ -44,5 +50,30 @@ describe('chat session rails', () => {
       'sess-3',
       'sess-2',
     ]);
+  });
+});
+
+describe('chat flagged for the owner', () => {
+  it.each([
+    ['Priya Shah', 'Priya S.'],
+    ['  tom   reid  ', 'tom r.'.replace('r.', 'R.')],
+    ['Mary Anne van der Berg', 'Mary B.'],
+    ['Cher', 'Cher'],
+    ['', ''],
+    [undefined, ''],
+  ])('shortens %p to %p', (name, expected) => {
+    expect(askerShortName(name)).toBe(expected);
+  });
+
+  it('names who asked, or just says it was asked, and says nothing for other chats', () => {
+    expect(chatCheckNote({ check_requested: true, check_requested_by: 'Priya Shah' })).toBe(
+      'Priya S. asked you to check'
+    );
+    expect(chatCheckNote({ check_requested: true, check_requested_by: 'Wu Lei' })).toBe(
+      'Wu L. asked you to check'
+    );
+    expect(chatCheckNote({ check_requested: true })).toBe('Asked you to check');
+    expect(chatCheckNote({ check_requested: false, check_requested_by: 'Priya Shah' })).toBe('');
+    expect(chatCheckNote({})).toBe('');
   });
 });

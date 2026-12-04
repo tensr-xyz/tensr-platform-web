@@ -30,6 +30,7 @@ function renderShare(ui: ReactElement) {
 describe('ShareDialog', () => {
   beforeEach(() => {
     clearSessionMe();
+    window.HTMLElement.prototype.scrollIntoView = jest.fn();
   });
 
   it('shows Anyone with the link and Share one output only', async () => {
@@ -358,5 +359,80 @@ describe('ShareDialog', () => {
     expect(dialog?.className).toMatch(/top-\[50%\]/);
     expect(dialog?.className).toMatch(/translate-x-\[-50%\]/);
     expect(dialog?.className).toMatch(/translate-y-\[-50%\]/);
+  });
+
+  it.each([
+    ['viewer', 'asker', 'Can ask'],
+    ['editor', 'asker', 'Can ask'],
+    ['asker', 'viewer', 'Can view'],
+  ])('changes an existing %s to %s from the people list', async (from, to, label) => {
+    const { flowJson } = jest.requireMock('@/lib/flow-api') as { flowJson: jest.Mock };
+    const calls: { path: string; init?: RequestInit }[] = [];
+    flowJson.mockImplementation((path: string, init?: RequestInit) => {
+      calls.push({ path, init });
+      if (path === '/api/me') return Promise.resolve({ active_organization: { id: 'org-1' } });
+      if (path.includes('/members') && path.includes('/projects/')) {
+        return Promise.resolve({
+          members: [
+            { user_id: 'owner-1', role: 'owner' },
+            { user_id: 'guest-1', role: from },
+          ],
+        });
+      }
+      if (path.includes('/organizations/') && path.includes('/members')) {
+        return Promise.resolve({
+          members: [
+            { user_id: 'owner-1', email: 'owner@example.com', display_name: 'Owner' },
+            { user_id: 'guest-1', email: 'guest@example.com', display_name: 'Guest' },
+          ],
+        });
+      }
+      if (path.includes('/organizations/')) return Promise.resolve({ invitations: [] });
+      if (path.includes('/shares')) return Promise.resolve({ shares: [] });
+      return Promise.resolve({});
+    });
+    renderShare(
+      <ShareDialog projectId="p1" projectName="Brand tracker" onClose={() => undefined} />
+    );
+    // The owner's role is fixed; everyone else has a role picker.
+    expect(await screen.findByRole('combobox', { name: 'Role for Guest' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Role for Owner' })).toBeNull();
+    fireEvent.click(screen.getByRole('combobox', { name: 'Role for Guest' }));
+    fireEvent.click(await screen.findByRole('option', { name: label, hidden: true }));
+    await waitFor(() => {
+      const change = calls.find(
+        call => call.path === '/api/projects/p1/members' && call.init?.method === 'POST'
+      );
+      expect(change).toBeTruthy();
+      expect(JSON.parse(String(change?.init?.body))).toEqual({ user_id: 'guest-1', role: to });
+    });
+  });
+
+  it('puts the old role back and says why when the change is refused', async () => {
+    const { flowJson } = jest.requireMock('@/lib/flow-api') as { flowJson: jest.Mock };
+    flowJson.mockImplementation((path: string, init?: RequestInit) => {
+      if (path === '/api/me') return Promise.resolve({ active_organization: { id: 'org-1' } });
+      if (path === '/api/projects/p1/members' && init?.method === 'POST') {
+        return Promise.reject(new Error('Only the owner can change roles.'));
+      }
+      if (path.includes('/members') && path.includes('/projects/')) {
+        return Promise.resolve({ members: [{ user_id: 'guest-1', role: 'viewer' }] });
+      }
+      if (path.includes('/organizations/') && path.includes('/members')) {
+        return Promise.resolve({
+          members: [{ user_id: 'guest-1', email: 'guest@example.com', display_name: 'Guest' }],
+        });
+      }
+      if (path.includes('/organizations/')) return Promise.resolve({ invitations: [] });
+      if (path.includes('/shares')) return Promise.resolve({ shares: [] });
+      return Promise.resolve({});
+    });
+    renderShare(
+      <ShareDialog projectId="p1" projectName="Brand tracker" onClose={() => undefined} />
+    );
+    fireEvent.click(await screen.findByRole('combobox', { name: 'Role for Guest' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Can ask', hidden: true }));
+    expect(await screen.findByText('Only the owner can change roles.')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Role for Guest' })).toHaveTextContent('Can view');
   });
 });

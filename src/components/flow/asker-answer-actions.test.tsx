@@ -148,15 +148,44 @@ describe('Can ask answer actions', () => {
     expect(screen.getByText(/project weight/)).toBeTruthy();
   });
 
-  it('asks the owner to check once, then shows it is not checked yet', async () => {
-    const { setStatus } = setup({ projectId: 'proj-77' });
+  it.each([
+    ['proj-77', 'chat-1'],
+    ['p2', '9f2c0d7e-aa11-4c1b'],
+    ['study', 'a'],
+  ])('flags the chat for the owner once (%s, %s)', async (projectId, sessionId) => {
+    const onAsked = jest.fn();
+    const { setStatus } = setup({ projectId, sessionId, onAsked });
     const button = screen.getByRole('button', { name: 'Ask owner to check' }) as HTMLButtonElement;
     fireEvent.click(button);
     await waitFor(() => expect(screen.getByText('Not checked yet')).toBeTruthy());
     expect((flowJson as jest.Mock).mock.calls[0][0]).toBe(
-      '/api/projects/proj-77/asker-log/request-check'
+      `/api/projects/${projectId}/sessions/${sessionId}/ask-owner-to-check`
     );
     expect(setStatus).toHaveBeenCalledWith('Sent to the owner to check.');
+    expect(onAsked).toHaveBeenCalledTimes(1);
     expect(button.disabled).toBe(true);
+  });
+
+  it('shows a chat that was already flagged as asked, without a second request', () => {
+    setup({ sessionId: 'chat-1', alreadyAsked: true });
+    expect(screen.getByText('Not checked yet')).toBeTruthy();
+    const button = screen.getByRole('button', { name: 'Ask owner to check' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(flowJson).not.toHaveBeenCalled();
+  });
+
+  it('cannot ask before the chat has a saved session', () => {
+    setup({ sessionId: null });
+    const button = screen.getByRole('button', { name: 'Ask owner to check' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+  });
+
+  it('says the plain reason when the owner could not be asked', async () => {
+    (flowJson as jest.Mock).mockRejectedValueOnce(new Error('That chat is not yours.'));
+    const { setStatus } = setup({ sessionId: 'chat-1' });
+    fireEvent.click(screen.getByRole('button', { name: 'Ask owner to check' }));
+    await waitFor(() => expect(setStatus).toHaveBeenLastCalledWith('That chat is not yours.'));
+    expect(screen.queryByText('Not checked yet')).toBeNull();
   });
 });

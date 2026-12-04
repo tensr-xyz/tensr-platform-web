@@ -17,6 +17,7 @@ import {
 import { livePublishMatches, publishLiveChatRun } from './chat-live-run';
 import { runAgentLoop } from '@/lib/run-agent-loop';
 import { flowJson } from '@/lib/flow-api';
+import { clearSessionMe } from '@/lib/session-me-cache';
 
 jest.mock('@/lib/flow-api', () => ({
   flowJson: jest.fn(() => Promise.resolve({ sessions: [] })),
@@ -425,4 +426,82 @@ describe('a clicked chat is never swapped for another one', () => {
     expect(result.current.sent).toBe('');
     expect(loads.every(id => id === remembered)).toBe(true);
   });
+});
+
+describe('a chat an asker flagged for the owner', () => {
+  const savedChat = {
+    session_id: 'x',
+    turns: [{ user: 'How many reach it?', answer: 'About a third.', tool_results: [] }],
+  };
+
+  beforeEach(() => clearSessionMe());
+
+  function mockProject(opts: { role: string; sessions: Record<string, unknown>[] }) {
+    const posts: string[] = [];
+    (flowJson as jest.Mock).mockImplementation((url: string, init?: { method?: string }) => {
+      if (init?.method === 'POST') {
+        posts.push(url);
+        return Promise.resolve({ ok: true });
+      }
+      if (url === '/api/me') return Promise.resolve({ user_id: 'me', user: { id: 'me' } });
+      if (url.endsWith('/members')) {
+        return Promise.resolve({ members: [{ user_id: 'me', role: opts.role }] });
+      }
+      if (/\/sessions\/[^/?]+$/.test(url)) return Promise.resolve(savedChat);
+      if (url.endsWith('/sessions')) return Promise.resolve({ sessions: opts.sessions });
+      return Promise.resolve({});
+    });
+    return posts;
+  }
+
+  function open(projectId: string, sessionId: string) {
+    window.sessionStorage.setItem(`tensr-open-chat:${projectId}`, sessionId);
+    renderThread(
+      <AgentThread
+        projectId={projectId}
+        datasetId="file"
+        columnNames={[]}
+        columnLabels={[]}
+        placeholder="Ask"
+        projectHref={`/flow/p/${projectId}`}
+      />
+    );
+  }
+
+  it.each([
+    ['owner', 'proj-owner-1', 'chat-a'],
+    ['editor', 'proj-editor-2', 'chat-bb'],
+    ['owner', 'proj-owner-3', 'c'],
+  ])('clears the marker when a %s opens it (%s)', async (role, projectId, sessionId) => {
+    const posts = mockProject({
+      role,
+      sessions: [{ session_id: sessionId, title: 'Q', check_requested: true }],
+    });
+    open(projectId, sessionId);
+    await waitFor(() =>
+      expect(posts).toEqual([`/api/projects/${projectId}/sessions/${sessionId}/check-seen`])
+    );
+  });
+
+  it.each([
+    ['asker', 'proj-asker-1', true],
+    ['viewer', 'proj-viewer-5', true],
+    ['owner', 'proj-owner-4', false],
+  ])(
+    'leaves the marker alone for a %s (%s), and for an owner opening an unflagged chat',
+    async (role, projectId, flagged) => {
+      const posts = mockProject({
+        role,
+        sessions: [{ session_id: 'chat-z', title: 'Q', check_requested: flagged }],
+      });
+      open(projectId, 'chat-z');
+      await waitFor(() =>
+        expect(
+          (flowJson as jest.Mock).mock.calls.some(call => /\/members$/.test(String(call[0])))
+        ).toBe(true)
+      );
+      await new Promise(resolve => setTimeout(resolve, 50));
+      expect(posts.filter(url => url.includes('check-seen'))).toHaveLength(0);
+    }
+  );
 });

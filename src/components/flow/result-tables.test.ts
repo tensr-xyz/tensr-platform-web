@@ -2609,10 +2609,11 @@ describe('funnelHeadline', () => {
     }
   });
 
-  it('TEN-276: a single clause the audience name carries is still hidden', () => {
+  it('TEN-276: a single clause is hidden only when it is the audience name itself', () => {
     const cases = [
       { audience_label: 'Senior leader', filter_text: 'Senior leader' },
-      { audience_label: 'Northland readers', filter_text: 'Market = Northland' },
+      { audience_label: 'Northland', filter_text: 'northland' },
+      { audience_label: 'Buyer  or Owner', filter_text: 'Buyer or Owner' },
     ];
     for (const sample of cases) {
       const view = resultViewFromToolResults({
@@ -2623,6 +2624,28 @@ describe('funnelHeadline', () => {
         row_filters: [{ column: 'segment', op: '=', value: '1' }],
       });
       expect(resultFootnote(view, '', 'Crosstab')).not.toContain('Filter:');
+    }
+  });
+
+  it('TEN-276: a name that shares a word with its definition still shows the definition', () => {
+    const cases = [
+      {
+        audience_label: 'UK senior managers and owners',
+        filter_text: 'Job level = Senior manager or Owner/partner',
+      },
+      { audience_label: 'Northland readers', filter_text: 'Market = Northland' },
+      { audience_label: 'Wealthy buyers', filter_text: 'Savings = US$3m+' },
+      { audience_label: 'Weekly readers', filter_text: 'Readership = Weekly' },
+    ];
+    for (const sample of cases) {
+      const view = resultViewFromToolResults({
+        audience_label: sample.audience_label,
+        audience_columns: ['segment'],
+        audience_filter: { column: 'segment', op: '=', value: '1' },
+        filter_text: sample.filter_text,
+        row_filters: [{ column: 'segment', op: '=', value: '1' }],
+      });
+      expect(resultFootnote(view, '', 'Crosstab')).toContain(`Filter: ${sample.filter_text}`);
     }
   });
 

@@ -380,6 +380,11 @@ function formatCount(value: number | undefined | null): string {
   return Math.round(value).toLocaleString('en-GB');
 }
 
+/** Shown when no PowerPoint template is set: never claim a template that is not there. */
+export const DEFAULT_LAYOUT_LABEL = 'Default layout';
+export const DEFAULT_LAYOUT_NOTE =
+  'Tensr\u2019s own slide layout with your report theme colours. Replace it to use a PowerPoint template.';
+
 /** The audience overview deck: template, slide list, low-base flags, saved as a recipe. */
 export function OverviewDeck({
   audience,
@@ -914,8 +919,14 @@ export function OverviewDeck({
         <div className="deck-setup-template">
           <div className="deck-template-thumb" aria-hidden />
           <div className="deck-setup-template-copy">
-            <p>{templateName || 'The template chosen on Deliverables'}</p>
-            {templateSummary ? <p className="flow-muted">{templateSummary}</p> : null}
+            <p>{templateName || DEFAULT_LAYOUT_LABEL}</p>
+            {templateName ? (
+              templateSummary ? (
+                <p className="flow-muted">{templateSummary}</p>
+              ) : null
+            ) : (
+              <p className="flow-muted">{DEFAULT_LAYOUT_NOTE}</p>
+            )}
           </div>
           {onReplaceTemplate ? (
             <Button type="button" className="flow-btn linkish" onClick={onReplaceTemplate}>
@@ -924,8 +935,9 @@ export function OverviewDeck({
           ) : null}
         </div>
         <p className="flow-muted">
-          Each slide uses the template&apos;s own layout and placeholders. Charts and tables stay
-          editable in PowerPoint.
+          {templateName
+            ? 'Each slide uses the template\u2019s own layout and placeholders. Charts and tables stay editable in PowerPoint.'
+            : 'Charts and tables stay editable in PowerPoint.'}
         </p>
       </section>
       <section className="deck-setup-section">

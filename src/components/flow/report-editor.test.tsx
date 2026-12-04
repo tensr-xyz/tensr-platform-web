@@ -802,6 +802,43 @@ describe('ReportEditor formatting', () => {
     expect(screen.queryByText('Loading pages…')).toBeNull();
   });
 
+  it.each([{ layout: /Headline \+ chart/i }, { layout: /^Blank$/i }, { layout: /Title page/i }])(
+    'saves the first page added to a report with no stored pages ($layout)',
+    async ({ layout }) => {
+      const puts: string[] = [];
+      mockedFlowJson.mockImplementation((async (
+        path: string,
+        init?: { method?: string; body?: string }
+      ) => {
+        if (init?.method === 'PUT') {
+          puts.push(String(init.body));
+          return { ok: true };
+        }
+        if (String(path).includes('/report/document')) {
+          return { ok: true, has_document: false, document: null };
+        }
+        return { ok: true };
+      }) as typeof flowJson);
+      renderEditor(<ReportEditor datasetId="ds-first-page" pins={[]} />);
+      const empty = await screen.findByTestId('report-editor-empty');
+      // Nothing is sent for the empty report itself.
+      await new Promise(resolve => setTimeout(resolve, 50));
+      expect(puts).toHaveLength(0);
+
+      fireEvent.click(within(empty).getByRole('button', { name: 'Add page' }));
+      fireEvent.click(await screen.findByRole('button', { name: layout }));
+      await waitFor(() => expect(puts.length).toBeGreaterThan(0), { timeout: 3000 });
+      expect(JSON.parse(puts[puts.length - 1]!).document.pages.length).toBeGreaterThan(0);
+      await waitFor(() => expect(screen.getByText('Saved')).toBeTruthy());
+
+      // A second edit on the same report saves too.
+      const before = puts.length;
+      fireEvent.click(screen.getByRole('button', { name: 'Add page' }));
+      fireEvent.click(await screen.findByRole('button', { name: /^Blank$/i }));
+      await waitFor(() => expect(puts.length).toBeGreaterThan(before), { timeout: 3000 });
+    }
+  );
+
   it('opens a layout picker on Add page and exposes report theme controls', async () => {
     renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
     expect(await screen.findByRole('toolbar', { name: 'Report formatting' })).toBeTruthy();

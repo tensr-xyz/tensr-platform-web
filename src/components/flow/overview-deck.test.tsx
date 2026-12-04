@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AnalysisResult } from './analysis-result';
 import {
   MarketDecksPanel,
+  DEFAULT_LAYOUT_LABEL,
+  DEFAULT_LAYOUT_NOTE,
   OverviewDeck,
   OVERVIEW_SLIDES,
   compareToFromChoice,
@@ -849,6 +851,51 @@ describe('the Index against picker and the single-deck card', () => {
       expect(screen.queryByText(/one per/i)).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: `Download ${name}` }));
       expect(onDownload).toHaveBeenCalledWith(expect.objectContaining({ export_id: 'e1' }));
+      unmount();
+    }
+  });
+  it('says Default layout and offers Replace when no template is set, for three audiences', () => {
+    for (const audience of ['Weekday readers', 'Segment Q', 'Total sample']) {
+      const onReplace = jest.fn();
+      const { unmount } = render(
+        <OverviewDeck
+          audience={audience}
+          slides={OVERVIEW_SLIDES}
+          templateSummary="9 layouts · theme colours found"
+          onReplaceTemplate={onReplace}
+          onBuild={async () => undefined}
+          onClose={() => undefined}
+        />
+      );
+      expect(screen.getByText(DEFAULT_LAYOUT_LABEL)).toBeTruthy();
+      expect(screen.getByText(DEFAULT_LAYOUT_NOTE)).toBeTruthy();
+      expect(screen.queryByText(/chosen on Deliverables/i)).toBeNull();
+      // A summary of a template that is not there is never shown.
+      expect(screen.queryByText('9 layouts · theme colours found')).toBeNull();
+      expect(screen.queryByText(/template.s own layout and placeholders/)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+      expect(onReplace).toHaveBeenCalledTimes(1);
+      unmount();
+    }
+  });
+
+  it('names the template when one is set, for three template names', () => {
+    for (const name of ['Client.potx', 'Sales_master_2026.potx', 'brand deck.pptx']) {
+      const { unmount } = render(
+        <OverviewDeck
+          audience="Readers"
+          slides={OVERVIEW_SLIDES}
+          templateName={name}
+          templateSummary="9 layouts · theme colours found"
+          onReplaceTemplate={() => undefined}
+          onBuild={async () => undefined}
+          onClose={() => undefined}
+        />
+      );
+      expect(screen.getByText(name)).toBeTruthy();
+      expect(screen.queryByText(DEFAULT_LAYOUT_LABEL)).toBeNull();
+      expect(screen.getByText('9 layouts · theme colours found')).toBeTruthy();
+      expect(screen.getByText(/template.s own layout and placeholders/)).toBeTruthy();
       unmount();
     }
   });

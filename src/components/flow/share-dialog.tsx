@@ -17,6 +17,7 @@ import {
 import { Skeleton, Switch } from '@/components/ui/rest';
 import { flowJson } from '@/lib/flow-api';
 import { ensureMe } from '@/hooks/api/use-project-data';
+import { projectQueryKeys } from '@/lib/project-query-cache';
 import { inviteCreatedToast, mapApiInvitation } from '@/lib/organization-invitations';
 import { publicShareEmbedSnippet, shareUsageLabel, type ShareUsage } from '@/lib/public-share';
 import { outputKindLabel, outputRuns, type OutputRun } from '@/components/flow/report-output-runs';
@@ -409,6 +410,32 @@ export function ShareDialog({
     const parts = text.split(/[^A-Za-z0-9]+/).filter(Boolean);
     return ((parts[0]?.[0] || '') + (parts[1]?.[0] || parts[0]?.[1] || '')).toUpperCase() || '?';
   };
+  const changeRole = (person: Person, value: string) => {
+    if (!value || value === person.role) return;
+    const previous = person.role;
+    setError('');
+    setPeople(current =>
+      (current || []).map(item =>
+        item.user_id === person.user_id ? { ...item, role: value } : item
+      )
+    );
+    void flowJson(`/api/projects/${projectId}/members`, {
+      method: 'POST',
+      body: JSON.stringify({ user_id: person.user_id, role: value }),
+    })
+      .then(() => {
+        setNote(`${person.name || 'That person'} is now ${roleName(value)}.`);
+        void queryClient.invalidateQueries({ queryKey: projectQueryKeys.members(projectId) });
+      })
+      .catch(err => {
+        setPeople(current =>
+          (current || []).map(item =>
+            item.user_id === person.user_id ? { ...item, role: previous } : item
+          )
+        );
+        setError(err instanceof Error ? err.message : 'Could not change that role');
+      });
+  };
   const roleName = (value?: string) => {
     if (value === 'asker') return 'Can ask';
     if (value === 'editor') return 'Can edit';
@@ -483,7 +510,21 @@ export function ShareDialog({
                     <strong>{person.name}</strong>
                     <span>{person.email}</span>
                   </span>
-                  <span className="share-person-role">{roleName(person.role)}</span>
+                  {person.role === 'owner' ? (
+                    <span className="share-person-role">{roleName(person.role)}</span>
+                  ) : (
+                    <ChoiceSelect
+                      className="share-role share-person-select"
+                      aria-label={`Role for ${person.name || person.email}`}
+                      value={person.role}
+                      onValueChange={value => changeRole(person, value)}
+                      options={[
+                        { value: 'editor', label: 'Can edit' },
+                        { value: 'asker', label: 'Can ask' },
+                        { value: 'viewer', label: 'Can view' },
+                      ]}
+                    />
+                  )}
                 </div>
               ))}
               {invites.map(inviteRow => (
