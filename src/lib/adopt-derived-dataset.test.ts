@@ -4,6 +4,7 @@ import {
   createdDatasetFromToolResults,
   derivedDatasetFromToolResults,
   derivedWorkspacePath,
+  editedVersionFromToolResults,
   segmentVersionFromToolResults,
   spreadsheetPatchFromDerivedDataset,
   toolResultsSavedWorkingVersion,
@@ -468,5 +469,63 @@ describe('segmentVersionFromToolResults', () => {
       ])
     ).toBeNull();
     expect(segmentVersionFromToolResults(undefined)).toBeNull();
+  });
+});
+
+describe('editedVersionFromToolResults', () => {
+  const edit = (operation: string, id: string, extra: Record<string, unknown> = {}) => ({
+    name: 'data_edit',
+    result: { ok: true, executed: true, operation, derived_dataset_id: id, ...extra },
+  });
+
+  it.each([
+    ['recode', 'v-recoded'],
+    ['label_edit', 'v-labels'],
+    ['compute', 'v-computed'],
+    ['create_variables', 'v-created'],
+    ['filter_from_answers', 'v-filter'],
+  ])('returns the saved version for a %s', (operation, id) => {
+    expect(editedVersionFromToolResults([edit(operation, id)])).toBe(id);
+  });
+
+  it('takes the latest edit in the turn', () => {
+    expect(editedVersionFromToolResults([edit('recode', 'first'), edit('compute', 'second')])).toBe(
+      'second'
+    );
+  });
+
+  it('reads a version that sits on the nested derived result', () => {
+    expect(
+      editedVersionFromToolResults([
+        {
+          name: 'data_edit',
+          result: {
+            ok: true,
+            executed: true,
+            operation: 'recode',
+            derived: { dataset_id: 'nested' },
+          },
+        },
+      ])
+    ).toBe('nested');
+  });
+
+  it.each([
+    ['a plan that was not run', { executed: false }],
+    ['a refused edit', { ok: false }],
+    ['an edit that asked not to change the sheet', { apply_to_ui: false }],
+    ['an operation that saves no version of the data', { operation: 'hide_questions' }],
+  ])('ignores %s', (_label, extra) => {
+    expect(editedVersionFromToolResults([edit('recode', 'v-x', extra)])).toBeNull();
+  });
+
+  it('ignores an analysis and an empty turn', () => {
+    expect(
+      editedVersionFromToolResults([
+        { name: 'run_analysis', result: { ok: true, executed: true, derived_dataset_id: 'v-a' } },
+      ])
+    ).toBeNull();
+    expect(editedVersionFromToolResults(undefined)).toBeNull();
+    expect(editedVersionFromToolResults([])).toBeNull();
   });
 });

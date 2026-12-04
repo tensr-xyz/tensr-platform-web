@@ -144,6 +144,7 @@ import {
 import { withCurrentVersion } from '@/lib/current-version';
 import {
   codingDerivedDatasetIdFromToolResults,
+  editedVersionFromToolResults,
   segmentVersionFromToolResults,
   toolResultsSavedWorkingVersion,
   weightingDerivedDatasetIdFromToolResults,
@@ -3260,6 +3261,30 @@ function ChatScreen({
           return;
         }
       }
+      // A recode, relabel or new variable saved a working version. Put it in use so Responses,
+      // Tables and Sources agree on one current file, and offer Undo to go back.
+      const editedId = editedVersionFromToolResults(result.tool_results);
+      if (editedId && project?.id) {
+        const previousId = project.active_dataset_id || datasetId || '';
+        if (editedId !== previousId) {
+          void flowJson(`/api/projects/${project.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ active_dataset_id: editedId }),
+          }).then(() => {
+            showDatasetVersionUndoToast({
+              projectId: project.id,
+              previousDatasetId: previousId,
+              currentDatasetId: editedId,
+              title: 'Now working in the edited file',
+              description:
+                'Responses, Tables and Sources use it. Undo goes back to the file before.',
+              onRestored: () => onChanged?.(),
+            });
+            onChanged?.();
+          });
+          return;
+        }
+      }
       // A rake / edit / stack saves a working version. Refresh so Sources lists it.
       if (toolResultsSavedWorkingVersion(result.tool_results)) onChanged?.();
     },
@@ -5897,6 +5922,10 @@ function TablesScreen({
 }) {
   const projectHighlight = useProjectHighlightAnswer(project?.id, project?.highlight);
   const [chosen, setChosen] = useState('');
+  const projectActiveId = project?.active_dataset_id || '';
+  // The project's current version is the one source of truth. A pick here lasts only until the
+  // current version changes (a save, an Undo, or a change on another page).
+  useEffect(() => setChosen(''), [project?.id, projectActiveId]);
   const [initialStub, setInitialStub] = useState('');
   const [initialBanner, setInitialBanner] = useState('');
   useEffect(() => {
