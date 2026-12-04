@@ -1345,6 +1345,27 @@ export function isAnalysisPending(results: ToolResult[] | undefined): boolean {
   });
 }
 
+/**
+ * What the open run is building, so the card names it: a whole-file scan is not "the table".
+ * '' when nothing is pending.
+ */
+export function pendingAnalysisKind(results: ToolResult[] | undefined): 'standout' | 'table' | '' {
+  for (const item of analysisItems(results)) {
+    if (!succeeded(item) || itemHasFinishedThemes(item)) continue;
+    const nested = item.result || {};
+    const summary = summaryOf(item);
+    const status = String(nested.status || '').toLowerCase();
+    const open =
+      summary.pending === true ||
+      nested.pending === true ||
+      status === 'pending' ||
+      status === 'running';
+    if (!open) continue;
+    return procedureOf(item) === 'standout_stats' ? 'standout' : 'table';
+  }
+  return '';
+}
+
 /** How far a building run is ("12 of 28 tables"), as the worker reported it; '' when unknown. */
 export function analysisProgressMessage(results: ToolResult[] | undefined): string {
   for (const item of analysisItems(results)) {

@@ -76,7 +76,9 @@ export function tableProgressCounts(
   return Number.isFinite(done) && Number.isFinite(total) && total > 0 ? { done, total } : null;
 }
 
-function formatElapsedHint(elapsedSec: number): string {
+function formatElapsedHint(elapsedSec: number, kind: 'table' | 'standout' = 'table'): string {
+  // A whole-file scan has no "usually under 30s": say what it is doing until it reports a count.
+  if (kind === 'standout') return `${elapsedSec}s · Scanning every question`;
   // Paper 14b / TEN-277: short hops say "usually under 30s"; a live run past that
   // stays "Still working…" with the step list — never "did not finish".
   const usual = elapsedSec < 20 ? 'usually under 30s' : 'Still working…';
@@ -88,12 +90,15 @@ export function BuildingTableCard({
   isStreaming,
   className,
   progress,
+  kind = 'table',
 }: {
   lines: string[];
   isStreaming: boolean;
   className?: string;
-  /** How far the worker is, as it reported it ("12 of 28 tables"). */
+  /** How far the worker is, as it reported it ("12 of 28 tables", "Scanning 48 of 155 questions"). */
   progress?: string;
+  /** What is being built; a whole-file scan is titled as one, never as "the table". */
+  kind?: 'table' | 'standout';
 }) {
   const [elapsedSec, setElapsedSec] = useState(0);
   useEffect(() => {
@@ -128,11 +133,14 @@ export function BuildingTableCard({
   const titleLine = lines.find(line =>
     /building the (?:table|standout)|standout stats/i.test(line)
   );
-  const title = titleLine
-    ? stripStepMarker(titleLine)
-    : lines.some(line => /standout/i.test(line))
+  const title =
+    kind === 'standout'
       ? 'Building standout stats'
-      : 'Building the table';
+      : titleLine
+        ? stripStepMarker(titleLine)
+        : lines.some(line => /standout/i.test(line))
+          ? 'Building standout stats'
+          : 'Building the table';
   const bodyLines = lines.filter(
     line => !/building the (?:table|standout)|standout stats/i.test(line)
   );
@@ -153,7 +161,7 @@ export function BuildingTableCard({
             ? `${progress.trim()} · ${elapsedSec}s${
                 secondsLeft !== null ? ` · about ${secondsLeft}s left` : ''
               }`
-            : formatElapsedHint(elapsedSec)}
+            : formatElapsedHint(elapsedSec, kind)}
         </p>
       </div>
       <div className="flex flex-col gap-2">

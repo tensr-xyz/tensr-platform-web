@@ -72,6 +72,7 @@ import {
   outputBaseClause,
   analysisFailureMessage,
   analysisProgressMessage,
+  pendingAnalysisKind,
   outputCardReady,
   outputChecks,
   hasSummaryTable,
@@ -2100,6 +2101,7 @@ export function AgentThreadColumn({
             (thread.lead && /x the average|× the average/i.test(thread.lead))
           );
           if (pendingScan && !answerLanded && !thread.plan) {
+            const kind = pendingAnalysisKind(thread.toolResults);
             const lines = thread.steps.length
               ? thread.steps
               : ['Building standout stats', 'Scanning questions across the file'];
@@ -2108,6 +2110,7 @@ export function AgentThreadColumn({
                 lines={lines}
                 isStreaming={thread.runBusy || pendingScan}
                 progress={analysisProgressMessage(thread.toolResults)}
+                kind={kind === 'standout' ? 'standout' : 'table'}
               />
             );
           }

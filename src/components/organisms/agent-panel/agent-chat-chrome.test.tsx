@@ -147,3 +147,41 @@ describe('TEN-277: time left for a building book', () => {
     spy.mockRestore();
   });
 });
+
+describe('TEN-269: a whole-file scan is named and counted, not "the table"', () => {
+  it.each([
+    ['Scanning 48 of 155 questions', '31%'],
+    ['Scanning 3 of 12 questions', '25%'],
+    ['Checking 12 of 36 strongest answers', '33%'],
+  ])('shows "%s" under a standout title', (progress, width) => {
+    const { container } = render(
+      <BuildingTableCard
+        lines={['Reading the request', 'Building the table']}
+        isStreaming
+        progress={progress}
+        kind="standout"
+      />
+    );
+    expect(screen.getByText('Building standout stats')).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(progress))).toBeInTheDocument();
+    expect(screen.queryByText(/usually under 30s/)).toBeNull();
+    const bar = container.querySelector('[style*="width"]') as HTMLElement;
+    expect(bar.style.width).toBe(width);
+  });
+
+  it.each([['Looking up variables'], ['Reading the request', 'Still working…'], ['Counting']])(
+    'says what it is doing, never "usually under 30s", before a count arrives (%#)',
+    (...lines) => {
+      render(<BuildingTableCard lines={lines} isStreaming progress="" kind="standout" />);
+      expect(screen.getByText(/Scanning every question/)).toBeInTheDocument();
+      expect(screen.queryByText(/usually under 30s/)).toBeNull();
+      expect(screen.queryByText('Building the table')).toBeNull();
+    }
+  );
+
+  it('keeps the table wording for a table build', () => {
+    render(<BuildingTableCard lines={['Looking up variables']} isStreaming progress="" />);
+    expect(screen.getByText('Building the table')).toBeInTheDocument();
+    expect(screen.getByText(/usually under 30s/)).toBeInTheDocument();
+  });
+});
