@@ -21541,3 +21541,28 @@ button.audience-op {
   box-shadow: none;
   font-size: inherit;
 }
+
+.stack-wording {
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.stack-wording-toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+
+.stack-wording-body ul {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+
+.stack-wording-body li {
+  padding: 2px 0;
+}

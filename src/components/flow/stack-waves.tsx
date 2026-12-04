@@ -19,8 +19,13 @@ import { moveDatasetToProject, type MovableDataset } from '@/components/flow/mov
 import { Checkbox } from '@/components/ui/checkbox';
 import { flowJson } from '@/lib/flow-api';
 import { respondentIdPair } from '@/components/flow/stack-respondent-id';
+import { labelPairs, questionWording, wordingRowIds } from '@/components/flow/stack-wording';
 
-export type WaveColumn = { name: string; value_labels?: Record<string, string> };
+export type WaveColumn = {
+  name: string;
+  label?: string | null;
+  value_labels?: Record<string, string>;
+};
 
 export type WaveDiff = {
   id: string;
@@ -482,6 +487,8 @@ export function StackWaves({
   const [choices, setChoices] = useState<Record<string, Decision>>({});
   const [recodeMaps, setRecodeMaps] = useState<RecodeMaps>({});
   const [showAll, setShowAll] = useState(false);
+  const [showPairs, setShowPairs] = useState(false);
+  const [wordingOpen, setWordingOpen] = useState<Record<string, boolean>>({});
   const [overlap, setOverlap] = useState<{ column: string | null; overlapping_ids: number } | null>(
     null
   );
@@ -674,7 +681,10 @@ export function StackWaves({
     ? flagged.map(row => (row.id === idPair.rowId ? { ...row, reason: idPair.reason } : row))
     : flagged;
   const counts = waveCounts(rows);
-  const visible = showAll ? rows : rows.filter(row => row.kind !== 'matched');
+  const wordingIds = wordingRowIds(rows, picked, columnsById, nameOf);
+  const visible = showAll
+    ? rows
+    : rows.filter(row => row.kind !== 'matched' || (showPairs && wordingIds.has(row.id)));
   const scaleKey = rows.map(row => `${row.id}:${(row.scaleFlip || []).join(',')}`).join('|');
   useEffect(() => {
     // Seed reverse-scale defaults so Stack together is never the silent choice for flagged columns.
@@ -896,7 +906,23 @@ export function StackWaves({
                     <TableRow key={row.id} data-kind={row.kind}>
                       <TableCell>{row.left}</TableCell>
                       <TableCell>{row.right}</TableCell>
-                      <TableCell>{row.reason}</TableCell>
+                      <TableCell>
+                        {row.reason}
+                        {wordingIds.has(row.id) || row.labelsDiffer ? (
+                          <WordingPairs
+                            column={row.left}
+                            open={Boolean(wordingOpen[row.id])}
+                            onToggle={() =>
+                              setWordingOpen(current => ({
+                                ...current,
+                                [row.id]: !current[row.id],
+                              }))
+                            }
+                            wording={questionWording(row.left, picked, columnsById, nameOf)}
+                            pairs={labelPairs(row.left, picked, columnsById, nameOf)}
+                          />
+                        ) : null}
+                      </TableCell>
                       <TableCell>
                         <ChoiceSelect
                           aria-label={`Decision for ${row.left} ${row.right}`}
@@ -1013,6 +1039,18 @@ export function StackWaves({
       )}
       {error ? <p className="flow-error">{error}</p> : null}
       <div className="stack-foot">
+        {ready && wordingIds.size && !showAll ? (
+          <Button
+            className="stack-show-all"
+            type="button"
+            aria-pressed={showPairs}
+            onClick={() => setShowPairs(current => !current)}
+          >
+            {showPairs
+              ? 'Hide matched questions'
+              : `Matched questions worded differently (${wordingIds.size})`}
+          </Button>
+        ) : null}
         {ready ? (
           <Button
             className="stack-show-all"
@@ -1038,5 +1076,58 @@ export function StackWaves({
         </Button>
       </div>
     </>
+  );
+}
+
+/** The original wording per file and the answer labels side by side, one click away. */
+function WordingPairs({
+  column,
+  open,
+  onToggle,
+  wording,
+  pairs,
+}: {
+  column: string;
+  open: boolean;
+  onToggle: () => void;
+  wording: ReturnType<typeof questionWording>;
+  pairs: ReturnType<typeof labelPairs>;
+}) {
+  if (!wording && !pairs.length) return null;
+  return (
+    <div className="stack-wording">
+      <Button
+        className="stack-wording-toggle"
+        type="button"
+        aria-expanded={open}
+        aria-label={`Wording of ${column} in each file`}
+        onClick={onToggle}
+      >
+        {open ? 'Hide wording' : 'Show wording'}
+      </Button>
+      {open ? (
+        <div className="stack-wording-body">
+          {wording ? (
+            <ul aria-label="Question wording">
+              {wording.map(item => (
+                <li key={item.fileId}>
+                  <span className="flow-muted">{item.fileName}</span> {item.text}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {pairs.length ? (
+            <ul aria-label="Answer labels">
+              {pairs.map(pair => (
+                <li key={pair.code}>
+                  <span className="flow-muted">{pair.code}</span>{' '}
+                  {pair.labels.map(item => item.text).join(' · ')}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
   );
 }
