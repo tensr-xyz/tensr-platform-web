@@ -15431,6 +15431,20 @@ body:has(.flow) :is([role='dialog'], [data-radix-popper-content-wrapper]) :where
   font-size: 12px;
 }
 
+.save-template-part-detail {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+}
+
+.new-project-copy-note {
+  margin: 0 0 6px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
 .save-template-done {
   margin: 0;
   padding: 12px 14px;

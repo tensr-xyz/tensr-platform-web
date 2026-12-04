@@ -18,6 +18,8 @@ export type ProjectStartOptions = {
   projects: ProjectStartOption[];
   templates: ProjectStartOption[];
   then_note: string;
+  /** Which projects the copy list holds, and why others are left out. */
+  projects_note?: string;
 };
 
 export const DEFAULT_THEN_NOTE =
@@ -50,6 +52,11 @@ export function partitionStartOptions(rows: ProjectStartOption[]): {
     projects: rows.filter(row => row.kind === 'project'),
     templates: rows.filter(row => row.kind === 'template'),
   };
+}
+
+/** The line under the copy list. Falls back to nothing when the server sent none. */
+export function copyListNote(note: string | null | undefined): string {
+  return (note || '').trim();
 }
 
 export function copySetupDisclosureLabel(count: number, open: boolean): string {
@@ -95,6 +102,8 @@ export type TemplatePart = {
   label: string;
   count: number;
   available: boolean;
+  /** One plain line saying what the count is counting. */
+  detail?: string;
 };
 
 export type TemplateContents = {
@@ -146,7 +155,10 @@ export function savedTemplateMessage(name: string, kept: string[]): string {
 }
 
 function joinList(items: string[]): string {
-  const lower = items.map(item => item.charAt(0).toLowerCase() + item.slice(1));
+  // Lower-case the first letter of a plain word, never an acronym such as "AI settings".
+  const lower = items.map(item =>
+    /^[A-Z]{2}/.test(item) ? item : item.charAt(0).toLowerCase() + item.slice(1)
+  );
   if (lower.length <= 1) return lower.join('');
   return `${lower.slice(0, -1).join(', ')} and ${lower[lower.length - 1]}`;
 }
