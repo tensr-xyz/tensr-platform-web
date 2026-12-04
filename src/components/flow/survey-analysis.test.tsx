@@ -314,4 +314,56 @@ describe('Analyse this survey', () => {
     expect(await screen.findByText(/did not finish for this file/)).toBeTruthy();
     expect(await screen.findByRole('button', { name: 'Run analysis' })).toBeTruthy();
   });
+  it.each([
+    ['banner_table', 'Building tables for 8 questions by 3 groups', 'Tables'],
+    ['key_findings', 'Building the table for finding 4 of 10', 'Key findings'],
+    ['run_data_quality_scan', 'Working on it', 'Data check'],
+  ])(
+    'keeps the steps on screen when a run stops at %s, with that step marked not finished',
+    async (current, message, _label) => {
+      serve({
+        proposal: proposalFor(['A', 'B'], ['G'], 800),
+        run: { status: 'pending', job_id: 'job-s' },
+        jobs: [
+          { status: 'running', current, message, partial: [] },
+          { status: 'failed', error: 'The analysis stopped before it finished. Run it again.' },
+        ],
+      });
+      render(
+        <SurveyAnalysisChat
+          datasetId="ds-stop"
+          fileName="f.csv"
+          projectHref="/flow/p/2"
+          onAsk={jest.fn()}
+        />
+      );
+      fireEvent.click(await screen.findByRole('button', { name: 'Run analysis' }));
+      expect(
+        await screen.findByText(/stopped before it finished/, {}, { timeout: 8000 })
+      ).toBeTruthy();
+      const steps = screen.getByRole('list', { name: 'Steps' });
+      expect(steps.querySelectorAll('[data-state="failed"]').length).toBe(1);
+      expect(steps.textContent).toContain('Did not finish');
+      expect(steps.querySelectorAll('[data-state="running"]').length).toBe(0);
+      expect(screen.getByRole('button', { name: 'Run analysis' })).toBeTruthy();
+    },
+    15000
+  );
+
+  it('keeps the steps in the form too when the run stops', async () => {
+    serve({
+      proposal: proposalFor(['A', 'B'], ['G'], 300),
+      run: { status: 'pending', job_id: 'job-d' },
+      jobs: [
+        { status: 'running', current: 'banner_table', partial: [] },
+        { status: 'failed', error: 'The analysis did not finish. Try again.' },
+      ],
+    });
+    render(<SurveyAnalysisDialog datasetId="ds-stop-d" open onOpenChange={() => undefined} />);
+    await screen.findAllByRole('checkbox');
+    fireEvent.click(screen.getByRole('button', { name: 'Run analysis' }));
+    expect(await screen.findByText(/did not finish/, {}, { timeout: 8000 })).toBeTruthy();
+    const steps = await screen.findByRole('list', { name: 'Steps' });
+    expect(steps.textContent).toContain('Did not finish');
+  }, 15000);
 });
