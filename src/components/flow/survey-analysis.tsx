@@ -394,7 +394,8 @@ export function SurveyAnalysisDialog({
         <div className="flow-modal-body survey-dialog-body">
           <DialogDescription id="survey-dialog-copy" className="survey-dialog-copy">
             One run: data check, tables, charts, open-end codes and a draft Report. Everything lands
-            in Report, editable and traceable to its table.
+            in Report, editable and traceable to its table. A Report that already has pages keeps
+            them; the key findings are added after them.
           </DialogDescription>
           {loading ? (
             <div className="survey-loading" aria-busy="true">
