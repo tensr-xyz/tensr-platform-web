@@ -6,11 +6,21 @@
 
 export type PickerOption = { value: string; label: string };
 
+/** How a viewer picks an answer. Buttons, tabs and slider take one answer at a time. */
+export type ChoiceStyle = 'dropdown' | 'listbox' | 'buttons' | 'tabs' | 'slider';
+
+const CHOICE_STYLES: readonly string[] = ['dropdown', 'listbox', 'buttons', 'tabs', 'slider'];
+
+export function choiceStyleOf(kind: unknown): ChoiceStyle {
+  const value = String(kind ?? '').trim();
+  return CHOICE_STYLES.includes(value) ? (value as ChoiceStyle) : 'dropdown';
+}
+
 export type PickerFilter = {
   column: string;
   label: string;
   /** What the API suggests: a small set is a drop-down, a longer one a list box. */
-  type: 'dropdown' | 'listbox' | 'date';
+  type: ChoiceStyle | 'date';
   options: PickerOption[];
   optionCount: number;
 };
@@ -23,7 +33,7 @@ export type PickerOptions = {
   weights: PickerWeight[];
 };
 
-export type FilterPick = { column: string; type: 'dropdown' | 'listbox' | 'date' };
+export type FilterPick = { column: string; type: ChoiceStyle | 'date' };
 
 export type PickerSelection = {
   /** Picked filters by column. */
@@ -49,7 +59,7 @@ export function normalizePickerOptions(raw: unknown): PickerOptions {
     const column = text(item.column);
     if (!column) continue;
     const kind = text(item.type);
-    const type = kind === 'date' ? 'date' : kind === 'listbox' ? 'listbox' : 'dropdown';
+    const type = kind === 'date' ? 'date' : choiceStyleOf(kind);
     const options: PickerOption[] = [];
     for (const option of Array.isArray(item.options) ? item.options : []) {
       if (!option || typeof option !== 'object') continue;
@@ -90,8 +100,10 @@ export function selectionFromControls(controls: unknown): PickerSelection {
     }
     const column = text(item.column);
     if (!column) continue;
-    if (type === 'dropdown' || type === 'listbox' || type === 'date') {
+    if (type === 'date') {
       selection.filters[column] = { column, type };
+    } else if (CHOICE_STYLES.includes(type)) {
+      selection.filters[column] = { column, type: choiceStyleOf(type) };
     }
   }
   return selection;
@@ -135,7 +147,7 @@ export function controlsFromSelection(
     const pick = selection.filters[filter.column];
     if (!pick) continue;
     const before = saved.get(filter.column);
-    const type = filter.type === 'date' ? 'date' : pick.type === 'listbox' ? 'listbox' : 'dropdown';
+    const type = filter.type === 'date' ? 'date' : choiceStyleOf(pick.type);
     const control: Record<string, unknown> = {
       ...(before && text(before.id) ? { id: text(before.id) } : {}),
       type,

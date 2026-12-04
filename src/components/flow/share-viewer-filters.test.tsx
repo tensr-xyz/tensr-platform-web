@@ -73,4 +73,57 @@ describe('ShareViewerFilters', () => {
     );
     expect(container).toBeEmptyDOMElement();
   });
+
+  const inline = (type: 'buttons' | 'tabs' | 'slider'): PublicViewerControl => ({
+    id: 'wave',
+    type,
+    column: 'wave',
+    label: 'Wave',
+    allLabel: '(All)',
+    multi: false,
+    options: [
+      { value: '1', label: 'W1' },
+      { value: '2', label: 'W2' },
+      { value: '3', label: 'W3' },
+    ],
+  });
+
+  it.each(['buttons', 'tabs'] as const)('%s pick one answer or All', type => {
+    const onChange = jest.fn();
+    render(
+      <ShareViewerFilters
+        controls={[inline(type)]}
+        values={{ wave: '2' }}
+        onChange={onChange}
+        onSaveView={jest.fn()}
+      />
+    );
+    const group = screen.getByRole(type === 'tabs' ? 'tablist' : 'group', { name: 'Wave' });
+    expect(group).toBeInTheDocument();
+    fireEvent.click(screen.getByRole(type === 'tabs' ? 'tab' : 'button', { name: 'W3' }));
+    expect(onChange).toHaveBeenLastCalledWith({ wave: '3' });
+    fireEvent.click(screen.getByRole(type === 'tabs' ? 'tab' : 'button', { name: 'All' }));
+    expect(onChange).toHaveBeenLastCalledWith({});
+    // Not a chip menu.
+    expect(screen.queryByRole('button', { name: 'Wave filter' })).toBeNull();
+  });
+
+  it('slider moves along All and each answer', () => {
+    const onChange = jest.fn();
+    render(
+      <ShareViewerFilters
+        controls={[inline('slider')]}
+        values={{ wave: '1' }}
+        onChange={onChange}
+        onSaveView={jest.fn()}
+      />
+    );
+    const slider = screen.getByRole('slider', { name: 'Wave' }) as HTMLInputElement;
+    expect(slider.value).toBe('1');
+    expect(slider).toHaveAttribute('aria-valuetext', 'W1');
+    fireEvent.change(slider, { target: { value: '3' } });
+    expect(onChange).toHaveBeenLastCalledWith({ wave: '3' });
+    fireEvent.change(slider, { target: { value: '0' } });
+    expect(onChange).toHaveBeenLastCalledWith({});
+  });
 });
