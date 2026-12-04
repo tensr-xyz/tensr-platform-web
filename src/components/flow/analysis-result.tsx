@@ -12,6 +12,7 @@ import { loadOutputPreferences, OUTPUT_PREFERENCES_EVENT } from '@/lib/output-pr
 import { exportTableAsImage } from '@/utils/table-export';
 import { appendResultToDeck, exportResultAsPptx } from '@/lib/output-pptx';
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
+import { dedupeSameFigures } from '@/lib/flow-result-charts';
 import { AgentInlineChart } from '@/components/organisms/agent-inline-chart';
 import { exportSvgElementAsPng } from '@/utils/chart-export';
 import { ExplainThisPanel } from '@/components/flow/explain-this-panel';
@@ -273,7 +274,7 @@ export function AnalysisResult({
       : turf
         ? tables.filter(table => !TURF_PANEL_TABLES.includes(String(table.title || '').trim()))
         : tables;
-  const shownCharts = held ? [] : charts;
+  const shownCharts = held ? [] : dedupeSameFigures(charts);
   const splitLead = leadText
     ? leadText
         .split(/\n\n+/)

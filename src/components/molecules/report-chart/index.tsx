@@ -627,6 +627,7 @@ function ChartBody({
             y: sy(p.y),
             r: pointRadius('weight' in p ? p.weight : undefined),
             text: 'label' in p && p.label ? p.label : '',
+            must: 'always_label' in p && p.always_label === true,
           })),
           {
             left: scatterLayout.padL,

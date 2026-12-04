@@ -402,39 +402,49 @@ function mapIdentity(chart: AnalysisReportChart): string {
   });
 }
 
+/**
+ * The same figures drawn twice are one chart, whatever each copy titled itself: a result that
+ * reaches a card or the report by two routes (the run and its stored copy) must not print twice.
+ * The weighted copy wins over a bare one.
+ */
+export function dedupeSameFigures(list: AnalysisReportChart[]): AnalysisReportChart[] {
+  const charts: AnalysisReportChart[] = [];
+  const seen = new Map<string, number>();
+  for (const chart of list) {
+    if (!chart || typeof chart !== 'object') continue;
+    const key = JSON.stringify({
+      kind: chart.kind,
+      title: 'title' in chart ? chartTitleKey(chart.title) : '',
+      categories: 'categories' in chart ? chart.categories : undefined,
+    });
+    const dataKey = JSON.stringify({ kind: chart.kind, data: chartDataKey(chart) });
+    const mapKey = mapIdentity(chart);
+    const prior = seen.get(key) ?? seen.get(dataKey) ?? (mapKey ? seen.get(mapKey) : undefined);
+    if (prior !== undefined) {
+      const oldTitle = 'title' in charts[prior] ? String(charts[prior].title || '') : '';
+      const newTitle = 'title' in chart ? String(chart.title || '') : '';
+      if (/^Weighted\s+/i.test(newTitle) && !/^Weighted\s+/i.test(oldTitle)) {
+        charts[prior] = chart;
+      }
+      continue;
+    }
+    seen.set(key, charts.length);
+    seen.set(dataKey, charts.length);
+    if (mapKey) seen.set(mapKey, charts.length);
+    charts.push(chart);
+  }
+  return charts;
+}
+
 /** Charts attached to tool results / stored runs for Flow cards. */
 export function chartsFromToolPayloads(results: unknown): AnalysisReportChart[] {
   const list = Array.isArray(results) ? results : results ? [results] : [];
-  const charts: AnalysisReportChart[] = [];
-  const seen = new Map<string, number>();
+  const found: AnalysisReportChart[] = [];
   for (const item of list) {
     const record = asRecord(item);
     if (!record) continue;
     const nested = asRecord(record.result);
-    for (const chart of [...chartsFromEnvelope(record), ...chartsFromEnvelope(nested)]) {
-      // The same figures drawn twice are one chart, whatever each copy titled itself: a result
-      // that reaches the card by two routes (the run and its stored copy) must not print twice.
-      const key = JSON.stringify({
-        kind: chart.kind,
-        title: 'title' in chart ? chartTitleKey(chart.title) : '',
-        categories: 'categories' in chart ? chart.categories : undefined,
-      });
-      const dataKey = JSON.stringify({ kind: chart.kind, data: chartDataKey(chart) });
-      const mapKey = mapIdentity(chart);
-      const prior = seen.get(key) ?? seen.get(dataKey) ?? (mapKey ? seen.get(mapKey) : undefined);
-      if (prior !== undefined) {
-        const oldTitle = 'title' in charts[prior] ? String(charts[prior].title || '') : '';
-        const newTitle = 'title' in chart ? String(chart.title || '') : '';
-        if (/^Weighted\s+/i.test(newTitle) && !/^Weighted\s+/i.test(oldTitle)) {
-          charts[prior] = chart;
-        }
-        continue;
-      }
-      seen.set(key, charts.length);
-      seen.set(dataKey, charts.length);
-      if (mapKey) seen.set(mapKey, charts.length);
-      charts.push(chart);
-    }
+    found.push(...chartsFromEnvelope(record), ...chartsFromEnvelope(nested));
   }
-  return charts;
+  return dedupeSameFigures(found);
 }

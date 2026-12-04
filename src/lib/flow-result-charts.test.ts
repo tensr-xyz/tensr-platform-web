@@ -2,6 +2,7 @@ import {
   chartFromBannerBook,
   chartFromFrequencyTables,
   chartsFromToolPayloads,
+  dedupeSameFigures,
 } from '@/lib/flow-result-charts';
 
 describe('flow result charts', () => {
@@ -411,5 +412,53 @@ describe('flow result charts', () => {
         { chart: { ...base('Dim 1', 'B'), title: 'Two', points: [{ x: 5, y: 9, group: 'B' }] } },
       ])
     ).toHaveLength(2);
+  });
+
+  it.each([
+    { rows: ['North', 'South', 'East'], cols: ['Price', 'Taste'], axis: '(84% of inertia)' },
+    { rows: ['A', 'B'], cols: ['Fast', 'Cheap', 'Near', 'Friendly'], axis: '(61% of inertia)' },
+    { rows: ['Under 35', '35-54', '55+', 'All'], cols: ['Stores'], axis: '(100% of inertia)' },
+  ])(
+    'a correspondence map reaching the report twice is drawn once ($rows.length rows)',
+    ({ rows, cols, axis }) => {
+      const map = (title: string, jitter: number) => ({
+        kind: 'scatter' as const,
+        title,
+        x_label: `Dimension 1 ${axis}`,
+        y_label: 'Dimension 2',
+        label_points: true,
+        points: [
+          ...rows.map((label, i) => ({
+            x: i + jitter,
+            y: 1 - i,
+            label,
+            group: 'Rows',
+            always_label: true,
+          })),
+          ...cols.map((label, i) => ({ x: -i - 1 + jitter, y: i, label, group: 'Columns' })),
+        ],
+      });
+      const once = dedupeSameFigures([map('Correspondence map', 0)]);
+      expect(once).toHaveLength(1);
+      expect(
+        dedupeSameFigures([map('Correspondence map', 0), map('Correspondence map', 0)])
+      ).toHaveLength(1);
+      expect(
+        dedupeSameFigures([map('Correspondence map', 0), map('Map of the answers', 0.0004)])
+      ).toHaveLength(1);
+    }
+  );
+
+  it('keeps different charts when deduping the same figures', () => {
+    const bar = {
+      kind: 'bar' as const,
+      title: 'Share',
+      x_label: 'Group',
+      y_label: 'Percent',
+      categories: ['A', 'B'],
+      values: [1, 2],
+    };
+    const other = { ...bar, title: 'Other share', categories: ['C', 'D'], values: [3, 4] };
+    expect(dedupeSameFigures([bar as never, other as never])).toHaveLength(2);
   });
 });

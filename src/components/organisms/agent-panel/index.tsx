@@ -67,6 +67,7 @@ import { dispatchApplyColumnFilters } from '@/lib/spreadsheet-commands';
 import { useAnalysisSetupStore } from '@/stores/analysis-setup-store';
 import { AgentInlineChart } from '@/components/organisms/agent-inline-chart';
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
+import { dedupeSameFigures } from '@/lib/flow-result-charts';
 import { chartFromAnalysisEnvelope } from '@/lib/agent-chart-from-dataset';
 import type {
   AgentAnalysisPlan,
@@ -294,7 +295,7 @@ function ChatMessageBody({
           ) : null}
         </div>
       ) : null}
-      {charts?.map((chart, i) => (
+      {(charts ? dedupeSameFigures(charts) : []).map((chart, i) => (
         <AgentInlineChart key={`${chart.kind}-${i}`} chart={chart} />
       ))}
       {fileDownloads?.map(file => (

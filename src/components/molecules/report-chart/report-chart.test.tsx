@@ -513,6 +513,52 @@ describe('ReportChart palette kinds', () => {
     });
   });
 
+  describe("TEN-168: the reader's own groups are never left off a crowded map", () => {
+    const crowded = [
+      { rows: ['18-34', '35-54', '55+'], options: 14, step: 0.02 },
+      { rows: ['North', 'South'], options: 20, step: 0.01 },
+      { rows: ['Loyal', 'Lapsed', 'New', 'Lost'], options: 9, step: 0.05 },
+    ];
+    it.each(crowded)('names every row point ($rows)', ({ rows, options, step }) => {
+      const points = [
+        ...rows.map((label, i) => ({
+          x: 0.1 + i * step,
+          y: 0.1 + i * step,
+          label,
+          group: 'Rows',
+          always_label: true,
+        })),
+        ...Array.from({ length: options }, (_, i) => ({
+          x: (i % 5) * step,
+          y: Math.floor(i / 5) * step,
+          label: `Reason number ${i + 1}`,
+          group: 'Reasons',
+        })),
+      ];
+      const { container } = render(
+        <ReportChart
+          chart={{
+            kind: 'scatter',
+            title: 'Correspondence map',
+            x_label: 'Dimension 1',
+            y_label: 'Dimension 2',
+            label_points: true,
+            points,
+          }}
+        />
+      );
+      const svg = container.querySelector('[data-chart-kind="scatter"]')!;
+      const shown = Array.from(svg.querySelectorAll('[data-point-label]')).map(node =>
+        node.getAttribute('data-point-label')
+      );
+      rows.forEach(name => expect(shown).toContain(name));
+      const spots = Array.from(svg.querySelectorAll('[data-point-label]')).map(
+        node => `${node.getAttribute('x')}|${node.getAttribute('y')}`
+      );
+      expect(new Set(spots).size).toBe(spots.length);
+    });
+  });
+
   describe('TEN-95: clicking a segment or a point focuses it on the map', () => {
     const segmentMaps: { name: string; groups: string[] }[] = [
       { name: 'two segments', groups: ['Loyal', 'Lapsed'] },
