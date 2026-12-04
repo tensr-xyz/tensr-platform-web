@@ -592,6 +592,12 @@ export async function streamAgentLoop(
       if (landed) return withVisibleAnswer(landed);
       const forced = { ...acc.result, status: 'ok' as const };
       const salvaged = readableTurnAnswer('ok', forced.answer_markdown || '', forced.tool_results);
+      // A turn that outlived every hop and every saved read with nothing landed and
+      // nothing building is over. "Still running, nothing reported" would sit there for
+      // ever, so say plainly that it did not produce a result (TEN-277).
+      if (turnOutlivedWithNothing(forced)) {
+        return { ...forced, answer_markdown: RUN_TOOK_TOO_LONG_ANSWER };
+      }
       return { ...forced, answer_markdown: salvaged };
     }
     handlers.onDelta?.('\n\n');
@@ -622,6 +628,40 @@ export async function streamAgentLoop(
   }
 
   return withVisibleAnswer(acc.result);
+}
+
+/** Plain copy once a turn has outlived every wait with no result and no run still building. */
+export const RUN_TOOK_TOO_LONG_ANSWER =
+  'This took much longer than it should and did not produce a table. Try it again, or narrow the audience or the questions.';
+
+function hasBuildingRun(result: AgentLoopResponse): boolean {
+  return (result.tool_results || []).some(item => {
+    const row = item as {
+      pending?: unknown;
+      status?: unknown;
+      result?: { pending?: unknown; status?: unknown } | null;
+    };
+    const status = String(row.status ?? row.result?.status ?? '').toLowerCase();
+    return (
+      row.pending === true ||
+      row.result?.pending === true ||
+      status === 'pending' ||
+      status === 'running'
+    );
+  });
+}
+
+function turnOutlivedWithNothing(result: AgentLoopResponse): boolean {
+  if (hasFinishedAnalysisResult(result) || hasBuildingRun(result)) return false;
+  // The text the server sent, not a lead rebuilt from a variable lookup: a lookup is not
+  // an answer.
+  const text = (result.answer_markdown || '').trim();
+  return (
+    !text ||
+    text === CONTINUING_TURN_ANSWER ||
+    text === EMPTY_TURN_ANSWER ||
+    /still running|nothing has been reported yet/i.test(text)
+  );
 }
 
 function hasFinishedAnalysisResult(result: AgentLoopResponse): boolean {

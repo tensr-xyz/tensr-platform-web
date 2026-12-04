@@ -2,7 +2,11 @@ import { TextDecoder, TextEncoder } from 'util';
 import posthog from 'posthog-js';
 import { ApiRequestError } from '@/lib/api-error';
 import { EMPTY_TURN_ANSWER } from '@/components/flow/chat-output';
-import { STREAM_QUIET_MS, streamAgentLoop } from '@/lib/stream-agent-loop';
+import {
+  RUN_TOOK_TOO_LONG_ANSWER,
+  STREAM_QUIET_MS,
+  streamAgentLoop,
+} from '@/lib/stream-agent-loop';
 
 Object.assign(global, { TextDecoder, TextEncoder });
 
@@ -325,7 +329,8 @@ describe('streamAgentLoop', () => {
     });
 
     expect(result.status).toBe('ok');
-    expect(result.answer_markdown).toBe(EMPTY_TURN_ANSWER);
+    // TEN-277: nothing landed and nothing is building, so the turn ends in plain words.
+    expect(result.answer_markdown).toBe(RUN_TOOK_TOO_LONG_ANSWER);
     expect(result.answer_markdown.trim()).not.toBe('');
   });
 
@@ -783,6 +788,58 @@ describe('streamAgentLoop', () => {
     expect(result.status).toBe('ok');
     expect(recover.mock.calls.length).toBeLessThanOrEqual(13);
   });
+
+  const continuingWith = (answer: string, toolResults: unknown[]) =>
+    (global.fetch as jest.Mock).mockImplementation(async () =>
+      sseFetchResponse(
+        `data: ${JSON.stringify({
+          type: 'result',
+          response: {
+            status: 'continuing',
+            mode: 'agent',
+            session_id: 'sess-dead',
+            answer_markdown: answer,
+            tool_results: toolResults,
+          },
+        })}\n\n`
+      )
+    );
+
+  it.each([
+    { answer: 'This turn is still running. Nothing has been reported yet.', tools: [] },
+    {
+      answer: 'This turn is still running. Nothing has been reported yet.',
+      tools: [{ procedure: 'search_variables', summary: { line: 'Found 3 matches' } }],
+    },
+    { answer: '', tools: [{ name: 'run_operations', ok: false, summary: { line: '' } }] },
+  ])(
+    'TEN-277: a turn that outlived every wait with nothing landed ends plainly, not on "still running" ($tools.length tool rows)',
+    async ({ answer, tools }) => {
+      continuingWith(answer, tools);
+      const recover = jest.fn(async () => null);
+      const result = await streamAgentLoop(
+        { message: 'Reach by title.', mode: 'agent', agentVersion: 'v2', sessionId: 'sess-dead' },
+        { recover, savedPollMs: 0 }
+      );
+      expect(result.answer_markdown).toBe(RUN_TOOK_TOO_LONG_ANSWER);
+      expect(result.answer_markdown).not.toMatch(/still running|nothing has been reported/i);
+    }
+  );
+
+  it.each([{ status: 'pending' }, { status: 'running' }])(
+    'TEN-277: a run still $status keeps the building state, never the ended copy',
+    async ({ status }) => {
+      continuingWith('This turn is still running. Nothing has been reported yet.', [
+        { procedure: 'banner_table', run_id: 'run-x', result: { status, pending: true } },
+      ]);
+      const recover = jest.fn(async () => null);
+      const result = await streamAgentLoop(
+        { message: 'Reach by title.', mode: 'agent', agentVersion: 'v2', sessionId: 'sess-dead' },
+        { recover, savedPollMs: 0 }
+      );
+      expect(result.answer_markdown).not.toBe(RUN_TOOK_TOO_LONG_ANSWER);
+    }
+  );
 
   it('reads the saved session when the stream stays quiet', async () => {
     jest.useFakeTimers();
