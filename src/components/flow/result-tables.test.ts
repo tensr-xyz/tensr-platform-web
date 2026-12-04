@@ -2578,6 +2578,54 @@ describe('funnelHeadline', () => {
     }
   });
 
+  it('TEN-276: the Filter line keeps every condition the audience name does not carry', () => {
+    const cases = [
+      {
+        audience_label: 'Northland, US$3m+ savings, US$100k+ trips budget',
+        filter_text: 'Market = Northland, Savings = US$3m+, Trips budget = US$100k+',
+        expect: 'Filter: Market = Northland, Savings = US$3m+, Trips budget = US$100k+',
+      },
+      {
+        audience_label: 'Senior leader',
+        filter_text: 'Market = Eastland, Senior leader',
+        expect: 'Filter: Market = Eastland, Senior leader',
+      },
+      {
+        audience_label: 'Buyer or Owner',
+        filter_text: 'Region = Metro, Wave = 2024, (Buyer or Owner)',
+        expect: 'Filter: Region = Metro, Wave = 2024, (Buyer or Owner)',
+      },
+    ];
+    for (const sample of cases) {
+      const view = resultViewFromToolResults({
+        audience_label: sample.audience_label,
+        audience_columns: ['segment'],
+        audience_filter: { column: 'segment', op: '=', value: '1' },
+        filter_text: sample.filter_text,
+        row_filters: [{ column: 'segment', op: '=', value: '1' }],
+      });
+      const foot = resultFootnote(view, '', 'Crosstab');
+      expect(foot).toContain(sample.expect);
+    }
+  });
+
+  it('TEN-276: a single clause the audience name carries is still hidden', () => {
+    const cases = [
+      { audience_label: 'Senior leader', filter_text: 'Senior leader' },
+      { audience_label: 'Northland readers', filter_text: 'Market = Northland' },
+    ];
+    for (const sample of cases) {
+      const view = resultViewFromToolResults({
+        audience_label: sample.audience_label,
+        audience_columns: ['segment'],
+        audience_filter: { column: 'segment', op: '=', value: '1' },
+        filter_text: sample.filter_text,
+        row_filters: [{ column: 'segment', op: '=', value: '1' }],
+      });
+      expect(resultFootnote(view, '', 'Crosstab')).not.toContain('Filter:');
+    }
+  });
+
   it('TEN-242: effective base is a whole count', () => {
     const cases = [
       { ess: 15272.7, n: 16800, expect: '15,273' },
