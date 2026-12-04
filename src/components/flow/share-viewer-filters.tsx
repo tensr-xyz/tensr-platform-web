@@ -62,8 +62,9 @@ function InlinePick({
     const index = sliderIndexForPick(control, raw);
     return (
       <div className="share-viewer-slider">
-        <input
+        <Input
           type="range"
+          className="h-auto w-full rounded-none border-0 bg-transparent p-0 px-0"
           min={0}
           max={stops.length - 1}
           step={1}
@@ -95,7 +96,7 @@ function InlinePick({
       {choices.map(choice => {
         const on = choice.value === current;
         return (
-          <button
+          <Button
             key={choice.value || '__all__'}
             type="button"
             role={tabs ? 'tab' : undefined}
@@ -106,7 +107,7 @@ function InlinePick({
             onClick={() => pick(choice.value)}
           >
             {choice.label}
-          </button>
+          </Button>
         );
       })}
     </div>

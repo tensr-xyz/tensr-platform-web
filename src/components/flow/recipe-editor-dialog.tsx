@@ -241,7 +241,7 @@ export function RecipeEditorDialog({
                 aria-labelledby="recipe-decimals-label"
               >
                 {DECIMAL_CHOICES.map(choice => (
-                  <button
+                  <Button
                     key={choice.label}
                     type="button"
                     className="recipe-editor-choice"
@@ -249,7 +249,7 @@ export function RecipeEditorDialog({
                     onClick={() => setDecimals(choice.value)}
                   >
                     {choice.label}
-                  </button>
+                  </Button>
                 ))}
               </div>
             </div>
