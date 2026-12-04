@@ -14,13 +14,15 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
 import { ChoiceSelect } from '@/components/ui/select';
-import { RunBlock } from '@/components/flow/public-share-viewer';
+import { ClientOutput } from '@/components/flow/client-output';
 import {
   affectedWidgetIds,
   changedNames,
   controlDefaults,
+  displayValues,
   fillPlaceholders,
   onlyOutputs,
+  optionLabel,
   scopeCss,
   visibleToGroup,
   widgetFrameDocument,
@@ -170,7 +172,7 @@ function ControlWidget({
           aria-label={name}
           value={String(value ?? '')}
           onValueChange={onChange}
-          options={options.map(option => ({ value: option, label: option }))}
+          options={options.map(option => ({ value: option, label: optionLabel(widget, option) }))}
         />
       </div>
     );
@@ -197,7 +199,7 @@ function ControlWidget({
         className="capp-select"
         value={String(value ?? '')}
         onValueChange={onChange}
-        options={options.map(option => ({ value: option, label: option }))}
+        options={options.map(option => ({ value: option, label: optionLabel(widget, option) }))}
       />
     </div>
   );
@@ -206,8 +208,11 @@ function ControlWidget({
 function WidgetBody({
   widget,
   values,
+  shown,
   runs,
   outputs,
+  editing,
+  loadingRuns,
   appJs,
   css,
   version,
@@ -217,8 +222,13 @@ function WidgetBody({
 }: {
   widget: AppWidget;
   values: AppValues;
+  /** Values as a reader reads them (labels, not codes), for text. */
+  shown: AppValues;
   runs: Record<string, Record<string, unknown>>;
   outputs?: AppOutputState;
+  /** In the builder: an output with nothing picked says so instead of showing nothing. */
+  editing: boolean;
+  loadingRuns: string[];
   appJs: string;
   css: string;
   version: number;
@@ -226,7 +236,7 @@ function WidgetBody({
   onError: (id: string, message: string) => void;
   onRendered: (id: string, ms: number) => void;
 }) {
-  const fill = (text: string) => fillPlaceholders(text, values);
+  const fill = (text: string) => fillPlaceholders(text, shown);
   switch (widget.type) {
     case 'heading': {
       const text = fill(widget.content || '');
@@ -261,6 +271,16 @@ function WidgetBody({
       );
     }
     case 'output': {
+      const runId = widget.run_id || '';
+      if (!runId) {
+        // Nothing picked yet: an empty state in the builder, nothing on a published page.
+        return editing ? (
+          <p className="capp-empty">
+            <strong>Pick a saved output</strong>
+            Choose a table or chart from your Outputs in the panel on the right.
+          </p>
+        ) : null;
+      }
       const reason = outputs?.hidden[widget.id];
       if (reason) return <p className="capp-missing">{reason}</p>;
       if (outputs?.pending.includes(widget.id)) {
@@ -270,10 +290,16 @@ function WidgetBody({
           </p>
         );
       }
-      const run = outputs?.results[widget.id] ?? runs[widget.run_id || ''];
-      return run ? (
-        <RunBlock run={run} />
-      ) : (
+      const run = outputs?.results[widget.id] ?? runs[runId];
+      if (run) return <ClientOutput run={run} label={widget.label} />;
+      if (loadingRuns.includes(runId)) {
+        return (
+          <p className="capp-empty" role="status">
+            Loading the output…
+          </p>
+        );
+      }
+      return (
         <p className="capp-missing">
           This part of the app could not load. The rest of the page is unaffected.
         </p>
@@ -306,6 +332,7 @@ export function ClientAppView({
   runs,
   groupIds,
   outputs,
+  loadingRuns,
   onNarrow,
   selectedId,
   issueIds,
@@ -317,6 +344,8 @@ export function ClientAppView({
   runs: Record<string, Record<string, unknown>>;
   /** Published apps: numbers worked out for this viewer, in place of the saved outputs. */
   outputs?: AppOutputState;
+  /** Builder: saved outputs still being fetched. */
+  loadingRuns?: string[];
   /** A value changed: these output widgets need their numbers worked out again. */
   onNarrow?: (values: AppValues, widgetIds: string[]) => void;
   /** Login groups to show the app as. null shows everything (the owner's preview). */
@@ -387,6 +416,7 @@ export function ClientAppView({
   );
 
   const css = useMemo(() => scopeCss(app.css || '', SCOPE), [app.css]);
+  const shown = useMemo(() => displayValues(widgets, values), [widgets, values]);
 
   return (
     <div className="capp-root">
@@ -418,8 +448,11 @@ export function ClientAppView({
               <WidgetBody
                 widget={widget}
                 values={values}
+                shown={shown}
                 runs={runs}
                 outputs={outputs}
+                editing={Boolean(onSelect)}
+                loadingRuns={loadingRuns || []}
                 appJs={app.js || ''}
                 css={app.css || ''}
                 version={versions[widget.id] || 0}

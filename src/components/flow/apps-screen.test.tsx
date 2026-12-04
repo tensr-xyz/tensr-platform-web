@@ -193,4 +193,154 @@ describe('AppsScreen', () => {
       ).toBe(true)
     );
   });
+
+  it('adds an Output widget as "Pick a saved output", not as an error', async () => {
+    mockApi((_path, init) =>
+      init?.method === 'PUT'
+        ? Promise.resolve({ app: JSON.parse(init.body || '{}') })
+        : Promise.resolve({
+            apps: [{ id: 'a1', title: 'Wave 3', access: 'public', css: '', js: '', widgets: [] }],
+          })
+    );
+    renderScreen();
+    fireEvent.click(await screen.findByRole('button', { name: 'Output' }));
+    expect((await screen.findAllByText('Pick a saved output')).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/could not load/)).not.toBeInTheDocument();
+  });
+
+  it('starts a new Control from a question in the file, with its answers filled in', async () => {
+    mockApi((_path, init) =>
+      init?.method === 'PUT'
+        ? Promise.resolve({ app: JSON.parse(init.body || '{}') })
+        : Promise.resolve({
+            apps: [{ id: 'a1', title: 'Wave 3', access: 'public', css: '', js: '', widgets: [] }],
+          })
+    );
+    renderScreen();
+    fireEvent.click(await screen.findByRole('button', { name: 'Control' }));
+    // The first question with answers is Region; its answers are the labels a reader sees.
+    expect(await screen.findByRole('button', { name: 'North' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'South' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'All' })).toBeInTheDocument();
+    expect(screen.queryByText('First')).not.toBeInTheDocument();
+    expect(screen.queryByText('Second')).not.toBeInTheDocument();
+    // A question with no answers is never offered as the default.
+    expect(screen.queryByText('Age band')).not.toBeInTheDocument();
+  });
+
+  it('names saved outputs by question and shows one entry for repeats', async () => {
+    window.HTMLElement.prototype.scrollIntoView = jest.fn();
+    const { useProjectOutputs } = jest.requireMock('@/hooks/api/use-project-data') as {
+      useProjectOutputs: jest.Mock;
+    };
+    const run = (id: string, created: string, title = 'Sentiment for sat_reason') => ({
+      id,
+      title,
+      op: 'sentiment',
+      created_at: created,
+      datasetId: 'ds-1',
+      base: 80,
+      weighting: '',
+    });
+    useProjectOutputs.mockReturnValue({
+      data: {
+        runs: [
+          run('r3', '2026-12-03T10:00:00Z'),
+          run('r2', '2026-12-02T10:00:00Z'),
+          run('r1', '2026-12-01T10:00:00Z'),
+          run('k', '2026-12-03T11:00:00Z', 'kmeans - k=3'),
+        ],
+      },
+    });
+    const widgets = [
+      { id: 'o', type: 'output', label: '', run_id: 'r3', uses: [], visible_to_groups: [] },
+    ];
+    mockApi(path => {
+      if (path.includes('/metadata')) {
+        return Promise.resolve({
+          columns: [{ name: 'sat_reason', label: 'Reason for satisfaction' }],
+        });
+      }
+      if (path.includes('/datasets/analysis-runs/')) return Promise.resolve({ dataset_id: 'ds-1' });
+      return Promise.resolve({
+        apps: [{ id: 'a1', title: 'Wave 3', access: 'public', css: '', js: '', widgets }],
+      });
+    });
+    renderScreen();
+    const picker = await screen.findByRole('combobox', { name: 'Output' });
+    await waitFor(() => expect(picker).toHaveTextContent('Sentiment for Reason for satisfaction'));
+    fireEvent.click(picker);
+    expect(await screen.findAllByText('K-means clusters · 3 groups')).not.toHaveLength(0);
+    expect(screen.getAllByText('Sentiment for Reason for satisfaction').length).toBeLessThanOrEqual(
+      2
+    );
+    expect(screen.queryByText(/sat_reason|kmeans|k=3/)).not.toBeInTheDocument();
+    useProjectOutputs.mockReturnValue({ data: { runs: [] } });
+  });
+
+  it.each([
+    ['Spend by region', 'run-a', 'ds-1'],
+    ['Awareness by wave', 'run-b', 'ds-2'],
+  ])(
+    'picking the output "%s" narrows it by the control built from a question',
+    async (title, id, dataset) => {
+      window.HTMLElement.prototype.scrollIntoView = jest.fn();
+      const { useProjectOutputs } = jest.requireMock('@/hooks/api/use-project-data') as {
+        useProjectOutputs: jest.Mock;
+      };
+      useProjectOutputs.mockReturnValue({
+        data: {
+          runs: [
+            {
+              id,
+              title,
+              op: 'frequencies',
+              created_at: '2026-12-01T10:00:00Z',
+              datasetId: dataset,
+            },
+          ],
+        },
+      });
+      const widgets = [
+        {
+          id: 'c',
+          type: 'control',
+          label: 'Region of residence',
+          variable: 'Region of residence',
+          control: 'buttons',
+          column: 'q1',
+          options: ['All', '1', '2'],
+          option_labels: { '1': 'North', '2': 'South' },
+          default: 'All',
+          visible_to_groups: [],
+        },
+        { id: 'o', type: 'output', label: '', run_id: '', uses: [], visible_to_groups: [] },
+      ];
+      const flowJson = mockApi((path, init) => {
+        if (path.includes('/metadata')) return Promise.resolve({ columns: [] });
+        if (path.includes('/datasets/analysis-runs/'))
+          return Promise.resolve({ dataset_id: dataset });
+        if (init?.method === 'PUT') return Promise.resolve({ app: JSON.parse(init.body || '{}') });
+        return Promise.resolve({
+          apps: [{ id: 'a1', title: 'Wave 3', access: 'public', css: '', js: '', widgets }],
+        });
+      });
+      renderScreen();
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit output' }));
+      fireEvent.click(await screen.findByRole('combobox', { name: 'Output' }));
+      fireEvent.click(await screen.findByRole('option', { name: title }));
+      await waitFor(
+        () => {
+          const puts = flowJson.mock.calls.filter(([, init]) => init?.method === 'PUT');
+          const body = JSON.parse(puts[puts.length - 1][1].body);
+          const output = body.widgets.find((item: { type: string }) => item.type === 'output');
+          expect(output.run_id).toBe(id);
+          expect(output.label).toBe(title);
+          expect(output.filter_by).toEqual([{ variable: 'Region of residence', column: 'q1' }]);
+        },
+        { timeout: 3000 }
+      );
+      useProjectOutputs.mockReturnValue({ data: { runs: [] } });
+    }
+  );
 });

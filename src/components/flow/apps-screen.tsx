@@ -11,14 +11,19 @@ import { Textarea } from '@/components/ui/textarea';
 import { ClientAppView } from '@/components/flow/client-app-view';
 import { ensureMe, useProjectOutputs, type ProjectOutputFile } from '@/hooks/api/use-project-data';
 import { flowJson } from '@/lib/flow-api';
+import { outputPickerOptions, type ColumnName } from '@/lib/client-app-outputs';
 import {
   WIDGET_LIBRARY,
   appBasePath,
   browserIssues,
+  controlFromQuestion,
   issueSummary,
   issuesByWidget,
   linkOutputFilter,
   newWidget,
+  questionLinks,
+  relinkControl,
+  usableQuestions,
   widgetName,
   widgetTypeLabel,
   type AppIssue,
@@ -63,6 +68,9 @@ function WidgetFields({
   outputs,
   controls,
   columns,
+  questions,
+  takenNames,
+  onPick,
   onChange,
 }: {
   widget: AppWidget;
@@ -70,6 +78,12 @@ function WidgetFields({
   /** Labels of the controls in this app: each can narrow an output. */
   controls: string[];
   columns: ColumnChoice[];
+  /** Questions in the file a control can be built from. */
+  questions: ColumnChoice[];
+  /** Names of the other controls, so a new one never repeats a name. */
+  takenNames: string[];
+  /** The owner picked a saved output for an Output widget. */
+  onPick: (runId: string) => void;
   onChange: (patch: Partial<AppWidget>) => void;
 }) {
   const label = (
@@ -168,6 +182,28 @@ function WidgetFields({
     case 'control':
       return (
         <>
+          {questions.length ? (
+            <div className="capps-field">
+              <span>Question</span>
+              <ChoiceSelect
+                aria-label="Question"
+                value={widget.column || NO_COLUMN}
+                onValueChange={column => {
+                  const question = questions.find(item => item.column === column);
+                  if (question) {
+                    onChange(controlFromQuestion(widget, question, takenNames));
+                  } else {
+                    onChange({ column: undefined, option_labels: {} });
+                  }
+                }}
+                options={[
+                  ...questions.map(item => ({ value: item.column, label: item.label })),
+                  { value: NO_COLUMN, label: 'My own choices' },
+                ]}
+              />
+              <small>Readers pick an answer to this question. The answers fill in for you.</small>
+            </div>
+          ) : null}
           <div className="capps-field">
             <span>Label</span>
             <Input
@@ -193,7 +229,7 @@ function WidgetFields({
               ]}
             />
           </div>
-          {widget.control === 'select' || widget.control === 'buttons' ? (
+          {(widget.control === 'select' || widget.control === 'buttons') && !widget.column ? (
             <div className="capps-field">
               <span>Choices, one per line</span>
               <Textarea
@@ -222,13 +258,12 @@ function WidgetFields({
             aria-label="Output"
             placeholder="Pick a saved output"
             value={widget.run_id || ''}
-            options={outputs}
-            onValueChange={value =>
-              onChange({
-                run_id: value,
-                label: widget.label || outputs.find(item => item.value === value)?.label || '',
-              })
+            options={
+              !widget.run_id || outputs.some(item => item.value === widget.run_id)
+                ? outputs
+                : [{ value: widget.run_id, label: widget.label || 'Saved output' }, ...outputs]
             }
+            onValueChange={onPick}
           />
           <small>Shows the table or chart exactly as it is in your Outputs.</small>
           {controls.length ? (
@@ -415,19 +450,59 @@ export function AppsScreen({
   const [loadError, setLoadError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [columnSets, setColumnSets] = useState<Record<string, ColumnChoice[]>>({});
+  const columnSetsRef = useRef<Record<string, ColumnChoice[]>>({});
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const draftRef = useRef<ClientApp | null>(null);
 
   const outputsQuery = useProjectOutputs(projectId, files);
+  const savedRuns = useMemo(() => outputsQuery.data?.runs || [], [outputsQuery.data]);
+  // Question labels per dataset, so output names read as questions and not variable names.
+  const [datasetNames, setDatasetNames] = useState<Record<string, ColumnName[]>>({});
+  const requestedNames = useRef(new Set<string>());
+  useEffect(() => {
+    for (const run of savedRuns) {
+      const id = run.datasetId || '';
+      if (!id || requestedNames.current.has(id)) continue;
+      requestedNames.current.add(id);
+      void flowJson<{ columns?: ColumnName[] }>(`/datasets/${encodeURIComponent(id)}/metadata`)
+        .then(page => setDatasetNames(current => ({ ...current, [id]: page.columns || [] })))
+        .catch(() => setDatasetNames(current => ({ ...current, [id]: [] })));
+    }
+  }, [savedRuns]);
+  const [runs, setRuns] = useState<Record<string, Record<string, unknown>>>({});
+  const [failedRuns, setFailedRuns] = useState<string[]>([]);
+  const requestedRuns = useRef(new Set<string>());
+  const usedRunIds = useMemo(
+    () =>
+      (draft?.widgets || [])
+        .filter(widget => widget.type === 'output')
+        .map(widget => widget.run_id || '')
+        .filter(Boolean),
+    [draft?.widgets]
+  );
   const outputRows = useMemo(
     () =>
-      (outputsQuery.data?.runs || []).map(run => ({ value: run.id, label: run.title || 'Output' })),
-    [outputsQuery.data]
+      outputPickerOptions(
+        savedRuns.map(run => ({
+          id: run.id,
+          title: run.title,
+          op: run.op,
+          created_at: run.created_at,
+          datasetId: run.datasetId,
+          base: run.base,
+          weighting: run.weighting,
+        })),
+        datasetNames,
+        usedRunIds
+      ),
+    [savedRuns, datasetNames, usedRunIds]
   );
-  const [runs, setRuns] = useState<Record<string, Record<string, unknown>>>({});
-  const requestedRuns = useRef(new Set<string>());
+  const loadingRuns = useMemo(
+    () => usedRunIds.filter(id => !(id in runs) && !failedRuns.includes(id)),
+    [usedRunIds, runs, failedRuns]
+  );
 
   const loadShares = useCallback(
     () =>
@@ -508,7 +583,10 @@ export function AppsScreen({
       requestedRuns.current.add(id);
       void flowJson<Record<string, unknown>>(`/datasets/analysis-runs/${encodeURIComponent(id)}`)
         .then(run => setRuns(current => ({ ...current, [id]: { ...run, id } })))
-        .catch(() => requestedRuns.current.delete(id));
+        .catch(() => {
+          requestedRuns.current.delete(id);
+          setFailedRuns(current => (current.includes(id) ? current : [...current, id]));
+        });
     }
   }, [draft?.widgets]);
 
@@ -527,10 +605,10 @@ export function AppsScreen({
     void flowJson<{ filters?: ColumnChoice[] }>(
       `/api/projects/${projectId}/shares/viewer-control-options${query}`
     )
-      .then(
-        page =>
-          live && setColumnSets(current => ({ ...current, [wantColumns]: page.filters || [] }))
-      )
+      .then(page => {
+        columnSetsRef.current = { ...columnSetsRef.current, [wantColumns]: page.filters || [] };
+        if (live) setColumnSets(current => ({ ...current, [wantColumns]: page.filters || [] }));
+      })
       .catch(() => live && setColumnSets(current => ({ ...current, [wantColumns]: [] })));
     return () => {
       live = false;
@@ -583,18 +661,86 @@ export function AppsScreen({
     save(next);
   };
 
-  const editWidget = (id: string, patch: Partial<AppWidget>) =>
-    edit({
-      widgets: (draftRef.current?.widgets || []).map(widget =>
-        widget.id === id ? { ...widget, ...patch } : widget
-      ),
-    });
+  const editWidget = (id: string, patch: Partial<AppWidget>) => {
+    const list = draftRef.current?.widgets || [];
+    const before = list.find(widget => widget.id === id);
+    let widgets = list.map(widget => (widget.id === id ? { ...widget, ...patch } : widget));
+    if (before?.type === 'control') {
+      // Outputs this control narrows follow it when it is renamed or pointed at another question.
+      const after = widgets.find(widget => widget.id === id);
+      if (after) widgets = relinkControl(widgets, before, after);
+    }
+    edit({ widgets });
+  };
+
+  /** Questions (columns with a short list of answers) of one dataset; '' is the project's main file. */
+  const loadQuestions = useCallback(
+    async (datasetId: string): Promise<ColumnChoice[]> => {
+      const known = columnSetsRef.current[datasetId];
+      if (known) return known;
+      const query = datasetId ? `?dataset_id=${encodeURIComponent(datasetId)}` : '';
+      const filters = await flowJson<{ filters?: ColumnChoice[] }>(
+        `/api/projects/${projectId}/shares/viewer-control-options${query}`
+      )
+        .then(page => page.filters || [])
+        .catch(() => [] as ColumnChoice[]);
+      columnSetsRef.current = { ...columnSetsRef.current, [datasetId]: filters };
+      setColumnSets(current => ({ ...current, [datasetId]: filters }));
+      return filters;
+    },
+    [projectId]
+  );
+
+  const datasetOfRun = (runId: string): string =>
+    String(savedRuns.find(run => run.id === runId)?.datasetId || runs[runId]?.dataset_id || '');
+
+  /** Make an output narrow on every control built from a question its data also has. */
+  const linkOutputToQuestions = async (outputId: string) => {
+    const output = draftRef.current?.widgets.find(widget => widget.id === outputId);
+    if (!output?.run_id) return;
+    const questions = await loadQuestions(datasetOfRun(output.run_id));
+    const current = draftRef.current?.widgets.find(widget => widget.id === outputId);
+    if (!current || current.run_id !== output.run_id) return;
+    const controls = (draftRef.current?.widgets || []).filter(widget => widget.type === 'control');
+    const links = questionLinks(
+      controls,
+      current,
+      questions.map(item => item.column)
+    );
+    if ((links.filter_by || []).length !== (current.filter_by || []).length) {
+      editWidget(outputId, links);
+    }
+  };
+
+  const pickOutput = (widget: AppWidget, runId: string) => {
+    const nameOf = (id: string) => outputRows.find(item => item.value === id)?.label || '';
+    const previous = nameOf(widget.run_id || '');
+    // The widget keeps a name the owner typed; one that is just the output's name follows the pick.
+    const label = !widget.label || widget.label === previous ? nameOf(runId) : widget.label;
+    editWidget(widget.id, { run_id: runId, label });
+    void linkOutputToQuestions(widget.id);
+  };
 
   const addWidget = (type: AppWidgetType) => {
     const widget = newWidget(type);
     edit({ widgets: [...(draftRef.current?.widgets || []), widget] });
     setSelected(widget.id);
     setPanel('widget');
+    if (type !== 'control') return;
+    // A new control starts from a question in the file, with its answers filled in.
+    void loadQuestions('').then(questions => {
+      const first = usableQuestions(questions)[0];
+      if (!first) return;
+      const current = draftRef.current?.widgets.find(item => item.id === widget.id);
+      if (!current || current.column || current.variable) return;
+      const taken = (draftRef.current?.widgets || [])
+        .filter(item => item.type === 'control' && item.id !== widget.id)
+        .map(item => item.variable || '');
+      editWidget(widget.id, controlFromQuestion(current, first, taken));
+      for (const output of draftRef.current?.widgets || []) {
+        if (output.type === 'output' && output.run_id) void linkOutputToQuestions(output.id);
+      }
+    });
   };
 
   const moveWidget = (id: string, offset: number) => {
@@ -800,6 +946,7 @@ export function AppsScreen({
               <ClientAppView
                 app={draft}
                 runs={runs}
+                loadingRuns={loadingRuns}
                 groupIds={previewGroups}
                 selectedId={selected}
                 issueIds={flagged}
@@ -856,10 +1003,15 @@ export function AppsScreen({
                     <WidgetFields
                       widget={picked}
                       outputs={outputRows}
+                      questions={usableQuestions(columnSets[''] || [])}
+                      takenNames={draft.widgets
+                        .filter(widget => widget.type === 'control' && widget.id !== picked.id)
+                        .map(widget => String(widget.variable || ''))}
                       controls={draft.widgets
                         .filter(widget => widget.type === 'control' && widget.variable)
                         .map(widget => String(widget.variable))}
                       columns={columns}
+                      onPick={runId => pickOutput(picked, runId)}
                       onChange={patch => editWidget(picked.id, patch)}
                     />
                     <div className="capps-field">
