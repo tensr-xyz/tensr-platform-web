@@ -32,6 +32,11 @@ const editor = fs.readFileSync(
   'utf8'
 );
 
+const tablesTab = fs.readFileSync(
+  path.join(REPO_ROOT, 'src/components/flow/survey-screens.tsx'),
+  'utf8'
+);
+
 describe('product guide surfaces', () => {
   const source = surfaceSource();
   const maybe = source ? it : it.skip;
@@ -57,6 +62,14 @@ describe('product guide surfaces', () => {
     label => {
       expect(quoted(source!).has(label)).toBe(true);
       expect(editor).toContain(label);
+    }
+  );
+
+  maybe.each(['+ Net', 'Add net', 'Top 2 box', 'Bottom 2 box', 'Mean'])(
+    'table setup label %s is rendered on the Tables tab and quoted by the guide',
+    label => {
+      expect(quoted(source!).has(label)).toBe(true);
+      expect(tablesTab).toContain(label);
     }
   );
 
