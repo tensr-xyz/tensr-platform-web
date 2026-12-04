@@ -6672,6 +6672,7 @@ function ReportScreen({
             templateName: templateName || undefined,
             templateBase64: template || undefined,
             perMarket: recipe.perMarket,
+            retryJobId: recipe.retryJobId,
           })
         ) as Record<string, unknown>,
         {
@@ -6727,6 +6728,16 @@ function ReportScreen({
         );
       }
       const nCopies = Number(created.n_copies || 0);
+      const outcome = created.outcome as import('@/lib/office-deck-job').OverviewBuildOutcome;
+      if (outcome?.partial) {
+        const missed = outcome.failed.length;
+        setNote(
+          `${nCopies} market deck${nCopies === 1 ? '' : 's'} built, ${missed} did not finish. ` +
+            'The built decks are saved. Retry builds only the failed markets.'
+        );
+        setDecksTick(value => value + 1);
+        return outcome;
+      }
       setNote(
         String(created.note || '') ||
           (nCopies > 1
@@ -6734,7 +6745,7 @@ function ReportScreen({
             : 'Overview deck downloaded and saved as a recipe.')
       );
       setDecksTick(value => value + 1);
-      return;
+      return outcome;
     }
 
     const outputs = deliverableOutputs(reportPins, 'deck');
@@ -6798,7 +6809,7 @@ function ReportScreen({
   /** The Slides document exactly as shown: same pages, order and edited text, hidden pages left out. */
   const slidesDeck = () => deck(undefined, { exactDocument: true });
 
-  const run = (name: string, action: () => Promise<void>) => {
+  const run = (name: string, action: () => Promise<unknown>) => {
     setBusy(name);
     void action()
       .catch(err => setError(String(err instanceof Error ? err.message : err)))
@@ -7025,8 +7036,10 @@ function ReportScreen({
             }
             onReplaceTemplate={() => templateInput.current?.click()}
             onBuild={async (request, buildOpts) => {
-              await deck(request, buildOpts);
-              setOverviewOpen(false);
+              const outcome = await deck(request, buildOpts);
+              // A partial build keeps the dialog open: built decks to download, failed to retry.
+              if (!outcome?.partial) setOverviewOpen(false);
+              return outcome;
             }}
             onClose={() => setOverviewOpen(false)}
           />

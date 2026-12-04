@@ -55,6 +55,11 @@ jest.mock('@/lib/flow-api', () => ({
   }),
 }));
 
+jest.mock('@/components/flow/survey-screens', () => ({
+  downloadExport: jest.fn(async () => undefined),
+}));
+
+import { downloadExport } from '@/components/flow/survey-screens';
 import { appendResultToDeck, exportResultAsPptx } from '@/lib/output-pptx';
 import { workbookFromRunDocument } from '@/components/flow/export-dialog';
 
@@ -366,6 +371,148 @@ describe('the deck and refresh screens', () => {
     expect(screen.getByTestId('overview-deck-retry')).toBeTruthy();
     fireEvent.click(screen.getByTestId('overview-deck-retry'));
     await waitFor(() => expect(onBuild).toHaveBeenCalledTimes(2));
+  });
+
+  describe('a build where some markets did not finish (TEN-206)', () => {
+    const outcomeFor = (built: string[], failed: string[]) => ({
+      jobId: 'job-1',
+      partial: true,
+      exportId: 'exp-zip',
+      filename: 'decks.zip',
+      built: built.map(value => ({
+        value,
+        label: value,
+        filename: `deck-${value}.pptx`,
+        export_id: `exp-${value}`,
+      })),
+      failed: failed.map(value => ({
+        value,
+        label: value,
+        reason: 'This market could not be built.',
+      })),
+    });
+
+    it.each([
+      { built: ['North'], failed: ['South'], summary: /1 deck built\. South did not finish\./ },
+      { built: ['South'], failed: ['North'], summary: /1 deck built\. North did not finish\./ },
+    ])(
+      'keeps built decks downloadable and retries only the failed ($failed)',
+      async ({ built, failed, summary }) => {
+        const onBuild = jest
+          .fn()
+          .mockResolvedValueOnce(outcomeFor(built, failed))
+          .mockResolvedValueOnce(undefined);
+        (downloadExport as jest.Mock).mockClear();
+        render(
+          <OverviewDeck
+            audience="Total sample"
+            datasetId="ds-1"
+            dataLabel="audience_w2.sav"
+            onBuild={onBuild}
+            onClose={() => undefined}
+          />
+        );
+        expect(await screen.findByText('North')).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Build 2 decks' }));
+        const strip = await screen.findByTestId('overview-deck-partial');
+        expect(strip.textContent).toMatch(summary);
+        expect(screen.getByText('Market decks · 1 of 2 built, 1 failed')).toBeTruthy();
+
+        // Built market: its own download. The whole set: one download.
+        fireEvent.click(screen.getByTestId(`overview-deck-download-${built[0]}`));
+        await waitFor(() =>
+          expect(downloadExport).toHaveBeenCalledWith(
+            `/exports/exp-${built[0]}`,
+            `deck-${built[0]}.pptx`
+          )
+        );
+        fireEvent.click(screen.getByTestId('overview-deck-download-built'));
+        await waitFor(() =>
+          expect(downloadExport).toHaveBeenCalledWith('/exports/exp-zip', 'decks.zip')
+        );
+
+        // The dialog is not told the whole build succeeded while markets are missing.
+        expect(screen.queryByTestId('overview-deck-saved')).toBeNull();
+        // Retry asks for the same build again, only for what failed.
+        expect(screen.getByTestId(`overview-deck-retry-${failed[0]}`)).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Retry 1 failed' }));
+        await waitFor(() => expect(onBuild).toHaveBeenCalledTimes(2));
+        expect(onBuild.mock.calls[1][0].retryJobId).toBe('job-1');
+        expect(onBuild.mock.calls[0][0].retryJobId).toBeUndefined();
+        // Once the retry finishes the set is complete: no partial strip any more.
+        expect(await screen.findByTestId('overview-deck-saved')).toBeTruthy();
+        expect(screen.queryByTestId('overview-deck-partial')).toBeNull();
+      }
+    );
+
+    it('shows built markets as Done while the retry runs, then clears the partial strip', async () => {
+      let finishRetry: () => void = () => undefined;
+      const onBuild = jest
+        .fn()
+        .mockResolvedValueOnce(outcomeFor(['North'], ['South']))
+        .mockImplementationOnce(
+          (
+            _request: unknown,
+            opts?: {
+              onProgress?: (progress: {
+                message: string;
+                doneValues?: string[];
+                marketValue?: string;
+              }) => void;
+            }
+          ) =>
+            new Promise<undefined>(resolve => {
+              opts?.onProgress?.({
+                message: 'Building South · 2 of 2',
+                doneValues: ['North'],
+                marketValue: 'South',
+              });
+              finishRetry = () => resolve(undefined);
+            })
+        );
+      render(
+        <OverviewDeck
+          audience="Total sample"
+          datasetId="ds-1"
+          dataLabel="audience_w2.sav"
+          onBuild={onBuild}
+          onClose={() => undefined}
+        />
+      );
+      expect(await screen.findByText('North')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Build 2 decks' }));
+      await screen.findByTestId('overview-deck-partial');
+      fireEvent.click(screen.getByTestId('overview-deck-retry-failed'));
+      expect(await screen.findByText('Building…')).toBeTruthy();
+      expect(screen.getAllByText('Done').length).toBeGreaterThan(0);
+      finishRetry();
+      expect(await screen.findByTestId('overview-deck-saved')).toBeTruthy();
+      expect(screen.queryByTestId('overview-deck-partial')).toBeNull();
+    });
+
+    it.each([
+      { retryJobId: 'job-9', expectKeys: true },
+      { retryJobId: '', expectKeys: false },
+      { retryJobId: undefined, expectKeys: false },
+    ])('payload carries the retry only when asked ($retryJobId)', ({ retryJobId, expectKeys }) => {
+      const body = JSON.parse(
+        overviewDeckPayload({
+          audience: 'Total sample',
+          slides: [],
+          options: {},
+          perMarket: { groupColumn: 'region', values: ['North', 'South'] },
+          retryJobId,
+        })
+      );
+      if (expectKeys) {
+        expect(body.job_id).toBe(retryJobId);
+        expect(body.retry_failed).toBe(true);
+      } else {
+        expect(body).not.toHaveProperty('job_id');
+        expect(body).not.toHaveProperty('retry_failed');
+      }
+      expect(body.per_market.values).toEqual(['North', 'South']);
+    });
   });
 
   it('shows New data and Refresh N decks on the market panel', () => {
