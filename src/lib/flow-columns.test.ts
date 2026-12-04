@@ -881,6 +881,18 @@ describe('TEN-41 person-facing labels', () => {
     expect(cleanPersonLabel('Harbor Gazette (Brand) (Total Reach)')).toBe('Harbor Gazette');
   });
 
+  it('TEN-276: a combined audience name keeps every ~ part', () => {
+    const cases = [
+      'Aurora Daily ~ Past 30 days or Harbor Gazette ~ Past 30 days',
+      'Senior leader or Buyer ~ Any purchase decision ~ Past 12 months',
+      'Alpha ~ Last 7 days, Beta ~ Last 7 days',
+    ];
+    for (const label of cases) {
+      expect(cleanPersonLabel(label)).toBe(label);
+    }
+    expect(cleanPersonLabel('Aurora Daily ~ Past 30 days')).toBe('Aurora Daily');
+  });
+
   it('strips period / reach tails from Brand ~ stem labels on pickers', () => {
     expect(cleanPersonLabel('Aurora Daily (Brand) (Total Reach) ~ Past 30 days reach')).toBe(
       'Aurora Daily'

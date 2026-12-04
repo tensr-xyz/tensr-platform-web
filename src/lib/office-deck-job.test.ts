@@ -343,6 +343,105 @@ describe('office deck stuck detection', () => {
   });
 });
 
+describe('a many-market overview build that only partly finishes (TEN-206)', () => {
+  beforeEach(() => {
+    mockFlowJson.mockReset();
+    mockDownload.mockClear();
+  });
+
+  const copy = (value: string) => ({
+    value,
+    label: `Market ${value}`,
+    filename: `deck-${value}.pptx`,
+    export_id: `exp-${value}`,
+  });
+
+  it.each([
+    { total: 3, failed: ['2'] },
+    { total: 12, failed: ['5', '11'] },
+    { total: 2, failed: ['1'] },
+  ])(
+    'keeps the built decks and lists the failed ones ($total markets)',
+    async ({ total, failed }) => {
+      const all = Array.from({ length: total }, (_, i) => String(i + 1));
+      const built = all.filter(value => !failed.includes(value));
+      mockFlowJson
+        .mockResolvedValueOnce({ status: 'pending', job_id: 'job-partial', message: 'Building' })
+        .mockResolvedValue({
+          status: 'partial',
+          job_id: 'job-partial',
+          message: `${built.length} decks built, ${failed.length} did not finish.`,
+          export_id: 'exp-built',
+          filename: 'decks.zip',
+          done_values: built,
+          done_copies: built.map(copy),
+          failed_markets: failed.map(value => ({
+            value,
+            label: `Market ${value}`,
+            reason: 'This market could not be built.',
+          })),
+          result: { n_copies: built.length, export_id: 'exp-built', filename: 'decks.zip' },
+        });
+      const onOverviewProgress = jest.fn();
+      const out = await exportOverviewDeckAndDownload(
+        'ds-1',
+        'overview',
+        { audience: 'Readers' },
+        { onOverviewProgress }
+      );
+      // Nothing is thrown away and nothing is silently downloaded.
+      expect(mockDownload).not.toHaveBeenCalled();
+      const outcome = out.outcome as {
+        partial: boolean;
+        jobId: string;
+        exportId: string;
+        built: { value: string }[];
+        failed: { value: string }[];
+      };
+      expect(outcome.partial).toBe(true);
+      expect(outcome.jobId).toBe('job-partial');
+      expect(outcome.exportId).toBe('exp-built');
+      expect(outcome.built.map(item => item.value)).toEqual(built);
+      expect(outcome.failed.map(item => item.value)).toEqual(failed);
+      const last = onOverviewProgress.mock.calls.at(-1)?.[0];
+      expect(last.doneValues).toEqual(built);
+      expect(last.failedMarkets).toHaveLength(failed.length);
+    }
+  );
+
+  it('a complete build still downloads and is not partial', async () => {
+    mockFlowJson
+      .mockResolvedValueOnce({ status: 'pending', job_id: 'job-ok', message: 'Building' })
+      .mockResolvedValue({
+        status: 'complete',
+        job_id: 'job-ok',
+        export_id: 'exp-all',
+        filename: 'all.zip',
+        result: { n_copies: 4 },
+      });
+    const out = await exportOverviewDeckAndDownload('ds-1', 'overview', { audience: 'Readers' });
+    expect(mockDownload).toHaveBeenCalledWith('/exports/exp-all', 'all.zip');
+    expect((out.outcome as { partial: boolean }).partial).toBe(false);
+  });
+
+  it.each([
+    { before: ['1'], after: ['1', '2'] },
+    { before: [], after: ['4'] },
+    { before: ['1', '2', '3'], after: ['1', '2', '3', '4', '5'] },
+  ])('built markets moving counts as progress for the stall check', ({ before, after }) => {
+    const base = { status: 'running', stage: 'markets', message: 'Building', updated_at: 't' };
+    expect(officeDeckProgressFingerprint({ ...base, done_values: before })).not.toBe(
+      officeDeckProgressFingerprint({ ...base, done_values: after })
+    );
+    expect(officeDeckProgressFingerprint({ ...base, failed_markets: [] })).not.toBe(
+      officeDeckProgressFingerprint({
+        ...base,
+        failed_markets: [{ value: '2', label: 'Two' }],
+      })
+    );
+  });
+});
+
 describe('reportDeckBody (TEN-154)', () => {
   const base = {
     specIds: ['a', 'b', 'c'],

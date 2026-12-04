@@ -9,6 +9,15 @@ const OFFICE_DECK_NO_PROGRESS_MS = 120_000;
 /** Never call a job stalled while the server wrote within this window. */
 const OFFICE_DECK_LIVE_FLOOR_MS = 60_000;
 
+export type OverviewBuiltCopy = {
+  value: string;
+  label: string;
+  filename?: string;
+  export_id?: string;
+};
+
+export type OverviewFailedMarket = { value: string; label: string; reason?: string };
+
 export type OfficeDeckJobSnapshot = {
   ok?: boolean;
   job_id?: string;
@@ -25,6 +34,11 @@ export type OfficeDeckJobSnapshot = {
   queue_total?: number;
   blocked_by_label?: string;
   blocked_by_kind?: string;
+  /** Markets whose decks are built and saved (one overview build, many worker runs). */
+  done_values?: string[];
+  done_copies?: OverviewBuiltCopy[];
+  /** Markets that did not build; Retry rebuilds just these. */
+  failed_markets?: OverviewFailedMarket[];
   export_id?: string;
   filename?: string;
   error?: string;
@@ -79,6 +93,8 @@ export function officeDeckProgressFingerprint(
     String(job.markets_done || 0),
     String(job.markets_total || 0),
     String(job.market_value || ''),
+    String(job.done_values?.length || 0),
+    String(job.failed_markets?.length || 0),
     String(job.queue_position || 0),
     String(job.message || ''),
     String(job.updated_at || ''),
@@ -137,7 +153,44 @@ export type OverviewDeckProgress = {
   queuePosition?: number;
   queueTotal?: number;
   blockedByLabel?: string;
+  /** Markets already built (kept even if a later one fails). */
+  doneValues?: string[];
+  doneCopies?: OverviewBuiltCopy[];
+  failedMarkets?: OverviewFailedMarket[];
 };
+
+/** What a finished overview build leaves in the dialog. */
+export type OverviewBuildOutcome = {
+  jobId?: string;
+  /** Some markets built and some did not. Built decks are kept. */
+  partial: boolean;
+  /** Download of every built deck (one pptx, or one zip). */
+  exportId?: string;
+  filename?: string;
+  built: OverviewBuiltCopy[];
+  failed: OverviewFailedMarket[];
+};
+
+/** The dialog's view of one poll of an overview job. */
+export function overviewProgressFromJob(job: OfficeDeckJobSnapshot): OverviewDeckProgress {
+  return {
+    message: String(job.message || 'Building the PowerPoint file'),
+    marketsDone: job.markets_done,
+    marketsTotal: job.markets_total,
+    marketValue: job.market_value,
+    marketLabel: job.market_label,
+    stage: job.stage,
+    queuePosition: job.queue_position,
+    queueTotal: job.queue_total,
+    blockedByLabel: job.blocked_by_label,
+    doneValues: job.done_values,
+    doneCopies: job.done_copies,
+    failedMarkets: job.failed_markets,
+  };
+}
+
+/** Poll for a long many-market build: stalls are caught by the no-progress rule, not a clock. */
+const OVERVIEW_POLL_LIMIT = 1200;
 
 export type ReportExportPage = {
   id: string;
@@ -581,26 +634,33 @@ export async function exportOverviewDeckAndDownload(
     opts?.onProgress?.(String(created.message || 'Building overview tables'));
 
     const live = await waitForOfficeDeckJob(datasetId, jobId, {
+      attempts: OVERVIEW_POLL_LIMIT,
       onProgress: message => opts?.onProgress?.(message),
-      onJob: job => {
-        opts?.onOverviewProgress?.({
-          message: String(job.message || 'Building the PowerPoint file'),
-          marketsDone: job.markets_done,
-          marketsTotal: job.markets_total,
-          marketValue: job.market_value,
-          marketLabel: job.market_label,
-          stage: job.stage,
-          queuePosition: job.queue_position,
-          queueTotal: job.queue_total,
-          blockedByLabel: job.blocked_by_label,
-        });
-      },
+      onJob: job => opts?.onOverviewProgress?.(overviewProgressFromJob(job)),
     });
     if (!live) {
       throw new Error('The overview deck timed out. Try again.');
     }
     if (String(live.status || '') === 'failed') {
       throw new Error(String(live.error || live.message || 'Building the overview deck failed.'));
+    }
+    if (String(live.status || '') === 'partial') {
+      // Some markets built, some did not. Nothing is thrown away: the built decks
+      // stay downloadable and Retry rebuilds only the failed markets.
+      const partialResult =
+        live.result && typeof live.result === 'object'
+          ? (live.result as Record<string, unknown>)
+          : {};
+      const outcome: OverviewBuildOutcome = {
+        jobId,
+        partial: true,
+        exportId: String(live.export_id || partialResult.export_id || '').trim() || undefined,
+        filename: String(live.filename || partialResult.filename || '').trim() || undefined,
+        built: live.done_copies || [],
+        failed: live.failed_markets || [],
+      };
+      opts?.onOverviewProgress?.(overviewProgressFromJob(live));
+      return { ...result, ...partialResult, partial: true, outcome };
     }
     if (String(live.status || '') === 'pending' || String(live.status || '') === 'running') {
       throw new Error(officeDeckStuckMessage(live));
@@ -628,5 +688,13 @@ export async function exportOverviewDeckAndDownload(
     ...result,
     export_id: exportId,
     filename,
+    outcome: {
+      jobId: jobId || undefined,
+      partial: false,
+      exportId,
+      filename,
+      built: [],
+      failed: [],
+    } satisfies OverviewBuildOutcome,
   };
 }

@@ -18,7 +18,7 @@ import { valueLabel, type ColumnValues } from '@/components/flow/filters-panel-l
 import { flowJson } from '@/lib/flow-api';
 import { fetchDatasetMetadata, useOptionalQueryClient } from '@/hooks/api/use-project-data';
 import { isIdColumn, isInternalColumn } from '@/lib/flow-columns';
-import type { OverviewDeckProgress } from '@/lib/office-deck-job';
+import type { OverviewBuildOutcome, OverviewDeckProgress } from '@/lib/office-deck-job';
 import {
   answerBandsNote,
   brokenVariableRows,
@@ -32,7 +32,7 @@ import {
 import { formatMoverChange, formatMoverDetail, type WaveMover } from '@/lib/wave-movers';
 import { ACCEPTED_UPLOAD_ACCEPT } from '@/lib/accepted-upload-types';
 
-export type { OverviewDeckProgress };
+export type { OverviewBuildOutcome, OverviewDeckProgress };
 
 export type OverviewSlide = {
   id: string;
@@ -160,6 +160,8 @@ export type OverviewBuildRequest = {
   compareTo?: OverviewCompareTo;
   /** When set, build one PowerPoint recipe per selected group value. */
   perMarket?: { groupColumn: string; values: string[] };
+  /** Retry only the markets that did not build in this earlier build. */
+  retryJobId?: string;
 };
 
 /** Index base for the deck: the full total, or any one value of the market column. */
@@ -189,8 +191,11 @@ export function overviewDeckPayload(args: {
   templateName?: string;
   templateBase64?: string;
   perMarket?: { groupColumn: string; values: string[] };
+  /** Retry only the markets that did not build in this earlier build. */
+  retryJobId?: string;
 }): string {
   return JSON.stringify({
+    ...(args.retryJobId ? { job_id: args.retryJobId, retry_failed: true } : {}),
     audience: args.audience || '',
     slides: args.slides || [],
     options: args.options || {},
@@ -414,7 +419,7 @@ export function OverviewDeck({
   onBuild?: (
     request: OverviewBuildRequest,
     opts?: { onProgress?: (progress: OverviewDeckProgress) => void }
-  ) => Promise<void> | void;
+  ) => Promise<OverviewBuildOutcome | void> | OverviewBuildOutcome | void;
   onClose: () => void;
 }) {
   const queryClient = useOptionalQueryClient();
@@ -428,6 +433,9 @@ export function OverviewDeck({
     {}
   );
   const [activeMarket, setActiveMarket] = useState('');
+  /** A build where some markets finished and some did not (built decks are kept). */
+  const [partial, setPartial] = useState<OverviewBuildOutcome | null>(null);
+  const [downloadError, setDownloadError] = useState('');
   useEffect(() => {
     // Keep the picker on the audience the parent passed (do not snap to Total).
     if (audience) setChosenAudience(audience);
@@ -679,7 +687,8 @@ export function OverviewDeck({
     setOrder(copy);
     setSaved(false);
   };
-  const build = () => {
+  const build = (opts?: { retryFailed?: boolean }) => {
+    const retryJobId = opts?.retryFailed ? partial?.jobId : undefined;
     if (!onBuild) {
       setSaved(true);
       return;
@@ -697,9 +706,20 @@ export function OverviewDeck({
     }
     setBusy(true);
     setError('');
+    setDownloadError('');
     setDownloadNote('');
-    setBuildMessage(perMarket ? 'Building overview tables…' : 'Building the PowerPoint file…');
-    setMarketStatus({});
+    setBuildMessage(
+      retryJobId
+        ? 'Retrying the markets that did not build…'
+        : perMarket
+          ? 'Building overview tables…'
+          : 'Building the PowerPoint file…'
+    );
+    // A retry keeps the built markets showing Done; a new build starts clean.
+    if (!retryJobId) {
+      setMarketStatus({});
+      setPartial(null);
+    }
     setActiveMarket('');
     const buildAudience = chosenAudience || audience || 'Total sample';
     const nDecks = perMarket ? values.length : 1;
@@ -719,10 +739,25 @@ export function OverviewDeck({
           ...(competitiveSet.length ? { competitiveSet } : {}),
           ...(compareTo ? { compareTo } : {}),
           ...(perMarket ? { perMarket: { groupColumn, values } } : {}),
+          ...(retryJobId ? { retryJobId } : {}),
         },
         {
           onProgress: progress => {
             setBuildMessage(progress.message || 'Building…');
+            if (progress.doneValues || progress.failedMarkets) {
+              // The server knows which markets are built, whichever worker run built them.
+              setMarketStatus(current => {
+                const next = { ...current };
+                (progress.doneValues || []).forEach(done => {
+                  doneMarkets.add(done);
+                  next[done] = 'done';
+                });
+                (progress.failedMarkets || []).forEach(miss => {
+                  next[miss.value] = 'failed';
+                });
+                return next;
+              });
+            }
             const value = String(progress.marketValue || '').trim();
             const label = String(progress.marketLabel || '').trim();
             if (value || label) {
@@ -735,12 +770,12 @@ export function OverviewDeck({
                 setActiveMarket(key);
                 setMarketStatus(current => {
                   const next = { ...current };
-                  if (key && !doneMarkets.has(key)) {
+                  if (key && !doneMarkets.has(key) && next[key] !== 'failed') {
                     next[key] = 'building';
                   }
-                  // Markets before the active index are done.
+                  // Without a server list, markets before the active one are done.
                   const idx = values.indexOf(key);
-                  if (idx > 0) {
+                  if (idx > 0 && !progress.doneValues) {
                     values.slice(0, idx).forEach(prior => {
                       doneMarkets.add(prior);
                       next[prior] = 'done';
@@ -754,10 +789,27 @@ export function OverviewDeck({
         }
       )
     )
-      .then(() => {
-        setSaved(true);
+      .then(result => {
         setBuildMessage('');
         setActiveMarket('');
+        if (result && typeof result === 'object' && result.partial) {
+          // Some markets built. Keep them, say which did not, and offer a retry for just those.
+          setPartial(result);
+          setSaved(false);
+          setMarketStatus(() => {
+            const next: Record<string, 'building' | 'done' | 'failed'> = {};
+            result.built.forEach(item => {
+              next[item.value] = 'done';
+            });
+            result.failed.forEach(item => {
+              next[item.value] = 'failed';
+            });
+            return next;
+          });
+          return;
+        }
+        setPartial(null);
+        setSaved(true);
         setMarketStatus(current => {
           const next = { ...current };
           values.forEach(value => {
@@ -799,6 +851,27 @@ export function OverviewDeck({
       : perMarket
         ? `Build ${selectedMarkets.length} deck${selectedMarkets.length === 1 ? '' : 's'}`
         : `Build ${order.length} slides`;
+  const failedCount = partial?.failed.length ?? 0;
+  const builtCount = partial?.built.length ?? 0;
+  const retryLabel = `Retry ${failedCount} failed`;
+  const builtByValue = useMemo(() => {
+    const map = new Map<string, { filename?: string; export_id?: string }>();
+    (partial?.built || []).forEach(item => map.set(item.value, item));
+    return map;
+  }, [partial]);
+  const failedByValue = useMemo(() => {
+    const map = new Map<string, { reason?: string }>();
+    (partial?.failed || []).forEach(item => map.set(item.value, item));
+    return map;
+  }, [partial]);
+  const downloadBuilt = (exportId: string | undefined, filename: string | undefined) => {
+    if (!exportId) return;
+    setDownloadError('');
+    // Loaded on demand: survey-screens imports this screen's parents.
+    void import('@/components/flow/survey-screens')
+      .then(mod => mod.downloadExport(`/exports/${exportId}`, filename || 'deck.pptx'))
+      .catch(() => setDownloadError('That deck could not be downloaded. Try again.'));
+  };
   const shownData = dataLabel || metaDataLabel;
   const shownWeight = weightLabel || metaWeightLabel;
   const setupColumn = (
@@ -1016,15 +1089,18 @@ export function OverviewDeck({
           </DialogHeader>
           <div className="deck-builder-actions">
             <Button type="button" className="flow-btn" onClick={onClose}>
-              Cancel
+              {partial && !busy ? 'Close' : 'Cancel'}
             </Button>
             <Button
               type="button"
               className="flow-btn primary"
               disabled={busy || (perMarket && selectedMarkets.length === 0)}
-              onClick={() => build()}
+              onClick={() =>
+                partial && !busy && failedCount ? build({ retryFailed: true }) : build()
+              }
+              data-testid={partial && !busy ? 'overview-deck-retry-failed' : undefined}
             >
-              {primaryLabel}
+              {partial && !busy && failedCount ? retryLabel : primaryLabel}
             </Button>
           </div>
         </div>
@@ -1035,13 +1111,21 @@ export function OverviewDeck({
               <div className="deck-markets-head">
                 <div>
                   <h3>
-                    Market decks · {selectedMarkets.length} of {visibleMarkets.length} selected
+                    {partial
+                      ? `Market decks · ${builtCount} of ${builtCount + failedCount} built, ${failedCount} failed`
+                      : `Market decks · ${selectedMarkets.length} of ${visibleMarkets.length} selected`}
                   </h3>
                   <p className="flow-muted">
-                    One deck per value of {groupColumnLabel}. Same{' '}
-                    {supportedOverviewSlideCount(order)}
-                    {' slides '}
-                    in each, built on that market&apos;s audience.
+                    {partial ? (
+                      'Built decks are kept and can be downloaded now. Retry builds only the failed markets.'
+                    ) : (
+                      <>
+                        One deck per value of {groupColumnLabel}. Same{' '}
+                        {supportedOverviewSlideCount(order)}
+                        {' slides '}
+                        in each, built on that market&apos;s audience.
+                      </>
+                    )}
                   </p>
                 </div>
                 <label className="deck-markets-column">
@@ -1059,6 +1143,33 @@ export function OverviewDeck({
                   />
                 </label>
               </div>
+              {partial ? (
+                <div className="deck-markets-result" data-testid="overview-deck-partial">
+                  <div>
+                    <p className="deck-markets-result-title">
+                      {builtCount} deck{builtCount === 1 ? '' : 's'} built.{' '}
+                      {failedCount === 1
+                        ? `${partial.failed[0]?.label || 'One market'} did not finish.`
+                        : `${failedCount} markets did not finish.`}
+                    </p>
+                    <p className="flow-muted">
+                      The built decks are saved in Deliverables. Retry builds only the{' '}
+                      {failedCount === 1 ? 'one' : failedCount} that failed.
+                    </p>
+                    {downloadError ? <p className="flow-error">{downloadError}</p> : null}
+                  </div>
+                  {partial.exportId ? (
+                    <Button
+                      type="button"
+                      className="flow-btn"
+                      onClick={() => downloadBuilt(partial.exportId, partial.filename)}
+                      data-testid="overview-deck-download-built"
+                    >
+                      Download {builtCount} built deck{builtCount === 1 ? '' : 's'}
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
               <div className="deck-markets-table" role="table" aria-label="Market decks">
                 <div className="deck-markets-row head" role="row">
                   <span className="check" role="columnheader" />
@@ -1100,6 +1211,8 @@ export function OverviewDeck({
                       statusLabel = 'Failed';
                       statusClass = 'status warn';
                     }
+                    const builtCopy = partial && !busy ? builtByValue.get(row.value) : undefined;
+                    const missed = partial && !busy ? failedByValue.get(row.value) : undefined;
                     return (
                       <label
                         key={row.value}
@@ -1124,7 +1237,38 @@ export function OverviewDeck({
                         <span>{row.label}</span>
                         <span className="num">{formatCount(row.respondents)}</span>
                         <span className="num">{formatCount(row.people)}</span>
-                        <span className={statusClass}>{statusLabel}</span>
+                        {builtCopy?.export_id ? (
+                          <span className={statusClass}>
+                            <Button
+                              type="button"
+                              className="deck-markets-link"
+                              data-testid={`overview-deck-download-${row.value}`}
+                              onClick={event => {
+                                event.preventDefault();
+                                downloadBuilt(builtCopy.export_id, builtCopy.filename);
+                              }}
+                            >
+                              Done · Download
+                            </Button>
+                          </span>
+                        ) : missed ? (
+                          <span className={statusClass}>
+                            <Button
+                              type="button"
+                              className="deck-markets-link"
+                              title={missed.reason || undefined}
+                              data-testid={`overview-deck-retry-${row.value}`}
+                              onClick={event => {
+                                event.preventDefault();
+                                build({ retryFailed: true });
+                              }}
+                            >
+                              Failed · Retry
+                            </Button>
+                          </span>
+                        ) : (
+                          <span className={statusClass}>{statusLabel}</span>
+                        )}
                       </label>
                     );
                   })

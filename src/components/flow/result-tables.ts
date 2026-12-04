@@ -2585,10 +2585,32 @@ function detailWithWeightLabel(detail: string, weight: string, columns: ColumnLa
   return cleaned.replace(/Weight:\s*[^;]+/i, named);
 }
 
+/** Split a filter line on commas that sit outside brackets. */
+function filterClauses(text: string): string[] {
+  const clauses: string[] = [];
+  let depth = 0;
+  let current = '';
+  for (const character of text) {
+    if (character === '(' || character === '[') depth += 1;
+    else if (character === ')' || character === ']') depth = Math.max(0, depth - 1);
+    if (character === ',' && depth === 0) {
+      if (current.trim()) clauses.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += character;
+  }
+  if (current.trim()) clauses.push(current.trim());
+  return clauses;
+}
+
 function filterRestatesAudience(filter: string, audience: string, definition: string): boolean {
   const filt = filter.trim().toLowerCase();
   if (!filt || !audience.trim()) return false;
   const desc = definition.trim().toLowerCase();
+  // Several conditions: the Filter line lists every one so nobody reading the work thinks a
+  // condition was dropped (TEN-276). Only a lone clause can restate the audience.
+  if (filterClauses(filt).length > 1) return false;
   if (desc && (filt.includes(desc) || desc.includes(filt))) return true;
   if (desc) {
     const bits = (text: string) =>

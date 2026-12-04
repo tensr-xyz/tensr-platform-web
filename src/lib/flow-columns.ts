@@ -556,7 +556,15 @@ export function cleanPersonLabel(label: string, code = ''): string {
   // Brand/reach exports: item left, shared period stem right — even without peers.
   if (text.includes(' ~ ')) {
     const [left, right] = text.split(' ~ ', 2).map(part => part.trim());
-    if (left && right && PERIOD_OR_REACH_STEM.test(right) && left.split(/\s+/).length <= 6) {
+    // A combined audience ("A ~ x or B ~ y") has more than one stem: keep every part (TEN-276).
+    const single = text.split(' ~ ').length === 2;
+    if (
+      single &&
+      left &&
+      right &&
+      PERIOD_OR_REACH_STEM.test(right) &&
+      left.split(/\s+/).length <= 6
+    ) {
       return left;
     }
   } else if (text.includes(', ')) {
