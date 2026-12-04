@@ -116,4 +116,41 @@ describe('TidyTablesDialog', () => {
     expect(body.spec_ids).toEqual(['a', 'b']);
     expect(body.criteria.mode).toBe('hide');
   });
+  it.each([
+    [
+      [
+        {
+          id: 'a',
+          label: 'Spend by age',
+          n_significant: 4,
+          detail: '4 significant differences at 95%',
+        },
+      ],
+    ],
+    [
+      [
+        { id: 'a', label: 'Awareness by region', n_significant: 1 },
+        { id: 'b', label: 'Usage by gender', n_significant: 7 },
+      ],
+    ],
+  ])('lists the interesting tables by label with their count', async interesting => {
+    mockedFlowJson.mockResolvedValueOnce(answer(5, null, { interesting }) as never);
+    render(<TidyTablesDialog datasetId="ds" open onOpenChange={() => undefined} />);
+
+    const region = await screen.findByRole('region', { name: 'Interesting tables' });
+    for (const item of interesting) {
+      expect(region.textContent).toContain(item.label);
+      expect(region.textContent).toContain(String(item.n_significant));
+    }
+    expect(screen.getByText('Worth a look: significant differences at 95%')).toBeTruthy();
+  });
+
+  it('shows no interesting tables section when none came back', async () => {
+    mockedFlowJson.mockResolvedValueOnce(answer(3, null) as never);
+    render(<TidyTablesDialog datasetId="ds" open onOpenChange={() => undefined} />);
+    await waitFor(() =>
+      expect(screen.getByText('Checked every saved table on this project (3).')).toBeTruthy()
+    );
+    expect(screen.queryByRole('region', { name: 'Interesting tables' })).toBeNull();
+  });
 });

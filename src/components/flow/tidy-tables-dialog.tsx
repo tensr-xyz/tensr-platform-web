@@ -13,6 +13,8 @@ import {
   mergeTidyScan,
   tidyActionIds,
   tidyConfirmLabel,
+  tidyInterestingRowLabel,
+  tidyInterestingTables,
   tidyNeedsRebuildCount,
   tidyNeedsRebuildNote,
   tidyProgressNote,
@@ -125,6 +127,7 @@ export function TidyTablesDialog({
     Boolean(item && item.action && item.action !== 'keep')
   );
   const confirm = tidyConfirmLabel(scan, criteria.mode);
+  const interesting = tidyInterestingTables(scan);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -151,9 +154,35 @@ export function TidyTablesDialog({
                 <span className="tidy-dialog-reason-n">{row.count}</span>
               </div>
             ))}
+            {interesting.length ? (
+              <div className="tidy-dialog-reason tidy-dialog-reason-interesting">
+                <span>{tidyInterestingRowLabel(criteria)}</span>
+                <span className="tidy-dialog-reason-n">{interesting.length}</span>
+              </div>
+            ) : null}
             {scopeNote ? <p className="tidy-dialog-rebuild-note">{scopeNote}</p> : null}
             {rebuildNote ? <p className="tidy-dialog-rebuild-note">{rebuildNote}</p> : null}
           </div>
+
+          {interesting.length ? (
+            <div className="tidy-dialog-interesting" role="region" aria-label="Interesting tables">
+              <div className="tidy-dialog-interesting-head">
+                <span>Interesting tables, most differences first</span>
+                <span>Differences</span>
+              </div>
+              <ul className="tidy-dialog-interesting-list">
+                {interesting.map(item => (
+                  <li key={String(item.id || item.label)} title={item.detail}>
+                    <span>{item.label || item.id}</span>
+                    <span className="tidy-dialog-interesting-n">{item.n_significant ?? 0}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="tidy-dialog-rebuild-note">
+                Tables on a base too small to trust, broken or waiting for a rebuild are left out.
+              </p>
+            </div>
+          ) : null}
 
           <div className="tidy-dialog-then">
             <span>Then</span>

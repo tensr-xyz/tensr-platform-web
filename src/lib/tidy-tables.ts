@@ -27,6 +27,14 @@ export type TidyDecision = {
   detail?: string;
 };
 
+/** A table with significant results, offered as worth reading first. */
+export type TidyInteresting = {
+  id?: string;
+  label?: string;
+  n_significant?: number;
+  detail?: string;
+};
+
 export type TidyScanResult = {
   ok?: boolean;
   dry_run?: boolean;
@@ -41,6 +49,8 @@ export type TidyScanResult = {
   reason_rows?: TidyReasonRow[];
   confirm_label?: string;
   decisions?: TidyDecision[];
+  /** Tables with significant results, most differences first. */
+  interesting?: TidyInteresting[];
   criteria?: Record<string, unknown>;
 };
 
@@ -148,7 +158,42 @@ export function mergeTidyScan(
     reason_rows: undefined,
     confirm_label: undefined,
     decisions,
+    interesting: mergeInteresting(previous.interesting, next.interesting),
   };
+}
+
+/** Every request lists its own tables; together they read most-differences first, once each. */
+function mergeInteresting(
+  previous: TidyInteresting[] | undefined,
+  next: TidyInteresting[] | undefined
+): TidyInteresting[] {
+  const seen = new Set<string>();
+  const all = [...(previous || []), ...(next || [])].filter(item => {
+    const key = String(item.id || item.label || '');
+    if (!key) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return all
+    .map((item, order) => ({ item, order }))
+    .sort((a, b) => (b.item.n_significant ?? 0) - (a.item.n_significant ?? 0) || a.order - b.order)
+    .map(entry => entry.item);
+}
+
+/** The tables worth a look, most significant differences first. Labels only. */
+export function tidyInterestingTables(
+  result: TidyScanResult | null | undefined
+): TidyInteresting[] {
+  return mergeInteresting(undefined, result?.interesting).filter(item =>
+    Boolean(item.label || item.id)
+  );
+}
+
+/** The summary row beside the prune reasons: how many tables are worth a look, and at what confidence. */
+export function tidyInterestingRowLabel(criteria: TidyCriteria = DEFAULT_TIDY_CRITERIA): string {
+  const pct = confidenceFromAlpha(criteria.alpha);
+  return `Worth a look: significant differences at ${Number.isInteger(pct) ? pct : String(pct)}%`;
 }
 
 /** The tables a scan proposes to act on, so applying never has to re-read the project. */

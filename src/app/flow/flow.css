@@ -7714,6 +7714,67 @@ a.chat-result-top {
   color: var(--color-warn);
 }
 
+.tidy-dialog-reason-interesting {
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-line);
+  color: var(--color-accent);
+}
+
+.tidy-dialog-interesting {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.tidy-dialog-interesting-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-size: 12px;
+  font-weight: var(--weight-title);
+  line-height: 16px;
+}
+
+.tidy-dialog-interesting-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 180px;
+  overflow: auto;
+}
+
+.tidy-dialog-interesting-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border-top: 1px solid var(--color-line);
+  color: var(--color-ink);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.tidy-dialog-interesting-list li:first-child {
+  border-top: 0;
+}
+
+.tidy-dialog-interesting-n {
+  color: var(--color-accent);
+  font-weight: var(--weight-title);
+}
+
+.tidy-dialog-interesting .tidy-dialog-rebuild-note {
+  margin: 0;
+  padding: 8px 12px;
+  border-top: 1px solid var(--color-line);
+}
+
 .tidy-dialog-rebuild-note {
   margin: 4px 0 0;
   color: var(--color-muted);

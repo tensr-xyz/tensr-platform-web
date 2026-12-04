@@ -5,6 +5,8 @@ import {
   tidyActionIds,
   tidyConfirmLabel,
   tidyCriteriaBody,
+  tidyInterestingRowLabel,
+  tidyInterestingTables,
   tidyModeLabel,
   tidyNeedsRebuildCount,
   tidyNeedsRebuildNote,
@@ -208,5 +210,48 @@ describe('tidy scan in several requests', () => {
     [0, 0, ''],
   ])('says how far it has got (%s tables, %s checked)', (total, checked, note) => {
     expect(tidyProgressNote(total, checked)).toBe(note);
+  });
+});
+
+describe('interesting tables', () => {
+  it.each([
+    [0.05, 'Worth a look: significant differences at 95%'],
+    [0.01, 'Worth a look: significant differences at 99%'],
+    [0.001, 'Worth a look: significant differences at 99.9%'],
+  ])('labels the row for alpha %s', (alpha, label) => {
+    expect(tidyInterestingRowLabel({ ...DEFAULT_TIDY_CRITERIA, alpha })).toBe(label);
+  });
+
+  it.each([
+    [
+      [[{ id: 'a', label: 'A', n_significant: 1 }], [{ id: 'b', label: 'B', n_significant: 5 }]],
+      ['b', 'a'],
+    ],
+    [
+      [[{ id: 'a', label: 'A', n_significant: 2 }], [{ id: 'a', label: 'A', n_significant: 2 }]],
+      ['a'],
+    ],
+    [
+      [
+        [],
+        [
+          { id: 'c', label: 'C', n_significant: 3 },
+          { id: 'd', label: 'D', n_significant: 3 },
+        ],
+      ],
+      ['c', 'd'],
+    ],
+    [[[], []], []],
+  ])('keeps one row per table, most differences first, across requests', (rounds, ids) => {
+    let merged: ReturnType<typeof mergeTidyScan> | null = null;
+    for (const interesting of rounds) {
+      merged = mergeTidyScan(merged, { ok: true, interesting });
+    }
+    expect(tidyInterestingTables(merged).map(item => item.id)).toEqual(ids);
+  });
+
+  it('says nothing before a scan has come back or when the answer predates the list', () => {
+    expect(tidyInterestingTables(null)).toEqual([]);
+    expect(tidyInterestingTables({ ok: true })).toEqual([]);
   });
 });
