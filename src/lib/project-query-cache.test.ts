@@ -50,7 +50,6 @@ describe('projectQueryKeys', () => {
   it('keys Details tab reads under the shared root', () => {
     expect(projectQueryKeys.contextDocs('p1')).toEqual(['project-data', 'contextDocs', 'p1']);
     expect(projectQueryKeys.members('p1')).toEqual(['project-data', 'members', 'p1']);
-    expect(projectQueryKeys.askerLog('p1')).toEqual(['project-data', 'askerLog', 'p1']);
     expect(projectQueryKeys.me()).toEqual(['project-data', 'me']);
     expect(projectQueryKeys.preview('d1')).toEqual(['project-data', 'preview', 'd1']);
     expect(projectQueryKeys.audiences('d1')).toEqual(['project-data', 'audiences', 'd1']);

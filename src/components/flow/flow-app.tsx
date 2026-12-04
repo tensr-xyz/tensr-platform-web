@@ -17,7 +17,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { SubscriptionGate } from '@/components/templates/subscription-gate';
 import { useAuth } from '@/hooks/api/use-auth';
 import { AgentThread, AgentThreadColumn, useAgentThread } from '@/components/flow/agent-thread';
-import { recentChatSessions, sortSessionsByRecency } from '@/components/flow/chat-sessions';
+import {
+  chatCheckNote,
+  recentChatSessions,
+  sortSessionsByRecency,
+} from '@/components/flow/chat-sessions';
+import { ChatRowLabel } from '@/components/flow/chat-check-note';
+import { AskerRail } from '@/components/flow/asker-rail';
 import {
   MarketDecksPanel,
   OverviewDeck,
@@ -77,11 +83,6 @@ import {
 import { AnalysisResult } from '@/components/flow/analysis-result';
 import { ExplainThisPanel } from '@/components/flow/explain-this-panel';
 import { DetailsScreen } from '@/components/flow/details-screen';
-import {
-  AskerQuestionsScreen,
-  askerQuestionsTabLabel,
-  type AskerTurn,
-} from '@/components/flow/asker-questions-screen';
 import { StudyBriefSummary } from '@/components/flow/study-brief';
 import { fetchAnalysisRun } from '@/lib/analysis-runs';
 import { resultViewFromToolResults, weightChipName } from '@/components/flow/result-tables';
@@ -94,7 +95,6 @@ import {
 } from '@/components/flow/project-tabs';
 import {
   ensureMe,
-  ensureProjectAskerLog,
   ensureProjectDetail,
   refreshProjectDetail,
   ensureProjectMembers,
@@ -103,6 +103,7 @@ import {
   fetchColumnValues,
   fetchDatasetMetadata,
   fetchProjectSessions,
+  useDatasetAudiences,
   fetchReportDocument,
   fetchTableBook,
   seedProjectOutputs,
@@ -709,7 +710,6 @@ export function FlowApp({ slug }: { slug: string[] }) {
   const [projectReady, setProjectReady] = useState('');
   const [visitedTabs, setVisitedTabs] = useState<Set<string>>(() => new Set(['chat']));
   const [myRole, setMyRole] = useState<string | null>(null);
-  const [askerTurns, setAskerTurns] = useState<AskerTurn[] | null>(null);
   const prefetchTab = usePrefetchProjectTab();
   // Home / Datasets need the workspace tips list. Project tabs use project detail.
   useEffect(() => {
@@ -822,7 +822,9 @@ export function FlowApp({ slug }: { slug: string[] }) {
     setVisitedTabs(current => markVisitedProjectTab(current, page));
   }, [projectId, page]);
   useEffect(() => {
-    if (!projectId || myRole !== 'asker') return;
+    if (!projectId) return;
+    // Askers only get Chat. The retired Asker questions address lands on Chat for everyone.
+    if (myRole !== 'asker' && page !== 'asker-questions') return;
     if (page === 'chat') return;
     router.replace(`/flow/p/${projectId}/chat`);
   }, [projectId, myRole, page, router]);
@@ -830,7 +832,6 @@ export function FlowApp({ slug }: { slug: string[] }) {
   useEffect(() => {
     if (!projectId || !isAuthenticated) {
       setMyRole(null);
-      setAskerTurns(null);
       return;
     }
     let live = true;
@@ -842,24 +843,10 @@ export function FlowApp({ slug }: { slug: string[] }) {
           const mine = members.find(member => member.user_id === userId);
           const role = mine?.role || (project?.created_by === userId ? 'owner' : null);
           setMyRole(role);
-          if (role === 'asker') {
-            setAskerTurns(null);
-            return;
-          }
-          return ensureProjectAskerLog(projectQueryClient, projectId)
-            .then(turns => {
-              if (live) setAskerTurns(turns as AskerTurn[]);
-            })
-            .catch(() => {
-              if (live) setAskerTurns([]);
-            });
         });
       })
       .catch(() => {
-        if (live) {
-          setMyRole(null);
-          setAskerTurns(null);
-        }
+        if (live) setMyRole(null);
       });
     return () => {
       live = false;
@@ -1062,7 +1049,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
                       })
                     }
                   >
-                    {key === 'asker-questions' ? askerQuestionsTabLabel(askerTurns) : label}
+                    {label}
                   </Link>
                 ))}
               </nav>
@@ -1206,15 +1193,6 @@ export function FlowApp({ slug }: { slug: string[] }) {
                       ready={tabReady}
                       labelsRevision={findReplaceTick}
                     />
-                  </div>
-                ) : null}
-                {visitedTabs.has('asker-questions') && myRole !== 'asker' ? (
-                  <div
-                    className="project-tab-pane"
-                    hidden={page !== 'asker-questions'}
-                    data-project-tab="asker-questions"
-                  >
-                    <AskerQuestionsScreen projectId={projectId} />
                   </div>
                 ) : null}
                 {visitedTabs.has('apps') && myRole !== 'asker' && myRole !== 'viewer' ? (
@@ -2879,7 +2857,13 @@ function Palette({
   );
 }
 
-type FlowSession = { session_id: string; title?: string; updated_at?: string };
+type FlowSession = {
+  session_id: string;
+  title?: string;
+  updated_at?: string;
+  check_requested?: boolean;
+  check_requested_by?: string;
+};
 
 function chatTitle(session: FlowSession): string {
   return session.title?.trim() || 'Untitled chat';
@@ -2968,6 +2952,7 @@ function chatStarters(file: DatasetRow): ChatStarter[] {
 }
 
 function EmptyChat({
+  asker = false,
   file,
   ready,
   question,
@@ -2987,6 +2972,7 @@ function EmptyChat({
   recipePick,
   onRecipePick,
 }: {
+  asker?: boolean;
   file?: DatasetRow;
   ready: boolean;
   recipes?: FlowRecipe[] | null;
@@ -3062,7 +3048,7 @@ function EmptyChat({
                 </Button>
               ))}
             </div>
-          ) : (
+          ) : asker ? null : (
             <Link className="flow-btn" href={sourcesHref}>
               Open sources
             </Link>
@@ -3096,12 +3082,14 @@ function EmptyChat({
                   : null
               }
             />
-            <div className="chat-sources">
-              <span>Can also read</span>
-              <Badge tone="soon">Another project · coming soon</Badge>
-              <Badge tone="soon">The web · coming soon</Badge>
-              <Link href={sourcesHref}>+ Add source</Link>
-            </div>
+            {asker ? null : (
+              <div className="chat-sources">
+                <span>Can also read</span>
+                <Badge tone="soon">Another project · coming soon</Badge>
+                <Badge tone="soon">The web · coming soon</Badge>
+                <Link href={sourcesHref}>+ Add source</Link>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -3149,6 +3137,14 @@ function ChatScreen({
         value_labels: column.value_labels,
       }));
   }, [columnsQuery.data]);
+  const audiencesQuery = useDatasetAudiences(asker ? datasetId : null);
+  const askerAudiences = (audiencesQuery.data?.audiences || [])
+    .map(item => ({
+      name: String(item.name || '').trim(),
+      label: String(item.label || item.name || '').trim(),
+      description: String(item.description || '').trim(),
+    }))
+    .filter(item => item.label);
   const [recipes, setRecipes] = useState<FlowRecipe[] | null>(null);
   const [reportedRun, setReportedRun] = useState('');
   const file = chatFile(project, datasets);
@@ -3522,165 +3518,175 @@ function ChatScreen({
   return (
     <div
       className={
-        showThread
+        (showThread
           ? panelOpen && outputReady
             ? 'flow-split'
             : 'flow-split no-output'
-          : 'flow-split chat-empty'
+          : 'flow-split chat-empty') + (asker ? ' is-asker' : '')
       }
     >
-      <aside className="flow-rail">
-        <Button className="chat-new" type="button" onClick={clearChat}>
-          <NavIcon kind="plus" /> New chat
-        </Button>
-        <div className="flow-muted chat-label">Chats</div>
-        {sessions === null ? (
-          <Skeleton className="h-16 w-full" />
-        ) : sessions.length === 0 ? (
-          <div className="chat-empty-note">
-            <div>No chats yet</div>
-            <p>Your first question starts one. Every run is also kept in Outputs.</p>
-          </div>
-        ) : (
-          sessions.map(session => (
-            <Button
-              key={session.session_id}
-              className="chat-item"
-              type="button"
-              data-active={session.session_id === openSessionId}
-              onClick={() => openChat(session.session_id)}
-            >
-              {chatTitle(session)}
-            </Button>
-          ))
-        )}
-        <div className="chat-recipe-head">
-          <span className="flow-muted">Recipes</span>
-          <Button
-            className="chat-recipe-add"
-            type="button"
-            aria-label="Save this run as a recipe"
-            title={runIds.length ? 'Save this run as a recipe' : 'Ask for an analysis first'}
-            disabled={recipeBusy === 'save'}
-            onClick={() => void saveRecipe(title, runIds)}
-          >
-            +
-          </Button>
-        </div>
-        {recipes === null ? (
-          <Skeleton className="h-8 w-full" />
-        ) : (
-          <>
-            {recipes.map((recipe, recipeIndex) => {
-              const steps = Array.isArray(recipe.ops)
-                ? recipe.ops.filter(step => (step as { op?: string } | null)?.op !== 'import')
-                    .length
-                : 0;
-              return (
-                <div
-                  key={
-                    recipe.recipe_id
-                      ? `${recipe.recipe_id}:${recipeIndex}`
-                      : `recipe-${recipeIndex}`
-                  }
-                >
-                  <div className="chat-recipe-row">
-                    <Button
-                      className="chat-recipe"
-                      type="button"
-                      disabled={Boolean(recipeBusy)}
-                      title={`Run on ${file?.original_filename || 'the open file'}`}
-                      onClick={() => void runRecipe(recipe)}
-                    >
-                      <span>{recipe.name || 'Recipe'}</span>
-                      <span className="chat-recipe-steps">
-                        {recipeBusy === recipe.recipe_id
-                          ? 'Running…'
-                          : `${steps} step${steps === 1 ? '' : 's'} · Run`}
-                      </span>
-                    </Button>
-                    <Button
-                      className="chat-recipe-edit"
-                      type="button"
-                      disabled={Boolean(recipeBusy)}
-                      aria-label={`Edit ${recipe.name || 'recipe'}`}
-                      onClick={() => setEditingRecipe(recipe)}
-                    >
-                      Edit
-                    </Button>
-                  </div>
-                  {recipe.applies_as_house_style ? (
-                    <span className="chat-recipe-house">House style</span>
-                  ) : null}
-                </div>
-              );
-            })}
-            {recipes.length === 0 ? (
-              <p className="flow-muted chat-recipe-hint">
-                Save any run as a recipe, then run it on another file. Edit a recipe to add standing
-                instructions.
-              </p>
-            ) : null}
-            {starters
-              .filter(
-                starter =>
-                  !recipes.some(
-                    recipe =>
-                      (recipe.name || '').trim().toLowerCase() === starter.name.toLowerCase()
-                  )
-              )
-              .map(starter => (
-                <Button
-                  key={starter.key}
-                  className="chat-recipe chat-recipe-starter"
-                  type="button"
-                  disabled={Boolean(recipeBusy) || !project}
-                  title={starter.description}
-                  aria-label={`Add the ${starter.name} starter recipe`}
-                  onClick={() => void addStarter(starter.key, starter.name)}
-                >
-                  <span>{starter.name}</span>
-                  <span className="chat-recipe-steps">
-                    {recipeBusy === `starter:${starter.key}` ? 'Adding…' : 'Starter · Add'}
-                  </span>
-                </Button>
-              ))}
-          </>
-        )}
-        {recipeNote ? (
-          <p
-            className={
-              recipeNote.error ? 'flow-error chat-recipe-note' : 'flow-muted chat-recipe-note'
-            }
-          >
-            {recipeNote.text}{' '}
-            {recipeNote.outputs ? (
-              <Link href={analysisReportHref(projectHref)}>Open Outputs</Link>
-            ) : null}
-          </p>
-        ) : null}
-        <RecipeEditorDialog
-          recipe={editingRecipe}
-          open={Boolean(editingRecipe)}
-          onOpenChange={open => {
-            if (!open) setEditingRecipe(null);
-          }}
-          canRun={Boolean(datasetId)}
-          runBusy={Boolean(editingRecipe?.recipe_id && recipeBusy === editingRecipe.recipe_id)}
-          onRun={() => {
-            if (editingRecipe) void runRecipe(editingRecipe);
-          }}
-          onSaved={saved => {
-            setEditingRecipe(null);
-            setRecipeNote({
-              text: saved.applies_as_house_style
-                ? `Saved “${saved.name}” with instructions. It is the house style for leads and reports.`
-                : `Saved “${saved.name}” with standing instructions.`,
-            });
-            loadRecipes();
-          }}
+      {asker ? (
+        <AskerRail
+          audiences={askerAudiences}
+          chats={sessions}
+          openSessionId={openSessionId}
+          onOpen={openChat}
+          onNew={clearChat}
         />
-      </aside>
+      ) : (
+        <aside className="flow-rail">
+          <Button className="chat-new" type="button" onClick={clearChat}>
+            <NavIcon kind="plus" /> New chat
+          </Button>
+          <div className="flow-muted chat-label">Chats</div>
+          {sessions === null ? (
+            <Skeleton className="h-16 w-full" />
+          ) : sessions.length === 0 ? (
+            <div className="chat-empty-note">
+              <div>No chats yet</div>
+              <p>Your first question starts one. Every run is also kept in Outputs.</p>
+            </div>
+          ) : (
+            sessions.map(session => (
+              <Button
+                key={session.session_id}
+                className="chat-item"
+                type="button"
+                data-active={session.session_id === openSessionId}
+                onClick={() => openChat(session.session_id)}
+              >
+                <ChatRowLabel title={chatTitle(session)} session={session} showCheck={!asker} />
+              </Button>
+            ))
+          )}
+          <div className="chat-recipe-head">
+            <span className="flow-muted">Recipes</span>
+            <Button
+              className="chat-recipe-add"
+              type="button"
+              aria-label="Save this run as a recipe"
+              title={runIds.length ? 'Save this run as a recipe' : 'Ask for an analysis first'}
+              disabled={recipeBusy === 'save'}
+              onClick={() => void saveRecipe(title, runIds)}
+            >
+              +
+            </Button>
+          </div>
+          {recipes === null ? (
+            <Skeleton className="h-8 w-full" />
+          ) : (
+            <>
+              {recipes.map((recipe, recipeIndex) => {
+                const steps = Array.isArray(recipe.ops)
+                  ? recipe.ops.filter(step => (step as { op?: string } | null)?.op !== 'import')
+                      .length
+                  : 0;
+                return (
+                  <div
+                    key={
+                      recipe.recipe_id
+                        ? `${recipe.recipe_id}:${recipeIndex}`
+                        : `recipe-${recipeIndex}`
+                    }
+                  >
+                    <div className="chat-recipe-row">
+                      <Button
+                        className="chat-recipe"
+                        type="button"
+                        disabled={Boolean(recipeBusy)}
+                        title={`Run on ${file?.original_filename || 'the open file'}`}
+                        onClick={() => void runRecipe(recipe)}
+                      >
+                        <span>{recipe.name || 'Recipe'}</span>
+                        <span className="chat-recipe-steps">
+                          {recipeBusy === recipe.recipe_id
+                            ? 'Running…'
+                            : `${steps} step${steps === 1 ? '' : 's'} · Run`}
+                        </span>
+                      </Button>
+                      <Button
+                        className="chat-recipe-edit"
+                        type="button"
+                        disabled={Boolean(recipeBusy)}
+                        aria-label={`Edit ${recipe.name || 'recipe'}`}
+                        onClick={() => setEditingRecipe(recipe)}
+                      >
+                        Edit
+                      </Button>
+                    </div>
+                    {recipe.applies_as_house_style ? (
+                      <span className="chat-recipe-house">House style</span>
+                    ) : null}
+                  </div>
+                );
+              })}
+              {recipes.length === 0 ? (
+                <p className="flow-muted chat-recipe-hint">
+                  Save any run as a recipe, then run it on another file. Edit a recipe to add
+                  standing instructions.
+                </p>
+              ) : null}
+              {starters
+                .filter(
+                  starter =>
+                    !recipes.some(
+                      recipe =>
+                        (recipe.name || '').trim().toLowerCase() === starter.name.toLowerCase()
+                    )
+                )
+                .map(starter => (
+                  <Button
+                    key={starter.key}
+                    className="chat-recipe chat-recipe-starter"
+                    type="button"
+                    disabled={Boolean(recipeBusy) || !project}
+                    title={starter.description}
+                    aria-label={`Add the ${starter.name} starter recipe`}
+                    onClick={() => void addStarter(starter.key, starter.name)}
+                  >
+                    <span>{starter.name}</span>
+                    <span className="chat-recipe-steps">
+                      {recipeBusy === `starter:${starter.key}` ? 'Adding…' : 'Starter · Add'}
+                    </span>
+                  </Button>
+                ))}
+            </>
+          )}
+          {recipeNote ? (
+            <p
+              className={
+                recipeNote.error ? 'flow-error chat-recipe-note' : 'flow-muted chat-recipe-note'
+              }
+            >
+              {recipeNote.text}{' '}
+              {recipeNote.outputs ? (
+                <Link href={analysisReportHref(projectHref)}>Open Outputs</Link>
+              ) : null}
+            </p>
+          ) : null}
+          <RecipeEditorDialog
+            recipe={editingRecipe}
+            open={Boolean(editingRecipe)}
+            onOpenChange={open => {
+              if (!open) setEditingRecipe(null);
+            }}
+            canRun={Boolean(datasetId)}
+            runBusy={Boolean(editingRecipe?.recipe_id && recipeBusy === editingRecipe.recipe_id)}
+            onRun={() => {
+              if (editingRecipe) void runRecipe(editingRecipe);
+            }}
+            onSaved={saved => {
+              setEditingRecipe(null);
+              setRecipeNote({
+                text: saved.applies_as_house_style
+                  ? `Saved “${saved.name}” with instructions. It is the house style for leads and reports.`
+                  : `Saved “${saved.name}” with standing instructions.`,
+              });
+              loadRecipes();
+            }}
+          />
+        </aside>
+      )}
       {showThread ? (
         <>
           <section className="flow-thread">
@@ -3705,7 +3711,7 @@ function ChatScreen({
               <>
                 <div className="output-tabs">
                   <span className="output-tab">{outputTableTabLabel(title)}</span>
-                  {runIds.length ? (
+                  {runIds.length && !asker ? (
                     <Button
                       className="flow-btn output-tab-export"
                       type="button"
@@ -3771,9 +3777,11 @@ function ChatScreen({
                       : 'Traced to the open file'}
                     {file?.original_filename ? ` in ${file.original_filename}` : ''}
                   </span>
-                  <Link href={outputOpenHref(projectHref, kind, runIds[0] || '')}>
-                    {kind === 'Funnel' ? 'Open' : 'Open in Tables'}
-                  </Link>
+                  {asker ? null : (
+                    <Link href={outputOpenHref(projectHref, kind, runIds[0] || '')}>
+                      {kind === 'Funnel' ? 'Open' : 'Open in Tables'}
+                    </Link>
+                  )}
                 </div>
               </>
             ) : outputReady ? (
@@ -3884,30 +3892,32 @@ function ChatScreen({
                       </Button>
                     ) : null}
                   </div>
-                  <div>
-                    <div className="flow-muted">Used in</div>
-                    {inReport && runIds[0] ? (
-                      <div className="output-used-links">
-                        <Link
-                          className="output-used-link"
-                          href={`/flow/p/${chatProjectId}/report?pane=overview`}
-                        >
-                          <strong>Report · Key findings</strong>
-                          <span>{title || 'Finding'}</span>
-                        </Link>
-                        <Link
-                          className="output-used-link"
-                          href={analysisSlideHref(projectHref, runIds[0])}
-                        >
-                          <strong>Client deck · slide</strong>
-                          <span>{title || 'Pinned output'}</span>
-                        </Link>
-                      </div>
-                    ) : (
-                      <span className="output-badge">This chat · not in the report yet</span>
-                    )}
-                  </div>
-                  {downloads.length > 0 || runIds.length > 0 ? (
+                  {asker ? null : (
+                    <div>
+                      <div className="flow-muted">Used in</div>
+                      {inReport && runIds[0] ? (
+                        <div className="output-used-links">
+                          <Link
+                            className="output-used-link"
+                            href={`/flow/p/${chatProjectId}/report?pane=overview`}
+                          >
+                            <strong>Report · Key findings</strong>
+                            <span>{title || 'Finding'}</span>
+                          </Link>
+                          <Link
+                            className="output-used-link"
+                            href={analysisSlideHref(projectHref, runIds[0])}
+                          >
+                            <strong>Client deck · slide</strong>
+                            <span>{title || 'Pinned output'}</span>
+                          </Link>
+                        </div>
+                      ) : (
+                        <span className="output-badge">This chat · not in the report yet</span>
+                      )}
+                    </div>
+                  )}
+                  {!asker && (downloads.length > 0 || runIds.length > 0) ? (
                     <div className="output-export">
                       <div className="flow-muted">Export</div>
                       <div className="flow-row">
@@ -3944,36 +3954,39 @@ function ChatScreen({
                     </div>
                   ) : null}
                 </div>
-                <div className="output-foot">
-                  <Button
-                    className="flow-btn"
-                    type="button"
-                    disabled={recipeBusy === 'save'}
-                    onClick={() => void saveRecipe(title, runIds)}
-                  >
-                    {recipeBusy === 'save' ? 'Saving…' : 'Save as recipe'}
-                  </Button>
-                  <Button
-                    className="flow-btn"
-                    type="button"
-                    disabled={!runIds[0] || !datasetId || inReport}
-                    onClick={addOutputToReport}
-                  >
-                    {inReport ? 'In report' : 'Add to report'}
-                  </Button>
-                  <Link
-                    className="flow-btn primary output-open"
-                    href={outputOpenHref(projectHref, kind, runIds[0] || '')}
-                  >
-                    Open
-                  </Link>
-                </div>
+                {asker ? null : (
+                  <div className="output-foot">
+                    <Button
+                      className="flow-btn"
+                      type="button"
+                      disabled={recipeBusy === 'save'}
+                      onClick={() => void saveRecipe(title, runIds)}
+                    >
+                      {recipeBusy === 'save' ? 'Saving…' : 'Save as recipe'}
+                    </Button>
+                    <Button
+                      className="flow-btn"
+                      type="button"
+                      disabled={!runIds[0] || !datasetId || inReport}
+                      onClick={addOutputToReport}
+                    >
+                      {inReport ? 'In report' : 'Add to report'}
+                    </Button>
+                    <Link
+                      className="flow-btn primary output-open"
+                      href={outputOpenHref(projectHref, kind, runIds[0] || '')}
+                    >
+                      Open
+                    </Link>
+                  </div>
+                )}
               </>
             ) : null}
           </FlowSidePanel>
         </>
       ) : (
         <EmptyChat
+          asker={asker}
           file={file}
           ready={ready}
           question={question}
@@ -4775,6 +4788,14 @@ function ResponsesScreen({
                 }
               >
                 <span>{chatTitle(session)}</span>
+                {chatCheckNote(session) ? (
+                  <span
+                    className="chat-check-dot"
+                    role="img"
+                    aria-label={chatCheckNote(session)}
+                    title={chatCheckNote(session)}
+                  />
+                ) : null}
                 <span className="flow-muted">{shortAgo(session.updated_at)}</span>
               </Button>
             ))

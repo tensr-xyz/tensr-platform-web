@@ -53,7 +53,6 @@ import {
   useMe,
   useOrganizationDetail,
   useOrganizationMembers,
-  useProjectAskerLog,
   useProjectContextDocs,
   useProjectMembers,
 } from '@/hooks/api/use-project-data';
@@ -71,17 +70,6 @@ type DetailFile = {
 };
 
 type Member = { user_id: string; role?: string };
-type AskerTurn = {
-  turn_id: string;
-  question: string;
-  answer: string;
-  checked?: boolean;
-  status?: string;
-  audience?: string;
-  base?: string;
-  weight?: string;
-  source?: string;
-};
 
 /** The measure and the reason, using the API's source when it sent one. */
 function displayedMeasure(column: FlowColumn): { measure: string; source: string } {
@@ -266,7 +254,6 @@ export function DetailsScreen({
   const queryClient = useQueryClient();
   const docsQuery = useProjectContextDocs(projectId || null);
   const membersQuery = useProjectMembers(projectId || null);
-  const askerQuery = useProjectAskerLog(projectId || null);
   const meQuery = useMe();
   const orgId = meQuery.data?.active_organization?.id || '';
   const orgMembersQuery = useOrganizationMembers(orgId || null);
@@ -277,7 +264,6 @@ export function DetailsScreen({
 
   const docs = (docsQuery.data || null) as BriefDoc[] | null;
   const members = (membersQuery.data || null) as Member[] | null;
-  const turns = (askerQuery.data || null) as AskerTurn[] | null;
   const userId = meQuery.data?.user?.id || meQuery.data?.user_id || '';
   const workspaceError = orgMembersQuery.isError ? 'Workspace members could not be loaded.' : null;
   const workspace = useMemo(() => {
@@ -1037,12 +1023,6 @@ export function DetailsScreen({
               })
             ) : (
               <p className="flow-muted">No members yet.</p>
-            )}
-            {asker || !turns?.length ? null : (
-              <p className="flow-muted">
-                Review Asker answers on{' '}
-                <a href={`/flow/p/${projectId}/asker-questions`}>Asker questions</a>.
-              </p>
             )}
           </div>
         </SidePanel>

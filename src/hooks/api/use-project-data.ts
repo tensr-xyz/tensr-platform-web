@@ -52,6 +52,9 @@ export type ChatSessionRow = {
   session_id: string;
   title?: string;
   updated_at?: string;
+  /** An asker asked the owner to check this chat. */
+  check_requested?: boolean;
+  check_requested_by?: string;
 };
 
 export type ReportDocumentPayload = {
@@ -428,11 +431,6 @@ export async function prefetchProjectTab(
         staleTime: PROJECT_STALE_MS.details,
       }),
       client.prefetchQuery({
-        queryKey: projectQueryKeys.askerLog(projectId),
-        queryFn: () => fetchProjectAskerLog(projectId),
-        staleTime: PROJECT_STALE_MS.details,
-      }),
-      client.prefetchQuery({
         queryKey: projectQueryKeys.me(),
         queryFn: fetchMe,
         staleTime: PROJECT_STALE_MS.session,
@@ -611,18 +609,6 @@ export type ProjectContextDoc = {
 
 export type ProjectMemberRow = { user_id: string; role?: string };
 
-export type AskerLogTurn = {
-  id?: string;
-  turn_id?: string;
-  question?: string;
-  answer?: string;
-  created_at?: string;
-  user_id?: string;
-  checked?: boolean;
-  status?: string;
-  owner_note?: string;
-};
-
 export type MePayload = {
   email?: string;
   user?: { id?: string; email?: string; name?: string };
@@ -674,11 +660,6 @@ export async function fetchProjectMembers(projectId: string): Promise<ProjectMem
     `/api/projects/${projectId}/members`
   );
   return page.members || [];
-}
-
-export async function fetchProjectAskerLog(projectId: string): Promise<AskerLogTurn[]> {
-  const page = await flowJson<{ turns?: AskerLogTurn[] }>(`/api/projects/${projectId}/asker-log`);
-  return page.turns || [];
 }
 
 export async function fetchProjectContextDocs(projectId: string): Promise<ProjectContextDoc[]> {
@@ -760,17 +741,6 @@ export function ensureProjectMembers(
   });
 }
 
-export function ensureProjectAskerLog(
-  client: QueryClient,
-  projectId: string
-): Promise<AskerLogTurn[]> {
-  return client.ensureQueryData({
-    queryKey: projectQueryKeys.askerLog(projectId),
-    queryFn: () => fetchProjectAskerLog(projectId),
-    staleTime: PROJECT_STALE_MS.details,
-  });
-}
-
 export function useProjectDetail(projectId: string | undefined | null) {
   return useQuery({
     queryKey: projectQueryKeys.detail(projectId || ''),
@@ -820,16 +790,6 @@ export function useProjectMembers(projectId: string | undefined | null) {
   return useQuery({
     queryKey: projectQueryKeys.members(projectId || ''),
     queryFn: () => fetchProjectMembers(projectId || ''),
-    enabled: Boolean(projectId),
-    staleTime: PROJECT_STALE_MS.details,
-    refetchOnMount: false,
-  });
-}
-
-export function useProjectAskerLog(projectId: string | undefined | null) {
-  return useQuery({
-    queryKey: projectQueryKeys.askerLog(projectId || ''),
-    queryFn: () => fetchProjectAskerLog(projectId || ''),
     enabled: Boolean(projectId),
     staleTime: PROJECT_STALE_MS.details,
     refetchOnMount: false,

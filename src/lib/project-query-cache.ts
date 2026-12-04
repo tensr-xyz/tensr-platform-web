@@ -46,7 +46,6 @@ export const projectQueryKeys = {
     [...projectQueryKeys.root, 'sheetPage', datasetId, pageKey] as const,
   contextDocs: (projectId: string) => [...projectQueryKeys.root, 'contextDocs', projectId] as const,
   members: (projectId: string) => [...projectQueryKeys.root, 'members', projectId] as const,
-  askerLog: (projectId: string) => [...projectQueryKeys.root, 'askerLog', projectId] as const,
   me: () => [...projectQueryKeys.root, 'me'] as const,
   orgMembers: (orgId: string) => [...projectQueryKeys.root, 'orgMembers', orgId] as const,
   orgDetail: (orgId: string) => [...projectQueryKeys.root, 'orgDetail', orgId] as const,

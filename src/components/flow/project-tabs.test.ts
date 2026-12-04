@@ -8,7 +8,7 @@ import {
 } from './project-tabs';
 
 describe('project tabs', () => {
-  it('shows Chat, Sources, Responses, Tables, Report, Asker questions and Apps', () => {
+  it('shows Chat, Sources, Details, Responses, Tables, Report and Apps', () => {
     expect(PROJECT_TABS.map(([, label]) => label)).toEqual([
       'Chat',
       'Sources',
@@ -16,7 +16,6 @@ describe('project tabs', () => {
       'Responses',
       'Tables',
       'Report',
-      'Asker questions',
       'Apps',
     ]);
   });
@@ -29,12 +28,15 @@ describe('project tabs', () => {
 
   it('limits an Asker to Chat only', () => {
     expect(tabsForRole('asker').map(([key]) => key)).toEqual(['chat']);
-    expect(tabsForRole('editor').map(([key]) => key)).toContain('asker-questions');
+    for (const role of ['owner', 'editor', 'viewer', null, undefined, 'asker']) {
+      const labels = tabsForRole(role).map(([, label]) => label.toLowerCase());
+      expect(labels.some(label => label.includes('asker'))).toBe(false);
+    }
   });
 
   it('tracks visited tabs without remounting on a repeat visit', () => {
     expect(isProjectTabKey('report')).toBe(true);
-    expect(isProjectTabKey('asker-questions')).toBe(true);
+    expect(isProjectTabKey('asker-questions')).toBe(false);
     expect(isProjectTabKey('interviews')).toBe(false);
     const first = markVisitedProjectTab(new Set(), 'chat');
     expect([...first]).toEqual(['chat']);

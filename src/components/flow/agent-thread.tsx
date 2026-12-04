@@ -160,7 +160,14 @@ import {
   reportDocumentForApi,
 } from '@/lib/report-document';
 
-export type AgentChatSession = { session_id: string; title?: string; updated_at?: string };
+export type AgentChatSession = {
+  session_id: string;
+  title?: string;
+  updated_at?: string;
+  /** An asker asked the owner to check this chat. */
+  check_requested?: boolean;
+  check_requested_by?: string;
+};
 
 /** A finished run from another screen must not replace the chat that is already open. */
 /**
@@ -1827,8 +1834,8 @@ export function AgentThreadColumn({
   const meQuery = useMe(Boolean(thread.projectId));
   const membersQuery = useProjectMembers(thread.projectId || null);
   const userId = meQuery.data?.user_id || meQuery.data?.user?.id || '';
-  const asker =
-    (membersQuery.data || []).find(member => member.user_id === userId)?.role === 'asker';
+  const myRole = (membersQuery.data || []).find(member => member.user_id === userId)?.role;
+  const asker = myRole === 'asker';
   // Load saved audiences for asker chips and for Paper 14a standout compare labels.
   const audiencesQuery = useDatasetAudiences(thread.datasetId || null);
   const audiences = (audiencesQuery.data?.audiences || [])
@@ -1862,6 +1869,42 @@ export function AgentThreadColumn({
     thread.runIds[0] && reportPins.some(pin => pin.runId === thread.runIds[0])
   );
   const tableQueryClient = useQueryClient();
+  // The owner opening a chat an asker flagged is the review, so its marker goes.
+  const openSessionId = thread.openSessionId;
+  const openedFlagged = Boolean(
+    openSessionId &&
+    thread.sessions?.find(session => session.session_id === openSessionId)?.check_requested
+  );
+  useEffect(() => {
+    const projectId = thread.projectId;
+    // Wait until who is looking is known. Only the owner or an editor reviews a flagged chat.
+    if (!openedFlagged || !openSessionId || !projectId || !userId || !membersQuery.data) return;
+    if (myRole === 'asker' || myRole === 'viewer') return;
+    void flowJson(`/api/projects/${projectId}/sessions/${openSessionId}/check-seen`, {
+      method: 'POST',
+      body: '{}',
+    })
+      .then(() => {
+        tableQueryClient.setQueryData(
+          projectQueryKeys.sessions(projectId),
+          (rows: AgentChatSession[] | undefined) =>
+            (rows || []).map(row =>
+              row.session_id === openSessionId
+                ? { ...row, check_requested: false, check_requested_by: undefined }
+                : row
+            )
+        );
+      })
+      .catch(() => undefined);
+  }, [
+    openedFlagged,
+    openSessionId,
+    thread.projectId,
+    userId,
+    myRole,
+    membersQuery.data,
+    tableQueryClient,
+  ]);
   const saveTable = () => {
     if (!thread.datasetId) return;
     void import('@/components/flow/survey-screens').then(({ tableBodyFromAgentRun }) => {
@@ -1888,45 +1931,6 @@ export function AgentThreadColumn({
   const liveChanges = chatTurnChangesFromToolResults(thread.toolResults);
   const showLiveChanges = liveChanges.length > 0 && Boolean(thread.projectId) && !thread.plan;
 
-  const askerRail = asker ? (
-    <aside className="asker-rail" aria-label="Asker rail">
-      <div className="asker-rail-block">
-        <p className="asker-rail-label">Audiences you can ask about</p>
-        {audiences.length ? (
-          audiences.map(audience => (
-            <div key={audience.name || audience.label} className="asker-audience-card">
-              <strong>{audience.label}</strong>
-              {audience.description ? (
-                <span className="flow-muted">{audience.description}</span>
-              ) : null}
-            </div>
-          ))
-        ) : (
-          <p className="flow-muted">The audiences shared with this project.</p>
-        )}
-      </div>
-      <div className="asker-rail-block">
-        <p className="asker-rail-label">Your questions</p>
-        {thread.past.length ? (
-          thread.past.map(item => (
-            <p key={item.user} className="asker-question-link">
-              {item.user}
-            </p>
-          ))
-        ) : (
-          <p className="flow-muted">Questions you ask stay here.</p>
-        )}
-      </div>
-      <div className="asker-rail-note">
-        <p>What you can do here</p>
-        <p className="flow-muted">
-          Ask questions and copy answers. You can&apos;t change data, weights, audiences or the
-          report.
-        </p>
-      </div>
-    </aside>
-  ) : null;
-
   const askerAnswerReady =
     asker && Boolean(thread.answer) && (!thread.plan || thread.approving) && !notInData;
   // Can ask answer actions (Paper 10i). Nothing here changes the project.
@@ -1938,6 +1942,19 @@ export function AgentThreadColumn({
       tables={thread.structuredTables}
       runId={thread.runIds[0]}
       projectId={thread.projectId || undefined}
+      sessionId={openSessionId}
+      alreadyAsked={openedFlagged}
+      onAsked={() => {
+        const projectId = thread.projectId;
+        if (!projectId || !openSessionId) return;
+        tableQueryClient.setQueryData(
+          projectQueryKeys.sessions(projectId),
+          (rows: AgentChatSession[] | undefined) =>
+            (rows || []).map(row =>
+              row.session_id === openSessionId ? { ...row, check_requested: true } : row
+            )
+        );
+      }}
       facts={[
         [
           'Audience',
@@ -2537,12 +2554,7 @@ export function AgentThreadColumn({
     </>
   );
 
-  return (
-    <div className={`${panel ? 'agent-thread-panel' : 'chat-column'}${asker ? ' is-asker' : ''}`}>
-      {askerRail}
-      {asker ? <div className="asker-thread-main">{mainBody}</div> : mainBody}
-    </div>
-  );
+  return <div className={panel ? 'agent-thread-panel' : 'chat-column'}>{mainBody}</div>;
 }
 
 export function AgentThread({

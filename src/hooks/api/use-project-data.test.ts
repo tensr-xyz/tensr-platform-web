@@ -7,7 +7,6 @@ import {
 import { clearSessionMe } from '@/lib/session-me-cache';
 import {
   ensureMe,
-  ensureProjectAskerLog,
   ensureProjectDetail,
   ensureProjectMembers,
   ensureWorkspaceDatasets,
@@ -141,20 +140,15 @@ describe('shared Details cache ensure helpers', () => {
     expect(client.getQueryData(projectQueryKeys.detail('p1'))).toEqual(first);
   });
 
-  it('shares members and asker-log under project keys', async () => {
-    mockFlowJson
-      .mockResolvedValueOnce({ members: [{ user_id: 'u1', role: 'editor' }] })
-      .mockResolvedValueOnce({ turns: [{ turn_id: 't1', question: 'Q', answer: 'A' }] });
+  it('shares members under a project key', async () => {
+    mockFlowJson.mockResolvedValueOnce({ members: [{ user_id: 'u1', role: 'editor' }] });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const members = await ensureProjectMembers(client, 'p1');
     const again = await ensureProjectMembers(client, 'p1');
-    const turns = await ensureProjectAskerLog(client, 'p1');
     expect(members).toEqual([{ user_id: 'u1', role: 'editor' }]);
     expect(again).toBe(members);
-    expect(turns).toHaveLength(1);
-    expect(mockFlowJson).toHaveBeenCalledTimes(2);
+    expect(mockFlowJson).toHaveBeenCalledTimes(1);
     expect(client.getQueryData(projectQueryKeys.members('p1'))).toEqual(members);
-    expect(client.getQueryData(projectQueryKeys.askerLog('p1'))).toEqual(turns);
   });
 });
 
