@@ -19858,6 +19858,25 @@ button.audience-op {
   line-height: 16px;
 }
 
+.tab-spec-code {
+  flex-wrap: wrap;
+}
+
+.tab-spec-code input {
+  flex: 1 1 220px;
+  min-width: 0;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+}
+
+.tab-spec-code-ok {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 12px;
+  line-height: 16px;
+}
+
 .tab-spec-select {
   width: 320px;
   max-width: 60%;

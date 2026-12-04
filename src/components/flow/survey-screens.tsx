@@ -4230,10 +4230,13 @@ export function TablesBuilder({
           const changed = result.changes?.length ?? 0;
           const built =
             n === 1 ? 'Built 1 table from the spec.' : `Built ${n} tables from the spec.`;
+          const book = result.banner_book_file
+            ? ` Banner book ready · ${result.banner_book_file}.`
+            : '';
           setNote(
             changed
-              ? `${built} ${changed} ${changed === 1 ? 'change' : 'changes'} since the saved plan.`
-              : built
+              ? `${built} ${changed} ${changed === 1 ? 'change' : 'changes'} since the saved plan.${book}`
+              : `${built}${book}`
           );
           reloadSpecs();
         }}
