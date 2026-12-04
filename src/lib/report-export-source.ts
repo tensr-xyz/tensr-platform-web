@@ -93,3 +93,18 @@ export function reportFileRequest(args: {
     },
   };
 }
+
+/**
+ * What the export dialog does about the Report's pages. It opens at once; while the file that
+ * holds the Report is still being found it waits inside ('wait'), it never calls that an empty
+ * Report. 'none' = nothing to read (not a Report, or no file), 'read' = read the pages now.
+ */
+export function reportPagesPlan(input: {
+  kind: string;
+  datasetId?: string | null;
+  datasetPending?: boolean;
+}): 'wait' | 'none' | 'read' {
+  if (input.kind !== 'report') return 'none';
+  if (input.datasetId) return 'read';
+  return input.datasetPending ? 'wait' : 'none';
+}

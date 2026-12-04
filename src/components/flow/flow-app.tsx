@@ -1282,7 +1282,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
             onClose={() => setShareOpen(false)}
           />
         ) : null}
-        {exportOpen && projectId && exportSource ? (
+        {exportOpen && projectId ? (
           <ExportDialog
             kind="report"
             title={project?.name || 'Report'}
@@ -1299,7 +1299,8 @@ export function FlowApp({ slug }: { slug: string[] }) {
               },
             })}
             runIds={exportPins.map(pin => pin.runId)}
-            datasetId={exportSource.id || openDatasetId}
+            datasetId={exportSource ? exportSource.id || openDatasetId : undefined}
+            datasetPending={!exportSource}
             projectId={projectId}
             onClose={() => setExportOpen(false)}
           />

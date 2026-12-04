@@ -63,6 +63,7 @@ import {
 import {
   reportFileRequest,
   reportFileSource,
+  reportPagesPlan,
   type ReportFileFormat,
 } from '@/lib/report-export-source';
 import {
@@ -932,6 +933,7 @@ export function ExportDialog({
   projectId,
   initialStyle,
   styleProjectId,
+  datasetPending = false,
 }: {
   kind: ExportKind;
   title: string;
@@ -945,6 +947,8 @@ export function ExportDialog({
   initialStyle?: OutputStyleId;
   /** Project whose style is read and saved, when the export must not load that project's brief. */
   styleProjectId?: string;
+  /** The file that holds the Report is still being found: the dialog is open and waits inside. */
+  datasetPending?: boolean;
 }) {
   // The file's columns are usually already held by the screen behind the dialog.
   const queryClient = useOptionalQueryClient();
@@ -1013,7 +1017,13 @@ export function ExportDialog({
   const totalPageCount = reportPages.length;
 
   useEffect(() => {
-    if (!datasetId || kind !== 'report') {
+    const plan = reportPagesPlan({ kind, datasetId, datasetPending });
+    if (plan === 'wait') {
+      // Still finding the Report's file: wait here, and do not call it empty.
+      setPagesState('loading');
+      return;
+    }
+    if (plan === 'none' || !datasetId) {
       setReportPages([]);
       setPickedPages({});
       setFileStats(null);
@@ -1125,7 +1135,7 @@ export function ExportDialog({
     return () => {
       live = false;
     };
-  }, [datasetId, kind]);
+  }, [datasetId, kind, datasetPending]);
 
   useEffect(() => {
     if (!datasetId || kind !== 'report' || reportFormat !== 'pptx' || !perGroup) return;
@@ -2027,6 +2037,7 @@ export function ExportDialog({
               type="button"
               disabled={
                 busy !== '' ||
+                datasetPending ||
                 (!updating &&
                   (!format.run ||
                     Boolean(format.soon) ||
@@ -2496,7 +2507,7 @@ export function ExportDialog({
           <Button
             className="flow-btn primary"
             type="button"
-            disabled={busy !== '' || !picked.run}
+            disabled={busy !== '' || datasetPending || !picked.run}
             onClick={() => picked.run && save(picked.label, picked.run)}
           >
             {busy
