@@ -4,6 +4,7 @@ import {
   createdDatasetFromToolResults,
   derivedDatasetFromToolResults,
   derivedWorkspacePath,
+  segmentVersionFromToolResults,
   spreadsheetPatchFromDerivedDataset,
   toolResultsSavedWorkingVersion,
   userFacingSchemaColumns,
@@ -396,5 +397,76 @@ describe('createdDatasetFromToolResults', () => {
       original_filename: 'cars_EN + FR + DE',
       n_rows: 900,
     });
+  });
+});
+
+describe('segmentVersionFromToolResults', () => {
+  const saved = (id: string, column: string, extra: Record<string, unknown> = {}) => ({
+    name: 'run_analysis',
+    result: {
+      ok: true,
+      derived_dataset_id: id,
+      result: {
+        saved_column: column,
+        segment_dataset_id: id,
+        cluster_sizes: { '0': 10, '1': 12 },
+        ...extra,
+      },
+    },
+  });
+
+  it.each([
+    ['v-segments-2', 'Satisfaction segments (2)'],
+    ['v-segments-3', 'Trust and value segments (3)'],
+    ['v-segments-5', 'Segments (5)'],
+  ])('returns the saved version %s and the variable name', (id, column) => {
+    expect(segmentVersionFromToolResults([saved(id, column)])).toEqual({
+      datasetId: id,
+      column,
+    });
+  });
+
+  it('takes the latest segmentation in the turn', () => {
+    expect(
+      segmentVersionFromToolResults([
+        saved('first', 'A segments (2)'),
+        saved('second', 'B segments (3)'),
+      ])
+    ).toEqual({ datasetId: 'second', column: 'B segments (3)' });
+  });
+
+  it('reads a latent class result that only lists class sizes', () => {
+    expect(
+      segmentVersionFromToolResults([
+        {
+          name: 'run_analysis',
+          result: {
+            ok: true,
+            result: {
+              saved_column: 'Classes (3)',
+              saved_dataset_id: 'lca-file',
+              class_size_rows: [['1', 20]],
+            },
+          },
+        },
+      ])
+    ).toEqual({ datasetId: 'lca-file', column: 'Classes (3)' });
+  });
+
+  it('ignores a run that saved nothing, a failed run and a non-segment save', () => {
+    expect(
+      segmentVersionFromToolResults([
+        { name: 'run_analysis', result: { ok: true, result: { cluster_sizes: { '0': 4 } } } },
+        {
+          name: 'run_analysis',
+          result: { ok: false, result: { saved_column: 'X', segment_dataset_id: 'x' } },
+        },
+        {
+          name: 'run_analysis',
+          result: { ok: true, derived_dataset_id: 'themes', result: { saved_column: 'Themes' } },
+        },
+      ])
+    ).toBeNull();
+    expect(segmentVersionFromToolResults(undefined)).toBeNull();
   });
 });
