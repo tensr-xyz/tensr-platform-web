@@ -314,6 +314,10 @@ export async function deckBodyFromReport(
   return {
     spec_ids: ids,
     ...(reportDocument ? { report_document: reportDocument } : {}),
+    // A deck of the Report is the Report's pages as they stand, not a rebuild from tables.
+    ...(reportDocument && Array.isArray(reportDocument.pages) && reportDocument.pages.length
+      ? { exact_document: true }
+      : {}),
     ...(pageIds.length ? { page_ids: pageIds } : {}),
   };
 }

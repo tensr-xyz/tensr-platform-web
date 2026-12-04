@@ -4,6 +4,7 @@ import {
   bannerBookMembershipIds,
   DEFAULT_EXCEL_OPTIONS,
   deckBatchPayload,
+  deckBodyFromReport,
   deckButtonLabel,
   defaultPickedGroups,
   isSmallGroup,
@@ -991,5 +992,32 @@ describe('deckButtonLabel', () => {
     expect(deckButtonLabel({ ...base, loading: true, chosenTables: 3, totalTables: 3 })).toBe(
       'Export .pptx'
     );
+  });
+});
+
+describe('deckBodyFromReport exports the Report as it stands (TEN-154)', () => {
+  const page = (id: string, spec?: string) => ({
+    id,
+    title: id,
+    objects: spec ? [{ kind: 'table', table_spec_id: spec }] : [{ kind: 'text', text: 'Words' }],
+  });
+  beforeEach(() => flowJson.mockReset());
+  it.each([
+    { label: 'two table pages', pages: [page('a', 's1'), page('b', 's2')] },
+    { label: 'tables and text', pages: [page('t'), page('a', 's1'), page('e')] },
+    { label: 'one table page', pages: [page('a', 's9')] },
+  ])('asks for the document as shown: $label', async ({ pages }) => {
+    flowJson.mockResolvedValue({ has_document: true, document: { pages } });
+    const body = await deckBodyFromReport('ds-1');
+    expect(body.exact_document).toBe(true);
+    expect((body.report_document as { pages: unknown[] }).pages).toHaveLength(pages.length);
+  });
+  it('rebuilds from saved tables when the Report has no pages', async () => {
+    flowJson
+      .mockResolvedValueOnce({ has_document: false })
+      .mockResolvedValueOnce({ specs: [{ spec_id: 's1' }] });
+    const body = await deckBodyFromReport('ds-1');
+    expect(body).not.toHaveProperty('exact_document');
+    expect(body.spec_ids).toEqual(['s1']);
   });
 });

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   attachStoredRuns,
   fetchAnalysisRun,
+  storedRunIsPending,
   waitForAnalysisRun,
   type StoredAnalysisRun,
 } from '@/lib/analysis-runs';
@@ -57,13 +58,23 @@ export function useEnrichedToolResults<T>(results: T[] | undefined): T[] | undef
     if (!ids) return;
     let cancelled = false;
     const controller = new AbortController();
+    const seen = new Map<string, StoredAnalysisRun>();
+    // A run still building shows how far the worker is ("12 of 28 tables") on every poll,
+    // not only once it lands.
+    const show = (run: StoredAnalysisRun) => {
+      if (cancelled) return;
+      seen.set(run.id, run);
+      setRuns([...seen.values()]);
+      setLoadedFor(ids);
+    };
     void Promise.all(
       ids.split('|').map(async id => {
         const first = await fetchAnalysisRun(id);
         if (!first) return null;
-        if (String(first.status || '').toLowerCase() !== 'pending') return first;
+        if (!storedRunIsPending(first)) return first;
+        show(first);
         // Backoff lives in waitForAnalysisRun (1s → 2s → 4s → max 10s).
-        return waitForAnalysisRun(id, { signal: controller.signal });
+        return waitForAnalysisRun(id, { signal: controller.signal, onPending: show });
       })
     ).then(loaded => {
       if (cancelled) return;

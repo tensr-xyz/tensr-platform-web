@@ -234,7 +234,35 @@ export type StoredAnalysisRun = {
   provenance?: Record<string, unknown> | null;
   body?: Record<string, unknown> | null;
   status?: string;
+  /** Why a worker run failed. The run row carries it; the result is empty. */
+  error?: string;
 };
+
+/** A run the worker is still filling. A run with no status is a finished, older one. */
+export function storedRunIsPending(run: { status?: string } | null | undefined): boolean {
+  const status = String(run?.status || '').toLowerCase();
+  return status === 'pending' || status === 'running';
+}
+
+/** A finished run: complete, or an older run with no status. Pending and failed are not. */
+export function storedRunIsFinished(run: { status?: string } | null | undefined): boolean {
+  const status = String(run?.status || '').toLowerCase();
+  return !status || status === 'complete';
+}
+
+/** "12 of 28 tables" while a worker run builds, from what the worker wrote on the run. */
+export function storedRunProgress(run: { result?: unknown } | null | undefined): string {
+  const result =
+    run?.result && typeof run.result === 'object' ? (run.result as Record<string, unknown>) : {};
+  const message = typeof result.progress_message === 'string' ? result.progress_message.trim() : '';
+  if (message) return message;
+  const done = Number(result.tables_done);
+  const total = Number(result.tables_total);
+  if (Number.isFinite(done) && Number.isFinite(total) && total > 0) {
+    return `${Math.max(0, Math.min(done, total))} of ${total} tables`;
+  }
+  return '';
+}
 
 /** First poll delay while a run is still pending (TEN-272 backoff). */
 export const ANALYSIS_RUN_POLL_MS = 1000;
@@ -336,6 +364,8 @@ export async function waitForAnalysisRun(
     maxIntervalMs?: number;
     attempts?: number;
     signal?: AbortSignal;
+    /** Called with each poll that finds the run still building (for "12 of 28 tables"). */
+    onPending?: (run: StoredAnalysisRun) => void;
   }
 ): Promise<StoredAnalysisRun | null> {
   const initialMs = opts?.intervalMs ?? ANALYSIS_RUN_POLL_MS;
@@ -344,9 +374,9 @@ export async function waitForAnalysisRun(
   for (let i = 0; i < attempts; i += 1) {
     if (opts?.signal?.aborted) return null;
     const run = await fetchAnalysisRun(runId);
-    const status = String(run?.status || 'complete').toLowerCase();
     // Stop as soon as the run leaves pending — no further GETs (TEN-272).
-    if (run && status !== 'pending') return run;
+    if (run && !storedRunIsPending(run)) return run;
+    if (run) opts?.onPending?.(run);
     if (i + 1 >= attempts) return run;
     const delayMs = analysisRunPollDelay(i, { initialMs, maxMs });
     await new Promise<void>(resolve => {
@@ -513,6 +543,7 @@ export function normalizeStoredAnalysisRun(row: unknown): StoredAnalysisRun | nu
           ? (r.request_body as Record<string, unknown>)
           : null,
     status: r.status == null || r.status === '' ? undefined : String(r.status),
+    ...(typeof r.error === 'string' && r.error.trim() ? { error: r.error.trim() } : {}),
   };
 }
 
@@ -538,7 +569,9 @@ export function attachStoredRuns(results: unknown, runs: StoredAnalysisRun[]): u
         stored.result && typeof stored.result === 'object'
           ? (stored.result as Record<string, unknown>)
           : {};
-      const detail = String(book.error || book.message || 'The analysis did not finish.').trim();
+      const detail = String(
+        stored.error || book.error || book.message || 'The analysis did not finish.'
+      ).trim();
       return {
         ...record,
         ok: false,
@@ -555,6 +588,19 @@ export function attachStoredRuns(results: unknown, runs: StoredAnalysisRun[]): u
           answer_markdown: detail,
           analysis_type: stored.op || record.analysis_type,
           procedure: stored.op || record.procedure,
+        },
+      };
+    }
+    // A run the worker is still filling has no tables yet. Keep the card building, with how far
+    // the worker is, rather than a saved output with nothing in it.
+    if (storedRunIsPending(stored)) {
+      const progress = storedRunProgress(stored);
+      return {
+        ...record,
+        summary: {
+          ...priorSummary,
+          pending: true,
+          ...(progress ? { progress_message: progress } : {}),
         },
       };
     }

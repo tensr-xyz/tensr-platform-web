@@ -4,6 +4,7 @@ import { shownCount } from '@/components/flow/result-tables';
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -105,6 +106,7 @@ import {
   setTableStyle,
   sortPages,
   tablePreviewFootnote,
+  pageStatesBase,
   tablePreviewTitle,
   type DefaultLabels,
   type ListStyle,
@@ -182,6 +184,7 @@ import {
 } from '@/lib/report-canvas';
 import { ReportThemePanel } from '@/components/flow/report-theme-panel';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/rest';
+import { Textarea } from '@/components/ui/textarea';
 import { Segmented } from '@/components/ui/segmented';
 import { chartFromBannerBook } from '@/lib/flow-result-charts';
 import { getPageLayout } from '@/lib/report-theme';
@@ -1045,6 +1048,7 @@ function TableObjectPreview({
   defaultLabels,
   outputLanguage,
   rowActions,
+  baseStatedOnPage = false,
 }: {
   obj: ReportObject;
   datasetId: string | null;
@@ -1053,6 +1057,8 @@ function TableObjectPreview({
   defaultLabels?: DefaultLabels;
   outputLanguage?: string;
   rowActions?: TableRowActions;
+  /** The page has its own base line, so the table footnote leaves the base out. */
+  baseStatedOnPage?: boolean;
 }) {
   const style = obj.tableStyle;
   const minimal = style.preset === 'compact';
@@ -1093,8 +1099,11 @@ function TableObjectPreview({
     [tableQuery.data]
   );
   const footnote = useMemo(
-    () => (tableQuery.data ? tablePreviewFootnote(tableQuery.data) : ''),
-    [tableQuery.data]
+    () =>
+      tableQuery.data
+        ? tablePreviewFootnote(tableQuery.data, { withoutBase: baseStatedOnPage })
+        : '',
+    [tableQuery.data, baseStatedOnPage]
   );
   // Analysis-run tables (Add to report) have a run id but no saved table spec.
   if (!specId && runId) {
@@ -1124,27 +1133,81 @@ function TableObjectPreview({
   const showGrid = phase === 'ready' && rows.length > 0;
 
   return (
-    <div className="report-editor-table-preview" data-preset={style.preset} data-phase={phase}>
-      {questionTitle && (showGrid || phase === 'error') ? (
-        <p className="report-editor-table-title">{questionTitle}</p>
-      ) : null}
-      {showGrid ? (
-        <LiveTableGrid grid={grid} style={style} minimal={minimal} actions={rowActions} />
-      ) : phase === 'loading' ? (
-        <div className="report-editor-table-skeleton" aria-busy="true" aria-label="Loading table">
-          <div className="report-editor-table-skeleton-bar" />
-          <div className="report-editor-table-skeleton-bar" />
-          <div className="report-editor-table-skeleton-bar" />
-          <div className="report-editor-table-skeleton-bar" />
-        </div>
-      ) : (
-        <p className="report-editor-table-empty">
-          {phase === 'error'
-            ? 'Could not load this table.'
-            : 'Link a saved table to preview numbers.'}
-        </p>
-      )}
-      {footnote ? <span className="report-editor-table-meta">{footnote}</span> : null}
+    <FitToFrame>
+      <div className="report-editor-table-preview" data-preset={style.preset} data-phase={phase}>
+        {questionTitle && (showGrid || phase === 'error') ? (
+          <p className="report-editor-table-title">{questionTitle}</p>
+        ) : null}
+        {showGrid ? (
+          <LiveTableGrid grid={grid} style={style} minimal={minimal} actions={rowActions} />
+        ) : phase === 'loading' ? (
+          <div className="report-editor-table-skeleton" aria-busy="true" aria-label="Loading table">
+            <div className="report-editor-table-skeleton-bar" />
+            <div className="report-editor-table-skeleton-bar" />
+            <div className="report-editor-table-skeleton-bar" />
+            <div className="report-editor-table-skeleton-bar" />
+          </div>
+        ) : (
+          <p className="report-editor-table-empty">
+            {phase === 'error'
+              ? 'Could not load this table.'
+              : 'Link a saved table to preview numbers.'}
+          </p>
+        )}
+        {footnote ? <span className="report-editor-table-meta">{footnote}</span> : null}
+      </div>
+    </FitToFrame>
+  );
+}
+
+/**
+ * A table taller than its frame shrinks to fit instead of clipping its last rows.
+ * Content keeps its natural size when it already fits.
+ */
+function FitToFrame({ children }: { children: ReactNode }) {
+  const outer = useRef<HTMLDivElement | null>(null);
+  const inner = useRef<HTMLDivElement | null>(null);
+  const [fit, setFit] = useState(1);
+  useLayoutEffect(() => {
+    const frame = outer.current;
+    const content = inner.current;
+    if (!frame || !content) return;
+    const measure = () => {
+      const room = frame.clientHeight;
+      // Natural height: the content laid out at full width, unscaled.
+      const natural = content.scrollHeight;
+      if (!room || !natural) {
+        setFit(current => (current === 1 ? current : 1));
+        return;
+      }
+      const next = natural > room + 1 ? Math.max(0.5, room / natural) : 1;
+      setFit(current => (Math.abs(current - next) < 0.01 ? current : next));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(frame);
+    watcher.observe(content);
+    return () => watcher.disconnect();
+  });
+  return (
+    <div ref={outer} className="report-editor-table-fit">
+      <div
+        ref={inner}
+        className="report-editor-table-fit-inner"
+        data-fit={fit < 1 ? fit.toFixed(2) : undefined}
+        style={
+          fit < 1
+            ? {
+                width: `${100 / fit}%`,
+                transform: `scale(${fit})`,
+                transformOrigin: 'top left',
+              }
+            : undefined
+        }
+      >
+        {children}
+      </div>
     </div>
   );
 }
@@ -1186,12 +1249,24 @@ function CanvasObjectView({
   frame,
   scale = 1,
   rowActions,
+  baseStatedOnPage = false,
+  editing = false,
   onSelect,
+  onStartEdit,
+  onCommitText,
+  onCancelEdit,
   onPointerDown,
   onContextMenu,
 }: {
   obj: ReportObject;
   selected: boolean;
+  /** The page already states its base in a text box. */
+  baseStatedOnPage?: boolean;
+  /** The box is open for typing on the canvas (plain text boxes only). */
+  editing?: boolean;
+  onStartEdit?: () => void;
+  onCommitText?: (text: string) => void;
+  onCancelEdit?: () => void;
   paintArmed: boolean;
   datasetId: string | null;
   pageId: string;
@@ -1223,6 +1298,57 @@ function CanvasObjectView({
     .join(' ');
   const isText = obj.kind === 'text';
   const hasRunBindings = obj.runs.some(run => run.binding);
+  if (editing && isText && !binding && !hasRunBindings) {
+    return (
+      <div
+        className="report-editor-object"
+        data-kind="text"
+        data-selected="true"
+        data-editing="true"
+        style={{
+          left: `${box.x * 100}%`,
+          top: `${box.y * 100}%`,
+          width: `${box.w * 100}%`,
+          height: `${box.h * 100}%`,
+          zIndex: obj.zIndex,
+          cursor: 'text',
+          fontFamily: cssFontStack(style.fontFamily),
+          fontSize: `${style.fontSizePt * scale}pt`,
+          color: style.color,
+          fontWeight: style.bold ? 700 : 400,
+          fontStyle: style.italic ? 'italic' : 'normal',
+          textAlign: style.align,
+          lineHeight: String(style.lineSpacing),
+        }}
+        onPointerDown={event => event.stopPropagation()}
+        onClick={event => event.stopPropagation()}
+      >
+        <Textarea
+          className="report-editor-inline-edit"
+          aria-label="Edit text"
+          defaultValue={objectPlainText(obj)}
+          // Opening a box selects its words, so typing replaces them.
+          ref={node => {
+            if (node && globalThis.document.activeElement !== node) {
+              node.focus();
+              node.select();
+            }
+          }}
+          onBlur={event => onCommitText?.(event.currentTarget.value)}
+          onKeyDown={event => {
+            event.stopPropagation();
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              onCancelEdit?.();
+            } else if (event.key === 'Enter' && !event.shiftKey) {
+              event.preventDefault();
+              onCommitText?.(event.currentTarget.value);
+            }
+          }}
+        />
+      </div>
+    );
+  }
   return (
     <Button
       type="button"
@@ -1261,6 +1387,17 @@ function CanvasObjectView({
       onClick={event => {
         event.stopPropagation();
         onSelect();
+      }}
+      onDoubleClick={event => {
+        if (!isText || binding || hasRunBindings || !onStartEdit) return;
+        event.stopPropagation();
+        onStartEdit();
+      }}
+      onKeyDown={event => {
+        if (event.key !== 'Enter' || !isText || binding || hasRunBindings || !onStartEdit) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onStartEdit();
       }}
     >
       {obj.kind === 'text' ? (
@@ -1301,6 +1438,7 @@ function CanvasObjectView({
             defaultLabels={defaultLabels}
             outputLanguage={outputLanguage}
             rowActions={rowActions}
+            baseStatedOnPage={baseStatedOnPage}
           />
         </ScaledContent>
       ) : obj.kind === 'chart' ? (
@@ -1354,6 +1492,10 @@ export function ReportEditor({
   const [dropOver, setDropOver] = useState(false);
   const [imageDraft, setImageDraft] = useState('');
   const [imageError, setImageError] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  useEffect(() => {
+    setEditingId(null);
+  }, [pageId]);
   const [pageSearch, setPageSearch] = useState('');
   const [dropMark, setDropMark] = useState<{ pageId: string; after: boolean } | null>(null);
   const [sectionDraft, setSectionDraft] = useState('');
@@ -3439,6 +3581,18 @@ export function ReportEditor({
                       key={obj.id}
                       obj={obj}
                       selected={activeIds.includes(obj.id)}
+                      baseStatedOnPage={pageStatesBase(page)}
+                      editing={editingId === obj.id}
+                      onStartEdit={() => {
+                        setSelectedId(obj.id);
+                        setEditingId(obj.id);
+                      }}
+                      onCommitText={text => {
+                        setEditingId(null);
+                        if (!page || text.trim() === objectPlainText(obj).trim()) return;
+                        commit(setObjectText(document, page.id, obj.id, { text }));
+                      }}
+                      onCancelEdit={() => setEditingId(null)}
                       paintArmed={Boolean(paintSourceId)}
                       datasetId={datasetId}
                       pageId={page?.id || ''}

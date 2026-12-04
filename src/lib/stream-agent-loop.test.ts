@@ -654,6 +654,114 @@ describe('streamAgentLoop', () => {
     jest.useRealTimers();
   });
 
+  const savedLead = (line: string) => ({
+    status: 'ok' as const,
+    mode: 'agent' as const,
+    answer_markdown: line,
+    tool_results: [{ procedure: 'banner_table', summary: { line } }],
+  });
+
+  it.each([
+    { reason: 'unfinished_stub', lead: 'Alpha leads among buyers at 41% (index 150).' },
+    { reason: 'empty_stub', lead: 'Beta reaches 23% of the weighted base.' },
+    { reason: 'tools_ran_no_result', lead: 'Gamma over-indexes in the South (index 210).' },
+  ])(
+    'TEN-277: a turn the server ended on a stub ($reason) reads the lead it saved after that',
+    async ({ reason, lead }) => {
+      (global.fetch as jest.Mock).mockResolvedValueOnce(
+        sseFetchResponse(
+          `data: {"type":"result","response":{"status":"ok","mode":"agent","session_id":"sess-late","answer_markdown":"The reply did not finish. Ask again.","turn_state":{"stop_reason":"${reason}"}}}\n\n`
+        )
+      );
+      const recover = jest.fn(async () => savedLead(lead));
+
+      const result = await streamAgentLoop(
+        { message: 'Reach by title.', mode: 'agent', agentVersion: 'v2', sessionId: 'sess-late' },
+        { recover }
+      );
+
+      expect(result.answer_markdown).toBe(lead);
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(recover).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it('TEN-277: a stub with nothing saved behind it is still shown as it is', async () => {
+    (global.fetch as jest.Mock).mockResolvedValueOnce(
+      sseFetchResponse(
+        'data: {"type":"result","response":{"status":"ok","mode":"agent","session_id":"sess-none","answer_markdown":"The reply did not finish. Ask again.","turn_state":{"stop_reason":"unfinished_stub"}}}\n\n'
+      )
+    );
+    const recover = jest.fn(async () => null);
+    const result = await streamAgentLoop(
+      { message: 'Reach by title.', mode: 'agent', agentVersion: 'v2', sessionId: 'sess-none' },
+      { recover }
+    );
+    expect(result.answer_markdown).toBe(EMPTY_TURN_ANSWER);
+    expect(recover).toHaveBeenCalledTimes(1);
+  });
+
+  const alwaysContinuing = () =>
+    (global.fetch as jest.Mock).mockImplementation(async () =>
+      sseFetchResponse(
+        'data: {"type":"result","response":{"status":"continuing","mode":"agent","session_id":"sess-run","answer_markdown":"This turn is still running. Nothing has been reported yet."}}\n\n'
+      )
+    );
+
+  it.each([
+    { lands: 1, lead: 'Delta reaches 38% (index 140).' },
+    { lands: 4, lead: 'Echo trails at 12% against 30% for Foxtrot.' },
+    { lands: 12, lead: 'Among C-suite, 43% read the first title and 22% the second.' },
+  ])(
+    'TEN-277: when every resume hop is spent, the saved turn that lands after $lands read(s) is shown',
+    async ({ lands, lead }) => {
+      alwaysContinuing();
+      let reads = 0;
+      const recover = jest.fn(async () => {
+        reads += 1;
+        return reads < lands
+          ? {
+              status: 'continuing' as const,
+              mode: 'agent' as const,
+              answer_markdown: 'This turn is still running. Nothing has been reported yet.',
+            }
+          : savedLead(lead);
+      });
+      const onProgress = jest.fn();
+
+      const result = await streamAgentLoop(
+        {
+          message: 'Compare two titles.',
+          mode: 'agent',
+          agentVersion: 'v2',
+          sessionId: 'sess-run',
+        },
+        { recover, onProgress, savedPollMs: 0 }
+      );
+
+      expect(result.answer_markdown).toBe(lead);
+      expect(result.answer_markdown.toLowerCase()).not.toContain('did not finish');
+      // 8 hops, then the saved turn is read: no further stream is opened for it.
+      expect(global.fetch).toHaveBeenCalledTimes(9);
+      expect(recover.mock.calls.length).toBeGreaterThanOrEqual(lands);
+    }
+  );
+
+  it('TEN-277: when nothing ever lands the wait is bounded and ends on the last stub', async () => {
+    alwaysContinuing();
+    const recover = jest.fn(async () => ({
+      status: 'continuing' as const,
+      mode: 'agent' as const,
+      answer_markdown: 'This turn is still running. Nothing has been reported yet.',
+    }));
+    const result = await streamAgentLoop(
+      { message: 'Compare two titles.', mode: 'agent', agentVersion: 'v2', sessionId: 'sess-run' },
+      { recover, savedPollMs: 0 }
+    );
+    expect(result.status).toBe('ok');
+    expect(recover.mock.calls.length).toBeLessThanOrEqual(13);
+  });
+
   it('reads the saved session when the stream stays quiet', async () => {
     jest.useFakeTimers();
     const recover = jest.fn(async () => ({

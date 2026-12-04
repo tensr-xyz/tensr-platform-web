@@ -6,6 +6,7 @@ import {
   ChatThreadCloseButton,
   accumulateThinkingLines,
   isBuildingTableProgress,
+  tablesSecondsLeft,
   visibleThinkingLines,
 } from './agent-chat-chrome';
 
@@ -88,5 +89,61 @@ describe('agent chat chrome', () => {
     const button = screen.getByRole('button', { name: 'Close NBA recode' });
     expect(button).toHaveClass('cursor-pointer');
     expect(CHAT_THREAD_CLOSE_BUTTON_CLASS).toContain('cursor-pointer');
+  });
+});
+
+describe('TEN-277: building card progress from the worker', () => {
+  it.each([
+    ['12 of 28 tables', '43%'],
+    ['1 of 4 tables', '25%'],
+    ['0 of 10 tables', '4%'],
+    ['9 of 10 tables', '90%'],
+  ])('shows "%s" and a bar that follows it', (progress, width) => {
+    const { container } = render(
+      <BuildingTableCard lines={['Building the table']} isStreaming progress={progress} />
+    );
+    expect(screen.getByText(new RegExp(progress))).toBeInTheDocument();
+    expect(screen.queryByText(/usually under 30s/)).toBeNull();
+    const bar = container.querySelector('[style*="width"]') as HTMLElement;
+    expect(bar.style.width).toBe(width);
+  });
+
+  it('falls back to the elapsed hint when the worker has not reported', () => {
+    render(<BuildingTableCard lines={['Building the table']} isStreaming progress="" />);
+    expect(screen.getByText(/usually under 30s/)).toBeInTheDocument();
+  });
+});
+
+describe('TEN-277: time left for a building book', () => {
+  it.each([
+    // first seen at 2 done, now 6 done after 40s: 10s a table, 14 left
+    { first: { done: 2, at: 0 }, now: { done: 6, at: 40_000 }, total: 20, left: 140 },
+    { first: { done: 0, at: 0 }, now: { done: 5, at: 10_000 }, total: 10, left: 10 },
+    { first: { done: 1, at: 1_000 }, now: { done: 3, at: 7_000 }, total: 4, left: 3 },
+  ])('estimates $left s', ({ first, now, total, left }) => {
+    expect(tablesSecondsLeft(first, now, total)).toBe(left);
+  });
+
+  it.each([
+    { first: null, now: { done: 4, at: 9 }, total: 10 },
+    { first: { done: 3, at: 0 }, now: { done: 4, at: 9_000 }, total: 10 },
+    { first: { done: 0, at: 0 }, now: { done: 10, at: 9_000 }, total: 10 },
+    { first: { done: 0, at: 5 }, now: { done: 4, at: 5 }, total: 10 },
+  ])('gives no guess on too little evidence %#', ({ first, now, total }) => {
+    expect(tablesSecondsLeft(first, now, total)).toBeNull();
+  });
+
+  it('shows the estimate once tables are landing, not before', () => {
+    let clock = 1_000_000;
+    const spy = jest.spyOn(Date, 'now').mockImplementation(() => clock);
+    const lines = ['Building the table'];
+    const { rerender } = render(
+      <BuildingTableCard lines={lines} isStreaming progress="1 of 10 tables" />
+    );
+    expect(screen.queryByText(/left/)).toBeNull();
+    clock += 20_000;
+    rerender(<BuildingTableCard lines={lines} isStreaming progress="5 of 10 tables" />);
+    expect(screen.getByText(/5 of 10 tables.*about 25s left/)).toBeInTheDocument();
+    spy.mockRestore();
   });
 });

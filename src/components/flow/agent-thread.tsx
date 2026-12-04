@@ -70,6 +70,7 @@ import {
   withoutStrayEnding,
   outputBaseClause,
   analysisFailureMessage,
+  analysisProgressMessage,
   outputCardReady,
   outputChecks,
   hasSummaryTable,
@@ -2078,7 +2079,13 @@ export function AgentThreadColumn({
             const lines = thread.steps.length
               ? thread.steps
               : ['Building standout stats', 'Scanning questions across the file'];
-            return <BuildingTableCard lines={lines} isStreaming={thread.runBusy || pendingScan} />;
+            return (
+              <BuildingTableCard
+                lines={lines}
+                isStreaming={thread.runBusy || pendingScan}
+                progress={analysisProgressMessage(thread.toolResults)}
+              />
+            );
           }
           if (failure && !thread.resultView.standout && !thread.plan) {
             return (

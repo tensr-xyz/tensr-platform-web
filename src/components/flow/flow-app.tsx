@@ -6493,6 +6493,29 @@ function ReportScreen({
     reportPins.map(pin => pin.datasetId)
   );
 
+  // The project's template is stored on it: reload brings it back, and every deck uses it
+  // until it is changed or cleared.
+  useEffect(() => {
+    if (!exportFileId) return;
+    let cancelled = false;
+    void flowJson<{
+      has_template?: boolean;
+      name?: string;
+      summary?: string;
+    }>(`/datasets/${exportFileId}/export/deck/template`)
+      .then(stored => {
+        if (cancelled || !stored.has_template) return;
+        setTemplateName(current => current || stored.name || 'Saved template');
+        setTemplateSummary(current => current || stored.summary || '');
+      })
+      .catch(() => {
+        /* No stored template, or it could not be read: the default layout applies. */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [exportFileId]);
+
   const reloadMarketDecks = useCallback(async () => {
     if (!exportFileId) {
       setMarketDecks([]);
@@ -6537,7 +6560,11 @@ function ReportScreen({
 
   const deck = async (
     recipe?: OverviewBuildRequest,
-    opts?: { onProgress?: (progress: import('@/lib/office-deck-job').OverviewDeckProgress) => void }
+    opts?: {
+      onProgress?: (progress: import('@/lib/office-deck-job').OverviewDeckProgress) => void;
+      /** Slides → Download: export the pages as the author sees and edited them. */
+      exactDocument?: boolean;
+    }
   ) => {
     setError('');
     setNote('Building the PowerPoint file');
@@ -6635,7 +6662,9 @@ function ReportScreen({
     }
 
     const outputs = deliverableOutputs(reportPins, 'deck');
-    if (!exportFileId || (!selected.length && !outputs.length)) {
+    const exactDocument = Boolean(opts?.exactDocument);
+    const hasPins = reportPins.length > 0;
+    if (!exportFileId || (!exactDocument && !selected.length && !outputs.length)) {
       setError(
         staleTables.length && !outputs.length
           ? 'Rebuild or deselect tables built on an older file before exporting.'
@@ -6656,26 +6685,42 @@ function ReportScreen({
     } catch {
       /* Fall back to pins when no reshaped document is stored. */
     }
+    if (
+      exactDocument &&
+      !(Array.isArray(reportDocument.pages) && (reportDocument.pages as unknown[]).length)
+    ) {
+      setError(
+        hasPins
+          ? 'There are no pages to export yet.'
+          : 'Add a page to Slides before downloading the PowerPoint.'
+      );
+      return;
+    }
     const deckStem = (project?.name || 'deck').trim() || 'deck';
     const { exportOfficeDeckAndDownload } = await import('@/lib/office-deck-job');
+    const { reportDeckBody } = await import('@/lib/office-deck-job');
     await exportOfficeDeckAndDownload(
       exportFileId,
       deckStem,
-      {
-        spec_ids: selected.map(row => row.id),
+      // Report pages carry their own titles; Overview findings are never sent by position,
+      // which paired the wrong table under each slide title.
+      reportDeckBody({
+        specIds: selected.map(row => row.id),
         outputs,
-        report_document: reportDocument,
+        reportDocument,
         name: deckStem,
-        // Report pages carry their own titles; do not send Overview findings by
-        // position — that paired the wrong table under each slide title.
-        ...(template ? { template_base64: template } : {}),
-        ...(templateName ? { template_name: templateName } : {}),
-      },
+        template,
+        templateName,
+        exactDocument,
+      }),
       { onProgress: message => setNote(message) }
     );
     setNote('Deck downloaded.');
     setDecksTick(value => value + 1);
   };
+
+  /** The Slides document exactly as shown: same pages, order and edited text, hidden pages left out. */
+  const slidesDeck = () => deck(undefined, { exactDocument: true });
 
   const run = (name: string, action: () => Promise<void>) => {
     setBusy(name);
@@ -6902,7 +6947,7 @@ function ReportScreen({
               className="flow-btn primary"
               type="button"
               disabled={busy !== ''}
-              onClick={() => run('deck', deck)}
+              onClick={() => run('deck', slidesDeck)}
             >
               {busy === 'deck' ? 'Building…' : 'Download PPTX'}
             </Button>
@@ -7121,7 +7166,11 @@ function ReportScreen({
           <div className="report-head">
             <div>
               <h2>Deliverables</h2>
-              <p className="flow-muted">Built from saved tables and outputs added to the report</p>
+              <p className="flow-muted">
+                Built from saved tables and outputs added to the report. Generate makes a new deck,
+                banner book and topline. Download PPTX in Slides exports the pages as you edited
+                them.
+              </p>
             </div>
             <Button
               className="flow-btn"
@@ -7129,7 +7178,7 @@ function ReportScreen({
               disabled={busy !== ''}
               onClick={() => run('generate', generate)}
             >
-              Generate
+              Generate new deck
             </Button>
           </div>
           {error ? <p className="flow-error">{error}</p> : null}
@@ -7185,7 +7234,7 @@ function ReportScreen({
                 disabled={busy !== ''}
                 onClick={() => {
                   showView('slides');
-                  run('deck', deck);
+                  run('deck', slidesDeck);
                 }}
               >
                 Download
@@ -7332,10 +7381,28 @@ function ReportScreen({
                 setTemplate('');
                 setTemplateName('');
                 setTemplateSummary('');
+                if (exportFileId) {
+                  void flowJson(`/datasets/${exportFileId}/export/deck/template`, {
+                    method: 'DELETE',
+                  }).catch(() => undefined);
+                }
                 return;
               }
               setTemplateName(file.name);
-              void fileToBase64(file).then(setTemplate);
+              void fileToBase64(file).then(encoded => {
+                setTemplate(encoded);
+                if (!exportFileId) return;
+                void flowJson(`/datasets/${exportFileId}/export/deck/template`, {
+                  method: 'PUT',
+                  body: JSON.stringify({ template_base64: encoded, template_name: file.name }),
+                }).catch(err =>
+                  setError(
+                    err instanceof Error
+                      ? err.message
+                      : 'Could not keep this template on the project.'
+                  )
+                );
+              });
               void file.arrayBuffer().then(async buffer => {
                 try {
                   const { inspectPptxTemplate } = await import('@/lib/report-theme');

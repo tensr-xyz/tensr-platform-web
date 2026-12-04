@@ -610,11 +610,15 @@ export function tablePreviewTitle(source: unknown): string {
 }
 
 /** Footer under a live table — base, weight, and letter tests when present. */
-export function tablePreviewFootnote(source: unknown): string {
+export function tablePreviewFootnote(
+  source: unknown,
+  options: { withoutBase?: boolean } = {}
+): string {
   if (!source || typeof source !== 'object') return '';
   const book = source as Record<string, unknown>;
   const parts: string[] = [];
-  const base = sampleSizeDescriptionText(book);
+  // The page may already carry its own base line; the table does not say it twice.
+  const base = options.withoutBase ? '' : sampleSizeDescriptionText(book);
   if (base) parts.push(base);
   const weight =
     book.weight && typeof book.weight === 'object'
@@ -4166,4 +4170,15 @@ export function reportDocumentForApi(document: ReportDocument | unknown): Record
       })),
     })),
   };
+}
+
+/** True when a visible text box on the page already states the base ("Base: …", "n = …", or a live base). */
+export function pageStatesBase(page: Pick<ReportPage, 'objects'> | null | undefined): boolean {
+  if (!page) return false;
+  return page.objects.some(obj => {
+    if (obj.kind !== 'text' || obj.hidden) return false;
+    if (obj.binding?.kind === 'sample_size') return true;
+    if (obj.runs.some(run => run.binding?.kind === 'sample_size')) return true;
+    return /^\s*(?:base\b|n\s*=|unweighted\b)/i.test(objectPlainTextForFit(obj));
+  });
 }
