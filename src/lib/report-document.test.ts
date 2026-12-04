@@ -1,4 +1,5 @@
 import {
+  pageStatesBase,
   PAGE_ASPECT,
   PAGE_HEIGHT_IN,
   PAGE_WIDTH_IN,
@@ -1554,5 +1555,34 @@ describe('live text over real table books (TEN-149)', () => {
       pageNumbers: false,
       pageNumberTemplate: '{n}',
     });
+  });
+});
+
+describe('pageStatesBase (TEN-154)', () => {
+  const text = (value: string, extra: Record<string, unknown> = {}) =>
+    ({ kind: 'text', hidden: false, runs: [], binding: null, text: value, ...extra }) as never;
+  it.each([
+    { label: 'plain base line', objects: [text('Base: all adults (800)')], expected: true },
+    { label: 'n = line', objects: [text('n = 412 (weighted 400)')], expected: true },
+    { label: 'unweighted line', objects: [text('Unweighted, n = 90')], expected: true },
+    {
+      label: 'live base',
+      objects: [text('', { binding: { kind: 'sample_size' } })],
+      expected: true,
+    },
+    { label: 'commentary only', objects: [text('Younger buyers pay more')], expected: false },
+    { label: 'hidden base', objects: [text('Base: 10', { hidden: true })], expected: false },
+    { label: 'no objects', objects: [], expected: false },
+  ])('$label', ({ objects, expected }) => {
+    expect(pageStatesBase({ objects })).toBe(expected);
+  });
+
+  it('leaves the base out of the table footnote on request', () => {
+    const book = {
+      base_label: 'Base: all adults (800)',
+      weight: { weight_aware: true },
+    };
+    expect(tablePreviewFootnote(book)).toContain('Weighted');
+    expect(tablePreviewFootnote(book, { withoutBase: true })).toBe('Weighted');
   });
 });

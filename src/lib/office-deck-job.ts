@@ -34,6 +34,31 @@ export type OfficeDeckJobSnapshot = {
   result?: Record<string, unknown>;
 };
 
+/**
+ * The request body for a report deck. `exactDocument` is Slides → Download PPTX: the pages
+ * as the author sees and edited them. Without it the deck is rebuilt from saved tables.
+ */
+export function reportDeckBody(input: {
+  specIds: string[];
+  outputs: unknown[];
+  reportDocument: Record<string, unknown>;
+  name: string;
+  template?: string;
+  templateName?: string;
+  exactDocument?: boolean;
+}): Record<string, unknown> {
+  return {
+    // Only the tables the pages show are read for an exact export.
+    spec_ids: input.exactDocument ? [] : input.specIds,
+    outputs: input.outputs,
+    report_document: input.reportDocument,
+    ...(input.exactDocument ? { exact_document: true } : {}),
+    name: input.name,
+    ...(input.template ? { template_base64: input.template } : {}),
+    ...(input.templateName ? { template_name: input.templateName } : {}),
+  };
+}
+
 /** True when the job is waiting behind another export on the shared worker. */
 export function officeDeckJobIsQueued(job: OfficeDeckJobSnapshot | null | undefined): boolean {
   if (!job) return false;

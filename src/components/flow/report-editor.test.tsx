@@ -1889,3 +1889,63 @@ describe('page sections collapse (TEN-144)', () => {
     for (const title of hidden) expect(screen.getByTitle(title)).toBeTruthy();
   });
 });
+
+describe('typing on the canvas replaces the selected words (TEN-154)', () => {
+  it.each([
+    { box: 'Awareness is up', typed: 'Coffee quality is the top reason across every age group' },
+    { box: 'Second box', typed: 'x' },
+    { box: 'Awareness is up', typed: 'A second, longer headline.\nWith a second line' },
+  ])('opens $box with its text selected and saves what is typed', async ({ box, typed }) => {
+    renderEditor(<ReportEditor datasetId="ds-edit" pins={[]} />);
+    fireEvent.doubleClick(await screen.findByText(box));
+    const field = (await screen.findByLabelText('Edit text')) as HTMLTextAreaElement;
+    // Opened with everything selected, so the first keystroke replaces the text.
+    expect(field.selectionStart).toBe(0);
+    expect(field.selectionEnd).toBe(box.length);
+    fireEvent.change(field, { target: { value: typed } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() => expect(screen.queryByLabelText('Edit text')).toBeNull());
+    expect(screen.getAllByText((_, node) => node?.textContent === typed).length).toBeGreaterThan(0);
+    await waitFor(() => {
+      const puts = mockedFlowJson.mock.calls.filter(([, init]) => init?.method === 'PUT');
+      expect(puts.length).toBeGreaterThan(0);
+      expect(String(puts[puts.length - 1]?.[1]?.body)).toContain(
+        JSON.stringify(typed).slice(1, -1)
+      );
+    });
+  });
+
+  it('leaves the text alone on Escape', async () => {
+    renderEditor(<ReportEditor datasetId="ds-edit" pins={[]} />);
+    fireEvent.doubleClick(await screen.findByText('Second box'));
+    const field = await screen.findByLabelText('Edit text');
+    fireEvent.change(field, { target: { value: 'Discarded' } });
+    fireEvent.keyDown(field, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByLabelText('Edit text')).toBeNull());
+    expect(screen.getByText('Second box')).toBeTruthy();
+    expect(screen.queryByText('Discarded')).toBeNull();
+  });
+});
+
+describe('a table does not repeat the base the page already states (TEN-154)', () => {
+  it('drops the base from the table footnote when a page text box says it', async () => {
+    mockedFlowJson.mockImplementation((async (path: string, init?: { method?: string }) => {
+      if (String(path).includes('/report/document') && (!init?.method || init.method === 'GET')) {
+        const doc = JSON.parse(JSON.stringify(defaultDocument));
+        doc.document.pages[0].objects.push({
+          id: 'base-line',
+          kind: 'text',
+          frame: { x: 0.1, y: 0.92, w: 0.6, h: 0.05 },
+          text: 'Base: all respondents (1,204)',
+          z_index: 4,
+        });
+        return doc;
+      }
+      return defaultFlowJson(path, init);
+    }) as typeof flowJson);
+    renderEditor(<ReportEditor datasetId="ds-base" pins={[]} />);
+    await screen.findByText('62%');
+    expect(screen.getAllByText(/Base: all respondents \(1,204\)/)).toHaveLength(1);
+    expect(screen.getByText(/Weighted · Letters: 95% vs column/)).toBeTruthy();
+  });
+});

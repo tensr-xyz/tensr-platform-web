@@ -8,6 +8,7 @@ import {
   officeDeckProgressFingerprint,
   officeDeckStuckMessage,
   pagesFromReportDocument,
+  reportDeckBody,
   reportPageGroupKey,
   waitForOfficeDeckJob,
 } from '@/lib/office-deck-job';
@@ -339,5 +340,39 @@ describe('office deck stuck detection', () => {
       exportOverviewDeckAndDownload('ds-1', 'overview', { audience: 'Readers' })
     ).rejects.toThrow(/no progress/i);
     expect(mockDownload).not.toHaveBeenCalled();
+  });
+});
+
+describe('reportDeckBody (TEN-154)', () => {
+  const base = {
+    specIds: ['a', 'b', 'c'],
+    outputs: [{ id: 'o1' }],
+    reportDocument: { pages: [{ id: 'p1' }] },
+    name: 'Deck',
+  };
+  it.each([
+    { label: 'no template', extra: {}, keys: [] as string[] },
+    {
+      label: 'template',
+      extra: { template: 'QUJD', templateName: 'Brand.pptx' },
+      keys: ['template_base64', 'template_name'],
+    },
+    {
+      label: 'named only (stored template)',
+      extra: { templateName: 'Brand.pptx' },
+      keys: ['template_name'],
+    },
+  ])('Slides download asks for the document as shown, $label', ({ extra, keys }) => {
+    const body = reportDeckBody({ ...base, ...extra, exactDocument: true });
+    expect(body.exact_document).toBe(true);
+    expect(body.spec_ids).toEqual([]);
+    expect(body.report_document).toEqual(base.reportDocument);
+    for (const key of keys) expect(body).toHaveProperty(key);
+    if (!keys.includes('template_base64')) expect(body).not.toHaveProperty('template_base64');
+  });
+  it('Generate rebuilds from every saved table', () => {
+    const body = reportDeckBody(base);
+    expect(body).not.toHaveProperty('exact_document');
+    expect(body.spec_ids).toEqual(['a', 'b', 'c']);
   });
 });
