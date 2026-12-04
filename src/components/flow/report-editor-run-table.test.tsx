@@ -171,6 +171,31 @@ describe.each([
     ).toBeTruthy();
   });
 
+  it('colours a row and compares other cells with a column from the right-click menus', async () => {
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    fireEvent.contextMenu(await screen.findByText(first));
+    fireEvent.click(
+      within(await screen.findByRole('menu', { name: 'Row actions' })).getByRole('menuitem', {
+        name: 'Colour row',
+      })
+    );
+    const inspector = screen.getByLabelText('Object inspector');
+    expect(
+      await within(inspector).findByRole('button', { name: 'Colour 1 chosen row' })
+    ).toBeTruthy();
+
+    const column = tables[0]!.columns[1]!;
+    fireEvent.contextMenu(screen.getByText(column));
+    fireEvent.click(
+      within(await screen.findByRole('menu', { name: 'Column actions' })).getByRole('menuitem', {
+        name: 'Colour cells above this column',
+      })
+    );
+    expect(
+      await within(inspector).findByRole('button', { name: /^Colour cells above / })
+    ).toBeTruthy();
+  });
+
   it('names the source as this analysis result instead of leaving the picker blank', async () => {
     renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
     fireEvent.click(await screen.findByText(first));

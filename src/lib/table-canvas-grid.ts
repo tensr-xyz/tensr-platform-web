@@ -2,6 +2,7 @@
 
 import {
   applyTablePresentation,
+  styledCellText,
   type BannerBookLike,
   type PresentationCellStyle,
   type TableEdits,
@@ -103,7 +104,7 @@ export function canvasGridFromPresented(
   const styled = (rowId: string, columnId: string, text: string): CanvasCell => {
     const style = styles.get(`${rowId}::${columnId}`);
     return {
-      text,
+      text: styledCellText(style, text),
       columnId,
       ...(style?.fill ? { fill: style.fill } : {}),
       ...(style?.color ? { color: style.color } : {}),

@@ -135,6 +135,9 @@ import {
   tableRuleSkipReason,
   tableStylePresetLabel,
   withColumnSort,
+  withColouredColumn,
+  withColouredRows,
+  withColumnComparison,
   type SortDirection,
   type TableRule,
   type TableStylePreset,
@@ -2342,7 +2345,9 @@ export function ReportEditor({
     ? page?.objects.find(obj => obj.id === rowMenu.objectId && obj.kind === 'table') || null
     : null;
 
-  const runRowMenu = (action: 'hide' | 'up' | 'down' | 'net' | 'unhide' | 'hide_column') => {
+  const runRowMenu = (
+    action: 'hide' | 'up' | 'down' | 'net' | 'unhide' | 'hide_column' | 'colour_rows'
+  ) => {
     if (!page || !menuTable || !rowMenu) return;
     const targets = selectedRowIds.length ? selectedRowIds : [rowMenu.rowId];
     if (action === 'hide') {
@@ -2378,6 +2383,16 @@ export function ReportEditor({
         )
       );
       setSelectedRowIds([]);
+    } else if (action === 'colour_rows') {
+      commit(
+        setTableRules(
+          document,
+          page.id,
+          menuTable.id,
+          withColouredRows(menuTable.tableRules, targets)
+        )
+      );
+      setSelectedRowIds([]);
     } else if (action === 'unhide') {
       commit(
         setTableEdits(document, page.id, menuTable.id, {
@@ -2408,6 +2423,16 @@ export function ReportEditor({
         withColumnSort(menuTable.tableRules, rowMenu.columnId, direction)
       )
     );
+    setRowMenu(null);
+  };
+
+  const colourMenuColumn = (mode: 'column' | 'above' | 'below') => {
+    if (!page || !menuTable || !rowMenu?.columnId) return;
+    const rules =
+      mode === 'column'
+        ? withColouredColumn(menuTable.tableRules, rowMenu.columnId)
+        : withColumnComparison(menuTable.tableRules, rowMenu.columnId, mode);
+    commit(setTableRules(document, page.id, menuTable.id, rules));
     setRowMenu(null);
   };
 
@@ -4704,6 +4729,16 @@ export function ReportEditor({
                 >
                   Merge into NET
                 </Button>
+                <Button
+                  type="button"
+                  role="menuitem"
+                  className="report-page-menu-item"
+                  onClick={() => runRowMenu('colour_rows')}
+                >
+                  {selectedRowIds.length > 1
+                    ? `Colour ${selectedRowIds.length} rows`
+                    : 'Colour row'}
+                </Button>
               </>
             )
           ) : null}
@@ -4732,6 +4767,30 @@ export function ReportEditor({
                 onClick={() => runRowMenu('hide_column')}
               >
                 Hide column
+              </Button>
+              <Button
+                type="button"
+                role="menuitem"
+                className="report-page-menu-item"
+                onClick={() => colourMenuColumn('column')}
+              >
+                Colour column
+              </Button>
+              <Button
+                type="button"
+                role="menuitem"
+                className="report-page-menu-item"
+                onClick={() => colourMenuColumn('above')}
+              >
+                Colour cells above this column
+              </Button>
+              <Button
+                type="button"
+                role="menuitem"
+                className="report-page-menu-item"
+                onClick={() => colourMenuColumn('below')}
+              >
+                Colour cells below this column
               </Button>
             </>
           ) : null}
