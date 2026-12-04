@@ -1679,7 +1679,10 @@ export function ReportEditor({
         setPageId(ensured.pages[0]?.id || '');
         setSelectedId(null);
       }
-      if (!skipSave.current) {
+      // An empty shell is never sent (the API wants pages), but the first page a person adds
+      // to it is an edit like any other: it must save, or it is gone on reload.
+      if (!skipSave.current || next.pages.length > 0) {
+        skipSave.current = false;
         editSeq.current += 1;
         dirtyRef.current = true;
         persist(ensured);

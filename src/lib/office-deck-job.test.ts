@@ -9,6 +9,7 @@ import {
   officeDeckStuckMessage,
   pagesFromReportDocument,
   reportDeckBody,
+  deckExportMode,
   reportPageGroupKey,
   waitForOfficeDeckJob,
 } from '@/lib/office-deck-job';
@@ -439,6 +440,49 @@ describe('a many-market overview build that only partly finishes (TEN-206)', () 
         failed_markets: [{ value: '2', label: 'Two' }],
       })
     );
+  });
+});
+
+describe('deckExportMode (TEN-154)', () => {
+  const none = { exactDocument: false, slidesWhenPresent: false, savedTables: 0, outputs: 0 };
+  it.each([
+    {
+      name: 'Slides with pages',
+      input: { ...none, exactDocument: true, pageCount: 4 },
+      kind: 'slides',
+    },
+    {
+      name: 'Slides with no pages never falls back to tables',
+      input: { ...none, exactDocument: true, pageCount: 0, savedTables: 5 },
+      kind: 'empty',
+    },
+    {
+      name: 'Client deck uses the Slides pages when there are some',
+      input: { ...none, slidesWhenPresent: true, pageCount: 1, savedTables: 5 },
+      kind: 'slides',
+    },
+    {
+      name: 'Client deck with no pages builds from saved tables',
+      input: { ...none, slidesWhenPresent: true, pageCount: 0, savedTables: 3 },
+      kind: 'tables',
+    },
+    {
+      name: 'Client deck with no pages builds from outputs',
+      input: { ...none, slidesWhenPresent: true, pageCount: 0, outputs: 2 },
+      kind: 'tables',
+    },
+    {
+      name: 'Client deck with nothing at all says so',
+      input: { ...none, slidesWhenPresent: true, pageCount: 0 },
+      kind: 'empty',
+    },
+    {
+      name: 'Generate ignores the pages and rebuilds from tables',
+      input: { ...none, pageCount: 9, savedTables: 2 },
+      kind: 'tables',
+    },
+  ])('$name', ({ input, kind }) => {
+    expect(deckExportMode(input).kind).toBe(kind);
   });
 });
 

@@ -6664,6 +6664,11 @@ function ReportScreen({
       onProgress?: (progress: import('@/lib/office-deck-job').OverviewDeckProgress) => void;
       /** Slides → Download: export the pages as the author sees and edited them. */
       exactDocument?: boolean;
+      /**
+       * Overview → Client deck → Download: the Slides pages when there are any, otherwise a
+       * deck built from the saved tables. Never a dead end on an empty Slides pane.
+       */
+      slidesWhenPresent?: boolean;
     }
   ) => {
     setError('');
@@ -6773,9 +6778,13 @@ function ReportScreen({
     }
 
     const outputs = deliverableOutputs(reportPins, 'deck');
-    const exactDocument = Boolean(opts?.exactDocument);
     const hasPins = reportPins.length > 0;
-    if (!exportFileId || (!exactDocument && !selected.length && !outputs.length)) {
+    const asksExact = Boolean(opts?.exactDocument);
+    const slidesWhenPresent = Boolean(opts?.slidesWhenPresent);
+    if (
+      !exportFileId ||
+      (!asksExact && !slidesWhenPresent && !selected.length && !outputs.length)
+    ) {
       setError(
         staleTables.length && !outputs.length
           ? 'Rebuild or deselect tables built on an older file before exporting.'
@@ -6796,17 +6805,30 @@ function ReportScreen({
     } catch {
       /* Fall back to pins when no reshaped document is stored. */
     }
-    if (
-      exactDocument &&
-      !(Array.isArray(reportDocument.pages) && (reportDocument.pages as unknown[]).length)
-    ) {
+    const pageCount = Array.isArray(reportDocument.pages)
+      ? (reportDocument.pages as unknown[]).length
+      : 0;
+    const { deckExportMode } = await import('@/lib/office-deck-job');
+    const mode = deckExportMode({
+      exactDocument: asksExact,
+      slidesWhenPresent,
+      pageCount,
+      savedTables: selected.length,
+      outputs: outputs.length,
+    });
+    if (mode.kind === 'empty') {
       setError(
-        hasPins
-          ? 'There are no pages to export yet.'
-          : 'Add a page to Slides before downloading the PowerPoint.'
+        mode.reason === 'no_pages'
+          ? hasPins
+            ? 'There are no pages to export yet.'
+            : 'Add a page to Slides before downloading the PowerPoint.'
+          : staleTables.length && !outputs.length
+            ? 'Rebuild or deselect tables built on an older file before exporting.'
+            : 'Add a page to Slides or save a table before downloading the PowerPoint.'
       );
       return;
     }
+    const exactDocument = mode.kind === 'slides';
     const deckStem = (project?.name || 'deck').trim() || 'deck';
     const { exportOfficeDeckAndDownload } = await import('@/lib/office-deck-job');
     const { reportDeckBody } = await import('@/lib/office-deck-job');
@@ -6832,6 +6854,9 @@ function ReportScreen({
 
   /** The Slides document exactly as shown: same pages, order and edited text, hidden pages left out. */
   const slidesDeck = () => deck(undefined, { exactDocument: true });
+
+  /** Overview → Client deck → Download: the Slides pages when there are any, else the saved tables. */
+  const clientDeck = () => deck(undefined, { slidesWhenPresent: true });
 
   const run = (name: string, action: () => Promise<unknown>) => {
     setBusy(name);
@@ -7273,14 +7298,7 @@ function ReportScreen({
                 </p>
                 {templateSummary ? <p className="flow-muted">{templateSummary}</p> : null}
               </div>
-              <Button
-                type="button"
-                disabled={busy !== ''}
-                onClick={() => {
-                  showView('slides');
-                  run('deck', slidesDeck);
-                }}
-              >
+              <Button type="button" disabled={busy !== ''} onClick={() => run('deck', clientDeck)}>
                 Download
               </Button>
               <Button

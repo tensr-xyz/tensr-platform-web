@@ -73,6 +73,31 @@ export function reportDeckBody(input: {
   };
 }
 
+export type DeckExportMode =
+  | { kind: 'slides' }
+  | { kind: 'tables' }
+  | { kind: 'empty'; reason: 'no_pages' | 'nothing_saved' };
+
+/**
+ * Which deck a Download builds. Slides → Download always exports the pages on screen.
+ * Overview → Client deck → Download exports the Slides pages when there are any and
+ * otherwise builds the deck from the saved tables, so it is never a dead end.
+ */
+export function deckExportMode(input: {
+  exactDocument: boolean;
+  slidesWhenPresent: boolean;
+  pageCount: number;
+  savedTables: number;
+  outputs: number;
+}): DeckExportMode {
+  if (input.exactDocument) {
+    return input.pageCount > 0 ? { kind: 'slides' } : { kind: 'empty', reason: 'no_pages' };
+  }
+  if (input.slidesWhenPresent && input.pageCount > 0) return { kind: 'slides' };
+  if (input.savedTables > 0 || input.outputs > 0) return { kind: 'tables' };
+  return { kind: 'empty', reason: 'nothing_saved' };
+}
+
 /** True when the job is waiting behind another export on the shared worker. */
 export function officeDeckJobIsQueued(job: OfficeDeckJobSnapshot | null | undefined): boolean {
   if (!job) return false;
