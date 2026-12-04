@@ -377,6 +377,31 @@ function chartDataKey(chart: AnalysisReportChart): string {
   return JSON.stringify(data);
 }
 
+/**
+ * One map drawn twice. Two scatters with the same axes, the same number of points and the same
+ * segments are the same map even when the copies differ in title or in how far each point was
+ * rounded (the run and its stored copy reach the card by two routes).
+ */
+function mapIdentity(chart: AnalysisReportChart): string {
+  if (chart.kind !== 'scatter' || !chart.points.length) return '';
+  const groups = Array.from(
+    new Set(
+      chart.points.map(point =>
+        'group' in point && typeof point.group === 'string' ? point.group.trim() : ''
+      )
+    )
+  )
+    .filter(Boolean)
+    .sort();
+  return JSON.stringify({
+    kind: chart.kind,
+    x: String(chart.x_label || '').trim(),
+    y: String(chart.y_label || '').trim(),
+    count: chart.points.length,
+    groups,
+  });
+}
+
 /** Charts attached to tool results / stored runs for Flow cards. */
 export function chartsFromToolPayloads(results: unknown): AnalysisReportChart[] {
   const list = Array.isArray(results) ? results : results ? [results] : [];
@@ -395,7 +420,8 @@ export function chartsFromToolPayloads(results: unknown): AnalysisReportChart[] 
         categories: 'categories' in chart ? chart.categories : undefined,
       });
       const dataKey = JSON.stringify({ kind: chart.kind, data: chartDataKey(chart) });
-      const prior = seen.get(key) ?? seen.get(dataKey);
+      const mapKey = mapIdentity(chart);
+      const prior = seen.get(key) ?? seen.get(dataKey) ?? (mapKey ? seen.get(mapKey) : undefined);
       if (prior !== undefined) {
         const oldTitle = 'title' in charts[prior] ? String(charts[prior].title || '') : '';
         const newTitle = 'title' in chart ? String(chart.title || '') : '';
@@ -406,6 +432,7 @@ export function chartsFromToolPayloads(results: unknown): AnalysisReportChart[] 
       }
       seen.set(key, charts.length);
       seen.set(dataKey, charts.length);
+      if (mapKey) seen.set(mapKey, charts.length);
       charts.push(chart);
     }
   }

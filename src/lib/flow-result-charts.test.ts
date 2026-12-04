@@ -347,4 +347,69 @@ describe('flow result charts', () => {
     ]);
     expect(charts).toHaveLength(2);
   });
+
+  it.each([
+    [['Happy', 'Unhappy'], 'Dim 1', 'Dim 2', 30],
+    [['Big spenders', 'Light buyers', 'Switchers'], 'Component 1', 'Component 2', 12],
+    [['A', 'B', 'C', 'D'], 'Dimension 1', 'Dimension 2', 80],
+  ])(
+    'draws one segment map when the run and its stored copy round points differently (%j)',
+    (groups, xLabel, yLabel, size) => {
+      const points = (shift: number) =>
+        Array.from({ length: size }, (_, index) => ({
+          x: index + shift,
+          y: index * 2 + shift,
+          group: groups[index % groups.length],
+        }));
+      const charts = chartsFromToolPayloads([
+        {
+          report: {
+            chart: {
+              kind: 'scatter',
+              title: 'Cluster scatter (first two dimensions)',
+              x_label: xLabel,
+              y_label: yLabel,
+              points: points(0.001),
+            },
+          },
+        },
+        {
+          result: {
+            report: {
+              chart: {
+                kind: 'scatter',
+                title: 'Segments',
+                x_label: xLabel,
+                y_label: yLabel,
+                points: points(0.0012),
+              },
+            },
+          },
+        },
+      ]);
+      expect(charts).toHaveLength(1);
+    }
+  );
+
+  it('keeps two maps of different dimensions or different segments', () => {
+    const base = (x: string, group: string, shift = 0) => ({
+      kind: 'scatter' as const,
+      title: `Map ${x}`,
+      x_label: x,
+      y_label: 'Dim 2',
+      points: [
+        { x: 1 + shift, y: 1, group },
+        { x: 2 + shift, y: 3, group },
+      ],
+    });
+    expect(
+      chartsFromToolPayloads([{ chart: base('Dim 1', 'A') }, { chart: base('Dim 3', 'A', 4) }])
+    ).toHaveLength(2);
+    expect(
+      chartsFromToolPayloads([
+        { chart: { ...base('Dim 1', 'A'), title: 'One', points: [{ x: 1, y: 1, group: 'A' }] } },
+        { chart: { ...base('Dim 1', 'B'), title: 'Two', points: [{ x: 5, y: 9, group: 'B' }] } },
+      ])
+    ).toHaveLength(2);
+  });
 });

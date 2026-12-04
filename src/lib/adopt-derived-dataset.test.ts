@@ -454,6 +454,29 @@ describe('segmentVersionFromToolResults', () => {
     ).toEqual({ datasetId: 'lca-file', column: 'Classes (3)' });
   });
 
+  it.each([
+    ['stream-seg-2', 'Spend segments (2)'],
+    ['stream-seg-4', 'Brand attitude segments (4)'],
+    ['stream-seg-3', 'Classes (3)'],
+  ])('reads %s from the stream entry that drops the full result', (id, column) => {
+    expect(
+      segmentVersionFromToolResults([
+        {
+          name: 'run_analysis',
+          derived_dataset_id: id,
+          saved_column: column,
+          segment_dataset_id: id,
+        },
+      ])
+    ).toEqual({ datasetId: id, column });
+  });
+
+  it('ignores a stream entry with a column but no saved version', () => {
+    expect(
+      segmentVersionFromToolResults([{ name: 'run_analysis', saved_column: 'Themes' }])
+    ).toBeNull();
+  });
+
   it('ignores a run that saved nothing, a failed run and a non-segment save', () => {
     expect(
       segmentVersionFromToolResults([

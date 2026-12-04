@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { ReportChart, streamLayers } from './index';
+import { ReportChart, scatterLegendChars, streamLayers } from './index';
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 
 // jsdom ResizeObserver stub
@@ -442,6 +442,33 @@ describe('ReportChart palette kinds', () => {
       return (text === '0' || text === '1') && node.getAttribute('fill') === '#3f3f46';
     });
     expect(pointLabels).toHaveLength(0);
+  });
+
+  it.each([
+    [['Value-led convinced', 'Happy', 'Unconvinced unhappy']],
+    [['Big spenders but unhappy', 'Loyal promoters']],
+    [['Light category buyers', 'Heavy category buyers', 'Occasional switchers', 'Brand loyalists']],
+  ])('shows every segment name whole in the legend (%j)', names => {
+    const points = names.flatMap((group, index) => [
+      { x: index + 0.1, y: index - 0.2, group },
+      { x: index + 0.3, y: index + 0.4, group },
+    ]);
+    const { container } = render(
+      <ReportChart
+        chart={{ kind: 'scatter', title: 'Segments', x_label: 'A', y_label: 'B', points }}
+      />
+    );
+    const legend = container.querySelector('[data-chart-legend="groups"]')!;
+    for (const name of names) {
+      expect(legend.textContent).toContain(name);
+      expect(legend.textContent).not.toContain(`${name.slice(0, 12)}…`);
+    }
+  });
+
+  it('keeps the legend sized to the longest name, up to a cap', () => {
+    expect(scatterLegendChars(['Short', 'A much longer segment name'], 16)).toBe(26);
+    expect(scatterLegendChars(['Tiny'], 16)).toBe(16);
+    expect(scatterLegendChars(['x'.repeat(80)], 16)).toBe(34);
   });
 
   describe('TEN-168: a perceptual map names every point as well as its legend', () => {

@@ -339,6 +339,14 @@ function streamPath(top: { x: number; y: number }[], bottom: { x: number; y: num
   )} Z`;
 }
 
+const SCATTER_LEGEND_CAP = 34;
+
+/** Characters the scatter legend shows: the longest group name, never less than the base. */
+export function scatterLegendChars(groups: string[], base: number): number {
+  const longest = groups.reduce((most, name) => Math.max(most, name.length), 0);
+  return Math.min(SCATTER_LEGEND_CAP, Math.max(base, longest));
+}
+
 function clipped(label: string, maxChars: number) {
   const shown = truncateLabel(label, maxChars);
   if (shown === String(label ?? '')) return shown;
@@ -589,9 +597,10 @@ function ChartBody({
       )
     );
     const colourByGroup = chart.kind === 'scatter' && groups.length > 0;
-    const legendMax = layout.density === 'comfortable' ? 28 : 16;
+    // A segment name is shown whole: the legend is as wide as the longest name, up to a cap.
+    const legendMax = scatterLegendChars(groups, layout.density === 'comfortable' ? 28 : 16);
     const legendGutter = colourByGroup
-      ? Math.min(160, Math.max(72, Math.round(legendMax * layout.fontSize * 0.6 + 20)))
+      ? Math.min(240, Math.max(72, Math.round(legendMax * layout.fontSize * 0.58 + 22)))
       : 0;
     const scatterLayout = colourByGroup
       ? {

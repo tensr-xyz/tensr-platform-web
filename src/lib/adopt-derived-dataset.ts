@@ -206,11 +206,20 @@ export function segmentVersionFromToolResults(
         result?: Record<string, unknown> | null;
         derived_dataset_id?: string;
         saved_dataset_id?: string;
+        saved_column?: string;
+        segment_dataset_id?: string;
       }>
     | undefined
 ): { datasetId: string; column: string } | null {
   let latest: { datasetId: string; column: string } | null = null;
   for (const entry of toolResults ?? []) {
+    // The chat stream keeps the version and variable on the entry and drops the full result.
+    const entryColumn = String(entry.saved_column || '').trim();
+    const entryId = String(entry.segment_dataset_id || '').trim();
+    if (entryColumn && entryId) {
+      latest = { datasetId: entryId, column: entryColumn };
+      continue;
+    }
     const result = entry.result;
     if (!result || typeof result !== 'object' || result.ok === false) continue;
     const nested =
