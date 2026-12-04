@@ -27,9 +27,13 @@ export type AppWidget = {
   default?: string | boolean;
   run_id?: string;
   uses?: string[];
+  /** Output only: which control narrows which data column. Owner-side; viewers never get it. */
+  filter_by?: OutputFilter[];
   html?: string;
   js?: string;
 };
+
+export type OutputFilter = { variable: string; column: string };
 
 export type AppGraphNode = { id: string; type: string; reads: string[]; writes: string[] };
 
@@ -58,7 +62,24 @@ export type ClientApp = {
   updated_at?: string;
 };
 
-export type LoginGroup = { id: string; label: string; member_user_ids: string[] };
+/** The respondents a login group may see: one data column and the answers it keeps. */
+export type GroupDataFilter = { column: string; values: string[] };
+
+export type LoginGroup = {
+  id: string;
+  label: string;
+  member_user_ids: string[];
+  data_filters?: GroupDataFilter[];
+};
+
+/** What the server says about the numbers a viewer may see. */
+export type DataRestriction = 'open' | 'groups' | 'blocked';
+
+/** Re-run results for output widgets, by widget id, from the published app's view route. */
+export type OutputResults = {
+  runs: Record<string, Record<string, unknown>>;
+  hidden: Record<string, string>;
+};
 
 export type AppValue = string | boolean;
 export type AppValues = Record<string, AppValue>;
@@ -133,6 +154,66 @@ export function controlDefaults(widgets: AppWidget[]): AppValues {
     }
   }
   return values;
+}
+
+const ALL_CHOICES = new Set(['', 'all', '(all)', '*']);
+
+/** True when a control's value means "everyone": nothing to narrow. */
+export function isAllChoice(value: AppValue | undefined): boolean {
+  if (typeof value === 'boolean') return true;
+  return ALL_CHOICES.has(
+    String(value ?? '')
+      .trim()
+      .toLowerCase()
+  );
+}
+
+/**
+ * Output widgets whose numbers differ from the saved output right now: they read a control
+ * that is set to something other than "all". Used on open, so the first view is already narrowed.
+ */
+export function outputsToNarrow(widgets: AppWidget[], values: AppValues): string[] {
+  const narrowing = new Set(
+    widgets
+      .filter(widget => widget.type === 'control' && widget.control !== 'checkbox')
+      .map(widget => (widget.variable || '').trim())
+      .filter(name => name && !isAllChoice(values[name]))
+  );
+  return widgets
+    .filter(
+      widget => widget.type === 'output' && (widget.uses || []).some(name => narrowing.has(name))
+    )
+    .map(widget => widget.id);
+}
+
+/** Ids of the output widgets in a list of widget ids. */
+export function onlyOutputs(widgets: AppWidget[], ids: string[]): string[] {
+  const outputs = new Set(widgets.filter(widget => widget.type === 'output').map(w => w.id));
+  return ids.filter(id => outputs.has(id));
+}
+
+/**
+ * Link a control to the data column it narrows on an output (or clear the link with null).
+ * The output also reads the control, so only it re-runs when the control changes.
+ */
+export function linkOutputFilter(
+  widget: Pick<AppWidget, 'filter_by' | 'uses'>,
+  variable: string,
+  column: string | null
+): Pick<AppWidget, 'filter_by' | 'uses'> {
+  const others = (widget.filter_by || []).filter(row => row.variable !== variable);
+  const filter_by = column ? [...others, { variable, column }] : others;
+  const uses = (widget.uses || []).filter(name => name !== variable);
+  return { filter_by, uses: column ? [...uses, variable] : uses };
+}
+
+/** Only text answers go to the server; tick boxes never narrow an output. */
+export function narrowingValues(values: AppValues): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(values)) {
+    if (typeof value === 'string') out[name] = value;
+  }
+  return out;
 }
 
 /** Fill `{{Label}}` placeholders. An unknown label is left visible so a gap is easy to spot. */

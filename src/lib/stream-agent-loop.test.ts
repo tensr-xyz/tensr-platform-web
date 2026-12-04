@@ -76,6 +76,28 @@ describe('streamAgentLoop', () => {
   });
 
   it.each([
+    [
+      'an open output',
+      { title: 'T', tables: [{ title: 'a', columns: ['x'], rows: [['1']] }] },
+      false,
+    ],
+    ['nothing open (clears an earlier one)', {}, false],
+    ['an open output on a resume hop', { title: 'T', tables: [] }, true],
+  ])('sends %s with a v2 turn', async (_name, spec, resume) => {
+    (global.fetch as jest.Mock).mockResolvedValue(
+      sseFetchResponse(
+        'data: {"type":"result","response":{"status":"ok","mode":"agent","answer_markdown":"Done."}}\n\n'
+      )
+    );
+    await streamAgentLoop(
+      { message: 'go', mode: 'agent', agentVersion: 'v2', openTableSpec: spec, resume },
+      {}
+    );
+    const body = JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body);
+    expect(body.open_table_spec).toEqual(resume ? null : spec);
+  });
+
+  it.each([
     ['apa7', 'apa7'],
     ['harvard', 'harvard'],
     [undefined, null],

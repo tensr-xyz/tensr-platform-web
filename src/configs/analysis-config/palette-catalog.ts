@@ -26,6 +26,7 @@ export const PALETTE_CATALOG: PaletteCatalog = {
         'Violin Plot',
         'Sankey',
         'Bump Chart',
+        'Stream',
         'Venn',
         'Labelled Scatter',
         'Labelled Bubble',

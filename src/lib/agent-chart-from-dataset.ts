@@ -92,6 +92,7 @@ export type PaletteChartKind =
   | 'density'
   | 'sankey'
   | 'bump'
+  | 'stream'
   | 'venn'
   | 'labelled_scatter'
   | 'labelled_bubble';
@@ -111,15 +112,17 @@ export const PALETTE_MENU_TO_KIND: Record<string, PaletteChartKind> = {
   'Density Plot': 'density',
   Sankey: 'sankey',
   'Bump Chart': 'bump',
+  Stream: 'stream',
   Venn: 'venn',
   'Labelled Scatter': 'labelled_scatter',
   'Labelled Bubble': 'labelled_bubble',
 };
 
 /** Charts the server draws. Without it there is no client copy to fall back to. */
-type ServerOnlyChartKind = 'bump' | 'venn' | 'labelled_scatter' | 'labelled_bubble';
+type ServerOnlyChartKind = 'bump' | 'stream' | 'venn' | 'labelled_scatter' | 'labelled_bubble';
 const SERVER_ONLY_CHART_KINDS: ReadonlySet<PaletteChartKind> = new Set<ServerOnlyChartKind>([
   'bump',
+  'stream',
   'venn',
   'labelled_scatter',
   'labelled_bubble',
@@ -146,6 +149,8 @@ export function chartColumnRoles(kind: PaletteChartKind | undefined): {
       return { x: 'First yes/no column', y: 'Second yes/no column' };
     case 'bump':
       return { x: 'Period (time)', y: 'Item to rank' };
+    case 'stream':
+      return { x: 'Period (time)', y: 'Item shown as a band' };
     case 'labelled_scatter':
     case 'labelled_bubble':
       return { x: 'X axis (average)', y: 'Y axis (average)', label: 'Point label' };

@@ -212,6 +212,7 @@ describe('agent chart from dataset', () => {
       'density',
       'sankey',
       'bump',
+      'stream',
       'venn',
       'labelled_scatter',
       'labelled_bubble',

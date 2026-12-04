@@ -109,6 +109,8 @@ export type AnalysisReportChart =
         weight?: number;
       }[];
       point_size?: 'weight';
+      /** Name every point (collision-aware) even when points also carry a legend group. */
+      label_points?: boolean;
       /** Value labels for coded/ordinal axes (codes → question labels). */
       x_tick_labels?: Record<string, string>;
       y_tick_labels?: Record<string, string>;
@@ -240,6 +242,16 @@ export type AnalysisReportChart =
       periods: string[];
       /** ranks[i] is the rank (1 = best) in periods[i]; null when the item is absent that period. */
       series: { name: string; ranks: (number | null)[]; values?: (number | null)[] }[];
+    } & ChartAxisHints)
+  | ({
+      kind: 'stream';
+      title: string;
+      x_label: string;
+      y_label: string;
+      /** Periods left to right, already in time order. */
+      periods: string[];
+      /** values[i] is the (weighted) count in periods[i]; 0 when the item is absent that period. */
+      series: { name: string; values: number[] }[];
     } & ChartAxisHints)
   | ({
       kind: 'venn';

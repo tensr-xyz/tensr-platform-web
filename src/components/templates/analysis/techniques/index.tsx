@@ -1,6 +1,6 @@
 'use client';
 
-import { ReactNode, useMemo, useState } from 'react';
+import { ReactNode, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -27,9 +27,8 @@ import { getStytchBearerForTensrApi } from '@/utils/auth';
 import { tensrApiUrl } from '@/lib/tensr-api-url';
 import { formatApiErrorMessage } from '@/lib/api-error';
 import { openSurveyTechniqueReport } from '@/lib/survey-technique-report';
-import { resolveWorkspaceDatasetId, WORKSPACE_DATASET_REQUIRED } from '@/lib/workspace-dataset';
-import { useTabsStore } from '@/stores/tabs-store';
-import { useProjectStore } from '@/stores/project-store';
+import { WORKSPACE_DATASET_REQUIRED } from '@/lib/workspace-dataset';
+import { useWorkspaceDataset } from '@/hooks/use-workspace-dataset';
 import { useToast } from '@/hooks/ui/use-toast';
 
 export type TechniqueField =
@@ -248,32 +247,14 @@ export function TechniqueDialog({
 }) {
   const token = getStytchBearerForTensrApi();
   const { toast } = useToast();
-  const { tabs, activeTabId } = useTabsStore();
-  const fileSystem = useProjectStore(s => s.fileSystem);
-  const currentProject = useProjectStore(s => s.currentProject);
-  const activeTab = useMemo(() => tabs.find(t => t.id === activeTabId), [tabs, activeTabId]);
-  const datasetId = resolveWorkspaceDatasetId({
-    tab: activeTab,
-    projectId: currentProject?.id,
-    fileSystem,
-  });
-
-  const columnNames = useMemo(() => {
-    if (!activeTab?.data?.initialData?.[0]) return [];
-    return Object.keys(activeTab.data.initialData[0]).filter(k => k !== 'id');
-  }, [activeTab?.data?.initialData]);
+  const { datasetId, columns: columnNames, tabName } = useWorkspaceDataset();
 
   const needsDataset = config.needsDataset !== false;
   const [values, setValues] = useState(() => buildInitialValues(config.fields));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const criticalError =
-    needsDataset && !datasetId
-      ? WORKSPACE_DATASET_REQUIRED
-      : !activeTab && needsDataset
-        ? 'Please open a dataset first'
-        : null;
+  const criticalError = needsDataset && !datasetId ? WORKSPACE_DATASET_REQUIRED : null;
 
   const toggleMulti = (key: string, col: string) => {
     setValues(prev => {
@@ -384,7 +365,7 @@ export function TechniqueDialog({
           op: config.analysisOp,
           parameters: body,
           response: result,
-          sourceTabName: activeTab?.name,
+          sourceTabName: tabName,
         });
       }
     } catch (err) {

@@ -82,9 +82,10 @@ export function projectTableRows(rows: RawRow[] | undefined, fallbackDataset = '
   for (const row of rows || []) {
     const id = String(row.spec_id || row.id || '');
     const datasetId = String(row.dataset_id || fallbackDataset);
-    const key = `${datasetId}:${id}`;
-    if (!id || seen.has(key)) continue;
-    seen.add(key);
+    // A table is one run id. The list, its keys and opening a table all go by that id,
+    // so a repeat of the id (whatever file it names) is the same table.
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
     out.push({
       id,
       label: row.label || row.name || id,
@@ -180,10 +181,34 @@ export function projectTablesPath(projectId: string, fileIds: string[] = []): st
     : `/api/projects/${projectId}/tables`;
 }
 
-/** Project tables first (newest first); the open file's tables the project list missed go on top. */
+/**
+ * Project tables first (newest first); the open file's tables the project list missed go on top.
+ * A table is listed once per run id: when both lists have it, the project's row stays and takes
+ * any file name, file or T number only the file's row carried.
+ */
 export function mergeTableLists(project: ProjectTable[], file: ProjectTable[]): ProjectTable[] {
-  const known = new Set(project.map(table => `${table.datasetId}:${table.id}`));
-  return [...file.filter(table => !known.has(`${table.datasetId}:${table.id}`)), ...project];
+  const fileById = new Map<string, ProjectTable>();
+  for (const table of file) if (!fileById.has(table.id)) fileById.set(table.id, table);
+  const known = new Set<string>();
+  const kept: ProjectTable[] = [];
+  for (const table of project) {
+    if (known.has(table.id)) continue;
+    known.add(table.id);
+    const own = fileById.get(table.id);
+    kept.push(
+      own
+        ? {
+            ...table,
+            datasetId: table.datasetId || own.datasetId,
+            filename: table.filename || own.filename,
+            number: table.number || own.number,
+          }
+        : table
+    );
+  }
+  const added: ProjectTable[] = [];
+  for (const [id, table] of fileById) if (!known.has(id)) added.push(table);
+  return [...added, ...kept];
 }
 
 /** "on cars_EN - weighted 3 Nov" when the table was built on a different file. */

@@ -15,6 +15,7 @@ import {
 } from '@/lib/recipe-instructions';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { openOutputLabel, openOutputSpec, type OpenOutputSpec } from '@/lib/open-output';
 import {
   hasModelChoice,
   loadModelChoices,
@@ -133,8 +134,11 @@ import {
   chatTurnChangesFromToolResults,
   ensureChatNotificationPermission,
   notifyChatRunFinished,
+  clarificationOptionsFromTurn,
   numberedNextStepsFromTurn,
+  questionWithoutOptionsLine,
   serverDecidedNextSteps,
+  turnOffersNextSteps,
   resolveNumberedNextStep,
   summarizeChatSteps,
   type NumberedNextStep,
@@ -280,6 +284,7 @@ function nextStepsForResult(
   columnLabels: ColumnLabels[],
   hasReportPins = false
 ): NumberedNextStep[] {
+  if (!turnOffersNextSteps(result.status)) return [];
   const fromServer = serverDecidedNextSteps(result.next_steps);
   if (fromServer) return fromServer;
   return numberedNextStepsFromTurn({
@@ -407,6 +412,9 @@ export function useAgentThread({
     modelChoicesRef.current
       ? validChoice(modelChoicesRef.current, modelPickRef.current)
       : { model: null, effort: null };
+  // The output open beside the chat goes with each message (TEN-174). Set once it is known.
+  const openOutputRef = useRef<OpenOutputSpec | null>(null);
+  const turnOpenOutput = () => ({ openTableSpec: openOutputRef.current ?? {} });
   const [attachError, setAttachError] = useState<string | null>(null);
   const [attachedNote, setAttachedNote] = useState('');
   const [sessions, setSessions] = useState<AgentChatSession[] | null>(null);
@@ -693,7 +701,8 @@ export function useAgentThread({
         labels: sentWithLabels(
           datasetId ? rememberedFileName(datasetId) : '',
           modelChoicesRef.current,
-          modelPickRef.current
+          modelPickRef.current,
+          openOutputRef.current ? openOutputLabel(openOutputRef.current.title) : null
         ),
         recipeId: turnRecipeId,
       });
@@ -905,6 +914,7 @@ export function useAgentThread({
           // A style asked for here, else the one chosen for the project. None when nobody chose.
           outputStyle: styleQualified?.style ?? chosenOutputStyle(projectId || null),
           ...turnModelPick(),
+          ...turnOpenOutput(),
           sessionId: sessionRef.current,
           // Wide banners often exceed two minutes; keep the stream open (TEN-242).
           signal: AbortSignal.timeout(300_000),
@@ -1643,6 +1653,12 @@ export function useAgentThread({
     title: titledWithQuestion(table.title, columnLabels),
   }));
   const resultCharts = resultView.charts;
+  const openOutput = openOutputSpec({
+    open: panelOpen && outputReady && !clientDeck,
+    title,
+    tables: structuredTables,
+  });
+  openOutputRef.current = openOutput;
   const proseRaw = withoutStrayEnding(
     answerWithoutBase(
       withoutResultTokens(
@@ -1665,7 +1681,10 @@ export function useAgentThread({
     proseRaw === CONTINUING_TURN_ANSWER ||
     proseRaw === UNFINISHED_TURN_ANSWER ||
     isDeferredResultProse(proseRaw);
-  const prose = stubProse ? (hasLandedOutput ? '' : proseRaw || EMPTY_TURN_ANSWER) : proseRaw;
+  const clarificationOptions = clarificationOptionsFromTurn(turn);
+  const proseText = stubProse ? (hasLandedOutput ? '' : proseRaw || EMPTY_TURN_ANSWER) : proseRaw;
+  // The options show as buttons, so the plain "Options: a; b" line is not printed twice.
+  const prose = clarificationOptions.length ? questionWithoutOptionsLine(proseText) : proseText;
   const footnote = resultFootnote(
     { ...resultView, weight: resultView.weight || String(ledger.weight || '') },
     baseNote,
@@ -1735,11 +1754,13 @@ export function useAgentThread({
     checks,
     tables,
     prose,
+    clarificationOptions,
     lead,
     tableMode,
     ledger,
     resultView,
     structuredTables,
+    openOutputTitle: openOutput ? openOutputLabel(openOutput.title) : '',
     resultCharts,
     footnote,
     resultChecks,
@@ -2167,6 +2188,21 @@ export function AgentThreadColumn({
             )
           ) : null
         ) : null}
+        {thread.clarificationOptions.length && thread.status !== 'Thinking…' ? (
+          <div className="chat-clarify-options" role="group" aria-label="Answer options">
+            {thread.clarificationOptions.map(option => (
+              <Button
+                key={option}
+                className="chat-next-step"
+                type="button"
+                disabled={thread.runBusy}
+                onClick={() => thread.send(option)}
+              >
+                {option}
+              </Button>
+            ))}
+          </div>
+        ) : null}
         {askerActions}
         {showLiveChanges ? (
           <ChatTurnChangesPanel
@@ -2461,6 +2497,7 @@ export function AgentThreadColumn({
         attachError={thread.attachError}
         sentWith={[
           ...sentContextLabels(thread.datasetId ? rememberedFileName(thread.datasetId) : ''),
+          ...(thread.openOutputTitle ? [thread.openOutputTitle] : []),
           ...recipeSentLabels(recipes, thread.recipePick),
         ]}
         recipePicker={{

@@ -1,6 +1,6 @@
 'use client';
 
-import { ReactNode, useEffect, useMemo, useState } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/atoms/alert';
 import { Button } from '@/components/atoms/button';
 import { Checkbox } from '@/components/atoms/checkbox';
@@ -40,9 +40,9 @@ import { saveChoiceVariables } from '@/lib/dataset-data-ops';
 import { getAccessToken } from '@/utils/auth';
 import { useAnalysisSetupStore } from '@/stores/analysis-setup-store';
 import { openAnalysisResultTab } from '@/lib/open-analysis-result-tab';
-import { getDatasetIdFromTab, WORKSPACE_DATASET_REQUIRED } from '@/lib/workspace-dataset';
-import { adoptDerivedDataset, LINEAGE_HIDDEN_COLUMNS } from '@/lib/adopt-derived-dataset';
-import { useTabsStore } from '@/stores/tabs-store';
+import { WORKSPACE_DATASET_REQUIRED } from '@/lib/workspace-dataset';
+import { adoptDerivedDataset } from '@/lib/adopt-derived-dataset';
+import { useWorkspaceDataset } from '@/hooks/use-workspace-dataset';
 
 type Mode = 'cbc' | 'maxdiff';
 
@@ -72,15 +72,8 @@ function downloadText(name: string, text: string) {
 }
 
 function useColumns() {
-  const { tabs, activeTabId } = useTabsStore();
-  const activeTab = useMemo(() => tabs.find(tab => tab.id === activeTabId), [tabs, activeTabId]);
-  const datasetId = getDatasetIdFromTab(activeTab);
-  const columns = useMemo(() => {
-    const initial = activeTab?.data?.initialColumns;
-    if (!initial) return [] as string[];
-    return initial.map(column => column.id).filter(id => !LINEAGE_HIDDEN_COLUMNS.has(id));
-  }, [activeTab?.data?.initialColumns]);
-  return { datasetId, columns, tabName: activeTab?.name };
+  const { datasetId, columns, tabName } = useWorkspaceDataset();
+  return { datasetId, columns, tabName };
 }
 
 export function ChoiceModellingDialog({ children, mode }: { children: ReactNode; mode: Mode }) {

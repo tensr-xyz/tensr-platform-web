@@ -1,6 +1,6 @@
 'use client';
 
-import { DragEvent, ReactNode, useEffect, useMemo, useState } from 'react';
+import { DragEvent, ReactNode, useEffect, useState } from 'react';
 import { ChevronDown, ChevronUp, X } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/atoms/alert';
 import { Button } from '@/components/atoms/button';
@@ -39,10 +39,9 @@ import {
   type PivotField,
   type PivotZone,
 } from '@/lib/pivot-zones';
-import { getDatasetIdFromTab, WORKSPACE_DATASET_REQUIRED } from '@/lib/workspace-dataset';
-import { LINEAGE_HIDDEN_COLUMNS } from '@/lib/adopt-derived-dataset';
+import { WORKSPACE_DATASET_REQUIRED } from '@/lib/workspace-dataset';
 import { useAnalysisSetupStore } from '@/stores/analysis-setup-store';
-import { useTabsStore } from '@/stores/tabs-store';
+import { useWorkspaceDataset } from '@/hooks/use-workspace-dataset';
 
 const ZONES: { id: PivotZone; label: string }[] = [
   { id: 'rows', label: 'Rows' },
@@ -72,14 +71,7 @@ function downloadBlob(name: string, blob: Blob) {
 }
 
 export function PivotTableDialog({ children }: { children: ReactNode }) {
-  const { tabs, activeTabId } = useTabsStore();
-  const activeTab = useMemo(() => tabs.find(tab => tab.id === activeTabId), [tabs, activeTabId]);
-  const datasetId = getDatasetIdFromTab(activeTab);
-  const columns = useMemo(() => {
-    const initial = activeTab?.data?.initialColumns;
-    if (!initial) return [];
-    return initial.map(column => column.id).filter(id => !LINEAGE_HIDDEN_COLUMNS.has(id));
-  }, [activeTab?.data?.initialColumns]);
+  const { datasetId, columns, tabName } = useWorkspaceDataset();
   const initialBody = useAnalysisSetupStore(state => state.setupInitialBody);
   const [open, setOpen] = useState(false);
   const [fields, setFields] = useState<PivotField[]>([]);
@@ -169,7 +161,7 @@ export function PivotTableDialog({ children }: { children: ReactNode }) {
       envelope,
       parameters: body,
       sourceDatasetId: datasetId,
-      sourceTabName: activeTab?.name,
+      sourceTabName: tabName,
       activate: false,
     });
   };

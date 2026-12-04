@@ -146,6 +146,7 @@ describe('production menu false-door sweep', () => {
     expect(names).toContain('Violin Plot');
     expect(names).toContain('Sankey');
     expect(names).toContain('Bump Chart');
+    expect(names).toContain('Stream');
     expect(names).toContain('Venn');
     expect(names).toContain('Labelled Scatter');
     expect(names).toContain('Labelled Bubble');

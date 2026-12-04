@@ -41,7 +41,13 @@ export type SurveyPassResult = {
   summary?: { line?: string };
   n_findings?: number;
   /** Where the findings landed on Report. */
-  report?: { report_pages?: number; finding_pages?: number; reused_pages?: number };
+  report?: {
+    report_pages?: number;
+    finding_pages?: number;
+    reused_pages?: number;
+    /** Pages the Report already had; the run adds after them and never replaces them. */
+    kept_pages?: number;
+  };
 };
 
 export type SurveyPassRun = {

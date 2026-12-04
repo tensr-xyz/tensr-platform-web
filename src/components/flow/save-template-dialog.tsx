@@ -138,7 +138,14 @@ export function SaveTemplateDialog({ open, onOpenChange, projectId, projectName,
                           }
                           aria-label={part.label}
                         />
-                        <span className="save-template-part-label">{part.label}</span>
+                        <span className="save-template-part-label">
+                          {part.label}
+                          {part.detail ? (
+                            <span className="save-template-part-detail flow-muted">
+                              {part.detail}
+                            </span>
+                          ) : null}
+                        </span>
                         <span className="save-template-part-count">{partCountLabel(part)}</span>
                       </label>
                     ))}

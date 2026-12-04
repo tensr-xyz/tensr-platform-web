@@ -31,6 +31,8 @@ export type TidyScanResult = {
   ok?: boolean;
   dry_run?: boolean;
   n_tables?: number;
+  n_tables_total?: number;
+  n_unchecked?: number;
   n_pruned?: number;
   n_needs_rebuild?: number;
   reason_counts?: Partial<Record<TidyReason | 'keep', number>>;
@@ -147,6 +149,19 @@ export function tidyNeedsRebuildNote(count: number): string {
   if (n < 1) return '';
   const noun = n === 1 ? 'table needs' : 'tables need';
   return `${n} ${noun} a rebuild first — left alone.`;
+}
+
+/** What the scan covered: every saved table on the project, or how many it ran out of time for. */
+export function tidyScopeNote(result: TidyScanResult | null | undefined): string {
+  if (!result) return '';
+  const total = Math.max(0, Math.floor(result.n_tables_total ?? result.n_tables ?? 0));
+  const unchecked = Math.max(0, Math.floor(result.n_unchecked ?? 0));
+  if (total < 1) return '';
+  if (unchecked > 0) {
+    const noun = unchecked === 1 ? 'table was' : 'tables were';
+    return `Checked ${total - unchecked} of ${total} saved tables. ${unchecked} ${noun} not checked in time and left alone.`;
+  }
+  return `Checked every saved table on this project (${total}).`;
 }
 
 export function tidyConfirmLabel(

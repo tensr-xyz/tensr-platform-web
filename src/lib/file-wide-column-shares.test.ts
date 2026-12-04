@@ -111,3 +111,50 @@ describe('fileWideCodeCount', () => {
     expect(fileWideCodeCount({}, 0)).toBe(0);
   });
 });
+
+describe('code frame base and locks (TEN-148)', () => {
+  const { codeFrameBase, lockedThemeCounts } = jest.requireActual('./file-wide-column-shares');
+
+  it.each([
+    // [page, uncoded]
+    [{ n: 800, missing: 320, answered_n: 500 }, 20, 500],
+    [{ n: 120, missing: 0, answered_n: 120 }, 0, 120],
+    [{ n: 40, missing: 30, answered_n: 12 }, 2, 12],
+  ])('reads shares over the people who answered %#', (page, uncoded, base) => {
+    const shown = codeFrameBase(page, true);
+    expect(shown.base).toBe(base);
+    expect(shown.uncoded).toBe(uncoded);
+    expect(shown.caption).toBe(`% of ${base.toLocaleString('en-GB')} who answered`);
+  });
+
+  it('never reports more uncoded answers than answered people allow', () => {
+    expect(codeFrameBase({ n: 50, missing: 0, answered_n: 10 }, true).uncoded).toBe(0);
+  });
+
+  it('falls back to the file rows when the verbatim column is unknown', () => {
+    const shown = codeFrameBase({ n: 800, missing: 100 }, true);
+    expect(shown.base).toBe(800);
+    expect(shown.caption).toBe('% of all 800 rows');
+    expect(shown.uncoded).toBeNull();
+  });
+
+  it('never prints a preview-window base before the file-wide page has loaded', () => {
+    expect(codeFrameBase(null, false)).toEqual({
+      base: 0,
+      caption: '% of all rows',
+      uncoded: null,
+    });
+    expect(codeFrameBase({ n: 50 }, false).caption).toBe('% of all rows');
+  });
+
+  it('counts locked answers per theme once each', () => {
+    expect(
+      lockedThemeCounts({ a: ['Price', 'Taste'], b: ['Price'], c: ['Taste', 'Taste'] })
+    ).toEqual({
+      Price: 2,
+      Taste: 2,
+    });
+    expect(lockedThemeCounts({ a: [] })).toEqual({});
+    expect(lockedThemeCounts(null)).toEqual({});
+  });
+});

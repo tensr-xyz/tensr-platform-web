@@ -4,7 +4,6 @@ import { shownCount } from '@/components/flow/result-tables';
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -24,6 +23,7 @@ import {
 } from '@/lib/report-image-file';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import { OUTPUT_LANGUAGES, localiseGrid, localiseLabel } from '@/lib/output-labels';
 import {
   DropdownMenu,
@@ -42,6 +42,7 @@ import {
   useReportDocument,
 } from '@/hooks/api/use-project-data';
 import { invalidateReportDocument, projectQueryKeys } from '@/lib/project-query-cache';
+import { useReportFilterParam } from '@/stores/report-filter-store';
 import {
   addPage,
   alignObjects,
@@ -106,7 +107,6 @@ import {
   setTableStyle,
   sortPages,
   tablePreviewFootnote,
-  pageStatesBase,
   tablePreviewTitle,
   type DefaultLabels,
   type ListStyle,
@@ -136,6 +136,9 @@ import {
   tableRuleSkipReason,
   tableStylePresetLabel,
   withColumnSort,
+  withColouredColumn,
+  withColouredRows,
+  withColumnComparison,
   type SortDirection,
   type TableRule,
   type TableStylePreset,
@@ -183,8 +186,13 @@ import {
   type ResizeHandle,
 } from '@/lib/report-canvas';
 import { ReportThemePanel } from '@/components/flow/report-theme-panel';
+import {
+  fitTableScale,
+  footnoteWithoutBase,
+  pageHasBaseLineFor,
+  tableColumnShares,
+} from '@/lib/report-table-fit';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/rest';
-import { Textarea } from '@/components/ui/textarea';
 import { Segmented } from '@/components/ui/segmented';
 import { chartFromBannerBook } from '@/lib/flow-result-charts';
 import { getPageLayout } from '@/lib/report-theme';
@@ -628,6 +636,7 @@ function LiveTableGrid({
   actions?: TableRowActions;
 }) {
   const columnIds = grid.rows[0]?.cells.map(cell => cell.columnId) ?? [];
+  const columnShares = tableColumnShares(columnIds.length);
   const borderWidth = minimal ? 0 : style.borderWidthPt;
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropHint, setDropHint] = useState<{ rowId: string; placement: RowDropPlacement } | null>(
@@ -660,9 +669,10 @@ function LiveTableGrid({
             <col
               key={`${columnId}-${index}`}
               style={{
+                // The label column gets the most room so a long answer wraps, not cuts off.
                 width: style.columnWidths[columnId]
                   ? `${style.columnWidths[columnId]}px`
-                  : undefined,
+                  : `${(columnShares[index] ?? 0) * 100}%`,
               }}
             />
           ))}
@@ -827,6 +837,8 @@ function AnalysisRunTablePreview({
   defaultLabels,
   outputLanguage,
   rowActions,
+  frame,
+  hideBase,
 }: {
   obj: ReportObject;
   runId: string;
@@ -835,6 +847,9 @@ function AnalysisRunTablePreview({
   defaultLabels?: DefaultLabels;
   outputLanguage?: string;
   rowActions?: TableRowActions;
+  frame?: ReportFrame;
+  /** The page has its own base line, so the table leaves its own out. */
+  hideBase?: boolean;
 }) {
   const query = useRunTablePage(runId);
   const page = query.data || null;
@@ -868,26 +883,41 @@ function AnalysisRunTablePreview({
   if (!page?.rows.length) {
     return <p className="report-editor-table-empty">Could not load this table.</p>;
   }
-  const caption = (pinFooter || page.footer || '').trim();
+  const caption = hideBase
+    ? footnoteWithoutBase((pinFooter || page.footer || '').trim())
+    : (pinFooter || page.footer || '').trim();
   const minimal = style.preset === 'compact';
+  const shownRows = book
+    ? grid.rows.map(row => row.cells.map(cell => cell.text))
+    : localiseGrid(page.rows, { language: outputLanguage, renames: defaultLabels });
   return (
-    <div className="report-editor-table-preview" data-preset={style.preset} data-phase="ready">
-      {page.title ? <p className="report-editor-table-title">{page.title}</p> : null}
-      {!book ? (
-        // Results that are not a grid of answers by columns (for example one line of text).
-        <RunTableGrid
-          rows={localiseGrid(page.rows, { language: outputLanguage, renames: defaultLabels })}
-          style={style}
-          banded={style.preset === 'banded'}
-          minimal={minimal}
-        />
-      ) : grid.rows.length ? (
-        <LiveTableGrid grid={grid} style={style} minimal={minimal} actions={rowActions} />
-      ) : (
-        <p className="report-editor-table-empty">Every row or column of this table is hidden.</p>
-      )}
-      {caption ? <p className="report-editor-chart-footer">{caption}</p> : null}
-    </div>
+    <FitToFrame
+      rows={shownRows}
+      frame={frame}
+      fontSizePt={style.fontSizePt}
+      title={page.title}
+      caption={caption}
+      hasMoreNote={grid.hiddenBodyRows > 0}
+      columnWidths={(grid.rows[0]?.cells || []).map(cell => style.columnWidths[cell.columnId])}
+    >
+      <div className="report-editor-table-preview" data-preset={style.preset} data-phase="ready">
+        {page.title ? <p className="report-editor-table-title">{page.title}</p> : null}
+        {!book ? (
+          // Results that are not a grid of answers by columns (for example one line of text).
+          <RunTableGrid
+            rows={localiseGrid(page.rows, { language: outputLanguage, renames: defaultLabels })}
+            style={style}
+            banded={style.preset === 'banded'}
+            minimal={minimal}
+          />
+        ) : grid.rows.length ? (
+          <LiveTableGrid grid={grid} style={style} minimal={minimal} actions={rowActions} />
+        ) : (
+          <p className="report-editor-table-empty">Every row or column of this table is hidden.</p>
+        )}
+        {caption ? <p className="report-editor-chart-footer">{caption}</p> : null}
+      </div>
+    </FitToFrame>
   );
 }
 
@@ -1048,7 +1078,8 @@ function TableObjectPreview({
   defaultLabels,
   outputLanguage,
   rowActions,
-  baseStatedOnPage = false,
+  frame,
+  hideBase,
 }: {
   obj: ReportObject;
   datasetId: string | null;
@@ -1057,8 +1088,9 @@ function TableObjectPreview({
   defaultLabels?: DefaultLabels;
   outputLanguage?: string;
   rowActions?: TableRowActions;
-  /** The page has its own base line, so the table footnote leaves the base out. */
-  baseStatedOnPage?: boolean;
+  frame?: ReportFrame;
+  /** The page has its own base line, so the table leaves its own out. */
+  hideBase?: boolean;
 }) {
   const style = obj.tableStyle;
   const minimal = style.preset === 'compact';
@@ -1098,13 +1130,10 @@ function TableObjectPreview({
     () => (tableQuery.data ? tablePreviewTitle(tableQuery.data) : ''),
     [tableQuery.data]
   );
-  const footnote = useMemo(
-    () =>
-      tableQuery.data
-        ? tablePreviewFootnote(tableQuery.data, { withoutBase: baseStatedOnPage })
-        : '',
-    [tableQuery.data, baseStatedOnPage]
-  );
+  const footnote = useMemo(() => {
+    const full = tableQuery.data ? tablePreviewFootnote(tableQuery.data) : '';
+    return hideBase ? footnoteWithoutBase(full) : full;
+  }, [tableQuery.data, hideBase]);
   // Analysis-run tables (Add to report) have a run id but no saved table spec.
   if (!specId && runId) {
     return (
@@ -1116,6 +1145,8 @@ function TableObjectPreview({
         defaultLabels={defaultLabels}
         outputLanguage={outputLanguage}
         rowActions={rowActions}
+        frame={frame}
+        hideBase={hideBase}
       />
     );
   }
@@ -1132,82 +1163,92 @@ function TableObjectPreview({
 
   const showGrid = phase === 'ready' && rows.length > 0;
 
+  const body = (
+    <div className="report-editor-table-preview" data-preset={style.preset} data-phase={phase}>
+      {questionTitle && (showGrid || phase === 'error') ? (
+        <p className="report-editor-table-title">{questionTitle}</p>
+      ) : null}
+      {showGrid ? (
+        <LiveTableGrid grid={grid} style={style} minimal={minimal} actions={rowActions} />
+      ) : phase === 'loading' ? (
+        <div className="report-editor-table-skeleton" aria-busy="true" aria-label="Loading table">
+          <div className="report-editor-table-skeleton-bar" />
+          <div className="report-editor-table-skeleton-bar" />
+          <div className="report-editor-table-skeleton-bar" />
+          <div className="report-editor-table-skeleton-bar" />
+        </div>
+      ) : (
+        <p className="report-editor-table-empty">
+          {phase === 'error'
+            ? 'Could not load this table.'
+            : 'Link a saved table to preview numbers.'}
+        </p>
+      )}
+      {footnote ? <span className="report-editor-table-meta">{footnote}</span> : null}
+    </div>
+  );
+  if (!showGrid) return body;
   return (
-    <FitToFrame>
-      <div className="report-editor-table-preview" data-preset={style.preset} data-phase={phase}>
-        {questionTitle && (showGrid || phase === 'error') ? (
-          <p className="report-editor-table-title">{questionTitle}</p>
-        ) : null}
-        {showGrid ? (
-          <LiveTableGrid grid={grid} style={style} minimal={minimal} actions={rowActions} />
-        ) : phase === 'loading' ? (
-          <div className="report-editor-table-skeleton" aria-busy="true" aria-label="Loading table">
-            <div className="report-editor-table-skeleton-bar" />
-            <div className="report-editor-table-skeleton-bar" />
-            <div className="report-editor-table-skeleton-bar" />
-            <div className="report-editor-table-skeleton-bar" />
-          </div>
-        ) : (
-          <p className="report-editor-table-empty">
-            {phase === 'error'
-              ? 'Could not load this table.'
-              : 'Link a saved table to preview numbers.'}
-          </p>
-        )}
-        {footnote ? <span className="report-editor-table-meta">{footnote}</span> : null}
-      </div>
+    <FitToFrame
+      rows={rows.map(row => row.cells.map(cell => cell.text))}
+      frame={frame}
+      fontSizePt={style.fontSizePt}
+      title={questionTitle}
+      caption={footnote}
+      hasMoreNote={grid.hiddenBodyRows > 0}
+      columnWidths={(rows[0]?.cells || []).map(cell => style.columnWidths[cell.columnId])}
+    >
+      {body}
     </FitToFrame>
   );
 }
 
 /**
- * A table taller than its frame shrinks to fit instead of clipping its last rows.
- * Content keeps its natural size when it already fits.
+ * Draws a table at the largest size that keeps every row, its title and its footnote
+ * inside the frame it sits in. Content is laid out larger and scaled down, so long
+ * labels also get more room to stay on fewer lines.
  */
-function FitToFrame({ children }: { children: ReactNode }) {
-  const outer = useRef<HTMLDivElement | null>(null);
-  const inner = useRef<HTMLDivElement | null>(null);
-  const [fit, setFit] = useState(1);
-  useLayoutEffect(() => {
-    const frame = outer.current;
-    const content = inner.current;
-    if (!frame || !content) return;
-    const measure = () => {
-      const room = frame.clientHeight;
-      // Natural height: the content laid out at full width, unscaled.
-      const natural = content.scrollHeight;
-      if (!room || !natural) {
-        setFit(current => (current === 1 ? current : 1));
-        return;
-      }
-      const next = natural > room + 1 ? Math.max(0.5, room / natural) : 1;
-      setFit(current => (Math.abs(current - next) < 0.01 ? current : next));
-    };
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const watcher = new ResizeObserver(measure);
-    watcher.observe(frame);
-    watcher.observe(content);
-    return () => watcher.disconnect();
-  });
+function FitToFrame({
+  rows,
+  frame,
+  fontSizePt,
+  title,
+  caption,
+  hasMoreNote,
+  columnWidths,
+  children,
+}: {
+  rows: string[][];
+  frame?: ReportFrame;
+  fontSizePt: number;
+  title?: string;
+  caption?: string;
+  hasMoreNote?: boolean;
+  columnWidths?: Array<number | undefined>;
+  children: ReactNode;
+}) {
+  const widthsKey = (columnWidths || []).join(',');
+  const fit = useMemo(() => {
+    if (!frame) return 1;
+    return fitTableScale({
+      rows,
+      frame,
+      pagePx: BASE_PAGE_PX,
+      pageHeightPx: BASE_PAGE_PX * PAGE_HEIGHT_RATIO,
+      fontPx: (Math.max(8, fontSizePt - 1) * 4) / 3,
+      title,
+      caption,
+      hasMoreNote,
+      columnWidths: widthsKey
+        ? widthsKey.split(',').map(value => Number(value) || undefined)
+        : undefined,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, frame, fontSizePt, title, caption, hasMoreNote, widthsKey]);
+  if (fit >= 0.999) return <>{children}</>;
   return (
-    <div ref={outer} className="report-editor-table-fit">
-      <div
-        ref={inner}
-        className="report-editor-table-fit-inner"
-        data-fit={fit < 1 ? fit.toFixed(2) : undefined}
-        style={
-          fit < 1
-            ? {
-                width: `${100 / fit}%`,
-                transform: `scale(${fit})`,
-                transformOrigin: 'top left',
-              }
-            : undefined
-        }
-      >
-        {children}
-      </div>
+    <div className="report-editor-table-fit" data-fit={fit}>
+      <ScaledContent scale={fit}>{children}</ScaledContent>
     </div>
   );
 }
@@ -1237,6 +1278,97 @@ function ScaledContent({ scale, children }: { scale: number; children: ReactNode
   );
 }
 
+/** A text box can be typed into on the page unless its words come from live data. */
+export function canEditTextInPlace(obj: ReportObject | null | undefined): boolean {
+  if (!obj || obj.kind !== 'text') return false;
+  if (obj.binding) return false;
+  return !obj.runs.some(run => run.binding);
+}
+
+/**
+ * Types straight into a text box on the page. Opening it with a double-click or Enter
+ * selects every word, so typing replaces them; opening it by typing a character starts
+ * the text with that character. Click away or Cmd/Ctrl+Enter finishes; Esc cancels.
+ */
+function InlineTextEditor({
+  obj,
+  frame,
+  scale,
+  seed,
+  onDone,
+  onCancel,
+}: {
+  obj: ReportObject;
+  frame: ReportFrame;
+  scale: number;
+  seed: string | null;
+  onDone: (text: string) => void;
+  onCancel: () => void;
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const finished = useRef(false);
+  const style = obj.textStyle;
+  const [value, setValue] = useState(seed ?? objectPlainText(obj));
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.focus();
+    if (seed != null) el.setSelectionRange(el.value.length, el.value.length);
+    else el.select();
+    // Only on open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const finish = (text: string) => {
+    if (finished.current) return;
+    finished.current = true;
+    onDone(text);
+  };
+  const cancel = () => {
+    if (finished.current) return;
+    finished.current = true;
+    onCancel();
+  };
+  return (
+    <Textarea
+      ref={ref}
+      className="report-editor-inline-text min-h-0 rounded-[4px] border-[1.5px] border-[var(--color-accent)] bg-[var(--color-canvas,#fff)] p-1 focus-visible:ring-0"
+      data-testid="report-inline-text"
+      aria-label="Edit text"
+      value={value}
+      spellCheck
+      style={{
+        left: `${frame.x * 100}%`,
+        top: `${frame.y * 100}%`,
+        width: `${frame.w * 100}%`,
+        height: `${frame.h * 100}%`,
+        fontFamily: cssFontStack(style.fontFamily),
+        fontSize: `${style.fontSizePt * scale}pt`,
+        color: style.color,
+        fontWeight: style.bold ? 700 : 400,
+        fontStyle: style.italic ? 'italic' : 'normal',
+        textAlign: style.align,
+        lineHeight: String(style.lineSpacing),
+      }}
+      onChange={event => setValue(event.target.value)}
+      onBlur={event => finish(event.currentTarget.value)}
+      onKeyDown={event => {
+        event.stopPropagation();
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          cancel();
+        } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+          event.preventDefault();
+          finish(event.currentTarget.value);
+        }
+      }}
+      onPointerDown={event => event.stopPropagation()}
+      onClick={event => event.stopPropagation()}
+      onDoubleClick={event => event.stopPropagation()}
+      onContextMenu={event => event.stopPropagation()}
+    />
+  );
+}
+
 function CanvasObjectView({
   obj,
   selected,
@@ -1249,24 +1381,15 @@ function CanvasObjectView({
   frame,
   scale = 1,
   rowActions,
-  baseStatedOnPage = false,
+  hideBase = false,
   editing = false,
   onSelect,
-  onStartEdit,
-  onCommitText,
-  onCancelEdit,
+  onDoubleClick,
   onPointerDown,
   onContextMenu,
 }: {
   obj: ReportObject;
   selected: boolean;
-  /** The page already states its base in a text box. */
-  baseStatedOnPage?: boolean;
-  /** The box is open for typing on the canvas (plain text boxes only). */
-  editing?: boolean;
-  onStartEdit?: () => void;
-  onCommitText?: (text: string) => void;
-  onCancelEdit?: () => void;
   paintArmed: boolean;
   datasetId: string | null;
   pageId: string;
@@ -1278,7 +1401,12 @@ function CanvasObjectView({
   /** Page zoom against the base page width. */
   scale?: number;
   rowActions?: TableRowActions;
+  /** The page has its own base line for this table, so the table does not repeat it. */
+  hideBase?: boolean;
+  /** The text is being typed over by the in-place editor, so the box draws no text. */
+  editing?: boolean;
   onSelect: () => void;
+  onDoubleClick?: () => void;
   onPointerDown?: (event: ReactPointerEvent<HTMLElement>) => void;
   onContextMenu?: (event: ReactMouseEvent<HTMLElement>) => void;
 }) {
@@ -1298,57 +1426,6 @@ function CanvasObjectView({
     .join(' ');
   const isText = obj.kind === 'text';
   const hasRunBindings = obj.runs.some(run => run.binding);
-  if (editing && isText && !binding && !hasRunBindings) {
-    return (
-      <div
-        className="report-editor-object"
-        data-kind="text"
-        data-selected="true"
-        data-editing="true"
-        style={{
-          left: `${box.x * 100}%`,
-          top: `${box.y * 100}%`,
-          width: `${box.w * 100}%`,
-          height: `${box.h * 100}%`,
-          zIndex: obj.zIndex,
-          cursor: 'text',
-          fontFamily: cssFontStack(style.fontFamily),
-          fontSize: `${style.fontSizePt * scale}pt`,
-          color: style.color,
-          fontWeight: style.bold ? 700 : 400,
-          fontStyle: style.italic ? 'italic' : 'normal',
-          textAlign: style.align,
-          lineHeight: String(style.lineSpacing),
-        }}
-        onPointerDown={event => event.stopPropagation()}
-        onClick={event => event.stopPropagation()}
-      >
-        <Textarea
-          className="report-editor-inline-edit"
-          aria-label="Edit text"
-          defaultValue={objectPlainText(obj)}
-          // Opening a box selects its words, so typing replaces them.
-          ref={node => {
-            if (node && globalThis.document.activeElement !== node) {
-              node.focus();
-              node.select();
-            }
-          }}
-          onBlur={event => onCommitText?.(event.currentTarget.value)}
-          onKeyDown={event => {
-            event.stopPropagation();
-            if (event.key === 'Escape') {
-              event.preventDefault();
-              onCancelEdit?.();
-            } else if (event.key === 'Enter' && !event.shiftKey) {
-              event.preventDefault();
-              onCommitText?.(event.currentTarget.value);
-            }
-          }}
-        />
-      </div>
-    );
-  }
   return (
     <Button
       type="button"
@@ -1388,19 +1465,16 @@ function CanvasObjectView({
         event.stopPropagation();
         onSelect();
       }}
-      onDoubleClick={event => {
-        if (!isText || binding || hasRunBindings || !onStartEdit) return;
-        event.stopPropagation();
-        onStartEdit();
-      }}
-      onKeyDown={event => {
-        if (event.key !== 'Enter' || !isText || binding || hasRunBindings || !onStartEdit) return;
-        event.preventDefault();
-        event.stopPropagation();
-        onStartEdit();
-      }}
+      onDoubleClick={
+        onDoubleClick
+          ? event => {
+              event.stopPropagation();
+              onDoubleClick();
+            }
+          : undefined
+      }
     >
-      {obj.kind === 'text' ? (
+      {obj.kind === 'text' && editing ? null : obj.kind === 'text' ? (
         <span>
           {listPrefix}
           {hasRunBindings ? (
@@ -1438,7 +1512,8 @@ function CanvasObjectView({
             defaultLabels={defaultLabels}
             outputLanguage={outputLanguage}
             rowActions={rowActions}
-            baseStatedOnPage={baseStatedOnPage}
+            frame={box}
+            hideBase={hideBase}
           />
         </ScaledContent>
       ) : obj.kind === 'chart' ? (
@@ -1474,6 +1549,8 @@ export function ReportEditor({
   const [document, setDocument] = useState<ReportDocument>(() => emptyDocument());
   const [pageId, setPageId] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  /** The text box being typed into on the page, and the key that opened it, if any. */
+  const [editing, setEditing] = useState<{ id: string; seed: string | null } | null>(null);
   /** The one object the inspector formats; null when none or several are selected. */
   const selectedId = selectedIds.length === 1 ? (selectedIds[0] ?? null) : null;
   const setSelectedId = useCallback((id: string | null) => setSelectedIds(id ? [id] : []), []);
@@ -1492,10 +1569,6 @@ export function ReportEditor({
   const [dropOver, setDropOver] = useState(false);
   const [imageDraft, setImageDraft] = useState('');
   const [imageError, setImageError] = useState('');
-  const [editingId, setEditingId] = useState<string | null>(null);
-  useEffect(() => {
-    setEditingId(null);
-  }, [pageId]);
   const [pageSearch, setPageSearch] = useState('');
   const [dropMark, setDropMark] = useState<{ pageId: string; after: boolean } | null>(null);
   const [sectionDraft, setSectionDraft] = useState('');
@@ -1625,6 +1698,9 @@ export function ReportEditor({
   // tables, and the numbers, base lines and flags here follow.
   const liveSpecIds = useMemo(() => liveTextSpecIds(document), [document]);
   const liveBooks = useLiveTextBooks(datasetId, liveSpecIds);
+  // Under a report filter the live numbers show the kept respondents. They are for looking
+  // at only: they are never saved into the document, so clearing the filter restores them.
+  const reportFilterParam = useReportFilterParam(datasetId);
   const liveBooksKey = liveBooks
     .map(query => `${query.status}:${query.dataUpdatedAt}:${query.errorUpdatedAt}`)
     .join(',');
@@ -1642,9 +1718,12 @@ export function ReportEditor({
       )
     );
     const refreshed = refreshLiveText(document, sources, { sourcesComplete: settled });
-    if (liveTextSignature(refreshed) !== liveTextSignature(document)) commit(refreshed);
+    if (liveTextSignature(refreshed) !== liveTextSignature(document)) {
+      if (reportFilterParam) setDocument(ensurePages(normalizeReportDocument(refreshed)));
+      else commit(refreshed);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the book versions, not their identity
-  }, [liveBooksKey, document, phase, liveSpecIds]);
+  }, [liveBooksKey, document, phase, liveSpecIds, reportFilterParam]);
 
   // Leaving Slides inside the save delay must not lose the last edit.
   useEffect(
@@ -1826,6 +1905,22 @@ export function ReportEditor({
   const houseStyleLabel = selectedTable
     ? tableStylePresetLabel(selectedTable.tableStyle.preset)
     : 'House style';
+
+  const startEditing = (objectId: string, seed: string | null) => {
+    const target = page?.objects.find(item => item.id === objectId);
+    if (!canEditTextInPlace(target)) return;
+    setSelectedId(objectId);
+    setEditing({ id: objectId, seed });
+  };
+
+  const finishEditing = (text: string) => {
+    const current = editing;
+    setEditing(null);
+    if (!current || !page) return;
+    const target = page.objects.find(item => item.id === current.id);
+    if (!target || text === objectPlainText(target)) return;
+    commit(setObjectText(document, page.id, current.id, { text }));
+  };
 
   const selectObject = (objectId: string) => {
     if (paintSourceId && page && paintSourceId !== objectId) {
@@ -2251,7 +2346,9 @@ export function ReportEditor({
     ? page?.objects.find(obj => obj.id === rowMenu.objectId && obj.kind === 'table') || null
     : null;
 
-  const runRowMenu = (action: 'hide' | 'up' | 'down' | 'net' | 'unhide' | 'hide_column') => {
+  const runRowMenu = (
+    action: 'hide' | 'up' | 'down' | 'net' | 'unhide' | 'hide_column' | 'colour_rows'
+  ) => {
     if (!page || !menuTable || !rowMenu) return;
     const targets = selectedRowIds.length ? selectedRowIds : [rowMenu.rowId];
     if (action === 'hide') {
@@ -2284,6 +2381,16 @@ export function ReportEditor({
           menuTable.id,
           targets,
           document.defaultLabels.net || 'NET'
+        )
+      );
+      setSelectedRowIds([]);
+    } else if (action === 'colour_rows') {
+      commit(
+        setTableRules(
+          document,
+          page.id,
+          menuTable.id,
+          withColouredRows(menuTable.tableRules, targets)
         )
       );
       setSelectedRowIds([]);
@@ -2320,6 +2427,16 @@ export function ReportEditor({
     setRowMenu(null);
   };
 
+  const colourMenuColumn = (mode: 'column' | 'above' | 'below') => {
+    if (!page || !menuTable || !rowMenu?.columnId) return;
+    const rules =
+      mode === 'column'
+        ? withColouredColumn(menuTable.tableRules, rowMenu.columnId)
+        : withColumnComparison(menuTable.tableRules, rowMenu.columnId, mode);
+    commit(setTableRules(document, page.id, menuTable.id, rules));
+    setRowMenu(null);
+  };
+
   const renameMenuRow = () => {
     if (!page || !menuTable || !rowMenu) return;
     const label = renameDraft.trim();
@@ -2344,6 +2461,10 @@ export function ReportEditor({
     (page?.objects || []).some(obj => obj.id === id && !obj.hidden)
   );
   const selectedObjects = (page?.objects || []).filter(obj => activeIds.includes(obj.id));
+  const editingObject = editing ? page?.objects.find(obj => obj.id === editing.id) || null : null;
+  useEffect(() => {
+    if (editing && !editingObject) setEditing(null);
+  }, [editing, editingObject]);
   const actionContext = { selectionCount: activeIds.length, clipboardCount: clipboard.length };
   const hiddenObjects = (page?.objects || []).filter(obj => obj.hidden);
 
@@ -2773,6 +2894,26 @@ export function ReportEditor({
     const inEditor =
       !target || target === globalThis.document.body || Boolean(rootRef.current?.contains(target));
     if (!inEditor) return;
+    // One text box selected: Enter or any character starts typing over its words.
+    if (!event.metaKey && !event.ctrlKey && !event.altKey) {
+      const only = selectedObjects.length === 1 ? selectedObjects[0] : null;
+      const onCanvas =
+        !target ||
+        target === globalThis.document.body ||
+        Boolean(target.closest?.('.report-editor-object, .report-editor-page'));
+      if (only && onCanvas && canEditTextInPlace(only)) {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          startEditing(only.id, null);
+          return;
+        }
+        if (event.key.length === 1 && event.key.trim()) {
+          event.preventDefault();
+          startEditing(only.id, event.key);
+          return;
+        }
+      }
+    }
     const hit = shortcutFor(event);
     if (!hit) return;
     if (hit.kind === 'clear') {
@@ -3581,18 +3722,6 @@ export function ReportEditor({
                       key={obj.id}
                       obj={obj}
                       selected={activeIds.includes(obj.id)}
-                      baseStatedOnPage={pageStatesBase(page)}
-                      editing={editingId === obj.id}
-                      onStartEdit={() => {
-                        setSelectedId(obj.id);
-                        setEditingId(obj.id);
-                      }}
-                      onCommitText={text => {
-                        setEditingId(null);
-                        if (!page || text.trim() === objectPlainText(obj).trim()) return;
-                        commit(setObjectText(document, page.id, obj.id, { text }));
-                      }}
-                      onCancelEdit={() => setEditingId(null)}
                       paintArmed={Boolean(paintSourceId)}
                       datasetId={datasetId}
                       pageId={page?.id || ''}
@@ -3602,6 +3731,13 @@ export function ReportEditor({
                       frame={preview?.[obj.id]}
                       scale={effectiveZoom}
                       rowActions={obj.kind === 'table' ? rowActionsFor(obj) : undefined}
+                      hideBase={
+                        obj.kind === 'table' && pageHasBaseLineFor(page?.objects || [], obj.id)
+                      }
+                      editing={editing?.id === obj.id}
+                      onDoubleClick={
+                        canEditTextInPlace(obj) ? () => startEditing(obj.id, null) : undefined
+                      }
                       onSelect={() => {
                         if (Date.now() - pointerHandledAt.current < 400) return;
                         selectObject(obj.id);
@@ -3610,6 +3746,17 @@ export function ReportEditor({
                       onContextMenu={event => openActionMenu(event, obj.id)}
                     />
                   ))}
+                {editing && editingObject ? (
+                  <InlineTextEditor
+                    key={editing.id}
+                    obj={editingObject}
+                    frame={preview?.[editingObject.id] || editingObject.frame}
+                    scale={effectiveZoom}
+                    seed={editing.seed}
+                    onDone={finishEditing}
+                    onCancel={() => setEditing(null)}
+                  />
+                ) : null}
                 {selectedObjects.length === 1 && selectedObjects[0] ? (
                   <div
                     className="report-editor-handles"
@@ -4583,6 +4730,16 @@ export function ReportEditor({
                 >
                   Merge into NET
                 </Button>
+                <Button
+                  type="button"
+                  role="menuitem"
+                  className="report-page-menu-item"
+                  onClick={() => runRowMenu('colour_rows')}
+                >
+                  {selectedRowIds.length > 1
+                    ? `Colour ${selectedRowIds.length} rows`
+                    : 'Colour row'}
+                </Button>
               </>
             )
           ) : null}
@@ -4611,6 +4768,30 @@ export function ReportEditor({
                 onClick={() => runRowMenu('hide_column')}
               >
                 Hide column
+              </Button>
+              <Button
+                type="button"
+                role="menuitem"
+                className="report-page-menu-item"
+                onClick={() => colourMenuColumn('column')}
+              >
+                Colour column
+              </Button>
+              <Button
+                type="button"
+                role="menuitem"
+                className="report-page-menu-item"
+                onClick={() => colourMenuColumn('above')}
+              >
+                Colour cells above this column
+              </Button>
+              <Button
+                type="button"
+                role="menuitem"
+                className="report-page-menu-item"
+                onClick={() => colourMenuColumn('below')}
+              >
+                Colour cells below this column
               </Button>
             </>
           ) : null}

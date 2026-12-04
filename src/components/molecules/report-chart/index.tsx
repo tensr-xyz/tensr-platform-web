@@ -241,7 +241,7 @@ function AxisFrame({
           fill="#a1a1aa"
           style={{ fontSize: fontSize }}
         >
-          {truncateLabel(xAxisLabel, layout.density === 'comfortable' ? 48 : 32)}
+          {clipped(xAxisLabel, layout.density === 'comfortable' ? 48 : 32)}
         </text>
       ) : null}
 
@@ -254,7 +254,7 @@ function AxisFrame({
           style={{ fontSize }}
           transform={`rotate(-90 12 ${padT + plotH / 2})`}
         >
-          {truncateLabel(yAxisLabel, layout.density === 'comfortable' ? 40 : 28)}
+          {clipped(yAxisLabel, layout.density === 'comfortable' ? 40 : 28)}
         </text>
       ) : null}
     </g>
@@ -293,6 +293,62 @@ function MapFocus({
 }
 
 const MAP_FADED_OPACITY = 0.15;
+
+/**
+ * A label cut to fit. The full text stays one hover away (an SVG title), so a long answer or
+ * column name is never lost to the "…".
+ */
+/**
+ * Stacked bands centred on a middle line (a streamgraph). Each period's stack is centred, so
+ * the whole shape is symmetric around zero and a band's thickness is its value.
+ */
+export function streamLayers(
+  values: number[][],
+  periodCount: number
+): { bands: { top: number; bottom: number }[][]; totals: number[] } {
+  const totals = Array.from({ length: periodCount }, (_, index) =>
+    values.reduce((sum, row) => sum + Math.max(0, row[index] ?? 0), 0)
+  );
+  const bands = values.map(() => [] as { top: number; bottom: number }[]);
+  for (let index = 0; index < periodCount; index += 1) {
+    let cursor = totals[index] / 2;
+    values.forEach((row, seriesIndex) => {
+      const value = Math.max(0, row[index] ?? 0);
+      bands[seriesIndex].push({ top: cursor, bottom: cursor - value });
+      cursor -= value;
+    });
+  }
+  return { bands, totals };
+}
+
+function smoothEdge(points: { x: number; y: number }[]): string {
+  let path = '';
+  for (let i = 1; i < points.length; i += 1) {
+    const prev = points[i - 1];
+    const next = points[i];
+    const mid = (prev.x + next.x) / 2;
+    path += ` C${mid},${prev.y} ${mid},${next.y} ${next.x},${next.y}`;
+  }
+  return path;
+}
+
+function streamPath(top: { x: number; y: number }[], bottom: { x: number; y: number }[]): string {
+  if (!top.length) return '';
+  return `M${top[0].x},${top[0].y}${smoothEdge(top)} L${bottom[0].x},${bottom[0].y}${smoothEdge(
+    bottom
+  )} Z`;
+}
+
+function clipped(label: string, maxChars: number) {
+  const shown = truncateLabel(label, maxChars);
+  if (shown === String(label ?? '')) return shown;
+  return (
+    <>
+      <title>{label}</title>
+      {shown}
+    </>
+  );
+}
 
 function ChartTitle({ layout, title }: { layout: ChartLayout; title: string }) {
   const maxChars = Math.max(
@@ -550,8 +606,10 @@ function ChartBody({
     const scatterXTicks = colourByGroup
       ? ticksInDomain(x0, x1, scatterLayout.maxTicksX).map(v => ({ value: v, x: scatterSx(v) }))
       : xTicks;
-    // Cluster scatters colour by group + legend. Sparse maps keep point labels.
-    const drawPointLabels = !colourByGroup;
+    // Cluster scatters colour by group + legend. Sparse maps keep point labels, and a
+    // perceptual map (label_points) names every point even when the legend says which side it is.
+    const drawPointLabels =
+      !colourByGroup || (chart.kind === 'scatter' && chart.label_points === true);
     const pointLabelSize = scatterLayout.density === 'comfortable' ? 11 : 10;
     const placedLabels = drawPointLabels
       ? placeLabels(
@@ -745,7 +803,7 @@ function ChartBody({
                           fontWeight: focus === key ? 500 : 400,
                         }}
                       >
-                        {truncateLabel(name, legendMax)}
+                        {clipped(name, legendMax)}
                       </text>
                     </g>
                   );
@@ -1007,7 +1065,7 @@ function ChartBody({
                     fill={labelFill}
                     style={{ fontSize: layout.fontSize, fontWeight: isHighlight ? 600 : 450 }}
                   >
-                    {truncateLabel(cat, labelChars)}
+                    {clipped(cat, labelChars)}
                   </text>
                 ) : null}
               </g>
@@ -1027,7 +1085,7 @@ function ChartBody({
               <g key={ser.name} transform={`translate(0 ${si * (layout.fontSize + 4)})`}>
                 <rect width={8} height={8} fill={seriesFill[si % seriesFill.length]} rx={1} />
                 <text x={12} y={7} fill="#52525b" style={{ fontSize: layout.fontSize }}>
-                  {truncateLabel(ser.name, legendMax)}
+                  {clipped(ser.name, legendMax)}
                 </text>
               </g>
             ))}
@@ -1409,7 +1467,7 @@ function ChartBody({
               <g key={ser.name} transform={`translate(0 ${si * (layout.fontSize + 4)})`}>
                 <rect width={8} height={8} fill={seriesFill[si % seriesFill.length]} rx={1} />
                 <text x={12} y={7} fill="#52525b" style={{ fontSize: layout.fontSize }}>
-                  {truncateLabel(ser.name, legendMax)}
+                  {clipped(ser.name, legendMax)}
                 </text>
               </g>
             ))}
@@ -1488,7 +1546,13 @@ function ChartBody({
                 fill={seriesFill[0]}
                 fillOpacity={Math.max(0.35, 1 - i * (0.55 / Math.max(1, stages.length - 1)))}
                 rx={2}
-              />
+              >
+                <title>
+                  {step === null
+                    ? pointTip(stage, undefined, v, false)
+                    : `${pointTip(stage, undefined, v, false)} · ${formatPercentLabel(step)} of the step before`}
+                </title>
+              </rect>
               <text
                 x={padL - 8}
                 y={y + barH / 2 + layout.fontSize * 0.35}
@@ -1496,7 +1560,7 @@ function ChartBody({
                 fill="#52525b"
                 style={{ fontSize: layout.fontSize }}
               >
-                {truncateLabel(stage, labelChars)}
+                {clipped(stage, labelChars)}
               </text>
               {chart.data_labels !== false ? (
                 <text
@@ -1608,7 +1672,7 @@ function ChartBody({
             fill="#52525b"
             style={{ fontSize: layout.fontSize }}
           >
-            {truncateLabel(name, colChars)}
+            {clipped(name, colChars)}
           </text>
         ))}
         {chart.rows.map((rowLabel, ri) => (
@@ -1620,7 +1684,7 @@ function ChartBody({
               fill="#52525b"
               style={{ fontSize: layout.fontSize }}
             >
-              {truncateLabel(rowLabel, labelChars)}
+              {clipped(rowLabel, labelChars)}
             </text>
             {chart.columns.map((name, ci) => {
               const v = chart.values[ri]?.[ci] ?? 0;
@@ -1784,7 +1848,7 @@ function ChartBody({
                 fill="#3f3f46"
                 style={{ fontSize: layout.fontSize }}
               >
-                {truncateLabel(nameById.get(id) || id, labelChars)}
+                {clipped(nameById.get(id) || id, labelChars)}
               </text>
             </g>
           );
@@ -1815,6 +1879,102 @@ function ChartBody({
             </g>
           );
         })}
+      </svg>
+    );
+  }
+
+  if (chart.kind === 'stream') {
+    const layout = baseLayout;
+    const W = layout.width;
+    const comfortable = layout.density === 'comfortable';
+    const periods = chart.periods;
+    const series = chart.series.filter(item => item.values.some(value => value > 0));
+    const H = Math.max(layout.height, comfortable ? 340 : 240);
+    if (!periods.length || !series.length) {
+      return (
+        <svg
+          data-chart-kind="stream"
+          viewBox={`0 0 ${W} ${H}`}
+          className="h-auto w-full max-w-full"
+          aria-hidden
+        >
+          <ChartTitle layout={{ ...layout, height: H }} title={chart.title} />
+        </svg>
+      );
+    }
+    const gutterR = comfortable ? 130 : 96;
+    const padL = comfortable ? 24 : 16;
+    const padT = layout.titleSize + (comfortable ? 24 : 16);
+    const padB = comfortable ? 44 : 34;
+    const plotW = Math.max(40, W - padL - gutterR);
+    const plotH = Math.max(40, H - padT - padB);
+    const layers = streamLayers(
+      series.map(item => item.values),
+      periods.length
+    );
+    const peak = Math.max(...layers.totals, 1);
+    const sx = (index: number) =>
+      periods.length === 1 ? padL + plotW / 2 : padL + (plotW * index) / (periods.length - 1);
+    const sy = (value: number) => padT + plotH / 2 - (value / peak) * (plotH / 2);
+    const periodStep = Math.max(
+      1,
+      Math.ceil(periods.length / Math.max(2, Math.floor(plotW / (layout.fontSize * 6))))
+    );
+    const labelChars = comfortable ? 18 : 13;
+
+    return (
+      <svg
+        data-chart-kind="stream"
+        viewBox={`0 0 ${W} ${H}`}
+        className="h-auto w-full max-w-full"
+        aria-hidden
+      >
+        <ChartTitle layout={{ ...layout, height: H }} title={chart.title} />
+        {series.map((item, seriesIndex) => {
+          const colour = seriesFill[seriesIndex % seriesFill.length];
+          const layer = layers.bands[seriesIndex];
+          const top = layer.map((band, index) => ({ x: sx(index), y: sy(band.top) }));
+          const bottom = layer
+            .map((band, index) => ({ x: sx(index), y: sy(band.bottom) }))
+            .reverse();
+          const last = layer.length - 1;
+          const labelY = sy((layer[last].top + layer[last].bottom) / 2);
+          return (
+            <g key={item.name} data-stream-series={item.name}>
+              <path
+                d={streamPath(top, bottom)}
+                fill={colour}
+                opacity={0.88}
+                stroke="#fff"
+                strokeWidth={0.75}
+              />
+              {layer[last].top - layer[last].bottom > peak * 0.04 ? (
+                <text
+                  x={sx(last) + 8}
+                  y={labelY + layout.fontSize * 0.35}
+                  fill="#3f3f46"
+                  style={{ fontSize: layout.fontSize }}
+                >
+                  {clipped(item.name, labelChars)}
+                </text>
+              ) : null}
+            </g>
+          );
+        })}
+        {periods.map((period, index) =>
+          index % periodStep === 0 || index === periods.length - 1 ? (
+            <text
+              key={`period-${index}`}
+              x={sx(index)}
+              y={H - padB + layout.fontSize + 8}
+              textAnchor="middle"
+              fill="#52525b"
+              style={{ fontSize: layout.fontSize }}
+            >
+              {clipped(period, 12)}
+            </text>
+          ) : null
+        )}
       </svg>
     );
   }
@@ -1898,7 +2058,7 @@ function ChartBody({
               fill="#52525b"
               style={{ fontSize: layout.fontSize }}
             >
-              {truncateLabel(period, 12)}
+              {clipped(period, 12)}
             </text>
           ) : null
         )}
@@ -1959,7 +2119,7 @@ function ChartBody({
                   fill="#3f3f46"
                   style={{ fontSize: layout.fontSize }}
                 >
-                  {truncateLabel(item.name, labelChars)}
+                  {clipped(item.name, labelChars)}
                 </text>
               ) : null}
             </g>
@@ -2064,7 +2224,7 @@ function ChartBody({
           fill="#3f3f46"
           style={{ fontSize: layout.fontSize, fontWeight: 600 }}
         >
-          {truncateLabel(a.label, comfortable ? 28 : 20)}
+          {clipped(a.label, comfortable ? 28 : 20)}
         </text>
         <text
           x={px(b.cx)}
@@ -2073,7 +2233,7 @@ function ChartBody({
           fill="#3f3f46"
           style={{ fontSize: layout.fontSize, fontWeight: 600 }}
         >
-          {truncateLabel(b.label, comfortable ? 28 : 20)}
+          {clipped(b.label, comfortable ? 28 : 20)}
         </text>
         <text
           x={W / 2}
@@ -2193,7 +2353,7 @@ function ChartBody({
                 fill="#3f3f46"
                 style={{ fontSize: layout.fontSize }}
               >
-                {truncateLabel(n.label, labelChars)}
+                {clipped(n.label, labelChars)}
               </text>
             </g>
           );
@@ -2275,7 +2435,11 @@ function ChartBody({
       >
         <ChartTitle layout={layout} title={chart.title} />
         {slices.map((slice, i) =>
-          slice.d ? <path key={`${slice.label}-${i}`} d={slice.d} fill={slice.fill} /> : null
+          slice.d ? (
+            <path key={`${slice.label}-${i}`} d={slice.d} fill={slice.fill}>
+              <title>{pointTip(slice.label, undefined, chart.values[i] ?? 0, false)}</title>
+            </path>
+          ) : null
         )}
         {showLabels
           ? slices.map((slice, i) =>
@@ -2307,7 +2471,7 @@ function ChartBody({
               >
                 <rect width={8} height={8} fill={slice.fill} rx={1} />
                 <text x={12} y={7} fill="#52525b" style={{ fontSize: layout.fontSize }}>
-                  {truncateLabel(slice.label, legendMax)}
+                  {clipped(slice.label, legendMax)}
                 </text>
               </g>
             ))}

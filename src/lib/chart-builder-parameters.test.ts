@@ -11,6 +11,7 @@ describe('chart builder columns', () => {
     ['sankey', 'From (source)', 'To (target)'],
     ['venn', 'First yes/no column', 'Second yes/no column'],
     ['bump', 'Period (time)', 'Item to rank'],
+    ['stream', 'Period (time)', 'Item shown as a band'],
     ['bar', 'X axis', 'Y axis'],
   ] as const)('names the %s columns by what they mean', (kind, x, y) => {
     expect(chartColumnRoles(kind)).toMatchObject({ x, y });

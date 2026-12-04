@@ -347,3 +347,126 @@ describe('TableBars hover text', () => {
     }
   });
 });
+
+describe('TableBars hover text on slices, stages and long labels', () => {
+  const tips = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll('svg[data-chart-kind] title')).map(
+      node => node.textContent || ''
+    );
+
+  it.each([
+    [
+      'Pie',
+      [
+        ['Alpha', 60],
+        ['Beta', 40],
+      ] as [string, number][],
+    ],
+    [
+      'Donut',
+      [
+        ['North', 10],
+        ['South', 30],
+        ['East', 60],
+      ] as [string, number][],
+    ],
+    [
+      'Pie',
+      [
+        ['Yes', 55],
+        ['No', 25],
+        ['Unsure', 15],
+        ['Refused', 5],
+      ] as [string, number][],
+    ],
+  ])('names the answer and value on every %s slice', (kind, rows) => {
+    const { container } = render(<TableBars series={single(rows)} />);
+    pick(kind);
+    const found = tips(container);
+    for (const [label, value] of rows) {
+      expect(found).toContain(`${label}: ${value}%`);
+    }
+  });
+
+  it.each([
+    [
+      [
+        ['Aware', 80],
+        ['Consider', 50],
+        ['Buy', 20],
+      ] as [string, number][],
+      ['Consider', '62.5%'],
+    ],
+    [
+      [
+        ['Seen', 40],
+        ['Tried', 40],
+      ] as [string, number][],
+      ['Tried', '100%'],
+    ],
+    [
+      [
+        ['One', 10],
+        ['Two', 5],
+        ['Three', 1],
+        ['Four', 1],
+      ] as [string, number][],
+      ['Three', '20%'],
+    ],
+  ])(
+    'gives each funnel stage its value and its rate from the step before',
+    (rows, [stage, rate]) => {
+      const { container } = render(<TableBars series={single(rows)} />);
+      pick('Funnel');
+      const found = tips(container);
+      for (const [label, value] of rows) {
+        expect(found.some(text => text.startsWith(`${label}: ${value}%`))).toBe(true);
+      }
+      expect(
+        found.some(text => text.startsWith(`${stage}:`) && text.includes(`${rate} of the step`))
+      ).toBe(true);
+    }
+  );
+
+  it.each([
+    ['A very long answer label that cannot fit on the axis of a small chart'],
+    ['Strongly agree with the statement about the brand being good value for money'],
+    ['Somewhat dissatisfied with the delivery speed, packaging and the returns process'],
+  ])('keeps the whole label one hover away when it is cut: %s', label => {
+    for (const kind of ['Horizontal', 'Pie', 'Funnel']) {
+      const { container, unmount } = render(
+        <TableBars
+          series={single([
+            [label, 70],
+            ['Short', 30],
+          ])}
+        />
+      );
+      pick(kind);
+      const cut = Array.from(container.querySelectorAll('svg[data-chart-kind] text')).filter(node =>
+        (node.textContent || '').includes('…')
+      );
+      expect(cut.length).toBeGreaterThan(0);
+      expect(cut.some(node => node.querySelector('title')?.textContent === label)).toBe(true);
+      expect(tips(container).length).toBeGreaterThan(0);
+      unmount();
+    }
+  });
+
+  it('adds no hover text to a label that fits', () => {
+    const { container } = render(
+      <TableBars
+        series={single([
+          ['Short', 70],
+          ['Tiny', 30],
+        ])}
+      />
+    );
+    pick('Horizontal');
+    const labels = Array.from(container.querySelectorAll('svg[data-chart-kind] text')).filter(
+      node => node.textContent === 'Short'
+    );
+    expect(labels.length).toBeGreaterThan(0);
+    expect(labels.every(node => !node.querySelector('title'))).toBe(true);
+  });
+});

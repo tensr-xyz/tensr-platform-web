@@ -346,6 +346,8 @@ export async function streamAgentLoop(
               output_style: params.outputStyle ?? null,
               model: params.model ?? null,
               effort: params.effort ?? null,
+              // A resume hop carries no new context, so it must not wipe the turn's own.
+              open_table_spec: params.resume ? null : (params.openTableSpec ?? null),
             }
           : {
               message: params.message,

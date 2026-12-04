@@ -4,6 +4,7 @@ import {
   reportExportCandidates,
   reportFileRequest,
   reportFileSource,
+  reportPagesPlan,
 } from '@/lib/report-export-source';
 
 const withPages = (n: number) => ({
@@ -91,4 +92,18 @@ describe('reportFileRequest', () => {
       expect(JSON.parse(request.init.body)).toEqual({ page_ids: pageIds, name });
     }
   );
+});
+
+describe('reportPagesPlan', () => {
+  it.each([
+    [{ kind: 'report', datasetId: '', datasetPending: true }, 'wait'],
+    [{ kind: 'report', datasetId: undefined, datasetPending: true }, 'wait'],
+    [{ kind: 'report', datasetId: 'd1', datasetPending: false }, 'read'],
+    [{ kind: 'report', datasetId: 'd1', datasetPending: true }, 'read'],
+    [{ kind: 'report', datasetId: '', datasetPending: false }, 'none'],
+    [{ kind: 'table', datasetId: '', datasetPending: true }, 'none'],
+    [{ kind: 'chart', datasetId: 'd9' }, 'none'],
+  ])('opens the dialog and decides what to do with the pages: %j', (input, expected) => {
+    expect(reportPagesPlan(input)).toBe(expected);
+  });
 });

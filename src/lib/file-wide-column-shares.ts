@@ -112,3 +112,54 @@ export function fileWideCodeCount(
   const labelled = new Set(Object.values(labels).filter(label => label && label !== '—'));
   return Math.max(seen.size, labelled.size);
 }
+
+/** The extra fields a coded open end carries on its `/columns/.../values` page. */
+export type CodedColumnPage = FileWideColumnPage & {
+  /** People who wrote something in the open end (the base for theme shares). */
+  answered_n?: number;
+  locked_counts?: Record<string, number>;
+};
+
+/**
+ * Base, caption and uncoded count for a code-frame rail.
+ * A coded open end is read over the people who answered it, never the whole file
+ * and never the preview window; the caption says which base the percentages use.
+ */
+export function codeFrameBase(
+  page: Pick<CodedColumnPage, 'n' | 'missing' | 'answered_n'> | null | undefined,
+  settled: boolean
+): { base: number; caption: string; uncoded: number | null } {
+  const n = Number(page?.n);
+  const answered = Number(page?.answered_n);
+  const missing = Number(page?.missing) || 0;
+  if (settled && Number.isFinite(answered) && page?.answered_n != null && answered >= 0) {
+    const coded = Number.isFinite(n) ? Math.max(0, n - missing) : 0;
+    return {
+      base: answered || 1,
+      caption: `% of ${answered.toLocaleString('en-GB')} who answered`,
+      uncoded: Math.max(0, answered - coded),
+    };
+  }
+  if (settled && Number.isFinite(n) && n >= 0) {
+    return {
+      base: n || 1,
+      caption: `% of all ${n.toLocaleString('en-GB')} rows`,
+      uncoded: null,
+    };
+  }
+  return { base: 0, caption: '% of all rows', uncoded: null };
+}
+
+/** Locked answers per theme from a column's stored locks (code lists keyed by respondent or row). */
+export function lockedThemeCounts(
+  locked: Record<string, string[]> | null | undefined
+): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const codes of Object.values(locked || {})) {
+    if (!Array.isArray(codes)) continue;
+    for (const code of new Set(codes.map(item => String(item).trim()).filter(Boolean))) {
+      counts[code] = (counts[code] || 0) + 1;
+    }
+  }
+  return counts;
+}

@@ -865,9 +865,25 @@ function escapeForMarkup(text: string, markup: SentenceMarkup): string {
   return text;
 }
 
-/** "Overall satisfaction" reads mid-sentence as "overall satisfaction"; "NPS" and "Q3 score" stay. */
+const TEST_SUFFIX =
+  /\s*[([]\s*(?:(?:qa|test|tests|testing|copy|demo|dummy|sample|temp|tmp|draft|wip|v\d+)\b[\s,/&-]*)+[)\]]\s*$/i;
+
+/** "Age group (QA test)" is the group; the working tag is not part of its name. */
+export function withoutTestSuffix(label: string): string {
+  const clean = label.trim().replace(TEST_SUFFIX, '').trim();
+  return clean || label.trim();
+}
+
+/**
+ * A label read mid-sentence. "Overall satisfaction" becomes "overall satisfaction"; "NPS" and
+ * "Q3 score" stay, and so does a label that opens with a name ("Brew & Co is a brand I trust").
+ */
 function midSentence(label: string): string {
-  return /^[A-Z][a-z]/.test(label) ? `${label[0].toLowerCase()}${label.slice(1)}` : label;
+  const clean = withoutTestSuffix(label);
+  if (!/^[A-Z][a-z]/.test(clean)) return clean;
+  const next = clean.split(/\s+/)[1] ?? '';
+  const opensWithName = next === '&' || /^[A-Z][a-z]/.test(next) || /^['’]s$/.test(next);
+  return opensWithName ? clean : `${clean[0].toLowerCase()}${clean.slice(1)}`;
 }
 
 function withArticle(phrase: string): string {

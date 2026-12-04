@@ -30,6 +30,13 @@ export const RULE_TYPES = [
   'shade_net_rows',
   'add_rank_column',
   'add_difference_column',
+  'text_for_missing',
+  'text_for_small',
+  'text_on_threshold',
+  'colour_chosen',
+  'highlight_vs_reference',
+  'show_row_range',
+  'stats_to_top',
 ] as const;
 export type TableRuleType = (typeof RULE_TYPES)[number];
 
@@ -93,6 +100,15 @@ export type TableRule = {
   value?: number;
   fill?: string;
   color?: string;
+  /** Text a rule writes into a cell, or adds after its value. */
+  text?: string;
+  /** Rows or columns a colour rule is aimed at (labels or ids). */
+  rowIds?: string[];
+  columnIds?: string[];
+  /** What a comparison rule colours against: the NET row, or one column. */
+  reference?: string;
+  start?: number;
+  end?: number | null;
 };
 
 export type TableNetMerge = {
@@ -118,6 +134,10 @@ export type PresentationCellStyle = {
   bold?: boolean;
   borderColor?: string;
   borderWidthPt?: number;
+  /** Replaces the cell's text. */
+  text?: string;
+  /** Added after the cell's text. */
+  suffix?: string;
 };
 
 export type BannerBookLike = {
@@ -316,6 +336,36 @@ export function tableRuleLabel(rule: TableRule, columnLabels?: Record<string, st
       return rule.label?.trim()
         ? `Add difference column (${rule.label.trim()})`
         : 'Add difference between columns';
+    case 'text_for_missing':
+      return `Show ${rule.text || '–'} in empty cells`;
+    case 'text_for_small':
+      return `Show ${rule.text || '<1%'} for values under ${rule.value ?? 1}`;
+    case 'text_on_threshold':
+      return `Add ${rule.text || '▲'} to values ${rule.op === 'below' ? 'below' : 'above'} ${rule.value ?? 50}`;
+    case 'colour_chosen': {
+      const rows = rule.rowIds?.length ?? 0;
+      const cols = (rule.columnIds || [])
+        .map(id => columnLabels?.[id]?.trim() || '')
+        .filter(Boolean);
+      if (rows && cols.length)
+        return `Colour ${rows} row${rows === 1 ? '' : 's'} and ${cols.join(', ')}`;
+      if (rows) return `Colour ${rows} chosen row${rows === 1 ? '' : 's'}`;
+      if (cols.length) return `Colour ${cols.join(', ')}`;
+      return 'Colour chosen rows or columns';
+    }
+    case 'highlight_vs_reference': {
+      const word = rule.op === 'below' ? 'below' : 'above';
+      const ref = String(rule.reference || 'net');
+      if (ref.toLowerCase() === 'net') return `Colour cells ${word} the NET`;
+      const column = columnLabels?.[ref]?.trim();
+      return column ? `Colour cells ${word} ${column}` : `Colour cells ${word} one column`;
+    }
+    case 'show_row_range':
+      return rule.end
+        ? `Show rows ${rule.start ?? 1} to ${rule.end}`
+        : `Show rows from ${rule.start ?? 1}`;
+    case 'stats_to_top':
+      return 'Move bottom statistics to the top';
     default:
       return 'Table rule';
   }
@@ -416,6 +466,55 @@ export const TABLE_RULE_CATALOG: {
       statistic: 'percent',
     },
   },
+  {
+    id: 'above-net',
+    label: 'Highlight cells above the NET',
+    rule: {
+      type: 'highlight_vs_reference',
+      reference: 'net',
+      op: 'above',
+      statistic: 'percent',
+      fill: '#E8F1ED',
+      color: '#1E6B58',
+    },
+  },
+  {
+    id: 'below-net',
+    label: 'Highlight cells below the NET',
+    rule: {
+      type: 'highlight_vs_reference',
+      reference: 'net',
+      op: 'below',
+      statistic: 'percent',
+      fill: '#F5E6C8',
+      color: '#A15C12',
+    },
+  },
+  {
+    id: 'text-over',
+    label: 'Add ▲ to values above 50',
+    rule: { type: 'text_on_threshold', op: 'above', value: 50, text: '▲', statistic: 'percent' },
+  },
+  {
+    id: 'text-small',
+    label: 'Show <1% for values under 1',
+    rule: { type: 'text_for_small', value: 1, text: '<1%', statistic: 'percent' },
+  },
+  {
+    id: 'missing-symbol',
+    label: 'Show – in empty cells',
+    rule: { type: 'text_for_missing', text: '–' },
+  },
+  {
+    id: 'row-range',
+    label: 'Show rows 1 to 10',
+    rule: { type: 'show_row_range', start: 1, end: 10 },
+  },
+  {
+    id: 'stats-top',
+    label: 'Move bottom statistics to the top',
+    rule: { type: 'stats_to_top' },
+  },
 ];
 
 export function normalizeTableStyle(raw: unknown): TableStyle {
@@ -479,6 +578,25 @@ export function normalizeTableStyle(raw: unknown): TableStyle {
   };
 }
 
+function shortText(value: unknown, fallback: string): string {
+  const text = String(value ?? '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(' ')
+    .slice(0, 24);
+  return text || fallback;
+}
+
+function idList(value: unknown): string[] {
+  const items = typeof value === 'string' ? value.split(',') : Array.isArray(value) ? value : [];
+  const out: string[] = [];
+  for (const item of items) {
+    const text = String(item).trim();
+    if (text && !out.includes(text)) out.push(text);
+  }
+  return out;
+}
+
 function normalizeAxis(raw: unknown, fallback: RuleAxis = 'rows'): RuleAxis {
   const axis = String(raw || fallback)
     .trim()
@@ -508,6 +626,17 @@ export function normalizeTableRule(raw: unknown): TableRule | null {
     difference_column: 'add_difference_column',
     add_difference: 'add_difference_column',
     column_difference: 'add_difference_column',
+    missing_symbol: 'text_for_missing',
+    missing_data_symbol: 'text_for_missing',
+    replace_small_values: 'text_for_small',
+    add_text_over_threshold: 'text_on_threshold',
+    colour_rows_or_columns: 'colour_chosen',
+    color_chosen: 'colour_chosen',
+    highlight_vs_net: 'highlight_vs_reference',
+    colour_vs_column: 'highlight_vs_reference',
+    row_range: 'show_row_range',
+    move_stats_to_top: 'stats_to_top',
+    bottom_stats_to_top: 'stats_to_top',
   };
   type = aliases[type] || type;
   if (!RULE_TYPE_SET.has(type)) return null;
@@ -596,6 +725,50 @@ export function normalizeTableRule(raw: unknown): TableRule | null {
       ).trim() || null;
     const label = String(source.label || source.column_label || source.columnLabel || '').trim();
     rule.label = label || null;
+  } else if (type === 'text_for_missing') {
+    rule.text = shortText(source.text ?? source.symbol, '–');
+  } else if (type === 'text_for_small' || type === 'text_on_threshold') {
+    const statistic = String(source.statistic || 'percent')
+      .trim()
+      .toLowerCase() as StatKey;
+    rule.statistic = STAT_KEYS.has(statistic) ? statistic : 'percent';
+    if (type === 'text_for_small') {
+      rule.value = coerceFloat(source.value ?? source.threshold, 1);
+      rule.text = shortText(source.text, '<1%');
+    } else {
+      const op = String(source.op || source.operator || 'above')
+        .trim()
+        .toLowerCase() as HighlightOp;
+      rule.op = HIGHLIGHT_OPS.has(op) ? op : 'above';
+      rule.value = coerceFloat(source.value, 50);
+      rule.text = shortText(source.text, '▲');
+    }
+    rule.columnId = String(source.column_id || source.columnId || '').trim() || null;
+  } else if (type === 'colour_chosen') {
+    rule.rowIds = idList(source.row_ids ?? source.rowIds ?? source.rows);
+    rule.columnIds = idList(source.column_ids ?? source.columnIds ?? source.columns);
+    rule.fill = coerceHexColor(source.fill, '#E8F1ED');
+    rule.color = coerceHexColor(source.color, '#1B1C1A');
+  } else if (type === 'highlight_vs_reference') {
+    const statistic = String(source.statistic || 'percent')
+      .trim()
+      .toLowerCase() as StatKey;
+    rule.statistic = STAT_KEYS.has(statistic) ? statistic : 'percent';
+    rule.reference =
+      String(source.reference || source.column_id || source.columnId || 'net').trim() || 'net';
+    const op = String(source.op || source.operator || 'above')
+      .trim()
+      .toLowerCase();
+    rule.op = op === 'below' ? 'below' : 'above';
+    rule.fill = coerceHexColor(source.fill, '#E8F1ED');
+    rule.color = coerceHexColor(source.color, '#1B1C1A');
+  } else if (type === 'show_row_range') {
+    let start = coerceInt(source.start ?? source.from, 1, 1);
+    const endRaw = source.end ?? source.to;
+    let end = endRaw == null || endRaw === '' ? 0 : coerceInt(endRaw, 0, 1);
+    if (end && end < start) [start, end] = [end, start];
+    rule.start = start;
+    rule.end = end || null;
   }
   return rule;
 }
@@ -785,6 +958,92 @@ export function withColumnSort(
   ];
 }
 
+/** Colour chosen rows (by id): one rule per colour, later picks join the same rule. */
+export function withColouredRows(
+  rules: TableRule[],
+  rowIds: string[],
+  fill = '#E8F1ED'
+): TableRule[] {
+  const wanted = idList(rowIds);
+  if (!wanted.length) return rules;
+  const existing = rules.find(rule => rule.type === 'colour_chosen' && rule.fill === fill);
+  if (existing) {
+    return rules.map(rule =>
+      rule === existing
+        ? { ...rule, enabled: true, rowIds: idList([...(rule.rowIds || []), ...wanted]) }
+        : rule
+    );
+  }
+  return [
+    ...rules,
+    {
+      id: newId('rule'),
+      type: 'colour_chosen',
+      enabled: true,
+      rowIds: wanted,
+      columnIds: [],
+      fill,
+      color: '#1B1C1A',
+    },
+  ];
+}
+
+/** Colour one column (by id) on the page. */
+export function withColouredColumn(
+  rules: TableRule[],
+  columnId: string,
+  fill = '#E8F1ED'
+): TableRule[] {
+  const id = String(columnId || '').trim();
+  if (!id) return rules;
+  const existing = rules.find(rule => rule.type === 'colour_chosen' && rule.fill === fill);
+  if (existing) {
+    return rules.map(rule =>
+      rule === existing
+        ? { ...rule, enabled: true, columnIds: idList([...(rule.columnIds || []), id]) }
+        : rule
+    );
+  }
+  return [
+    ...rules,
+    {
+      id: newId('rule'),
+      type: 'colour_chosen',
+      enabled: true,
+      rowIds: [],
+      columnIds: [id],
+      fill,
+      color: '#1B1C1A',
+    },
+  ];
+}
+
+/** Colour cells that are above (or below) one chosen column, replacing an earlier pick. */
+export function withColumnComparison(
+  rules: TableRule[],
+  columnId: string,
+  op: 'above' | 'below'
+): TableRule[] {
+  const id = String(columnId || '').trim();
+  if (!id) return rules;
+  const kept = rules.filter(
+    rule => !(rule.type === 'highlight_vs_reference' && rule.reference === id && rule.op === op)
+  );
+  return [
+    ...kept,
+    {
+      id: newId('rule'),
+      type: 'highlight_vs_reference',
+      enabled: true,
+      reference: id,
+      op,
+      statistic: 'percent',
+      fill: op === 'above' ? '#E8F1ED' : '#F5E6C8',
+      color: op === 'above' ? '#1E6B58' : '#A15C12',
+    },
+  ];
+}
+
 function isNetRow(row: Record<string, unknown>): boolean {
   const kind = String(row.kind || '')
     .trim()
@@ -936,6 +1195,27 @@ export function tableRuleSkipReason(
       return 'No rows to rank on this table.';
     }
     return null;
+  }
+  if (rule.type === 'highlight_vs_reference') {
+    const rows = (Array.isArray(book?.rows) ? book!.rows : []).filter(
+      row => row && typeof row === 'object'
+    ) as Array<Record<string, unknown>>;
+    const reference = String(rule.reference || 'net');
+    if (reference.toLowerCase() === 'net') {
+      return rows.some(isNetRow) ? null : 'This table has no NET row to compare against.';
+    }
+    const ids = ((book?.banner_columns || []) as Array<Record<string, unknown>>).map(col =>
+      String(col?.id || '')
+    );
+    const resolved = book ? resolveBannerId(book, reference) : null;
+    return resolved && ids.includes(resolved)
+      ? null
+      : 'The column to compare against is not on this table.';
+  }
+  if (rule.type === 'colour_chosen') {
+    return rule.rowIds?.length || rule.columnIds?.length
+      ? null
+      : 'Choose the rows or columns to colour.';
   }
   return null;
 }
@@ -1236,6 +1516,50 @@ function mergeRows(
   }
   if (!inserted) out.push(netRow);
   return out;
+}
+
+const VALUE_KEYS = ['percent', 'row_percent', 'total_percent', 'count', 'mean'] as const;
+
+function cellIsMissing(cell: Record<string, unknown>): boolean {
+  if (typeof cell.text === 'string' && cell.text.trim()) return false;
+  return VALUE_KEYS.every(key => cellStat(cell, key) == null);
+}
+
+function matchesOp(value: number, op: string, threshold: number): boolean {
+  return (
+    (op === 'above' && value > threshold) ||
+    (op === 'below' && value < threshold) ||
+    (op === 'equal' && Math.abs(value - threshold) < 1e-9)
+  );
+}
+
+function rowMatches(row: Record<string, unknown>, chosen: Set<string>): boolean {
+  return (
+    chosen.has(String(row.id || '').toLowerCase()) ||
+    chosen.has(
+      String(row.label || '')
+        .trim()
+        .toLowerCase()
+    )
+  );
+}
+
+function bannerMatches(book: BannerBookLike, columnId: string, chosen: Set<string>): boolean {
+  return (
+    chosen.has(columnId.toLowerCase()) ||
+    chosen.has(bannerLabel(book, columnId).trim().toLowerCase())
+  );
+}
+
+/** The text a cell shows once a rule has replaced it or added to it. */
+export function styledCellText(
+  style: { text?: string; suffix?: string } | null | undefined,
+  shown: string
+): string {
+  if (!style) return shown;
+  if (style.text) return style.text;
+  if (style.suffix && !['', '—', '-'].includes(shown.trim())) return `${shown} ${style.suffix}`;
+  return shown;
 }
 
 function setCellStyle(
@@ -1644,6 +1968,128 @@ export function applyTablePresentation(
           values,
         });
       }
+    } else if (rule.type === 'text_for_missing') {
+      const symbol = rule.text || '–';
+      for (const row of rows) {
+        if (String(row.kind || '').toLowerCase() === 'header') continue;
+        const rowId = String(row.id || '');
+        for (const cell of (Array.isArray(row.cells) ? row.cells : []) as Array<
+          Record<string, unknown>
+        >) {
+          if (cell && typeof cell === 'object' && cellIsMissing(cell)) {
+            setCellStyle(cellStyles, rowId, String(cell.banner_id || ''), { text: symbol });
+          }
+        }
+      }
+    } else if (rule.type === 'text_for_small' || rule.type === 'text_on_threshold') {
+      const statistic = rule.statistic || 'percent';
+      const threshold = rule.value ?? 0;
+      const small = rule.type === 'text_for_small';
+      const op = small ? 'below' : rule.op || 'above';
+      for (const row of rows) {
+        if (isProtectedRow(row)) continue;
+        const rowId = String(row.id || '');
+        for (const cell of (Array.isArray(row.cells) ? row.cells : []) as Array<
+          Record<string, unknown>
+        >) {
+          if (!cell || typeof cell !== 'object') continue;
+          const columnId = String(cell.banner_id || '');
+          if (rule.columnId && columnId !== rule.columnId) continue;
+          const value = cellStat(cell, statistic);
+          if (value == null || !matchesOp(value, op, threshold)) continue;
+          setCellStyle(
+            cellStyles,
+            rowId,
+            columnId,
+            small ? { text: rule.text || '' } : { suffix: rule.text || '' }
+          );
+        }
+      }
+    } else if (rule.type === 'colour_chosen') {
+      const rowSet = new Set((rule.rowIds || []).map(item => item.toLowerCase()));
+      const colSet = new Set((rule.columnIds || []).map(item => item.toLowerCase()));
+      for (const row of rows) {
+        if (String(row.kind || '').toLowerCase() === 'header') continue;
+        const rowId = String(row.id || '');
+        const rowHit = rowSet.size > 0 && rowMatches(row, rowSet);
+        for (const cell of (Array.isArray(row.cells) ? row.cells : []) as Array<
+          Record<string, unknown>
+        >) {
+          if (!cell || typeof cell !== 'object') continue;
+          const columnId = String(cell.banner_id || '');
+          if (rowHit || (colSet.size > 0 && bannerMatches(out, columnId, colSet))) {
+            setCellStyle(cellStyles, rowId, columnId, { fill: rule.fill, color: rule.color });
+          }
+        }
+      }
+    } else if (rule.type === 'highlight_vs_reference') {
+      const statistic = rule.statistic || 'percent';
+      const op = rule.op === 'below' ? 'below' : 'above';
+      const reference = String(rule.reference || 'net');
+      const netValues = new Map<string, number>();
+      let refId: string | null = null;
+      if (reference.toLowerCase() === 'net') {
+        const netRow = rows.find(isNetRow);
+        if (!netRow) continue;
+        for (const cell of (Array.isArray(netRow.cells) ? netRow.cells : []) as Array<
+          Record<string, unknown>
+        >) {
+          const value = cellStat(cell, statistic);
+          if (value != null) netValues.set(String(cell.banner_id || ''), value);
+        }
+      } else {
+        refId = resolveBannerId(out, reference);
+      }
+      for (const row of rows) {
+        if (isProtectedRow(row)) continue;
+        const rowId = String(row.id || '');
+        const cells = (Array.isArray(row.cells) ? row.cells : []).filter(
+          cell => cell && typeof cell === 'object'
+        ) as Array<Record<string, unknown>>;
+        let refValue: number | null = null;
+        if (refId) {
+          const refCell = cells.find(cell => String(cell.banner_id || '') === refId);
+          refValue = refCell ? cellStat(refCell, statistic) : null;
+          if (refValue == null) continue;
+        }
+        for (const cell of cells) {
+          const columnId = String(cell.banner_id || '');
+          if (refId && columnId === refId) continue;
+          const target = refId ? refValue : (netValues.get(columnId) ?? null);
+          const value = cellStat(cell, statistic);
+          if (target == null || value == null) continue;
+          if (matchesOp(value, op, target)) {
+            setCellStyle(cellStyles, rowId, columnId, { fill: rule.fill, color: rule.color });
+          }
+        }
+      }
+    } else if (rule.type === 'show_row_range') {
+      const start = rule.start ?? 1;
+      const end = rule.end || 0;
+      let position = 0;
+      rows = rows.filter(row => {
+        if (isProtectedRow(row)) return true;
+        position += 1;
+        return position >= start && (!end || position <= end);
+      });
+    } else if (rule.type === 'stats_to_top') {
+      let lastAnswer = -1;
+      rows.forEach((row, index) => {
+        if (!isProtectedRow(row) && !isNetRow(row)) lastAnswer = index;
+      });
+      const trailing =
+        lastAnswer < 0
+          ? []
+          : rows
+              .slice(lastAnswer + 1)
+              .filter(row => !isNetRow(row) && String(row.kind || '').toLowerCase() !== 'header');
+      if (trailing.length) {
+        const moved = new Set(trailing);
+        const rest = rows.filter(row => !moved.has(row));
+        const isHeader = (row: Record<string, unknown>) =>
+          String(row.kind || '').toLowerCase() === 'header';
+        rows = [...rest.filter(isHeader), ...trailing, ...rest.filter(row => !isHeader(row))];
+      }
     }
   }
 
@@ -1760,6 +2206,12 @@ export function tableRulesForApi(rules: TableRule[]): Array<Record<string, unkno
     value: rule.value,
     fill: rule.fill,
     color: rule.color,
+    text: rule.text,
+    row_ids: rule.rowIds,
+    column_ids: rule.columnIds,
+    reference: rule.reference,
+    start: rule.start,
+    end: rule.end,
   }));
 }
 

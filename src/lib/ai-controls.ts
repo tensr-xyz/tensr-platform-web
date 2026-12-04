@@ -79,3 +79,17 @@ export async function updateFolderAiEnabled(
   const page = (await res.json()) as { folder?: { ai_enabled?: boolean } };
   return { ai_enabled: isAiEnabled(page.folder?.ai_enabled ?? aiEnabled) };
 }
+
+/** Words on the folder's "···" menu and the banner shown while a folder has AI off (Paper TEN-174 · Folder view). */
+export function folderAiCopy(folderName: string) {
+  const name = folderName.trim() || 'this folder';
+  return {
+    menuTitle: 'AI in this folder',
+    menuDetail: `Off turns Chat, Explain this and commentary off for every project in ${name}. Workspace owners only.`,
+    menuNote:
+      "Every project here follows this switch. Switching it on again restores each project's own AI settings.",
+    bannerTitle: 'AI is off for this folder',
+    bannerDetail:
+      'Chat, Explain this and commentary are off in every project here. Owners switch it back on from ···.',
+  };
+}

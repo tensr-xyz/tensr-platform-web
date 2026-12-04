@@ -176,6 +176,7 @@ export const PRODUCTION_MENU_ITEMS: MenuItems = {
         'Violin Plot',
         'Sankey',
         'Bump Chart',
+        'Stream',
         'Venn',
         'Labelled Scatter',
         'Labelled Bubble',

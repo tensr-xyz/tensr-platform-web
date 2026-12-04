@@ -1,6 +1,8 @@
 'use client';
 
 import { ScoreAnswersDialog } from '@/components/flow/score-answers-dialog';
+import { TableSourcePicker } from '@/components/flow/table-source-picker';
+import { findSourceColumn } from '@/components/flow/source-strip-logic';
 import { useEffect, useRef, useState } from 'react';
 import { Quote } from 'lucide-react';
 import {
@@ -51,6 +53,7 @@ import {
   pickerColumns,
   questionnaireOutline,
   tableStubPickerOptions,
+  defaultThemeColumn,
   themeColumns,
   type FlowColumn,
   type OutlineQuestion,
@@ -946,6 +949,14 @@ export function ThemesPanel({
         setColumnsReady(true);
       });
   }, [datasetId]);
+  // Open on the main-theme frequency table instead of an empty "Choose a theme" pane.
+  const defaultedFor = useRef('');
+  useEffect(() => {
+    if (!columnsReady || stub || !datasetId || defaultedFor.current === datasetId) return;
+    defaultedFor.current = datasetId;
+    const first = defaultThemeColumn(columns);
+    if (first) setStub(first);
+  }, [columnsReady, columns, stub, datasetId]);
   const stubColumn = columns.find(column => column.name === stub);
   const themes = themeColumns(columns);
   const stubLabel = themes.find(item => item.value === stub)?.label || stubColumn?.label || stub;
@@ -2303,6 +2314,7 @@ export function TablesBuilder({
     if (!next.asProjectDefault && projectId) clearProjectSignificance(projectId);
   }
   const [columns, setColumns] = useState<TableColumn[]>([]);
+  const sourceColumn = findSourceColumn(columns);
   const [variableSets, setVariableSets] = useState<OutlineSetWithStructure[]>([]);
   const [weightColumns, setWeightColumns] = useState<string[]>([]);
   const [weightNeedsRefresh, setWeightNeedsRefresh] = useState(false);
@@ -3464,6 +3476,17 @@ export function TablesBuilder({
                       ×
                     </Button>
                   </div>
+                ) : null}
+                {datasetId && sourceColumn ? (
+                  <TableSourcePicker
+                    datasetId={datasetId}
+                    column={sourceColumn}
+                    stub={stub}
+                    filter={tableFilter}
+                    banners={banners}
+                    onFilter={setTableFilter}
+                    onBanners={setBanners}
+                  />
                 ) : null}
                 {files.length ? (
                   <div className="tables-line">

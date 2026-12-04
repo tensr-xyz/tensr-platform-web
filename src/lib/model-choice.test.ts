@@ -124,4 +124,16 @@ describe('sentWithLabels', () => {
   ])('%s', (file, choices, pick, expected) => {
     expect(sentWithLabels(file, choices, pick)).toEqual(expected);
   });
+
+  it.each([
+    [
+      'Survey.csv',
+      'Open output · Satisfaction by region',
+      ['Survey.csv', 'Open output · Satisfaction by region'],
+    ],
+    ['', 'Open output · Spend by age', ['Open output · Spend by age']],
+    ['Wave 2.sav', null, ['Wave 2.sav']],
+  ])('names the open output after the file (%s)', (file, output, expected) => {
+    expect(sentWithLabels(file, null, {}, output)).toEqual(expected);
+  });
 });

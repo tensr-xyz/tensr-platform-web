@@ -8,6 +8,7 @@ import {
   tidyNeedsRebuildNote,
   tidyReasonRows,
   tidyScanBody,
+  tidyScopeNote,
 } from './tidy-tables';
 
 describe('tidy tables helpers', () => {
@@ -63,5 +64,30 @@ describe('tidy tables helpers', () => {
       )
     ).toBe('Park 25 tables');
     expect(tidyConfirmLabel({ n_pruned: 4 }, 'hide')).toBe('Hide 4 tables');
+  });
+});
+
+describe('tidy scan scope note', () => {
+  it.each([
+    [
+      { n_tables: 55, n_tables_total: 55, n_unchecked: 0 },
+      'Checked every saved table on this project (55).',
+    ],
+    [{ n_tables: 1, n_tables_total: 1 }, 'Checked every saved table on this project (1).'],
+    [
+      { n_tables: 30, n_tables_total: 40, n_unchecked: 10 },
+      'Checked 30 of 40 saved tables. 10 tables were not checked in time and left alone.',
+    ],
+    [
+      { n_tables: 4, n_tables_total: 5, n_unchecked: 1 },
+      'Checked 4 of 5 saved tables. 1 table was not checked in time and left alone.',
+    ],
+    [{ n_tables: 0, n_tables_total: 0 }, ''],
+  ])('says what %j covered', (result, note) => {
+    expect(tidyScopeNote(result)).toBe(note);
+  });
+
+  it('says nothing before a scan has come back', () => {
+    expect(tidyScopeNote(null)).toBe('');
   });
 });

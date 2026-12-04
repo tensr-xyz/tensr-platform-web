@@ -66,6 +66,7 @@ import {
 import { useProjectContextDocs } from '@/hooks/api/use-project-data';
 import { projectQueryKeys } from '@/lib/project-query-cache';
 import { useQueryClient } from '@tanstack/react-query';
+import { isWorkingVersion, mergeLineage } from '@/components/flow/merge-lineage';
 
 export type SourceFile = {
   dataset_id?: string;
@@ -557,8 +558,8 @@ export function SourcesScreen({
     );
   }
 
-  const uploads = files.filter(file => !file.parent_dataset_id);
-  const versions = files.filter(file => file.parent_dataset_id);
+  const uploads = files.filter(file => !isWorkingVersion(file));
+  const versions = files.filter(file => isWorkingVersion(file));
   const uploadNames = new Set(uploads.map(sourceFileName));
   const fusedNames = versions
     .flatMap(file => file.source_filenames || [])
@@ -968,12 +969,16 @@ export function SourcesScreen({
           </div>
           {versionTips.length ? (
             <div className="sources-datasets">
-              {versionTips.map(newest =>
-                fileRow(
+              {versionTips.map(newest => {
+                const lineage = mergeLineage(
                   newest,
-                  versionNote(newest),
+                  files.filter(file => !isWorkingVersion(file))
+                );
+                const row = fileRow(
+                  newest,
+                  lineage ? lineage.how : versionNote(newest),
                   <span className="sources-actions">
-                    {/stack|merge|join|fuse/i.test(sourceFileNote(newest)) ? (
+                    {lineage || /stack|merge|join|fuse/i.test(sourceFileNote(newest)) ? (
                       <Button className="flow-btn" type="button" onClick={() => setStackOpen(true)}>
                         Review mapping
                       </Button>
@@ -995,8 +1000,32 @@ export function SourcesScreen({
                       Open
                     </Button>
                   </span>
-                )
-              )}
+                );
+                if (!lineage) return row;
+                return (
+                  <div key={datasetRowId(newest)} className="sources-lineage-group">
+                    {row}
+                    <ul
+                      className="sources-lineage"
+                      aria-label={`Made from ${lineage.parts.length} files`}
+                    >
+                      {lineage.parts.map(part => (
+                        <li key={part.name}>
+                          <span>{part.name}</span>
+                          <span className="flow-muted">
+                            {part.rows === null ? '' : `${part.rows.toLocaleString('en-US')} rows`}
+                          </span>
+                        </li>
+                      ))}
+                      {lineage.sumText ? (
+                        <li className="sources-lineage-sum">
+                          <span className="flow-muted">{lineage.sumText}</span>
+                        </li>
+                      ) : null}
+                    </ul>
+                  </div>
+                );
+              })}
               {olderVersions.length ? (
                 <>
                   <Button

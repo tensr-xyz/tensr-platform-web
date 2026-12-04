@@ -328,6 +328,38 @@ describe('run-agent-loop client helpers', () => {
     expect(charts[0]?.title).toBe('Revenue');
   });
 
+  describe('chart de-duplication', () => {
+    const bar = (title: string, categories: string[], values: number[]) => ({
+      kind: 'bar',
+      title,
+      x_label: 'Group',
+      y_label: 'Share',
+      categories,
+      values,
+    });
+
+    it.each([
+      [bar('Satisfaction by Source', ['A', 'B'], [41, 33.5])],
+      [bar('Spend by region', ['N', 'S', 'E', 'W'], [1, 2, 3, 4])],
+      [bar('One bar', ['Only'], [100])],
+    ])('draws a repeated chart once (%#)', chart => {
+      const charts = chartsFromToolResults([
+        { name: 'run_analysis', result: { chart: { ...chart } } },
+        { name: 'run_analysis', result: { chart: { ...chart } } },
+      ]);
+      expect(charts).toHaveLength(1);
+    });
+
+    it('keeps charts that differ in title or figures', () => {
+      const charts = chartsFromToolResults([
+        { name: 'run_analysis', result: { chart: bar('Same title', ['A', 'B'], [1, 2]) } },
+        { name: 'run_analysis', result: { chart: bar('Same title', ['A', 'B'], [1, 3]) } },
+        { name: 'run_analysis', result: { chart: bar('Other title', ['A', 'B'], [1, 2]) } },
+      ]);
+      expect(charts).toHaveLength(3);
+    });
+  });
+
   it('keeps the v2 approval sentence on the card only', () => {
     const plan =
       'Waiting for approval:\nPlan\n1. compute (Q1_top2, IF(Q1_Satisfaction >= 4, 1, 0))';

@@ -20,7 +20,11 @@ import {
   resolveDatasetColumnName,
   type NamedColumn,
 } from '@/lib/dataset-column-name';
-import { shouldAcceptColumnValuesPage } from '@/lib/file-wide-column-shares';
+import {
+  codeFrameBase,
+  lockedThemeCounts,
+  shouldAcceptColumnValuesPage,
+} from '@/lib/file-wide-column-shares';
 
 type CodeRow = { id: string; label: string; count: number };
 
@@ -130,6 +134,9 @@ export function CodeFrameRail({
   const apiColumn = resolveDatasetColumnName(column, columnMeta);
   const [{ codes, blank }, setFrame] = useState(() => rowsFrom(values));
   const [baseN, setBaseN] = useState(values.length || 0);
+  const [answeredN, setAnsweredN] = useState<number | null>(null);
+  const [fileMissing, setFileMissing] = useState(0);
+  const [locked, setLocked] = useState<Record<string, number>>({});
   const [fileWideReady, setFileWideReady] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [openId, setOpenId] = useState(codes[0]?.id || '');
@@ -169,6 +176,8 @@ export function CodeFrameRail({
       value_labels?: Record<string, string>;
       missing?: number;
       n?: number;
+      answered_n?: number;
+      locked_counts?: Record<string, number>;
     }>(columnValuesRequestPath(datasetId, apiColumn))
       .then(page => {
         if (!live || !shouldAcceptColumnValuesPage(page)) return;
@@ -179,6 +188,9 @@ export function CodeFrameRail({
         );
         setFrame(next);
         setBaseN(Number(page.n) || 0);
+        setFileMissing(Number(page.missing) || 0);
+        setAnsweredN(page.answered_n == null ? null : Number(page.answered_n) || 0);
+        setLocked(page.locked_counts || {});
         setFileWideReady(true);
         setOpenId(current => current || next.codes[0]?.id || '');
       })
@@ -189,7 +201,12 @@ export function CodeFrameRail({
       live = false;
     };
   }, [datasetId, apiColumn]);
-  const total = baseN || values.length || 1;
+  const shown = codeFrameBase(
+    fileWideReady ? { n: baseN, missing: fileMissing, answered_n: answeredN ?? undefined } : null,
+    fileWideReady
+  );
+  const total = shown.base || baseN || values.length || 1;
+  const uncoded = shown.uncoded ?? blank;
   const textColumn = String(textColumnProp || '').trim() || textColumnFromCodeColumn(apiColumn);
   const headTitle = `${title || textColumn} · ${codes.length} theme${
     codes.length === 1 ? '' : 's'
@@ -205,6 +222,32 @@ export function CodeFrameRail({
       method: 'POST',
       body: JSON.stringify({ code_column: apiColumn, ...body }),
     });
+  };
+
+  const lockTheme = async (code: CodeRow, lock: boolean) => {
+    if (!datasetId || busy) return;
+    setBusy(true);
+    setError('');
+    setNote('');
+    try {
+      const saved = await flowJson<{ locked_assignments?: Record<string, string[]> }>(
+        `/datasets/${datasetId}/open-end/locks`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ code_column: apiColumn, theme: code.id, locked: lock }),
+        }
+      );
+      setLocked(lockedThemeCounts(saved.locked_assignments));
+      setNote(
+        lock
+          ? `${code.count} answers in “${code.label}” are locked. A re-run keeps them.`
+          : `Answers in “${code.label}” can change on a re-run again.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not change the lock');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const percent = (count: number) => `${Math.round((count / total) * 100)}%`;
@@ -354,8 +397,9 @@ export function CodeFrameRail({
         <p className="flow-muted">
           Open end · coded · {codes.length} theme{codes.length === 1 ? '' : 's'}
         </p>
+        <h2>{headTitle}</h2>
+        {question && question !== title ? <p className="flow-muted">{question}</p> : null}
         <div className="code-frame-head-row">
-          <h2>{headTitle}</h2>
           <div className="code-frame-head-actions">
             <Button
               type="button"
@@ -383,7 +427,6 @@ export function CodeFrameRail({
             />
           </div>
         </div>
-        {question && question !== title ? <p className="flow-muted">{question}</p> : null}
       </div>
 
       {importPreview ? (
@@ -413,7 +456,7 @@ export function CodeFrameRail({
 
       <div className="code-frame-meta">
         <span>Code frame</span>
-        <span>% of {total.toLocaleString('en-GB')}</span>
+        <span>{shown.caption}</span>
       </div>
       <div className="code-frame-list">
         {codes.map(code => {
@@ -435,6 +478,9 @@ export function CodeFrameRail({
                   {open ? <span className="code-frame-caret">▾</span> : null}
                   {code.label}
                 </Button>
+                {locked[code.id] ? (
+                  <span className="code-frame-locked">Locked {locked[code.id]}</span>
+                ) : null}
                 <span>{percent(code.count)}</span>
               </div>
               {open ? (
@@ -472,6 +518,15 @@ export function CodeFrameRail({
                     <Button type="button" onClick={() => setSplit({ left: '', right: '' })}>
                       Split
                     </Button>
+                    {datasetId && code.count > 0 ? (
+                      <Button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void lockTheme(code, !locked[code.id])}
+                      >
+                        {locked[code.id] ? `Unlock all ${code.count}` : `Lock all ${code.count}`}
+                      </Button>
+                    ) : null}
                   </div>
                   {rename && openId === code.id ? (
                     <form
@@ -554,10 +609,10 @@ export function CodeFrameRail({
             </div>
           );
         })}
-        {blank ? (
+        {uncoded ? (
           <p className="code-frame-blank">
             <span>Not coded yet</span>
-            <span>{blank} · Review</span>
+            <span>{uncoded.toLocaleString('en-GB')} · Review</span>
           </p>
         ) : null}
       </div>

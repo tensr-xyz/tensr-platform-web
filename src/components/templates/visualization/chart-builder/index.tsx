@@ -1,6 +1,6 @@
 'use client';
 
-import { ReactNode, useEffect, useMemo, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -19,8 +19,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/atoms/select';
-import { useTabsStore } from '@/stores/tabs-store';
-import { resolveSpreadsheetContextTab } from '@/lib/workspace-dataset';
+import { useWorkspaceDataset } from '@/hooks/use-workspace-dataset';
+import {
+  builderColumns,
+  defaultChartWeight,
+  orderColumnsForChart,
+} from '@/lib/chart-builder-columns';
 import { openAnalysisResultTab } from '@/lib/open-analysis-result-tab';
 import { chartBuilderParameters } from '@/lib/chart-builder-parameters';
 import {
@@ -37,20 +41,16 @@ import { ApiRequestError } from '@/lib/api-error';
 type Props = { children: ReactNode; chartMenuName?: string };
 
 export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Props) {
-  const { tabs, activeTabId } = useTabsStore();
-  const activeTab = useMemo(() => tabs.find(t => t.id === activeTabId), [tabs, activeTabId]);
-  const sheetTab = useMemo(
-    () => resolveSpreadsheetContextTab(tabs, activeTab) ?? activeTab,
-    [tabs, activeTab]
-  );
+  const { datasetId, columns: columnNames, tab: sheetTab, tabName } = useWorkspaceDataset();
+  const kind = PALETTE_MENU_TO_KIND[chartMenuName];
   const columns = useMemo(
     () =>
-      sheetTab?.data?.initialColumns?.map(c => ({
-        id: c.id,
-        header: c.header ?? c.id,
-        type: c.type,
-      })) ?? [],
-    [sheetTab?.data?.initialColumns]
+      orderColumnsForChart(
+        kind,
+        builderColumns(columnNames, sheetTab?.data?.initialColumns),
+        sheetTab?.data?.initialData as Record<string, unknown>[] | undefined
+      ),
+    [columnNames, kind, sheetTab?.data?.initialColumns, sheetTab?.data?.initialData]
   );
   const [xCol, setXCol] = useState('');
   const [yCol, setYCol] = useState('');
@@ -59,7 +59,15 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
   const [labelCol, setLabelCol] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const datasetId = sheetTab?.data?.datasetId ?? sheetTab?.data?.filePath;
+  const weightTouchedRef = useRef(false);
+
+  useEffect(() => {
+    setXCol('');
+    setYCol('');
+    setLabelCol('');
+    weightTouchedRef.current = false;
+    setWeightCol('__none__');
+  }, [datasetId]);
 
   useEffect(() => {
     if (!datasetId) return;
@@ -68,18 +76,22 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
       .getMetadata(datasetId)
       .then(meta => {
         if (cancelled) return;
-        const active = meta.active_weight_column;
-        if (active && columns.some(column => column.id === active)) {
-          setWeightCol(active);
-        }
+        if (weightTouchedRef.current) return;
+        setWeightCol(defaultChartWeight(meta.active_weight_column));
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [columns, datasetId]);
+  }, [datasetId]);
 
-  const kind = PALETTE_MENU_TO_KIND[chartMenuName];
+  const weightChoices = useMemo(
+    () =>
+      weightCol !== '__none__' && !columns.some(c => c.id === weightCol)
+        ? [...columns, { id: weightCol, header: weightCol }]
+        : columns,
+    [columns, weightCol]
+  );
   const roles = chartColumnRoles(kind);
   const needsLabel = Boolean(roles.label);
 
@@ -167,7 +179,7 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
               analysis_key: 'chart_builder',
               title: chartMenuName,
               subtitle:
-                kind === 'sankey' || kind === 'bump' || kind === 'venn'
+                kind === 'sankey' || kind === 'bump' || kind === 'stream' || kind === 'venn'
                   ? `${xHeader} and ${yHeader}`
                   : `${yHeader} vs ${xHeader}`,
               generated_at: new Date().toISOString(),
@@ -196,7 +208,7 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
           filters,
         }),
         sourceDatasetId: datasetId,
-        sourceTabName: activeTab?.name,
+        sourceTabName: tabName,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load the dataset for this chart.');
@@ -286,13 +298,19 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
           ) : null}
           <div>
             <Label>Weight</Label>
-            <Select value={weightCol} onValueChange={setWeightCol}>
+            <Select
+              value={weightCol}
+              onValueChange={value => {
+                weightTouchedRef.current = true;
+                setWeightCol(value);
+              }}
+            >
               <SelectTrigger aria-label="Weight">
                 <SelectValue placeholder="No weight" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="__none__">No weight</SelectItem>
-                {columns.map(c => (
+                {weightChoices.map(c => (
                   <SelectItem key={`w-${c.id}`} value={c.id}>
                     {c.header}
                   </SelectItem>

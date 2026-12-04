@@ -9,6 +9,7 @@ import {
   savedTemplateMessage,
   toggleKeepKey,
   type TemplatePart,
+  copyListNote,
   copySetupDisclosureLabel,
   defaultTemplateName,
   flattenStartOptions,
@@ -185,5 +186,33 @@ describe('renaming a team template (TEN-196)', () => {
     ['House style', 'House style', false],
   ])('%s -> %s is %s', (current, next, expected) => {
     expect(canRenameTemplate(current, next)).toBe(expected);
+  });
+});
+
+describe('save confirmation wording and copy-list note (TEN-196)', () => {
+  it.each([
+    [['Study brief', 'Banners', 'AI settings'], 'It keeps study brief, banners and AI settings.'],
+    [['AI settings'], 'It keeps AI settings.'],
+    [
+      ['Table definitions', 'Weights (targets only, never the weight values)'],
+      'It keeps table definitions and weights (targets only, never the weight values).',
+    ],
+    [
+      ['Report layout and decks', 'AI settings'],
+      'It keeps report layout and decks and AI settings.',
+    ],
+  ])('never lower-cases an acronym: %j', (kept, expected) => {
+    const message = savedTemplateMessage('House', kept);
+    expect(message).toContain(expected);
+    expect(message).not.toContain('aI ');
+  });
+
+  it.each([
+    ['  Lists every active project you can open.  ', 'Lists every active project you can open.'],
+    [undefined, ''],
+    [null, ''],
+    ['', ''],
+  ])('copyListNote(%j)', (note, expected) => {
+    expect(copyListNote(note)).toBe(expected);
   });
 });

@@ -247,6 +247,12 @@ function chartToHtmlSnippet(chart: NonNullable<AnalysisReport['chart']>): string
     return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600">${title}</figcaption>
       <p style="font-size:13px;color:#334155">Ranks of ${items || 'no items'} across ${periods || 'no periods'}.</p></figure>`;
   }
+  if (chart.kind === 'stream') {
+    const periods = (chart.periods || []).map(period => escHtml(period)).join(', ');
+    const items = (chart.series || []).map(item => escHtml(item.name)).join(', ');
+    return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600">${title}</figcaption>
+      <p style="font-size:13px;color:#334155">Bands for ${items || 'no items'} across ${periods || 'no periods'}.</p></figure>`;
+  }
   if (chart.kind === 'venn') {
     const [a, b] = chart.sets || [];
     const r = chart.regions;

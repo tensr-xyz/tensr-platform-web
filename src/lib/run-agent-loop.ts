@@ -87,6 +87,8 @@ export type AgentLoopResponse = {
   recipes_used?: Array<{ recipe_id: string; version?: number; name: string; role?: string }>;
   /** Next steps the server chose for this turn (e.g. clean-ups after a prep check). */
   next_steps?: Array<{ label?: string; prompt?: string }>;
+  /** Short answers the assistant offers under a clarifying question; each sends itself as the reply. */
+  clarification_options?: string[];
   session_id?: string;
   /** Attached decks, reports or table exports, checked against the open data (Paper 10b). */
   table_check?: {
@@ -123,6 +125,8 @@ export type RunAgentLoopParams = {
   /** A model and effort picked for this turn; the server ignores unlisted values. */
   model?: string | null;
   effort?: string | null;
+  /** The output open beside the chat. An empty object clears what an earlier turn sent. */
+  openTableSpec?: Record<string, unknown> | null;
   sessionId?: string | null;
   resume?: boolean;
   approvedBatch?: { batch: unknown; mac: string } | null;
@@ -206,6 +210,7 @@ export async function runAgentLoop(params: RunAgentLoopParams): Promise<AgentLoo
           outputStyle: params.outputStyle ?? null,
           model: params.model ?? null,
           effort: params.effort ?? null,
+          openTableSpec: params.openTableSpec ?? null,
           sessionId: liveSessionId,
           resume: params.resume,
           approvedBatch: params.approvedBatch,
@@ -262,6 +267,27 @@ export async function runAgentLoop(params: RunAgentLoopParams): Promise<AgentLoo
     : new ApiRequestError(503, AGENT_LOOP_UNREACHABLE_MESSAGE);
 }
 
+/** What makes two charts the same drawing: kind, title, categories and figures. */
+export function chartIdentity(chart: AnalysisReportChart): string {
+  const record = chart as unknown as Record<string, unknown>;
+  return JSON.stringify(
+    ['kind', 'title', 'categories', 'values', 'series', 'groups', 'x_label', 'y_label'].map(
+      key => record[key] ?? null
+    )
+  );
+}
+
+/** Drops a chart that repeats an earlier one (same kind, title, categories and figures). */
+export function dedupeCharts(charts: AnalysisReportChart[]): AnalysisReportChart[] {
+  const seen = new Set<string>();
+  return charts.filter(chart => {
+    const key = chartIdentity(chart);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 export function chartsFromToolResults(
   toolResults: AgentLoopToolResult[] | undefined
 ): AnalysisReportChart[] {
@@ -282,7 +308,7 @@ export function chartsFromToolResults(
     }
   }
 
-  return charts;
+  return dedupeCharts(charts);
 }
 
 function pendingActionFromPrepPlaybookResult(

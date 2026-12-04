@@ -343,6 +343,41 @@
   border: 1px solid #e7e6e1;
   border-radius: 10px;
 }
+.capps-narrow,
+.capps-limits {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.capps-limits {
+  background: #f6f6f3;
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+.capps-narrow-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.capps-narrow-row > span {
+  width: 96px;
+  flex-shrink: 0;
+}
+.capps-narrow-row > :last-child {
+  flex: 1;
+  min-width: 0;
+}
+.capps-limit-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.capps-narrow small,
+.capps-limits small {
+  color: #6a6b66;
+  font-size: 12px;
+}
 .capps-field [data-state],
 .capps .flow-btn {
   font-weight: 400;

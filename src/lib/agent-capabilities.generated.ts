@@ -36,6 +36,7 @@ export const AGENT_CHART_TYPES = [
   "pie",
   "sankey",
   "scatter",
+  "stream",
   "venn",
   "violin",
 ] as const;
@@ -63,6 +64,7 @@ export const AGENT_FIDELITY_IDS = [
   "violin",
   "sankey",
   "venn",
+  "stream",
   "bump",
   "not_equal",
   "distinct",
@@ -173,6 +175,10 @@ export const AGENT_CAPABILITY_CATALOG = {
     "scatter_line": "scatter",
     "scatter_plot": "scatter",
     "scatterplot": "scatter",
+    "stream": "stream",
+    "stream_chart": "stream",
+    "stream_graph": "stream",
+    "streamgraph": "stream",
     "venn": "venn",
     "venn_diagram": "venn",
     "violin": "violin",
@@ -184,10 +190,7 @@ export const AGENT_CAPABILITY_CATALOG = {
     "bean_plot": "violin",
     "donut": "pie",
     "donut_chart": "pie",
-    "heatmap": "bar",
-    "stream": "area",
-    "stream_graph": "area",
-    "streamgraph": "area"
+    "heatmap": "bar"
   },
   "charts": [
     "area",
@@ -202,6 +205,7 @@ export const AGENT_CAPABILITY_CATALOG = {
     "pie",
     "sankey",
     "scatter",
+    "stream",
     "venn",
     "violin"
   ],
@@ -215,6 +219,7 @@ export const AGENT_CAPABILITY_CATALOG = {
     "violin",
     "sankey",
     "venn",
+    "stream",
     "bump",
     "not_equal",
     "distinct",

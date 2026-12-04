@@ -134,6 +134,20 @@ describe('survey pass Report landing', () => {
     expect(surveyReportLanding(run as SurveyPassRun)).toBeNull();
   });
 
+  it.each([
+    [1, 'page', '3 chart pages added to Report after your 1 existing page'],
+    [19, 'pages', '9 chart pages added to Report after your 19 existing pages'],
+    [4, 'pages', '2 chart pages added to Report after your 4 existing pages'],
+  ])('shows the line that says the run added after %i existing %s', (kept, _noun, line) => {
+    const rows = surveyStepRows(
+      step({ finding_pages: 2, kept_pages: kept }, { summary: { line: `3 findings, ${line}` } })
+    );
+    expect(rows[0].detail).toContain(`after your ${kept} existing`);
+    expect(surveyReportLanding(step({ finding_pages: 2, kept_pages: kept }))).toMatchObject({
+      added: 2,
+    });
+  });
+
   it('labels the finished key findings step in plain words', () => {
     const rows = surveyStepRows(
       step({ finding_pages: 2 }, { summary: { line: '2 findings with a chart and a lead each' } })

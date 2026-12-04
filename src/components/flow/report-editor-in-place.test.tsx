@@ -1,0 +1,302 @@
+import type { ReactElement } from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { flowJson } from '@/lib/flow-api';
+import { ReportEditor } from './report-editor';
+
+jest.mock('@/lib/flow-api', () => ({
+  flowJson: jest.fn(),
+}));
+
+const mockedFlowJson = flowJson as jest.MockedFunction<typeof flowJson>;
+
+type Obj = Record<string, unknown>;
+
+function textBox(id: string, text: string, extra: Obj = {}): Obj {
+  return {
+    id,
+    kind: 'text',
+    frame: { x: 0.1, y: 0.1, w: 0.6, h: 0.15 },
+    text,
+    text_style: { font_size_pt: 18 },
+    z_index: 1,
+    ...extra,
+  };
+}
+
+function tableObject(extra: Obj = {}): Obj {
+  return {
+    id: 'table-a',
+    kind: 'table',
+    table_spec_id: 'spec-live',
+    frame: { x: 0.08, y: 0.3, w: 0.84, h: 0.5 },
+    table_style: { preset: 'default' },
+    table_rules: [],
+    table_edits: {},
+    z_index: 5,
+    ...extra,
+  };
+}
+
+function bookWithRows(count: number, labelOf: (index: number) => string) {
+  return {
+    ok: true,
+    title: 'Frequency Table: Brand words',
+    base_label: 'Base: all respondents (1,204)',
+    weight: { weight_aware: true, weighted_n: 1204, unweighted_n: 1204 },
+    banner_columns: [
+      { id: 'total', label: 'Total' },
+      { id: 'young', label: '18–34' },
+    ],
+    rows: Array.from({ length: count }, (_, index) => ({
+      id: `row-${index}`,
+      label: labelOf(index),
+      cells: [
+        { banner_id: 'total', percent: 60 - index },
+        { banner_id: 'young', percent: 50 - index },
+      ],
+    })),
+  };
+}
+
+function useServer(objects: Obj[], book: Obj = bookWithRows(2, i => `Word ${i + 1}`)) {
+  const saved: Obj[] = [];
+  mockedFlowJson.mockImplementation((async (
+    path: string,
+    init?: { method?: string; body?: string }
+  ) => {
+    const url = String(path);
+    if (init?.method === 'PUT') {
+      const document = JSON.parse(String(init.body || '{}')).document;
+      saved.push(document);
+      return { ok: true, document, n_pages: 1 };
+    }
+    if (url.includes('/tables/spec-live')) return book;
+    if (/\/datasets\/[^/]+\/tables$/.test(url)) return { ok: true, specs: [] };
+    if (url.includes('/report/document')) {
+      return {
+        ok: true,
+        has_document: true,
+        document: {
+          pages: [{ id: 'page-a', title: 'Finding', layout_id: 'title_and_content', objects }],
+          default_labels: { net: 'NET', total: 'Total' },
+        },
+      };
+    }
+    return { ok: true };
+  }) as unknown as typeof flowJson);
+  return saved;
+}
+
+function renderEditor(ui: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+}
+
+function metaText(): string {
+  return Array.from(document.querySelectorAll('.report-editor-table-meta'))
+    .map(node => node.textContent || '')
+    .join(' | ');
+}
+
+beforeEach(() => {
+  mockedFlowJson.mockReset();
+});
+
+describe('typing into a text box on the page', () => {
+  it.each([
+    ['Awareness is up', 'Loyalty is steady'],
+    ['One', 'A much longer headline that replaces the short one'],
+    ['Two words', 'x'],
+  ])('double-click selects all of "%s" so typing replaces it', async (original, typed) => {
+    useServer([textBox('text-a', original)]);
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    fireEvent.doubleClick(await screen.findByText(original));
+    const box = (await screen.findByTestId('report-inline-text')) as HTMLTextAreaElement;
+    expect(box.value).toBe(original);
+    expect(box.selectionStart).toBe(0);
+    expect(box.selectionEnd).toBe(original.length);
+    expect(document.activeElement).toBe(box);
+    fireEvent.change(box, { target: { value: typed } });
+    fireEvent.blur(box);
+    expect(await screen.findByText(typed)).toBeTruthy();
+    expect(screen.queryByText(original)).toBeNull();
+    expect(screen.queryByTestId('report-inline-text')).toBeNull();
+  });
+
+  it.each([['Q'], ['7'], ['é']])('typing "%s" on a selected box replaces its words', async key => {
+    useServer([textBox('text-a', 'Old words here')]);
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    fireEvent.click(await screen.findByText('Old words here'));
+    fireEvent.keyDown(document.body, { key });
+    const box = (await screen.findByTestId('report-inline-text')) as HTMLTextAreaElement;
+    expect(box.value).toBe(key);
+    expect(box.selectionStart).toBe(1);
+  });
+
+  it.each([['Alpha box'], ['Beta'], ['Gamma delta epsilon']])(
+    'Enter on a selected box opens it with every word selected: %s',
+    async original => {
+      useServer([textBox('text-a', original)]);
+      renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+      fireEvent.click(await screen.findByText(original));
+      fireEvent.keyDown(document.body, { key: 'Enter' });
+      const box = (await screen.findByTestId('report-inline-text')) as HTMLTextAreaElement;
+      expect(box.selectionStart).toBe(0);
+      expect(box.selectionEnd).toBe(original.length);
+    }
+  );
+
+  it('keeps spaces and new lines while typing, and saves what was typed', async () => {
+    const saved = useServer([textBox('text-a', 'First')]);
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    fireEvent.doubleClick(await screen.findByText('First'));
+    const box = (await screen.findByTestId('report-inline-text')) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: 'one ' } });
+    expect(box.value).toBe('one ');
+    fireEvent.change(box, { target: { value: 'one two\nthree' } });
+    fireEvent.keyDown(box, { key: 'Enter', metaKey: true });
+    await waitFor(() => expect(screen.queryByTestId('report-inline-text')).toBeNull());
+    await waitFor(() => expect(saved.length).toBeGreaterThan(0), { timeout: 2000 });
+    const objects = (saved[saved.length - 1] as { pages: Array<{ objects: Obj[] }> }).pages[0]!
+      .objects;
+    expect(objects.find(item => item.id === 'text-a')?.text).toBe('one two\nthree');
+  });
+
+  it('Cmd+Enter finishes, and plain Enter adds a new line instead', async () => {
+    useServer([textBox('text-a', 'Words')]);
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    fireEvent.doubleClick(await screen.findByText('Words'));
+    const box = (await screen.findByTestId('report-inline-text')) as HTMLTextAreaElement;
+    const plain = fireEvent.keyDown(box, { key: 'Enter' });
+    expect(plain).toBe(true);
+    expect(screen.getByTestId('report-inline-text')).toBeTruthy();
+    fireEvent.keyDown(box, { key: 'Enter', metaKey: true });
+    await waitFor(() => expect(screen.queryByTestId('report-inline-text')).toBeNull());
+  });
+
+  it('leaves the document alone when nothing was changed', async () => {
+    const saved = useServer([textBox('text-a', 'Same words')]);
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    fireEvent.doubleClick(await screen.findByText('Same words'));
+    const box = await screen.findByTestId('report-inline-text');
+    fireEvent.blur(box);
+    await waitFor(() => expect(screen.queryByTestId('report-inline-text')).toBeNull());
+    await new Promise(resolve => setTimeout(resolve, 600));
+    expect(saved).toHaveLength(0);
+  });
+
+  it.each([
+    ['a live sample-size line', { binding: { kind: 'sample_size' } }],
+    ['a live cell value', { binding: { kind: 'cell', row_key: 'a', col_key: 'b' } }],
+    ['a page number', { binding: { kind: 'page_number', template: 'Page {n}' } }],
+  ])('does not open %s for typing', async (_name, extra) => {
+    useServer([textBox('text-a', 'Live words', extra)]);
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    const text = await screen.findByText('Live words');
+    fireEvent.doubleClick(text);
+    fireEvent.click(text);
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    fireEvent.keyDown(document.body, { key: 'a' });
+    expect(screen.queryByTestId('report-inline-text')).toBeNull();
+  });
+
+  it('does not take keystrokes meant for shortcuts', async () => {
+    useServer([textBox('text-a', 'Words')]);
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    fireEvent.click(await screen.findByText('Words'));
+    fireEvent.keyDown(document.body, { key: 'c', metaKey: true });
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    fireEvent.keyDown(document.body, { key: ' ' });
+    expect(screen.queryByTestId('report-inline-text')).toBeNull();
+  });
+});
+
+describe('a table on a slide fits its frame', () => {
+  it.each([
+    [3, 0.5],
+    [10, 0.3],
+    [12, 0.25],
+  ])(
+    '%i rows in a frame %f of the page tall are drawn smaller when they do not fit',
+    async (rows, h) => {
+      useServer(
+        [tableObject({ frame: { x: 0.08, y: 0.3, w: 0.84, h } })],
+        bookWithRows(rows, i => `Brand word ${i + 1} that people use`)
+      );
+      renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+      await screen.findByTestId('report-table-grid');
+      const fit = document.querySelector('.report-editor-table-fit');
+      if (rows === 3) expect(fit).toBeNull();
+      else {
+        expect(fit).toBeTruthy();
+        const scale = Number(fit?.getAttribute('data-fit'));
+        expect(scale).toBeLessThan(1);
+        expect(scale).toBeGreaterThanOrEqual(0.5);
+      }
+    }
+  );
+
+  it.each([
+    ['Friendly and helpful when I need to ask a question about my order'],
+    ['Good value for money compared with the other brands I have tried recently'],
+    ['An answer that goes on and on without ever finding a natural place to stop'],
+  ])('shows the whole label, never cut short: %s', async label => {
+    useServer(
+      [tableObject()],
+      bookWithRows(2, () => label)
+    );
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    const cells = await screen.findAllByText(label);
+    expect(cells.length).toBeGreaterThan(0);
+    expect(cells[0]?.textContent).toBe(label);
+    expect(cells[0]?.closest('td')?.style.whiteSpace || '').not.toBe('nowrap');
+  });
+});
+
+describe('the base line shows once under a table', () => {
+  const baseLine = /Base: all respondents \(1,204\)/;
+
+  it('keeps the table footnote when the page has no base line of its own', async () => {
+    useServer([tableObject()]);
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    await screen.findByTestId('report-table-grid');
+    expect(screen.getAllByText(baseLine)).toHaveLength(1);
+    expect(screen.getByText(/Weighted/)).toBeTruthy();
+  });
+
+  it.each([
+    [
+      'a sample-size line that follows the table',
+      { binding: { kind: 'sample_size', source_object_id: 'table-a' } },
+    ],
+    ['a sample-size line with no table named', { binding: { kind: 'sample_size' } }],
+    ['a plain text box that starts with Base:', {}],
+  ])('drops the table footnote base when the page has %s', async (_name, extra) => {
+    useServer([
+      tableObject(),
+      textBox('base-line', 'Base: all respondents (1,204)', {
+        frame: { x: 0.08, y: 0.85, w: 0.84, h: 0.06 },
+        ...extra,
+      }),
+    ]);
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    await screen.findByTestId('report-table-grid');
+    expect(screen.getAllByText(baseLine)).toHaveLength(1);
+    // The rest of the footnote stays under the table.
+    expect(metaText()).toContain('Weighted');
+    expect(metaText()).not.toMatch(/Base:/);
+  });
+
+  it('still shows the footnote base when the only base line follows a different table', async () => {
+    useServer([
+      tableObject(),
+      textBox('base-line', 'Base: all respondents (1,204)', {
+        binding: { kind: 'sample_size', source_object_id: 'some-other-table' },
+      }),
+    ]);
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    await screen.findByTestId('report-table-grid');
+    expect(screen.getAllByText(baseLine)).toHaveLength(2);
+  });
+});

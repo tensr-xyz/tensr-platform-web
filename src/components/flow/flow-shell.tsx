@@ -54,6 +54,7 @@ import {
   BLANK_START_OPTION,
   canRenameTemplate,
   cleanTemplateName,
+  copyListNote,
   copySetupDisclosureLabel,
   flattenStartOptions,
   parseStartSelection,
@@ -762,6 +763,7 @@ export function NewProjectDialog({
   const [startOptions, setStartOptions] = useState<ProjectStartOption[]>([BLANK_START_OPTION]);
   const [copySetupOpen, setCopySetupOpen] = useState(false);
   const [thenNote, setThenNote] = useState('');
+  const [projectsNote, setProjectsNote] = useState('');
   const [templateNote, setTemplateNote] = useState('');
   const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
   const [removingTemplate, setRemovingTemplate] = useState<string | null>(null);
@@ -806,6 +808,7 @@ export function NewProjectDialog({
         const rows = flattenStartOptions(page);
         setStartOptions(rows.length ? rows : [BLANK_START_OPTION]);
         setThenNote(page.then_note || '');
+        setProjectsNote(copyListNote(page.projects_note));
       })
       .catch(() => {
         if (!cancelled) {
@@ -865,6 +868,7 @@ export function NewProjectDialog({
     const page = await flowJson<ProjectStartOptions>('/api/projects/start-options');
     setStartOptions(flattenStartOptions(page));
     setThenNote(page.then_note || '');
+    setProjectsNote(copyListNote(page.projects_note));
   };
 
   const removeTemplate = async (option: ProjectStartOption) => {
@@ -1061,6 +1065,9 @@ export function NewProjectDialog({
                             role="group"
                             aria-label="Copy another project’s setup"
                           >
+                            {projectsNote ? (
+                              <p className="flow-muted new-project-copy-note">{projectsNote}</p>
+                            ) : null}
                             {copyProjects.map(option => {
                               const key = startSelectionKey(option);
                               return (

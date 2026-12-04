@@ -5,8 +5,13 @@ import {
   codeSyntaxProblem,
   controlDefaults,
   fillPlaceholders,
+  isAllChoice,
   issueSummary,
+  linkOutputFilter,
+  narrowingValues,
   newWidget,
+  onlyOutputs,
+  outputsToNarrow,
   scopeCss,
   visibleToGroup,
   widgetFrameDocument,
@@ -243,4 +248,75 @@ describe('newWidget', () => {
       expect(a.visible_to_groups).toEqual([]);
     }
   );
+});
+
+describe('narrowing an output by a control', () => {
+  it.each([
+    ['', true],
+    ['All', true],
+    ['(All)', true],
+    ['  all ', true],
+    [true, true],
+    ['North', false],
+    ['2024', false],
+  ])('treats %j as "everyone" = %s', (value, expected) => {
+    expect(isAllChoice(value)).toBe(expected);
+  });
+
+  it.each([
+    ['Region', 'region'],
+    ['Wave', 'wave_no'],
+    ['Age band', 'age_band'],
+  ])('links the %s control to a column and the output then reads it', (name, column) => {
+    const out = widget({ id: 'o', type: 'output', run_id: 'r', uses: ['Other'] });
+    const linked = linkOutputFilter(out, name, column);
+    expect(linked.filter_by).toEqual([{ variable: name, column }]);
+    expect(linked.uses).toEqual(['Other', name]);
+    const cleared = linkOutputFilter({ ...out, ...linked }, name, null);
+    expect(cleared.filter_by).toEqual([]);
+    expect(cleared.uses).toEqual(['Other']);
+  });
+
+  it('relinking a control swaps its column without doubling the control', () => {
+    const out = widget({ id: 'o', type: 'output', run_id: 'r' });
+    const first = linkOutputFilter(out, 'Region', 'a');
+    const second = linkOutputFilter({ ...out, ...first }, 'Region', 'b');
+    expect(second.filter_by).toEqual([{ variable: 'Region', column: 'b' }]);
+    expect(second.uses).toEqual(['Region']);
+  });
+
+  const control = (variable: string, extra: Partial<AppWidget> = {}) =>
+    widget({ id: `c-${variable}`, type: 'control', control: 'select', variable, ...extra });
+
+  it.each([
+    [{ Region: 'North' }, ['o1']],
+    [{ Region: 'All' }, []],
+    [{ Region: '' }, []],
+    [{ Region: 'North', Wave: '2' }, ['o1', 'o2']],
+    [{ Wave: '2' }, ['o2']],
+    [{ Flag: true }, []],
+  ])('on open, %j narrows %j', (values, expected) => {
+    const widgets = [
+      control('Region'),
+      control('Wave'),
+      control('Flag', { control: 'checkbox' }),
+      widget({ id: 'o1', type: 'output', run_id: 'r1', uses: ['Region'] }),
+      widget({ id: 'o2', type: 'output', run_id: 'r2', uses: ['Wave'] }),
+      widget({ id: 'o3', type: 'output', run_id: 'r3', uses: [] }),
+    ];
+    expect(outputsToNarrow(widgets, values)).toEqual(expected);
+  });
+
+  it('keeps only output ids, and only text answers go to the server', () => {
+    const widgets = [
+      widget({ id: 'a', type: 'text' }),
+      widget({ id: 'b', type: 'output', run_id: 'r' }),
+    ];
+    expect(onlyOutputs(widgets, ['a', 'b', 'zzz'])).toEqual(['b']);
+    expect(onlyOutputs(widgets, [])).toEqual([]);
+    expect(narrowingValues({ Region: 'North', Flag: true, Empty: '' })).toEqual({
+      Region: 'North',
+      Empty: '',
+    });
+  });
 });

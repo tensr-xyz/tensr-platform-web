@@ -206,6 +206,43 @@ describe('a write-up built from the result figures', () => {
     );
   });
 
+  it.each([
+    [
+      'a label that opens with a name keeps its capital',
+      'Acme & Co is a name I trust',
+      'Region',
+      'that acme',
+      false,
+    ],
+    [
+      'a plain label drops its capital mid-sentence',
+      'Overall satisfaction',
+      'Age group',
+      'overall satisfaction',
+      true,
+    ],
+    [
+      'a working tag is not part of the name',
+      'Time on site',
+      'Channel (QA test)',
+      'by channel,',
+      true,
+    ],
+    ['a tag and a name together', 'Rating of Foo Bar', 'Segment [test copy]', 'by segment,', true],
+    ['an acronym stays as written', 'NPS', 'Region (demo)', 'that NPS differed by region,', true],
+  ])('%s', (_name, outcome, grouping, expected, shouldContain) => {
+    const text = writeUpSentence('apa7', anova({ outcome, grouping }), { markup: 'plain' });
+    expect(text.includes(expected)).toBe(shouldContain);
+    expect(text).not.toMatch(/\((?:QA|demo)|\[test/i);
+    if (outcome.startsWith('Acme'))
+      expect(text).toContain('that Acme & Co is a name I trust differed by region');
+  });
+
+  it('keeps a bracket that is part of the label', () => {
+    const text = writeUpSentence('apa7', anova({ grouping: 'Age group (years)' }));
+    expect(text).toContain('by age group (years),');
+  });
+
   it('falls back to the headline figures when the result carries no write-up', () => {
     const metrics = [
       { label: 'F statistic', value: '5.50' },
