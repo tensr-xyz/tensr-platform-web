@@ -157,6 +157,7 @@ const DIALOG_MENU: Record<string, AnalysisComponent> = {
   'Density Plot': chartMenuItem('Density Plot'),
   Sankey: chartMenuItem('Sankey'),
   'Bump Chart': chartMenuItem('Bump Chart'),
+  Stream: chartMenuItem('Stream'),
   Venn: chartMenuItem('Venn'),
   'Labelled Scatter': chartMenuItem('Labelled Scatter'),
   'Labelled Bubble': chartMenuItem('Labelled Bubble'),

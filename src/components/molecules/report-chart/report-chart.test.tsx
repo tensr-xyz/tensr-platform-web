@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { ReportChart } from './index';
+import { ReportChart, streamLayers } from './index';
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 
 // jsdom ResizeObserver stub
@@ -206,6 +206,75 @@ describe('ReportChart palette kinds', () => {
     series.forEach(item =>
       expect(svg.querySelector(`[data-bump-series="${item.name}"]`)).toBeTruthy()
     );
+  });
+
+  it.each([
+    {
+      name: 'three bands over four periods',
+      periods: ['Q1', 'Q2', 'Q3', 'Q4'],
+      series: [
+        { name: 'A', values: [5, 6, 7, 8] },
+        { name: 'B', values: [3, 3, 2, 1] },
+        { name: 'C', values: [1, 2, 4, 6] },
+      ],
+      bands: 3,
+    },
+    {
+      name: 'a single period',
+      periods: ['Only'],
+      series: [
+        { name: 'A', values: [4] },
+        { name: 'B', values: [2] },
+      ],
+      bands: 2,
+    },
+    {
+      name: 'a band that is always zero left off',
+      periods: ['A', 'B'],
+      series: [
+        { name: 'Real', values: [3, 1] },
+        { name: 'Nobody', values: [0, 0] },
+      ],
+      bands: 1,
+    },
+  ])('draws a stream chart with $name', ({ periods, series, bands }) => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'stream',
+          title: 'Over time',
+          x_label: 'Period',
+          y_label: 'Count',
+          periods,
+          series,
+        }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="stream"]')!;
+    expect(svg).toBeTruthy();
+    expect(svg.querySelectorAll('[data-stream-series]').length).toBe(bands);
+    svg
+      .querySelectorAll('path')
+      .forEach(path => expect(path.getAttribute('d')).not.toContain('NaN'));
+  });
+
+  it('draws a title only for an empty stream chart', () => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'stream',
+          title: 'No rows for x',
+          x_label: 'Period',
+          y_label: 'Count',
+          periods: [],
+          series: [],
+        }}
+        density="compact"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="stream"]')!;
+    expect(svg.querySelectorAll('path').length).toBe(0);
   });
 
   it('puts rank 1 above rank 2 on a bump chart', () => {
@@ -967,5 +1036,43 @@ describe('ReportChart families and styling', () => {
       node => node.textContent
     );
     expect(shares).toEqual(['50%', '30%', '20%']);
+  });
+});
+
+describe('streamLayers', () => {
+  it.each([
+    [
+      [
+        [2, 4],
+        [2, 0],
+      ],
+      2,
+    ],
+    [[[1, 1, 1]], 3],
+    [
+      [
+        [10, 0, 5],
+        [0, 7, 5],
+        [3, 3, 3],
+      ],
+      3,
+    ],
+  ])('centres every period around zero and keeps thickness = value (%j)', (values, count) => {
+    const { bands, totals } = streamLayers(values as number[][], count as number);
+    for (let i = 0; i < count; i += 1) {
+      const top = Math.max(...bands.map(layer => layer[i].top));
+      const bottom = Math.min(...bands.map(layer => layer[i].bottom));
+      expect(top).toBeCloseTo(totals[i] / 2);
+      expect(bottom).toBeCloseTo(-totals[i] / 2);
+      (values as number[][]).forEach((row, s) =>
+        expect(bands[s][i].top - bands[s][i].bottom).toBeCloseTo(row[i])
+      );
+    }
+  });
+
+  it('treats negatives and missing values as zero', () => {
+    const { bands } = streamLayers([[-3, 2], [1]], 2);
+    expect(bands[0][0].top - bands[0][0].bottom).toBe(0);
+    expect(bands[1][1].top - bands[1][1].bottom).toBe(0);
   });
 });

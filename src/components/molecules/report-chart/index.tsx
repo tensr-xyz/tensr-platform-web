@@ -298,6 +298,47 @@ const MAP_FADED_OPACITY = 0.15;
  * A label cut to fit. The full text stays one hover away (an SVG title), so a long answer or
  * column name is never lost to the "…".
  */
+/**
+ * Stacked bands centred on a middle line (a streamgraph). Each period's stack is centred, so
+ * the whole shape is symmetric around zero and a band's thickness is its value.
+ */
+export function streamLayers(
+  values: number[][],
+  periodCount: number
+): { bands: { top: number; bottom: number }[][]; totals: number[] } {
+  const totals = Array.from({ length: periodCount }, (_, index) =>
+    values.reduce((sum, row) => sum + Math.max(0, row[index] ?? 0), 0)
+  );
+  const bands = values.map(() => [] as { top: number; bottom: number }[]);
+  for (let index = 0; index < periodCount; index += 1) {
+    let cursor = totals[index] / 2;
+    values.forEach((row, seriesIndex) => {
+      const value = Math.max(0, row[index] ?? 0);
+      bands[seriesIndex].push({ top: cursor, bottom: cursor - value });
+      cursor -= value;
+    });
+  }
+  return { bands, totals };
+}
+
+function smoothEdge(points: { x: number; y: number }[]): string {
+  let path = '';
+  for (let i = 1; i < points.length; i += 1) {
+    const prev = points[i - 1];
+    const next = points[i];
+    const mid = (prev.x + next.x) / 2;
+    path += ` C${mid},${prev.y} ${mid},${next.y} ${next.x},${next.y}`;
+  }
+  return path;
+}
+
+function streamPath(top: { x: number; y: number }[], bottom: { x: number; y: number }[]): string {
+  if (!top.length) return '';
+  return `M${top[0].x},${top[0].y}${smoothEdge(top)} L${bottom[0].x},${bottom[0].y}${smoothEdge(
+    bottom
+  )} Z`;
+}
+
 function clipped(label: string, maxChars: number) {
   const shown = truncateLabel(label, maxChars);
   if (shown === String(label ?? '')) return shown;
@@ -1836,6 +1877,102 @@ function ChartBody({
             </g>
           );
         })}
+      </svg>
+    );
+  }
+
+  if (chart.kind === 'stream') {
+    const layout = baseLayout;
+    const W = layout.width;
+    const comfortable = layout.density === 'comfortable';
+    const periods = chart.periods;
+    const series = chart.series.filter(item => item.values.some(value => value > 0));
+    const H = Math.max(layout.height, comfortable ? 340 : 240);
+    if (!periods.length || !series.length) {
+      return (
+        <svg
+          data-chart-kind="stream"
+          viewBox={`0 0 ${W} ${H}`}
+          className="h-auto w-full max-w-full"
+          aria-hidden
+        >
+          <ChartTitle layout={{ ...layout, height: H }} title={chart.title} />
+        </svg>
+      );
+    }
+    const gutterR = comfortable ? 130 : 96;
+    const padL = comfortable ? 24 : 16;
+    const padT = layout.titleSize + (comfortable ? 24 : 16);
+    const padB = comfortable ? 44 : 34;
+    const plotW = Math.max(40, W - padL - gutterR);
+    const plotH = Math.max(40, H - padT - padB);
+    const layers = streamLayers(
+      series.map(item => item.values),
+      periods.length
+    );
+    const peak = Math.max(...layers.totals, 1);
+    const sx = (index: number) =>
+      periods.length === 1 ? padL + plotW / 2 : padL + (plotW * index) / (periods.length - 1);
+    const sy = (value: number) => padT + plotH / 2 - (value / peak) * (plotH / 2);
+    const periodStep = Math.max(
+      1,
+      Math.ceil(periods.length / Math.max(2, Math.floor(plotW / (layout.fontSize * 6))))
+    );
+    const labelChars = comfortable ? 18 : 13;
+
+    return (
+      <svg
+        data-chart-kind="stream"
+        viewBox={`0 0 ${W} ${H}`}
+        className="h-auto w-full max-w-full"
+        aria-hidden
+      >
+        <ChartTitle layout={{ ...layout, height: H }} title={chart.title} />
+        {series.map((item, seriesIndex) => {
+          const colour = seriesFill[seriesIndex % seriesFill.length];
+          const layer = layers.bands[seriesIndex];
+          const top = layer.map((band, index) => ({ x: sx(index), y: sy(band.top) }));
+          const bottom = layer
+            .map((band, index) => ({ x: sx(index), y: sy(band.bottom) }))
+            .reverse();
+          const last = layer.length - 1;
+          const labelY = sy((layer[last].top + layer[last].bottom) / 2);
+          return (
+            <g key={item.name} data-stream-series={item.name}>
+              <path
+                d={streamPath(top, bottom)}
+                fill={colour}
+                opacity={0.88}
+                stroke="#fff"
+                strokeWidth={0.75}
+              />
+              {layer[last].top - layer[last].bottom > peak * 0.04 ? (
+                <text
+                  x={sx(last) + 8}
+                  y={labelY + layout.fontSize * 0.35}
+                  fill="#3f3f46"
+                  style={{ fontSize: layout.fontSize }}
+                >
+                  {clipped(item.name, labelChars)}
+                </text>
+              ) : null}
+            </g>
+          );
+        })}
+        {periods.map((period, index) =>
+          index % periodStep === 0 || index === periods.length - 1 ? (
+            <text
+              key={`period-${index}`}
+              x={sx(index)}
+              y={H - padB + layout.fontSize + 8}
+              textAnchor="middle"
+              fill="#52525b"
+              style={{ fontSize: layout.fontSize }}
+            >
+              {clipped(period, 12)}
+            </text>
+          ) : null
+        )}
       </svg>
     );
   }

@@ -179,7 +179,7 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
               analysis_key: 'chart_builder',
               title: chartMenuName,
               subtitle:
-                kind === 'sankey' || kind === 'bump' || kind === 'venn'
+                kind === 'sankey' || kind === 'bump' || kind === 'stream' || kind === 'venn'
                   ? `${xHeader} and ${yHeader}`
                   : `${yHeader} vs ${xHeader}`,
               generated_at: new Date().toISOString(),
