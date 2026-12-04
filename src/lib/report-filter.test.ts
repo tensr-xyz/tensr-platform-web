@@ -2,6 +2,7 @@ import {
   activeQuestions,
   canAddQuestion,
   isGenericAnswer,
+  periodText,
   plainQuestionLabel,
   reportFilterAsFlowFilters,
   reportFilterBanner,
@@ -11,8 +12,10 @@ import {
   reportFilterOfTotal,
   reportFilterParam,
   reportFilterSummary,
+  samePeriod,
   tableBookPath,
   toggleAnswer,
+  togglePeriod,
   type ReportFilter,
 } from './report-filter';
 
@@ -128,7 +131,7 @@ describe('reading a table under a filter', () => {
 });
 
 describe('the questions on offer', () => {
-  it('lists answer questions only: dates and empty lists are left out', () => {
+  it('lists answer questions and date questions: empty answer lists are left out', () => {
     const choices = reportFilterChoices({
       filters: [
         { column: 'a', label: 'Region', type: 'dropdown', options: [answer('1', 'London')] },
@@ -142,7 +145,7 @@ describe('the questions on offer', () => {
         },
       ],
     });
-    expect(choices.map(choice => choice.label)).toEqual(['Region', 'Brands']);
+    expect(choices.map(choice => choice.label)).toEqual(['Region', 'Visit date', 'Brands']);
   });
 });
 
@@ -193,5 +196,96 @@ describe('naming who is kept', () => {
       ],
     });
     expect(choices[0].label).toBe('C-suite');
+  });
+});
+
+describe('a rolling period on a date question', () => {
+  const when = { column: 'd', label: 'Fieldwork date' };
+
+  it.each([
+    [{ n: 1, unit: 'months' as const }, 'last month'],
+    [{ n: 3, unit: 'months' as const }, 'last 3 months'],
+    [{ n: 12, unit: 'months' as const }, 'last 12 months'],
+    [{ n: 1, unit: 'years' as const }, 'this calendar year'],
+    [{ n: 2, unit: 'quarters' as const }, 'last 2 quarters'],
+    [{ n: 1, unit: 'quarters' as const }, 'last quarter'],
+  ])('says %j in words, never as a unit code', (period, text) => {
+    expect(periodText(period)).toBe(text);
+  });
+
+  it('sets, replaces and clears the period, and clears on the same pick again', () => {
+    let filter = togglePeriod([], when, { n: 3, unit: 'months' });
+    expect(filter).toEqual([{ ...when, answers: [], period: { n: 3, unit: 'months' } }]);
+    filter = togglePeriod(filter, when, { n: 12, unit: 'months' });
+    expect(filter[0].period).toEqual({ n: 12, unit: 'months' });
+    expect(togglePeriod(filter, when, { n: 12, unit: 'months' })).toEqual([]);
+  });
+
+  it('counts against the question limit like any other question', () => {
+    const full: ReportFilter = ['a', 'b', 'c'].map(column => ({
+      column,
+      label: column,
+      answers: [answer('1')],
+    }));
+    expect(togglePeriod(full, when, { n: 3, unit: 'months' })).toBe(full);
+  });
+
+  it.each([
+    [
+      [{ ...when, answers: [], period: { n: 3, unit: 'months' as const } }],
+      '[{"column":"d","period":{"n":3,"unit":"months"}}]',
+    ],
+    [
+      [
+        { column: 'r', label: 'Region', answers: [answer('1', 'London')] },
+        { ...when, answers: [], period: { n: 1, unit: 'years' as const } },
+      ],
+      '[{"column":"r","values":["1"]},{"column":"d","period":{"n":1,"unit":"years"}}]',
+    ],
+    [
+      [{ ...when, answers: [], period: { n: 6, unit: 'months' as const } }],
+      '[{"column":"d","period":{"n":6,"unit":"months"}}]',
+    ],
+  ])('sends the period, not answers, to the API (%#)', (filter, param) => {
+    expect(reportFilterParam(filter)).toBe(param);
+    expect(reportFilterKey(filter)).toBe(param);
+  });
+
+  it('shows the period in the banner and keeps it out of the respondent counts', () => {
+    const filter: ReportFilter = [
+      { column: 'r', label: 'Region', answers: [answer('1', 'London')] },
+      { ...when, answers: [], period: { n: 3, unit: 'months' } },
+    ];
+    expect(reportFilterSummary(filter)).toBe('London · last 3 months');
+    expect(reportFilterBanner(filter)).toBe('Filtered: London · last 3 months');
+    expect(reportFilterAsFlowFilters(filter)).toEqual([
+      { column: 'r', op: 'is_any_of', values: ['1'] },
+    ]);
+    expect(activeQuestions(filter)).toHaveLength(2);
+  });
+
+  it('offers a date question its periods, and still hides one with nothing to pick', () => {
+    const choices = reportFilterChoices({
+      filters: [
+        { column: 'd', label: 'Fieldwork date', type: 'date', options: [] },
+        { column: 'r', label: 'Region', type: 'dropdown', options: [answer('1', 'London')] },
+        { column: 'e', label: 'Empty', type: 'dropdown', options: [] },
+      ],
+    });
+    expect(choices.map(choice => [choice.column, choice.kind])).toEqual([
+      ['d', 'date'],
+      ['r', undefined],
+    ]);
+  });
+
+  it('compares periods by size and unit', () => {
+    expect(samePeriod({ n: 3, unit: 'months' }, { n: 3, unit: 'months' })).toBe(true);
+    expect(samePeriod({ n: 3, unit: 'months' }, { n: 3, unit: 'quarters' })).toBe(false);
+    expect(samePeriod(undefined, { n: 3, unit: 'months' })).toBe(false);
+  });
+
+  it('builds a table path that carries the period', () => {
+    const param = reportFilterParam([{ ...when, answers: [], period: { n: 3, unit: 'months' } }]);
+    expect(tableBookPath('ds', 't1', param)).toContain(encodeURIComponent('"period"'));
   });
 });
