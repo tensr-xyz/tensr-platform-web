@@ -21,6 +21,7 @@ import { flowJson } from '@/lib/flow-api';
 import { getFreshQueryData, PROJECT_STALE_MS, projectQueryKeys } from '@/lib/project-query-cache';
 import { getSessionMe } from '@/lib/session-me-cache';
 import { tableBookPath } from '@/lib/report-filter';
+import { tableListPath } from '@/lib/report-table-options';
 import { useReportFilterParam } from '@/stores/report-filter-store';
 
 export type DatasetColumnsPayload = {
@@ -259,10 +260,23 @@ export function fetchDatasetTableList<T = { specs?: Record<string, unknown>[] }>
 }
 
 /** Saved tables of a project, for the Report editor's table source picker. */
-export function useDatasetTableList(datasetId: string | undefined | null) {
+/**
+ * Saved tables of one file. `acrossVersions` also lists tables saved on other versions of the
+ * project's file, so a version made before saved work was carried still shows the project's
+ * tables (the Report's table picker). The key keeps `tableList` and the file id first, so a
+ * change to the file refreshes both.
+ */
+export function useDatasetTableList(
+  datasetId: string | undefined | null,
+  options: { acrossVersions?: boolean } = {}
+) {
+  const across = Boolean(options.acrossVersions);
   return useQuery({
-    queryKey: projectQueryKeys.tableList(datasetId || ''),
-    queryFn: () => flowJson<{ specs?: Record<string, unknown>[] }>(`/datasets/${datasetId}/tables`),
+    queryKey: across
+      ? ([...projectQueryKeys.tableList(datasetId || ''), 'acrossVersions'] as const)
+      : projectQueryKeys.tableList(datasetId || ''),
+    queryFn: () =>
+      flowJson<{ specs?: Record<string, unknown>[] }>(tableListPath(datasetId || '', across)),
     enabled: Boolean(datasetId),
     staleTime: PROJECT_STALE_MS.tables,
     retry: false,

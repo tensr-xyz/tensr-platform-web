@@ -25,6 +25,7 @@ import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { OUTPUT_LANGUAGES, localiseGrid, localiseLabel } from '@/lib/output-labels';
+import { savedTableOptions } from '@/lib/report-table-options';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -1870,24 +1871,8 @@ export function ReportEditor({
         : (selectedTableBook.data as Record<string, unknown> | undefined),
     [selectedRunId, selectedRunTable.data, selectedTableBook.data]
   );
-  const tableList = useDatasetTableList(datasetId);
-  const sourceOptions = useMemo(() => {
-    const seen = new Set<string>();
-    const out: { value: string; label: string }[] = [];
-    for (const spec of tableList.data?.specs || []) {
-      if (!spec || typeof spec !== 'object') continue;
-      const id = String(spec.spec_id || spec.id || '').trim();
-      if (!id || seen.has(id) || spec.hidden || spec.parked) continue;
-      seen.add(id);
-      const number = Number(spec.number);
-      const name = String(spec.label || spec.name || '').trim() || 'Untitled table';
-      out.push({
-        value: id,
-        label: Number.isFinite(number) && number > 0 ? `T${number} · ${name}` : name,
-      });
-    }
-    return out;
-  }, [tableList.data]);
+  const tableList = useDatasetTableList(datasetId, { acrossVersions: true });
+  const sourceOptions = useMemo(() => savedTableOptions(tableList.data?.specs), [tableList.data]);
   const selectedLive = selected?.kind === 'text' ? objectBinding(selected) : null;
   const pageTables = useMemo(
     () => (page?.objects || []).filter(obj => obj.kind === 'table'),

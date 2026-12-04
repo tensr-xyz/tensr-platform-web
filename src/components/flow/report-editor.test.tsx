@@ -105,7 +105,7 @@ async function defaultFlowJson(path: string, init?: { method?: string; body?: st
       ],
     };
   }
-  if (/\/datasets\/[^/]+\/tables$/.test(String(path))) {
+  if (/\/datasets\/[^/]+\/tables(\?.*)?$/.test(String(path))) {
     return {
       ok: true,
       specs: [
