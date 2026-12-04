@@ -33,6 +33,8 @@ export type TidyScanResult = {
   n_tables?: number;
   n_tables_total?: number;
   n_unchecked?: number;
+  /** Where the next request carries on; absent or null when every table was checked. */
+  next_offset?: number | null;
   n_pruned?: number;
   n_needs_rebuild?: number;
   reason_counts?: Partial<Record<TidyReason | 'keep', number>>;
@@ -98,13 +100,73 @@ export function tidyCriteriaBody(criteria: TidyCriteria): Record<string, unknown
   };
 }
 
-export function tidyScanBody(criteria: TidyCriteria, dryRun: boolean): string {
+export function tidyScanBody(
+  criteria: TidyCriteria,
+  dryRun: boolean,
+  options: { offset?: number; specIds?: string[] } = {}
+): string {
   return JSON.stringify({
     scan_saved: true,
     dry_run: dryRun,
     apply_to_report: true,
     criteria: tidyCriteriaBody(criteria),
+    ...(options.offset ? { scan_offset: options.offset } : {}),
+    ...(options.specIds ? { spec_ids: options.specIds } : {}),
   });
+}
+
+/**
+ * A big project is checked in several requests, each from where the last stopped. This
+ * folds one answer into the running total so the counts grow as tables are checked.
+ */
+export function mergeTidyScan(
+  previous: TidyScanResult | null | undefined,
+  next: TidyScanResult
+): TidyScanResult {
+  if (!previous) return next;
+  const counts: Partial<Record<TidyReason | 'keep', number>> = {
+    ...(previous.reason_counts || {}),
+  };
+  for (const [key, value] of Object.entries(next.reason_counts || {})) {
+    const reason = key as TidyReason | 'keep';
+    counts[reason] = (counts[reason] ?? 0) + (value ?? 0);
+  }
+  const seen = new Set<string>();
+  const decisions = [...(previous.decisions || []), ...(next.decisions || [])].filter(item => {
+    const key = String(item.id || item.label || '');
+    if (!key) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return {
+    ...next,
+    n_tables: (previous.n_tables ?? 0) + (next.n_tables ?? 0),
+    n_pruned: (previous.n_pruned ?? 0) + (next.n_pruned ?? 0),
+    n_needs_rebuild: (previous.n_needs_rebuild ?? 0) + (next.n_needs_rebuild ?? 0),
+    reason_counts: counts,
+    reason_rows: undefined,
+    confirm_label: undefined,
+    decisions,
+  };
+}
+
+/** The tables a scan proposes to act on, so applying never has to re-read the project. */
+export function tidyActionIds(result: TidyScanResult | null | undefined): string[] {
+  const ids: string[] = [];
+  for (const item of result?.decisions || []) {
+    const id = String(item?.id || '');
+    if (id && item.action && item.action !== 'keep' && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
+/** One line while a scan is still going: how far it has got. */
+export function tidyProgressNote(total: number, checked: number): string {
+  const all = Math.max(0, Math.floor(total));
+  if (all < 1) return '';
+  const done = Math.min(all, Math.max(0, Math.floor(checked)));
+  return `Checking saved tables… ${done} of ${all}`;
 }
 
 /** Prefer API reason_rows; fall back to counts + local labels. Paper 9b prune rows only. */
@@ -159,7 +221,7 @@ export function tidyScopeNote(result: TidyScanResult | null | undefined): string
   if (total < 1) return '';
   if (unchecked > 0) {
     const noun = unchecked === 1 ? 'table was' : 'tables were';
-    return `Checked ${total - unchecked} of ${total} saved tables. ${unchecked} ${noun} not checked in time and left alone.`;
+    return `Checked ${total - unchecked} of ${total} saved tables. ${unchecked} ${noun} not checked and left alone.`;
   }
   return `Checked every saved table on this project (${total}).`;
 }
