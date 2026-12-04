@@ -231,6 +231,8 @@ export type SurveyPassJob = {
   /** Results of the steps finished so far. */
   partial?: SurveyPassResult[];
   result?: SurveyPassRun;
+  /** A progress poll says a finished result is waiting; ask for it once with `include=result`. */
+  has_result?: boolean;
   error?: string;
 };
 
@@ -281,10 +283,16 @@ export function liveStepRows(
   });
 }
 
-async function readJob(datasetId: string, jobId: string): Promise<SurveyPassJob | null> {
+async function readJob(
+  datasetId: string,
+  jobId: string,
+  withResult = false
+): Promise<SurveyPassJob | null> {
   try {
     return await flowJson<SurveyPassJob>(
-      `/datasets/${encodeURIComponent(datasetId)}/survey-pass/jobs/${encodeURIComponent(jobId)}`
+      `/datasets/${encodeURIComponent(datasetId)}/survey-pass/jobs/${encodeURIComponent(jobId)}${
+        withResult ? '?include=result' : ''
+      }`
     );
   } catch {
     return null;
@@ -326,7 +334,9 @@ export async function runSurveyPass(
         throw new Error(job.error || job.message || 'The analysis did not finish. Try again.');
       }
       if (job.status === 'complete') {
-        if (job.result) return job.result;
+        // A poll carries progress only. The finished result is read once, here.
+        const finished = job.result ? job : await readJob(datasetId, created.job_id, true);
+        if (finished?.result) return finished.result;
         throw new Error('The analysis finished without a result. Try again.');
       }
     }
