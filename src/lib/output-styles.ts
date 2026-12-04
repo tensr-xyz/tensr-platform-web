@@ -419,7 +419,9 @@ export function chartLook(
   };
 }
 
-const P_COLUMN = /^(p|p[- ]?value|sig\.?|sig\. \(2-tailed\)|significance)$/i;
+const P_COLUMN =
+  /^(p|p[- ]?value|sig\.?|sig\. \(2-tailed\)|significance|adjusted p|adj\.? p|p[- ]?adj|p \(adj\)|p[- ]?adjusted)$/i;
+const ADJUSTED_P_COLUMN = /^(adjusted p|adj\.? p|p[- ]?adj|p \(adj\)|p[- ]?adjusted)$/i;
 
 function parseShownP(text: string): number | null {
   const cleaned = text.trim().replace(/^[<>]\s*/, '');
@@ -461,6 +463,8 @@ export function restyleColumnHeaders(
   const st = typeof style === 'object' && style ? style : getOutputStyle(style);
   return columns.map(column => {
     if (!P_COLUMN.test(column.trim())) return column;
+    // An adjusted p keeps its name in a style that prints "p"; the SPSS-style heading is "Sig.".
+    if (ADJUSTED_P_COLUMN.test(column.trim())) return st.sigLabel ? 'Sig.' : column;
     return st.sigLabel ? 'Sig.' : 'p';
   });
 }
@@ -776,6 +780,8 @@ export type WriteUpFigures = {
   weighted: boolean;
   postHoc?: {
     method: string;
+    /** Which rows the pairs were computed on; empty when the result does not say. */
+    basis?: 'weighted' | 'unweighted' | '';
     pairs: Array<{
       a: string;
       b: string;
@@ -834,7 +840,10 @@ export function parseWriteUp(value: unknown): WriteUpFigures | null {
         },
       ];
     });
-    if (pairs.length) postHoc = { method: String(hoc.method || 'Post hoc'), pairs };
+    if (pairs.length) {
+      const basis = hoc.basis === 'weighted' || hoc.basis === 'unweighted' ? hoc.basis : '';
+      postHoc = { method: String(hoc.method || 'Post hoc'), basis, pairs };
+    }
   }
   return {
     kind: block.kind === 'association' ? 'association' : 'comparison',
@@ -978,7 +987,9 @@ export function writeUpSentence(
         `${method} comparisons showed that ${list}${more > 0 ? `, and ${more} more pairs,` : ''} differed.`
       );
     }
-    if (figures.weighted) sentences.push('The post hoc comparisons do not use the weight.');
+    // One basis for the F test, the means and the pairs, and the write-up says which.
+    if (hoc.basis === 'weighted') sentences.push('The post hoc comparisons use the weight.');
+    else if (figures.weighted) sentences.push('The post hoc comparisons do not use the weight.');
   } else if (
     figures.kind === 'comparison' &&
     differs &&
@@ -1026,4 +1037,39 @@ export function leadWithoutRestatedFigures(lead: string): string {
     )
     .filter(line => line.trim())
     .join('\n');
+}
+
+const OPEN_ENDINGS = new Set(
+  (
+    'is are was were be been of the a an and or but to by in for with that than as at on from ' +
+    'between among shows showed gives gave means suggests includes reads has have had which ' +
+    'where so because while if when about across per'
+  ).split(' ')
+);
+
+/**
+ * The lead without a last sentence that stops half way ("… is appropriate. The result is").
+ * Only the final prose line is judged: no closing punctuation and a closing word a sentence
+ * cannot end on, or a colon with nothing after it. Tables, lists and headings are untouched.
+ */
+export function withoutDanglingTail(lead: string): string {
+  const lines = (lead || '').replace(/\s+$/, '').split('\n');
+  const last = lines.length - 1;
+  const line = lines[last] ?? '';
+  const body = line.trim();
+  if (!body || /^(?:[|#>*-]|\d+[.)]\s)/.test(body)) return lead;
+  const sentences = body.split(/(?<=[.!?])\s+/).filter(part => part.trim());
+  const tail = (sentences[sentences.length - 1] ?? '').trim();
+  if (!tail) return lead;
+  const words = tail.match(/[A-Za-z']+/g) ?? [];
+  const cut = tail.endsWith(':')
+    ? true
+    : /[.!?)"'%\d]$/.test(tail) || !words.length
+      ? false
+      : OPEN_ENDINGS.has(words[words.length - 1].toLowerCase());
+  if (!cut) return lead;
+  const kept = sentences.slice(0, -1).join(' ').trim();
+  const head = lines.slice(0, last);
+  if (kept) head.push(kept);
+  return head.join('\n').replace(/\s+$/, '');
 }

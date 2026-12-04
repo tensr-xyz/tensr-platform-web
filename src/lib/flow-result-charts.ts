@@ -371,6 +371,12 @@ function chartTitleKey(title: unknown): string {
   return text.replace(/^Weighted\s+/i, '');
 }
 
+/** What a chart draws, without its title or axis names. */
+function chartDataKey(chart: AnalysisReportChart): string {
+  const { title: _title, x_label: _x, y_label: _y, ...data } = chart as Record<string, unknown>;
+  return JSON.stringify(data);
+}
+
 /** Charts attached to tool results / stored runs for Flow cards. */
 export function chartsFromToolPayloads(results: unknown): AnalysisReportChart[] {
   const list = Array.isArray(results) ? results : results ? [results] : [];
@@ -381,12 +387,15 @@ export function chartsFromToolPayloads(results: unknown): AnalysisReportChart[] 
     if (!record) continue;
     const nested = asRecord(record.result);
     for (const chart of [...chartsFromEnvelope(record), ...chartsFromEnvelope(nested)]) {
+      // The same figures drawn twice are one chart, whatever each copy titled itself: a result
+      // that reaches the card by two routes (the run and its stored copy) must not print twice.
       const key = JSON.stringify({
         kind: chart.kind,
         title: 'title' in chart ? chartTitleKey(chart.title) : '',
         categories: 'categories' in chart ? chart.categories : undefined,
       });
-      const prior = seen.get(key);
+      const dataKey = JSON.stringify({ kind: chart.kind, data: chartDataKey(chart) });
+      const prior = seen.get(key) ?? seen.get(dataKey);
       if (prior !== undefined) {
         const oldTitle = 'title' in charts[prior] ? String(charts[prior].title || '') : '';
         const newTitle = 'title' in chart ? String(chart.title || '') : '';
@@ -396,6 +405,7 @@ export function chartsFromToolPayloads(results: unknown): AnalysisReportChart[] 
         continue;
       }
       seen.set(key, charts.length);
+      seen.set(dataKey, charts.length);
       charts.push(chart);
     }
   }

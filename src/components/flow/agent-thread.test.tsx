@@ -69,6 +69,17 @@ describe('shared agent thread', () => {
     expect(stepRowKey(0, traced[0]!)).not.toBe(stepRowKey(1, traced[1]!));
   });
 
+  it.each([
+    [['Read the open file', 'Still working…'], ['Read the open file']],
+    [
+      ['Ran the analysis', 'Still working...', 'Compared two groups'],
+      ['Ran the analysis', 'Compared two groups'],
+    ],
+    [['Still working…'], ['Counted the values']],
+  ])('drops the Still working… heartbeat once the reply lands: %j', (live, expected) => {
+    expect(stepsAfterReply(live, ['Counted the values'])).toEqual(expected);
+  });
+
   it('keeps the open chat when another finished run is still in memory', () => {
     expect(liveRunShouldReplaceChat('current', 'older')).toBe(false);
     expect(liveRunShouldReplaceChat('current', 'current')).toBe(true);

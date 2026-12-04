@@ -321,4 +321,30 @@ describe('flow result charts', () => {
       weighting: 'weighted',
     });
   });
+
+  it.each([
+    ['Boxplot of spend by age group', 'Spend by age group'],
+    ['Weighted boxplot of score by region', 'Score by region'],
+    ['A', 'B'],
+  ])('draws the same figures once when two copies title themselves %s and %s', (first, second) => {
+    const boxes = [
+      { label: 'x', min: 1, q1: 2, median: 3, q3: 4, max: 5 },
+      { label: 'y', min: 2, q1: 3, median: 4, q3: 5, max: 6 },
+    ];
+    const charts = chartsFromToolPayloads([
+      { chart: { kind: 'boxplot', title: first, y_label: 'Score', groups: boxes } },
+      { result: { chart: { kind: 'boxplot', title: second, y_label: 'Value', groups: boxes } } },
+    ]);
+    expect(charts).toHaveLength(1);
+  });
+
+  it('keeps two charts that draw different figures', () => {
+    const one = [{ label: 'x', min: 1, q1: 2, median: 3, q3: 4, max: 5 }];
+    const two = [{ label: 'x', min: 1, q1: 2, median: 3.5, q3: 4, max: 5 }];
+    const charts = chartsFromToolPayloads([
+      { chart: { kind: 'boxplot', title: 'One', y_label: 'S', groups: one } },
+      { chart: { kind: 'boxplot', title: 'Two', y_label: 'S', groups: two } },
+    ]);
+    expect(charts).toHaveLength(2);
+  });
 });
