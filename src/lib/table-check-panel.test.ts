@@ -4,6 +4,7 @@ import {
   correctedTablesCsv,
   fixAllLabel,
   formatGridValue,
+  isBaseRowLabel,
   tableCauseExplanation,
   tableCauseHeadline,
   tableCheckCards,
@@ -240,5 +241,60 @@ describe('table check panel', () => {
     expect(csv).toContain('Very satisfied,34%,22%');
     expect(csv).not.toContain('Mystery');
     expect(correctedTablesCsv([unmatched])).toBe('');
+  });
+
+  it.each([
+    ['row_percent_shown', 'across the row'],
+    ['total_percent_shown', 'everyone in the table'],
+    ['wrong_base', 'base'],
+    ['missing_counted', 'missing answers'],
+  ])('explains %s in words, never the code', (cause, words) => {
+    const t = table({
+      title: 'Q',
+      cells: [
+        cell('A', 'Men', 40, 20, 'differs', cause),
+        cell('B', 'Men', 60, 30, 'differs', cause),
+      ],
+    });
+    const r = report([t]);
+    expect(tableCauseHeadline(t)).toContain(words);
+    expect(tableCauseHeadline(t)).not.toContain('_');
+    expect(tableCauseExplanation(t, r)).not.toContain('_');
+    expect(tableListLine(t)).not.toContain('_');
+  });
+
+  it.each([
+    ['Base', true],
+    ['Unweighted base', true],
+    ['Total base (n)', true],
+    ['Effective base', true],
+    ['Sample size', true],
+    ['n', true],
+    ['Baseball', false],
+    ['Agree', false],
+    ['Not at all likely to recommend us to a friend or a colleague at work', false],
+  ])('knows %s is a base row: %s', (label, expected) => {
+    expect(isBaseRowLabel(label)).toBe(expected);
+  });
+
+  it('shows a base row as people, not as a percent', () => {
+    const base: Table['cells'][number] = {
+      stub_label: 'Base',
+      banner_label: 'Men',
+      uploaded: { raw: '412', percent: 412, count: 412 },
+      expected: { percent: null, count: 380 },
+      status: 'differs',
+      cause: 'wrong_base',
+      cause_label: 'Base does not match',
+    };
+    const t = table({ title: 'Q', cells: [base, cell('A', 'Men', 40, 20, 'differs')] });
+    const grid = tableCheckGrid(t);
+    const baseRow = grid.rows.find(row => row.label === 'Base');
+    expect(baseRow?.statistic).toBe('count');
+    expect(baseRow?.cells[0]).toMatchObject({ theirs: 412, ours: 380 });
+    expect(formatGridValue(baseRow!.cells[0]!.ours, baseRow!.statistic)).toBe('380');
+    const csv = tableCheckReportCsv(report([t]));
+    expect(csv).toContain('Base,Men,412,380,Differs');
+    expect(csv).not.toContain('380%');
   });
 });

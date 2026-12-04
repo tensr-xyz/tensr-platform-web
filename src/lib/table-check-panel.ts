@@ -17,6 +17,8 @@ const CAUSE_SHORT: Record<string, string> = {
   missing_counted: 'missing answers counted in',
   net_built_wrong: 'NET adds shares instead of counting people once',
   sig_settings: 'significance settings differ',
+  row_percent_shown: 'shares are of the row, not the column',
+  total_percent_shown: 'shares are of the whole table, not the column',
   rounding: 'rounding only',
   cant_tell: 'not matched to this data',
   differs: 'values differ',
@@ -29,6 +31,8 @@ const CAUSE_HEADLINE: Record<string, string> = {
   missing_counted: 'missing answers were counted in the base',
   net_built_wrong: 'the NET was built by adding shares',
   sig_settings: 'the significance settings differ',
+  row_percent_shown: 'the shares are worked out across the row, not down the column',
+  total_percent_shown: 'the shares are worked out on everyone in the table, not on each column',
   rounding: 'rounding',
   cant_tell: 'these cells could not be matched to this data',
   differs: 'no usual cause explains the gap',
@@ -148,7 +152,12 @@ export type CheckGridCell = {
 
 export type CheckGrid = {
   banners: string[];
-  rows: Array<{ label: string; cells: Array<CheckGridCell | null> }>;
+  /** A Base row is a count of people, whatever the table shows. */
+  rows: Array<{
+    label: string;
+    statistic: CheckGrid['statistic'];
+    cells: Array<CheckGridCell | null>;
+  }>;
   statistic: 'percent' | 'mean' | 'count';
 };
 
@@ -160,6 +169,13 @@ function pick(
   const found =
     statistic === 'mean' ? value.mean : statistic === 'count' ? value.count : value.percent;
   return found === undefined ? null : found;
+}
+
+/** A row that gives the base (how many people a column is out of), not a share. */
+export function isBaseRowLabel(label: string): boolean {
+  const text = label.trim().toLowerCase();
+  if (/^(base|unweighted|effective|weighted base)(?![a-z])/.test(text)) return true;
+  return text.length <= 30 && /\bbase\b|^n$|^sample size\b/.test(text);
 }
 
 /** Their numbers against ours, stub rows down and banner columns across, in the order the file had them. */
@@ -177,19 +193,23 @@ export function tableCheckGrid(table: CheckedTable): CheckGrid {
   return {
     banners,
     statistic,
-    rows: stubs.map(label => ({
-      label,
-      cells: banners.map(banner => {
-        const cell = byKey.get(`${label}\u0000${banner}`);
-        if (!cell) return null;
-        return {
-          theirs: pick(cell.uploaded, statistic),
-          ours: pick(cell.expected, statistic),
-          raw: cell.uploaded?.raw ?? '',
-          status: cell.status,
-        };
-      }),
-    })),
+    rows: stubs.map(label => {
+      const rowStatistic: CheckGrid['statistic'] = isBaseRowLabel(label) ? 'count' : statistic;
+      return {
+        label,
+        statistic: rowStatistic,
+        cells: banners.map(banner => {
+          const cell = byKey.get(`${label}\u0000${banner}`);
+          if (!cell) return null;
+          return {
+            theirs: pick(cell.uploaded, rowStatistic),
+            ours: pick(cell.expected, rowStatistic),
+            raw: cell.uploaded?.raw ?? '',
+            status: cell.status,
+          };
+        }),
+      };
+    }),
   };
 }
 
@@ -225,6 +245,10 @@ export function tableCauseExplanation(table: CheckedTable, report: TableCheckRep
       return 'The base in this table is not the base we get from the data, so every share moves with it.';
     case 'missing_counted':
       return 'Their numbers match ours only when missing answers are counted in the base.';
+    case 'row_percent_shown':
+      return 'Their numbers match our row shares, so each one is a share of its row where a column share was expected.';
+    case 'total_percent_shown':
+      return 'Their numbers match our shares of the whole table, so each one is out of everyone in the table, not out of its column.';
     case 'sig_settings':
       return 'The values agree, but the significance letters were produced with different test settings.';
     case 'cant_tell':
@@ -283,24 +307,25 @@ export function tableCheckReportCsv(report: TableCheckReport): string {
     cant_tell: "Can't tell",
   };
   for (const table of report.tables) {
-    const grid = tableCheckGrid(table);
     if (!table.cells?.length) {
       lines.push(
         csvRow([table.location || '', table.title, '', '', '', '', table.ok ? 'Matches' : '', ''])
       );
       continue;
     }
+    const tableStatistic = tableCheckGrid(table).statistic;
     for (const cell of table.cells) {
-      const mine = pick(cell.expected, grid.statistic);
-      const theirs = pick(cell.uploaded, grid.statistic);
+      const statistic = isBaseRowLabel(cell.stub_label) ? 'count' : tableStatistic;
+      const mine = pick(cell.expected, statistic);
+      const theirs = pick(cell.uploaded, statistic);
       lines.push(
         csvRow([
           table.location || table.sheet_name || '',
           table.title,
           cell.stub_label,
           cell.banner_label,
-          cell.uploaded?.raw ?? formatGridValue(theirs, grid.statistic),
-          formatGridValue(mine, grid.statistic),
+          cell.uploaded?.raw ?? formatGridValue(theirs, statistic),
+          formatGridValue(mine, statistic),
           result[cell.status] || '',
           cell.status === 'differs' || cell.status === 'cant_tell'
             ? causeShortLabel(cell.cause)
