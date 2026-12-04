@@ -18,6 +18,7 @@ import { datasetRowId } from '@/components/flow/survey-screens';
 import { moveDatasetToProject, type MovableDataset } from '@/components/flow/move-dataset';
 import { Checkbox } from '@/components/ui/checkbox';
 import { flowJson } from '@/lib/flow-api';
+import { respondentIdPair } from '@/components/flow/stack-respondent-id';
 
 export type WaveColumn = { name: string; value_labels?: Record<string, string> };
 
@@ -662,7 +663,16 @@ export function StackWaves({
       : compareManyWaves(
           picked.map(id => ({ name: nameOf(id), columns: visibleCols(columnsById[id]) }))
         );
-  const rows = applyScaleFlags(labelRows, scaleFlags, nameOf);
+  const flagged = applyScaleFlags(labelRows, scaleFlags, nameOf);
+  const idPair = respondentIdPair(
+    flagged,
+    picked.length,
+    picked[0] ? nameOf(picked[0]) : '',
+    picked[1] ? nameOf(picked[1]) : ''
+  );
+  const rows = idPair
+    ? flagged.map(row => (row.id === idPair.rowId ? { ...row, reason: idPair.reason } : row))
+    : flagged;
   const counts = waveCounts(rows);
   const visible = showAll ? rows : rows.filter(row => row.kind !== 'matched');
   const scaleKey = rows.map(row => `${row.id}:${(row.scaleFlip || []).join(',')}`).join('|');
@@ -695,6 +705,18 @@ export function StackWaves({
     // scaleKey covers flagged rows; choices/maps only grow from here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scaleKey]);
+  const idPairKey = idPair ? `${idPair.rowId}|${idPair.target}` : '';
+  useEffect(() => {
+    // Seed "Treat as same" for a respondent ID that has two names; a choice the user made stays.
+    if (!idPair) return;
+    setChoices(current =>
+      current[idPair.rowId]
+        ? current
+        : { ...current, [idPair.rowId]: { decision: 'override', target: idPair.target } }
+    );
+    // idPairKey covers idPair.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idPairKey]);
   const toggle = (id: string, on: boolean) =>
     setPicked(current => (on ? [...current, id] : current.filter(item => item !== id)));
   const setDecision = (id: string, decision: Decision['decision'], target = '') =>

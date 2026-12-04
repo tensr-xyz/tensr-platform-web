@@ -262,6 +262,27 @@ export async function runAgentLoop(params: RunAgentLoopParams): Promise<AgentLoo
     : new ApiRequestError(503, AGENT_LOOP_UNREACHABLE_MESSAGE);
 }
 
+/** What makes two charts the same drawing: kind, title, categories and figures. */
+export function chartIdentity(chart: AnalysisReportChart): string {
+  const record = chart as unknown as Record<string, unknown>;
+  return JSON.stringify(
+    ['kind', 'title', 'categories', 'values', 'series', 'groups', 'x_label', 'y_label'].map(
+      key => record[key] ?? null
+    )
+  );
+}
+
+/** Drops a chart that repeats an earlier one (same kind, title, categories and figures). */
+export function dedupeCharts(charts: AnalysisReportChart[]): AnalysisReportChart[] {
+  const seen = new Set<string>();
+  return charts.filter(chart => {
+    const key = chartIdentity(chart);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 export function chartsFromToolResults(
   toolResults: AgentLoopToolResult[] | undefined
 ): AnalysisReportChart[] {
@@ -282,7 +303,7 @@ export function chartsFromToolResults(
     }
   }
 
-  return charts;
+  return dedupeCharts(charts);
 }
 
 function pendingActionFromPrepPlaybookResult(
