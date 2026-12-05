@@ -1102,7 +1102,7 @@ export function OverviewDeck({
               {theme}
             </span>
           ))}
-          <button
+          <Button
             type="button"
             className="deck-profile-theme-swap"
             data-testid="overview-swap-themes"
@@ -1119,7 +1119,7 @@ export function OverviewDeck({
             }}
           >
             Swap themes…
-          </button>
+          </Button>
         </div>
         <p className="flow-muted">Auto-picked from the strongest significant sections</p>
       </section>
