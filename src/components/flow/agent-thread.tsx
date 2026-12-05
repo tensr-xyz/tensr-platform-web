@@ -285,9 +285,16 @@ export function replyLines(result: AgentLoopResponse): string[] {
   });
 }
 
-/** Keep the lines shown while the turn ran; only fall back to the finished trace. */
+/** A heartbeat that held the connection open while the turn ran; it is not a step. */
+const HEARTBEAT_STEP = /^still (?:working|running)(?:…|\.\.\.)?$/i;
+
+/**
+ * Keep the lines shown while the turn ran; only fall back to the finished trace. The
+ * "Still working…" heartbeat belongs to a turn in flight, so a finished reply drops it.
+ */
 export function stepsAfterReply(live: string[], traced: string[]): string[] {
-  return live.length ? live : traced;
+  const done = live.filter(line => !HEARTBEAT_STEP.test(line.trim()));
+  return done.length ? done : traced;
 }
 
 function nextStepsForResult(
@@ -1037,7 +1044,7 @@ export function useAgentThread({
           setApproving(false);
           setPlan(result.status === 'awaiting_approval' ? result : null);
           setTurn(shownTurn);
-          if (keptSteps.length) setSteps(keptSteps);
+          setSteps(keptSteps);
           setNextSteps(suggestions);
           setDownloads(entries);
           if (result.status !== 'awaiting_approval') setAttachments([]);
@@ -1257,7 +1264,7 @@ export function useAgentThread({
           setApproving(false);
           setPlan(result.status === 'awaiting_approval' ? result : null);
           setTurn(result.status === 'awaiting_approval' ? null : result);
-          if (keptSteps.length) setSteps(keptSteps);
+          setSteps(keptSteps);
           setNextSteps(suggestions);
           setDownloads(entries);
           if (result.status !== 'awaiting_approval') setAttachments([]);

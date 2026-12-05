@@ -187,6 +187,8 @@ describe('sources screen', () => {
     expect(fileMark('wave.zsav')).toBe('SAV');
     expect(fileMark('extra.csv')).toBe('CSV');
     expect(fileMark('panel.tsv')).toBe('TSV');
+    for (const name of ['export.tab', 'Export.TXT', 'legacy.dat'])
+      expect(fileMark(name)).toBe('TXT');
   });
 
   it('keeps the parent SAV mark on a raked working version', () => {

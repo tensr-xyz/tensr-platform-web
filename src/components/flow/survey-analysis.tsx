@@ -104,7 +104,17 @@ function useSurveyAnalysis(datasetId: string | undefined, active: boolean) {
     setError('');
     try {
       const out = await runSurveyPass(datasetId, surveyPassBody(form), {
-        onProgress: setProgress,
+        // A job that failed may carry no steps. Keep the last ones seen so the list can show
+        // where the run got to.
+        onProgress: job =>
+          setProgress(previous =>
+            job.status === 'failed' &&
+            !job.current &&
+            !job.partial?.length &&
+            (previous?.current || previous?.partial?.length)
+              ? previous
+              : job
+          ),
       });
       setRun(out);
       return true;
@@ -116,7 +126,23 @@ function useSurveyAnalysis(datasetId: string | undefined, active: boolean) {
     }
   }, [datasetId, form, running]);
 
-  return { proposal, form, setForm, loading, running, run, progress, nQuestions, error, start };
+  // A run that ended without finishing keeps the steps on screen, with the one that was working
+  // marked as not finished, so the user sees how far it got instead of a list that vanishes.
+  const stopped =
+    !running && Boolean(error) && Boolean(progress?.current || progress?.partial?.length);
+  return {
+    proposal,
+    form,
+    setForm,
+    loading,
+    running,
+    run,
+    progress,
+    nQuestions,
+    error,
+    start,
+    stopped,
+  };
 }
 
 function ChipPicker({
@@ -200,10 +226,18 @@ function StepRows({ rows, waiting }: { rows: SurveyStepRow[]; waiting: string })
 }
 
 /** The steps of a run in progress: finished, working now, waiting. */
-function RunningSteps({ include, job }: { include: SurveyPassInclude; job: SurveyPassJob | null }) {
+function RunningSteps({
+  include,
+  job,
+  stopped = false,
+}: {
+  include: SurveyPassInclude;
+  job: SurveyPassJob | null;
+  stopped?: boolean;
+}) {
   return (
-    <div className="survey-steps" aria-busy="true">
-      <StepRows rows={liveStepRows(plannedSteps(include), job)} waiting="Waiting" />
+    <div className="survey-steps" aria-busy={!stopped}>
+      <StepRows rows={liveStepRows(plannedSteps(include), job, stopped)} waiting="Waiting" />
     </div>
   );
 }
@@ -244,7 +278,8 @@ export function SurveyAnalysisChat({
   onAsk: (prompt: string) => void;
 }) {
   const state = useSurveyAnalysis(datasetId, true);
-  const { proposal, form, setForm, loading, running, run, progress, nQuestions, error } = state;
+  const { proposal, form, setForm, loading, running, run, progress, nQuestions, error, stopped } =
+    state;
   const questionChips = chipLabels(proposal, 'questions', form.questions);
   const groupChips = chipLabels(proposal, 'groups', form.groups);
   const lead = surveyReadLine({
@@ -330,7 +365,9 @@ export function SurveyAnalysisChat({
               </>
             ) : (
               <>
-                {running ? <RunningSteps include={form.include} job={progress} /> : null}
+                {running || stopped ? (
+                  <RunningSteps include={form.include} job={progress} stopped={stopped} />
+                ) : null}
                 <div className="survey-run-row">
                   <Button
                     type="button"
@@ -375,7 +412,7 @@ export function SurveyAnalysisDialog({
   onAsk?: (prompt: string) => void;
 }) {
   const state = useSurveyAnalysis(datasetId, open);
-  const { proposal, form, setForm, loading, running, run, progress, error } = state;
+  const { proposal, form, setForm, loading, running, run, progress, error, stopped } = state;
   const questionChips = chipLabels(proposal, 'questions', form.questions);
   const groupChips = chipLabels(proposal, 'groups', form.groups);
   const followUps = run ? surveyFollowUps(run, { groups: form.groups }) : [];
@@ -495,6 +532,9 @@ export function SurveyAnalysisDialog({
               </div>
             </>
           )}
+          {stopped && !running && !run ? (
+            <RunningSteps include={form.include} job={progress} stopped />
+          ) : null}
           {error && proposal ? <p className="survey-error">{error}</p> : null}
         </div>
         <div className="flow-modal-foot survey-dialog-foot">

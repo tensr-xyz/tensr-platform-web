@@ -60,6 +60,17 @@ describe('/api/tensr proxy: agent-loop stream', () => {
   });
 
   it('calls the Function URL and hands each event on before the upstream finishes', async () => {
+    const gapMs = 150;
+    fetchMock.mockImplementation(
+      async () =>
+        new Response(
+          slowSse(['{"type":"tool_start"}', '{"type":"tool_end"}', '{"type":"result"}'], gapMs),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'text/event-stream' },
+          }
+        )
+    );
     const started = Date.now();
     const res = await post(['assistant', 'agent-loop', 'stream']);
 
@@ -81,8 +92,11 @@ describe('/api/tensr proxy: agent-loop stream', () => {
       if (dec.decode(value).includes('data: ')) arrivals.push(Date.now() - started);
     }
     expect(arrivals).toHaveLength(3);
-    expect(arrivals[0]).toBeLessThan(100);
-    expect(arrivals[2] - arrivals[0]).toBeGreaterThanOrEqual(250);
+    // Streaming: the last event is ~two upstream gaps after the first, and the first
+    // arrives well before the last (not one blob when the upstream closes). Absolute
+    // walls like <100ms flake under a loaded Jest worker.
+    expect(arrivals[2]! - arrivals[0]!).toBeGreaterThanOrEqual(2 * gapMs - 50);
+    expect(arrivals[0]!).toBeLessThan(arrivals[2]! - gapMs);
   });
 
   it('sends the v2 stream to the Function URL without buffering', async () => {

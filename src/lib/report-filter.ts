@@ -6,27 +6,35 @@
  * Everything the reader sees here is a label. Codes only travel to the API.
  */
 
+import { plainQuestionLabel } from './question-label';
+
+export { plainQuestionLabel };
+
 export const MAX_REPORT_FILTER_QUESTIONS = 3;
 
 export type ReportFilterAnswer = { value: string; label: string };
 
+/** A rolling window on a date question: the last 3 months, a moving annual total. */
+export type ReportFilterPeriod = { n: number; unit: 'months' | 'quarters' | 'years' };
+
 export type ReportFilterQuestion = {
   column: string;
   label: string;
-  /** The answers kept, in the order the question lists them. */
+  /** The answers kept, in the order the question lists them. Empty for a date question. */
   answers: ReportFilterAnswer[];
+  /** A date question keeps a rolling period instead of answers. It moves with the newest data. */
+  period?: ReportFilterPeriod;
 };
 
 export type ReportFilter = ReportFilterQuestion[];
 
 /** The bit of a filter the API reads: question and answer codes only. */
 export function reportFilterParam(filter: ReportFilter): string {
-  const picks = filter
-    .filter(question => question.column && question.answers.length)
-    .map(question => ({
-      column: question.column,
-      values: question.answers.map(answer => answer.value),
-    }));
+  const picks = activeQuestions(filter).map(question =>
+    question.period
+      ? { column: question.column, period: { n: question.period.n, unit: question.period.unit } }
+      : { column: question.column, values: question.answers.map(answer => answer.value) }
+  );
   return picks.length ? JSON.stringify(picks) : '';
 }
 
@@ -45,9 +53,56 @@ export function isReportFilterActive(filter: ReportFilter | null | undefined): b
   return reportFilterKey(filter) !== '';
 }
 
-/** Questions that still have an answer ticked; a question with none filters nothing. */
+/** Questions that still have an answer ticked or a period set; a question with neither filters nothing. */
 export function activeQuestions(filter: ReportFilter): ReportFilter {
-  return filter.filter(question => question.column && question.answers.length);
+  return filter.filter(
+    question => question.column && (question.period ? true : question.answers.length)
+  );
+}
+
+/** The periods a date question offers. A moving annual total is the last 12 months. */
+export const REPORT_FILTER_PERIODS: { period: ReportFilterPeriod; label: string }[] = [
+  { period: { n: 1, unit: 'months' }, label: 'Last month' },
+  { period: { n: 3, unit: 'months' }, label: 'Last 3 months' },
+  { period: { n: 6, unit: 'months' }, label: 'Last 6 months' },
+  { period: { n: 12, unit: 'months' }, label: 'Last 12 months (MAT)' },
+  { period: { n: 1, unit: 'years' }, label: 'This calendar year' },
+];
+
+export function samePeriod(
+  a: ReportFilterPeriod | undefined,
+  b: ReportFilterPeriod | undefined
+): boolean {
+  return Boolean(a && b && a.n === b.n && a.unit === b.unit);
+}
+
+/** "last 3 months": the words that go in the filter banner. Never a unit code. */
+export function periodText(period: ReportFilterPeriod): string {
+  const known = REPORT_FILTER_PERIODS.find(item => samePeriod(item.period, period));
+  if (known) {
+    const text = known.label.replace(/ \(MAT\)$/, '');
+    return text.charAt(0).toLowerCase() + text.slice(1);
+  }
+  const unit = period.unit.replace(/s$/, '');
+  return period.n === 1 ? `last ${unit}` : `last ${period.n} ${unit}s`;
+}
+
+/** Set or clear the rolling period on a date question. Choosing the same period again clears it. */
+export function togglePeriod(
+  filter: ReportFilter,
+  question: { column: string; label: string },
+  period: ReportFilterPeriod
+): ReportFilter {
+  const existing = filter.find(item => item.column === question.column);
+  if (existing && samePeriod(existing.period, period))
+    return removeQuestion(filter, question.column);
+  if (!existing) {
+    if (filter.length >= MAX_REPORT_FILTER_QUESTIONS) return filter;
+    return [...filter, { column: question.column, label: question.label, answers: [], period }];
+  }
+  return filter.map(item =>
+    item.column === question.column ? { ...item, answers: [], period } : item
+  );
 }
 
 function joinAnswers(answers: ReportFilterAnswer[], shown = 3): string {
@@ -56,11 +111,33 @@ function joinAnswers(answers: ReportFilterAnswer[], shown = 3): string {
   return `${names.slice(0, shown).join(', ')} and ${names.length - shown} more`;
 }
 
-/** "London", "London, Wales · Female": the answers kept, a question at a time. */
+const YES_LIKE = /^(selected|yes|true|ticked|checked|chosen|mentioned)$/i;
+const NO_LIKE = /^(not selected|no|false|unticked|unchecked|not chosen|not mentioned)$/i;
+
+/** An answer that says nothing without its question: "Selected", "Yes", "Not selected". */
+export function isGenericAnswer(label: string): boolean {
+  const text = String(label || '').trim();
+  return YES_LIKE.test(text) || NO_LIKE.test(text);
+}
+
+/**
+ * Who one question keeps. Plain answers stand alone ("London"). A lone "Selected" or
+ * "Yes" is the question itself ("C-suite"); any other answer that is meaningless
+ * alone keeps its question in front of it ("C-suite: Not selected").
+ */
+export function questionKeptText(question: ReportFilterQuestion): string {
+  if (question.period) return periodText(question.period);
+  const name = plainQuestionLabel(question.label);
+  const answers = question.answers;
+  const labels = answers.map(answer => String(answer.label || answer.value || '').trim());
+  if (!labels.some(isGenericAnswer)) return joinAnswers(answers);
+  if (labels.length === 1 && YES_LIKE.test(labels[0]) && name) return name;
+  return name ? `${name}: ${joinAnswers(answers)}` : joinAnswers(answers);
+}
+
+/** "London", "C-suite", "London, Wales · Female": who is kept, a question at a time. */
 export function reportFilterSummary(filter: ReportFilter): string {
-  return activeQuestions(filter)
-    .map(question => joinAnswers(question.answers))
-    .join(' · ');
+  return activeQuestions(filter).map(questionKeptText).join(' · ');
 }
 
 /** "Filtered: London · n = 249". The count is left off until it is known. */
@@ -110,30 +187,38 @@ export function canAddQuestion(filter: ReportFilter): boolean {
   return filter.length < MAX_REPORT_FILTER_QUESTIONS;
 }
 
-/** What a question offers: the API's filters, minus dates (a range is not an answer list). */
+/** What a question offers: its answers, or for a date question the rolling periods. */
 export type ReportFilterChoice = {
   column: string;
   label: string;
   answers: ReportFilterAnswer[];
+  kind?: 'date';
 };
 
 export function reportFilterChoices(options: {
   filters: Array<{ column: string; label: string; type: string; options: ReportFilterAnswer[] }>;
 }): ReportFilterChoice[] {
   return options.filters
-    .filter(item => item.type !== 'date' && item.options.length > 0)
-    .map(item => ({ column: item.column, label: item.label, answers: item.options }));
+    .filter(item => item.type === 'date' || item.options.length > 0)
+    .map(item => ({
+      column: item.column,
+      label: plainQuestionLabel(item.label),
+      answers: item.type === 'date' ? [] : item.options,
+      ...(item.type === 'date' ? { kind: 'date' as const } : {}),
+    }));
 }
 
 /** The same picks in the shape the Responses filter and chart-data count already speak. */
 export function reportFilterAsFlowFilters(
   filter: ReportFilter
 ): { column: string; op: 'is_any_of'; values: string[] }[] {
-  return activeQuestions(filter).map(question => ({
-    column: question.column,
-    op: 'is_any_of' as const,
-    values: question.answers.map(answer => answer.value),
-  }));
+  return activeQuestions(filter)
+    .filter(question => !question.period)
+    .map(question => ({
+      column: question.column,
+      op: 'is_any_of' as const,
+      values: question.answers.map(answer => answer.value),
+    }));
 }
 
 /** The plain sentence behind a failed filtered read: the API's `detail`, else the fallback. */

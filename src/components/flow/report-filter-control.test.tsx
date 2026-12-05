@@ -141,3 +141,44 @@ describe('ReportFilterBanner', () => {
     expect(useReportFilterStore.getState().byDataset.d1).toBeUndefined();
   });
 });
+
+describe('a date question in the report filter', () => {
+  const dateQuestion = [
+    { column: 'c_when', label: 'Interview date', type: 'date', options: [] },
+    ...regionAndAge,
+  ];
+
+  beforeEach(() => {
+    flowJson.mockReset();
+    Element.prototype.scrollIntoView = jest.fn();
+    act(() => useReportFilterStore.setState({ byDataset: {} }));
+  });
+
+  it.each([
+    ['Last month', { n: 1, unit: 'months' }, 'last month'],
+    ['Last 3 months', { n: 3, unit: 'months' }, 'last 3 months'],
+    ['Last 12 months (MAT)', { n: 12, unit: 'months' }, 'last 12 months'],
+  ])('applies %s as a rolling period', async (pick, period, bannerText) => {
+    serve(dateQuestion);
+    act(() =>
+      useReportFilterStore.getState().set('d1', [
+        {
+          column: 'c_when',
+          label: 'Interview date',
+          answers: [],
+          period: { n: 6, unit: 'months' },
+        },
+      ])
+    );
+    render(<ReportFilterControl datasetId="d1" projectId="p1" />);
+    fireEvent.click(screen.getByRole('button', { name: /Filter/ }));
+    expect(await screen.findByText(/same filter moves to its latest months/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: pick }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(useReportFilterStore.getState().byDataset.d1[0].period).toEqual(period);
+    render(<ReportFilterBanner datasetId="d1" />);
+    expect(await screen.findByText(new RegExp(bannerText))).toBeInTheDocument();
+    expect(screen.queryByText(/n = /)).not.toBeInTheDocument();
+    expect(screen.queryByText(/c_when/)).not.toBeInTheDocument();
+  });
+});

@@ -15,6 +15,7 @@ import {
   tabSpecBuildableCount,
   tabSpecChangeLine,
   tabSpecChoices,
+  tabSpecCodeable,
   tabSpecConfidenceLabel,
   tabSpecFileLine,
   tabSpecHeading,
@@ -22,6 +23,7 @@ import {
   tabSpecIsRepeat,
   tabSpecLabelLines,
   tabSpecLabelsToApply,
+  tabSpecNetNotes,
   tabSpecNotCarried,
   tabSpecOpenCount,
   tabSpecPickKey,
@@ -35,6 +37,7 @@ import {
   tabSpecStatusLabel,
   tabSpecSuggestedPicks,
   tabSpecSummaryLine,
+  tabSpecTypedCode,
   type TabSpecBuildResult,
   type TabSpecMatch,
   type TabSpecPicks,
@@ -114,14 +117,100 @@ function TabSpecPicker({
   );
 }
 
+type CodeCheck = { ok?: boolean; readable?: string; error?: string; part?: string };
+
+/**
+ * A base or columns written as DP shorthand, e.g. `Q5(1,2) OR Q2(1-3)`. It is checked against
+ * the file first, says what it reads as in words, and is only used once it reads.
+ */
+function TabSpecCodeField({
+  datasetId,
+  kind,
+  label,
+  value,
+  onChange,
+}: {
+  datasetId?: string;
+  kind: 'base' | 'columns';
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [text, setText] = useState(value);
+  const [checking, setChecking] = useState(false);
+  const [result, setResult] = useState<CodeCheck | null>(null);
+
+  async function check() {
+    const code = text.trim();
+    if (!datasetId || !code) return;
+    setChecking(true);
+    try {
+      const next = await flowJson<CodeCheck>(`/datasets/${datasetId}/tab-spec/code`, {
+        method: 'POST',
+        body: JSON.stringify({ code, kind }),
+      });
+      setResult(next);
+      onChange(next.ok ? code : '');
+    } catch (err) {
+      setResult({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Could not check that code',
+      });
+      onChange('');
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  return (
+    <div className="tab-spec-pick tab-spec-code">
+      <span>{label}</span>
+      <Input
+        aria-label={label}
+        value={text}
+        placeholder="Region(1,2) OR Age >= 35"
+        onChange={event => {
+          setText(event.target.value);
+          setResult(null);
+          if (value) onChange('');
+        }}
+        onKeyDown={event => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            void check();
+          }
+        }}
+      />
+      <Button
+        type="button"
+        className="tab-spec-choose"
+        disabled={!text.trim() || checking}
+        onClick={() => void check()}
+      >
+        {checking ? 'Checking…' : 'Check code'}
+      </Button>
+      {result ? (
+        <p
+          className={result.ok ? 'tab-spec-code-ok' : 'tab-spec-reason'}
+          role={result.ok ? 'status' : 'alert'}
+        >
+          {result.ok ? `Reads as: ${result.readable}` : result.error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 /** Review step for one row: why it needs you, and a picker for each open piece. */
 function TabSpecReview({
   row,
   report,
   picks,
+  datasetId,
   onPick,
   onUseSuggestion,
 }: {
+  datasetId?: string;
   row: TabSpecRow;
   report: TabSpecReport;
   picks: TabSpecPicks;
@@ -129,6 +218,8 @@ function TabSpecReview({
   onUseSuggestion: () => void;
 }) {
   const open = tabSpecPickable(row);
+  const codeable = tabSpecCodeable(row);
+  const typed = tabSpecTypedCode(row, picks);
   const suggestions = tabSpecSuggestedPicks(row);
   const reasons = [row.refusal, ...(row.warnings || [])].filter(
     (item, position, all) =>
@@ -173,6 +264,24 @@ function TabSpecReview({
           />
         );
       })}
+      {codeable.base ? (
+        <TabSpecCodeField
+          datasetId={datasetId}
+          kind="base"
+          label="Base as code"
+          value={typed.base_text || ''}
+          onChange={value => onPick(tabSpecPickKey(row.index, 'base_code', 0), value)}
+        />
+      ) : null}
+      {codeable.banner ? (
+        <TabSpecCodeField
+          datasetId={datasetId}
+          kind="columns"
+          label="Columns as code"
+          value={typed.banner_text || ''}
+          onChange={value => onPick(tabSpecPickKey(row.index, 'banner_code', 0), value)}
+        />
+      ) : null}
       {Object.keys(suggestions).length ? (
         <Button type="button" className="tab-spec-choose" onClick={onUseSuggestion}>
           Use the suggestion
@@ -218,6 +327,8 @@ export function TabSpecDialog({
   const [saved, setSaved] = useState<TabSpecSavedPlan | null>(null);
   const [planFile, setPlanFile] = useState<{ name: string; content: string } | null>(null);
   const [useLabels, setUseLabels] = useState(true);
+  const [exportBook, setExportBook] = useState(false);
+  const [progress, setProgress] = useState('');
 
   const buildable = tabSpecBuildableCount(report, picks);
   const needs = tabSpecOpenCount(report, picks);
@@ -326,12 +437,39 @@ export function TabSpecDialog({
           choices: tabSpecChoices(report, picks),
         }),
       });
-      onBuilt?.(applyLabels ? { ...result, labels_applied: labelCount } : result);
+      let bookFile = '';
+      const builtIds = (result.built || []).map(item => String(item.spec_id || '')).filter(Boolean);
+      if (exportBook && builtIds.length) {
+        try {
+          // The banner book is just these tables, in the order the plan lists them.
+          const { bannerBookFromTables, bannerBookFileStem } =
+            await import('@/components/flow/export-dialog');
+          const ready = await bannerBookFromTables(
+            targetId,
+            bannerBookFileStem(planFile?.name?.replace(/\.[^.]+$/, '') || report.filename),
+            { specIds: builtIds, onProgress: setProgress }
+          );
+          bookFile = ready.filename;
+        } catch (err) {
+          // The tables are saved; say the book did not build rather than losing them.
+          setError(
+            `The tables were built, but the banner book was not: ${
+              err instanceof Error ? err.message : 'try again from Export'
+            }`
+          );
+        }
+      }
+      onBuilt?.({
+        ...result,
+        ...(applyLabels ? { labels_applied: labelCount } : {}),
+        ...(bookFile ? { banner_book_file: bookFile } : {}),
+      });
       onOpenChange(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not build those tables');
     } finally {
       setBuilding(false);
+      setProgress('');
     }
   }
 
@@ -346,6 +484,7 @@ export function TabSpecDialog({
           setReviewOnly(false);
           setPicks({});
           setPlanFile(null);
+          setExportBook(false);
         }
         onOpenChange(next);
       }}
@@ -462,6 +601,7 @@ export function TabSpecDialog({
                       row={row}
                       report={report}
                       picks={picks}
+                      datasetId={datasetId}
                       onPick={(key, value) =>
                         setPicks(current => {
                           const next = { ...current };
@@ -506,6 +646,15 @@ export function TabSpecDialog({
                 </div>
               ) : null}
 
+              {tabSpecNetNotes(report).length ? (
+                <div className="tab-spec-not-carried" role="note">
+                  <strong>Nets not added</strong>
+                  {tabSpecNetNotes(report).map((line, position) => (
+                    <span key={`${position}-${line}`}>{line}</span>
+                  ))}
+                </div>
+              ) : null}
+
               {(report.ignored_columns || []).length ? (
                 <p className="tab-spec-reason">
                   Not read from the plan: {(report.ignored_columns || []).join(', ')}.
@@ -528,6 +677,22 @@ export function TabSpecDialog({
               <p id="tab-spec-summary" className="tab-spec-summary">
                 {liveSummary(report, buildable, needs)}
               </p>
+
+              {buildable > 0 ? (
+                <label className="tab-spec-labels-use">
+                  <Checkbox
+                    checked={exportBook}
+                    disabled={building}
+                    onCheckedChange={checked => setExportBook(checked === true)}
+                  />
+                  <span>Also build the banner book (Excel) from these tables</span>
+                </label>
+              ) : null}
+              {building && progress ? (
+                <p className="tab-spec-reason" role="status">
+                  {progress}
+                </p>
+              ) : null}
             </>
           ) : null}
         </div>

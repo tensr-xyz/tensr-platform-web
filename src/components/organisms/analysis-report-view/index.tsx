@@ -6,7 +6,9 @@ import type {
   AnalysisReport,
   AnalysisReportTable,
   AnalysisReportBlock,
+  AnalysisReportChart,
 } from '@/lib/analysis-report-types';
+import { dedupeSameFigures } from '@/lib/flow-result-charts';
 import {
   activateRelatedAnalysisTab,
   relatedLinkDisplayLabel,
@@ -996,25 +998,28 @@ export function AnalysisReportView({
               </ReportSection>
             ) : null}
 
-            {(report.charts?.length ? report.charts : report.chart ? [report.chart] : []).map(
-              (ch, i) =>
-                ch ? (
-                  <ReportSection
-                    key={`chart-${i}`}
-                    sectionId={`chart-${i}`}
-                    label={ch.title || 'Chart'}
-                  >
-                    <ReportChartCard
-                      chart={ch}
-                      onAnnotate={
-                        onAnnotateChart
-                          ? () => onAnnotateChart(`chart-${i}`, ch.title || 'Chart')
-                          : undefined
-                      }
-                      onExportError={msg => flash(msg)}
-                    />
-                  </ReportSection>
-                ) : null
+            {dedupeSameFigures(
+              (report.charts?.length ? report.charts : report.chart ? [report.chart] : []).filter(
+                (ch): ch is AnalysisReportChart => Boolean(ch)
+              )
+            ).map((ch, i) =>
+              ch ? (
+                <ReportSection
+                  key={`chart-${i}`}
+                  sectionId={`chart-${i}`}
+                  label={ch.title || 'Chart'}
+                >
+                  <ReportChartCard
+                    chart={ch}
+                    onAnnotate={
+                      onAnnotateChart
+                        ? () => onAnnotateChart(`chart-${i}`, ch.title || 'Chart')
+                        : undefined
+                    }
+                    onExportError={msg => flash(msg)}
+                  />
+                </ReportSection>
+              ) : null
             )}
 
             {(shown.tables.length ? [] : (report.spss_blocks ?? [])).map((t, i) => (

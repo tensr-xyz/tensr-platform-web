@@ -14,6 +14,7 @@ import {
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   IMAGE_FILE_TYPES,
   frameForPicture,
@@ -25,6 +26,7 @@ import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { OUTPUT_LANGUAGES, localiseGrid, localiseLabel } from '@/lib/output-labels';
+import { savedTableOptions } from '@/lib/report-table-options';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -33,6 +35,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/rest';
 import { flowJson } from '@/lib/flow-api';
+import { rewriteCommentaryFromTables } from '@/lib/live-text-rewrite';
 import { bookFromRunTable } from '@/lib/run-table-book';
 import {
   useDatasetTableList,
@@ -71,6 +74,9 @@ import {
   insertShape,
   insertTable,
   insertTextBox,
+  bindCommentary,
+  commentaryToRewrite,
+  ensureAutoBaseLines,
   liveTextSignature,
   liveTextSpecIds,
   liveValueFromLabel,
@@ -79,8 +85,12 @@ import {
   mergeTableRowsIntoNet,
   moveObject,
   normalizeReportDocument,
+  hrefOfRange,
   pageHref,
   pasteObjects,
+  replaceRunsText,
+  runsForText,
+  setRunsHref,
   renameTableRow,
   reorderTableRows,
   refreshLiveText,
@@ -92,6 +102,7 @@ import {
   sendToBack,
   setDefaultLabels,
   setOutputLanguage,
+  setPageFooter,
   setTableOutputLanguage,
   tableOutputLanguage,
   setDocumentTheme,
@@ -283,34 +294,39 @@ function objectPlainText(obj: ReportObject): string {
   return obj.text;
 }
 
+/** The words of a text box a link applies to: a range typed over, or the whole box. */
+type TextRange = { id: string; start: number; end: number };
+
 function withObjectHref(
   document: ReportDocument,
   pageId: string,
   objectId: string,
-  href: string | null
+  href: string | null,
+  range?: { start: number; end: number } | null
 ): ReportDocument {
   const page = document.pages.find(item => item.id === pageId);
   const obj = page?.objects.find(item => item.id === objectId);
   if (!obj) return document;
   const text = objectPlainText(obj) || 'Link';
-  const style = obj.textStyle;
+  const base = runsForText(text, obj.runs, obj.textStyle);
+  const whole = { start: 0, end: text.length };
+  const target = range && range.end > range.start ? range : whole;
   return setObjectText(document, pageId, objectId, {
     text,
-    runs: [
-      {
-        text,
-        bold: style.bold,
-        italic: style.italic,
-        underline: style.underline,
-        strikethrough: style.strikethrough,
-        color: style.color,
-        fontFamily: style.fontFamily,
-        fontSizePt: style.fontSizePt,
-        href: href || null,
-        binding: null,
-      },
-    ],
+    runs: setRunsHref(base, target.start, target.end, href),
   });
+}
+
+/** The link on the selected words, or on the box when no words are selected. */
+function linkForTarget(obj: ReportObject, range: TextRange | null): string {
+  if (range && range.id === obj.id && range.end > range.start) {
+    return hrefOfRange(
+      runsForText(objectPlainText(obj), obj.runs, obj.textStyle),
+      range.start,
+      range.end
+    );
+  }
+  return objectHref(obj);
 }
 
 function objectHref(obj: ReportObject): string {
@@ -1297,6 +1313,7 @@ function InlineTextEditor({
   seed,
   onDone,
   onCancel,
+  onRange,
 }: {
   obj: ReportObject;
   frame: ReportFrame;
@@ -1304,6 +1321,8 @@ function InlineTextEditor({
   seed: string | null;
   onDone: (text: string) => void;
   onCancel: () => void;
+  /** The words currently selected in the box, so a link can go on just those. */
+  onRange?: (start: number, end: number) => void;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const finished = useRef(false);
@@ -1349,7 +1368,13 @@ function InlineTextEditor({
         textAlign: style.align,
         lineHeight: String(style.lineSpacing),
       }}
-      onChange={event => setValue(event.target.value)}
+      onChange={event => {
+        setValue(event.target.value);
+        onRange?.(event.target.selectionStart, event.target.selectionEnd);
+      }}
+      onSelect={event =>
+        onRange?.(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
+      }
       onBlur={event => finish(event.currentTarget.value)}
       onKeyDown={event => {
         event.stopPropagation();
@@ -1417,7 +1442,11 @@ function CanvasObjectView({
   const listPrefix =
     style.listStyle === 'bullet' ? '• ' : style.listStyle === 'number' ? '1. ' : '';
   const indent = Math.max(0, style.listIndent) * 16;
-  const linked = obj.kind === 'text' && Boolean(objectHref(obj));
+  const linked =
+    obj.kind === 'text' &&
+    obj.runs.length > 0 &&
+    obj.runs.every(run => Boolean(run.href) || !run.text);
+  const partlyLinked = obj.kind === 'text' && !linked && obj.runs.some(run => Boolean(run.href));
   const deco = [
     style.underline || linked ? 'underline' : '',
     style.strikethrough ? 'line-through' : '',
@@ -1426,6 +1455,7 @@ function CanvasObjectView({
     .join(' ');
   const isText = obj.kind === 'text';
   const hasRunBindings = obj.runs.some(run => run.binding);
+  const hasRunLinks = partlyLinked;
   return (
     <Button
       type="button"
@@ -1434,7 +1464,7 @@ function CanvasObjectView({
       data-selected={selected}
       data-paint={paintArmed}
       data-live={binding ? binding.kind : undefined}
-      data-linked={linked ? 'true' : undefined}
+      data-linked={linked || partlyLinked ? 'true' : undefined}
       data-stale={binding?.stale ? 'true' : undefined}
       style={{
         left: `${box.x * 100}%`,
@@ -1477,7 +1507,7 @@ function CanvasObjectView({
       {obj.kind === 'text' && editing ? null : obj.kind === 'text' ? (
         <span>
           {listPrefix}
-          {hasRunBindings ? (
+          {hasRunBindings || hasRunLinks ? (
             obj.runs.map((run, index) =>
               run.binding ? (
                 <span
@@ -1488,7 +1518,13 @@ function CanvasObjectView({
                   {run.text || '—'}
                 </span>
               ) : (
-                <span key={`${obj.id}-run-${index}`}>{run.text}</span>
+                <span
+                  key={`${obj.id}-run-${index}`}
+                  data-link={run.href ? 'true' : undefined}
+                  style={run.href ? { textDecoration: 'underline' } : undefined}
+                >
+                  {run.text}
+                </span>
               )
             )
           ) : binding ? (
@@ -1598,6 +1634,8 @@ export function ReportEditor({
   const [paintSourceId, setPaintSourceId] = useState<string | null>(null);
   const [linkDraft, setLinkDraft] = useState('');
   const [linkPageId, setLinkPageId] = useState('');
+  /** Words selected inside the text box last typed into; a link goes on just these. */
+  const [textRange, setTextRange] = useState<TextRange | null>(null);
   const [editCells, setEditCells] = useState(false);
   const [addingRule, setAddingRule] = useState(false);
   const [rowDraft, setRowDraft] = useState('');
@@ -1627,6 +1665,8 @@ export function ReportEditor({
   const dirtyRef = useRef(false);
   const editSeq = useRef(0);
   const flushSave = useRef<(() => void) | null>(null);
+  /** Own PUT just settled the cache; boot must not rematerialize and re-run live-text effects. */
+  const skipBootFromOwnSave = useRef(false);
 
   const page = useMemo(
     () => document.pages.find(item => item.id === pageId) || document.pages[0] || null,
@@ -1657,6 +1697,9 @@ export function ReportEditor({
             // Only the newest save may settle the cache; an older one is already out of date.
             if (seq !== editSeq.current) return;
             dirtyRef.current = false;
+            // The editor already holds this document. Rematerializing from the cache
+            // re-runs live-text / auto-base-line effects and stalls the suite under load.
+            skipBootFromOwnSave.current = true;
             queryClient.setQueryData(key, payload);
             setSaveNote('Saved');
           })
@@ -1728,6 +1771,63 @@ export function ReportEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the book versions, not their identity
   }, [liveBooksKey, document, phase, liveSpecIds, reportFilterParam]);
 
+  // With the report-wide base line on, a table added later gets its base line too.
+  useEffect(() => {
+    if (phase !== 'ready' || !document.pageFooter.baseLine) return;
+    const ensured = ensureAutoBaseLines(document);
+    if (
+      ensured.pages.some(
+        (item, index) => item.objects.length !== document.pages[index]?.objects.length
+      )
+    ) {
+      commit(ensured);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the document only
+  }, [document, phase]);
+
+  // Commentary set to follow its table rewrites itself once its numbers change. Under a
+  // report filter the numbers shown are for looking at only, so nothing is rewritten.
+  const [rewriting, setRewriting] = useState(false);
+  const [rewriteNote, setRewriteNote] = useState('');
+  const autoTried = useRef(new Set<string>());
+  const rewriteCommentary = useCallback(
+    async (items: Array<{ page_id: string; object_id: string }>) => {
+      if (!datasetId || !items.length) return;
+      setRewriting(true);
+      setRewriteNote('');
+      try {
+        const result = await rewriteCommentaryFromTables(datasetId, document, items);
+        if (result.rewritten) {
+          commit(result.document);
+          setRewriteNote(
+            result.rewritten === 1
+              ? 'Commentary rewritten from the current numbers.'
+              : `${result.rewritten} commentary boxes rewritten from the current numbers.`
+          );
+        } else {
+          setRewriteNote('The table has no shares to cite, so your wording was kept.');
+        }
+      } catch {
+        setRewriteNote('Could not rewrite the commentary. Your wording was kept.');
+      } finally {
+        setRewriting(false);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- commit is stable enough per render
+    [datasetId, document]
+  );
+  useEffect(() => {
+    if (phase !== 'ready' || reportFilterParam || rewriting) return;
+    const todo = commentaryToRewrite(document, { autoOnly: true }).filter(item => {
+      const key = `${item.page_id}:${item.object_id}:${liveBooksKey}`;
+      if (autoTried.current.has(key)) return false;
+      autoTried.current.add(key);
+      return true;
+    });
+    if (todo.length) void rewriteCommentary(todo);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the document and the table versions
+  }, [document, phase, reportFilterParam, liveBooksKey]);
+
   // Leaving Slides inside the save delay must not lose the last edit.
   useEffect(
     () => () => {
@@ -1746,10 +1846,16 @@ export function ReportEditor({
     // A background read of the saved copy must never overwrite edits made here that are
     // still waiting to save, or being saved. The save settles the cache itself.
     if (sameBoot && dirtyRef.current) return;
+    if (sameBoot && skipBootFromOwnSave.current) {
+      skipBootFromOwnSave.current = false;
+      setPhase('ready');
+      return;
+    }
     if (!sameBoot) {
       if (saveTimer.current) clearTimeout(saveTimer.current);
       saveTimer.current = null;
       dirtyRef.current = false;
+      skipBootFromOwnSave.current = false;
     }
     skipSave.current = true;
     const stored = storedDocument.data;
@@ -1834,7 +1940,7 @@ export function ReportEditor({
       setLinkPageId('');
       return;
     }
-    const href = objectHref(selected);
+    const href = linkForTarget(selected, textRange);
     const resolved = resolveTextHref(href);
     if (resolved?.kind === 'page') {
       setLinkPageId(resolved.pageId);
@@ -1843,7 +1949,7 @@ export function ReportEditor({
       setLinkPageId('');
       setLinkDraft(resolved?.kind === 'url' ? resolved.url : '');
     }
-  }, [selected]);
+  }, [selected, textRange]);
 
   const patchStyle = (patch: Partial<TextBoxStyle>) => {
     if (!page || !selected) return;
@@ -1870,24 +1976,8 @@ export function ReportEditor({
         : (selectedTableBook.data as Record<string, unknown> | undefined),
     [selectedRunId, selectedRunTable.data, selectedTableBook.data]
   );
-  const tableList = useDatasetTableList(datasetId);
-  const sourceOptions = useMemo(() => {
-    const seen = new Set<string>();
-    const out: { value: string; label: string }[] = [];
-    for (const spec of tableList.data?.specs || []) {
-      if (!spec || typeof spec !== 'object') continue;
-      const id = String(spec.spec_id || spec.id || '').trim();
-      if (!id || seen.has(id) || spec.hidden || spec.parked) continue;
-      seen.add(id);
-      const number = Number(spec.number);
-      const name = String(spec.label || spec.name || '').trim() || 'Untitled table';
-      out.push({
-        value: id,
-        label: Number.isFinite(number) && number > 0 ? `T${number} · ${name}` : name,
-      });
-    }
-    return out;
-  }, [tableList.data]);
+  const tableList = useDatasetTableList(datasetId, { acrossVersions: true });
+  const sourceOptions = useMemo(() => savedTableOptions(tableList.data?.specs), [tableList.data]);
   const selectedLive = selected?.kind === 'text' ? objectBinding(selected) : null;
   const pageTables = useMemo(
     () => (page?.objects || []).filter(obj => obj.kind === 'table'),
@@ -1913,6 +2003,7 @@ export function ReportEditor({
     const target = page?.objects.find(item => item.id === objectId);
     if (!canEditTextInPlace(target)) return;
     setSelectedId(objectId);
+    setTextRange(null);
     setEditing({ id: objectId, seed });
   };
 
@@ -1922,7 +2013,14 @@ export function ReportEditor({
     if (!current || !page) return;
     const target = page.objects.find(item => item.id === current.id);
     if (!target || text === objectPlainText(target)) return;
-    commit(setObjectText(document, page.id, current.id, { text }));
+    commit(
+      setObjectText(
+        document,
+        page.id,
+        current.id,
+        target.runs.length ? { text, runs: replaceRunsText(target.runs, text) } : { text }
+      )
+    );
   };
 
   const selectObject = (objectId: string) => {
@@ -1934,6 +2032,7 @@ export function ReportEditor({
       return;
     }
     setSelectedId(objectId);
+    setTextRange(prev => (prev && prev.id === objectId ? prev : null));
     setSelectedRowIds([]);
     setAddingRule(false);
     setInspectorTab('page');
@@ -2448,9 +2547,23 @@ export function ReportEditor({
     setRowMenu(null);
   };
 
+  const linkScopeNote = (() => {
+    if (!selected || selected.kind !== 'text') return '';
+    if (!textRange || textRange.id !== selected.id || textRange.end <= textRange.start) {
+      return 'The link covers the whole text box. Select words in the box to link only those.';
+    }
+    const words = objectPlainText(selected).slice(textRange.start, textRange.end).trim();
+    const shown = words.length > 40 ? `${words.slice(0, 39)}…` : words;
+    return `The link covers only the selected words: “${shown}”.`;
+  })();
+
   const applyLink = (href: string | null) => {
     if (!page || !selected || selected.kind !== 'text') return;
-    commit(withObjectHref(document, page.id, selected.id, href));
+    const range = textRange && textRange.id === selected.id ? textRange : null;
+    // Leaving the field untouched is not a change; it must not strip a link.
+    if ((href || '') === linkForTarget(selected, range)) return;
+    commit(withObjectHref(document, page.id, selected.id, href, range));
+    setTextRange(null);
   };
 
   /* ---------------------------------------------------------- layout tools */
@@ -3235,7 +3348,7 @@ export function ReportEditor({
             <Button
               type="button"
               className="report-editor-chip quiet"
-              data-active={Boolean(selected && objectHref(selected))}
+              data-active={Boolean(selected && linkForTarget(selected, textRange))}
               aria-label="Hyperlink"
               disabled={!selected || selected.kind !== 'text'}
             >
@@ -3243,6 +3356,9 @@ export function ReportEditor({
             </Button>
           </PopoverTrigger>
           <PopoverContent align="start" className="report-image-popover">
+            <p className="report-editor-live-note" data-testid="report-link-scope">
+              {linkScopeNote}
+            </p>
             <label className="report-editor-field">
               <span>Web address</span>
               <Input
@@ -3288,7 +3404,7 @@ export function ReportEditor({
               >
                 Apply link
               </Button>
-              {selected && objectHref(selected) ? (
+              {selected && linkForTarget(selected, textRange) ? (
                 <Button
                   type="button"
                   className="flow-btn"
@@ -3758,6 +3874,7 @@ export function ReportEditor({
                     seed={editing.seed}
                     onDone={finishEditing}
                     onCancel={() => setEditing(null)}
+                    onRange={(start, end) => setTextRange({ id: editingObject.id, start, end })}
                   />
                 ) : null}
                 {selectedObjects.length === 1 && selectedObjects[0] ? (
@@ -4250,6 +4367,95 @@ export function ReportEditor({
                 </>
               ) : null}
             </>
+          ) : selectedLive?.kind === 'commentary' && selected?.kind === 'text' ? (
+            <>
+              <h3>Commentary</h3>
+              <label className="report-editor-field">
+                <span>Written from</span>
+                <ChoiceSelect
+                  className="report-editor-select"
+                  aria-label="Commentary table"
+                  value={selectedLive.sourceObjectId || ''}
+                  onValueChange={nextId => {
+                    if (!page) return;
+                    commit(
+                      bindCommentary(document, page.id, selected.id, {
+                        sourceObjectId: nextId || null,
+                        auto: selectedLive.auto,
+                      })
+                    );
+                  }}
+                  options={[
+                    { value: '', label: 'Not linked to a table' },
+                    ...pageTables.map((table, index) => ({
+                      value: table.id,
+                      label: tableSourceLabel(table, index, page?.title || ''),
+                    })),
+                  ]}
+                />
+              </label>
+              {selectedLive.stale ? (
+                <p
+                  className="report-editor-live-flag"
+                  role="status"
+                  data-reason={selectedLive.reason}
+                >
+                  {liveValueReasonText(selectedLive)}
+                  {selectedLive.reason === 'numbers_changed'
+                    ? ' Rewrite it from the current numbers, or keep your wording.'
+                    : ' Re-link it to a table on this page, or keep your wording.'}
+                </p>
+              ) : (
+                <p className="report-editor-live-note">
+                  This commentary matches the table. If the table&apos;s numbers change, it is
+                  flagged here.
+                </p>
+              )}
+              {selectedLive.stale && selectedLive.reason === 'numbers_changed' ? (
+                <Button
+                  type="button"
+                  className="flow-btn primary"
+                  disabled={rewriting || Boolean(reportFilterParam)}
+                  onClick={() =>
+                    page && void rewriteCommentary([{ page_id: page.id, object_id: selected.id }])
+                  }
+                >
+                  {rewriting ? 'Rewriting' : 'Rewrite from current numbers'}
+                </Button>
+              ) : null}
+              {reportFilterParam && selectedLive.stale ? (
+                <p className="report-editor-live-note">
+                  Clear the report filter to rewrite. The numbers shown are for the kept
+                  respondents.
+                </p>
+              ) : null}
+              <label className="report-editor-check">
+                <Checkbox
+                  checked={selectedLive.auto}
+                  onCheckedChange={checked => {
+                    if (!page) return;
+                    commit(
+                      bindCommentary(document, page.id, selected.id, {
+                        sourceObjectId: selectedLive.sourceObjectId,
+                        auto: checked === true,
+                      })
+                    );
+                  }}
+                />
+                <span>Rewrite by itself when the table changes</span>
+              </label>
+              {rewriteNote ? <p className="report-editor-live-note">{rewriteNote}</p> : null}
+              <Button
+                type="button"
+                className="flow-btn linkish"
+                onClick={() =>
+                  page &&
+                  commit(bindCommentary(document, page.id, selected.id, { sourceObjectId: null }))
+                }
+              >
+                Unlink from table
+              </Button>
+            </>
           ) : selectedLive && selected?.kind === 'text' ? (
             <>
               <h3>Live value</h3>
@@ -4414,7 +4620,40 @@ export function ReportEditor({
                   }}
                 />
               </label>
+              {pageTables.length ? (
+                <>
+                  <h3>Commentary</h3>
+                  <label className="report-editor-field">
+                    <span>Written from</span>
+                    <ChoiceSelect
+                      className="report-editor-select"
+                      aria-label="Commentary table"
+                      value=""
+                      onValueChange={nextId => {
+                        if (!page || !nextId) return;
+                        commit(
+                          bindCommentary(document, page.id, selected.id, {
+                            sourceObjectId: nextId,
+                          })
+                        );
+                      }}
+                      options={[
+                        { value: '', label: 'Not linked to a table' },
+                        ...pageTables.map((table, index) => ({
+                          value: table.id,
+                          label: tableSourceLabel(table, index, page?.title || ''),
+                        })),
+                      ]}
+                    />
+                  </label>
+                  <p className="report-editor-live-note">
+                    Link this text to its table and it is flagged when the table&apos;s numbers
+                    change.
+                  </p>
+                </>
+              ) : null}
               <h3>Hyperlink</h3>
+              <p className="report-editor-live-note">{linkScopeNote}</p>
               <label className="report-editor-field">
                 <span>Web address</span>
                 <Input
@@ -4448,7 +4687,7 @@ export function ReportEditor({
                   ]}
                 />
               </label>
-              {objectHref(selected) ? (
+              {linkForTarget(selected, textRange) ? (
                 <Button
                   type="button"
                   className="flow-btn"
@@ -4613,6 +4852,30 @@ export function ReportEditor({
                   No saved tables yet. Save one in Tables and it appears here.
                 </p>
               )}
+              <div className="report-editor-divider" />
+              <h3>Every page</h3>
+              <label className="report-editor-check">
+                <Checkbox
+                  checked={document.pageFooter.baseLine}
+                  onCheckedChange={checked =>
+                    commit(setPageFooter(document, { baseLine: checked === true }))
+                  }
+                />
+                <span>Base line under each table</span>
+              </label>
+              <label className="report-editor-check">
+                <Checkbox
+                  checked={document.pageFooter.pageNumbers}
+                  onCheckedChange={checked =>
+                    commit(setPageFooter(document, { pageNumbers: checked === true }))
+                  }
+                />
+                <span>Page numbers on export</span>
+              </label>
+              <p className="report-editor-live-note">
+                The base line follows each table&apos;s base. Page numbers count the pages that are
+                exported.
+              </p>
               <div className="report-editor-divider" />
               <h3>Default labels</h3>
               <p className="flow-muted">Rename NET and Total everywhere in this report.</p>

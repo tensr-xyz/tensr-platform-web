@@ -107,6 +107,8 @@ export type AnalysisReportChart =
         /** Colour + legend category (cluster / segment). */
         group?: string;
         weight?: number;
+        /** The reader's own groups: always named on the map, nudged clear of others, never left off. */
+        always_label?: boolean;
       }[];
       point_size?: 'weight';
       /** Name every point (collision-aware) even when points also carry a legend group. */

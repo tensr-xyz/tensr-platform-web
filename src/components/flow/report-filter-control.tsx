@@ -12,12 +12,17 @@ import {
   activeQuestions,
   canAddQuestion,
   isReportFilterActive,
+  plainQuestionLabel,
+  REPORT_FILTER_PERIODS,
   removeQuestion,
   reportFilterAsFlowFilters,
+  reportFilterParam,
   reportFilterBanner,
   reportFilterChoices,
   reportFilterOfTotal,
+  samePeriod,
   toggleAnswer,
+  togglePeriod,
   type ReportFilter,
   type ReportFilterChoice,
 } from '@/lib/report-filter';
@@ -47,9 +52,12 @@ async function fetchFilterBase(
 /** Who the filter keeps, counted once per change. Null while counting or when it fails. */
 export function useReportFilterBase(datasetId: string | null | undefined, filter: ReportFilter) {
   const key = JSON.stringify(reportFilterAsFlowFilters(filter));
+  const hasPeriod = filter.some(question => question.period);
   const [base, setBase] = useState<{ key: string; n: number; total: number } | null>(null);
   useEffect(() => {
-    if (!datasetId || !isReportFilterActive(filter)) return;
+    // A rolling period is worked out on the server from the newest date, so the people it
+    // keeps cannot be counted from the answers alone: leave the count off rather than guess.
+    if (!datasetId || !isReportFilterActive(filter) || hasPeriod) return;
     let live = true;
     void fetchFilterBase(datasetId, filter)
       .then(result => {
@@ -62,8 +70,8 @@ export function useReportFilterBase(datasetId: string | null | undefined, filter
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the picks
-  }, [datasetId, key]);
-  return base && base.key === key ? base : null;
+  }, [datasetId, key, hasPeriod]);
+  return !hasPeriod && base && base.key === key ? base : null;
 }
 
 /** Paper "TEN-152 · Report filter": pick questions and answers; every table re-runs. */
@@ -110,11 +118,9 @@ export function ReportFilterControl({
     active.length === 0
       ? 'Filter'
       : active.length === 1
-        ? `Filter · ${active[0].label}`
+        ? `Filter · ${plainQuestionLabel(active[0].label)}`
         : `Filter · ${active.length} questions`;
-  const dirty =
-    JSON.stringify(reportFilterAsFlowFilters(draft)) !==
-    JSON.stringify(reportFilterAsFlowFilters(filter));
+  const dirty = reportFilterParam(draft) !== reportFilterParam(filter);
 
   return (
     <Popover
@@ -136,8 +142,8 @@ export function ReportFilterControl({
         <div className="report-filter-head">
           <strong>Filter respondents</strong>
           <p>
-            Pick up to {MAX_REPORT_FILTER_QUESTIONS} questions and the answers to keep. Every table
-            and chart in this report re-runs on those people.
+            Pick up to {MAX_REPORT_FILTER_QUESTIONS} questions and the answers or dates to keep.
+            Every table and chart in this report re-runs on those people.
           </p>
         </div>
         {!choices && !error ? (
@@ -179,6 +185,25 @@ export function ReportFilterControl({
                     </Button>
                   </div>
                   <div className="report-filter-answers" role="group" aria-label={choice.label}>
+                    {choice.kind === 'date'
+                      ? REPORT_FILTER_PERIODS.map(({ period, label }) => {
+                          const on = samePeriod(kept?.period, period);
+                          return (
+                            <Button
+                              key={label}
+                              type="button"
+                              className="report-filter-answer"
+                              aria-pressed={on}
+                              data-on={on}
+                              onClick={() =>
+                                setDraft(current => togglePeriod(current, choice, period))
+                              }
+                            >
+                              {label}
+                            </Button>
+                          );
+                        })
+                      : null}
                     {choice.answers.map(answer => {
                       const on = Boolean(kept?.answers.some(item => item.value === answer.value));
                       return (
@@ -201,6 +226,12 @@ export function ReportFilterControl({
                       );
                     })}
                   </div>
+                  {choice.kind === 'date' ? (
+                    <p className="report-filter-hint">
+                      Rolls forward: when a new file replaces this one, the same filter moves to its
+                      latest months.
+                    </p>
+                  ) : null}
                 </div>
               );
             })}

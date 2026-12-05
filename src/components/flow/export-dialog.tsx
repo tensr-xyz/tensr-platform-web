@@ -32,6 +32,7 @@ import { downloadExport } from '@/components/flow/survey-screens';
 import { exportDatasetSavAndSps } from '@/lib/dataset-data-export';
 import { flowJson } from '@/lib/flow-api';
 import { fetchDatasetMetadata, useOptionalQueryClient } from '@/hooks/api/use-project-data';
+import { fetchDatasetSchemaCounts } from '@/lib/dataset-schema-fetch';
 import {
   isIdColumn,
   isInternalColumn,
@@ -1066,10 +1067,7 @@ export function ExportDialog({
         }
       });
     void Promise.all([
-      flowJson<{ n_rows?: number; n_cols?: number }>(`/datasets/${datasetId}/schema`).catch(() => ({
-        n_rows: 0,
-        n_cols: 0,
-      })),
+      fetchDatasetSchemaCounts(datasetId),
       fetchDatasetMetadata<{
         columns?: {
           name?: string;

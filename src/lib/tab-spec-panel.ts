@@ -31,6 +31,10 @@ export type TabSpecMatch = {
 export type TabSpecChoice = {
   stub_columns?: string[];
   banner_columns?: string[];
+  /** Base typed as code and checked against the file, in place of the plan's words. */
+  base_text?: string;
+  /** Columns typed as code and checked against the file. */
+  banner_text?: string;
 };
 
 export type TabSpecChange = {
@@ -52,6 +56,7 @@ export type TabSpecRow = {
   stub_column?: string | null;
   banner_columns?: string[];
   refusal?: TabSpecRefusal | null;
+  refusals?: TabSpecRefusal[];
   warnings?: TabSpecRefusal[];
   spec_body?: Record<string, unknown> | null;
   /** Number of the earlier row this one repeats. A repeat is built once, through that row. */
@@ -115,6 +120,8 @@ export type TabSpecBuildResult = {
   /** How many question and answer labels were saved as a new version before building. */
   labels_applied?: number;
   built?: Array<{ index?: number; title?: string; spec_id?: string }>;
+  /** The Excel banner book made from the built tables, when it was asked for. */
+  banner_book_file?: string;
   skipped?: Array<{ index?: number; title?: string; reason?: string }>;
 };
 
@@ -208,7 +215,11 @@ export type TabSpecPicks = Record<string, string>;
 /** The "no columns" choice in a banner picker. */
 export const TAB_SPEC_TOTAL_ONLY = '__total__';
 
-export function tabSpecPickKey(index: number, kind: 'stub' | 'banner', position: number): string {
+export function tabSpecPickKey(
+  index: number,
+  kind: 'stub' | 'banner' | 'base_code' | 'banner_code',
+  position: number
+): string {
   return `${index}:${kind}:${position}`;
 }
 
@@ -238,11 +249,47 @@ export function tabSpecPickable(row: TabSpecRow): { stub: number[]; banner: numb
   };
 }
 
+const BASE_CODE_REASONS = new Set(['unsupported_base']);
+const BANNER_CODE_REASONS = new Set(['banner_logic', 'banner_unmatched', 'banner_empty']);
+
+function refusalCodes(row: TabSpecRow): Set<string> {
+  const all = [...(row.refusals || []), ...(row.refusal ? [row.refusal] : [])];
+  return new Set(all.map(item => String(item?.code || '')).filter(Boolean));
+}
+
+/** Which parts of a row the review step lets a person write as code (DP shorthand). */
+export function tabSpecCodeable(row: TabSpecRow): { base: boolean; banner: boolean } {
+  if (tabSpecIsMatched(row)) return { base: false, banner: false };
+  const codes = refusalCodes(row);
+  return {
+    base: [...codes].some(code => BASE_CODE_REASONS.has(code)),
+    banner: [...codes].some(code => BANNER_CODE_REASONS.has(code)),
+  };
+}
+
+/** The code a person typed for a row, once it has been checked against the file. */
+export function tabSpecTypedCode(
+  row: TabSpecRow,
+  picks: TabSpecPicks
+): { base_text?: string; banner_text?: string } {
+  const out: { base_text?: string; banner_text?: string } = {};
+  const base = (picks[tabSpecPickKey(row.index, 'base_code', 0)] || '').trim();
+  const banner = (picks[tabSpecPickKey(row.index, 'banner_code', 0)] || '').trim();
+  if (base) out.base_text = base;
+  if (banner) out.banner_text = banner;
+  return out;
+}
+
 /** The choice to send for a row, or undefined until every open piece has a pick. */
 export function tabSpecChoiceFor(row: TabSpecRow, picks: TabSpecPicks): TabSpecChoice | undefined {
+  const typed = tabSpecTypedCode(row, picks);
   const open = tabSpecPickable(row);
-  if (!open.stub.length && !open.banner.length) return undefined;
-  const choice: TabSpecChoice = {};
+  // Columns written as code replace the column pickers.
+  if (typed.banner_text) open.banner = [];
+  if (!open.stub.length && !open.banner.length && !typed.base_text && !typed.banner_text) {
+    return undefined;
+  }
+  const choice: TabSpecChoice = { ...typed };
   if (open.stub.length) {
     const matches = row.stub_matches || [];
     const length = Math.max(matches.length, 1);
@@ -285,6 +332,17 @@ export function tabSpecChoices(
   for (const row of report?.tables || []) {
     const choice = tabSpecChoiceFor(row, picks);
     if (choice) out[String(row.index)] = choice;
+  }
+  return out;
+}
+
+/** Nets on the plan that Tensr could not add, by name, from every row. */
+export function tabSpecNetNotes(report: TabSpecReport | null | undefined): string[] {
+  const out: string[] = [];
+  for (const row of report?.tables || []) {
+    for (const item of row.warnings || []) {
+      if (item?.code === 'net_unresolved' && item.reason) out.push(`${row.title}: ${item.reason}`);
+    }
   }
   return out;
 }

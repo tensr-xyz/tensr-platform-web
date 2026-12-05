@@ -1296,6 +1296,126 @@ export function textFromRuns(runs: TextRun[]): string {
   return runs.map(run => run.text).join('');
 }
 
+function sameRunFormat(a: TextRun, b: TextRun): boolean {
+  if (a.binding || b.binding) return false;
+  return (
+    a.bold === b.bold &&
+    a.italic === b.italic &&
+    a.underline === b.underline &&
+    a.strikethrough === b.strikethrough &&
+    a.color === b.color &&
+    a.fontFamily === b.fontFamily &&
+    a.fontSizePt === b.fontSizePt &&
+    a.href === b.href
+  );
+}
+
+/** Join neighbouring runs that look the same and drop empty ones. */
+export function mergeTextRuns(runs: TextRun[]): TextRun[] {
+  const out: TextRun[] = [];
+  for (const run of runs) {
+    if (!run.text) continue;
+    const last = out[out.length - 1];
+    if (last && sameRunFormat(last, run))
+      out[out.length - 1] = { ...last, text: last.text + run.text };
+    else out.push(run);
+  }
+  return out;
+}
+
+/** Cut runs into [start, end) pieces, keeping each piece's own marks. */
+function sliceRuns(runs: TextRun[], start: number, end: number): TextRun[] {
+  const out: TextRun[] = [];
+  let at = 0;
+  for (const run of runs) {
+    const from = Math.max(start, at);
+    const to = Math.min(end, at + run.text.length);
+    if (to > from) out.push({ ...run, text: run.text.slice(from - at, to - at) });
+    at += run.text.length;
+  }
+  return out;
+}
+
+/**
+ * The runs of a text box as a plain list. A box with no runs is one run in the box's own
+ * style, so a link or mark can be set on part of it.
+ */
+export function runsForText(text: string, runs: TextRun[], style: TextBoxStyle): TextRun[] {
+  if (runs.length) return runs;
+  if (!text) return [];
+  return [
+    {
+      text,
+      bold: style.bold,
+      italic: style.italic,
+      underline: style.underline,
+      strikethrough: style.strikethrough,
+      color: style.color,
+      fontFamily: style.fontFamily,
+      fontSizePt: style.fontSizePt,
+      href: null,
+      binding: null,
+    },
+  ];
+}
+
+/**
+ * Put a link on the characters [start, end) of the text, or take it off with `null`.
+ * Words outside the range keep whatever link they had. A range that is empty or
+ * outside the text changes nothing.
+ */
+export function setRunsHref(
+  runs: TextRun[],
+  start: number,
+  end: number,
+  href: string | null
+): TextRun[] {
+  const total = textFromRuns(runs).length;
+  const from = Math.max(0, Math.min(start, end));
+  const to = Math.min(total, Math.max(start, end));
+  if (to <= from) return runs;
+  const next = href ? String(href).trim() || null : null;
+  const middle = sliceRuns(runs, from, to).map(run => (run.binding ? run : { ...run, href: next }));
+  return mergeTextRuns([...sliceRuns(runs, 0, from), ...middle, ...sliceRuns(runs, to, total)]);
+}
+
+/** The link shared by every character in [start, end), or '' when they differ or have none. */
+export function hrefOfRange(runs: TextRun[], start: number, end: number): string {
+  const pieces = sliceRuns(runs, Math.min(start, end), Math.max(start, end));
+  if (!pieces.length) return '';
+  const first = pieces[0].href || '';
+  return pieces.every(piece => (piece.href || '') === first) ? first : '';
+}
+
+/**
+ * Carry the existing runs over to edited text. Words before and after the edit keep their
+ * marks and links; new words take the marks of the word they were typed into, without its link.
+ */
+export function replaceRunsText(runs: TextRun[], next: string): TextRun[] {
+  const before = textFromRuns(runs);
+  if (before === next) return runs;
+  if (!next) return [];
+  if (!runs.length) return runs;
+  let prefix = 0;
+  const limit = Math.min(before.length, next.length);
+  while (prefix < limit && before[prefix] === next[prefix]) prefix += 1;
+  let suffix = 0;
+  while (
+    suffix < limit - prefix &&
+    before[before.length - 1 - suffix] === next[next.length - 1 - suffix]
+  ) {
+    suffix += 1;
+  }
+  const middleText = next.slice(prefix, next.length - suffix);
+  const head = sliceRuns(runs, 0, prefix);
+  const tail = sliceRuns(runs, before.length - suffix, before.length);
+  const model = head[head.length - 1] || sliceRuns(runs, prefix, before.length)[0] || runs[0];
+  const middle: TextRun[] = middleText
+    ? [{ ...model, text: middleText, href: null, binding: null }]
+    : [];
+  return mergeTextRuns([...head, ...middle, ...tail]);
+}
+
 export function normalizeDefaultLabels(raw: unknown): DefaultLabels {
   const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const net = String(source.net ?? source.NET ?? DEFAULT_LABELS.net).trim() || DEFAULT_LABELS.net;
@@ -2811,6 +2931,168 @@ export function refreshLiveText(
       return { ...page, objects };
     }),
   };
+}
+
+/** Turn the auto base line and page numbers on or off for the whole report. */
+export function setPageFooter(
+  document: ReportDocument | unknown,
+  patch: Partial<PageFooter>
+): ReportDocument {
+  const doc = normalizeReportDocument(document);
+  const pageFooter: PageFooter = {
+    baseLine: patch.baseLine ?? doc.pageFooter.baseLine,
+    pageNumbers: patch.pageNumbers ?? doc.pageFooter.pageNumbers,
+    pageNumberTemplate:
+      String(patch.pageNumberTemplate ?? '').trim() || doc.pageFooter.pageNumberTemplate,
+  };
+  const next: ReportDocument = { ...doc, pageFooter };
+  // Off removes only the lines added automatically; a base line the author inserted stays.
+  if (!pageFooter.baseLine) {
+    return {
+      ...next,
+      pages: next.pages.map(page => {
+        const objects = page.objects.filter(
+          obj => !(obj.binding?.kind === 'sample_size' && obj.binding.auto)
+        );
+        return objects.length === page.objects.length ? page : { ...page, objects };
+      }),
+    };
+  }
+  return ensureAutoBaseLines(next);
+}
+
+/**
+ * With the report-wide base line on, give every page that holds a table one live base
+ * line under it. A table that already has a sample-size line keeps its own. Returns the
+ * same document when nothing needs adding.
+ */
+export function ensureAutoBaseLines(document: ReportDocument | unknown): ReportDocument {
+  const doc = normalizeReportDocument(document);
+  if (!doc.pageFooter.baseLine) return doc;
+  let next: ReportDocument = doc;
+  for (const page of doc.pages) {
+    const tables = page.objects.filter(
+      obj => obj.kind === 'table' && (obj.runId || obj.pinId || obj.tableSpecId)
+    );
+    for (const table of tables) {
+      const current = next.pages.find(item => item.id === page.id) || page;
+      const covered = current.objects.some(
+        obj =>
+          obj.binding?.kind === 'sample_size' &&
+          (!obj.binding.sourceObjectId || obj.binding.sourceObjectId === table.id)
+      );
+      if (covered) continue;
+      next = insertObject(next, page.id, {
+        kind: 'text',
+        text: 'Sample size',
+        frame: {
+          x: table.frame.x || 0.06,
+          y: Math.min(0.9, (table.frame.y || 0.2) + (table.frame.h || 0.6) + 0.01),
+          w: table.frame.w || 0.88,
+          h: 0.05,
+        },
+        text_style: { font_size_pt: 10, color: '#6A6B66' },
+        binding: {
+          kind: 'sample_size',
+          auto: true,
+          source_object_id: table.id,
+          run_id: table.runId,
+          pin_id: table.pinId,
+          table_spec_id: table.tableSpecId,
+        },
+      });
+    }
+  }
+  return next;
+}
+
+/**
+ * Tie a text object's commentary to a table on its page. The numbers it was written
+ * against are remembered the first time the table loads, so a later change flags it.
+ * With `auto` it rewrites itself when the table changes; otherwise the author rewrites
+ * in one step. `sourceObjectId: null` unlinks it.
+ */
+export function bindCommentary(
+  document: ReportDocument | unknown,
+  pageId: string,
+  objectId: string,
+  options: { sourceObjectId: string | null; auto?: boolean; source?: unknown }
+): ReportDocument {
+  const doc = normalizeReportDocument(document);
+  return {
+    ...doc,
+    pages: doc.pages.map(page => {
+      if (page.id !== String(pageId)) return page;
+      return {
+        ...page,
+        objects: page.objects.map(obj => {
+          if (obj.id !== String(objectId) || obj.kind !== 'text') return obj;
+          const table = options.sourceObjectId
+            ? page.objects.find(item => item.id === options.sourceObjectId && item.kind === 'table')
+            : null;
+          if (!table) return { ...obj, binding: null };
+          return {
+            ...obj,
+            binding: normalizeTextBinding({
+              kind: 'commentary',
+              source_object_id: table.id,
+              run_id: table.runId,
+              pin_id: table.pinId,
+              table_spec_id: table.tableSpecId,
+              auto: Boolean(options.auto),
+              fingerprint: options.source != null ? sourceFingerprint(options.source) : null,
+            }),
+          };
+        }),
+      };
+    }),
+  };
+}
+
+/** The commentary boxes the author can rewrite in one step: linked, flagged, numbers changed. */
+export function commentaryToRewrite(
+  document: ReportDocument | unknown,
+  options?: { autoOnly?: boolean }
+): Array<{ page_id: string; object_id: string }> {
+  const doc = normalizeReportDocument(document);
+  const out: Array<{ page_id: string; object_id: string }> = [];
+  for (const page of doc.pages) {
+    for (const obj of page.objects) {
+      const binding = obj.binding;
+      if (binding?.kind !== 'commentary' || !binding.stale) continue;
+      if (binding.reason !== 'numbers_changed') continue;
+      if (options?.autoOnly && !binding.auto) continue;
+      out.push({ page_id: page.id, object_id: obj.id });
+    }
+  }
+  return out;
+}
+
+/**
+ * One plain line for what an export left behind: live text still flagged when the file
+ * was built. Empty when nothing was.
+ */
+export function staleLiveTextWarning(raw: unknown, document: ReportDocument | unknown): string {
+  if (!Array.isArray(raw) || !raw.length) return '';
+  const doc = normalizeReportDocument(document);
+  const items = raw.filter(item => item && typeof item === 'object') as Array<
+    Record<string, unknown>
+  >;
+  if (!items.length) return '';
+  const where = items.map(item => {
+    const index = doc.pages.findIndex(page => page.id === String(item.page_id || ''));
+    return index >= 0 ? `page ${index + 1}` : 'a page that is no longer in the report';
+  });
+  const unique = [...new Set(where)];
+  const count = items.length;
+  const noun = count === 1 ? 'text box was' : 'text boxes were';
+  const reasons = [
+    ...new Set(items.map(item => String(item.message || '').trim()).filter(Boolean)),
+  ];
+  return (
+    `${count} ${noun} exported without up-to-date numbers (${unique.join(', ')}). ` +
+    `${reasons.join(' ')} Open Slides to rewrite or re-link.`
+  ).trim();
 }
 
 /** Every flagged live text object, so the editor can say which and why. */

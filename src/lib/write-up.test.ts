@@ -2,6 +2,9 @@ import {
   leadWithoutRestatedFigures,
   parseWriteUp,
   reportedWriteUp,
+  restyleColumnHeaders,
+  restylePValueCells,
+  withoutDanglingTail,
   writeUpSentence,
   type WriteUpFigures,
 } from '@/lib/output-styles';
@@ -309,5 +312,98 @@ describe('the lead without what the write-up restates', () => {
     ],
   ])('%#', (lead, kept) => {
     expect(leadWithoutRestatedFigures(lead)).toBe(kept);
+  });
+});
+
+describe('a post hoc says which rows it was computed on', () => {
+  const pairs = [{ a: 'A', b: 'B', diff: -1.1, p: 0.004, significant: true }];
+  it.each([
+    ['weighted', true, 'The post hoc comparisons use the weight.'],
+    ['weighted', false, 'The post hoc comparisons use the weight.'],
+    ['unweighted', true, 'The post hoc comparisons do not use the weight.'],
+    ['', true, 'The post hoc comparisons do not use the weight.'],
+  ] as const)('basis %s on a run with weight %s', (basis, weighted, expected) => {
+    const text = writeUpSentence(
+      'apa7',
+      anova({ weighted, postHoc: { method: 'Tukey HSD', basis, pairs } })
+    );
+    expect(text).toContain(expected);
+  });
+
+  it('says nothing about the weight on an unweighted run with no stated basis', () => {
+    const text = writeUpSentence('apa7', anova({ postHoc: { method: 'Tukey HSD', pairs } }));
+    expect(text).not.toContain('the weight');
+  });
+
+  it('reads the basis from the API block', () => {
+    const parsed = parseWriteUp({
+      kind: 'comparison',
+      test: 'one-way ANOVA',
+      statistic: { symbol: 'F', value: 4.8, df: [2, 797], p: 0.009, effects: [] },
+      groups: [],
+      weighted: true,
+      post_hoc: {
+        method: 'Tukey HSD',
+        basis: 'weighted',
+        pairs: [{ a: 'A', b: 'B', diff: 1, p: 0.01, significant: true }],
+      },
+    });
+    expect(parsed?.postHoc?.basis).toBe('weighted');
+  });
+});
+
+describe('an adjusted p column prints in the style', () => {
+  const columns = ['Group', 'Compared with', 'Mean difference', 'Adjusted p', 'Differs'];
+  it.each([
+    ['apa7', ['.002', '.062', '.742']],
+    ['harvard', ['.002', '.062', '.742']],
+    ['mla', ['.002', '.062', '.742']],
+    ['chicago', ['.002', '.062', '.742']],
+  ])('%s: p to three decimals and no leading zero', (style, expected) => {
+    const rows = [
+      ['A', 'B', '-6.14', '0.002', 'Yes'],
+      ['A', 'C', '-1.2', '0.062', 'No'],
+      ['B', 'C', '0.3', '0.742', 'No'],
+    ];
+    const shown = restylePValueCells(rows, columns, style).map(row => row[3]);
+    expect(shown.map(value => value.replace(/^0/, ''))).toEqual(expected);
+    expect(restyleColumnHeaders(columns, style)[3]).toBe('Adjusted p');
+  });
+
+  it('names the column Sig. in an SPSS-style table, and handles other spellings', () => {
+    expect(restyleColumnHeaders(['p (adj)', 'p-adj', 'Adj. p'], 'spss')).toEqual([
+      'Sig.',
+      'Sig.',
+      'Sig.',
+    ]);
+    expect(
+      restylePValueCells(
+        [
+          ['A', '0.0004'],
+          ['B', '0.5'],
+        ],
+        ['Group', 'p-adj'],
+        'apa7'
+      )
+    ).toEqual([
+      ['A', '< .001'],
+      ['B', '.500'],
+    ]);
+  });
+});
+
+describe('a lead that stops half way', () => {
+  it.each([
+    [
+      'Levene does not reject equal variances, so the equal-variance ANOVA is appropriate. The result is',
+      'Levene does not reject equal variances, so the equal-variance ANOVA is appropriate.',
+    ],
+    ['Spend differs by region. The gap between the groups is', 'Spend differs by region.'],
+    ['Spend differs by region. The table shows:', 'Spend differs by region.'],
+    ['A finished sentence.', 'A finished sentence.'],
+    ['The base is 500', 'The base is 500'],
+    ['First line.\nSecond line that was cut and', 'First line.'],
+  ])('%s', (lead, expected) => {
+    expect(withoutDanglingTail(lead)).toBe(expected);
   });
 });

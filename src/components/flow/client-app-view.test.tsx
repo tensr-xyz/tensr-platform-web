@@ -2,8 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { ClientAppView, type ViewableApp } from './client-app-view';
 import type { AppGraph, AppWidget } from '@/lib/client-apps';
 
-jest.mock('@/components/flow/public-share-viewer', () => ({
-  RunBlock: ({ run }: { run: Record<string, unknown> }) => <div>run {String(run.id)}</div>,
+jest.mock('@/components/flow/client-output', () => ({
+  ClientOutput: ({ run }: { run: Record<string, unknown> }) => <div>run {String(run.id)}</div>,
 }));
 
 function w(patch: Partial<AppWidget> & Pick<AppWidget, 'id' | 'type'>): AppWidget {
@@ -120,6 +120,84 @@ describe('ClientAppView', () => {
     expect(screen.getByText(/could not load/)).toBeTruthy();
     expect(screen.getByText('Still here')).toBeTruthy();
   });
+
+  it('says "Pick a saved output" in the builder, not that the part could not load', () => {
+    const widgets = [
+      w({ id: 'o', type: 'output', run_id: '' }),
+      w({ id: 't', type: 'text', content: 'Hi' }),
+    ];
+    render(
+      <ClientAppView app={appOf(widgets)} runs={{}} groupIds={null} onSelect={() => undefined} />
+    );
+    expect(screen.getByText('Pick a saved output')).toBeTruthy();
+    expect(screen.queryByText(/could not load/)).toBeNull();
+    expect(screen.getByText('Hi')).toBeTruthy();
+  });
+
+  it('shows nothing for an output with nothing picked on a published page', () => {
+    const widgets = [
+      w({ id: 'o', type: 'output', run_id: '' }),
+      w({ id: 't', type: 'text', content: 'Hi' }),
+    ];
+    render(<ClientAppView app={appOf(widgets)} runs={{}} groupIds={null} />);
+    expect(screen.queryByText('Pick a saved output')).toBeNull();
+    expect(screen.queryByText(/could not load/)).toBeNull();
+  });
+
+  it.each([
+    [['r1'], 'Loading the output…', false],
+    [[], 'could not load', true],
+    [['other'], 'could not load', true],
+  ])('an output not yet fetched (loading %j) says %j', (loading, text, failed) => {
+    const widgets = [w({ id: 'o', type: 'output', run_id: 'r1' })];
+    render(
+      <ClientAppView
+        app={appOf(widgets)}
+        runs={{}}
+        groupIds={null}
+        loadingRuns={loading}
+        onSelect={() => undefined}
+      />
+    );
+    expect(screen.getByText(new RegExp(text))).toBeTruthy();
+    expect(Boolean(screen.queryByText(/could not load/))).toBe(failed);
+  });
+
+  it.each([
+    ['Region', { '1': 'North', '2': 'South' }, ['All', '1', '2'], 'South', '2'],
+    [
+      'Age band',
+      { a: 'Under 35', b: '35 and over', c: 'Unknown' },
+      ['All', 'a', 'b', 'c'],
+      '35 and over',
+      'b',
+    ],
+  ])(
+    'a control built from a question shows answers by label (%s) and text reads the label',
+    (name, labels, options, pickLabel) => {
+      const widgets = [
+        w({
+          id: 'c',
+          type: 'control',
+          control: 'buttons',
+          variable: name,
+          options,
+          option_labels: labels,
+          default: 'All',
+          column: 'hidden_col',
+        }),
+        w({ id: 't', type: 'heading', content: `Showing {{${name}}}` }),
+      ];
+      render(<ClientAppView app={appOf(widgets)} runs={{}} groupIds={null} />);
+      expect(screen.getByText(`Showing All`)).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: pickLabel }));
+      expect(screen.getByText(`Showing ${pickLabel}`)).toBeTruthy();
+      // The code is never what a reader sees.
+      for (const code of Object.keys(labels)) {
+        expect(screen.queryByText(`Showing ${code}`)).toBeNull();
+      }
+    }
+  );
 
   it('scopes the app style to the app', () => {
     const widgets = [w({ id: 't', type: 'text', content: 'x' })];

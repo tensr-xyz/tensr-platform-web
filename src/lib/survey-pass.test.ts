@@ -254,9 +254,31 @@ describe('running the survey pass as a job', () => {
     mockedFlowJson.mockResolvedValueOnce({ status: 'pending', job_id: 'j' });
     mockedFlowJson.mockResolvedValue({ status: 'running' });
     await expect(runSurveyPass('ds', body, { ...fast, attempts: 4 })).rejects.toThrow(
-      /taking longer/
+      /still running after a long wait/
     );
   });
+
+  it.each([1500, 3000, 5000])(
+    'follows a live job for twenty minutes by default at %ims',
+    async intervalMs => {
+      jest.useFakeTimers();
+      try {
+        mockedFlowJson.mockResolvedValueOnce({ status: 'pending', job_id: 'j' });
+        mockedFlowJson.mockResolvedValue({ status: 'running' });
+        const run = runSurveyPass('ds', body, { intervalMs });
+        const settled = run.catch((error: Error) => error);
+        await jest.advanceTimersByTimeAsync(19 * 60 * 1000);
+        // Still being followed at 19 minutes: the old fixed count gave up near five.
+        expect(mockedFlowJson.mock.calls.length).toBeGreaterThan(
+          Math.floor((19 * 60 * 1000) / intervalMs) - 2
+        );
+        await jest.advanceTimersByTimeAsync(2 * 60 * 1000);
+        expect(String(await settled)).toMatch(/still running after a long wait/);
+      } finally {
+        jest.useRealTimers();
+      }
+    }
+  );
 });
 
 describe('steps while the job runs', () => {
@@ -290,4 +312,50 @@ describe('steps while the job runs', () => {
     expect(rows.map(row => row.state)).toEqual(states);
     expect(rows.some(row => /_/.test(row.label))).toBe(false);
   });
+});
+
+describe('a run that stopped before it finished', () => {
+  const planned = plannedSteps(DEFAULT_SURVEY_INCLUDE);
+  const done = (procedure: string) => ({ ok: true, procedure, summary: { line: 'Done' } });
+
+  it.each([
+    ['banner_table', [done('run_data_quality_scan')]],
+    ['key_findings', [done('run_data_quality_scan'), done('banner_table')]],
+    ['run_data_quality_scan', []],
+  ])(
+    'marks the working step %s as not finished and keeps the rest as they were',
+    (current, partial) => {
+      const rows = liveStepRows(planned, { partial, current }, true);
+      const stopped = rows.filter(row => row.state === 'failed');
+      expect(stopped).toHaveLength(1);
+      expect(stopped[0].detail).toBe('Did not finish');
+      expect(rows.filter(row => row.state === 'running')).toHaveLength(0);
+      expect(rows.filter(row => row.state === 'done')).toHaveLength(partial.length);
+    }
+  );
+
+  it.each([
+    ['Building tables for 8 questions by 3 groups'],
+    ['Building the table for finding 4 of 10'],
+    ['Adding the pages to Report'],
+  ])('shows what the working step says it is doing: %s', message => {
+    const rows = liveStepRows(planned, {
+      partial: [done('run_data_quality_scan')],
+      current: 'banner_table',
+      message,
+    });
+    expect(rows.find(row => row.state === 'running')?.detail).toBe(message);
+  });
+
+  it.each(['', 'Starting the analysis', 'Running the analysis', undefined])(
+    'says Working on it when the job has nothing more to say: %p',
+    message => {
+      const rows = liveStepRows(planned, {
+        partial: [],
+        current: 'run_data_quality_scan',
+        message,
+      });
+      expect(rows.find(row => row.state === 'running')?.detail).toBe('Working on it');
+    }
+  );
 });

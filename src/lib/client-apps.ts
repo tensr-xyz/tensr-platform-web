@@ -1,4 +1,5 @@
 /** Client page apps: widgets, values, what re-runs on a change, and build-time checks (TEN-173). */
+import { plainQuestionLabel } from '@/lib/question-label';
 
 export type AppWidgetType =
   | 'heading'
@@ -24,6 +25,10 @@ export type AppWidget = {
   control?: 'select' | 'buttons' | 'checkbox' | 'text' | 'number';
   variable?: string;
   options?: string[];
+  /** What a reader sees for an option whose stored value is a code, by value. */
+  option_labels?: Record<string, string>;
+  /** Owner-side only: the data column a control built from a question narrows. */
+  column?: string;
   default?: string | boolean;
   run_id?: string;
   uses?: string[];
@@ -124,19 +129,124 @@ export function newWidget(type: AppWidgetType): AppWidget {
     case 'image':
       return { ...base, url: '', alt: '' };
     case 'control':
-      return {
-        ...base,
-        label: 'Choice',
-        variable: 'Choice',
-        control: 'select',
-        options: ['First', 'Second'],
-        default: 'First',
-      };
+      // No made-up choices: the builder fills a new control from a question in the file.
+      return { ...base, label: '', variable: '', control: 'select', options: [], default: '' };
     case 'output':
       return { ...base, run_id: '', uses: [] };
     default:
       return { ...base, html: '<div id="out"></div>', js: '' };
   }
+}
+
+/** A question a control can be built from: a data column, its label and its answers. */
+export type QuestionChoice = {
+  column: string;
+  label: string;
+  options: { value: string; label: string }[];
+};
+
+/** Questions with a short list of labelled answers: the ones that make a useful control. */
+export const MAX_CONTROL_ANSWERS = 12;
+
+export function usableQuestions(questions: QuestionChoice[]): QuestionChoice[] {
+  return questions.filter(
+    question =>
+      question.options.length >= 2 &&
+      question.options.length <= MAX_CONTROL_ANSWERS &&
+      question.options.every(option => option.label.trim())
+  );
+}
+
+/** The name a reader sees for a question: no variable code. */
+function questionName(question: QuestionChoice): string {
+  return plainQuestionLabel(question.label) || question.label.trim();
+}
+
+/** A name not already taken by another control ("Region", then "Region 2"). */
+function freeName(name: string, taken: Iterable<string>): string {
+  const used = new Set([...taken].map(item => item.trim().toLowerCase()));
+  if (!used.has(name.toLowerCase())) return name;
+  for (let n = 2; n < 100; n += 1) {
+    if (!used.has(`${name} ${n}`.toLowerCase())) return `${name} ${n}`;
+  }
+  return name;
+}
+
+/**
+ * Point a control at a question: its label, an "All" choice and the answers a reader sees.
+ * Buttons for a handful of answers, a drop-down for more.
+ */
+export function controlFromQuestion(
+  widget: AppWidget,
+  question: QuestionChoice,
+  takenNames: string[] = []
+): AppWidget {
+  const name = freeName(questionName(question), takenNames);
+  const labels: Record<string, string> = {};
+  for (const option of question.options) {
+    if (option.value !== option.label) labels[option.value] = option.label;
+  }
+  return {
+    ...widget,
+    label: name,
+    variable: name,
+    column: question.column,
+    control: question.options.length <= 4 ? 'buttons' : 'select',
+    options: ['All', ...question.options.map(option => option.value)],
+    option_labels: labels,
+    default: 'All',
+  };
+}
+
+/** What a reader sees for one stored choice of a control. */
+export function optionLabel(widget: Pick<AppWidget, 'option_labels'>, option: string): string {
+  return widget.option_labels?.[option] || option;
+}
+
+/** Links to add so each control built from a question narrows an output on the same question. */
+export function questionLinks(
+  controls: AppWidget[],
+  output: Pick<AppWidget, 'filter_by' | 'uses'>,
+  columnsOfOutput: string[]
+): Pick<AppWidget, 'filter_by' | 'uses'> {
+  const available = new Set(columnsOfOutput);
+  let next: Pick<AppWidget, 'filter_by' | 'uses'> = {
+    filter_by: output.filter_by || [],
+    uses: output.uses || [],
+  };
+  for (const control of controls) {
+    const name = (control.variable || '').trim();
+    if (control.type !== 'control' || !control.column || !name) continue;
+    if (!available.has(control.column)) continue;
+    if ((next.filter_by || []).some(row => row.variable === name)) continue;
+    next = linkOutputFilter(next, name, control.column);
+  }
+  return next;
+}
+
+/**
+ * A control was renamed or pointed at another question: the outputs it narrows follow it.
+ * A new question narrows on its own column; a control turned back into own choices narrows nothing.
+ */
+export function relinkControl(
+  widgets: AppWidget[],
+  before: Pick<AppWidget, 'variable' | 'column'>,
+  after: Pick<AppWidget, 'variable' | 'column'>
+): AppWidget[] {
+  const oldName = (before.variable || '').trim();
+  const newName = (after.variable || '').trim();
+  if (!oldName) return widgets;
+  const questionChanged = (before.column || '') !== (after.column || '');
+  if (!questionChanged && oldName === newName) return widgets;
+  return widgets.map(widget => {
+    if (widget.type !== 'output') return widget;
+    const link = (widget.filter_by || []).find(row => row.variable === oldName);
+    if (!link) return widget;
+    const column = questionChanged ? after.column || null : link.column;
+    const cleared = linkOutputFilter(widget, oldName, null);
+    const next = column && newName ? linkOutputFilter(cleared, newName, column) : cleared;
+    return { ...widget, ...next };
+  });
 }
 
 /** Starting value of every control, by the label other widgets use. */
@@ -214,6 +324,18 @@ export function narrowingValues(values: AppValues): Record<string, string> {
     if (typeof value === 'string') out[name] = value;
   }
   return out;
+}
+
+/** Control values as a reader reads them: the label of a choice, not its stored code. */
+export function displayValues(widgets: AppWidget[], values: AppValues): AppValues {
+  const shown: AppValues = { ...values };
+  for (const widget of widgets) {
+    if (widget.type !== 'control') continue;
+    const name = (widget.variable || '').trim();
+    const value = shown[name];
+    if (name && typeof value === 'string') shown[name] = optionLabel(widget, value);
+  }
+  return shown;
 }
 
 /** Fill `{{Label}}` placeholders. An unknown label is left visible so a gap is easy to spot. */

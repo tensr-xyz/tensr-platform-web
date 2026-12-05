@@ -120,6 +120,16 @@ export type CodedColumnPage = FileWideColumnPage & {
   locked_counts?: Record<string, number>;
 };
 
+/** Shown until the whole-file page arrives: no base is claimed and no share is printed. */
+export const CODE_FRAME_LOADING_CAPTION = 'Loading shares for everyone who answered…';
+export const CODE_FRAME_FAILED_CAPTION = 'Shares did not load';
+
+/** A share, or a dash while the base is unknown (never a share of the preview window). */
+export function codeFrameShare(count: number, base: number, settled: boolean): string {
+  if (!settled || !(base > 0)) return '–';
+  return `${Math.round((count / base) * 100)}%`;
+}
+
 /**
  * Base, caption and uncoded count for a code-frame rail.
  * A coded open end is read over the people who answered it, never the whole file
@@ -147,7 +157,7 @@ export function codeFrameBase(
       uncoded: null,
     };
   }
-  return { base: 0, caption: '% of all rows', uncoded: null };
+  return { base: 0, caption: CODE_FRAME_LOADING_CAPTION, uncoded: null };
 }
 
 /** Locked answers per theme from a column's stored locks (code lists keyed by respondent or row). */

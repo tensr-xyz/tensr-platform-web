@@ -17,10 +17,12 @@ import { MIN_VIEWER_BASE } from '@/lib/share-viewer-controls';
 import {
   controlsFromSelection,
   filterSummary,
+  choiceStyleOf,
   normalizePickerOptions,
   pickedCountLabel,
   selectionFromControls,
   weightingSummary,
+  type ChoiceStyle,
   type PickerOptions,
   type PickerSelection,
 } from '@/lib/share-viewer-picker';
@@ -28,6 +30,9 @@ import {
 const TYPE_CHOICES = [
   { value: 'dropdown', label: 'Drop-down' },
   { value: 'listbox', label: 'List box' },
+  { value: 'buttons', label: 'Buttons' },
+  { value: 'tabs', label: 'Tabs' },
+  { value: 'slider', label: 'Slider' },
 ];
 
 /** Paper "TEN-152 · Share modal · Choose viewer filters". */
@@ -76,7 +81,7 @@ export function ShareViewerPickerDialog({
     [options, selection]
   );
 
-  const toggleFilter = (column: string, type: 'dropdown' | 'listbox' | 'date', on: boolean) => {
+  const toggleFilter = (column: string, type: ChoiceStyle | 'date', on: boolean) => {
     setSelection(previous => {
       const filters = { ...previous.filters };
       if (on) filters[column] = { column, type };
@@ -159,11 +164,7 @@ export function ShareViewerPickerDialog({
                         value={pick.type}
                         options={TYPE_CHOICES}
                         onValueChange={value =>
-                          toggleFilter(
-                            filter.column,
-                            value === 'listbox' ? 'listbox' : 'dropdown',
-                            true
-                          )
+                          toggleFilter(filter.column, choiceStyleOf(value), true)
                         }
                       />
                     ) : null}

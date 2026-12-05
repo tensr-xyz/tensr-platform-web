@@ -6,9 +6,13 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import type { RecipeReferenceFile, SavedRecipe } from '@/lib/api-client';
+import type { RecipeReferenceFile, RecipeTableDefaults, SavedRecipe } from '@/lib/api-client';
 import { flowJson } from '@/lib/flow-api';
-import { normalizeRecipeReferenceFiles, recipeStepLabels } from '@/lib/recipe-instructions';
+import {
+  normalizeRecipeReferenceFiles,
+  normalizeTableDefaults,
+  recipeStepLabels,
+} from '@/lib/recipe-instructions';
 
 export type EditableRecipe = {
   recipe_id?: string;
@@ -20,7 +24,15 @@ export type EditableRecipe = {
   instructions?: string;
   reference_files?: RecipeReferenceFile[];
   applies_as_house_style?: boolean;
+  table_defaults?: RecipeTableDefaults;
 };
+
+const DECIMAL_CHOICES: { value: number | null; label: string }[] = [
+  { value: null, label: 'Tensr decides' },
+  { value: 0, label: '0' },
+  { value: 1, label: '1' },
+  { value: 2, label: '2' },
+];
 
 /** Paper 10e · recipe editor with standing instructions and reference files. */
 export function RecipeEditorDialog({
@@ -45,6 +57,8 @@ export function RecipeEditorDialog({
   const [instructions, setInstructions] = useState('');
   const [refs, setRefs] = useState<RecipeReferenceFile[]>([]);
   const [houseStyle, setHouseStyle] = useState(false);
+  const [decimals, setDecimals] = useState<number | null>(null);
+  const [showBases, setShowBases] = useState(false);
   const [newRefLabel, setNewRefLabel] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -56,6 +70,9 @@ export function RecipeEditorDialog({
     setInstructions(recipe.instructions || '');
     setRefs(normalizeRecipeReferenceFiles(recipe.reference_files));
     setHouseStyle(Boolean(recipe.applies_as_house_style));
+    const defaults = normalizeTableDefaults(recipe.table_defaults);
+    setDecimals(defaults.decimal_places ?? null);
+    setShowBases(defaults.show_bases === true);
     setNewRefLabel('');
     setError('');
     setBusy(false);
@@ -80,6 +97,10 @@ export function RecipeEditorDialog({
             instructions,
             reference_files: refs,
             applies_as_house_style: houseStyle,
+            table_defaults: {
+              ...(decimals === null ? {} : { decimal_places: decimals }),
+              ...(showBases ? { show_bases: true } : {}),
+            },
           }),
         }
       );
@@ -204,6 +225,48 @@ export function RecipeEditorDialog({
                 + Add file
               </Button>
             </div>
+          </div>
+
+          <div className="recipe-editor-block">
+            <div className="recipe-editor-label">
+              Table defaults (every table this recipe is in force for)
+            </div>
+            <div className="recipe-editor-default-row">
+              <span className="recipe-editor-default-name" id="recipe-decimals-label">
+                Decimal places
+              </span>
+              <div
+                className="recipe-editor-choices"
+                role="group"
+                aria-labelledby="recipe-decimals-label"
+              >
+                {DECIMAL_CHOICES.map(choice => (
+                  <Button
+                    key={choice.label}
+                    type="button"
+                    className="recipe-editor-choice"
+                    aria-pressed={decimals === choice.value}
+                    onClick={() => setDecimals(choice.value)}
+                  >
+                    {choice.label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            <div className="recipe-editor-default-row">
+              <span className="recipe-editor-default-name">Bases</span>
+              <label className="recipe-editor-house">
+                <Checkbox
+                  checked={showBases}
+                  onCheckedChange={value => setShowBases(value === true)}
+                  aria-label="Show the base on every table"
+                />
+                <span>Show the base on every table</span>
+              </label>
+            </div>
+            <p className="recipe-editor-hint">
+              A table you ask for with its own decimals or bases keeps what you asked for.
+            </p>
           </div>
 
           <label className="recipe-editor-house">

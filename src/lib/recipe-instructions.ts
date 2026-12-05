@@ -1,5 +1,5 @@
 import { analysisDisplayName } from '@/lib/analysis-definitions';
-import type { RecipeReferenceFile, SavedRecipe } from '@/lib/api-client';
+import type { RecipeReferenceFile, RecipeTableDefaults, SavedRecipe } from '@/lib/api-client';
 
 const PREP_STEP_LABELS: Record<string, string> = {
   weight: 'Weight',
@@ -12,6 +12,42 @@ const PREP_STEP_LABELS: Record<string, string> = {
   clean: 'Clean data',
   report: 'Report',
 };
+
+const MAX_TABLE_DECIMALS = 3;
+
+/** Keep the two table settings a recipe can carry. Anything else is dropped. */
+export function normalizeTableDefaults(raw: unknown): RecipeTableDefaults {
+  if (!raw || typeof raw !== 'object') return {};
+  const row = raw as Record<string, unknown>;
+  const out: RecipeTableDefaults = {};
+  const places =
+    typeof row.decimal_places === 'string' ? Number(row.decimal_places) : row.decimal_places;
+  if (
+    typeof places === 'number' &&
+    Number.isInteger(places) &&
+    places >= 0 &&
+    places <= MAX_TABLE_DECIMALS
+  ) {
+    out.decimal_places = places;
+  }
+  if (row.show_bases === true) out.show_bases = true;
+  return out;
+}
+
+/** The settings as one plain phrase for the editor and the chat ("whole numbers, bases shown"). */
+export function tableDefaultsSummary(raw: unknown): string {
+  const defaults = normalizeTableDefaults(raw);
+  const parts: string[] = [];
+  if (defaults.decimal_places !== undefined) {
+    parts.push(
+      defaults.decimal_places === 0
+        ? 'whole numbers'
+        : `${defaults.decimal_places} decimal place${defaults.decimal_places === 1 ? '' : 's'}`
+    );
+  }
+  if (defaults.show_bases) parts.push('bases shown');
+  return parts.join(', ');
+}
 
 /** Keep labelled reference rows only. Filename alone is enough for a label. */
 export function normalizeRecipeReferenceFiles(raw: unknown): RecipeReferenceFile[] {
@@ -199,11 +235,16 @@ type PickableRecipe = {
   instructions?: string;
   ops?: unknown[];
   applies_as_house_style?: boolean;
+  table_defaults?: RecipeTableDefaults;
 };
 
-/** A recipe the user can pick for one message: it has instructions or steps to follow. */
+/** A recipe the user can pick for one message: it has instructions, steps or table settings. */
 function recipeHasWork(recipe: PickableRecipe): boolean {
-  return Boolean(recipe.instructions?.trim()) || recipeStepLabels(recipe.ops).length > 0;
+  return (
+    Boolean(recipe.instructions?.trim()) ||
+    recipeStepLabels(recipe.ops).length > 0 ||
+    Boolean(tableDefaultsSummary(recipe.table_defaults))
+  );
 }
 
 /**

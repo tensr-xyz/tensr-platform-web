@@ -33,7 +33,7 @@ import {
   seedTableBook,
   useOptionalQueryClient,
 } from '@/hooks/api/use-project-data';
-import { invalidateDatasetTables } from '@/lib/project-query-cache';
+import { invalidateDatasetColumnReads, invalidateDatasetTables } from '@/lib/project-query-cache';
 import { resolveTablePayload } from '@/lib/tables-async';
 import { titledWithQuestions } from '@/lib/flow-report';
 import { loadOutputPreferences, saveOutputPreferences } from '@/lib/output-preferences';
@@ -1529,6 +1529,7 @@ export function CodeFramePanel({
   datasets: DatasetRow[];
   onAdopted?: (datasetId: string) => void;
 }) {
+  const queryClient = useOptionalQueryClient();
   const [columns, setColumns] = useState<string[]>([]);
   const [textColumn, setTextColumn] = useState('');
   const [codes, setCodes] = useState<FrameCode[]>([]);
@@ -1556,9 +1557,10 @@ export function CodeFramePanel({
 
   useEffect(() => {
     if (!datasetId) return;
-    void flowJson<{ columns?: FlowColumn[] }>(`/datasets/${datasetId}/metadata`)
+    void fetchDatasetMetadata<{ columns?: FlowColumn[] }>(queryClient, datasetId)
       .then(meta => setColumns(openEndColumns(pickerColumns(meta.columns || []))))
       .catch(() => setColumns([]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [datasetId]);
 
   const codeColumn = String(progress?.code_column || (textColumn ? `${textColumn}_codes` : ''));
@@ -1610,6 +1612,7 @@ export function CodeFramePanel({
       method: 'POST',
       body: JSON.stringify({ code_column: codeColumn, ...body }),
     });
+    void invalidateDatasetColumnReads(queryClient, frameDataset);
   }
 
   return (
@@ -4230,10 +4233,13 @@ export function TablesBuilder({
           const changed = result.changes?.length ?? 0;
           const built =
             n === 1 ? 'Built 1 table from the spec.' : `Built ${n} tables from the spec.`;
+          const book = result.banner_book_file
+            ? ` Banner book ready · ${result.banner_book_file}.`
+            : '';
           setNote(
             changed
-              ? `${built} ${changed} ${changed === 1 ? 'change' : 'changes'} since the saved plan.`
-              : built
+              ? `${built} ${changed} ${changed === 1 ? 'change' : 'changes'} since the saved plan.${book}`
+              : `${built}${book}`
           );
           reloadSpecs();
         }}

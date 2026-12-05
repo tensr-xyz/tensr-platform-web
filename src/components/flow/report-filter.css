@@ -20,6 +20,7 @@
 }
 
 .report-filter-head p,
+.report-filter-hint,
 .report-filter-status {
   margin: 0;
   font-size: 12px;

@@ -588,7 +588,7 @@ export function DatasetsScreen({
               ? 'Try a different name, project or type.'
               : activeView === 'versions'
                 ? 'Stack, weight or code a file in a project and its versions show up here.'
-                : 'Upload a .sav, .zsav, .dta, CSV, TSV or Excel file to get started.'}
+                : 'Upload a .sav, .zsav, .dta, CSV, TSV, text or Excel file to get started.'}
           </span>
         </div>
       ) : (

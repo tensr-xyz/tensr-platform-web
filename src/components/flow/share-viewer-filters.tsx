@@ -13,7 +13,11 @@ import {
 } from '@/components/ui/rest';
 import {
   DEFAULT_ALL_LABEL,
+  isAllSelection,
+  isInlinePickControl,
   normalizeSavedViews,
+  sliderIndexForPick,
+  sliderStops,
   viewerControlChipText,
   type PublicViewerControl,
   type SavedViewerView,
@@ -34,6 +38,80 @@ function setDropdownValue(
 ): string | typeof ALL_VALUE | string[] {
   if (next === ALL_VALUE || next === control.allLabel) return ALL_VALUE;
   return next;
+}
+
+function InlinePick({
+  control,
+  raw,
+  busy,
+  onPick,
+}: {
+  control: PublicViewerControl;
+  raw: unknown;
+  busy?: boolean;
+  onPick: (value: string) => void;
+}) {
+  const allLabel = (control.allLabel || DEFAULT_ALL_LABEL).replace(/^\(|\)$/g, '') || 'All';
+  const current = isAllSelection(control, raw)
+    ? ''
+    : String(Array.isArray(raw) ? (raw[0] ?? '') : (raw ?? ''));
+  const pick = (value: string) => onPick(value || ALL_VALUE);
+
+  if (control.type === 'slider') {
+    const stops = sliderStops(control);
+    const index = sliderIndexForPick(control, raw);
+    return (
+      <div className="share-viewer-slider">
+        <Input
+          type="range"
+          className="h-auto w-full rounded-none border-0 bg-transparent p-0 px-0"
+          min={0}
+          max={stops.length - 1}
+          step={1}
+          value={index}
+          disabled={busy}
+          aria-label={control.label}
+          aria-valuetext={stops[index]?.label}
+          onChange={event => pick(stops[Number(event.target.value)]?.value ?? '')}
+        />
+        <div className="share-viewer-slider-stops" aria-hidden>
+          {stops.map((stop, at) => (
+            <span key={`${stop.value}-${at}`} className={at === index ? 'on' : undefined}>
+              {stop.label}
+            </span>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  const tabs = control.type === 'tabs';
+  const choices = [{ value: '', label: allLabel }, ...control.options];
+  return (
+    <div
+      className={tabs ? 'share-viewer-tabs' : 'share-viewer-buttons'}
+      role={tabs ? 'tablist' : 'group'}
+      aria-label={control.label}
+    >
+      {choices.map(choice => {
+        const on = choice.value === current;
+        return (
+          <Button
+            key={choice.value || '__all__'}
+            type="button"
+            role={tabs ? 'tab' : undefined}
+            aria-selected={tabs ? on : undefined}
+            aria-pressed={tabs ? undefined : on}
+            className={on ? 'on' : undefined}
+            disabled={busy}
+            onClick={() => pick(choice.value)}
+          >
+            {choice.label}
+          </Button>
+        );
+      })}
+    </div>
+  );
 }
 
 /** Paper 9f: filter chips + Save view on a shared output. */
@@ -77,11 +155,25 @@ export function ShareViewerFilters({
     setNaming(false);
   };
 
+  const inline = controls.filter(control => isInlinePickControl(control.type));
+  const chips = controls.filter(control => !isInlinePickControl(control.type));
+
   return (
     <div className="share-viewer-filters" aria-label="Viewer filters">
+      {inline.map(control => (
+        <div key={control.id} className="share-viewer-inline-row">
+          <span className="share-viewer-filters-label">{control.label}</span>
+          <InlinePick
+            control={control}
+            raw={selectionForControl(control, values)}
+            busy={busy}
+            onPick={value => update(control.id, value)}
+          />
+        </div>
+      ))}
       <div className="share-viewer-filters-row">
         <span className="share-viewer-filters-label">Filter</span>
-        {controls.map(control => {
+        {chips.map(control => {
           const raw = selectionForControl(control, values);
           const chip = viewerControlChipText(control, raw);
           const allLabel = (control.allLabel || DEFAULT_ALL_LABEL).replace(/^\(|\)$/g, '') || 'All';

@@ -187,6 +187,17 @@ describe('audience panel', () => {
 
   beforeEach(() => {
     fetchMock.mockReset();
+    // Size preview fires 250ms after conditions change; give it a resolvable
+    // response so unmocked once-queues never return undefined and throw.
+    fetchMock.mockImplementation(async (url: RequestInfo | URL) => {
+      if (String(url).includes('/audiences/preview')) {
+        return {
+          ok: true,
+          json: async () => ({ n: 42, n_total: 200, share: 0.21 }),
+        };
+      }
+      return { ok: true, json: async () => ({ audiences: [] }) };
+    });
     global.fetch = fetchMock as unknown as typeof fetch;
   });
 

@@ -10,13 +10,20 @@ import {
   type TidyDecision,
   type TidyMode,
   type TidyScanResult,
+  mergeTidyScan,
+  tidyActionIds,
   tidyConfirmLabel,
+  tidyInterestingRowLabel,
+  tidyInterestingTables,
   tidyNeedsRebuildCount,
   tidyNeedsRebuildNote,
+  tidyProgressNote,
   tidyReasonRows,
   tidyScanBody,
   tidyScopeNote,
 } from '@/lib/tidy-tables';
+
+const MAX_SCAN_ROUNDS = 200;
 
 const MODES: { value: TidyMode; label: string; warn?: boolean }[] = [
   { value: 'park', label: 'Move to "Parked"' },
@@ -38,54 +45,57 @@ export function TidyTablesDialog({
 }) {
   const [criteria, setCriteria] = useState<TidyCriteria>(DEFAULT_TIDY_CRITERIA);
   const [scan, setScan] = useState<TidyScanResult | null>(null);
+  const [scanning, setScanning] = useState(false);
   const [review, setReview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  // A big project is checked in several requests, each from where the last stopped, so the
+  // counts grow as tables are checked instead of the dialog waiting on one long call.
   useEffect(() => {
     if (!open || !datasetId) return;
     let live = true;
     setBusy(true);
+    setScanning(true);
     setError('');
     setReview(false);
     setScan(null);
     setCriteria(DEFAULT_TIDY_CRITERIA);
-    void flowJson<TidyScanResult>(`/datasets/${datasetId}/tables/prune`, {
-      method: 'POST',
-      body: tidyScanBody(DEFAULT_TIDY_CRITERIA, true),
-    })
-      .then(result => {
-        if (!live) return;
-        setScan(result);
-      })
-      .catch(err => {
+    void (async () => {
+      let merged: TidyScanResult | null = null;
+      let offset = 0;
+      try {
+        for (let round = 0; round < MAX_SCAN_ROUNDS; round += 1) {
+          const result = await flowJson<TidyScanResult>(`/datasets/${datasetId}/tables/prune`, {
+            method: 'POST',
+            body: tidyScanBody(DEFAULT_TIDY_CRITERIA, true, { offset }),
+          });
+          if (!live) return;
+          merged = mergeTidyScan(merged, result);
+          setScan(merged);
+          const next = result.next_offset;
+          if (typeof next !== 'number' || next <= offset) break;
+          offset = next;
+        }
+      } catch (err) {
         if (!live) return;
         setError(err instanceof Error ? err.message : 'Could not scan tables');
-      })
-      .finally(() => {
-        if (live) setBusy(false);
-      });
+      } finally {
+        if (live) {
+          setBusy(false);
+          setScanning(false);
+        }
+      }
+    })();
     return () => {
       live = false;
     };
   }, [open, datasetId]);
 
-  async function rescan(next: TidyCriteria) {
-    if (!datasetId) return;
-    setCriteria(next);
-    setBusy(true);
-    setError('');
-    try {
-      const result = await flowJson<TidyScanResult>(`/datasets/${datasetId}/tables/prune`, {
-        method: 'POST',
-        body: tidyScanBody(next, true),
-      });
-      setScan(result);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not scan tables');
-    } finally {
-      setBusy(false);
-    }
+  // The tables are judged on their own numbers, so the choice of what to do with them
+  // needs no new scan.
+  function chooseMode(mode: TidyMode) {
+    setCriteria(current => ({ ...current, mode }));
   }
 
   async function apply() {
@@ -95,7 +105,7 @@ export function TidyTablesDialog({
     try {
       await flowJson<TidyScanResult>(`/datasets/${datasetId}/tables/prune`, {
         method: 'POST',
-        body: tidyScanBody(criteria, false),
+        body: tidyScanBody(criteria, false, { specIds: tidyActionIds(scan) }),
       });
       onOpenChange(false);
       onApplied?.();
@@ -111,11 +121,13 @@ export function TidyTablesDialog({
   const nPruned = scan?.n_pruned ?? 0;
   const nNeedsRebuild = tidyNeedsRebuildCount(scan);
   const rebuildNote = tidyNeedsRebuildNote(nNeedsRebuild);
-  const scopeNote = tidyScopeNote(scan);
+  const checkedSoFar = Math.max(0, nTables - (scan?.n_unchecked ?? 0));
+  const scopeNote = scanning ? tidyProgressNote(nTables, checkedSoFar) : tidyScopeNote(scan);
   const decisions = (scan?.decisions || []).filter((item): item is TidyDecision =>
     Boolean(item && item.action && item.action !== 'keep')
   );
   const confirm = tidyConfirmLabel(scan, criteria.mode);
+  const interesting = tidyInterestingTables(scan);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -142,9 +154,35 @@ export function TidyTablesDialog({
                 <span className="tidy-dialog-reason-n">{row.count}</span>
               </div>
             ))}
+            {interesting.length ? (
+              <div className="tidy-dialog-reason tidy-dialog-reason-interesting">
+                <span>{tidyInterestingRowLabel(criteria)}</span>
+                <span className="tidy-dialog-reason-n">{interesting.length}</span>
+              </div>
+            ) : null}
             {scopeNote ? <p className="tidy-dialog-rebuild-note">{scopeNote}</p> : null}
             {rebuildNote ? <p className="tidy-dialog-rebuild-note">{rebuildNote}</p> : null}
           </div>
+
+          {interesting.length ? (
+            <div className="tidy-dialog-interesting" role="region" aria-label="Interesting tables">
+              <div className="tidy-dialog-interesting-head">
+                <span>Interesting tables, most differences first</span>
+                <span>Differences</span>
+              </div>
+              <ul className="tidy-dialog-interesting-list">
+                {interesting.map(item => (
+                  <li key={String(item.id || item.label)} title={item.detail}>
+                    <span>{item.label || item.id}</span>
+                    <span className="tidy-dialog-interesting-n">{item.n_significant ?? 0}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="tidy-dialog-rebuild-note">
+                Tables on a base too small to trust, broken or waiting for a rebuild are left out.
+              </p>
+            </div>
+          ) : null}
 
           <div className="tidy-dialog-then">
             <span>Then</span>
@@ -157,8 +195,8 @@ export function TidyTablesDialog({
                   data-active={criteria.mode === mode.value}
                   data-warn={mode.warn ? 'true' : undefined}
                   aria-pressed={criteria.mode === mode.value}
-                  disabled={busy}
-                  onClick={() => void rescan({ ...criteria, mode: mode.value })}
+                  disabled={busy && !scanning}
+                  onClick={() => chooseMode(mode.value)}
                 >
                   {mode.label}
                 </Button>
@@ -188,7 +226,6 @@ export function TidyTablesDialog({
           <Button
             type="button"
             className="tidy-dialog-secondary"
-            disabled={busy}
             onClick={() => setReview(current => !current)}
           >
             {review ? 'Hide list' : 'Review list first'}
@@ -199,7 +236,7 @@ export function TidyTablesDialog({
             disabled={busy || nPruned < 1}
             onClick={() => void apply()}
           >
-            {busy && scan ? 'Working…' : confirm}
+            {busy && !scanning ? 'Working…' : confirm}
           </Button>
         </div>
       </DialogContent>

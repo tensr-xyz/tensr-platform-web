@@ -1,3 +1,4 @@
+import { dedupeSameFigures } from '@/lib/flow-result-charts';
 import type {
   AnalysisReport,
   AnalysisReportBlock,
@@ -28,7 +29,11 @@ export function resolveReportBlocks(report: AnalysisReport): AnalysisReportBlock
   for (const t of report.tables ?? []) {
     if (!isSyntaxDump(t)) blocks.push({ type: 'table', table: t });
   }
-  const charts = report.charts?.length ? report.charts : report.chart ? [report.chart] : [];
+  const charts = dedupeSameFigures(
+    (report.charts?.length ? report.charts : report.chart ? [report.chart] : []).filter(
+      (ch): ch is AnalysisReportChart => Boolean(ch)
+    )
+  );
   for (const ch of charts) {
     if (ch) blocks.push({ type: 'chart', chart: ch });
   }

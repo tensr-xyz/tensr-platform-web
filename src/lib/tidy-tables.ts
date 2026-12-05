@@ -27,18 +27,30 @@ export type TidyDecision = {
   detail?: string;
 };
 
+/** A table with significant results, offered as worth reading first. */
+export type TidyInteresting = {
+  id?: string;
+  label?: string;
+  n_significant?: number;
+  detail?: string;
+};
+
 export type TidyScanResult = {
   ok?: boolean;
   dry_run?: boolean;
   n_tables?: number;
   n_tables_total?: number;
   n_unchecked?: number;
+  /** Where the next request carries on; absent or null when every table was checked. */
+  next_offset?: number | null;
   n_pruned?: number;
   n_needs_rebuild?: number;
   reason_counts?: Partial<Record<TidyReason | 'keep', number>>;
   reason_rows?: TidyReasonRow[];
   confirm_label?: string;
   decisions?: TidyDecision[];
+  /** Tables with significant results, most differences first. */
+  interesting?: TidyInteresting[];
   criteria?: Record<string, unknown>;
 };
 
@@ -98,13 +110,108 @@ export function tidyCriteriaBody(criteria: TidyCriteria): Record<string, unknown
   };
 }
 
-export function tidyScanBody(criteria: TidyCriteria, dryRun: boolean): string {
+export function tidyScanBody(
+  criteria: TidyCriteria,
+  dryRun: boolean,
+  options: { offset?: number; specIds?: string[] } = {}
+): string {
   return JSON.stringify({
     scan_saved: true,
     dry_run: dryRun,
     apply_to_report: true,
     criteria: tidyCriteriaBody(criteria),
+    ...(options.offset ? { scan_offset: options.offset } : {}),
+    ...(options.specIds ? { spec_ids: options.specIds } : {}),
   });
+}
+
+/**
+ * A big project is checked in several requests, each from where the last stopped. This
+ * folds one answer into the running total so the counts grow as tables are checked.
+ */
+export function mergeTidyScan(
+  previous: TidyScanResult | null | undefined,
+  next: TidyScanResult
+): TidyScanResult {
+  if (!previous) return next;
+  const counts: Partial<Record<TidyReason | 'keep', number>> = {
+    ...(previous.reason_counts || {}),
+  };
+  for (const [key, value] of Object.entries(next.reason_counts || {})) {
+    const reason = key as TidyReason | 'keep';
+    counts[reason] = (counts[reason] ?? 0) + (value ?? 0);
+  }
+  const seen = new Set<string>();
+  const decisions = [...(previous.decisions || []), ...(next.decisions || [])].filter(item => {
+    const key = String(item.id || item.label || '');
+    if (!key) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return {
+    ...next,
+    n_tables: (previous.n_tables ?? 0) + (next.n_tables ?? 0),
+    n_pruned: (previous.n_pruned ?? 0) + (next.n_pruned ?? 0),
+    n_needs_rebuild: (previous.n_needs_rebuild ?? 0) + (next.n_needs_rebuild ?? 0),
+    reason_counts: counts,
+    reason_rows: undefined,
+    confirm_label: undefined,
+    decisions,
+    interesting: mergeInteresting(previous.interesting, next.interesting),
+  };
+}
+
+/** Every request lists its own tables; together they read most-differences first, once each. */
+function mergeInteresting(
+  previous: TidyInteresting[] | undefined,
+  next: TidyInteresting[] | undefined
+): TidyInteresting[] {
+  const seen = new Set<string>();
+  const all = [...(previous || []), ...(next || [])].filter(item => {
+    const key = String(item.id || item.label || '');
+    if (!key) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return all
+    .map((item, order) => ({ item, order }))
+    .sort((a, b) => (b.item.n_significant ?? 0) - (a.item.n_significant ?? 0) || a.order - b.order)
+    .map(entry => entry.item);
+}
+
+/** The tables worth a look, most significant differences first. Labels only. */
+export function tidyInterestingTables(
+  result: TidyScanResult | null | undefined
+): TidyInteresting[] {
+  return mergeInteresting(undefined, result?.interesting).filter(item =>
+    Boolean(item.label || item.id)
+  );
+}
+
+/** The summary row beside the prune reasons: how many tables are worth a look, and at what confidence. */
+export function tidyInterestingRowLabel(criteria: TidyCriteria = DEFAULT_TIDY_CRITERIA): string {
+  const pct = confidenceFromAlpha(criteria.alpha);
+  return `Worth a look: significant differences at ${Number.isInteger(pct) ? pct : String(pct)}%`;
+}
+
+/** The tables a scan proposes to act on, so applying never has to re-read the project. */
+export function tidyActionIds(result: TidyScanResult | null | undefined): string[] {
+  const ids: string[] = [];
+  for (const item of result?.decisions || []) {
+    const id = String(item?.id || '');
+    if (id && item.action && item.action !== 'keep' && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
+/** One line while a scan is still going: how far it has got. */
+export function tidyProgressNote(total: number, checked: number): string {
+  const all = Math.max(0, Math.floor(total));
+  if (all < 1) return '';
+  const done = Math.min(all, Math.max(0, Math.floor(checked)));
+  return `Checking saved tables… ${done} of ${all}`;
 }
 
 /** Prefer API reason_rows; fall back to counts + local labels. Paper 9b prune rows only. */
@@ -159,7 +266,7 @@ export function tidyScopeNote(result: TidyScanResult | null | undefined): string
   if (total < 1) return '';
   if (unchecked > 0) {
     const noun = unchecked === 1 ? 'table was' : 'tables were';
-    return `Checked ${total - unchecked} of ${total} saved tables. ${unchecked} ${noun} not checked in time and left alone.`;
+    return `Checked ${total - unchecked} of ${total} saved tables. ${unchecked} ${noun} not checked and left alone.`;
   }
   return `Checked every saved table on this project (${total}).`;
 }

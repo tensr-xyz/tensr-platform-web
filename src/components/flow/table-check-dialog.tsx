@@ -176,8 +176,8 @@ export function TableCheckReportView({
                         {row.cells.map((cell, position) => {
                           if (!cell) return <span role="cell" key={position} />;
                           const theirs =
-                            cell.raw.trim() || formatGridValue(cell.theirs, grid.statistic);
-                          const ours = formatGridValue(cell.ours, grid.statistic);
+                            cell.raw.trim() || formatGridValue(cell.theirs, row.statistic);
+                          const ours = formatGridValue(cell.ours, row.statistic);
                           if (
                             showTheirs ||
                             cell.status === 'matched' ||

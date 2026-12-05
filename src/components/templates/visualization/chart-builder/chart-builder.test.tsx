@@ -65,6 +65,92 @@ describe('chart builder on a dataset with no sheet loaded', () => {
   );
 });
 
+describe('venn builder offers the yes/no questions by label', () => {
+  const stored = (name: string, label: string, value_labels?: Record<string, string>) => ({
+    name,
+    label,
+    value_labels,
+  });
+  it.each([
+    [
+      'two awareness items among demographics',
+      ['region', 'gender', 'aware_a', 'aware_b', 'weight'],
+      [
+        stored('region', 'Region', { '1': 'North', '2': 'South' }),
+        stored('gender', 'Gender', { '1': 'Male', '2': 'Female' }),
+        stored('aware_a', 'Have you heard of A?', { '1': 'Yes', '0': 'No' }),
+        stored('aware_b', 'Have you heard of B?', { '1': 'Selected', '0': 'Not selected' }),
+        stored('weight', 'Design weight'),
+      ],
+      'weight',
+      'Design weight',
+      'aware_a',
+      'aware_b',
+    ],
+    [
+      'three flags, the first two are the defaults',
+      ['id', 'x1', 'x2', 'x3', 'wt2'],
+      [
+        stored('id', 'Respondent'),
+        stored('x1', 'Owns a car', { '1': 'Yes', '0': 'No' }),
+        stored('x2', 'Owns a bike', { '1': 'Yes', '0': 'No' }),
+        stored('x3', 'Owns a boat', { '1': 'Yes', '0': 'No' }),
+        stored('wt2', 'Raked weight'),
+      ],
+      'wt2',
+      'Raked weight',
+      'x1',
+      'x2',
+    ],
+  ])('%s', async (_name, names, columns, weight, weightLabel, x, y) => {
+    mockWorkspace.mockReturnValue({
+      datasetId: '11111111-1111-4111-8111-111111111111',
+      columns: names,
+      options: [],
+      loadingColumns: false,
+      tab: undefined,
+      tabName: undefined,
+    });
+    mockMetadata.mockResolvedValue({
+      active_weight_column: weight,
+      weight_columns: [weight],
+      columns,
+    });
+    const [, body] = await createChartAfterMetadata('Venn');
+    expect(body).toMatchObject({ x, y, weight_column: weight });
+    expect(screen.getAllByText(weightLabel).length).toBeGreaterThan(0);
+    expect(screen.queryByText(weight)).toBeNull();
+    expect(screen.queryByText('region')).toBeNull();
+  });
+
+  it('shows question labels rather than names in the pickers', async () => {
+    mockWorkspace.mockReturnValue({
+      datasetId: '11111111-1111-4111-8111-111111111111',
+      columns: ['s1', 's2', 's3'],
+      options: [
+        { name: 's1', label: 'Seen the advert?', numeric: false },
+        { name: 's2', label: 'Bought it?', numeric: false },
+        { name: 's3', label: 'Recommend it?', numeric: false },
+      ],
+      loadingColumns: false,
+      tab: undefined,
+      tabName: undefined,
+    });
+    mockMetadata.mockResolvedValue({
+      active_weight_column: null,
+      weight_columns: [],
+      columns: [
+        stored('s1', 'Seen the advert?', { '1': 'Yes', '0': 'No' }),
+        stored('s2', 'Bought it?', { '1': 'Yes', '0': 'No' }),
+        stored('s3', 'Recommend it?', { '1': 'Yes', '0': 'No' }),
+      ],
+    });
+    await createChartAfterMetadata('Venn');
+    expect(screen.getAllByText('Seen the advert?').length).toBeGreaterThan(0);
+    expect(screen.queryByText('s1')).toBeNull();
+  });
+});
+
 async function createChartAfterMetadata(menu: string) {
   render(
     <ChartBuilderDialog chartMenuName={menu}>

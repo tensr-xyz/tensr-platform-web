@@ -371,33 +371,80 @@ function chartTitleKey(title: unknown): string {
   return text.replace(/^Weighted\s+/i, '');
 }
 
+/** What a chart draws, without its title or axis names. */
+function chartDataKey(chart: AnalysisReportChart): string {
+  const { title: _title, x_label: _x, y_label: _y, ...data } = chart as Record<string, unknown>;
+  return JSON.stringify(data);
+}
+
+/**
+ * One map drawn twice. Two scatters with the same axes, the same number of points and the same
+ * segments are the same map even when the copies differ in title or in how far each point was
+ * rounded (the run and its stored copy reach the card by two routes).
+ */
+function mapIdentity(chart: AnalysisReportChart): string {
+  if (chart.kind !== 'scatter' || !chart.points.length) return '';
+  const groups = Array.from(
+    new Set(
+      chart.points.map(point =>
+        'group' in point && typeof point.group === 'string' ? point.group.trim() : ''
+      )
+    )
+  )
+    .filter(Boolean)
+    .sort();
+  return JSON.stringify({
+    kind: chart.kind,
+    x: String(chart.x_label || '').trim(),
+    y: String(chart.y_label || '').trim(),
+    count: chart.points.length,
+    groups,
+  });
+}
+
+/**
+ * The same figures drawn twice are one chart, whatever each copy titled itself: a result that
+ * reaches a card or the report by two routes (the run and its stored copy) must not print twice.
+ * The weighted copy wins over a bare one.
+ */
+export function dedupeSameFigures(list: AnalysisReportChart[]): AnalysisReportChart[] {
+  const charts: AnalysisReportChart[] = [];
+  const seen = new Map<string, number>();
+  for (const chart of list) {
+    if (!chart || typeof chart !== 'object') continue;
+    const key = JSON.stringify({
+      kind: chart.kind,
+      title: 'title' in chart ? chartTitleKey(chart.title) : '',
+      categories: 'categories' in chart ? chart.categories : undefined,
+    });
+    const dataKey = JSON.stringify({ kind: chart.kind, data: chartDataKey(chart) });
+    const mapKey = mapIdentity(chart);
+    const prior = seen.get(key) ?? seen.get(dataKey) ?? (mapKey ? seen.get(mapKey) : undefined);
+    if (prior !== undefined) {
+      const oldTitle = 'title' in charts[prior] ? String(charts[prior].title || '') : '';
+      const newTitle = 'title' in chart ? String(chart.title || '') : '';
+      if (/^Weighted\s+/i.test(newTitle) && !/^Weighted\s+/i.test(oldTitle)) {
+        charts[prior] = chart;
+      }
+      continue;
+    }
+    seen.set(key, charts.length);
+    seen.set(dataKey, charts.length);
+    if (mapKey) seen.set(mapKey, charts.length);
+    charts.push(chart);
+  }
+  return charts;
+}
+
 /** Charts attached to tool results / stored runs for Flow cards. */
 export function chartsFromToolPayloads(results: unknown): AnalysisReportChart[] {
   const list = Array.isArray(results) ? results : results ? [results] : [];
-  const charts: AnalysisReportChart[] = [];
-  const seen = new Map<string, number>();
+  const found: AnalysisReportChart[] = [];
   for (const item of list) {
     const record = asRecord(item);
     if (!record) continue;
     const nested = asRecord(record.result);
-    for (const chart of [...chartsFromEnvelope(record), ...chartsFromEnvelope(nested)]) {
-      const key = JSON.stringify({
-        kind: chart.kind,
-        title: 'title' in chart ? chartTitleKey(chart.title) : '',
-        categories: 'categories' in chart ? chart.categories : undefined,
-      });
-      const prior = seen.get(key);
-      if (prior !== undefined) {
-        const oldTitle = 'title' in charts[prior] ? String(charts[prior].title || '') : '';
-        const newTitle = 'title' in chart ? String(chart.title || '') : '';
-        if (/^Weighted\s+/i.test(newTitle) && !/^Weighted\s+/i.test(oldTitle)) {
-          charts[prior] = chart;
-        }
-        continue;
-      }
-      seen.set(key, charts.length);
-      charts.push(chart);
-    }
+    found.push(...chartsFromEnvelope(record), ...chartsFromEnvelope(nested));
   }
-  return charts;
+  return dedupeSameFigures(found);
 }

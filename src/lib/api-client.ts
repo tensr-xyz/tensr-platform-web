@@ -13,6 +13,12 @@ export type RecipeReferenceFile = {
   note?: string;
 };
 
+/** Table settings a recipe applies to every table: decimals (0 to 3) and the base shown. */
+export type RecipeTableDefaults = {
+  decimal_places?: number;
+  show_bases?: boolean;
+};
+
 export type SavedRecipe = {
   recipe_id: string;
   version: number;
@@ -25,6 +31,7 @@ export type SavedRecipe = {
   instructions?: string;
   reference_files?: RecipeReferenceFile[];
   applies_as_house_style?: boolean;
+  table_defaults?: RecipeTableDefaults;
 };
 
 function mapDatasetListRow(d: Record<string, unknown>) {
@@ -956,6 +963,17 @@ class ApiClient {
       this.request<{
         dataset_id: string;
         active_weight_column?: string | null;
+        weight_columns?: string[] | null;
+        columns?: {
+          name: string;
+          label?: string | null;
+          value_labels?: Record<string, unknown> | null;
+          binary_dichotomy?: boolean | null;
+        }[];
+        multiple_response_sets?: {
+          type?: string | null;
+          columns?: (string | { column?: string | null })[] | null;
+        }[];
         operation_list?: { schema_version?: number; ops?: unknown[] } | null;
       }>(`/datasets/${datasetId}/metadata`),
 
@@ -978,6 +996,7 @@ class ApiClient {
       instructions?: string;
       reference_files?: RecipeReferenceFile[];
       applies_as_house_style?: boolean;
+      table_defaults?: RecipeTableDefaults;
     }) =>
       this.request<SavedRecipe>('/datasets/recipes', {
         method: 'POST',
@@ -994,6 +1013,7 @@ class ApiClient {
         instructions?: string;
         reference_files?: RecipeReferenceFile[];
         applies_as_house_style?: boolean;
+        table_defaults?: RecipeTableDefaults;
         ops?: unknown[];
         column_map?: Record<string, string>;
       }
@@ -1054,7 +1074,13 @@ class ApiClient {
     getSchema: (datasetId: string) =>
       this.request<{
         dataset_id: string;
-        schema: { name: string; type: string; missing_count: number }[];
+        schema: {
+          name: string;
+          label?: string | null;
+          type: string;
+          measure?: string;
+          missing_count: number;
+        }[];
         n_rows: number;
         n_cols: number;
       }>(`/datasets/${datasetId}/schema`),

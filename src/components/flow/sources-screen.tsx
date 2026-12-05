@@ -304,6 +304,7 @@ export function sourceRowCount(file: SourceFile): string {
 export function fileMark(name: string): string {
   const ext = name.split('.').pop()?.toLowerCase() || '';
   if (ext === 'csv' || ext === 'tsv') return ext.toUpperCase();
+  if (ext === 'tab' || ext === 'txt' || ext === 'dat') return 'TXT';
   if (ext === 'xlsx' || ext === 'xls') return 'XLS';
   if (ext === 'parquet') return 'PQ';
   if (ext === 'zsav') return 'SAV';

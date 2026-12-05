@@ -154,6 +154,16 @@ describe('save as template choices (TEN-196)', () => {
   });
 
   it.each([
+    ['tables', 'Table definitions'],
+    ['recipes', 'Recipes'],
+    ['weights', 'Weights'],
+  ])('says a part could not be read rather than that it is empty (%s)', (key, label) => {
+    const unreadable = { ...part(key, label, 0), unreadable: true };
+    expect(partCountLabel(unreadable)).toBe('Could not read');
+    expect(defaultKeepKeys([unreadable, part('brief', 'Study brief', 1)])).toEqual(['brief']);
+  });
+
+  it.each([
     [['Study brief'], 'It keeps study brief.'],
     [['Study brief', 'Recipes'], 'It keeps study brief and recipes.'],
     [

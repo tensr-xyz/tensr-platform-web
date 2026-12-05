@@ -1,6 +1,34 @@
 /** Viewer filters and saved views on a shared output (published-report controls). */
 
-export type ViewerControlType = 'dropdown' | 'listbox' | 'date' | 'text' | 'weight' | 'variable';
+export type ViewerControlType =
+  | 'dropdown'
+  | 'listbox'
+  | 'buttons'
+  | 'tabs'
+  | 'slider'
+  | 'date'
+  | 'text'
+  | 'weight'
+  | 'variable';
+
+/** Controls where a viewer picks one answer (or All). They differ only in how they look. */
+export const PICK_ONE_TYPES: readonly ViewerControlType[] = [
+  'dropdown',
+  'buttons',
+  'tabs',
+  'slider',
+];
+
+/** Pick-one controls shown in the page instead of a chip menu. */
+export const INLINE_PICK_TYPES: readonly ViewerControlType[] = ['buttons', 'tabs', 'slider'];
+
+export function isInlinePickControl(type: string): boolean {
+  return (INLINE_PICK_TYPES as readonly string[]).includes(type);
+}
+
+function isChoiceFilter(type: ViewerControlType): boolean {
+  return type === 'listbox' || (PICK_ONE_TYPES as readonly ViewerControlType[]).includes(type);
+}
 
 /** Fewer respondents than this and a viewer's filtered result is hidden. */
 export const MIN_VIEWER_BASE = 30;
@@ -47,6 +75,9 @@ export const DEFAULT_ALL_LABEL = '(All)';
 const CONTROL_TYPES = new Set<ViewerControlType>([
   'dropdown',
   'listbox',
+  'buttons',
+  'tabs',
+  'slider',
   'date',
   'text',
   'weight',
@@ -94,6 +125,12 @@ export function normalizeControl(raw: unknown): ViewerControl | null {
     .replace(/-/g, '_');
   if (['combo', 'combo_box', 'combobox', 'select'].includes(kind)) kind = 'dropdown';
   else if (['list', 'list_box', 'listbox', 'multi_select'].includes(kind)) kind = 'listbox';
+  else if (
+    ['button', 'button_group', 'buttons', 'radio', 'radio_buttons', 'segmented'].includes(kind)
+  )
+    kind = 'buttons';
+  else if (['tab', 'tabs', 'tab_bar', 'tab_strip'].includes(kind)) kind = 'tabs';
+  else if (['slider', 'slide', 'range_slider', 'step_slider'].includes(kind)) kind = 'slider';
   else if (['date_range', 'daterange'].includes(kind)) kind = 'date';
   else if (['textbox', 'text_box', 'string'].includes(kind)) kind = 'text';
   else if (['weighting', 'weight_switch', 'weight_picker'].includes(kind)) kind = 'weight';
@@ -220,9 +257,11 @@ export function filterClausesFromSelections(
     const { column, type } = control;
     if (!column) continue;
     const allowed = new Set(control.values);
-    if (type === 'dropdown' || type === 'listbox') {
+    if (isChoiceFilter(type)) {
       let values = asStringList(raw, 50);
       if (allowed.size) values = values.filter(value => allowed.has(value));
+      // One answer at a time for menus, buttons, tabs and sliders.
+      if (type !== 'listbox') values = values.slice(0, 1);
       if (!values.length) continue;
       if (values.length === 1) {
         clauses.push({ column, op: 'equals', value: values[0] });
@@ -280,6 +319,23 @@ export function controlsToApi(controls: ViewerControl[]): Array<Record<string, u
 
 function optionMap(control: PublicViewerControl): Map<string, string> {
   return new Map(control.options.map(option => [option.value, option.label]));
+}
+
+/**
+ * The stops a slider moves along: "All" first, then each answer in the order the
+ * author set. Position 0 is no filter.
+ */
+export function sliderStops(control: PublicViewerControl): ViewerControlOption[] {
+  const allLabel = (control.allLabel || DEFAULT_ALL_LABEL).replace(/^\(|\)$/g, '') || 'All';
+  return [{ value: '', label: allLabel }, ...control.options];
+}
+
+/** Which stop a pick sits on (0 = All). A pick that is not listed falls back to All. */
+export function sliderIndexForPick(control: PublicViewerControl, raw: unknown): number {
+  if (isAllSelection(control, raw)) return 0;
+  const value = Array.isArray(raw) ? String(raw[0] ?? '') : String(raw ?? '');
+  const at = control.options.findIndex(option => option.value === value);
+  return at < 0 ? 0 : at + 1;
 }
 
 /** Chip text people read: "Region: All" / "Gender: Women". */

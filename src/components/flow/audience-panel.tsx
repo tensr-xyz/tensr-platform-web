@@ -229,13 +229,16 @@ export function AudiencePanel({ datasetId, columns, canEdit = true }: Props) {
     }
     let cancelled = false;
     const timer = setTimeout(() => {
-      void fetch(tensrApiUrl(`/datasets/${datasetId}/audiences/preview`), {
-        method: 'POST',
-        headers: getTensrApiHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ filter: body }),
-      })
+      // Promise.resolve so a missing/undefined fetch mock never throws on .then.
+      void Promise.resolve(
+        fetch(tensrApiUrl(`/datasets/${datasetId}/audiences/preview`), {
+          method: 'POST',
+          headers: getTensrApiHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ filter: body }),
+        })
+      )
         .then(async response => {
-          if (!response.ok) throw new Error('The size could not be counted.');
+          if (!response || !response.ok) throw new Error('The size could not be counted.');
           return response.json() as Promise<Size>;
         })
         .then(page => {

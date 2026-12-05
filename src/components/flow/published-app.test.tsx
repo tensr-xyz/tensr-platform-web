@@ -2,8 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { PublishedApp } from './published-app';
 import type { AppGraph, AppWidget } from '@/lib/client-apps';
 
-jest.mock('@/components/flow/public-share-viewer', () => ({
-  RunBlock: ({ run }: { run: Record<string, unknown> }) => <div>numbers {String(run.tag)}</div>,
+jest.mock('@/components/flow/client-output', () => ({
+  ClientOutput: ({ run }: { run: Record<string, unknown> }) => <div>numbers {String(run.tag)}</div>,
 }));
 jest.mock('@/lib/public-share', () => ({ fetchPublicAppOutputs: jest.fn() }));
 

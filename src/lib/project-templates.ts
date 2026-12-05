@@ -102,6 +102,8 @@ export type TemplatePart = {
   label: string;
   count: number;
   available: boolean;
+  /** Tensr could not read this part just now. It is not the same as empty. */
+  unreadable?: boolean;
   /** One plain line saying what the count is counting. */
   detail?: string;
 };
@@ -123,6 +125,7 @@ export function toggleKeepKey(current: string[], key: string, on: boolean): stri
 
 /** Right-hand note on each row of the save dialog. Labels only. */
 export function partCountLabel(part: TemplatePart): string {
+  if (part.unreadable) return 'Could not read';
   if (!part.available) return 'Nothing here yet';
   if (part.count <= 1) return '';
   return `${part.count}`;

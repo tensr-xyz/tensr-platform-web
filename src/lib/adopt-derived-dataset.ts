@@ -206,11 +206,20 @@ export function segmentVersionFromToolResults(
         result?: Record<string, unknown> | null;
         derived_dataset_id?: string;
         saved_dataset_id?: string;
+        saved_column?: string;
+        segment_dataset_id?: string;
       }>
     | undefined
 ): { datasetId: string; column: string } | null {
   let latest: { datasetId: string; column: string } | null = null;
   for (const entry of toolResults ?? []) {
+    // The chat stream keeps the version and variable on the entry and drops the full result.
+    const entryColumn = String(entry.saved_column || '').trim();
+    const entryId = String(entry.segment_dataset_id || '').trim();
+    if (entryColumn && entryId) {
+      latest = { datasetId: entryId, column: entryColumn };
+      continue;
+    }
     const result = entry.result;
     if (!result || typeof result !== 'object' || result.ok === false) continue;
     const nested =
@@ -236,6 +245,51 @@ export function segmentVersionFromToolResults(
         break;
       }
     }
+  }
+  return latest;
+}
+
+/** Data edits a chat turn can save as a new working version of the file. */
+const SAVED_EDIT_OPERATIONS = new Set([
+  'recode',
+  'label_edit',
+  'compute',
+  'create_variables',
+  'bin',
+  'shift',
+  'fix_types',
+  'complete_cases_filter',
+  'split_sample',
+  'filter_from_answers',
+  'filter_question_by_question',
+  'reorder_variables',
+  'merge_small_categories',
+]);
+
+/**
+ * An edit (recode, relabel, new variable, filter) that saved a new working version. The project
+ * must move to it, or Responses, Tables and Sources each keep showing a different "current" file.
+ * Returns the latest such version in the turn, or null when none was saved.
+ */
+export function editedVersionFromToolResults(
+  toolResults:
+    | Array<{
+        name?: string;
+        result?: Record<string, unknown> | null;
+        derived_dataset_id?: string;
+      }>
+    | undefined
+): string | null {
+  let latest: string | null = null;
+  for (const entry of toolResults ?? []) {
+    const result = entry.result;
+    if (!result || typeof result !== 'object' || result.ok === false) continue;
+    if (result.executed !== true || result.apply_to_ui === false) continue;
+    const operation = String(result.operation || '').toLowerCase();
+    if (entry.name !== 'data_edit' && !SAVED_EDIT_OPERATIONS.has(operation)) continue;
+    if (operation && !SAVED_EDIT_OPERATIONS.has(operation)) continue;
+    const id = derivedIdFromEntry(entry);
+    if (id) latest = id;
   }
   return latest;
 }

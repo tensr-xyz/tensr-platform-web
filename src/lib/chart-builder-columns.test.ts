@@ -2,7 +2,10 @@ import {
   builderColumns,
   defaultChartWeight,
   looksLikeYesNo,
+  metadataLabels,
   orderColumnsForChart,
+  weightChoicesFor,
+  yesNoColumnsFromMetadata,
 } from './chart-builder-columns';
 
 describe('builderColumns', () => {
@@ -21,6 +24,20 @@ describe('builderColumns', () => {
       { id: 'q2', header: 'q2' },
       { id: 'q3', header: 'q3' },
     ]);
+  });
+
+  it('prefers the question label over the sheet header and the name', () => {
+    const labels = new Map([
+      ['q1', 'Have you heard of Brand A?'],
+      ['q2', 'q2'],
+    ]);
+    expect(builderColumns(['q1', 'q2', 'q3'], [{ id: 'q2', header: 'Sheet two' }], labels)).toEqual(
+      [
+        { id: 'q1', header: 'Have you heard of Brand A?' },
+        { id: 'q2', header: 'Sheet two' },
+        { id: 'q3', header: 'q3' },
+      ]
+    );
   });
 
   it('offers nothing for an empty dataset', () => {
@@ -64,17 +81,35 @@ describe('orderColumnsForChart', () => {
     { region: 'N', aware_a: 1, age: 52, aware_b: 'yes' },
   ];
 
-  it('puts yes/no columns first for a venn', () => {
+  it('offers the yes/no columns in file order for a venn', () => {
     expect(orderColumnsForChart('venn', columns, rows).map(c => c.id)).toEqual([
       'aware_a',
       'aware_b',
-      'region',
-      'age',
     ]);
   });
 
-  it('keeps every column, never hides non-flags', () => {
-    expect(orderColumnsForChart('venn', columns, rows)).toHaveLength(4);
+  it('offers only the yes/no columns once there are two', () => {
+    const offered = orderColumnsForChart('venn', columns, rows).map(c => c.id);
+    expect(offered).not.toContain('region');
+    expect(offered).not.toContain('age');
+  });
+
+  it('keeps one lone flag first and the rest after it, so the dialog is never empty', () => {
+    const oneFlag = rows.map(row => ({ region: row.region, age: row.age, aware_a: row.aware_a }));
+    expect(orderColumnsForChart('venn', columns, oneFlag).map(c => c.id)).toEqual([
+      'aware_a',
+      'region',
+      'age',
+      'aware_b',
+    ]);
+  });
+
+  it('uses the metadata flags when no rows are loaded', () => {
+    expect(
+      orderColumnsForChart('venn', columns, undefined, new Set(['aware_b', 'aware_a'])).map(
+        c => c.id
+      )
+    ).toEqual(['aware_a', 'aware_b']);
   });
 
   it('keeps the original order when no rows are loaded', () => {
@@ -106,5 +141,82 @@ describe('defaultChartWeight', () => {
     ['   ', '__none__'],
   ])('active weight %j starts on %j', (active, expected) => {
     expect(defaultChartWeight(active)).toBe(expected);
+  });
+});
+
+describe('yesNoColumnsFromMetadata', () => {
+  it('flags columns by their answer labels, 0/1 coding, dichotomy flag and select-all sets', () => {
+    const flagged = yesNoColumnsFromMetadata({
+      columns: [
+        { name: 'a', value_labels: { '1': 'Yes', '0': 'No' } },
+        { name: 'b', value_labels: { '1': 'Selected', '0': 'Not selected' } },
+        { name: 'c', value_labels: { '1': 'Aware of X', '0': 'Not aware' } },
+        { name: 'd', value_labels: { '1': 'Heard of it' } },
+        { name: 'e', binary_dichotomy: true },
+        { name: 'f', value_labels: { '1': 'North', '2': 'South' } },
+        { name: 'g', value_labels: { '1': 'Male', '2': 'Female' } },
+        { name: 'h', value_labels: { '1': 'Low', '2': 'Mid', '3': 'High' } },
+        { name: 'i' },
+        { name: 'j', value_labels: { '1': 'Yes', '0': 'No', '9': 'Unsure' } },
+      ],
+      multiple_response_sets: [
+        { type: 'dichotomy', columns: [{ column: 'k' }, 'l'] },
+        { type: 'set', columns: [{ column: 'm' }] },
+      ],
+    });
+    expect([...flagged].sort()).toEqual(['a', 'b', 'c', 'd', 'e', 'k', 'l']);
+  });
+
+  it('is empty without metadata', () => {
+    expect(yesNoColumnsFromMetadata(null).size).toBe(0);
+    expect(yesNoColumnsFromMetadata({}).size).toBe(0);
+  });
+});
+
+describe('metadataLabels', () => {
+  it('keeps stored labels and skips blank ones', () => {
+    const labels = metadataLabels({
+      columns: [
+        { name: 'q1', label: ' Heard of Brand A? ' },
+        { name: 'q2', label: '' },
+        { name: 'q3', label: null },
+        { name: 'wt', label: 'Design weight' },
+      ],
+    });
+    expect([...labels.entries()]).toEqual([
+      ['q1', 'Heard of Brand A?'],
+      ['wt', 'Design weight'],
+    ]);
+  });
+});
+
+describe('weightChoicesFor', () => {
+  const columns = [
+    { id: 'region', header: 'Region' },
+    { id: 'gender', header: 'Gender' },
+    { id: 'wt', header: 'wt' },
+    { id: 'rake', header: 'rake' },
+  ];
+
+  it('offers every column until the metadata has loaded', () => {
+    expect(weightChoicesFor(columns, null, null)).toEqual(columns);
+  });
+
+  it('offers only weight columns, by label', () => {
+    const labels = new Map([['wt', 'Design weight']]);
+    expect(weightChoicesFor(columns, { weight_columns: ['wt', 'rake'] }, 'wt', labels)).toEqual([
+      { id: 'wt', header: 'Design weight' },
+      { id: 'rake', header: 'rake' },
+    ]);
+  });
+
+  it('includes the active weight even when it is hidden from the columns', () => {
+    expect(
+      weightChoicesFor(columns, { weight_columns: [] }, '_w', new Map([['_w', 'Design weight']]))
+    ).toEqual([{ id: '_w', header: 'Design weight' }]);
+  });
+
+  it('offers no weight at all for a file without one', () => {
+    expect(weightChoicesFor(columns, { weight_columns: [] }, null)).toEqual([]);
   });
 });

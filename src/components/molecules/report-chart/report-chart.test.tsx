@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { ReportChart, streamLayers } from './index';
+import { ReportChart, scatterLegendChars, streamLayers } from './index';
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 
 // jsdom ResizeObserver stub
@@ -444,6 +444,33 @@ describe('ReportChart palette kinds', () => {
     expect(pointLabels).toHaveLength(0);
   });
 
+  it.each([
+    [['Value-led convinced', 'Happy', 'Unconvinced unhappy']],
+    [['Big spenders but unhappy', 'Loyal promoters']],
+    [['Light category buyers', 'Heavy category buyers', 'Occasional switchers', 'Brand loyalists']],
+  ])('shows every segment name whole in the legend (%j)', names => {
+    const points = names.flatMap((group, index) => [
+      { x: index + 0.1, y: index - 0.2, group },
+      { x: index + 0.3, y: index + 0.4, group },
+    ]);
+    const { container } = render(
+      <ReportChart
+        chart={{ kind: 'scatter', title: 'Segments', x_label: 'A', y_label: 'B', points }}
+      />
+    );
+    const legend = container.querySelector('[data-chart-legend="groups"]')!;
+    for (const name of names) {
+      expect(legend.textContent).toContain(name);
+      expect(legend.textContent).not.toContain(`${name.slice(0, 12)}…`);
+    }
+  });
+
+  it('keeps the legend sized to the longest name, up to a cap', () => {
+    expect(scatterLegendChars(['Short', 'A much longer segment name'], 16)).toBe(26);
+    expect(scatterLegendChars(['Tiny'], 16)).toBe(16);
+    expect(scatterLegendChars(['x'.repeat(80)], 16)).toBe(34);
+  });
+
   describe('TEN-168: a perceptual map names every point as well as its legend', () => {
     const maps = [
       { groups: ['Region', 'Reasons'], names: ['North', 'South', 'Price', 'Taste'] },
@@ -479,6 +506,52 @@ describe('ReportChart palette kinds', () => {
       expect(shown.length).toBeGreaterThan(0);
       expect(container.querySelector('[data-chart-legend="groups"]')).toBeTruthy();
       expect(svg.textContent).toContain('62% of inertia');
+      const spots = Array.from(svg.querySelectorAll('[data-point-label]')).map(
+        node => `${node.getAttribute('x')}|${node.getAttribute('y')}`
+      );
+      expect(new Set(spots).size).toBe(spots.length);
+    });
+  });
+
+  describe("TEN-168: the reader's own groups are never left off a crowded map", () => {
+    const crowded = [
+      { rows: ['18-34', '35-54', '55+'], options: 14, step: 0.02 },
+      { rows: ['North', 'South'], options: 20, step: 0.01 },
+      { rows: ['Loyal', 'Lapsed', 'New', 'Lost'], options: 9, step: 0.05 },
+    ];
+    it.each(crowded)('names every row point ($rows)', ({ rows, options, step }) => {
+      const points = [
+        ...rows.map((label, i) => ({
+          x: 0.1 + i * step,
+          y: 0.1 + i * step,
+          label,
+          group: 'Rows',
+          always_label: true,
+        })),
+        ...Array.from({ length: options }, (_, i) => ({
+          x: (i % 5) * step,
+          y: Math.floor(i / 5) * step,
+          label: `Reason number ${i + 1}`,
+          group: 'Reasons',
+        })),
+      ];
+      const { container } = render(
+        <ReportChart
+          chart={{
+            kind: 'scatter',
+            title: 'Correspondence map',
+            x_label: 'Dimension 1',
+            y_label: 'Dimension 2',
+            label_points: true,
+            points,
+          }}
+        />
+      );
+      const svg = container.querySelector('[data-chart-kind="scatter"]')!;
+      const shown = Array.from(svg.querySelectorAll('[data-point-label]')).map(node =>
+        node.getAttribute('data-point-label')
+      );
+      rows.forEach(name => expect(shown).toContain(name));
       const spots = Array.from(svg.querySelectorAll('[data-point-label]')).map(
         node => `${node.getAttribute('x')}|${node.getAttribute('y')}`
       );

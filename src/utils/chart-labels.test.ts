@@ -83,4 +83,61 @@ describe('placeLabels', () => {
     const placed = placeLabels(targets, tight, 11);
     expect(placed.filter(item => item !== null).length).toBeLessThan(2);
   });
+
+  it.each([
+    { count: 12, spread: 5, size: 10 },
+    { count: 20, spread: 3, size: 11 },
+    { count: 6, spread: 0, size: 12 },
+  ])(
+    'always names a must-label point and keeps it off other labels ($count points, spread $spread)',
+    ({ count, spread, size }) => {
+      const targets: LabelTarget[] = Array.from({ length: count }, (_, i) => ({
+        x: 300 + (i % 4) * spread,
+        y: 180 + Math.floor(i / 4) * spread,
+        r: 3,
+        text: `Option ${i + 1}`,
+        must: i % 3 === 0,
+      }));
+      const placed = placeLabels(targets, bounds, size);
+      targets.forEach((target, index) => {
+        if (target.must) expect(placed[index]).not.toBeNull();
+      });
+      const shown = placed.filter((item): item is PlacedLabel => item !== null);
+      for (let i = 0; i < shown.length; i++) {
+        for (let j = i + 1; j < shown.length; j++) {
+          expect(overlaps(shown[i]!, shown[j]!)).toBe(false);
+        }
+      }
+      shown.forEach(label => {
+        expect(label.box.x0).toBeGreaterThanOrEqual(bounds.left);
+        expect(label.box.x1).toBeLessThanOrEqual(bounds.right);
+        expect(label.box.y0).toBeGreaterThanOrEqual(bounds.top);
+        expect(label.box.y1).toBeLessThanOrEqual(bounds.bottom);
+      });
+    }
+  );
+
+  it('gives a must-label point the room before a larger ordinary point', () => {
+    const tight = { left: 0, top: 0, right: 80, bottom: 26 };
+    const targets: LabelTarget[] = [
+      { x: 40, y: 13, r: 8, text: 'Big', must: false },
+      { x: 41, y: 13, r: 2, text: 'Row group', must: true },
+    ];
+    const placed = placeLabels(targets, tight, 11);
+    expect(placed[1]).not.toBeNull();
+  });
+
+  it('still names a must-label point when the plot is crowded on every side', () => {
+    const tight = { left: 0, top: 0, right: 70, bottom: 22 };
+    const targets: LabelTarget[] = [
+      { x: 35, y: 11, r: 3, text: 'Ordinary one' },
+      { x: 36, y: 11, r: 3, text: 'Ordinary two' },
+      { x: 34, y: 11, r: 3, text: 'Row group', must: true },
+    ];
+    const placed = placeLabels(targets, tight, 11);
+    expect(placed[2]).not.toBeNull();
+    const box = placed[2]!.box;
+    expect(box.x0).toBeGreaterThanOrEqual(tight.left);
+    expect(box.x1).toBeLessThanOrEqual(tight.right);
+  });
 });

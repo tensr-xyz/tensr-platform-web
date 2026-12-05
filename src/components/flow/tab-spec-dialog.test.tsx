@@ -225,6 +225,148 @@ describe('TabSpecDialog', () => {
     restore();
   });
 
+  it.each([
+    ['unsupported_base', 'Base as code', 'base', 'City(1,2)', 'base_text'],
+    ['banner_logic', 'Columns as code', 'columns', 'Channel(1) OR City(3)', 'banner_text'],
+  ])(
+    'checks typed %s code against the file before it is used',
+    async (code, label, kind, typed, sentKey) => {
+      const restore = stubFileReader();
+      mockedFlowJson.mockImplementation(async (path: string) => {
+        if (path.endsWith('/tab-spec/saved')) return { saved_plan: null };
+        if (path.endsWith('/tab-spec/code')) {
+          return typed === 'bad'
+            ? { ok: false, error: 'Not an answer.' }
+            : { ok: true, readable: 'City is Leeds or York' };
+        }
+        if (path.endsWith('/tab-spec/build')) return { n_built: 1 };
+        return {
+          filename: 'plan.xlsx',
+          n_tables: 1,
+          n_matched: 0,
+          n_needs_you: 1,
+          nothing_to_build: true,
+          tables: [
+            {
+              index: 1,
+              title: 'Spend',
+              banner_label: 'City',
+              status: 'needs_question',
+              refusal: { code, reason: 'This could not be read.' },
+              refusals: [{ code, reason: 'This could not be read.' }],
+              stub_matches: [{ text: 'Spend', column: 'spend', confidence: 1 }],
+              banner_matches: [{ text: 'City', column: 'city', confidence: 1 }],
+            },
+          ],
+        };
+      });
+      render(<TabSpecDialog datasetId="ds-1" open onOpenChange={() => undefined} />);
+      chooseFile();
+      const field = await screen.findByLabelText(label);
+      expect(screen.getByRole('button', { name: 'Build tables' })).toBeDisabled();
+      fireEvent.change(field, { target: { value: typed } });
+      fireEvent.click(screen.getByRole('button', { name: 'Check code' }));
+      expect(await screen.findByText('Reads as: City is Leeds or York')).toBeInTheDocument();
+      const checkCall = mockedFlowJson.mock.calls.find(([path]) =>
+        String(path).endsWith('/tab-spec/code')
+      );
+      expect(JSON.parse(String((checkCall?.[1] as RequestInit).body))).toEqual({
+        code: typed,
+        kind,
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Build 1 table' }));
+      await waitFor(() =>
+        expect(
+          mockedFlowJson.mock.calls.some(([path]) => String(path).endsWith('/tab-spec/build'))
+        ).toBe(true)
+      );
+      const buildCall = mockedFlowJson.mock.calls.find(([path]) =>
+        String(path).endsWith('/tab-spec/build')
+      );
+      const sent = JSON.parse(String((buildCall?.[1] as RequestInit).body));
+      expect(sent.choices['1'][sentKey]).toBe(typed);
+      restore();
+    }
+  );
+
+  it('keeps a row waiting when the typed code does not read', async () => {
+    const restore = stubFileReader();
+    mockedFlowJson.mockImplementation(async (path: string) => {
+      if (path.endsWith('/tab-spec/saved')) return { saved_plan: null };
+      if (path.endsWith('/tab-spec/code'))
+        return { ok: false, error: '“Phone” is not an answer of “Channel”.' };
+      return {
+        filename: 'plan.xlsx',
+        n_tables: 1,
+        n_matched: 0,
+        n_needs_you: 1,
+        nothing_to_build: true,
+        tables: [
+          {
+            index: 1,
+            title: 'Spend',
+            banner_label: 'City',
+            status: 'needs_question',
+            refusal: { code: 'unsupported_base', reason: 'This base could not be read.' },
+            refusals: [{ code: 'unsupported_base', reason: 'This base could not be read.' }],
+            stub_matches: [{ text: 'Spend', column: 'spend', confidence: 1 }],
+            banner_matches: [{ text: 'City', column: 'city', confidence: 1 }],
+          },
+        ],
+      };
+    });
+    render(<TabSpecDialog datasetId="ds-1" open onOpenChange={() => undefined} />);
+    chooseFile();
+    fireEvent.change(await screen.findByLabelText('Base as code'), {
+      target: { value: 'Channel(Phone)' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Check code' }));
+    expect(await screen.findByText(/“Phone” is not an answer/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Build tables' })).toBeDisabled();
+    restore();
+  });
+
+  it('can build the banner book from the tables it just built', async () => {
+    const restore = stubFileReader();
+    const bannerBook = jest.fn(async () => ({ exportId: 'e1', filename: 'plan-banner-book.xlsx' }));
+    jest.doMock('@/components/flow/export-dialog', () => ({
+      bannerBookFromTables: bannerBook,
+      bannerBookFileStem: (label?: string) => label || 'banner-book',
+    }));
+    mockedFlowJson.mockImplementation(async (path: string) => {
+      if (path.endsWith('/tab-spec/saved')) return { saved_plan: null };
+      if (path.endsWith('/tab-spec/build')) {
+        return { n_built: 2, built: [{ spec_id: 's1' }, { spec_id: 's2' }] };
+      }
+      return {
+        filename: 'plan.xlsx',
+        n_tables: 2,
+        n_matched: 2,
+        n_needs_you: 0,
+        tables: [
+          { index: 1, title: 'Gender', banner_label: 'Region', status: 'matched' },
+          { index: 2, title: 'Age', banner_label: 'Region', status: 'matched' },
+        ],
+      };
+    });
+    const onBuilt = jest.fn();
+    render(
+      <TabSpecDialog datasetId="ds-1" open onOpenChange={() => undefined} onBuilt={onBuilt} />
+    );
+    chooseFile();
+    fireEvent.click(await screen.findByLabelText(/Also build the banner book/));
+    fireEvent.click(screen.getByRole('button', { name: 'Build 2 tables' }));
+    await waitFor(() => expect(onBuilt).toHaveBeenCalled());
+    expect(bannerBook).toHaveBeenCalledWith(
+      'ds-1',
+      'plan',
+      expect.objectContaining({ specIds: ['s1', 's2'] })
+    );
+    expect(onBuilt.mock.calls[0][0].banner_book_file).toBe('plan-banner-book.xlsx');
+    jest.dontMock('@/components/flow/export-dialog');
+    restore();
+  });
+
   it('re-runs the saved plan in one click and lists what changed', async () => {
     mockedFlowJson.mockImplementation(async (path: string, init?: RequestInit) => {
       if (path.endsWith('/tab-spec/saved')) {
@@ -384,7 +526,7 @@ describe('TabSpecDialog', () => {
       const onLabelsApplied = jest.fn();
       const onBuilt = jest.fn();
       open(onLabelsApplied, onBuilt);
-      fireEvent.click(await screen.findByRole('checkbox'));
+      fireEvent.click(await screen.findByRole('checkbox', { name: /Use these labels/ }));
       fireEvent.click(screen.getByRole('button', { name: 'Build 1 table' }));
       await waitFor(() => expect(onBuilt).toHaveBeenCalled());
       expect(onLabelsApplied).not.toHaveBeenCalled();

@@ -25,6 +25,9 @@ import {
   tabSpecLabelsToApply,
   tabSpecPrimaryLabel,
   tabSpecRepeatLabel,
+  tabSpecCodeable,
+  tabSpecNetNotes,
+  tabSpecTypedCode,
 } from './tab-spec-panel';
 
 const report: TabSpecReport = {
@@ -276,5 +279,99 @@ describe('setup files from another tool', () => {
   it('offers to apply labels when the file had labels and no tables', () => {
     expect(tabSpecPrimaryLabel(0, true)).toBe('Apply labels');
     expect(tabSpecPrimaryLabel(3, false)).toBe('Build 3 tables');
+  });
+});
+
+describe('code typed in the review step', () => {
+  const row = (extra: Partial<TabSpecRow>): TabSpecRow => ({
+    index: 4,
+    title: 'Spend',
+    banner_label: 'City',
+    status: 'needs_question',
+    stub_matches: [{ text: 'Spend', column: 'spend', confidence: 1 }],
+    banner_matches: [{ text: 'City', column: 'city', confidence: 1 }],
+    ...extra,
+  });
+
+  it.each([
+    ['an unreadable base', 'unsupported_base', { base: true, banner: false }],
+    ['unreadable banner code', 'banner_logic', { base: false, banner: true }],
+    ['columns that are not a question', 'banner_unmatched', { base: false, banner: true }],
+    ['columns left empty', 'banner_empty', { base: false, banner: true }],
+    ['a missing question', 'stub_unmatched', { base: false, banner: false }],
+  ])('offers code only where code can fix it: %s', (_name, code, expected) => {
+    expect(tabSpecCodeable(row({ refusals: [{ code }], refusal: { code } }))).toEqual(expected);
+  });
+
+  it('never offers code on a matched row', () => {
+    expect(
+      tabSpecCodeable(row({ status: 'matched', refusals: [{ code: 'unsupported_base' }] }))
+    ).toEqual({ base: false, banner: false });
+  });
+
+  it.each([
+    [{ '4:base_code:0': 'City(1,2)' }, { base_text: 'City(1,2)' }],
+    [{ '4:banner_code:0': ' Age >= 35 ' }, { banner_text: 'Age >= 35' }],
+    [
+      { '4:base_code:0': 'City(3)', '4:banner_code:0': 'Channel(1) OR City(2)' },
+      { base_text: 'City(3)', banner_text: 'Channel(1) OR City(2)' },
+    ],
+    [{ '4:base_code:0': '   ' }, {}],
+  ])('turns checked code into a choice: %j', (picks, typed) => {
+    expect(tabSpecTypedCode(row({}), picks)).toEqual(typed);
+  });
+
+  it('settles a row whose only problem is the base once code is typed', () => {
+    const waiting = row({
+      refusals: [{ code: 'unsupported_base' }],
+      refusal: { code: 'unsupported_base' },
+    });
+    expect(tabSpecChoiceFor(waiting, {})).toBeUndefined();
+    expect(tabSpecChoiceFor(waiting, { '4:base_code:0': 'City(1)' })).toEqual({
+      base_text: 'City(1)',
+    });
+  });
+
+  it('lets typed columns replace the column pickers, and still asks for open questions', () => {
+    const bannerOnly = row({
+      refusals: [{ code: 'banner_unmatched' }],
+      banner_matches: [{ text: 'Where', column: null, confidence: 0 }],
+    });
+    expect(tabSpecChoiceFor(bannerOnly, {})).toBeUndefined();
+    expect(tabSpecChoiceFor(bannerOnly, { '4:banner_code:0': 'City' })).toEqual({
+      banner_text: 'City',
+    });
+    const both = row({
+      refusals: [{ code: 'banner_unmatched' }],
+      stub_matches: [{ text: 'Zzz', column: null, confidence: 0 }],
+      banner_matches: [{ text: 'Where', column: null, confidence: 0 }],
+    });
+    expect(tabSpecChoiceFor(both, { '4:banner_code:0': 'City' })).toBeUndefined();
+    expect(tabSpecChoiceFor(both, { '4:banner_code:0': 'City', '4:stub:0': 'spend' })).toEqual({
+      banner_text: 'City',
+      stub_columns: ['spend'],
+    });
+  });
+});
+
+describe('nets the plan named that were not added', () => {
+  it('lists them by table, from matched rows too', () => {
+    const lines = tabSpecNetNotes({
+      tables: [
+        {
+          index: 1,
+          title: 'Service',
+          banner_label: 'Region',
+          status: 'matched',
+          warnings: [
+            { code: 'net_unresolved', reason: 'Net “Fine” was not added. No answer falls in 7-9.' },
+            { code: 'net_box_check', reason: 'Top 2 Box adds up Good and Very good.' },
+          ],
+        },
+        { index: 2, title: 'Mode', banner_label: 'Region', status: 'matched', warnings: [] },
+      ],
+    });
+    expect(lines).toEqual(['Service: Net “Fine” was not added. No answer falls in 7-9.']);
+    expect(tabSpecNetNotes(null)).toEqual([]);
   });
 });

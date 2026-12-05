@@ -237,8 +237,12 @@ export type SurveyPassJob = {
 };
 
 const POLL_MS = 1500;
-/** About 4.5 minutes: the worker has 180 seconds, and the API calls a silent job failed at 240. */
-const POLL_LIMIT = 180;
+/**
+ * How long to follow a job: 20 minutes. The server fails a job nobody has written to for 240
+ * seconds, and a running job writes as each step and table finishes, so a live job is followed
+ * to its end and a dead one is reported by the server. This is only the ceiling.
+ */
+const POLL_MAX_MS = 20 * 60 * 1000;
 /** Poll requests that may fail in a row (a dropped connection) before the run is given up. */
 const POLL_ERRORS = 5;
 
@@ -255,10 +259,20 @@ export function plannedSteps(include: SurveyPassInclude): SurveyPassStep[] {
   return steps;
 }
 
+const GENERIC_MESSAGES = new Set(['', 'Starting the analysis', 'Running the analysis']);
+
+/** What the working step is doing now, in the job's words; "Working on it" until it says more. */
+function runningDetail(message: string | undefined): string {
+  const text = (message || '').trim();
+  return GENERIC_MESSAGES.has(text) ? 'Working on it' : text;
+}
+
 /** One row per planned step while the job runs: finished, working now, or waiting. */
 export function liveStepRows(
   planned: SurveyPassStep[],
-  job: Pick<SurveyPassJob, 'partial' | 'current'> | null
+  job: Pick<SurveyPassJob, 'partial' | 'current' | 'message'> | null,
+  /** The run ended without finishing: the step that was working did not complete. */
+  stopped = false
 ): SurveyStepRow[] {
   const partial = job?.partial || [];
   let used = 0;
@@ -277,7 +291,15 @@ export function liveStepRows(
       } as SurveyStepRow;
     }
     if (step.procedure === job?.current) {
-      return { key, label, state: 'running', detail: 'Working on it' } as SurveyStepRow;
+      if (stopped) {
+        return { key, label, state: 'failed', detail: 'Did not finish' } as SurveyStepRow;
+      }
+      return {
+        key,
+        label,
+        state: 'running',
+        detail: runningDetail(job?.message),
+      } as SurveyStepRow;
     }
     return { key, label, state: 'next', detail: '' } as SurveyStepRow;
   });
@@ -320,7 +342,7 @@ export async function runSurveyPass(
   if (created.results) return created;
   if (!created.job_id) throw new Error(created.message || 'The analysis did not start. Try again.');
   const intervalMs = opts?.intervalMs ?? POLL_MS;
-  const attempts = opts?.attempts ?? POLL_LIMIT;
+  const attempts = opts?.attempts ?? Math.max(1, Math.ceil(POLL_MAX_MS / Math.max(1, intervalMs)));
   let failures = 0;
   for (let i = 0; i < attempts; i += 1) {
     const job = await readJob(datasetId, created.job_id);
@@ -342,7 +364,9 @@ export async function runSurveyPass(
     }
     if (i + 1 < attempts) await new Promise(resolve => setTimeout(resolve, intervalMs));
   }
-  throw new Error('The analysis is taking longer than expected. Try again in a moment.');
+  throw new Error(
+    'The analysis is still running after a long wait. Tables it has built are saved on Report. Run it again to finish the rest.'
+  );
 }
 
 type MetadataForCounts = {

@@ -1,5 +1,6 @@
 import {
   distinctTables,
+  emptiedColumn,
   findingFromStale,
   findingFromTable,
   findingsWithOutOfDate,
@@ -351,6 +352,103 @@ describe('report findings', () => {
     expect(finding.headline).not.toMatch(/Not answered/i);
     expect(finding.decimals).toBe(0);
   });
+
+  it.each([
+    {
+      kept: 'South',
+      emptied: 'North',
+      percents: [30, 0, 62],
+      expected: 'is highest in South at 62%',
+    },
+    {
+      kept: 'Wales',
+      emptied: 'Not selected [NET]',
+      percents: [10, 0, 44],
+      expected: 'is highest in Wales at 44%',
+    },
+    { kept: 'Under 30', emptied: '60+', percents: [5, 0, 5], expected: 'is highest in' },
+  ])('ignores a column the filter emptied ($emptied)', ({ kept, emptied, percents, expected }) => {
+    const book = {
+      stubs: [{ column: 'q' }],
+      banner_columns: [
+        { id: 'total', label: 'Total' },
+        { id: 'a', label: 'Other', letter_slot: 'A' },
+        { id: 'gone', label: emptied, letter_slot: 'B' },
+        { id: 'b', label: kept, letter_slot: 'C' },
+      ],
+      letters: [],
+      rows: [
+        {
+          id: 'q:1',
+          label: 'Yes',
+          kind: 'value',
+          cells: [
+            { banner_id: 'total', percent: 20, column_unweighted_n: 200 },
+            { banner_id: 'a', percent: percents[0], column_unweighted_n: 90 },
+            { banner_id: 'gone', percent: percents[1], column_unweighted_n: 0, count: 0 },
+            { banner_id: 'b', percent: percents[2], column_unweighted_n: 110 },
+          ],
+        },
+      ],
+      spec: { decimals: { column_proportion: 0 } },
+    };
+    const built = reportTableFromBook('t1', 'Yes', 1, book);
+    expect(emptiedColumn(built, built.columns[2])).toBe(true);
+    expect(emptiedColumn(built, built.columns[0])).toBe(false);
+    const finding = findingFromTable(built, null, null);
+    expect(finding.headline).toContain(expected);
+    expect(finding.headline).not.toContain(emptied);
+    expect(finding.headline).not.toMatch(/at 0%/);
+  });
+
+  it('does not treat a small real column as emptied', () => {
+    const small: ReportTable = {
+      ...table,
+      rows: table.rows.map(row => ({
+        ...row,
+        cells: row.cells?.map(cell => ({ ...cell, column_unweighted_n: 1, count: 0 })),
+      })),
+    };
+    expect(emptiedColumn(small, small.columns[0])).toBe(false);
+    expect(emptiedColumn({ ...small, columns: [] }, { id: 'total' })).toBe(false);
+  });
+
+  it.each([
+    {
+      title: 'Personal annual income before tax by Gender',
+      columns: [
+        { name: 'income', label: 'Personal annual income before tax (F1)' },
+        { name: 'gender', label: 'Gender' },
+      ],
+      expected: 'Personal annual income before tax by Gender',
+    },
+    {
+      title: 'income by gender',
+      columns: [
+        { name: 'income', label: 'Personal annual income before tax (F1)' },
+        { name: 'gender', label: 'Gender' },
+      ],
+      expected: 'Personal annual income before tax by Gender',
+    },
+    {
+      title: 'How satisfied are you with the service by region',
+      columns: [
+        { name: 'service', label: 'How satisfied are you with the service' },
+        { name: 'region', label: 'Region (R2)' },
+      ],
+      expected: 'How satisfied are you with the service by Region',
+    },
+    {
+      title: 'Brand awareness by age',
+      columns: [{ name: 'age', label: 'Age of respondent' }],
+      expected: 'Brand awareness by Age of respondent',
+    },
+  ])(
+    'never writes a label into a title that already has it ($title)',
+    ({ title, columns, expected }) => {
+      expect(titledWithQuestions(title, columns)).toBe(expected);
+    }
+  );
 
   it('uses the table percent decimals in the finding', () => {
     expect(shownPercent(56.3, 0)).toBe('56%');
