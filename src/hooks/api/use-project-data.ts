@@ -166,12 +166,12 @@ export function usePageTableBook(
   const reportFilter = useReportFilterParam(datasetId);
   return useQuery({
     queryKey: [...projectQueryKeys.pageTable(datasetId || '', pageId, specId), reportFilter],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { resolveTablePayload } = await import('@/lib/tables-async');
       const body = await flowJson<Record<string, unknown>>(
         tableBookPath(datasetId || '', specId, reportFilter)
       );
-      return resolveTablePayload(body);
+      return resolveTablePayload(body, { signal });
     },
     enabled: Boolean(datasetId && pageId && specId),
     staleTime: PROJECT_STALE_MS.page,
@@ -200,12 +200,12 @@ export function useLiveTextBooks(datasetId: string | undefined | null, specIds: 
         ...projectQueryKeys.pageTable(datasetId || '', LIVE_TEXT_PAGE_ID, specId),
         reportFilter,
       ],
-      queryFn: async () => {
+      queryFn: async ({ signal }: { signal?: AbortSignal }) => {
         const { resolveTablePayload } = await import('@/lib/tables-async');
         const body = await flowJson<Record<string, unknown>>(
           tableBookPath(datasetId || '', specId, reportFilter)
         );
-        return resolveTablePayload(body);
+        return resolveTablePayload(body, { signal });
       },
       enabled: Boolean(datasetId && specId),
       staleTime: PROJECT_STALE_MS.page,

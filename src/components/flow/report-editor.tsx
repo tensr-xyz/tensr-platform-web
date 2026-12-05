@@ -1665,6 +1665,8 @@ export function ReportEditor({
   const dirtyRef = useRef(false);
   const editSeq = useRef(0);
   const flushSave = useRef<(() => void) | null>(null);
+  /** Own PUT just settled the cache; boot must not rematerialize and re-run live-text effects. */
+  const skipBootFromOwnSave = useRef(false);
 
   const page = useMemo(
     () => document.pages.find(item => item.id === pageId) || document.pages[0] || null,
@@ -1695,6 +1697,9 @@ export function ReportEditor({
             // Only the newest save may settle the cache; an older one is already out of date.
             if (seq !== editSeq.current) return;
             dirtyRef.current = false;
+            // The editor already holds this document. Rematerializing from the cache
+            // re-runs live-text / auto-base-line effects and stalls the suite under load.
+            skipBootFromOwnSave.current = true;
             queryClient.setQueryData(key, payload);
             setSaveNote('Saved');
           })
@@ -1768,7 +1773,7 @@ export function ReportEditor({
 
   // With the report-wide base line on, a table added later gets its base line too.
   useEffect(() => {
-    if (phase !== 'ready') return;
+    if (phase !== 'ready' || !document.pageFooter.baseLine) return;
     const ensured = ensureAutoBaseLines(document);
     if (
       ensured.pages.some(
@@ -1841,10 +1846,16 @@ export function ReportEditor({
     // A background read of the saved copy must never overwrite edits made here that are
     // still waiting to save, or being saved. The save settles the cache itself.
     if (sameBoot && dirtyRef.current) return;
+    if (sameBoot && skipBootFromOwnSave.current) {
+      skipBootFromOwnSave.current = false;
+      setPhase('ready');
+      return;
+    }
     if (!sameBoot) {
       if (saveTimer.current) clearTimeout(saveTimer.current);
       saveTimer.current = null;
       dirtyRef.current = false;
+      skipBootFromOwnSave.current = false;
     }
     skipSave.current = true;
     const stored = storedDocument.data;
