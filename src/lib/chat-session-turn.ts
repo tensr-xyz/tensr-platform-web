@@ -27,10 +27,18 @@ export type StoredChatSession = {
   answer_markdown?: string;
 };
 
+/** Exhaustion / timeout copy the client writes when nothing landed (TEN-277). */
+function isExhaustedNoAnswer(text: string): boolean {
+  return /took much longer than it should|did not produce a table|took too long to build/i.test(
+    text
+  );
+}
+
 function isUnfinishedStoredAnswer(answer: string): boolean {
   const text = answer.trim();
   if (!text) return true;
   if (text === EMPTY_TURN_ANSWER || text === CONTINUING_TURN_ANSWER) return true;
+  if (isExhaustedNoAnswer(text)) return true;
   return /the reply did not finish|still running|nothing has been reported yet/i.test(text);
 }
 
@@ -92,6 +100,7 @@ export function turnEndedWithoutAnswer(turn: {
   if (!shown) return true;
   if (shown === EMPTY_TURN_ANSWER || shown === CONTINUING_TURN_ANSWER) return true;
   if (shown === UNFINISHED_TURN_ANSWER) return true;
+  if (isExhaustedNoAnswer(shown)) return true;
   if (isDeferredResultProse(shown) || isToolsRanDenial(shown)) return true;
   return /model call failed|this turn stopped/i.test(shown);
 }
