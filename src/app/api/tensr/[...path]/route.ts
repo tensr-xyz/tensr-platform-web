@@ -18,6 +18,14 @@ const HOP_BY_HOP_HEADERS = new Set([
   'upgrade',
 ]);
 
+/**
+ * Node `fetch` decompresses gzip/deflate/br before handing us the body, but may
+ * still leave the upstream Content-Encoding / Content-Length on the Headers.
+ * Forwarding those makes the browser gunzip already-plain bytes
+ * (net::ERR_CONTENT_DECODING_FAILED). Always drop them for every branch.
+ */
+const DECODED_BODY_HEADERS = new Set(['content-encoding', 'content-length']);
+
 function buildTarget(
   pathSegments: string[],
   search: string
@@ -84,12 +92,14 @@ function captureStreamStatus(input: {
   }
 }
 
-function forwardResponseHeaders(from: Headers): Headers {
+export function forwardResponseHeaders(from: Headers): Headers {
   const headers = new Headers();
   from.forEach((value, key) => {
-    if (!HOP_BY_HOP_HEADERS.has(key.toLowerCase())) {
-      headers.set(key, value);
+    const lower = key.toLowerCase();
+    if (HOP_BY_HOP_HEADERS.has(lower) || DECODED_BODY_HEADERS.has(lower)) {
+      return;
     }
+    headers.set(key, value);
   });
   // API Gateway drops Server-Timing. The API also sends X-Server-Timing; put it on the
   // header Resource Timing reads.

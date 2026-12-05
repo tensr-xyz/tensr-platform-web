@@ -1,4 +1,5 @@
 import { EMPTY_TURN_ANSWER, threadProseText } from '@/components/flow/chat-output';
+import { RUN_TOOK_TOO_LONG_ANSWER } from './stream-agent-loop';
 import { restoredChatAnswer, turnEndedWithoutAnswer } from './chat-session-turn';
 
 const table = (line: string) => [{ procedure: 'banner_table', summary: { line } }];
@@ -53,6 +54,17 @@ describe('TEN-277: a turn that ended with nothing to follow up offers no next st
       answer_markdown: 'That did not produce a usable answer from the steps that ran.',
     },
     { status: 'llm_unavailable', answer_markdown: 'The model call failed.' },
+    // Exhaustion / timeout plain copy (varied wordings) with no table: never offer next steps.
+    { status: 'ok', answer_markdown: RUN_TOOK_TOO_LONG_ANSWER },
+    {
+      status: 'ok',
+      answer_markdown: 'That table took too long to build and was stopped. Try it again.',
+    },
+    {
+      status: 'ok',
+      answer_markdown:
+        'This took much longer than it should and did not produce a table. Narrow the questions.',
+    },
   ])('$status with "$answer_markdown" and no table', turn => {
     expect(turnEndedWithoutAnswer(turn)).toBe(true);
   });

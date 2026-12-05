@@ -3,7 +3,7 @@
  */
 import { NextRequest } from 'next/server';
 import { getPostHogClient } from '@/lib/posthog-server';
-import { GET, POST, shouldDecodeBodyAsText } from './route';
+import { GET, POST, forwardResponseHeaders, shouldDecodeBodyAsText } from './route';
 
 jest.mock('@/lib/posthog-server', () => {
   const captureException = jest.fn();
@@ -344,4 +344,132 @@ describe('/api/tensr proxy: dataset JSON', () => {
     });
     expect(res.headers.get('Server-Timing')).toBe('load_df;dur=20.0, schema;dur=1.5');
   });
+});
+
+describe('TEN-277: proxied body never claims to be gzipped after Node decompressed it', () => {
+  const env = { ...process.env };
+
+  beforeEach(() => {
+    process.env.NEXT_PUBLIC_TENSR_API_URL = API;
+    process.env.TENSR_ASSISTANT_STREAM_URL = FN_URL;
+  });
+
+  afterEach(() => {
+    process.env = { ...env };
+    jest.restoreAllMocks();
+  });
+
+  it.each([
+    [
+      'dataset metadata',
+      ['datasets', 'ds-meta-1', 'metadata'],
+      { columns: [{ name: 'market', type: 'categorical' }], row_count: 12 },
+    ],
+    [
+      'project overview',
+      ['projects', 'proj-ov-9', 'overview'],
+      { markets: ['UK', 'DE'], tables: 3, status: 'ready' },
+    ],
+    [
+      'saved analysis run',
+      ['datasets', 'analysis-runs', 'run-gz-3'],
+      { status: 'complete', result: { kind: 'crosstab', n: 40 } },
+    ],
+  ])(
+    'plain JSON for %s arrives without content-encoding even when upstream claimed gzip',
+    async (_label, path, payload) => {
+      const body = JSON.stringify(payload);
+      jest.spyOn(global, 'fetch').mockResolvedValue(
+        // Simulates Node fetch after auto-decompress: plain body, leftover gzip headers.
+        new Response(body, {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json',
+            'Content-Encoding': 'gzip',
+            'Content-Length': String(Math.max(8, Math.floor(body.length / 4))),
+            'Cache-Control': 'no-store',
+          },
+        })
+      );
+      const req = new NextRequest(`http://localhost/api/tensr/${path.join('/')}`);
+      const res = await GET(req, { params: Promise.resolve({ path }) });
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-encoding')).toBeNull();
+      expect(res.headers.get('Content-Encoding')).toBeNull();
+      expect(res.headers.get('content-length')).toBeNull();
+      expect(await res.json()).toEqual(payload);
+    }
+  );
+
+  it.each([
+    ['gzip', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'book.xlsx'],
+    ['br', 'application/pdf', 'slides.pdf'],
+    ['deflate', 'application/octet-stream', 'blob.bin'],
+  ])(
+    'binary %s download drops content-encoding so the browser does not re-decode',
+    async (encoding, contentType, filename) => {
+      const payload = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0xff, 0x00, 0x11, 0x22]);
+      jest.spyOn(global, 'fetch').mockResolvedValue(
+        new Response(payload, {
+          status: 200,
+          headers: {
+            'Content-Type': contentType,
+            'Content-Encoding': encoding,
+            'Content-Length': '3',
+          },
+        })
+      );
+      const req = new NextRequest(`http://localhost/api/tensr/reports/${filename}`);
+      const res = await GET(req, { params: Promise.resolve({ path: ['reports', filename] }) });
+      expect(res.headers.get('content-encoding')).toBeNull();
+      expect(res.headers.get('content-length')).toBeNull();
+      expect(Array.from(new Uint8Array(await res.arrayBuffer()))).toEqual(Array.from(payload));
+    }
+  );
+
+  it.each([
+    [': keepalive\n\ndata: {"type":"progress"}\n\n'],
+    ['data: {"type":"result","response":{"status":"ok","answer_markdown":"Lead."}}\n\n'],
+    ['event: ping\ndata: {}\n\n'],
+  ])('SSE branch strips content-encoding for stream body %j', async sseBody => {
+    jest.spyOn(global, 'fetch').mockResolvedValue(
+      new Response(sseBody, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/event-stream',
+          'Content-Encoding': 'gzip',
+          'Content-Length': '12',
+        },
+      })
+    );
+    const res = await post(['assistant', 'agent-loop-v2', 'stream']);
+    expect(res.headers.get('content-encoding')).toBeNull();
+    expect(res.headers.get('content-length')).toBeNull();
+    expect(res.headers.get('Content-Type')).toContain('text/event-stream');
+    const text = await res.text();
+    expect(text).toContain(sseBody.trim().slice(0, 8));
+  });
+
+  it.each([
+    ['gzip', '2048'],
+    ['br', '99'],
+    ['deflate, gzip', '1'],
+  ])(
+    'forwardResponseHeaders drops content-encoding=%s and content-length=%s',
+    (encoding, length) => {
+      const from = new Headers({
+        'Content-Type': 'application/json',
+        'Content-Encoding': encoding,
+        'Content-Length': length,
+        'X-Server-Timing': 'load;dur=1',
+        'X-Custom': 'keep',
+      });
+      const out = forwardResponseHeaders(from);
+      expect(out.get('content-encoding')).toBeNull();
+      expect(out.get('content-length')).toBeNull();
+      expect(out.get('Content-Type')).toBe('application/json');
+      expect(out.get('X-Custom')).toBe('keep');
+      expect(out.get('Server-Timing')).toBe('load;dur=1');
+    }
+  );
 });
