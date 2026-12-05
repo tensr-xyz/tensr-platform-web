@@ -6742,6 +6742,7 @@ function ReportScreen({
         ...(recipe.highlightAnswer ? { highlight_answer: recipe.highlightAnswer } : {}),
         ...(recipe.competitiveSet?.length ? { competitive_set: recipe.competitiveSet } : {}),
         ...(recipe.compareTo ? { compare_to: recipe.compareTo } : {}),
+        ...(recipe.profileThemes?.length ? { profile_themes: recipe.profileThemes } : {}),
       };
       const { exportOverviewDeckAndDownload } = await import('@/lib/office-deck-job');
       const stem =

@@ -31,8 +31,33 @@ import {
 } from '@/lib/wave-match';
 import { formatMoverChange, formatMoverDetail, type WaveMover } from '@/lib/wave-movers';
 import { ACCEPTED_UPLOAD_ACCEPT } from '@/lib/accepted-upload-types';
+import './overview-deck-profile-themes.css';
 
 export type { OverviewBuildOutcome, OverviewDeckProgress };
+
+const PROFILE_THEME_CAP = 3;
+
+export type ProfileThemeOption = { theme: string; questionCount: number };
+
+/** Keep at most three unique theme labels for the profile slide (Paper 8a). */
+export function normaliseProfileThemes(raw: unknown): string[] {
+  const items = Array.isArray(raw)
+    ? raw.map(item => String(item || '').trim())
+    : typeof raw === 'string'
+      ? raw.split(',').map(part => part.trim())
+      : [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const label of items) {
+    if (!label) continue;
+    const key = label.toLowerCase();
+    if (key === 'other' || key === 'media' || seen.has(key)) continue;
+    seen.add(key);
+    out.push(label);
+    if (out.length >= PROFILE_THEME_CAP) break;
+  }
+  return out;
+}
 
 export type OverviewSlide = {
   id: string;
@@ -158,6 +183,8 @@ export type OverviewBuildRequest = {
   competitiveSet?: string[];
   /** What index columns compare against; unset = automatic (the audience's market total). */
   compareTo?: OverviewCompareTo;
+  /** Profile slide themes (Paper 8a Swap); empty = auto from the scan. */
+  profileThemes?: string[];
   /** When set, build one PowerPoint recipe per selected group value. */
   perMarket?: { groupColumn: string; values: string[] };
   /** Retry only the markets that did not build in this earlier build. */
@@ -485,6 +512,45 @@ export function OverviewDeck({
     if (!selected.length || selected.length === titleOptions.length) return [];
     return selected;
   }, [titleOptions, competitivePicked, competitiveTouched]);
+  const [profileThemeOptions, setProfileThemeOptions] = useState<ProfileThemeOption[]>([]);
+  const [profileThemes, setProfileThemes] = useState<string[]>([]);
+  const [profileThemesTouched, setProfileThemesTouched] = useState(false);
+  const [swapThemesOpen, setSwapThemesOpen] = useState(false);
+  const [swapDraft, setSwapDraft] = useState<string[]>([]);
+  useEffect(() => {
+    if (!datasetId) {
+      setProfileThemeOptions([]);
+      return;
+    }
+    let cancelled = false;
+    void flowJson<{
+      ok?: boolean;
+      themes?: Array<{ theme?: string; question_count?: number }>;
+      defaults?: string[];
+    }>(`/datasets/${datasetId}/profile-themes`)
+      .then(payload => {
+        if (cancelled) return;
+        const catalog = (payload.themes || [])
+          .map(row => ({
+            theme: String(row.theme || '').trim(),
+            questionCount: Number(row.question_count) || 0,
+          }))
+          .filter(row => row.theme);
+        setProfileThemeOptions(catalog);
+        if (!profileThemesTouched) {
+          const defaults = normaliseProfileThemes(
+            payload.defaults?.length ? payload.defaults : catalog.slice(0, 2).map(row => row.theme)
+          );
+          setProfileThemes(defaults);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setProfileThemeOptions([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [datasetId, profileThemesTouched]);
   const initial = useMemo(
     () =>
       withOverviewSlideSupport(slides || OVERVIEW_SLIDES, audience || '', {
@@ -743,6 +809,9 @@ export function OverviewDeck({
             : {}),
           ...(competitiveSet.length ? { competitiveSet } : {}),
           ...(compareTo ? { compareTo } : {}),
+          ...(profileThemesTouched && profileThemes.length
+            ? { profileThemes: normaliseProfileThemes(profileThemes) }
+            : {}),
           ...(perMarket ? { perMarket: { groupColumn, values } } : {}),
           ...(retryJobId ? { retryJobId } : {}),
         },
@@ -1024,6 +1093,34 @@ export function OverviewDeck({
           audience against the total sample.
         </p>
         <p className="deck-setup-label">Profile themes</p>
+        <div className="deck-profile-themes" data-testid="overview-profile-themes">
+          {(profileThemes.length
+            ? profileThemes
+            : profileThemeOptions.slice(0, 2).map(row => row.theme)
+          ).map(theme => (
+            <span key={theme} className="deck-profile-theme-pill">
+              {theme}
+            </span>
+          ))}
+          <button
+            type="button"
+            className="deck-profile-theme-swap"
+            data-testid="overview-swap-themes"
+            disabled={!profileThemeOptions.length}
+            onClick={() => {
+              setSwapDraft(
+                normaliseProfileThemes(
+                  profileThemes.length
+                    ? profileThemes
+                    : profileThemeOptions.slice(0, 2).map(row => row.theme)
+                )
+              );
+              setSwapThemesOpen(true);
+            }}
+          >
+            Swap themes…
+          </button>
+        </div>
         <p className="flow-muted">Auto-picked from the strongest significant sections</p>
       </section>
       <section className="deck-setup-section">
@@ -1372,6 +1469,69 @@ export function OverviewDeck({
               ? 'Saved one recipe per market. Refresh them together when new data arrives.'
               : 'Saved as a recipe. The original deck is unchanged.'}
           </p>
+        ) : null}
+        {swapThemesOpen ? (
+          <div className="deck-profile-theme-swap-panel" data-testid="overview-swap-themes-dialog">
+            <div className="deck-builder-head">
+              <DialogHeader className="deck-builder-titles">
+                <DialogTitle>Swap profile themes</DialogTitle>
+                <DialogDescription>
+                  Pick up to {PROFILE_THEME_CAP} questionnaire sections for the audience profile
+                  slide. Themes come from the file&apos;s questions — no standout scan.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="deck-builder-actions">
+                <Button type="button" className="flow-btn" onClick={() => setSwapThemesOpen(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  className="flow-btn primary"
+                  disabled={!swapDraft.length}
+                  onClick={() => {
+                    setProfileThemes(normaliseProfileThemes(swapDraft));
+                    setProfileThemesTouched(true);
+                    setSaved(false);
+                    setSwapThemesOpen(false);
+                  }}
+                >
+                  Use these themes
+                </Button>
+              </div>
+            </div>
+            <div className="deck-profile-theme-picker">
+              {profileThemeOptions.map(row => {
+                const checked = swapDraft.some(
+                  label => label.toLowerCase() === row.theme.toLowerCase()
+                );
+                const atCap = !checked && swapDraft.length >= PROFILE_THEME_CAP;
+                return (
+                  <label key={row.theme} className="deck-check">
+                    <Checkbox
+                      checked={checked}
+                      disabled={atCap}
+                      onCheckedChange={on => {
+                        setSwapDraft(current => {
+                          if (on === true) {
+                            return normaliseProfileThemes([...current, row.theme]);
+                          }
+                          return current.filter(
+                            label => label.toLowerCase() !== row.theme.toLowerCase()
+                          );
+                        });
+                      }}
+                    />
+                    <span>
+                      {row.theme}
+                      {row.questionCount ? (
+                        <span className="flow-muted"> · {row.questionCount}</span>
+                      ) : null}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
         ) : null}
       </DialogContent>
     </Dialog>

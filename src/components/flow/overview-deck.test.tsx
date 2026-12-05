@@ -15,6 +15,7 @@ import {
   shouldDefaultPerMarketOff,
   supportedOverviewSlideCount,
   withOverviewSlideSupport,
+  normaliseProfileThemes,
 } from './overview-deck';
 
 jest.mock('@/lib/output-pptx', () => ({
@@ -37,6 +38,18 @@ jest.mock('@/lib/flow-api', () => ({
         ],
         active_weight_label: 'Projection weight (people)',
         original_filename: 'audience_w2.sav',
+      };
+    }
+    if (String(path).includes('/profile-themes')) {
+      return {
+        ok: true,
+        themes: [
+          { theme: 'Travel', question_count: 4 },
+          { theme: 'Personal finance', question_count: 3 },
+          { theme: 'Health', question_count: 2 },
+          { theme: 'Work', question_count: 1 },
+        ],
+        defaults: ['Travel', 'Personal finance'],
       };
     }
     if (String(path).includes('/values')) {
@@ -230,6 +243,121 @@ describe('the deck and refresh screens', () => {
     expect(OVERVIEW_SLIDES.some(slide => slide.id === 'profile')).toBe(true);
     expect(OVERVIEW_SLIDES.some(slide => slide.id === 'size')).toBe(false);
     expect(OVERVIEW_SLIDES.some(slide => slide.id === 'market')).toBe(false);
+  });
+
+  it('normaliseProfileThemes keeps three unique labels across shapes', () => {
+    expect(normaliseProfileThemes(['Travel', 'Work', 'Health', 'Extra'])).toEqual([
+      'Travel',
+      'Work',
+      'Health',
+    ]);
+    expect(normaliseProfileThemes('Travel, Media, Work')).toEqual(['Travel', 'Work']);
+    expect(normaliseProfileThemes(['', 'Other', 'travel', 'Travel'])).toEqual(['travel']);
+  });
+
+  it('shows profile theme pills and Swap for three catalog sets', async () => {
+    const catalogs = [
+      {
+        themes: [
+          { theme: 'Travel', question_count: 4 },
+          { theme: 'Personal finance', question_count: 3 },
+          { theme: 'Health', question_count: 2 },
+          { theme: 'Work', question_count: 1 },
+        ],
+        defaults: ['Travel', 'Personal finance'],
+        swapTo: ['Health', 'Work'],
+      },
+      {
+        themes: [
+          { theme: 'Work', question_count: 5 },
+          { theme: 'Demographics', question_count: 2 },
+          { theme: 'Health', question_count: 1 },
+        ],
+        defaults: ['Work', 'Demographics'],
+        swapTo: ['Health'],
+      },
+      {
+        themes: [
+          { theme: 'Luxury', question_count: 3 },
+          { theme: 'Automotive', question_count: 2 },
+          { theme: 'Food & drink', question_count: 1 },
+        ],
+        defaults: ['Luxury', 'Automotive'],
+        swapTo: ['Food & drink', 'Luxury'],
+      },
+    ];
+    const { flowJson } = jest.requireMock('@/lib/flow-api') as {
+      flowJson: jest.Mock;
+    };
+    const previous = flowJson.getMockImplementation();
+    try {
+      for (const catalog of catalogs) {
+        flowJson.mockImplementation(async (path: string) => {
+          if (String(path).includes('/profile-themes')) {
+            return { ok: true, themes: catalog.themes, defaults: catalog.defaults };
+          }
+          if (String(path).includes('/metadata')) {
+            return {
+              columns: [
+                { name: 'wave', label: 'Survey wave', measure: 'nominal' },
+                { name: 'region', label: 'Market', measure: 'nominal' },
+                { name: 'weight', label: 'Weight', measure: 'numeric' },
+              ],
+              active_weight_label: 'Projection weight (people)',
+              original_filename: 'audience_w2.sav',
+            };
+          }
+          if (String(path).includes('/values')) {
+            return {
+              values: ['North', 'South', 'Tiny'],
+              value_labels: { North: 'North', South: 'South', Tiny: 'Tiny' },
+              counts: { North: 120, South: 80, Tiny: 12 },
+              weighted_counts: { North: 240000, South: 90000, Tiny: 8000 },
+            };
+          }
+          return {};
+        });
+        const onBuild = jest.fn(async () => undefined);
+        const { unmount } = render(
+          <OverviewDeck
+            audience="Segment readers"
+            datasetId="ds-themes"
+            onBuild={onBuild}
+            onClose={() => undefined}
+          />
+        );
+        expect(await screen.findByTestId('overview-profile-themes')).toBeTruthy();
+        for (const label of catalog.defaults) {
+          expect(await screen.findByText(label)).toBeTruthy();
+        }
+        fireEvent.click(screen.getByTestId('overview-swap-themes'));
+        const panel = await screen.findByTestId('overview-swap-themes-dialog');
+        expect(panel).toBeTruthy();
+        // Toggle every listed theme off, then on for the swap set only.
+        const boxes = Array.from(panel.querySelectorAll('[role="checkbox"]'));
+        for (const box of boxes) {
+          if (box.getAttribute('data-state') === 'checked') fireEvent.click(box);
+        }
+        for (const label of catalog.swapTo) {
+          const row = Array.from(panel.querySelectorAll('label')).find(node =>
+            (node.textContent || '').includes(label)
+          );
+          const box = row?.querySelector('[role="checkbox"]');
+          if (box) fireEvent.click(box);
+        }
+        fireEvent.click(screen.getByRole('button', { name: /Use these themes/i }));
+        await waitFor(() => expect(screen.queryByTestId('overview-swap-themes-dialog')).toBeNull());
+        fireEvent.click(screen.getByRole('button', { name: /Build \d+ decks?/i }));
+        await waitFor(() => expect(onBuild).toHaveBeenCalled());
+        expect(onBuild.mock.calls[0][0].profileThemes).toEqual(
+          normaliseProfileThemes(catalog.swapTo)
+        );
+        unmount();
+      }
+    } finally {
+      if (previous) flowJson.mockImplementation(previous);
+      else flowJson.mockReset();
+    }
   });
 
   it('shows highlight and competitive-set pickers for three reach title sets', async () => {
