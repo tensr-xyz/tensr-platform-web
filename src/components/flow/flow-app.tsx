@@ -6851,6 +6851,15 @@ function ReportScreen({
       return;
     }
 
+    // Flush any Slides edit still in the save debounce so Download sees it.
+    try {
+      const { flushPendingReportDocuments } = await import('@/lib/report-document-flush');
+      await flushPendingReportDocuments();
+      // Give the PUT a moment to land before we read the stored document.
+      await new Promise<void>(resolve => setTimeout(resolve, 50));
+    } catch {
+      /* Editor may not be mounted (Overview-only download). */
+    }
     let reportDocument = reportDocumentForApi(documentFromPins(reportPins));
     try {
       const stored = await flowJson<{

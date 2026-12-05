@@ -3180,6 +3180,43 @@ export function insertTable(
     tableEdits?: Partial<TableEdits> | Record<string, unknown>;
   }
 ): ReportDocument {
+  const doc = normalizeReportDocument(document);
+  const page = doc.pages.find(item => item.id === String(pageId));
+  // A layout's empty content placeholder (table or chart) must become the linked
+  // table — never sit above a second object saying "Link a saved table…".
+  const emptySlot = page?.objects.find(
+    obj =>
+      (obj.kind === 'table' || obj.kind === 'chart') &&
+      isEmptySlotPlaceholder(obj) &&
+      ['content', 'content_left', 'content_right'].includes(String(obj.slotId || '').trim())
+  );
+  if (emptySlot && page) {
+    const specId = String(options?.tableSpecId || '').trim() || null;
+    const runId = String(options?.runId || '').trim() || null;
+    const pinId = String(options?.pinId || '').trim() || null;
+    return {
+      ...doc,
+      pages: doc.pages.map(item => {
+        if (item.id !== page.id) return item;
+        return {
+          ...item,
+          objects: item.objects.map(obj => {
+            if (obj.id !== emptySlot.id) return obj;
+            return {
+              ...obj,
+              kind: 'table' as const,
+              tableSpecId: specId,
+              runId: specId ? null : runId || obj.runId,
+              pinId: specId ? null : pinId || obj.pinId,
+              tableStyle: normalizeTableStyle(options?.tableStyle ?? obj.tableStyle),
+              tableRules: normalizeTableRules(options?.tableRules ?? obj.tableRules),
+              tableEdits: normalizeTableEdits(options?.tableEdits ?? obj.tableEdits),
+            };
+          }),
+        };
+      }),
+    };
+  }
   return insertObject(document, pageId, {
     kind: 'table',
     table_spec_id: options?.tableSpecId,
@@ -3376,22 +3413,27 @@ export function setObjectText(
     ...doc,
     pages: doc.pages.map(page => {
       if (page.id !== String(pageId)) return page;
-      return {
-        ...page,
-        objects: page.objects.map(obj => {
-          if (obj.id !== String(objectId)) return obj;
-          let runs = options.runs !== undefined ? normalizeTextRuns(options.runs) : [...obj.runs];
-          let text = obj.text;
-          if (options.text !== undefined) {
-            text = String(options.text).trim();
-            if (options.runs === undefined) runs = [];
-          } else if (runs.length) {
-            text = textFromRuns(runs).trim();
-          }
-          if (runs.length && !text) text = textFromRuns(runs).trim();
-          return { ...obj, text, runs };
-        }),
-      };
+      let titleFromSlot: string | null = null;
+      const objects = page.objects.map(obj => {
+        if (obj.id !== String(objectId)) return obj;
+        let runs = options.runs !== undefined ? normalizeTextRuns(options.runs) : [...obj.runs];
+        let text = obj.text;
+        if (options.text !== undefined) {
+          text = String(options.text).trim();
+          if (options.runs === undefined) runs = [];
+        } else if (runs.length) {
+          text = textFromRuns(runs).trim();
+        }
+        if (runs.length && !text) text = textFromRuns(runs).trim();
+        // The title-slot box is what the author edits as the headline. Keep the
+        // page name in the rail (and export fallback) in sync with it.
+        if (String(obj.slotId || '').trim() === 'title') {
+          const named = String(text || '').trim();
+          if (named && named.toLowerCase() !== 'headline') titleFromSlot = named;
+        }
+        return { ...obj, text, runs };
+      });
+      return titleFromSlot ? { ...page, title: titleFromSlot, objects } : { ...page, objects };
     }),
   };
 }
