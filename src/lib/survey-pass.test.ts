@@ -196,6 +196,38 @@ describe('running the survey pass as a job', () => {
   });
 
   it.each([
+    [0, 'j 1', '/datasets/ds/survey-pass/jobs/j%201?include=result'],
+    [2, 'job-b', '/datasets/ds/survey-pass/jobs/job-b?include=result'],
+    [5, 'a/b', '/datasets/ds/survey-pass/jobs/a%2Fb?include=result'],
+  ])(
+    'reads the finished result once after %i progress polls, never on a progress poll',
+    async (n, jobId, resultUrl) => {
+      mockedFlowJson.mockResolvedValueOnce({ status: 'pending', job_id: jobId });
+      for (let i = 0; i < n; i += 1) {
+        mockedFlowJson.mockResolvedValueOnce({ status: 'running', steps_done: i });
+      }
+      // The progress poll says it is done but carries no result.
+      mockedFlowJson.mockResolvedValueOnce({ status: 'complete', has_result: true });
+      mockedFlowJson.mockResolvedValueOnce({
+        status: 'complete',
+        result: { ok: true, results: [{ procedure: 'banner_table' }] },
+      });
+      const out = await runSurveyPass('ds', body, fast);
+      expect(out.results).toHaveLength(1);
+      const urls = mockedFlowJson.mock.calls.map(call => String(call[0]));
+      expect(urls.filter(url => url.includes('include=result'))).toEqual([resultUrl]);
+      expect(urls[urls.length - 1]).toBe(resultUrl);
+    }
+  );
+
+  it('says so plainly when a finished job has no result to read', async () => {
+    mockedFlowJson.mockResolvedValueOnce({ status: 'pending', job_id: 'j' });
+    mockedFlowJson.mockResolvedValueOnce({ status: 'complete', has_result: true });
+    mockedFlowJson.mockResolvedValueOnce({ status: 'complete' });
+    await expect(runSurveyPass('ds', body, fast)).rejects.toThrow(/without a result/);
+  });
+
+  it.each([
     [{ status: 'failed', error: 'The analysis did not finish. Try again.' }, /did not finish/],
     [{ status: 'failed', message: 'Dataset not found' }, /Dataset not found/],
     [{ status: 'failed' }, /did not finish/],
