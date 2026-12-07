@@ -2627,6 +2627,63 @@ describe('funnelHeadline', () => {
     }
   });
 
+  it('TEN-276 C4: a superseded incomplete-audience retry does not land beside the final table', () => {
+    const banner = (audience: string, share: number, superseded = false) => ({
+      procedure: 'banner_table',
+      superseded: superseded || undefined,
+      result: {
+        superseded: superseded || undefined,
+        title: `Reach · ${audience}`,
+        audience_label: audience,
+        audience_filter: { column: 'segment', op: '=', value: '1' },
+        audience_columns: ['segment'],
+        banner_columns: [
+          { id: 'total', label: 'Total' },
+          { id: 'aud', label: audience },
+        ],
+        rows: [
+          {
+            id: 'row-0',
+            label: 'Gazette',
+            kind: 'value',
+            cells: [
+              { banner_id: 'total', percent: share * 0.8 },
+              { banner_id: 'aud', percent: share },
+            ],
+          },
+        ],
+      },
+    });
+    const shapes = [
+      {
+        earlier: 'Business decision maker',
+        later: 'Business decision maker or C-suite',
+        shares: [13.9, 14.0],
+      },
+      {
+        earlier: 'Northland',
+        later: 'Northland senior managers',
+        shares: [22.0, 31.5],
+      },
+      {
+        earlier: 'Owners',
+        later: 'Owners or partners',
+        shares: [40.0, 41.2],
+      },
+    ];
+    for (const sample of shapes) {
+      const view = resultViewFromToolResults([
+        banner(sample.earlier, sample.shares[0], true),
+        banner(sample.later, sample.shares[1], false),
+      ]);
+      expect(view.tables).toHaveLength(1);
+      const headers = view.tables[0].columns.join(' | ');
+      expect(headers).toContain(`${sample.later} %`);
+      expect(headers.split(' | ').some(column => column === `${sample.earlier} %`)).toBe(false);
+      expect(view.audience).toBe(sample.later);
+    }
+  });
+
   it('TEN-276: a name that shares a word with its definition still shows the definition', () => {
     const cases = [
       {
