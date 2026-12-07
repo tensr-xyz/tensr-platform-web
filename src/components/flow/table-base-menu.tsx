@@ -51,7 +51,7 @@ export function TableBaseMenu({
           {TABLE_BASE_POPULATION_OPTIONS.map(option => {
             const active = option.value === value;
             return (
-              <button
+              <Button
                 key={option.value}
                 type="button"
                 role="option"
@@ -70,7 +70,7 @@ export function TableBaseMenu({
                   ) : null}
                 </span>
                 <span className="tables-base-option-hint">{option.hint}</span>
-              </button>
+              </Button>
             );
           })}
         </div>
