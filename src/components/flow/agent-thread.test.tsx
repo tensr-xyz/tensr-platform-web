@@ -439,6 +439,130 @@ describe('a clicked chat is never swapped for another one', () => {
   });
 });
 
+describe('TEN-241: numbered next steps start a turn', () => {
+  beforeEach(() => {
+    window.sessionStorage.clear();
+    publishLiveChatRun(null);
+    send.mockReset();
+    (flowJson as jest.Mock).mockImplementation((url: string, init?: { method?: string }) => {
+      if (init?.method === 'POST' && /\/report\/reshape/.test(url)) {
+        return Promise.resolve({
+          ok: true,
+          note: 'Board version added at the front. Full report kept (8 pages).',
+          variant_section: 'Board',
+          variant_page_ids: ['p1', 'p2', 'p3', 'p4', 'p5'],
+          document: { pages: new Array(8).fill({}) },
+        });
+      }
+      return Promise.resolve({ sessions: [] });
+    });
+  });
+
+  afterAll(() => {
+    (flowJson as jest.Mock).mockImplementation(() => Promise.resolve({ sessions: [] }));
+  });
+
+  async function finishDeckTurn(projectId: string) {
+    send.mockImplementationOnce(async (args: { onSession?: (id: string) => void }) => {
+      args.onSession?.('sess-deck');
+      return {
+        status: 'ok',
+        mode: 'agent',
+        answer_markdown: 'Done · 12 slides',
+        session_id: 'sess-deck',
+        tool_results: [
+          {
+            name: 'build_client_deck',
+            args: {},
+            result: {
+              ok: true,
+              procedure: 'build_client_deck',
+              report_pages: 12,
+              status: 'complete',
+              pending: false,
+              n_slides: 12,
+            },
+          },
+        ],
+      };
+    });
+    const harness = useThreadHarness(projectId);
+    await act(async () => {
+      await harness.result.current.sendText('Build a client deck of the main findings.');
+    });
+    await waitFor(() => expect(harness.result.current.nextSteps.length).toBe(3));
+    expect(harness.result.current.nextSteps[0]?.label).toBe('Board version (5 slides)');
+    return harness;
+  }
+
+  it.each([
+    [
+      'proj-next-1',
+      '1',
+      'Make a 5 slide version for the board, one headline per slide, a chart on each, final slide with 3 recommendations.',
+    ],
+    [
+      'proj-next-1dot',
+      '1.',
+      'Make a 5 slide version for the board, one headline per slide, a chart on each, final slide with 3 recommendations.',
+    ],
+    ['proj-next-2', '2', 'Build a short version of the report.'],
+  ])(
+    'typing %p expands the chip and sends even after a stuck running live-run',
+    async (projectId, typed, expectedPrompt) => {
+      const { result } = await finishDeckTurn(projectId);
+      // Simulate the TEN-241 failure class: UI idle, but live run still running=true.
+      publishLiveChatRun({
+        projectId,
+        sessionId: 'sess-stale',
+        question: 'Prior table ask',
+        answer: 'A share lead.',
+        steps: [],
+        status: null,
+        running: true,
+      });
+      send.mockClear();
+      let started = false;
+      await act(async () => {
+        started = await result.current.sendText(typed);
+      });
+      expect(started).toBe(true);
+      expect(result.current.sent).toBe(expectedPrompt);
+      const { liveChatRun: readLive } = await import('./chat-live-run');
+      expect(readLive()?.running).toBe(false);
+    }
+  );
+
+  it('chip prompt send starts after clearing a stuck in-flight flag', async () => {
+    send.mockImplementation(async (args: { onSession?: (id: string) => void }) => {
+      args.onSession?.('sess-chip');
+      return {
+        status: 'ok',
+        mode: 'agent',
+        answer_markdown: 'Done.',
+        session_id: 'sess-chip',
+      };
+    });
+    const { result } = useThreadHarness('proj-chip-241');
+    publishLiveChatRun({
+      projectId: 'proj-chip-241',
+      sessionId: 'old',
+      question: 'Earlier crosstab',
+      answer: '42%.',
+      steps: [],
+      status: null,
+      running: true,
+    });
+    let started = false;
+    await act(async () => {
+      started = await result.current.sendText('Split the same analysis by Age band.');
+    });
+    expect(started).toBe(true);
+    await waitFor(() => expect(send).toHaveBeenCalled());
+    expect(send.mock.calls[0][0].message).toBe('Split the same analysis by Age band.');
+  });
+});
+
 describe('a chat an asker flagged for the owner', () => {
   const savedChat = {
     session_id: 'x',

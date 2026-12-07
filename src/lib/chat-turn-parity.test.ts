@@ -161,6 +161,21 @@ describe('numberedNextStepsFromTurn', () => {
           result: { ok: true, procedure: 'frequencies' },
         } as { name: 'run_operations'; args: object; result: object; procedure: string },
       ],
+      // TEN-241: v2 lands the procedure as the tool name (not run_analysis wrapper).
+      [
+        {
+          name: 'banner_table' as const,
+          args: {},
+          result: { ok: true, procedure: 'banner_table' },
+        } as { name: 'banner_table'; args: object; result: object },
+      ],
+      [
+        {
+          name: 'run_analysis' as const,
+          args: {},
+          result: { ok: true, procedure: 'standout_stats' },
+        },
+      ],
     ]) {
       const steps = numberedNextStepsFromTurn({
         hasReportPins: true,
