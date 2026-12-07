@@ -137,13 +137,21 @@ export function looksLikeYesNo(values: ReadonlyArray<unknown>): boolean {
  * two are the defaults. A column counts as yes/no when the metadata flags it or the loaded rows
  * read that way. With fewer than two found (nothing loaded to tell, or a file without answer
  * labels) every column stays offered, flags first, so the dialog never ends up empty.
+ *
+ * Palm / parallel use a brand/case column plus numeric attributes. Brand/case columns stay first
+ * (non-numeric when we know types), then numeric/rating columns so the first attribute never
+ * defaults to a categorical like Gender.
  */
 export function orderColumnsForChart(
   kind: PaletteChartKind | undefined,
   columns: BuilderColumn[],
   rows: ReadonlyArray<Record<string, unknown>> | undefined,
-  flagged: ReadonlySet<string> | undefined = undefined
+  flagged: ReadonlySet<string> | undefined = undefined,
+  numericIds: ReadonlySet<string> | undefined = undefined
 ): BuilderColumn[] {
+  if (kind === 'palm' || kind === 'parallel') {
+    return orderColumnsForMultivariate(columns, numericIds);
+  }
   if (kind !== 'venn') return columns;
   const sample = rows?.slice(0, 500) ?? [];
   const flags: BuilderColumn[] = [];
@@ -156,6 +164,37 @@ export function orderColumnsForChart(
   }
   if (flags.length >= 2) return flags;
   return flags.length ? [...flags, ...rest] : columns;
+}
+
+/** Brand/case first (non-numeric when known), then numeric attributes for palm / parallel. */
+export function orderColumnsForMultivariate(
+  columns: BuilderColumn[],
+  numericIds: ReadonlySet<string> | undefined = undefined
+): BuilderColumn[] {
+  if (!numericIds || numericIds.size === 0) return columns;
+  const cases: BuilderColumn[] = [];
+  const attrs: BuilderColumn[] = [];
+  const other: BuilderColumn[] = [];
+  for (const column of columns) {
+    if (numericIds.has(column.id)) attrs.push(column);
+    else cases.push(column);
+  }
+  if (!attrs.length) return columns;
+  return [...cases, ...attrs, ...other];
+}
+
+/** Default brand/case and first attribute for palm / parallel (numeric attribute when known). */
+export function defaultMultivariateColumns(
+  columns: BuilderColumn[],
+  numericIds: ReadonlySet<string> | undefined = undefined
+): { x: string; y: string } {
+  const ordered = orderColumnsForMultivariate(columns, numericIds);
+  const x = ordered[0]?.id || '';
+  if (!numericIds || numericIds.size === 0) {
+    return { x, y: ordered[1]?.id || ordered[0]?.id || '' };
+  }
+  const firstAttr = ordered.find(column => numericIds.has(column.id) && column.id !== x);
+  return { x, y: firstAttr?.id || ordered[1]?.id || ordered[0]?.id || '' };
 }
 
 /**

@@ -20,10 +20,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/atoms/select';
+import { ReportChart } from '@/components/molecules/report-chart';
 import { useWorkspaceDataset } from '@/hooks/use-workspace-dataset';
 import {
   builderColumns,
   defaultChartWeight,
+  defaultMultivariateColumns,
   metadataLabels,
   orderColumnsForChart,
   weightChoicesFor,
@@ -40,9 +42,12 @@ import {
   PALETTE_MENU_TO_KIND,
   type ErrorBarKind,
 } from '@/lib/agent-chart-from-dataset';
+import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import { apiClient } from '@/lib/api-client';
 import { ApiRequestError } from '@/lib/api-error';
+import { useAnalysisSetupStore } from '@/stores/analysis-setup-store';
 import './chart-builder-attributes.css';
+import './chart-builder-preview.css';
 
 type Props = { children: ReactNode; chartMenuName?: string };
 
@@ -65,23 +70,36 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
     return merged;
   }, [metadata, columnLabelOptions]);
   const flagged = useMemo(() => yesNoColumnsFromMetadata(metadata), [metadata]);
+  const numericIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const option of columnLabelOptions ?? []) {
+      if (option.numeric) ids.add(option.name);
+    }
+    return ids;
+  }, [columnLabelOptions]);
   const columns = useMemo(
     () =>
       orderColumnsForChart(
         kind,
         builderColumns(columnNames, sheetTab?.data?.initialColumns, labels),
         sheetTab?.data?.initialData as Record<string, unknown>[] | undefined,
-        flagged
+        flagged,
+        numericIds
       ),
     [
       columnNames,
       kind,
       labels,
       flagged,
+      numericIds,
       sheetTab?.data?.initialColumns,
       sheetTab?.data?.initialData,
     ]
   );
+  const multivariateDefaults = useMemo(() => {
+    if (kind !== 'palm' && kind !== 'parallel') return null;
+    return defaultMultivariateColumns(columns, numericIds);
+  }, [kind, columns, numericIds]);
   const [xCol, setXCol] = useState('');
   const [yCol, setYCol] = useState('');
   const [errorBars, setErrorBars] = useState<ErrorBarKind>('none');
@@ -90,6 +108,7 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
   const [attrCols, setAttrCols] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<AnalysisReportChart | null>(null);
   const weightTouchedRef = useRef(false);
 
   useEffect(() => {
@@ -97,6 +116,7 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
     setYCol('');
     setLabelCol('');
     setAttrCols([]);
+    setPreview(null);
     weightTouchedRef.current = false;
     setWeightCol('__none__');
   }, [datasetId]);
@@ -126,11 +146,13 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
   const roles = chartColumnRoles(kind);
   const needsLabel = Boolean(roles.label);
   const needsAttributes = Boolean(roles.attributes);
+  const defaultX = xCol || multivariateDefaults?.x || columns[0]?.id;
+  const defaultY = yCol || multivariateDefaults?.y || columns[1]?.id || columns[0]?.id;
   const attributeChoices = useMemo(() => {
-    const x = xCol || columns[0]?.id;
-    const y = yCol || columns[1]?.id || columns[0]?.id;
+    const x = defaultX;
+    const y = defaultY;
     return columns.filter(column => column.id !== x && column.id !== y);
-  }, [columns, xCol, yCol]);
+  }, [columns, defaultX, defaultY]);
 
   const run = async () => {
     if (!kind) {
@@ -141,8 +163,8 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
       setError('Open a dataset first');
       return;
     }
-    const x = xCol || columns[0]?.id;
-    const y = yCol || columns[1]?.id || columns[0]?.id;
+    const x = defaultX;
+    const y = defaultY;
     if (!x || !y) {
       setError('Select an X axis column');
       return;
@@ -181,6 +203,8 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
       let built;
       let rowsDataset = 0;
       let provenance: Record<string, unknown> | undefined;
+      let runId = '';
+      let reportFromServer: Record<string, unknown> | undefined;
       try {
         const remote = await apiClient.datasets.chartData(datasetId, {
           kind,
@@ -195,10 +219,16 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
           label_column: label ?? null,
           attribute_columns: attributes,
           attribute_labels: attributeLabels,
+          persist: true,
         });
         built = remote.chart;
         rowsDataset = remote.n_rows_filtered;
         provenance = remote.provenance;
+        runId = typeof remote.run_id === 'string' ? remote.run_id : '';
+        reportFromServer =
+          remote.report && typeof remote.report === 'object'
+            ? (remote.report as Record<string, unknown>)
+            : undefined;
       } catch (err) {
         if (!(err instanceof ApiRequestError) || err.status !== 404) throw err;
         const rows = await loadFilteredChartRows(
@@ -221,37 +251,50 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
         setError('Could not build chart from selected columns');
         return;
       }
+      const report = (reportFromServer as
+        | {
+            meta?: Record<string, unknown>;
+            summary?: string;
+            metrics?: unknown[];
+            chart?: AnalysisReportChart;
+            charts?: AnalysisReportChart[];
+            blocks?: unknown[];
+            tables?: unknown[];
+            trust?: { notes: string[]; warnings: string[] };
+          }
+        | undefined) ?? {
+        meta: {
+          analysis_key: 'chart_builder',
+          title: chartMenuName,
+          subtitle:
+            kind === 'sankey' ||
+            kind === 'bump' ||
+            kind === 'stream' ||
+            kind === 'venn' ||
+            kind === 'palm' ||
+            kind === 'parallel'
+              ? `${xHeader} and ${yHeader}`
+              : `${yHeader} vs ${xHeader}`,
+          generated_at: new Date().toISOString(),
+          rows_dataset: rowsDataset,
+        },
+        summary: `Standalone ${chartMenuName.toLowerCase()} from dataset columns.`,
+        metrics: [],
+        chart: built,
+        charts: [built],
+        blocks: [
+          { type: 'interpretation', content: `Standalone ${chartMenuName.toLowerCase()}.` },
+          { type: 'chart', chart: built },
+        ],
+        tables: [],
+        trust: { notes: [], warnings: [] },
+      };
       openAnalysisResultTab({
         op: 'chart_builder',
         envelope: {
           result: { chart_type: kind, x, y },
-          report: {
-            meta: {
-              analysis_key: 'chart_builder',
-              title: chartMenuName,
-              subtitle:
-                kind === 'sankey' ||
-                kind === 'bump' ||
-                kind === 'stream' ||
-                kind === 'venn' ||
-                kind === 'palm' ||
-                kind === 'parallel'
-                  ? `${xHeader} and ${yHeader}`
-                  : `${yHeader} vs ${xHeader}`,
-              generated_at: new Date().toISOString(),
-              rows_dataset: rowsDataset,
-            },
-            summary: `Standalone ${chartMenuName.toLowerCase()} from dataset columns.`,
-            metrics: [],
-            chart: built,
-            charts: [built],
-            blocks: [
-              { type: 'interpretation', content: `Standalone ${chartMenuName.toLowerCase()}.` },
-              { type: 'chart', chart: built },
-            ],
-            tables: [],
-            trust: { notes: [], warnings: [] },
-          },
+          report: report as import('@/lib/analysis-report-types').AnalysisReport,
+          run_id: runId || undefined,
           provenance,
         },
         parameters: chartBuilderParameters({
@@ -267,6 +310,18 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
         sourceDatasetId: datasetId,
         sourceTabName: tabName,
       });
+      if (runId) {
+        // Flow watches lastRun and opens Report → Outputs (visible from Chat).
+        useAnalysisSetupStore.getState().noteRun({
+          op: 'chart_builder',
+          runId,
+          datasetId,
+        });
+        useAnalysisSetupStore.getState().closeDialog();
+      } else if (kind === 'palm' || kind === 'parallel') {
+        // Persist missed: keep the chart visible in this dialog on Chat/any page.
+        setPreview(built);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load the dataset for this chart.');
     } finally {
@@ -275,145 +330,186 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
   };
 
   return (
-    <Dialog>
+    <Dialog
+      onOpenChange={open => {
+        if (!open) setPreview(null);
+      }}
+    >
       <DialogTrigger asChild>{children}</DialogTrigger>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{chartMenuName}</DialogTitle>
+          <DialogTitle>{preview ? `${chartMenuName} result` : chartMenuName}</DialogTitle>
         </DialogHeader>
-        <p className="text-sm text-muted-foreground">
-          Map columns and render in the results panel.
-        </p>
-        <div className="grid gap-3">
-          <div>
-            <Label>{roles.x}</Label>
-            <Select value={xCol || columns[0]?.id} onValueChange={setXCol}>
-              <SelectTrigger>
-                <SelectValue placeholder="Column" />
-              </SelectTrigger>
-              <SelectContent>
-                {columns.map(c => (
-                  <SelectItem key={c.id} value={c.id}>
-                    {c.header}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div>
-            <Label>{roles.y}</Label>
-            <Select value={yCol || columns[1]?.id || columns[0]?.id} onValueChange={setYCol}>
-              <SelectTrigger>
-                <SelectValue placeholder="Column" />
-              </SelectTrigger>
-              <SelectContent>
-                {columns.map(c => (
-                  <SelectItem key={c.id} value={c.id}>
-                    {c.header}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          {needsLabel ? (
-            <div>
-              <Label>{roles.label}</Label>
-              <Select
-                value={labelCol || columns[2]?.id || columns[0]?.id}
-                onValueChange={setLabelCol}
-              >
-                <SelectTrigger aria-label={roles.label}>
-                  <SelectValue placeholder="Column" />
-                </SelectTrigger>
-                <SelectContent>
-                  {columns.map(c => (
-                    <SelectItem key={`l-${c.id}`} value={c.id}>
-                      {c.header}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+        {preview ? (
+          <>
+            <p className="text-sm text-muted-foreground">
+              Chart is ready here
+              {kind === 'palm' || kind === 'parallel'
+                ? ', and under Report → Outputs when the project saved it'
+                : ''}
+              .
+            </p>
+            <div className="chart-builder-preview" data-testid="chart-builder-preview">
+              <ReportChart chart={preview} />
             </div>
-          ) : null}
-          {needsAttributes ? (
-            <div>
-              <Label>{roles.attributes}</Label>
-              <div className="chart-builder-attributes" role="group" aria-label={roles.attributes}>
-                {attributeChoices.map(column => {
-                  const checked = attrCols.includes(column.id);
-                  return (
-                    <label key={`a-${column.id}`} className="chart-builder-attributes__row">
-                      <Checkbox
-                        checked={checked}
-                        onCheckedChange={value => {
-                          setAttrCols(prev =>
-                            value === true
-                              ? [...prev.filter(id => id !== column.id), column.id]
-                              : prev.filter(id => id !== column.id)
-                          );
-                        }}
-                      />
-                      <span>{column.header}</span>
-                    </label>
-                  );
-                })}
+            <DialogFooter>
+              <Button
+                type="button"
+                onClick={() => {
+                  setPreview(null);
+                  useAnalysisSetupStore.getState().closeDialog();
+                }}
+              >
+                Done
+              </Button>
+            </DialogFooter>
+          </>
+        ) : (
+          <>
+            <p className="text-sm text-muted-foreground">
+              {kind === 'palm'
+                ? 'One palm per brand: stem height is the mean of the attributes; each frond is one attribute.'
+                : kind === 'parallel'
+                  ? 'One polyline per brand across the attribute axes.'
+                  : 'Map columns and render in the results panel.'}
+            </p>
+            <div className="grid gap-3">
+              <div>
+                <Label>{roles.x}</Label>
+                <Select value={defaultX} onValueChange={setXCol}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Column" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {columns.map(c => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.header}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
-              <p className="chart-builder-attributes__hint">
-                Choose at least one more attribute. The first attribute above is always included.
-              </p>
+              <div>
+                <Label>{roles.y}</Label>
+                <Select value={defaultY} onValueChange={setYCol}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Column" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {columns.map(c => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.header}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              {needsLabel ? (
+                <div>
+                  <Label>{roles.label}</Label>
+                  <Select
+                    value={labelCol || columns[2]?.id || columns[0]?.id}
+                    onValueChange={setLabelCol}
+                  >
+                    <SelectTrigger aria-label={roles.label}>
+                      <SelectValue placeholder="Column" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {columns.map(c => (
+                        <SelectItem key={`l-${c.id}`} value={c.id}>
+                          {c.header}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : null}
+              {needsAttributes ? (
+                <div>
+                  <Label>{roles.attributes}</Label>
+                  <div
+                    className="chart-builder-attributes"
+                    role="group"
+                    aria-label={roles.attributes}
+                  >
+                    {attributeChoices.map(column => {
+                      const checked = attrCols.includes(column.id);
+                      return (
+                        <label key={`a-${column.id}`} className="chart-builder-attributes__row">
+                          <Checkbox
+                            checked={checked}
+                            onCheckedChange={value => {
+                              setAttrCols(prev =>
+                                value === true
+                                  ? [...prev.filter(id => id !== column.id), column.id]
+                                  : prev.filter(id => id !== column.id)
+                              );
+                            }}
+                          />
+                          <span>{column.header}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <p className="chart-builder-attributes__hint">
+                    Choose at least one more attribute. The first attribute above is always
+                    included.
+                  </p>
+                </div>
+              ) : null}
+              {kind === 'bar' || kind === 'line' ? (
+                <div>
+                  <Label>Error bars</Label>
+                  <Select
+                    value={errorBars}
+                    onValueChange={value => setErrorBars(value as ErrorBarKind)}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">None</SelectItem>
+                      <SelectItem value="se">Standard error</SelectItem>
+                      <SelectItem value="ci">95% confidence interval</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : null}
+              <div>
+                <Label>Weight</Label>
+                <Select
+                  value={weightCol}
+                  onValueChange={value => {
+                    weightTouchedRef.current = true;
+                    setWeightCol(value);
+                  }}
+                >
+                  <SelectTrigger aria-label="Weight">
+                    <SelectValue placeholder="No weight" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">No weight</SelectItem>
+                    {weightChoices.map(c => (
+                      <SelectItem key={`w-${c.id}`} value={c.id}>
+                        {c.header}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              {error ? (
+                <Alert variant="destructive">
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              ) : null}
             </div>
-          ) : null}
-          {kind === 'bar' || kind === 'line' ? (
-            <div>
-              <Label>Error bars</Label>
-              <Select
-                value={errorBars}
-                onValueChange={value => setErrorBars(value as ErrorBarKind)}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">None</SelectItem>
-                  <SelectItem value="se">Standard error</SelectItem>
-                  <SelectItem value="ci">95% confidence interval</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          ) : null}
-          <div>
-            <Label>Weight</Label>
-            <Select
-              value={weightCol}
-              onValueChange={value => {
-                weightTouchedRef.current = true;
-                setWeightCol(value);
-              }}
-            >
-              <SelectTrigger aria-label="Weight">
-                <SelectValue placeholder="No weight" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none__">No weight</SelectItem>
-                {weightChoices.map(c => (
-                  <SelectItem key={`w-${c.id}`} value={c.id}>
-                    {c.header}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          {error ? (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          ) : null}
-        </div>
-        <DialogFooter>
-          <Button onClick={run} disabled={busy}>
-            {busy ? 'Creating chart' : 'Create chart'}
-          </Button>
-        </DialogFooter>
+            <DialogFooter>
+              <Button onClick={run} disabled={busy}>
+                {busy ? 'Creating chart' : 'Create chart'}
+              </Button>
+            </DialogFooter>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );
