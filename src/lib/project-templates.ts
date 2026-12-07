@@ -2,6 +2,18 @@
 
 export type ProjectStartKind = 'blank' | 'project' | 'template';
 
+/** One thing a template can keep, as the save / edit dialog lists it. */
+export type TemplatePart = {
+  key: string;
+  label: string;
+  count: number;
+  available: boolean;
+  /** Tensr could not read this part just now. It is not the same as empty. */
+  unreadable?: boolean;
+  /** One plain line saying what the count is counting. */
+  detail?: string;
+};
+
 export type ProjectStartOption = {
   id?: string;
   kind: ProjectStartKind;
@@ -11,6 +23,10 @@ export type ProjectStartOption = {
   recipe_count?: number;
   has_report_layout?: boolean;
   updated_at?: string | null;
+  /** Parts still held on a saved template (Templates list / edit dialog). */
+  parts?: TemplatePart[];
+  summary?: string;
+  kept?: string[];
 };
 
 export type ProjectStartOptions = {
@@ -96,18 +112,6 @@ export function defaultTemplateName(projectName: string | null | undefined): str
   return `${base} template`;
 }
 
-/** One thing a template can keep, as the save dialog lists it. */
-export type TemplatePart = {
-  key: string;
-  label: string;
-  count: number;
-  available: boolean;
-  /** Tensr could not read this part just now. It is not the same as empty. */
-  unreadable?: boolean;
-  /** One plain line saying what the count is counting. */
-  detail?: string;
-};
-
 export type TemplateContents = {
   project_name?: string;
   parts: TemplatePart[];
@@ -149,6 +153,51 @@ export function canRenameTemplate(current: string | null | undefined, next: stri
 
 export function canSaveTemplate(name: string, keep: string[], busy: boolean): boolean {
   return !busy && cleanTemplateName(name).length > 0 && keep.length > 0;
+}
+
+/** A row on Projects · Templates, built from the list / start-options payload. */
+export type TeamTemplateRow = {
+  id: string;
+  name: string;
+  summary: string;
+  parts: TemplatePart[];
+  kept: string[];
+};
+
+export function teamTemplateRows(
+  templates: Array<Partial<ProjectStartOption> & { id?: string; name?: string }> | null | undefined
+): TeamTemplateRow[] {
+  return (templates || [])
+    .map(row => {
+      const id = String(row.id || '').trim();
+      if (!id) return null;
+      const fromTitle = String(row.title || '').replace(/^Team template\s*·\s*/i, '');
+      const name = cleanTemplateName(row.name || fromTitle) || 'Template';
+      const parts = Array.isArray(row.parts) ? row.parts.filter(part => part && part.key) : [];
+      return {
+        id,
+        name,
+        summary: String(row.summary || row.blurb || '').trim() || 'Saved by your team',
+        parts,
+        kept: Array.isArray(row.kept) ? row.kept.map(String) : parts.map(part => part.key),
+      };
+    })
+    .filter((row): row is TeamTemplateRow => Boolean(row));
+}
+
+/** Filter the Templates list by name or summary text. */
+export function filterTeamTemplates(rows: TeamTemplateRow[], query: string): TeamTemplateRow[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return rows;
+  return rows.filter(row =>
+    [row.name, row.summary].some(text => text.toLowerCase().includes(needle))
+  );
+}
+
+/** Confirmation after editing which parts a template keeps. */
+export function editedTemplateMessage(name: string, kept: string[]): string {
+  const what = kept.length ? ` It now keeps ${joinList(kept)}.` : '';
+  return `Updated “${name}”.${what} Projects already started from it keep their setup.`;
 }
 
 /** The confirmation shown in the dialog once the template is saved. */

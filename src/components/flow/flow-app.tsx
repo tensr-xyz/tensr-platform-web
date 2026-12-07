@@ -239,6 +239,7 @@ import { FlowNotFound } from '@/components/flow/flow-not-found';
 import { DatasetsScreen, uploadTotal } from '@/components/flow/datasets-screen';
 import { FolderView } from '@/components/flow/folder-view';
 import { ArchivedProjects } from '@/components/flow/archived-projects';
+import { TeamTemplatesScreen } from '@/components/flow/team-templates-screen';
 import { PluginDetail } from '@/components/flow/plugin-detail';
 import { MyPlugins } from '@/components/flow/my-plugins';
 import { AdminPluginReview } from '@/components/flow/admin-plugin-review';
@@ -1409,10 +1410,11 @@ function ProjectsScreen({
     }).then(() => onCreated());
   };
   const [mode, setMode] = useState<'cards' | 'table'>('cards');
-  const [filter, setFilter] = useState<'active' | 'mine' | 'archived'>('active');
+  const [filter, setFilter] = useState<'active' | 'mine' | 'archived' | 'templates'>('active');
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('view') === 'archived')
-      setFilter('archived');
+    const view = new URLSearchParams(window.location.search).get('view');
+    if (view === 'archived') setFilter('archived');
+    if (view === 'templates') setFilter('templates');
   }, []);
   const [query, setQuery] = useState('');
   const [newestFirst, setNewestFirst] = useState(true);
@@ -1420,6 +1422,7 @@ function ProjectsScreen({
     .filter(project => {
       const status = project.status || 'active';
       if (folderName && (project.folder || '') !== folderName) return false;
+      if (filter === 'templates') return false;
       if (filter === 'archived') return status === 'archived';
       if (status === 'archived') return false;
       if (query && !project.name.toLowerCase().includes(query.toLowerCase())) return false;
@@ -1438,15 +1441,17 @@ function ProjectsScreen({
           <h1 className="flow-page-title">{folderName || 'Projects'}</h1>
         </div>
         <div className="home-head-actions">
-          <label className="home-search">
-            <SearchIcon />
-            <Input
-              value={query}
-              placeholder="Search projects"
-              aria-label="Search projects"
-              onChange={event => setQuery(event.target.value)}
-            />
-          </label>
+          {filter === 'templates' ? null : (
+            <label className="home-search">
+              <SearchIcon />
+              <Input
+                value={query}
+                placeholder="Search projects"
+                aria-label="Search projects"
+                onChange={event => setQuery(event.target.value)}
+              />
+            </label>
+          )}
           <Button className="home-new" type="button" onClick={onCreate}>
             + New project
           </Button>
@@ -1474,7 +1479,7 @@ function ProjectsScreen({
           ]}
         />
         <span className="home-filters-gap" />
-        {(['active', 'mine', 'archived'] as const).map(item => (
+        {(['active', 'mine', 'archived', 'templates'] as const).map(item => (
           <Button
             key={item}
             className="home-filter"
@@ -1486,7 +1491,9 @@ function ProjectsScreen({
           </Button>
         ))}
       </div>
-      {filter === 'archived' ? (
+      {filter === 'templates' ? (
+        <TeamTemplatesScreen />
+      ) : filter === 'archived' ? (
         <ArchivedProjects onChanged={onCreated} />
       ) : phase === 'loading' ? (
         mode === 'table' ? (

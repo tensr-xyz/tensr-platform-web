@@ -1,0 +1,75 @@
+/* TEN-196 · Projects · Team templates list. Every class starts with tt-. */
+
+.tt-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-ink);
+}
+
+.tt-intro {
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.tt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tt-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  background: var(--color-canvas);
+  min-width: 0;
+}
+
+.tt-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.tt-row-main strong {
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 20px;
+}
+
+.tt-actions {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.tt-empty {
+  margin: 0;
+  padding: 24px 0;
+  color: var(--color-muted);
+}
+
+.tt-rename {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tt-rename .tt-name-input {
+  width: min(280px, 100%);
+  height: 32px;
+}
