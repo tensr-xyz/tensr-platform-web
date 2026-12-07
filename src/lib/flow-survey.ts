@@ -1,4 +1,9 @@
 import type { AnalysisReportChart } from './analysis-report-types';
+import {
+  applyBannerConditionalColour,
+  applyBannerEndPointLabels,
+  applyBannerSecondaryY,
+} from './chart-banner-axis-settings';
 import { applyBannerErrorBars, applyBannerTrendLine } from './chart-banner-overlays';
 import { specialChartFromBannerSeries } from './chart-banner-special';
 import { tileChartFromBannerSeries } from './chart-banner-tiles';
@@ -671,6 +676,7 @@ export const BANNER_CHART_KINDS: { value: BannerChartKind; label: string }[] = [
 export type BannerChartSort = 'table' | 'desc' | 'asc';
 export type BannerChartErrorBars = 'none' | 'se' | 'ci';
 export type BannerChartTrend = 'none' | 'linear' | 'ma';
+export type BannerChartConditional = 'none' | 'above_mean' | 'traffic';
 export type BannerChartStyle = {
   sort?: BannerChartSort;
   dataLabels?: boolean;
@@ -691,6 +697,12 @@ export type BannerChartStyle = {
   errorBars?: BannerChartErrorBars;
   /** Trend overlay on line charts: off, linear fit, or moving average. */
   trendLine?: BannerChartTrend;
+  /** Put series after the first on a right-hand Y scale (line, 2+ series). */
+  secondaryY?: boolean;
+  /** Label each line/area at its last category. */
+  endPointLabels?: boolean;
+  /** Recolour marks from their values. */
+  conditionalColour?: BannerChartConditional;
 };
 
 export const BANNER_CHART_ERROR_BARS: { value: BannerChartErrorBars; label: string }[] = [
@@ -1314,7 +1326,7 @@ export function styleBannerChart(
 }
 
 /**
- * Style the chart then attach error bars / trend overlays from the banner cells.
+ * Style the chart then attach error bars / trend / axis overlays from the banner cells.
  * Overlays run after sort so whiskers and trend follow the displayed category order.
  */
 export function finishBannerChart(
@@ -1325,5 +1337,8 @@ export function finishBannerChart(
   let next = styleBannerChart(chart, style);
   next = applyBannerErrorBars(next, source, style.errorBars);
   next = applyBannerTrendLine(next, style.trendLine);
+  next = applyBannerSecondaryY(next, style.secondaryY);
+  next = applyBannerEndPointLabels(next, style.endPointLabels);
+  next = applyBannerConditionalColour(next, style.conditionalColour);
   return next;
 }

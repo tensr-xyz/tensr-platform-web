@@ -11,6 +11,7 @@ import {
   BANNER_CHART_KINDS,
   BANNER_CHART_SORTS,
   BANNER_CHART_TRENDS,
+  type BannerChartConditional,
   type BannerChartErrorBars,
   type BannerChartKind,
   type BannerChartSeries,
@@ -23,6 +24,12 @@ import {
   rankedHighlightCategoryLabels,
   smallMultipleSeries,
 } from '@/lib/flow-survey';
+import {
+  BANNER_CHART_CONDITIONAL,
+  chartSupportsConditionalColour,
+  chartSupportsEndPointLabels,
+  chartSupportsSecondaryY,
+} from '@/lib/chart-banner-axis-settings';
 import { chartSupportsErrorBars, chartSupportsTrendLine } from '@/lib/chart-banner-overlays';
 import {
   CHART_LABEL_DECIMALS,
@@ -138,6 +145,9 @@ export function TableBars({
   const [multiples, setMultiples] = useState(false);
   const [errorBars, setErrorBars] = useState<BannerChartErrorBars>('none');
   const [trendLine, setTrendLine] = useState<BannerChartTrend>('none');
+  const [secondaryY, setSecondaryY] = useState(false);
+  const [endPointLabels, setEndPointLabels] = useState(false);
+  const [conditionalColour, setConditionalColour] = useState<BannerChartConditional>('none');
   /** undefined = the chart's own text; a string (even empty) is the user's. */
   const [titleText, setTitleText] = useState<string | undefined>();
   const [answersTitle, setAnswersTitle] = useState<string | undefined>();
@@ -185,6 +195,15 @@ export function TableBars({
       ) {
         setTrendLine(stored.trendLine);
       }
+      if (typeof stored.secondaryY === 'boolean') setSecondaryY(stored.secondaryY);
+      if (typeof stored.endPointLabels === 'boolean') setEndPointLabels(stored.endPointLabels);
+      if (
+        stored.conditionalColour === 'none' ||
+        stored.conditionalColour === 'above_mean' ||
+        stored.conditionalColour === 'traffic'
+      ) {
+        setConditionalColour(stored.conditionalColour);
+      }
       if (stored.title !== undefined) setTitleText(stored.title);
       if (stored.answersTitle !== undefined) setAnswersTitle(stored.answersTitle);
       if (stored.valuesTitle !== undefined) setValuesTitle(stored.valuesTitle);
@@ -202,6 +221,9 @@ export function TableBars({
       sort,
       errorBars,
       trendLine,
+      secondaryY,
+      endPointLabels,
+      conditionalColour,
       ...(titleText === undefined ? {} : { title: titleText }),
       ...(answersTitle === undefined ? {} : { answersTitle }),
       ...(valuesTitle === undefined ? {} : { valuesTitle }),
@@ -217,6 +239,9 @@ export function TableBars({
     sort,
     errorBars,
     trendLine,
+    secondaryY,
+    endPointLabels,
+    conditionalColour,
     titleText,
     answersTitle,
     valuesTitle,
@@ -227,6 +252,9 @@ export function TableBars({
       legend,
       errorBars,
       trendLine,
+      secondaryY,
+      endPointLabels,
+      conditionalColour,
       ...(dataLabels === null ? {} : { dataLabels }),
       ...(labelsOn ? { labelPosition, labelDecimals } : {}),
       ...(annotation.trim() ? { annotation } : { annotation: '' }),
@@ -238,6 +266,9 @@ export function TableBars({
       legend,
       errorBars,
       trendLine,
+      secondaryY,
+      endPointLabels,
+      conditionalColour,
       dataLabels,
       labelsOn,
       labelPosition,
@@ -263,6 +294,9 @@ export function TableBars({
   );
   const showErrorBarsControl = chartSupportsErrorBars(chart);
   const showTrendControl = chartSupportsTrendLine(chart);
+  const showSecondaryYControl = chartSupportsSecondaryY(chart);
+  const showEndPointControl = chartSupportsEndPointLabels(chart);
+  const showConditionalControl = chartSupportsConditionalColour(chart);
   /** What the axes say before any edit, so the fields start with the real text. */
   const defaultTitles = useMemo(
     () =>
@@ -489,6 +523,44 @@ export function TableBars({
                 label: option.label,
               }))}
               placeholder="Trend line"
+            />
+          </label>
+        ) : null}
+        {showSecondaryYControl ? (
+          <Button
+            className="flow-btn"
+            type="button"
+            data-active={secondaryY}
+            aria-pressed={secondaryY}
+            onClick={() => setSecondaryY(!secondaryY)}
+          >
+            Secondary Y
+          </Button>
+        ) : null}
+        {showEndPointControl ? (
+          <Button
+            className="flow-btn"
+            type="button"
+            data-active={endPointLabels}
+            aria-pressed={endPointLabels}
+            onClick={() => setEndPointLabels(!endPointLabels)}
+          >
+            End labels
+          </Button>
+        ) : null}
+        {showConditionalControl ? (
+          <label className="table-chart-highlight">
+            <span>Conditional</span>
+            <ChoiceSelect
+              className="flow-input"
+              aria-label="Conditional colour"
+              value={conditionalColour}
+              onValueChange={value => setConditionalColour(value as BannerChartConditional)}
+              options={BANNER_CHART_CONDITIONAL.map(option => ({
+                value: option.value,
+                label: option.label,
+              }))}
+              placeholder="Conditional"
             />
           </label>
         ) : null}

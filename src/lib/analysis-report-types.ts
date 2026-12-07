@@ -78,6 +78,14 @@ type ChartAxisHints = {
   annotation?: string;
   /** Set false to hide the legend (default shows it when there is more than one series). */
   show_legend?: boolean;
+  /** Plot series after the first against a right-hand Y scale (line charts). */
+  secondary_y?: boolean;
+  /** Title for the secondary Y axis when `secondary_y` is on. */
+  y2_label?: string;
+  /** Label each line/area at its last category. */
+  end_point_labels?: boolean;
+  /** Recolour marks from their values (above mean / traffic thirds). */
+  conditional_colour?: 'none' | 'above_mean' | 'traffic';
 };
 
 /** Category series used by bar / line / area charts (optional errors and column letters). */
@@ -91,6 +99,10 @@ export type AnalysisReportCategorySeries = {
   /** Trend / moving-average overlay values (same length as `values`). */
   trend?: number[];
   trend_kind?: 'linear' | 'ma';
+  /** Which Y scale this series uses when the chart has a secondary axis. */
+  y_axis?: 'primary' | 'secondary';
+  /** Per-category fill override (conditional colour). Falls back to the series palette. */
+  point_fills?: string[];
 };
 
 export type AnalysisReportChart =

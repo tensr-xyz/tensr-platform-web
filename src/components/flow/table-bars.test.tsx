@@ -1027,3 +1027,116 @@ describe('TableBars error bars and trend line', () => {
     expect(screen.queryByRole('combobox', { name: 'Trend line' })).toBeNull();
   });
 });
+
+describe('TableBars secondary Y, end labels and conditional colour', () => {
+  const multiGroup = (rows: [string, ...number[]][], cols: string[]): BannerChartSeries[] =>
+    rows.map(([label, ...vals]) => ({
+      label,
+      values: cols.map((name, index) => ({
+        name,
+        value: vals[index] ?? 0,
+        n: 80 + index * 5,
+      })),
+    }));
+
+  it.each([
+    {
+      name: 'two regions',
+      key: 'run-sec-y-regions',
+      series: multiGroup(
+        [
+          ['Aware', 50, 55, 60],
+          ['Mean', 2.5, 2.8, 3.1],
+        ],
+        ['W1', 'W2', 'W3']
+      ),
+    },
+    {
+      name: 'three brands',
+      key: 'run-sec-y-brands',
+      series: multiGroup(
+        [
+          ['Alpha', 40, 42],
+          ['Beta', 10, 12],
+          ['Gamma', 1, 2],
+        ],
+        ['North', 'South']
+      ),
+    },
+    {
+      name: 'share vs index',
+      key: 'run-sec-y-index',
+      series: multiGroup(
+        [
+          ['Share', 20, 30, 25, 35],
+          ['Index', 90, 110, 95, 120],
+        ],
+        ['Q1', 'Q2', 'Q3', 'Q4']
+      ),
+    },
+  ])('shows secondary Y and end labels on a multi-series line ($name)', async ({ key, series }) => {
+    const { saveChartViewSettings } = await import('@/lib/chart-view-settings');
+    saveChartViewSettings(key, {
+      secondaryY: true,
+      endPointLabels: true,
+      conditionalColour: 'above_mean',
+    });
+    const { container, unmount } = render(<TableBars series={series} settingsKey={key} />);
+    pick('Line');
+    expect(await screen.findByRole('button', { name: 'Secondary Y' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(screen.getByRole('button', { name: 'End labels' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(screen.getByRole('combobox', { name: 'Conditional colour' })).toHaveTextContent(
+      'Above mean'
+    );
+    await waitFor(() => {
+      const svg = container.querySelector('svg[data-chart-kind]');
+      expect(svg?.getAttribute('data-secondary-y')).toBe('on');
+      expect(svg?.getAttribute('data-end-point-labels')).toBe('on');
+      expect(svg?.getAttribute('data-conditional-colour')).toBe('above_mean');
+    });
+    expect(container.querySelectorAll('[data-chart-end-label]').length).toBe(series.length);
+    unmount();
+  });
+
+  it('restores secondary Y, end labels and conditional colour after remount', async () => {
+    const key = 'run-axis-settings';
+    const { saveChartViewSettings } = await import('@/lib/chart-view-settings');
+    saveChartViewSettings(key, {
+      secondaryY: true,
+      endPointLabels: true,
+      conditionalColour: 'traffic',
+    });
+    const series = multiGroup(
+      [
+        ['East', 10, 20, 30],
+        ['West', 40, 50, 60],
+      ],
+      ['A', 'B', 'C']
+    );
+    const { unmount } = render(<TableBars series={series} settingsKey={key} />);
+    pick('Line');
+    expect(await screen.findByRole('button', { name: 'Secondary Y' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(screen.getByRole('combobox', { name: 'Conditional colour' })).toHaveTextContent(
+      'Traffic'
+    );
+    unmount();
+  });
+
+  it('keeps Secondary Y off the strip until the line has two series', () => {
+    const series = multiGroup([['Only', 10, 20, 30]], ['W1', 'W2', 'W3']);
+    render(<TableBars series={series} />);
+    pick('Line');
+    expect(screen.queryByRole('button', { name: 'Secondary Y' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'End labels' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Conditional colour' })).toBeTruthy();
+  });
+});

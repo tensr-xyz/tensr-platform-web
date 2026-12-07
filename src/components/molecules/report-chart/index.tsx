@@ -142,19 +142,25 @@ function AxisFrame({
   layout,
   xTicks,
   yTicks,
+  y2Ticks,
   xFormatter,
   yFormatter,
+  y2Formatter,
   xAxisLabel,
   yAxisLabel,
+  y2AxisLabel,
   categoryLabels,
 }: {
   layout: ChartLayout;
   xTicks?: { value: number; x: number }[];
   yTicks?: { value: number; y: number }[];
+  y2Ticks?: { value: number; y: number }[];
   xFormatter?: (v: number) => string;
   yFormatter?: (v: number) => string;
+  y2Formatter?: (v: number) => string;
   xAxisLabel?: string;
   yAxisLabel?: string;
+  y2AxisLabel?: string;
   categoryLabels?: {
     labels: string[];
     xs: number[];
@@ -163,6 +169,7 @@ function AxisFrame({
 }) {
   const { padL, padT, plotW, plotH, fontSize, height } = layout;
   const axisY = padT + plotH;
+  const rightX = padL + plotW;
   return (
     <g className="chart-axes">
       <line
@@ -174,6 +181,17 @@ function AxisFrame({
         strokeWidth={1}
       />
       <line x1={padL} y1={padT} x2={padL} y2={axisY} className="stroke-zinc-200" strokeWidth={1} />
+      {y2Ticks?.length ? (
+        <line
+          x1={rightX}
+          y1={padT}
+          x2={rightX}
+          y2={axisY}
+          className="stroke-zinc-200"
+          strokeWidth={1}
+          data-secondary-y-axis
+        />
+      ) : null}
 
       {yTicks?.map(t => (
         <g key={`y-${t.value}`}>
@@ -193,6 +211,28 @@ function AxisFrame({
             style={{ fontSize }}
           >
             {yFormatter?.(t.value) ?? String(t.value)}
+          </text>
+        </g>
+      ))}
+
+      {y2Ticks?.map(t => (
+        <g key={`y2-${t.value}`} data-secondary-y-tick>
+          <line
+            x1={rightX}
+            y1={t.y}
+            x2={rightX + 4}
+            y2={t.y}
+            className="stroke-zinc-300"
+            strokeWidth={1}
+          />
+          <text
+            x={rightX + 8}
+            y={t.y + fontSize * 0.35}
+            textAnchor="start"
+            fill="#71717a"
+            style={{ fontSize }}
+          >
+            {y2Formatter?.(t.value) ?? yFormatter?.(t.value) ?? String(t.value)}
           </text>
         </g>
       ))}
@@ -274,6 +314,20 @@ function AxisFrame({
           transform={`rotate(-90 12 ${padT + plotH / 2})`}
         >
           {clipped(yAxisLabel, layout.density === 'comfortable' ? 40 : 28)}
+        </text>
+      ) : null}
+
+      {y2AxisLabel ? (
+        <text
+          x={layout.width - 12}
+          y={padT + plotH / 2}
+          textAnchor="middle"
+          fill="#a1a1aa"
+          style={{ fontSize }}
+          transform={`rotate(90 ${layout.width - 12} ${padT + plotH / 2})`}
+          data-secondary-y-label
+        >
+          {clipped(y2AxisLabel, layout.density === 'comfortable' ? 40 : 28)}
         </text>
       ) : null}
     </g>
@@ -1302,6 +1356,11 @@ function ChartBody({
         }
         data-chart-highlight={highlightCategory || undefined}
         data-error-bars={errorBarFootnoteLines(chart).length ? 'on' : undefined}
+        data-conditional-colour={
+          chart.conditional_colour && chart.conditional_colour !== 'none'
+            ? chart.conditional_colour
+            : undefined
+        }
         data-significance={hasLetters ? 'on' : undefined}
         data-data-labels={showDataLabels ? 'on' : undefined}
         viewBox={`0 0 ${layout.width} ${layout.height + footnoteH}`}
@@ -1320,6 +1379,7 @@ function ChartBody({
             const yMid = y + barH / 2;
             const isHighlight = Boolean(highlightCategory) && cat === highlightCategory;
             const fill =
+              ser.point_fills?.[gi] ||
               categoryFills?.[gi] ||
               seriesFill[si % seriesFill.length] ||
               seriesFill[0] ||
@@ -1474,41 +1534,68 @@ function ChartBody({
         stackedValues.slice(0, si + 1).reduce((sum, row) => sum + (row[gi] ?? 0), 0)
       )
     );
+    const sampleSeriesValues = (s: (typeof series)[number]) =>
+      s.values.flatMap((value, index) => {
+        const error = s.errors?.[index];
+        const trend = s.trend?.[index];
+        const points = error ? [value - error, value, value + error] : [value];
+        return typeof trend === 'number' && Number.isFinite(trend) ? [...points, trend] : points;
+      });
+    const useSecondaryY =
+      Boolean(chart.secondary_y) &&
+      chart.kind === 'line' &&
+      series.some(ser => ser.y_axis === 'secondary');
+    const primarySeries = useSecondaryY ? series.filter(ser => ser.y_axis !== 'secondary') : series;
+    const secondarySeries = useSecondaryY ? series.filter(ser => ser.y_axis === 'secondary') : [];
     const ySamples = isStacked
       ? isPercentStack
         ? [0, 100]
         : stackTotals
-      : series.flatMap(s =>
-          s.values.flatMap((value, index) => {
-            const error = s.errors?.[index];
-            const trend = s.trend?.[index];
-            const points = error ? [value - error, value, value + error] : [value];
-            return typeof trend === 'number' && Number.isFinite(trend)
-              ? [...points, trend]
-              : points;
-          })
-        );
+      : (useSecondaryY ? primarySeries : series).flatMap(sampleSeriesValues);
+    const y2Samples = useSecondaryY ? secondarySeries.flatMap(sampleSeriesValues) : [];
     const hasLetters = series.some(s => s.letters?.some(letter => String(letter || '').trim()));
+    const showEndPointLabels = Boolean(chart.end_point_labels) && !isStackedArea;
     const dataMin = ySamples.length ? Math.min(...ySamples) : 0;
     const dataMax = ySamples.length ? Math.max(...ySamples) : 1;
     const minV = Math.min(0, dataMin);
     const maxRaw = isPercentStack ? 100 : Math.max(dataMax, minV === 0 ? 1 : 0);
     // Leave room above the tallest bar/point for column letters.
     const maxV = hasLetters || showLabels ? maxRaw + Math.max(0.5, (maxRaw - minV) * 0.1) : maxRaw;
+    const dataMin2 = y2Samples.length ? Math.min(...y2Samples) : 0;
+    const dataMax2 = y2Samples.length ? Math.max(...y2Samples) : 1;
+    const minV2 = Math.min(0, dataMin2);
+    const maxRaw2 = Math.max(dataMax2, minV2 === 0 ? 1 : 0);
+    const maxV2 =
+      hasLetters || showLabels || showEndPointLabels
+        ? maxRaw2 + Math.max(0.5, (maxRaw2 - minV2) * 0.1)
+        : maxRaw2;
     const catsAreDates =
       chart.x_scale === 'datetime' ||
       (chart.x_scale !== 'category' && valuesLookLikeDatetime(categories));
     const catDates = categories.map(parseAxisDate).filter((d): d is Date => d != null);
     const dateRes = inferDateResolution(catDates);
     const legendMax = baseLayout.density === 'comfortable' ? 28 : 16;
-    // Reserve right gutter so legend text isn't clipped by the viewBox edge.
+    // Reserve right gutter so legend text / secondary ticks / end labels aren't clipped.
+    const endLabelGutter = showEndPointLabels
+      ? Math.min(
+          140,
+          Math.max(
+            56,
+            Math.round(
+              Math.max(...series.map(ser => ser.name.length), 8) * baseLayout.fontSize * 0.55 + 16
+            )
+          )
+        )
+      : 0;
+    const secondaryGutter = useSecondaryY ? 44 : 0;
     const legendGutter = showLegend
       ? Math.min(160, Math.max(72, Math.round(legendMax * baseLayout.fontSize * 0.6 + 20)))
       : 0;
+    const rightGutter = Math.max(baseLayout.padR, legendGutter, endLabelGutter, secondaryGutter);
     const layoutForCats = {
       ...baseLayout,
-      padR: Math.max(baseLayout.padR, legendGutter),
-      plotW: baseLayout.width - baseLayout.padL - Math.max(baseLayout.padR, legendGutter),
+      padR: rightGutter,
+      plotW: baseLayout.width - baseLayout.padL - rightGutter,
     };
 
     const slot = layoutForCats.plotW / Math.max(1, categories.length);
@@ -1527,6 +1614,9 @@ function ChartBody({
     const layout = withExtraPadB(layoutForCats, plan.padB + (chart.x_label ? 12 : 0));
     const { padL, padT, plotW, plotH } = layout;
     const sy = scaleLinear(minV, maxV, padT + plotH, padT);
+    const sy2 = useSecondaryY ? scaleLinear(minV2, maxV2, padT + plotH, padT) : sy;
+    const yOf = (ser: (typeof series)[number], value: number) =>
+      ser.y_axis === 'secondary' && useSecondaryY ? sy2(value) : sy(value);
     const yZero = sy(0);
     const ng = categories.length;
     const ns = series.length;
@@ -1537,6 +1627,9 @@ function ChartBody({
     const isArea = chart.kind === 'area' || isStackedArea;
     const isLine = chart.kind === 'line' || isArea;
     const yTicks = ticksInDomain(minV, maxV, layout.maxTicksY).map(v => ({ value: v, y: sy(v) }));
+    const y2Ticks = useSecondaryY
+      ? ticksInDomain(minV2, maxV2, layout.maxTicksY).map(v => ({ value: v, y: sy2(v) }))
+      : undefined;
     const xs = categories.map((_, i) => padL + i * groupW + groupW / 2);
     const footnoteLines = chartFootnoteLines(chart);
     const footnoteLineH = layout.fontSize + 4;
@@ -1550,6 +1643,13 @@ function ChartBody({
         data-error-bars={errorBarFootnoteLines(chart).length ? 'on' : undefined}
         data-trend-line={
           series.some(ser => Array.isArray(ser.trend) && ser.trend.length > 1) ? 'on' : undefined
+        }
+        data-secondary-y={useSecondaryY ? 'on' : undefined}
+        data-end-point-labels={showEndPointLabels ? 'on' : undefined}
+        data-conditional-colour={
+          chart.conditional_colour && chart.conditional_colour !== 'none'
+            ? chart.conditional_colour
+            : undefined
         }
         data-significance={hasLetters ? 'on' : undefined}
         data-data-labels={showLabels ? 'on' : undefined}
@@ -1570,18 +1670,21 @@ function ChartBody({
                 isStackedArea ? (stackedTops[si]?.[gi] ?? 0) : (ser.values[gi] ?? 0);
               const baseOf = (gi: number) =>
                 isStackedArea && si > 0 ? (stackedTops[si - 1]?.[gi] ?? 0) : 0;
-              const pts = categories.map((_, gi) => `${xs[gi]},${sy(topOf(gi))}`).join(' ');
+              const pts = categories.map((_, gi) => `${xs[gi]},${yOf(ser, topOf(gi))}`).join(' ');
               const floor = categories
-                .map((_, gi) => `${xs[gi]},${sy(baseOf(gi))}`)
+                .map((_, gi) => `${xs[gi]},${yOf(ser, baseOf(gi))}`)
                 .reverse()
                 .join(' ');
               const color = seriesFill[si % seriesFill.length];
               const trendPts =
                 !isStackedArea && ser.trend?.length
-                  ? ser.trend.map((value, gi) => `${xs[gi]},${sy(value)}`).join(' ')
+                  ? ser.trend.map((value, gi) => `${xs[gi]},${yOf(ser, value)}`).join(' ')
                   : '';
+              const lastGi = categories.length - 1;
+              const lastValue = isStackedArea ? topOf(lastGi) : (ser.values[lastGi] ?? 0);
+              const endLabel = `${ser.name} ${formatPercentLabel(lastValue, labelDecimals)}`;
               return (
-                <g key={ser.name}>
+                <g key={ser.name} data-y-axis={ser.y_axis || 'primary'}>
                   {isArea && categories.length ? (
                     <polygon
                       points={
@@ -1612,30 +1715,37 @@ function ChartBody({
                     const labelValue = isPercentStack
                       ? (stackedValues[si]?.[gi] ?? 0)
                       : (ser.values[gi] ?? 0);
+                    const markY = yOf(ser, v);
+                    const markFill = ser.point_fills?.[gi] || seriesFill[si % seriesFill.length];
                     return (
                       <g key={`${ser.name}-${gi}`}>
                         {error ? (
                           <g stroke={color} strokeWidth={1.2} data-chart-error-bar>
-                            <line x1={xs[gi]} x2={xs[gi]} y1={sy(v - error)} y2={sy(v + error)} />
                             <line
-                              x1={xs[gi] - 4}
-                              x2={xs[gi] + 4}
-                              y1={sy(v - error)}
-                              y2={sy(v - error)}
+                              x1={xs[gi]}
+                              x2={xs[gi]}
+                              y1={yOf(ser, v - error)}
+                              y2={yOf(ser, v + error)}
                             />
                             <line
                               x1={xs[gi] - 4}
                               x2={xs[gi] + 4}
-                              y1={sy(v + error)}
-                              y2={sy(v + error)}
+                              y1={yOf(ser, v - error)}
+                              y2={yOf(ser, v - error)}
+                            />
+                            <line
+                              x1={xs[gi] - 4}
+                              x2={xs[gi] + 4}
+                              y1={yOf(ser, v + error)}
+                              y2={yOf(ser, v + error)}
                             />
                           </g>
                         ) : null}
                         <circle
                           cx={xs[gi]}
-                          cy={sy(v)}
+                          cy={markY}
                           r={layout.density === 'comfortable' ? 3.2 : 2.5}
-                          fill={seriesFill[si % seriesFill.length]}
+                          fill={markFill}
                         >
                           <title>
                             {pointTip(categories[gi], ser.name, labelValue, series.length > 1)}
@@ -1647,7 +1757,7 @@ function ChartBody({
                             data-label-position={labelPosition || 'outside'}
                             x={xs[gi]}
                             y={
-                              verticalBarLabelY(labelPosition, sy(v), yZero, letterSize) -
+                              verticalBarLabelY(labelPosition, markY, yZero, letterSize) -
                               (letter && (labelPosition ?? 'outside') === 'outside'
                                 ? letterSize + 2
                                 : 0)
@@ -1663,7 +1773,7 @@ function ChartBody({
                           <text
                             data-chart-letter
                             x={xs[gi]}
-                            y={sy(v) - 6}
+                            y={markY - 6}
                             textAnchor="middle"
                             fill="#27272a"
                             style={{ fontSize: letterSize, fontWeight: 600 }}
@@ -1674,6 +1784,18 @@ function ChartBody({
                       </g>
                     );
                   })}
+                  {showEndPointLabels && categories.length ? (
+                    <text
+                      data-chart-end-label
+                      x={(xs[lastGi] ?? padL) + 8}
+                      y={yOf(ser, lastValue) + letterSize * 0.35}
+                      textAnchor="start"
+                      fill={color}
+                      style={{ fontSize: letterSize, fontWeight: 550 }}
+                    >
+                      {clipped(endLabel, layout.density === 'comfortable' ? 28 : 18)}
+                    </text>
+                  ) : null}
                 </g>
               );
             })
@@ -1755,6 +1877,7 @@ function ChartBody({
                   const letter = String(ser.letters?.[gi] || '').trim();
                   const letterY = Math.min(yVal, yZero) - 4;
                   const labelY = verticalBarLabelY(labelPosition, yVal, yZero, letterSize);
+                  const barFill = ser.point_fills?.[gi] || seriesFill[si % seriesFill.length];
                   return (
                     <g key={`${gi}-${si}`}>
                       <rect
@@ -1762,7 +1885,7 @@ function ChartBody({
                         y={y}
                         width={Math.max(1, barW - 1)}
                         height={Math.max(0, Math.abs(yZero - yVal))}
-                        fill={seriesFill[si % seriesFill.length]}
+                        fill={barFill}
                         rx={1}
                       >
                         <title>{pointTip(categories[gi], ser.name, v, series.length > 1)}</title>
@@ -1831,9 +1954,12 @@ function ChartBody({
         <AxisFrame
           layout={layout}
           yTicks={yTicks}
+          y2Ticks={y2Ticks}
           yFormatter={v => formatNumberTick(v, ySamples)}
+          y2Formatter={v => formatNumberTick(v, y2Samples.length ? y2Samples : ySamples)}
           xAxisLabel={chart.x_label}
           yAxisLabel={chart.y_label}
+          y2AxisLabel={useSecondaryY ? chart.y2_label || chart.y_label : undefined}
           categoryLabels={{ labels: displayLabels, xs, plan }}
         />
         {showLegend ? (

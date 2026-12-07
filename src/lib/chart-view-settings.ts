@@ -3,6 +3,7 @@
  * Keyed by the table run / spec id so each table keeps its own choices.
  */
 
+import type { BannerConditionalColour } from '@/lib/chart-banner-axis-settings';
 import type { BannerErrorBarMode, BannerTrendMode } from '@/lib/chart-banner-overlays';
 import type { ChartDataLabelDecimals, ChartDataLabelPosition } from '@/lib/chart-data-labels';
 
@@ -18,6 +19,9 @@ export type ChartViewSettings = {
   valuesTitle?: string;
   errorBars?: BannerErrorBarMode;
   trendLine?: BannerTrendMode;
+  secondaryY?: boolean;
+  endPointLabels?: boolean;
+  conditionalColour?: BannerConditionalColour;
 };
 
 const PREFIX = 'tensr-chart-view:';

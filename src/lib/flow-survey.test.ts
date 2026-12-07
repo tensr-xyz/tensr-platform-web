@@ -1298,6 +1298,56 @@ describe('banner chart families, styling and small multiples', () => {
     );
   });
 
+  it.each([
+    {
+      name: 'two groups three answers',
+      rows: ['A', 'B', 'C'],
+      cols: ['North', 'South'],
+    },
+    {
+      name: 'four waves by brand',
+      rows: ['Alpha', 'Beta'],
+      cols: ['W1', 'W2', 'W3', 'W4'],
+    },
+    {
+      name: 'aware vs mean style',
+      rows: ['Share', 'Score'],
+      cols: ['Q1', 'Q2', 'Q3'],
+    },
+  ])(
+    'keeps secondary Y, end labels and conditional colour on a line chart ($name)',
+    ({ rows, cols }) => {
+      const series = make(
+        rows,
+        cols,
+        (r, c) => (r + 1) * 10 + c,
+        () => ''
+      );
+      const chart = finishBannerChart(
+        chartFromBannerSeries(series, 'line'),
+        {
+          secondaryY: true,
+          endPointLabels: true,
+          conditionalColour: 'above_mean',
+        },
+        series
+      );
+      expect(chart && 'secondary_y' in chart ? chart.secondary_y : false).toBe(true);
+      expect(chart && 'end_point_labels' in chart ? chart.end_point_labels : false).toBe(true);
+      expect(chart && 'conditional_colour' in chart ? chart.conditional_colour : undefined).toBe(
+        'above_mean'
+      );
+      expect(chart && 'series' in chart ? chart.series.map(s => s.y_axis) : []).toEqual(
+        rows.map((_, i) => (i === 0 ? 'primary' : 'secondary'))
+      );
+      expect(
+        chart && 'series' in chart
+          ? chart.series.every(s => s.point_fills?.length === cols.length)
+          : false
+      ).toBe(true);
+    }
+  );
+
   it('splits a table into one panel per group, each plotting the answers', () => {
     for (const [rows, cols] of [
       [
