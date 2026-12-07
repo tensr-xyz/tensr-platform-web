@@ -416,6 +416,27 @@ export function figuresForStatistics(statistics: string[]): CellFigure[] {
   return figures.length ? figures : ['percent'];
 }
 
+/** Mean rows and ranking average-rank cells paint the mean; share columns stay on the Show chips. */
+export function figuresForTableRow(
+  row: { kind?: string; label?: string } | null | undefined,
+  cell: { mean?: number | null; percent?: number | null } | null | undefined,
+  shown: CellFigure[]
+): CellFigure[] {
+  const rankingMean =
+    row?.kind === 'ranking' &&
+    cell?.mean != null &&
+    (cell.percent == null || cell.percent === undefined);
+  if (
+    row?.kind === 'mean' ||
+    row?.kind === 'sd' ||
+    rankingMean ||
+    /^mean$/i.test(String(row?.label || ''))
+  ) {
+    return ['mean'];
+  }
+  return shown;
+}
+
 function cellFigure(
   cell: BannerCell | undefined,
   figure: CellFigure,
@@ -750,12 +771,7 @@ export function BannerGrid({
                       );
                     }
                     const cellKey = `${row.id}:${column.id}`;
-                    const shownForRow =
-                      row.kind === 'mean' ||
-                      row.kind === 'sd' ||
-                      /^mean$/i.test(String(row.label || ''))
-                        ? (['mean'] as CellFigure[])
-                        : shownFigures;
+                    const shownForRow = figuresForTableRow(row, cell, shownFigures);
                     const selected = selectionFromCell(book, row, cell, letter);
                     const trace = numberTraceFromCell(book, row, column, cell, letter, {
                       digits,
