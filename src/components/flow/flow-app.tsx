@@ -163,6 +163,13 @@ import {
   unhideAllBody,
 } from '@/lib/responses-hide-reorder';
 import '@/components/flow/responses-hide-reorder.css';
+import {
+  RESPONSES_PREP_OPS,
+  parseFilterAnswerLabels,
+  responsesPrepOpBody,
+  responsesPrepOpNote,
+  responsesPrepOpPath,
+} from '@/lib/responses-prep-ops';
 import { DataChecksDialog } from '@/components/flow/data-checks-dialog';
 import { NewVariableDialog } from '@/components/flow/new-variable-dialog';
 import { ReportEditor } from '@/components/flow/report-editor';
@@ -5487,15 +5494,52 @@ function ResponsesScreen({
                   >
                     Sort descending
                   </Button>
-                  <Button
-                    type="button"
-                    onClick={() => {
-                      setFiltersOpen(true);
-                      setColMenu(null);
-                    }}
-                  >
-                    Filter
-                  </Button>
+                  {RESPONSES_PREP_OPS.map(op => (
+                    <Button
+                      key={op.id}
+                      type="button"
+                      data-testid={`column-menu-prep-${op.id}`}
+                      onClick={() => {
+                        if (!datasetId) return;
+                        const field = colMenu.field;
+                        let answers: string[] | undefined;
+                        if (op.promptAnswers) {
+                          const typed =
+                            window.prompt(
+                              'Answers to keep in the filter (comma-separated labels)'
+                            ) || '';
+                          answers = parseFilterAnswerLabels(typed);
+                          if (!answers.length) {
+                            setColMenu(null);
+                            setSheetNote('Say which answer labels the filter should keep.');
+                            return;
+                          }
+                        }
+                        const body = responsesPrepOpBody(op, field, answers);
+                        if (!body) {
+                          setColMenu(null);
+                          return;
+                        }
+                        const previousId = datasetId;
+                        setColMenu(null);
+                        void flowJson<{ dataset_id?: string; summary?: string }>(
+                          responsesPrepOpPath(previousId, op),
+                          { method: 'POST', body: JSON.stringify(body) }
+                        )
+                          .then(saved => {
+                            const next = String(saved.dataset_id || '');
+                            adoptVersion(previousId, next, responsesPrepOpNote(op, saved.summary));
+                          })
+                          .catch(err =>
+                            setSheetNote(
+                              err instanceof Error ? err.message : 'That change was not saved.'
+                            )
+                          );
+                      }}
+                    >
+                      {op.label}
+                    </Button>
+                  ))}
                   <Button
                     type="button"
                     onClick={() => {
