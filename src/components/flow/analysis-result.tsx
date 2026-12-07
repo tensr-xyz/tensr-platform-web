@@ -19,6 +19,12 @@ import { ExplainThisPanel } from '@/components/flow/explain-this-panel';
 import { DuplicationPanel, type DuplicationPanelData } from '@/components/flow/duplication-panel';
 import { TURF_PANEL_TABLES, TurfPanel, turfPanelFromTables } from '@/components/flow/turf-panel';
 import {
+  DRIVERS_PANEL_CHART,
+  DRIVERS_PANEL_TABLES,
+  DriversPanel,
+  driversPanelFromTables,
+} from '@/components/flow/drivers-panel';
+import {
   StandoutStatsPanel,
   standoutMetaLine,
   type StandoutPanelData,
@@ -268,13 +274,25 @@ export function AnalysisResult({
     (charts[0] && 'title' in charts[0] ? String(charts[0].title || '') : '') ||
     'This output';
   const turf = duplication || standout || held ? null : turfPanelFromTables(tables);
+  const drivers = duplication || standout || held || turf ? null : driversPanelFromTables(tables);
   const shownTables =
     duplication || standout || held
       ? []
       : turf
         ? tables.filter(table => !TURF_PANEL_TABLES.includes(String(table.title || '').trim()))
-        : tables;
-  const shownCharts = held ? [] : dedupeSameFigures(charts);
+        : drivers
+          ? tables.filter(table => !DRIVERS_PANEL_TABLES.includes(String(table.title || '').trim()))
+          : tables;
+  const shownCharts = held
+    ? []
+    : dedupeSameFigures(
+        drivers
+          ? charts.filter(
+              chart =>
+                !('title' in chart) || String(chart.title || '').trim() !== DRIVERS_PANEL_CHART
+            )
+          : charts
+      );
   const splitLead = leadText
     ? leadText
         .split(/\n\n+/)
@@ -471,6 +489,7 @@ export function AnalysisResult({
         </div>
       ) : null}
       {turf ? <TurfPanel panel={turf} /> : null}
+      {drivers ? <DriversPanel panel={drivers} /> : null}
       {shownCharts.length ? (
         <div className="analysis-charts">
           {shownCharts.map((chart, index) => (
