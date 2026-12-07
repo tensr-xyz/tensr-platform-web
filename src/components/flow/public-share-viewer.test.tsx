@@ -1,11 +1,45 @@
-import { render, screen } from '@testing-library/react';
-import { PublicShareViewer } from './public-share-viewer';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { PublicShareViewer, RunBlock } from './public-share-viewer';
 import type { PublicSharePayload } from '@/lib/public-share';
 import type { PublicViewerControl } from '@/lib/share-viewer-controls';
 
 jest.mock('@/components/organisms/analysis-report-view', () => ({
   AnalysisReportView: () => <div>report</div>,
 }));
+
+const bannerRun = {
+  id: 'a',
+  title: 'Awareness',
+  viewer_filter: { base_n: 250 },
+  result: {
+    banner_columns: [
+      { id: 'total', label: 'Total' },
+      { id: 'age=young', label: '18–34' },
+    ],
+    rows: [
+      {
+        id: 'aware',
+        label: 'Aware',
+        kind: 'value',
+        cells: [
+          {
+            banner_id: 'total',
+            percent: 62,
+            unweighted_n: 155,
+            column_unweighted_n: 250,
+          },
+          {
+            banner_id: 'age=young',
+            percent: 71,
+            unweighted_n: 88,
+            column_unweighted_n: 124,
+          },
+        ],
+      },
+    ],
+    weight: { weight_aware: false },
+  },
+};
 
 const control: PublicViewerControl = {
   id: 'g',
@@ -91,5 +125,46 @@ describe('PublicShareViewer group switcher', () => {
     view({ hiddenRuns: { z: { title: 'Only chart', reason: 'Too few.' } } }, ['z']);
     expect(screen.queryByText('This page has nothing to show yet.')).not.toBeInTheDocument();
     expect(screen.getByText('Only chart')).toBeInTheDocument();
+  });
+});
+
+describe('PublicShareViewer number drill-down (TEN-171)', () => {
+  it('lets a viewer open number detail from a published report table', () => {
+    view(
+      {
+        payload: payload(['a'], { a: bannerRun }),
+      },
+      ['a']
+    );
+    expect(screen.getByTestId('public-share-drill')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Aware · 18–34' }));
+    const dialog = screen.getByLabelText('Number trace');
+    expect(within(dialog).getByText('71%')).toBeInTheDocument();
+    expect(within(dialog).getByText('Aware · 18–34')).toBeInTheDocument();
+    expect(within(dialog).getByText(/88 of 124/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Show the .* respondents/i })).toBeNull();
+  });
+
+  it('drills a shared single-output link the same way', () => {
+    render(<RunBlock run={bannerRun} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Aware · Total' }));
+    expect(within(screen.getByLabelText('Number trace')).getByText('62%')).toBeInTheDocument();
+  });
+
+  it('still falls back to the report view when there is no banner book', () => {
+    render(
+      <RunBlock
+        run={{
+          id: 'x',
+          report: {
+            meta: { title: 'Regression', generated_at: '2026-01-01', rows_dataset: 10 },
+            tables: [],
+            summary: 'ok',
+          },
+        }}
+      />
+    );
+    expect(screen.getByText('report')).toBeInTheDocument();
+    expect(screen.queryByTestId('public-share-drill')).toBeNull();
   });
 });

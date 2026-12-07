@@ -5,6 +5,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { AnalysisReportView } from '@/components/organisms/analysis-report-view';
 import { Button } from '@/components/ui/button';
 import { Table } from '@/components/ui/table';
+import { PublicShareDrill } from '@/components/flow/public-share-drill';
 import { runDocument } from '@/components/flow/run-document';
 import { ShareViewerFilters } from '@/components/flow/share-viewer-filters';
 import {
@@ -14,6 +15,7 @@ import {
   type PublicSharePayload,
   type PublicShareReportPage,
 } from '@/lib/public-share';
+import { bannerBookFromPublicRun } from '@/lib/public-share-banner-book';
 import {
   evidencePageIdsFromPage,
   publicTextSegments,
@@ -55,6 +57,12 @@ function pageRunIds(page: PublicShareReportPage | undefined): string[] {
 }
 
 export function RunBlock({ run }: { run: Record<string, unknown> }) {
+  const bannerBook = bannerBookFromPublicRun(run);
+  // Banner books: clickable number drill-down (TEN-171 / Paper TEN-171 · Number drill-down).
+  // Prefer this over the static report grid so "Click any number…" works.
+  if (bannerBook) {
+    return <PublicShareDrill book={bannerBook} />;
+  }
   const fullReport = storedReport(run);
   const document = runDocument(run);
   if (fullReport) {
