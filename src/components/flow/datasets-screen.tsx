@@ -20,7 +20,7 @@ import {
   uploadRejectionMessage,
 } from '@/lib/accepted-upload-types';
 import { importNoteFrom, type ImportNote } from '@/lib/import-note';
-import { structureCanAttachAnswers } from '@/lib/attach-answers';
+import { structureCanAttachAnswers, structureFileCanAttachAnswers } from '@/lib/attach-answers';
 import { ImportNoteCard } from '@/components/flow/import-note-card';
 import { AttachAnswersDialog } from '@/components/flow/attach-answers-dialog';
 import {
@@ -417,6 +417,26 @@ export function DatasetsScreen({
         <DropdownMenuItem onSelect={() => downloadOriginal(row)}>
           Download original
         </DropdownMenuItem>
+        {structureFileCanAttachAnswers(row.original_filename) ? (
+          <DropdownMenuItem
+            onSelect={() => {
+              setImportNote({
+                fileName: row.original_filename || name,
+                note: {
+                  kind: 'structure',
+                  format: 'triple_s',
+                  headline: 'Attach the answers file for this Triple-S structure.',
+                  cameAcross: [],
+                  notIncluded: [],
+                },
+                datasetId: id,
+              });
+              setAttachAnswersOpen(true);
+            }}
+          >
+            Attach the answers
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem
           onSelect={() =>
             downloadAs(row, () =>

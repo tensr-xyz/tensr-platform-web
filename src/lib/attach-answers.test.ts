@@ -1,7 +1,9 @@
 import {
   ANSWERS_FILE_ACCEPT,
   isAnswersFileName,
+  shouldSkipUploadPrepForNote,
   structureCanAttachAnswers,
+  structureFileCanAttachAnswers,
 } from './attach-answers';
 
 describe('attach answers helpers', () => {
@@ -27,5 +29,17 @@ describe('attach answers helpers', () => {
     );
     expect(structureCanAttachAnswers({ kind: 'data', format: 'triple_s' })).toBe(false);
     expect(structureCanAttachAnswers({ kind: 'structure' })).toBe(false);
+  });
+
+  it('skips the tidy card for any structure import and offers the file menu on .sss', () => {
+    expect(shouldSkipUploadPrepForNote({ kind: 'structure' })).toBe(true);
+    expect(shouldSkipUploadPrepForNote({ kind: 'data' })).toBe(false);
+    expect(shouldSkipUploadPrepForNote(null)).toBe(false);
+    expect(structureFileCanAttachAnswers('brands.sss')).toBe(true);
+    expect(structureFileCanAttachAnswers('BRANDS.SSS')).toBe(true);
+    expect(structureFileCanAttachAnswers('folder/wave.sss')).toBe(true);
+    expect(structureFileCanAttachAnswers('wave.sav')).toBe(false);
+    expect(structureFileCanAttachAnswers('wave.sss.csv')).toBe(false);
+    expect(structureFileCanAttachAnswers('')).toBe(false);
   });
 });

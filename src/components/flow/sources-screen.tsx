@@ -32,7 +32,11 @@ import {
   uploadRejectionMessage,
 } from '@/lib/accepted-upload-types';
 import { importNoteFrom, type ImportNote } from '@/lib/import-note';
-import { structureCanAttachAnswers } from '@/lib/attach-answers';
+import {
+  shouldSkipUploadPrepForNote,
+  structureCanAttachAnswers,
+  structureFileCanAttachAnswers,
+} from '@/lib/attach-answers';
 import { ImportNoteCard } from '@/components/flow/import-note-card';
 import { AttachAnswersDialog } from '@/components/flow/attach-answers-dialog';
 import {
@@ -492,7 +496,8 @@ export function SourcesScreen({
           if (structureCanAttachAnswers(note)) setAttachAnswersOpen(true);
         }
         const prep = result.prep;
-        if (prep && typeof prep === 'object') {
+        // Structure-only uploads are questions, not respondents — skip the tidy card.
+        if (prep && typeof prep === 'object' && !shouldSkipUploadPrepForNote(note)) {
           setProposal({ id: result.dataset_id, prep: prep as PrepProposal });
         }
         await moveDatasetToProject(projectId, result.dataset_id);
@@ -618,6 +623,26 @@ export function SourcesScreen({
         {inUse ? <span className="sources-in-use">In use</span> : null}
         {action}
         <DatasetMenu datasetId={id} name={sourceFileName(file)} inUse={inUse} onChanged={onChanged}>
+          {structureFileCanAttachAnswers(file.original_filename) ? (
+            <DropdownMenuItem
+              onSelect={() => {
+                setImportNote({
+                  fileName: sourceFileName(file),
+                  note: {
+                    kind: 'structure',
+                    format: 'triple_s',
+                    headline: 'Attach the answers file for this Triple-S structure.',
+                    cameAcross: [],
+                    notIncluded: [],
+                  },
+                  datasetId: id,
+                });
+                setAttachAnswersOpen(true);
+              }}
+            >
+              Attach the answers
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuItem
             onSelect={() => exportFile(file, () => exportDatasetSavAndSps(id, stem))}
           >
