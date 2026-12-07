@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import { ReportChart } from '@/components/molecules/report-chart';
 import {
   BANNER_CHART_KINDS,
@@ -517,7 +518,7 @@ export function TableBars({
         ) : null}
         <label className="table-chart-annotation">
           <span>Annotation</span>
-          <textarea
+          <Textarea
             className="flow-input"
             aria-label="Chart annotation"
             value={annotation}
