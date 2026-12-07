@@ -12,6 +12,10 @@ import {
  * Chat asks for an overall read / story / summary of the whole survey.
  * Those open the survey-pass setup card (Paper 11b), not headline_findings.
  * Not tied to the exact words "analyse this survey".
+ *
+ * General rule: an overall-read cue (story / big picture / summarise / overview /
+ * high-level take / themes walkthrough) plus a whole-file scope cue (survey /
+ * study / "here" / "everything we asked"). Gap lists and column/file summaries stay out.
  */
 export function asksOverallSurveyRead(message: string): boolean {
   const folded = String(message || '')
@@ -41,6 +45,15 @@ export function asksOverallSurveyRead(message: string): boolean {
     return false;
   }
 
+  // Counts and single-metric asks about the file are not a survey pass.
+  if (
+    /\bhow many\b/.test(folded) ||
+    /\bcompleted the survey\b/.test(folded) ||
+    /\bresponse rate\b/.test(folded)
+  ) {
+    return false;
+  }
+
   if (
     /\banaly[sz]e this survey\b/.test(folded) ||
     /\bfull survey analysis\b/.test(folded) ||
@@ -49,30 +62,35 @@ export function asksOverallSurveyRead(message: string): boolean {
     return true;
   }
 
+  // "What's the story here?" — no need to name the survey.
   if (/\bwhat(?:'s| is) the story here\b/.test(folded)) return true;
 
-  if (
-    /\b(?:summar(?:y|ise|ize)|(?:full |overall |complete )?read|overview|main story|the story)\b.{0,48}\b(?:this |the |our )?(?:whole |entire |full )?survey\b/.test(
-      folded
-    )
-  ) {
-    return true;
-  }
-  if (
-    /\b(?:this |the |our )?(?:whole |entire |full )?survey\b.{0,48}\b(?:summar(?:y|ise|ize)|(?:full |overall |complete )?read|overview|main story|the story)\b/.test(
-      folded
-    )
-  ) {
-    return true;
-  }
-  if (
-    /\b(?:full |overall |complete )read\b.{0,40}\b(?:this |the )?(?:survey|study)\b/.test(folded)
-  ) {
-    return true;
-  }
-  if (/\bmain story\b/.test(folded) && /\bsurvey\b/.test(folded)) return true;
+  const wholeScope =
+    /\b(?:this |the |our |whole |entire |full )?(?:survey|study)\b/.test(folded) ||
+    /\beverything we asked\b/.test(folded) ||
+    /\ball (?:of )?(?:the )?questions\b/.test(folded);
 
-  return false;
+  const overallRead =
+    /\b(?:overall|main|big) story\b/.test(folded) ||
+    /\bthe story (?:here|of|in|from|for)\b/.test(folded) ||
+    /\bwhat(?:'s| is) the story\b/.test(folded) ||
+    /\bbig picture\b/.test(folded) ||
+    /\b(?:full|overall|complete|high[- ]level) read\b/.test(folded) ||
+    /\boverview\b/.test(folded) ||
+    /\bsummar(?:y|ise|ize)\b/.test(folded) ||
+    /\bhigh[- ]level take\b/.test(folded) ||
+    /\bbig themes\b/.test(folded) ||
+    /\bwhat does (?:this |the |our )?(?:survey|study) say\b/.test(folded) ||
+    /\bwalk me through\b/.test(folded);
+
+  return Boolean(overallRead && wholeScope);
+}
+
+/** When chat should open Paper 11b instead of sending to the agent. */
+export function surveyPassAskFromChat(message: string, datasetId?: string | null): string | null {
+  const trimmed = String(message || '').trim();
+  if (!datasetId || !trimmed || !asksOverallSurveyRead(trimmed)) return null;
+  return trimmed;
 }
 
 export type SurveyPassOption = { column: string; label: string };

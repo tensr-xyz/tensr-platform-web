@@ -55,7 +55,7 @@ import { namedProjectFileKey } from '@/lib/project-named-files';
 import { loadTablesSettled, type StaleTable } from '@/components/flow/stale-table';
 import { PaletteNoMatch } from '@/components/flow/palette-no-match';
 import { SurveyAnalysisChat, SurveyAnalysisDialog } from '@/components/flow/survey-analysis';
-import { asksOverallSurveyRead } from '@/lib/survey-pass';
+import { surveyPassAskFromChat } from '@/lib/survey-pass';
 import {
   isCodedColumnName,
   isCodedOpenEndColumn,
@@ -3387,9 +3387,9 @@ function ChatScreen({
   );
   const routeSend = useCallback(
     (text?: string): undefined => {
-      const message = (text ?? question).trim();
-      if (datasetId && asksOverallSurveyRead(message)) {
-        openSurveyPass(message);
+      const ask = surveyPassAskFromChat(text ?? question, datasetId);
+      if (ask) {
+        openSurveyPass(ask);
         return undefined;
       }
       return send(text);
