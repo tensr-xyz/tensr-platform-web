@@ -112,6 +112,9 @@ import {
   setObjectTextStyle,
   setPageHidden,
   setPageLayout,
+  setChartPalette,
+  setChartSource,
+  setChartType,
   setTableEdits,
   setTableRules,
   setTableSource,
@@ -197,6 +200,12 @@ import {
   type ResizeHandle,
 } from '@/lib/report-canvas';
 import { ReportThemePanel } from '@/components/flow/report-theme-panel';
+import {
+  SLIDES_CHART_TYPES,
+  SLIDES_COLOURBLIND_PALETTE,
+  slidesChartPaletteMode,
+} from '@/lib/slides-chart-settings';
+import '@/components/flow/report-editor-chart-settings.css';
 import {
   fitTableScale,
   footnoteWithoutBase,
@@ -1006,11 +1015,13 @@ function ChartObjectPreview({
   pins,
   datasetId,
   pageId,
+  themePalette,
 }: {
   obj: ReportObject;
   pins: PinLike[];
   datasetId: string | null;
   pageId: string;
+  themePalette?: string[];
 }) {
   const pin =
     pins.find(
@@ -1028,7 +1039,17 @@ function ChartObjectPreview({
     () => (tableQuery.data ? shareBarsFromBannerBook(tableQuery.data) : []),
     [tableQuery.data]
   );
-  const bars = pinBars.length ? pinBars : liveBars;
+  let bars = pinBars.length ? pinBars : liveBars;
+  if (obj.chartType === 'sorted_bar' || obj.chartType === 'mean_bar') {
+    bars = [...bars].sort((a, b) => (Number(b.percent) || 0) - (Number(a.percent) || 0));
+  }
+  const palette =
+    obj.chartPalette && obj.chartPalette.length
+      ? obj.chartPalette
+      : themePalette && themePalette.length
+        ? themePalette
+        : null;
+  const orientation = obj.chartType === 'column' ? 'column' : 'bar';
   const baseFooter = String(
     (pin as { baseFooter?: string; base_footer?: string } | null)?.baseFooter ||
       (pin as { baseFooter?: string; base_footer?: string } | null)?.base_footer ||
@@ -1065,9 +1086,18 @@ function ChartObjectPreview({
     );
   }
   return (
-    <div className="report-editor-chart-preview" aria-label="Chart">
+    <div
+      className="report-editor-chart-preview"
+      aria-label="Chart"
+      data-orientation={orientation}
+      data-chart-type={obj.chartType || 'auto'}
+    >
       {bars.map((bar, index) => {
         const percent = Number(bar.percent) || 0;
+        const fill =
+          palette && palette.length
+            ? palette[index % palette.length]
+            : 'var(--color-accent, #1E6B58)';
         return (
           <div key={`${bar.label}-${index}`} className="report-editor-chart-row">
             <div className="report-editor-chart-label">
@@ -1077,7 +1107,10 @@ function ChartObjectPreview({
             <div className="report-editor-chart-track">
               <div
                 className="report-editor-chart-bar"
-                style={{ width: `${Math.max(0, Math.min(100, percent))}%` }}
+                style={{
+                  width: `${Math.max(0, Math.min(100, percent))}%`,
+                  background: fill,
+                }}
               />
             </div>
           </div>
@@ -1426,6 +1459,7 @@ function CanvasObjectView({
   pins,
   defaultLabels,
   outputLanguage,
+  themePalette,
   frame,
   scale = 1,
   rowActions,
@@ -1444,6 +1478,7 @@ function CanvasObjectView({
   pins: PinLike[];
   defaultLabels?: DefaultLabels;
   outputLanguage?: string;
+  themePalette?: string[];
   /** Live frame while dragging or resizing; the saved frame otherwise. */
   frame?: ReportFrame;
   /** Page zoom against the base page width. */
@@ -1577,7 +1612,13 @@ function CanvasObjectView({
         </ScaledContent>
       ) : obj.kind === 'chart' ? (
         <ScaledContent scale={scale}>
-          <ChartObjectPreview obj={obj} pins={pins} datasetId={datasetId} pageId={pageId} />
+          <ChartObjectPreview
+            obj={obj}
+            pins={pins}
+            datasetId={datasetId}
+            pageId={pageId}
+            themePalette={themePalette}
+          />
         </ScaledContent>
       ) : obj.kind === 'shape' ? (
         <ShapeObjectPreview obj={obj} />
@@ -1989,6 +2030,8 @@ export function ReportEditor({
   };
 
   const selectedTable = selected?.kind === 'table' ? selected : null;
+  const selectedChart = selected?.kind === 'chart' ? selected : null;
+  const chartPaletteMode = slidesChartPaletteMode(selectedChart?.chartPalette);
   const selectedTableBook = usePageTableBook(
     datasetId,
     page?.id || '',
@@ -3886,6 +3929,7 @@ export function ReportEditor({
                       pins={pins}
                       defaultLabels={document.defaultLabels}
                       outputLanguage={tableOutputLanguage(document, obj)}
+                      themePalette={document.theme.chartPalette}
                       frame={preview?.[obj.id]}
                       scale={effectiveZoom}
                       rowActions={obj.kind === 'table' ? rowActionsFor(obj) : undefined}
@@ -4116,6 +4160,140 @@ export function ReportEditor({
                 setSaveNote('Team theme saved on this report');
               }}
             />
+          ) : selectedChart ? (
+            <>
+              <h3>Chart</h3>
+              <label className="report-editor-field">
+                <span>Shows</span>
+                <ChoiceSelect
+                  className="report-editor-select"
+                  aria-label="Source table"
+                  value={selectedChart.tableSpecId || ''}
+                  onValueChange={specId => {
+                    if (!page) return;
+                    commit(setChartSource(document, page.id, selectedChart.id, specId || null));
+                  }}
+                  options={[
+                    {
+                      value: '',
+                      label: sourceOptions.length ? 'Choose a saved table' : 'No saved tables yet',
+                    },
+                    ...(selectedChart.tableSpecId &&
+                    !sourceOptions.some(option => option.value === selectedChart.tableSpecId)
+                      ? [{ value: selectedChart.tableSpecId, label: 'Current table' }]
+                      : []),
+                    ...sourceOptions,
+                  ]}
+                />
+              </label>
+              <h3>Chart type</h3>
+              <div className="report-editor-chart-type-grid" role="group" aria-label="Chart type">
+                {SLIDES_CHART_TYPES.map(option => (
+                  <Button
+                    key={option.id || 'auto'}
+                    type="button"
+                    className="report-editor-style-chip"
+                    data-active={(selectedChart.chartType || '') === option.id}
+                    onClick={() => {
+                      if (!page) return;
+                      commit(setChartType(document, page.id, selectedChart.id, option.id || null));
+                    }}
+                  >
+                    {option.label}
+                  </Button>
+                ))}
+              </div>
+              <h3>Colours</h3>
+              <div
+                className="report-editor-chart-palette-modes"
+                role="group"
+                aria-label="Colour palette"
+              >
+                {(
+                  [
+                    { id: 'theme', label: 'Report theme' },
+                    { id: 'colourblind', label: 'Colourblind-safe' },
+                    { id: 'custom', label: 'Custom' },
+                  ] as const
+                ).map(option => (
+                  <Button
+                    key={option.id}
+                    type="button"
+                    className="report-editor-pill"
+                    data-active={chartPaletteMode === option.id}
+                    onClick={() => {
+                      if (!page) return;
+                      if (option.id === 'theme') {
+                        commit(setChartPalette(document, page.id, selectedChart.id, null));
+                        return;
+                      }
+                      if (option.id === 'colourblind') {
+                        commit(
+                          setChartPalette(document, page.id, selectedChart.id, [
+                            ...SLIDES_COLOURBLIND_PALETTE,
+                          ])
+                        );
+                        return;
+                      }
+                      const existing =
+                        selectedChart.chartPalette && selectedChart.chartPalette.length
+                          ? selectedChart.chartPalette
+                          : document.theme.chartPalette.slice(0, 4);
+                      commit(setChartPalette(document, page.id, selectedChart.id, existing));
+                    }}
+                  >
+                    {option.label}
+                  </Button>
+                ))}
+              </div>
+              {chartPaletteMode !== 'theme' ? (
+                <div className="report-editor-chart-swatches" role="group" aria-label="Swatches">
+                  {(selectedChart.chartPalette || []).map((colour, index) => (
+                    <label
+                      key={`${colour}-${index}`}
+                      className="report-editor-chart-swatch"
+                      style={{ background: colour }}
+                      title={colour}
+                    >
+                      <input
+                        type="color"
+                        value={colour}
+                        aria-label={`Series colour ${index + 1}`}
+                        style={{ opacity: 0, width: '100%', height: '100%', cursor: 'pointer' }}
+                        onChange={event => {
+                          if (!page) return;
+                          const next = [...(selectedChart.chartPalette || [])];
+                          next[index] = event.target.value;
+                          commit(setChartPalette(document, page.id, selectedChart.id, next));
+                        }}
+                      />
+                    </label>
+                  ))}
+                  {(selectedChart.chartPalette || []).length < 8 ? (
+                    <Button
+                      type="button"
+                      className="report-editor-chart-swatch-add"
+                      aria-label="Add colour"
+                      onClick={() => {
+                        if (!page) return;
+                        const next = [
+                          ...(selectedChart.chartPalette || []),
+                          document.theme.primaryColour || '#1E6B58',
+                        ];
+                        commit(setChartPalette(document, page.id, selectedChart.id, next));
+                      }}
+                    >
+                      +
+                    </Button>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="flow-muted">
+                  Uses the report theme palette. Type and colours on this chart export to
+                  PowerPoint.
+                </p>
+              )}
+            </>
           ) : selectedTable ? (
             <>
               <h3>Table</h3>
