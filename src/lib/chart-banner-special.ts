@@ -24,8 +24,63 @@ function cellAt(row: BannerChartSeries, name: string): BannerChartValue | undefi
   return row.values.find(item => item.name === name) ?? row.values[0];
 }
 
-/** Gaussian KDE over numeric codes weighted by mass (percent or n). */
-export function densityFromMass(masses: { x: number; mass: number }[]): { x: number; y: number }[] {
+/**
+ * Parse a stub/answer label into a scale value when it is numeric (spend, scores,
+ * ages). Ordinal text falls back to table order (index + 1).
+ */
+export function parseScaleValue(label: string, index: number): number {
+  const raw = String(label || '').trim();
+  if (!raw) return index + 1;
+  const cleaned = raw
+    .replace(/^[£$€]/, '')
+    .replace(/%$/, '')
+    .replace(/,/g, '')
+    .trim();
+  const range = cleaned.match(/^(-?\d+(?:\.\d+)?)\s*[-–—to]+\s*(-?\d+(?:\.\d+)?)$/i);
+  if (range) {
+    const a = Number(range[1]);
+    const b = Number(range[2]);
+    if (Number.isFinite(a) && Number.isFinite(b)) return (a + b) / 2;
+  }
+  const n = Number(cleaned);
+  if (Number.isFinite(n)) return n;
+  return index + 1;
+}
+
+/** True when most stub labels are numeric and there are too many for a pie. */
+export function seriesLooksHighCardinalityNumeric(series: BannerChartSeries[]): boolean {
+  if (series.length < 12) return false;
+  const parsedStrict = series.filter(row => {
+    const raw = String(row.label || '').trim();
+    const cleaned = raw
+      .replace(/^[£$€]/, '')
+      .replace(/%$/, '')
+      .replace(/,/g, '')
+      .trim();
+    if (!cleaned) return false;
+    if (/^-?\d+(?:\.\d+)?$/.test(cleaned)) return true;
+    if (/^-?\d+(?:\.\d+)?\s*[-–—to]+\s*-?\d+(?:\.\d+)?$/i.test(cleaned)) return true;
+    return false;
+  }).length;
+  return parsedStrict >= Math.ceil(series.length * 0.6);
+}
+
+/** Why pie / donut / clustered pie should be disabled for this table shape. */
+export function pieKindsBlockedReason(series: BannerChartSeries[]): string | null {
+  if (!seriesLooksHighCardinalityNumeric(series)) return null;
+  return 'Pie charts need a few categories. This stub looks numeric with many distinct values — use a bar, density or violin instead.';
+}
+
+/**
+ * Gaussian KDE over numeric codes weighted by mass (percent or n).
+ * Curves are trimmed to the data min/max (R density trim=TRUE) so a spend
+ * scale that starts at 0 never draws below £0.
+ */
+export function densityFromMass(
+  masses: { x: number; mass: number }[],
+  opts?: { trim?: boolean }
+): { x: number; y: number }[] {
+  const trim = opts?.trim !== false;
   const points = masses.filter(item => item.mass > 0 && Number.isFinite(item.x));
   if (points.length < 1) return [];
   const total = points.reduce((sum, item) => sum + item.mass, 0);
@@ -36,8 +91,16 @@ export function densityFromMass(masses: { x: number; mass: number }[]): { x: num
     const copies = Math.max(1, Math.round((item.mass / total) * 40));
     for (let i = 0; i < copies; i += 1) samples.push(item.x);
   }
+  const dataMin = Math.min(...samples);
+  const dataMax = Math.max(...samples);
   if (samples.length < 2) {
     const only = samples[0] ?? points[0]!.x;
+    if (trim) {
+      return [
+        { x: only, y: 0 },
+        { x: only, y: 1 },
+      ];
+    }
     return [
       { x: only - 1, y: 0 },
       { x: only, y: 1 },
@@ -49,8 +112,10 @@ export function densityFromMass(masses: { x: number; mass: number }[]): { x: num
     samples.reduce((sum, value) => sum + (value - mean) ** 2, 0) / Math.max(1, samples.length - 1);
   const sd = Math.sqrt(variance) || 1;
   const bandwidth = Math.max(0.35, 1.06 * sd * samples.length ** -0.2);
-  const min = Math.min(...samples) - 2 * bandwidth;
-  const max = Math.max(...samples) + 2 * bandwidth;
+  const padMin = dataMin - 2 * bandwidth;
+  const padMax = dataMax + 2 * bandwidth;
+  const min = trim ? dataMin : padMin;
+  const max = trim ? dataMax : padMax;
   const steps = 40;
   const curve: { x: number; y: number }[] = [];
   for (let i = 0; i <= steps; i += 1) {
@@ -74,7 +139,7 @@ function massForColumn(
     const cell = cellAt(row, column);
     const n = finiteN(cell);
     const mass = n !== undefined ? Math.max(0, n) : Math.max(0, Math.abs(cell?.value ?? 0));
-    return { x: index + 1, mass, label: row.label };
+    return { x: parseScaleValue(row.label, index), mass, label: row.label };
   });
 }
 

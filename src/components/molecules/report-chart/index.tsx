@@ -1615,9 +1615,10 @@ function ChartBody({
               Math.max(...series.map(ser => ser.name.length), 8) * baseLayout.fontSize * 0.55 + 16
             )
           )
-        )
+        ) + (useSecondaryY ? 24 : 0)
       : 0;
-    const secondaryGutter = useSecondaryY ? 44 : 0;
+    // Room for secondary ticks + axis title; end labels stay left of this gutter.
+    const secondaryGutter = useSecondaryY ? 64 : 0;
     const legendGutter = showLegend
       ? Math.min(160, Math.max(72, Math.round(legendMax * baseLayout.fontSize * 0.6 + 20)))
       : 0;
@@ -1821,9 +1822,9 @@ function ChartBody({
                   {showEndPointLabels && categories.length ? (
                     <text
                       data-chart-end-label
-                      x={(xs[lastGi] ?? padL) + 8}
+                      x={useSecondaryY ? (xs[lastGi] ?? padL) - 6 : (xs[lastGi] ?? padL) + 8}
                       y={yOf(ser, lastValue) + letterSize * 0.35}
-                      textAnchor="start"
+                      textAnchor={useSecondaryY ? 'end' : 'start'}
                       fill={color}
                       style={{ fontSize: letterSize, fontWeight: 550 }}
                     >
@@ -3172,12 +3173,22 @@ function ChartBody({
     const x0 = xs.length ? Math.min(...xs) : 0;
     const x1 = xs.length ? Math.max(...xs) : 1;
     const y1 = ys.length ? Math.max(...ys) : 1;
-    const layout = baseLayout;
+    const showLegend = chart.show_legend !== false && series.length > 1;
+    const legendMax = baseLayout.density === 'comfortable' ? 22 : 14;
+    const legendGutter = showLegend
+      ? Math.min(160, Math.max(72, Math.round(legendMax * baseLayout.fontSize * 0.6 + 20)))
+      : 0;
+    const layout = {
+      ...baseLayout,
+      padR: Math.max(baseLayout.padR, legendGutter),
+      plotW: baseLayout.width - baseLayout.padL - Math.max(baseLayout.padR, legendGutter),
+    };
     const sx = scaleLinear(x0, x1 || 1, layout.padL, layout.padL + layout.plotW);
     const sy = scaleLinear(0, y1 || 1, layout.padT + layout.plotH, layout.padT);
     return (
       <svg
         data-chart-kind="density"
+        data-density-series={String(series.length)}
         viewBox={`0 0 ${layout.width} ${layout.height}`}
         className="h-auto w-full max-w-full"
         aria-hidden
@@ -3186,11 +3197,14 @@ function ChartBody({
         {series.map((item, index) => (
           <polyline
             key={item.name}
+            data-density-curve={item.name}
             fill="none"
             stroke={seriesFill[index % seriesFill.length]}
             strokeWidth={2}
             points={item.points.map(point => `${sx(point.x)},${sy(point.y)}`).join(' ')}
-          />
+          >
+            <title>{item.name}</title>
+          </polyline>
         ))}
         <AxisFrame
           layout={layout}
@@ -3207,6 +3221,22 @@ function ChartBody({
           xAxisLabel={chart.x_label}
           yAxisLabel={chart.y_label}
         />
+        {showLegend ? (
+          <g
+            transform={`translate(${layout.padL + layout.plotW + 10} ${layout.padT + 4})`}
+            data-chart-legend="series"
+          >
+            {series.map((item, index) => (
+              <g key={item.name} transform={`translate(0 ${index * (layout.fontSize + 4)})`}>
+                <rect width={8} height={8} fill={seriesFill[index % seriesFill.length]} rx={1} />
+                <text x={12} y={7} fill="#52525b" style={{ fontSize: layout.fontSize }}>
+                  {clipped(item.name, legendMax)}
+                  <title>{item.name}</title>
+                </text>
+              </g>
+            ))}
+          </g>
+        ) : null}
       </svg>
     );
   }

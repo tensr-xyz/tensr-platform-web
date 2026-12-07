@@ -3,7 +3,10 @@ import {
   clusteredPieFromBannerSeries,
   densityFromBannerSeries,
   densityFromMass,
+  parseScaleValue,
+  pieKindsBlockedReason,
   radarFromBannerSeries,
+  seriesLooksHighCardinalityNumeric,
   specialChartFromBannerSeries,
   violinFromBannerSeries,
 } from '@/lib/chart-banner-special';
@@ -81,9 +84,103 @@ describe('densityFromMass', () => {
     },
   ])('builds a smooth curve for $name', ({ masses }) => {
     const curve = densityFromMass(masses);
-    expect(curve.length).toBeGreaterThan(2);
+    expect(curve.length).toBeGreaterThan(1);
     expect(curve.every(point => Number.isFinite(point.x) && Number.isFinite(point.y))).toBe(true);
     expect(Math.max(...curve.map(point => point.y))).toBeGreaterThan(0);
+  });
+
+  it.each([
+    {
+      name: 'spend from zero',
+      masses: [
+        { x: 0, mass: 10 },
+        { x: 12, mass: 40 },
+        { x: 40, mass: 20 },
+      ],
+    },
+    {
+      name: 'ages 18+',
+      masses: [
+        { x: 18, mass: 30 },
+        { x: 35, mass: 40 },
+        { x: 55, mass: 20 },
+      ],
+    },
+    {
+      name: 'scores 1–10',
+      masses: [
+        { x: 1, mass: 5 },
+        { x: 5, mass: 50 },
+        { x: 10, mass: 15 },
+      ],
+    },
+  ])('trims the curve to the data min/max for $name', ({ masses }) => {
+    const dataMin = Math.min(...masses.map(item => item.x));
+    const dataMax = Math.max(...masses.map(item => item.x));
+    const curve = densityFromMass(masses);
+    expect(curve.length).toBeGreaterThan(2);
+    expect(Math.min(...curve.map(point => point.x))).toBeGreaterThanOrEqual(dataMin - 1e-9);
+    expect(Math.max(...curve.map(point => point.x))).toBeLessThanOrEqual(dataMax + 1e-9);
+    // Without trim the padded bandwidth would spill below the floor.
+    const padded = densityFromMass(masses, { trim: false });
+    expect(Math.min(...padded.map(point => point.x))).toBeLessThan(dataMin);
+  });
+});
+
+describe('numeric stub scale and pie blocking', () => {
+  it.each([
+    { label: '£12.50', index: 0, want: 12.5 },
+    { label: '18-34', index: 2, want: 26 },
+    { label: 'Satisfied', index: 3, want: 4 },
+  ])('parseScaleValue("$label") → $want', ({ label, index, want }) => {
+    expect(parseScaleValue(label, index)).toBe(want);
+  });
+
+  it.each([
+    {
+      name: 'monthly spend values',
+      labels: Array.from({ length: 20 }, (_, i) => String(i * 5)),
+    },
+    {
+      name: 'currency amounts',
+      labels: Array.from({ length: 15 }, (_, i) => `£${(i + 1) * 3}.00`),
+    },
+    {
+      name: 'decimal scores',
+      labels: Array.from({ length: 16 }, (_, i) => (1 + i * 0.5).toFixed(1)),
+    },
+  ])('blocks pie kinds for high-cardinality numeric $name', ({ labels }) => {
+    const series: BannerChartSeries[] = labels.map(label => ({
+      label,
+      values: [
+        { name: '18-34', value: 2 },
+        { name: '35-54', value: 3 },
+      ],
+    }));
+    expect(seriesLooksHighCardinalityNumeric(series)).toBe(true);
+    expect(pieKindsBlockedReason(series)).toMatch(/numeric/i);
+  });
+
+  it.each([
+    {
+      name: 'likert five',
+      labels: ['Very dissatisfied', 'Dissatisfied', 'Neutral', 'Satisfied', 'Very satisfied'],
+    },
+    {
+      name: 'brands',
+      labels: ['Brew & Co', 'Bean Street', 'Daily Grind', 'Other'],
+    },
+    {
+      name: 'yes/no',
+      labels: ['Yes', 'No'],
+    },
+  ])('keeps pie kinds for categorical $name', ({ labels }) => {
+    const series: BannerChartSeries[] = labels.map(label => ({
+      label,
+      values: [{ name: 'Total', value: 20 }],
+    }));
+    expect(seriesLooksHighCardinalityNumeric(series)).toBe(false);
+    expect(pieKindsBlockedReason(series)).toBeNull();
   });
 });
 

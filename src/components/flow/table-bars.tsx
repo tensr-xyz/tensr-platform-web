@@ -31,6 +31,7 @@ import {
   chartSupportsSecondaryY,
 } from '@/lib/chart-banner-axis-settings';
 import { chartSupportsErrorBars, chartSupportsTrendLine } from '@/lib/chart-banner-overlays';
+import { pieKindsBlockedReason } from '@/lib/chart-banner-special';
 import {
   CHART_LABEL_DECIMALS,
   CHART_LABEL_POSITIONS,
@@ -41,6 +42,8 @@ import { CHART_COLOURBLIND_SAFE } from '@/lib/chart-theme';
 import { loadChartViewSettings, saveChartViewSettings } from '@/lib/chart-view-settings';
 import { CHART_TEXT_SCALES, type ChartTextSize } from '@/utils/chart-axis';
 import './table-bars.css';
+
+const PIE_KINDS = new Set<BannerChartKind>(['pie', 'donut', 'clustered_pie']);
 
 const KIND_PATH: Record<BannerChartKind, string> = {
   bar: 'M3 12V7M7 12V3M11 12V5',
@@ -164,6 +167,7 @@ export function TableBars({
   const rankedLabels = useMemo(() => rankedHighlightCategoryLabels(series), [series]);
   /** The user's own pick; empty means none. */
   const [picked, setHighlight] = useState('');
+  const [mapFocus, setMapFocus] = useState('');
   const tableAnswer = String(highlightAnswer || '').trim();
   const projectAnswer = String(matchHighlightLabel(rankedLabels, projectHighlight) || '').trim();
   // Order: the user's pick, then the table's own answer, then the project's answer (TEN-206),
@@ -172,7 +176,16 @@ export function TableBars({
     kind === 'ranked'
       ? [picked, tableAnswer, projectAnswer].find(label => label && rankedLabels.includes(label))
       : undefined;
+  const mapFocusLabels = useMemo(() => series.map(row => row.label).filter(Boolean), [series]);
+  const activeMapFocus =
+    kind === 'map' && mapFocusLabels.length > 1
+      ? [mapFocus, ...mapFocusLabels].find(label => label && mapFocusLabels.includes(label))
+      : undefined;
+  const pieBlocked = useMemo(() => pieKindsBlockedReason(series), [series]);
   const labelsOn = dataLabels ?? (kind === 'ranked' || kind === 'funnel' || kind === 'heatmap');
+  useEffect(() => {
+    if (pieBlocked && PIE_KINDS.has(kind)) setKind('bar');
+  }, [pieBlocked, kind]);
   useEffect(() => {
     if (!settingsKey) {
       setHydrated(true);
@@ -289,11 +302,22 @@ export function TableBars({
           significanceNote,
           highlightAnswer: activeHighlight,
           axisLabel,
+          focusLabel: activeMapFocus,
         }),
         titleText === undefined ? chartStyle : { ...chartStyle, title: titleText },
         series
       ),
-    [series, kind, title, significanceNote, activeHighlight, chartStyle, axisLabel, titleText]
+    [
+      series,
+      kind,
+      title,
+      significanceNote,
+      activeHighlight,
+      activeMapFocus,
+      chartStyle,
+      axisLabel,
+      titleText,
+    ]
   );
   const showErrorBarsControl = chartSupportsErrorBars(chart);
   const showTrendControl = chartSupportsTrendLine(chart);
@@ -343,30 +367,38 @@ export function TableBars({
     <div className="table-chart">
       <div className="table-chart-head">
         <div className="chart-types" role="group" aria-label="Chart type">
-          {BANNER_CHART_KINDS.map(option => (
-            <Button
-              key={option.value}
-              className="chart-type"
-              type="button"
-              data-active={kind === option.value}
-              aria-pressed={kind === option.value}
-              onClick={() => setKind(option.value)}
-            >
-              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-                <path
-                  d={KIND_PATH[option.value]}
-                  fill={FILL_KINDS.has(option.value) ? 'currentColor' : 'none'}
-                  fillOpacity={option.value === 'area' ? 0.25 : 1}
-                  fillRule={option.value === 'donut' ? 'evenodd' : undefined}
-                  stroke="currentColor"
-                  strokeWidth={1.3}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              {option.label}
-            </Button>
-          ))}
+          {BANNER_CHART_KINDS.map(option => {
+            const blocked = Boolean(pieBlocked && PIE_KINDS.has(option.value));
+            return (
+              <Button
+                key={option.value}
+                className="chart-type"
+                type="button"
+                data-active={kind === option.value}
+                aria-pressed={kind === option.value}
+                disabled={blocked}
+                title={blocked ? pieBlocked || undefined : undefined}
+                onClick={() => {
+                  if (blocked) return;
+                  setKind(option.value);
+                }}
+              >
+                <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                  <path
+                    d={KIND_PATH[option.value]}
+                    fill={FILL_KINDS.has(option.value) ? 'currentColor' : 'none'}
+                    fillOpacity={option.value === 'area' ? 0.25 : 1}
+                    fillRule={option.value === 'donut' ? 'evenodd' : undefined}
+                    stroke="currentColor"
+                    strokeWidth={1.3}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                {option.label}
+              </Button>
+            );
+          })}
         </div>
         <div className="table-chart-head-actions">
           {kind === 'ranked' && rankedLabels.length > 1 ? (
@@ -384,6 +416,19 @@ export function TableBars({
                 onValueChange={setHighlight}
                 options={rankedLabels.map(label => ({ value: label, label }))}
                 placeholder="Highlighted answer"
+              />
+            </label>
+          ) : null}
+          {kind === 'map' && mapFocusLabels.length > 1 ? (
+            <label className="table-chart-highlight">
+              <span>Shade by</span>
+              <ChoiceSelect
+                className="flow-input"
+                aria-label="Map shade answer"
+                value={activeMapFocus || mapFocusLabels[0] || ''}
+                onValueChange={setMapFocus}
+                options={mapFocusLabels.map(label => ({ value: label, label }))}
+                placeholder="Answer"
               />
             </label>
           ) : null}

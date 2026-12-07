@@ -2263,4 +2263,167 @@ describe('ReportChart secondary Y, end labels and conditional colour', () => {
     }
     unmount();
   });
+
+  it.each([
+    {
+      name: 'age bands',
+      curves: [
+        {
+          name: '18-34',
+          points: [
+            { x: 0, y: 0.1 },
+            { x: 20, y: 0.4 },
+            { x: 40, y: 0.2 },
+          ],
+        },
+        {
+          name: '35-54',
+          points: [
+            { x: 0, y: 0.05 },
+            { x: 20, y: 0.35 },
+            { x: 40, y: 0.25 },
+          ],
+        },
+        {
+          name: '55+',
+          points: [
+            { x: 0, y: 0.02 },
+            { x: 20, y: 0.2 },
+            { x: 40, y: 0.3 },
+          ],
+        },
+      ],
+    },
+    {
+      name: 'two waves',
+      curves: [
+        {
+          name: 'Wave 1',
+          points: [
+            { x: 1, y: 0.2 },
+            { x: 2, y: 0.5 },
+            { x: 3, y: 0.1 },
+          ],
+        },
+        {
+          name: 'Wave 2',
+          points: [
+            { x: 1, y: 0.15 },
+            { x: 2, y: 0.4 },
+            { x: 3, y: 0.2 },
+          ],
+        },
+      ],
+    },
+    {
+      name: 'regions',
+      curves: [
+        {
+          name: 'North',
+          points: [
+            { x: 5, y: 0.1 },
+            { x: 15, y: 0.3 },
+          ],
+        },
+        {
+          name: 'South',
+          points: [
+            { x: 5, y: 0.2 },
+            { x: 15, y: 0.25 },
+          ],
+        },
+      ],
+    },
+  ])('names every density curve in a legend for $name', ({ curves }) => {
+    const { container, unmount } = render(
+      <ReportChart
+        chart={{
+          kind: 'density',
+          title: 'Density',
+          x_label: 'Value',
+          y_label: 'Density',
+          series: curves,
+        }}
+        density="comfortable"
+      />
+    );
+    expect(container.querySelector('[data-chart-kind="density"]')).toBeTruthy();
+    expect(container.querySelector('[data-chart-legend="series"]')).toBeTruthy();
+    for (const curve of curves) {
+      expect(container.querySelector(`[data-density-curve="${curve.name}"]`)).toBeTruthy();
+      expect(container.querySelector(`[data-chart-legend="series"]`)?.textContent).toContain(
+        curve.name.slice(0, 8)
+      );
+    }
+    const hidden = render(
+      <ReportChart
+        chart={{
+          kind: 'density',
+          title: 'Density',
+          x_label: 'Value',
+          y_label: 'Density',
+          series: curves,
+          show_legend: false,
+        }}
+        density="comfortable"
+      />
+    );
+    expect(hidden.container.querySelector('[data-chart-legend="series"]')).toBeNull();
+    hidden.unmount();
+    unmount();
+  });
+
+  it.each([
+    {
+      name: 'aware vs mean',
+      primary: { name: 'Aware', values: [50, 55, 60, 58] },
+      secondary: { name: 'Mean score', values: [3.0, 3.1, 3.2, 3.1] },
+    },
+    {
+      name: 'share vs index',
+      primary: { name: 'Share', values: [20, 30, 40] },
+      secondary: { name: 'Index', values: [90, 110, 105] },
+    },
+    {
+      name: 'reach vs frequency',
+      primary: { name: 'Reach', values: [40, 42, 44] },
+      secondary: { name: 'Frequency', values: [1.2, 1.4, 1.5] },
+    },
+  ])('keeps end labels clear of the secondary axis for $name', ({ primary, secondary }) => {
+    const categories = primary.values.map((_, i) => `W${i + 1}`);
+    const { container, unmount } = render(
+      <ReportChart
+        chart={{
+          kind: 'line',
+          title: 'Dual',
+          x_label: 'Wave',
+          y_label: primary.name,
+          y2_label: secondary.name,
+          secondary_y: true,
+          end_point_labels: true,
+          categories,
+          series: [
+            { ...primary, y_axis: 'primary' },
+            { ...secondary, y_axis: 'secondary' },
+          ],
+        }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('svg');
+    expect(svg?.getAttribute('data-secondary-y')).toBe('on');
+    expect(container.querySelector('[data-secondary-y-label]')?.textContent).toMatch(
+      new RegExp(secondary.name.slice(0, 6))
+    );
+    const endLabels = Array.from(container.querySelectorAll('[data-chart-end-label]'));
+    expect(endLabels).toHaveLength(2);
+    const axis = container.querySelector('[data-secondary-y-axis]');
+    const axisX = Number(axis?.getAttribute('x1') || axis?.getAttribute('x') || 0);
+    for (const label of endLabels) {
+      const x = Number(label.getAttribute('x') || 0);
+      expect(label.getAttribute('text-anchor')).toBe('end');
+      if (axisX > 0) expect(x).toBeLessThan(axisX - 2);
+    }
+    unmount();
+  });
 });

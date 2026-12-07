@@ -920,6 +920,8 @@ export function chartFromBannerSeries(
     muted?: string;
     /** Names the answers axis (the question) on single-column charts. */
     axisLabel?: string;
+    /** Crosstab map: which stub answer shades the regions. */
+    focusLabel?: string;
   }
 ): AnalysisReportChart | null {
   if (!series.length) return null;
@@ -1070,6 +1072,7 @@ export function chartFromBannerSeries(
     return mapChartFromBannerSeries(series, kind, {
       title,
       significanceNote: significance_note,
+      focusLabel: opts?.focusLabel,
     });
   }
 
@@ -1343,7 +1346,7 @@ export function styleBannerChart(
     next = { ...next, data_label_decimals: style.labelDecimals } as typeof next;
   if (style.annotation !== undefined)
     next = { ...next, annotation: style.annotation.trim() } as typeof next;
-  if (style.legend === false) next = { ...next, show_legend: false } as typeof next;
+  if (style.legend !== undefined) next = { ...next, show_legend: style.legend } as typeof next;
   if (style.title !== undefined) next = { ...next, title: style.title.trim() } as typeof next;
   if (
     hasAxisTitles(next) &&

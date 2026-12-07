@@ -4,6 +4,7 @@ import {
   mapShade,
   mapValueRange,
   matchUkRegionId,
+  matchUkRegionIds,
   normalizePlaceLabel,
   placesFromBannerSeries,
 } from '@/lib/chart-banner-map';
@@ -58,7 +59,8 @@ const regionShapes: { name: string; series: BannerChartSeries[]; places: string[
           [59, 56, 62],
         ][r]![c]!
     ),
-    places: ['Aware', 'Not aware'],
+    // Geography on the banner wins over answer rows.
+    places: ['East Midlands', 'West Midlands'],
   },
 ];
 
@@ -92,6 +94,18 @@ describe('UK region matching', () => {
   ])('maps "$label" → $id', ({ label, id }) => {
     expect(matchUkRegionId(label)).toBe(id);
     expect(normalizePlaceLabel(label).length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    {
+      label: 'North',
+      ids: ['north_east', 'north_west', 'yorkshire'],
+    },
+    { label: 'Midlands', ids: ['east_midlands', 'west_midlands'] },
+    { label: 'South', ids: ['south_east', 'south_west'] },
+    { label: 'Scotland & Wales', ids: ['scotland', 'wales'] },
+  ])('maps coarse "$label" onto every matching outline', ({ label, ids }) => {
+    expect(matchUkRegionIds(label)).toEqual(ids);
   });
 });
 
@@ -153,11 +167,60 @@ describe('map payloads', () => {
         expect(chart.outline.some(path => path.matched)).toBe(true);
       }
       if (name.includes('Total')) {
-        // Crosstab with Total → answers are places (not geography).
-        expect(chart.regions.every(region => !region.region_id)).toBe(true);
+        // Crosstab with geography on the banner → regions are places, shaded by first answer.
+        expect(chart.regions.every(region => Boolean(region.region_id))).toBe(true);
+        expect(chart.focus_label).toBe('Aware');
+        expect(chart.outline.filter(path => path.matched).length).toBeGreaterThanOrEqual(2);
       }
     }
   );
+
+  it.each([
+    {
+      name: 'satisfaction × coarse UK markets',
+      series: make(
+        ['Very dissatisfied', 'Dissatisfied', 'Neutral', 'Satisfied', 'Very satisfied'],
+        ['North', 'Midlands', 'South', 'London', 'Scotland & Wales'],
+        (r, c) => 10 + r * 3 + c,
+        (r, c) => 20 + r * 4 + c * 2
+      ),
+      focus: 'Satisfied',
+      places: ['North', 'Midlands', 'South', 'London', 'Scotland & Wales'],
+    },
+    {
+      name: 'intent × nation cut',
+      series: make(
+        ['Yes', 'No'],
+        ['London', 'North', 'South'],
+        (r, c) => [[55, 48, 42][c]!, [45, 52, 58][c]!][r]!
+      ),
+      focus: 'Yes',
+      places: ['London', 'North', 'South'],
+    },
+    {
+      name: 'score answers × region',
+      series: make(
+        ['Promoters', 'Passives', 'Detractors'],
+        ['Midlands', 'Scotland & Wales', 'South'],
+        (r, c) => 20 + r * 5 + c * 2
+      ),
+      focus: 'Promoters',
+      places: ['Midlands', 'Scotland & Wales', 'South'],
+    },
+  ])('shades banner regions by a focus answer on $name', ({ series, focus, places }) => {
+    const chart = mapFromBannerSeries(series, { title: 'Map', focusLabel: focus });
+    expect(chart?.kind).toBe('map');
+    if (!chart || chart.kind !== 'map') return;
+    expect(chart.regions.map(region => region.label)).toEqual(places);
+    expect(chart.focus_label).toBe(focus);
+    expect(chart.regions.every(region => (region.region_ids?.length || 0) > 0)).toBe(true);
+    expect(chart.outline.some(path => path.matched && path.fill !== '#F3F4F2')).toBe(true);
+    const focusRow = series.find(row => row.label === focus)!;
+    chart.regions.forEach((region, index) => {
+      expect(region.value).toBe(focusRow.values[index]!.value);
+      expect(region.metric).toBe(focus);
+    });
+  });
 
   it.each(mixedShapes)('lists unmatched places as custom regions ($name)', ({ series }) => {
     const chart = mapFromBannerSeries(series);

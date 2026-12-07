@@ -1330,3 +1330,162 @@ describe('TableBars secondary Y, end labels and conditional colour', () => {
     expect(screen.getByRole('combobox', { name: 'Conditional colour' })).toBeTruthy();
   });
 });
+
+describe('TableBars density legend, pie block and map shade-by', () => {
+  it.each([
+    {
+      name: 'spend × age',
+      series: banner(
+        [
+          ['0', [8, 4, 2]],
+          ['10', [12, 10, 6]],
+          ['20', [18, 16, 10]],
+          ['40', [14, 20, 18]],
+        ],
+        ['18-34', '35-54', '55+']
+      ),
+      groups: ['18-34', '35-54', '55+'],
+    },
+    {
+      name: 'score × wave',
+      series: banner(
+        [
+          ['1', [10, 8]],
+          ['3', [20, 18]],
+          ['5', [40, 36]],
+          ['7', [18, 22]],
+          ['9', [12, 16]],
+        ],
+        ['Wave 1', 'Wave 2']
+      ),
+      groups: ['Wave 1', 'Wave 2'],
+    },
+    {
+      name: 'minutes × region',
+      series: banner(
+        [
+          ['5', [22, 18, 14]],
+          ['15', [30, 28, 24]],
+          ['30', [28, 32, 30]],
+          ['60', [20, 22, 32]],
+        ],
+        ['North', 'Midlands', 'South']
+      ),
+      groups: ['North', 'Midlands', 'South'],
+    },
+  ])('shows a density legend naming every group for $name', ({ series, groups }) => {
+    const { container, unmount } = render(<TableBars series={series} />);
+    pick('Density');
+    expect(container.querySelector('[data-chart-kind="density"]')).toBeTruthy();
+    expect(container.querySelector('[data-chart-legend="series"]')).toBeTruthy();
+    for (const group of groups) {
+      expect(container.querySelector(`[data-density-curve="${group}"]`)).toBeTruthy();
+    }
+    const legend = screen.getByRole('button', { name: 'Legend' });
+    expect(legend).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(legend);
+    expect(legend).toHaveAttribute('aria-pressed', 'false');
+    expect(container.querySelector('[data-chart-legend="series"]')).toBeNull();
+    unmount();
+  });
+
+  it.each([
+    {
+      name: 'twenty spend bins',
+      series: banner(
+        Array.from(
+          { length: 20 },
+          (_, i) => [String(i * 5), [2 + (i % 3), 3 + (i % 2)]] as [string, number[]]
+        ),
+        ['18-34', '35-54']
+      ),
+    },
+    {
+      name: 'currency amounts',
+      series: banner(
+        Array.from({ length: 15 }, (_, i) => [`£${(i + 1) * 4}`, [1, 2]] as [string, number[]]),
+        ['Under 40', '40+']
+      ),
+    },
+    {
+      name: 'decimal scores',
+      series: banner(
+        Array.from(
+          { length: 16 },
+          (_, i) => [(1 + i * 0.5).toFixed(1), [4, 5, 3]] as [string, number[]]
+        ),
+        ['A', 'B', 'C']
+      ),
+    },
+  ])('disables pie types for high-cardinality numeric $name', ({ series }) => {
+    const { unmount } = render(<TableBars series={series} />);
+    for (const name of ['Pie', 'Donut', 'Clustered pie']) {
+      const button = screen.getByRole('button', { name });
+      expect(button).toBeDisabled();
+      expect(button.getAttribute('title') || '').toMatch(/numeric/i);
+    }
+    expect(screen.getByRole('button', { name: 'Density' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Bar' })).not.toBeDisabled();
+    unmount();
+  });
+
+  it.each([
+    {
+      name: 'satisfaction × coarse UK',
+      series: banner(
+        [
+          ['Very dissatisfied', [4, 5, 3, 2, 4]],
+          ['Dissatisfied', [10, 12, 9, 8, 11]],
+          ['Neutral', [20, 18, 22, 16, 19]],
+          ['Satisfied', [40, 38, 42, 44, 36]],
+          ['Very satisfied', [26, 27, 24, 30, 30]],
+        ],
+        ['North', 'Midlands', 'South', 'London', 'Scotland & Wales']
+      ),
+      focus: 'Satisfied',
+      places: ['North', 'Midlands', 'South', 'London', 'Scotland & Wales'],
+    },
+    {
+      name: 'yes/no × nations',
+      series: banner(
+        [
+          ['Yes', [55, 48, 42]],
+          ['No', [45, 52, 58]],
+        ],
+        ['London', 'North', 'South']
+      ),
+      focus: 'Yes',
+      places: ['London', 'North', 'South'],
+    },
+    {
+      name: 'NPS bands × markets',
+      series: banner(
+        [
+          ['Promoters', [40, 35, 30]],
+          ['Passives', [30, 32, 28]],
+          ['Detractors', [30, 33, 42]],
+        ],
+        ['Midlands', 'Scotland & Wales', 'South']
+      ),
+      focus: 'Promoters',
+      places: ['Midlands', 'Scotland & Wales', 'South'],
+    },
+  ])('shades map regions by Shade by answer for $name', async ({ series, focus, places }) => {
+    Element.prototype.scrollIntoView = jest.fn();
+    const { container, unmount } = render(<TableBars series={series} />);
+    pick('Map');
+    expect(container.querySelector('[data-chart-kind="map"]')).toBeTruthy();
+    const shade = screen.getByRole('combobox', { name: 'Map shade answer' });
+    expect(shade).toBeTruthy();
+    fireEvent.click(shade);
+    fireEvent.click(await screen.findByRole('option', { name: focus }));
+    await waitFor(() => {
+      expect(container.querySelector('[data-map-outline="uk"]')).toBeTruthy();
+      for (const place of places) {
+        expect(container.querySelector(`[data-map-legend-item="${place}"]`)).toBeTruthy();
+      }
+      expect(container.querySelectorAll('[data-map-matched="1"]').length).toBeGreaterThan(0);
+    });
+    unmount();
+  });
+});
