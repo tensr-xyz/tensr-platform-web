@@ -1,5 +1,6 @@
 import {
   DEFAULT_OUTPUT_STYLE,
+  getOutputStyle,
   resolveOutputStyleId,
   type OutputStyleId,
 } from '@/lib/output-styles';
@@ -9,13 +10,17 @@ const STYLE_KEY = 'tensr.outputStyle';
 
 export type OutputPreferences = {
   apaFormat: boolean;
-  decimalPlaces: number;
+  /**
+   * Decimal places for the run. `null` means follow the chosen academic style
+   * (APA/Harvard/MLA/Chicago = 2, SPSS-style = 3). An explicit number still wins.
+   */
+  decimalPlaces: number | null;
   includeCharts: boolean;
 };
 
 const DEFAULTS: OutputPreferences = {
   apaFormat: true,
-  decimalPlaces: 1,
+  decimalPlaces: null,
   includeCharts: true,
 };
 
@@ -28,12 +33,27 @@ export function loadOutputPreferences(): OutputPreferences {
     return {
       apaFormat: parsed.apaFormat ?? DEFAULTS.apaFormat,
       decimalPlaces:
-        typeof parsed.decimalPlaces === 'number' ? parsed.decimalPlaces : DEFAULTS.decimalPlaces,
+        typeof parsed.decimalPlaces === 'number'
+          ? parsed.decimalPlaces
+          : parsed.decimalPlaces === null
+            ? null
+            : DEFAULTS.decimalPlaces,
       includeCharts: parsed.includeCharts ?? DEFAULTS.includeCharts,
     };
   } catch {
     return DEFAULTS;
   }
+}
+
+/** The decimals a screen should print: the override, or the style's default. */
+export function resolvedDecimalPlaces(
+  prefs: Pick<OutputPreferences, 'decimalPlaces'>,
+  style?: OutputStyleId | string | null
+): number {
+  if (typeof prefs.decimalPlaces === 'number' && Number.isFinite(prefs.decimalPlaces)) {
+    return Math.max(0, Math.min(6, Math.round(prefs.decimalPlaces)));
+  }
+  return getOutputStyle(style).defaultDecimals;
 }
 
 export const OUTPUT_PREFERENCES_EVENT = 'tensr-output-preferences';
@@ -72,11 +92,15 @@ export function analyzeRunBody(
 
 /** Merged into every analyze POST body from the setup modal. */
 export function outputPreferencesToBody(prefs: OutputPreferences): Record<string, unknown> {
-  return {
-    decimalPlaces: prefs.decimalPlaces,
+  const body: Record<string, unknown> = {
     apaFormat: prefs.apaFormat,
     includeCharts: prefs.includeCharts,
   };
+  // Omit decimals when following the style so the API applies the style default.
+  if (typeof prefs.decimalPlaces === 'number') {
+    body.decimalPlaces = prefs.decimalPlaces;
+  }
+  return body;
 }
 
 type StoredStyles = { fallback?: string; projects?: Record<string, string> };

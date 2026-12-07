@@ -8,7 +8,11 @@ import { FlowMarkdown } from '@/components/flow/flow-markdown';
 import { formatDecimalText } from '@/components/flow/result-tables';
 import { guardUserText } from '@/components/flow/chat-output';
 import { fetchAnalysisRun, R_CHECK_POLL_MS, rCheckPhase } from '@/lib/analysis-runs';
-import { loadOutputPreferences, OUTPUT_PREFERENCES_EVENT } from '@/lib/output-preferences';
+import {
+  loadOutputPreferences,
+  OUTPUT_PREFERENCES_EVENT,
+  resolvedDecimalPlaces,
+} from '@/lib/output-preferences';
 import { exportTableAsImage } from '@/utils/table-export';
 import { appendResultToDeck, exportResultAsPptx } from '@/lib/output-pptx';
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
@@ -114,7 +118,9 @@ export function AnalysisResult({
   const [projectStyle] = useOutputStyle(projectId);
   const style = getOutputStyle(outputStyle ?? projectStyle);
   const [places, setPlaces] = useState(() =>
-    typeof window === 'undefined' ? 1 : loadOutputPreferences().decimalPlaces
+    typeof window === 'undefined'
+      ? style.defaultDecimals
+      : resolvedDecimalPlaces(loadOutputPreferences(), outputStyle ?? projectStyle)
   );
   const [checksOpen, setChecksOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -191,10 +197,12 @@ export function AnalysisResult({
     setMark({ kind: rCheck || '', statement: rStatement || '', reason: rReason || '' });
   }, [rCheck, rStatement, rReason]);
   useEffect(() => {
-    const apply = () => setPlaces(loadOutputPreferences().decimalPlaces);
+    const apply = () =>
+      setPlaces(resolvedDecimalPlaces(loadOutputPreferences(), outputStyle ?? projectStyle));
+    apply();
     window.addEventListener(OUTPUT_PREFERENCES_EVENT, apply);
     return () => window.removeEventListener(OUTPUT_PREFERENCES_EVENT, apply);
-  }, []);
+  }, [outputStyle, projectStyle]);
   useEffect(() => {
     if ((rCheck || '') !== 'pending') return;
     if (!runId) {
