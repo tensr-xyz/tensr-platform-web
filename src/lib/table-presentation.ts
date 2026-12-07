@@ -28,11 +28,13 @@ export const RULE_TYPES = [
   'highlight',
   'shade_alternate_rows',
   'shade_net_rows',
+  'shade_alternate_spans',
   'add_rank_column',
   'add_difference_column',
   'text_for_missing',
   'text_for_small',
   'text_on_threshold',
+  'hide_decimals',
   'colour_chosen',
   'highlight_vs_reference',
   'show_row_range',
@@ -102,6 +104,8 @@ export type TableRule = {
   color?: string;
   /** Text a rule writes into a cell, or adds after its value. */
   text?: string;
+  /** Decimal places kept when hiding decimals without rounding. */
+  places?: number;
   /** Rows or columns a colour rule is aimed at (labels or ids). */
   rowIds?: string[];
   columnIds?: string[];
@@ -330,6 +334,14 @@ export function tableRuleLabel(rule: TableRule, columnLabels?: Record<string, st
       return 'Shade alternate rows';
     case 'shade_net_rows':
       return 'Shade NET rows';
+    case 'shade_alternate_spans':
+      return 'Shade alternate column groups';
+    case 'hide_decimals': {
+      const places = rule.places ?? 0;
+      return places === 0
+        ? 'Hide decimals without rounding'
+        : `Show ${places} decimal${places === 1 ? '' : 's'} without rounding`;
+    }
     case 'add_rank_column':
       return rule.label?.trim() ? `Add rank column (${rule.label.trim()})` : 'Add rank column';
     case 'add_difference_column':
@@ -442,9 +454,19 @@ export const TABLE_RULE_CATALOG: {
     rule: { type: 'shade_alternate_rows', fill: '#F6F6F3' },
   },
   {
+    id: 'shade-spans',
+    label: 'Shade alternate column groups',
+    rule: { type: 'shade_alternate_spans', fill: '#F6F6F3' },
+  },
+  {
     id: 'shade-net',
     label: 'Shade NET rows',
     rule: { type: 'shade_net_rows', fill: '#E8F1ED' },
+  },
+  {
+    id: 'hide-decimals',
+    label: 'Hide decimals without rounding',
+    rule: { type: 'hide_decimals', places: 0, statistic: 'percent' },
   },
   {
     id: 'add-rank',
@@ -619,6 +641,8 @@ export function normalizeTableRule(raw: unknown): TableRule | null {
     hide_low_base: 'hide_small_base',
     shade_nets: 'shade_net_rows',
     shade_alternate: 'shade_alternate_rows',
+    shade_spans: 'shade_alternate_spans',
+    shade_alternate_span: 'shade_alternate_spans',
     hide_nonsig: 'hide_non_significant',
     hide_non_sig: 'hide_non_significant',
     rank_column: 'add_rank_column',
@@ -630,6 +654,9 @@ export function normalizeTableRule(raw: unknown): TableRule | null {
     missing_data_symbol: 'text_for_missing',
     replace_small_values: 'text_for_small',
     add_text_over_threshold: 'text_on_threshold',
+    hide_decimal: 'hide_decimals',
+    truncate_decimals: 'hide_decimals',
+    decimals_without_rounding: 'hide_decimals',
     colour_rows_or_columns: 'colour_chosen',
     color_chosen: 'colour_chosen',
     highlight_vs_net: 'highlight_vs_reference',
@@ -700,6 +727,16 @@ export function normalizeTableRule(raw: unknown): TableRule | null {
     rule.fill = coerceHexColor(source.fill, '#F6F6F3');
   } else if (type === 'shade_net_rows') {
     rule.fill = coerceHexColor(source.fill, '#E8F1ED');
+  } else if (type === 'shade_alternate_spans') {
+    rule.fill = coerceHexColor(source.fill, '#F6F6F3');
+  } else if (type === 'hide_decimals') {
+    const places = coerceInt(source.places ?? source.decimals ?? source.value, 0, 0);
+    rule.places = Math.min(places, 6);
+    const statistic = String(source.statistic || 'percent')
+      .trim()
+      .toLowerCase() as StatKey;
+    rule.statistic = STAT_KEYS.has(statistic) ? statistic : 'percent';
+    rule.columnId = String(source.column_id || source.columnId || '').trim() || null;
   } else if (type === 'add_difference_column') {
     const statistic = String(source.statistic || 'percent')
       .trim()
@@ -1217,7 +1254,46 @@ export function tableRuleSkipReason(
       ? null
       : 'Choose the rows or columns to colour.';
   }
+  if (rule.type === 'shade_alternate_spans') {
+    return bannerSpanOrder(book).length < 2
+      ? 'This table has only one column group to shade.'
+      : null;
+  }
   return null;
+}
+
+function bannerSpanOrder(book: BannerBookLike | null | undefined): string[] {
+  const order: string[] = [];
+  const seen = new Set<string>();
+  for (const banner of book?.banner_columns || []) {
+    if (!banner || typeof banner !== 'object') continue;
+    const record = banner as Record<string, unknown>;
+    const colId = String(record.id || '')
+      .trim()
+      .toLowerCase();
+    const key = String(record.span || record.id || '').trim() || 'column';
+    if (colId === 'total' || key.toLowerCase() === 'total') continue;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    order.push(key);
+  }
+  return order;
+}
+
+function truncateNumberText(value: number, places: number): string {
+  const kept = Math.max(0, Math.min(6, Math.trunc(places)));
+  const factor = 10 ** kept;
+  const truncated = Math.trunc(value * factor) / factor;
+  if (kept === 0) return String(Math.trunc(truncated));
+  return truncated.toFixed(kept);
+}
+
+function hideDecimalsText(value: number, places: number, statistic: string): string {
+  const body = truncateNumberText(value, places);
+  if (statistic === 'percent' || statistic === 'row_percent' || statistic === 'total_percent') {
+    return `${body}%`;
+  }
+  return body;
 }
 
 function rowStatValue(row: Record<string, unknown>, by: string, statistic: string): number | null {
@@ -1905,6 +1981,31 @@ export function applyTablePresentation(
           }
         }
       }
+    } else if (rule.type === 'shade_alternate_spans') {
+      const spanOrder = bannerSpanOrder(out);
+      if (spanOrder.length >= 2) {
+        const oddSpans = new Set(spanOrder.filter((_, index) => index % 2 === 1));
+        const shadedCols = new Set<string>();
+        for (const banner of out.banner_columns || []) {
+          if (!banner || typeof banner !== 'object') continue;
+          const record = banner as Record<string, unknown>;
+          const span = String(record.span || record.id || '').trim() || 'column';
+          if (oddSpans.has(span)) shadedCols.add(String(record.id || ''));
+        }
+        for (const row of rows) {
+          if (String(row.kind || '').toLowerCase() === 'header') continue;
+          const rowId = String(row.id || '');
+          for (const cell of (Array.isArray(row.cells) ? row.cells : []) as Array<
+            Record<string, unknown>
+          >) {
+            if (!cell || typeof cell !== 'object') continue;
+            const columnId = String(cell.banner_id || '');
+            if (shadedCols.has(columnId)) {
+              setCellStyle(cellStyles, rowId, columnId, { fill: rule.fill });
+            }
+          }
+        }
+      }
     } else if (rule.type === 'add_rank_column') {
       const byHint = String(rule.by || 'average').trim() || 'average';
       const by = resolveBannerId(out, byHint) || byHint;
@@ -2005,6 +2106,25 @@ export function applyTablePresentation(
           );
         }
       }
+    } else if (rule.type === 'hide_decimals') {
+      const statistic = rule.statistic || 'percent';
+      const places = rule.places ?? 0;
+      for (const row of rows) {
+        if (String(row.kind || '').toLowerCase() === 'header') continue;
+        const rowId = String(row.id || '');
+        for (const cell of (Array.isArray(row.cells) ? row.cells : []) as Array<
+          Record<string, unknown>
+        >) {
+          if (!cell || typeof cell !== 'object') continue;
+          const columnId = String(cell.banner_id || '');
+          if (rule.columnId && columnId !== rule.columnId) continue;
+          const value = cellStat(cell, statistic);
+          if (value == null) continue;
+          setCellStyle(cellStyles, rowId, columnId, {
+            text: hideDecimalsText(value, places, statistic),
+          });
+        }
+      }
     } else if (rule.type === 'colour_chosen') {
       const rowSet = new Set((rule.rowIds || []).map(item => item.toLowerCase()));
       const colSet = new Set((rule.columnIds || []).map(item => item.toLowerCase()));
@@ -2093,7 +2213,11 @@ export function applyTablePresentation(
     }
   }
 
-  const hasAlternateRule = rules.some(rule => rule.enabled && rule.type === 'shade_alternate_rows');
+  const hasAlternateRule = rules.some(
+    rule =>
+      rule.enabled &&
+      (rule.type === 'shade_alternate_rows' || rule.type === 'shade_alternate_spans')
+  );
   if (style.preset === 'banded' && !hasAlternateRule) {
     let visibleIndex = 0;
     for (const row of rows) {
@@ -2207,6 +2331,7 @@ export function tableRulesForApi(rules: TableRule[]): Array<Record<string, unkno
     fill: rule.fill,
     color: rule.color,
     text: rule.text,
+    places: rule.places,
     row_ids: rule.rowIds,
     column_ids: rule.columnIds,
     reference: rule.reference,

@@ -270,6 +270,13 @@ describe('rule plumbing', () => {
       start: 3,
       end: null,
     });
+    expect(normalizeTableRule({ type: 'decimals_without_rounding', decimals: 99 })).toMatchObject({
+      type: 'hide_decimals',
+      places: 6,
+    });
+    expect(normalizeTableRule({ type: 'shade_spans', fill: '#abc' })).toMatchObject({
+      type: 'shade_alternate_spans',
+    });
   });
 
   it('round-trips through the API shape and names every rule in plain words', () => {
@@ -279,6 +286,8 @@ describe('rule plumbing', () => {
       { type: 'highlight_vs_reference', reference: 'b', op: 'below' },
       { type: 'show_row_range', start: 2, end: 6 },
       { type: 'stats_to_top' },
+      { type: 'hide_decimals', places: 0 },
+      { type: 'shade_alternate_spans' },
     ]);
     const again = normalizeTableRules(tableRulesForApi(rules));
     expect(again.map(rule => ({ ...rule, id: '' }))).toEqual(
@@ -291,6 +300,102 @@ describe('rule plumbing', () => {
       'Colour cells below Under 35',
       'Show rows 2 to 6',
       'Move bottom statistics to the top',
+      'Hide decimals without rounding',
+      'Shade alternate column groups',
     ]);
+  });
+});
+
+describe('hide decimals without rounding', () => {
+  it.each([
+    { value: 12.9, places: 0, expected: '12%' },
+    { value: 56.25, places: 1, expected: '56.2%' },
+    { value: 0.9, places: 0, expected: '0%' },
+    { value: -3.9, places: 0, expected: '-3%' },
+  ])('truncates $value to $places places as $expected', ({ value, places, expected }) => {
+    const source = book(['a', 'b'], [{ id: 'r1', label: 'A', shares: [value, value] }]);
+    const styles = styleMap(source, [{ type: 'hide_decimals', places }]);
+    expect([...styles.values()].map(item => item.text)).toEqual([expected, expected]);
+  });
+});
+
+describe('shade alternate column groups', () => {
+  it.each([
+    {
+      columns: [
+        { id: 'total', label: 'Total', span: 'total' },
+        { id: 'a', label: 'A', span: 'Brand' },
+        { id: 'b', label: 'B', span: 'Brand' },
+        { id: 'c', label: 'C', span: 'Other' },
+      ],
+      expected: ['r1::c'],
+    },
+    {
+      columns: [
+        { id: 'uk', label: 'UK', span: 'Market' },
+        { id: 'us', label: 'US', span: 'Market' },
+        { id: 'm', label: 'Men', span: 'Gender' },
+        { id: 'w', label: 'Women', span: 'Gender' },
+      ],
+      expected: ['r1::m', 'r1::w'],
+    },
+    {
+      // No span field: each column is its own group; Total is skipped from the count.
+      columns: [
+        { id: 'total', label: 'Total' },
+        { id: 'a', label: 'A' },
+        { id: 'b', label: 'B' },
+        { id: 'c', label: 'C' },
+      ],
+      expected: ['r1::b'],
+    },
+  ])('shades the odd column groups %#', ({ columns, expected }) => {
+    const source = {
+      banner_columns: columns,
+      rows: [
+        {
+          id: 'r1',
+          label: 'Row',
+          kind: 'category',
+          cells: columns.map(col => ({
+            stub_row_id: 'r1',
+            banner_id: col.id,
+            percent: 10,
+            unweighted_n: 50,
+          })),
+        },
+      ],
+    };
+    const styles = styleMap(source, [{ type: 'shade_alternate_spans', fill: '#f6f6f3' }]);
+    const shaded = [...styles.entries()]
+      .filter(([, v]) => v.fill === '#F6F6F3')
+      .map(([k]) => k)
+      .sort();
+    expect(shaded).toEqual(expected.sort());
+  });
+
+  it('says why a single column group cannot be shaded', () => {
+    const source = {
+      banner_columns: [
+        { id: 'a', label: 'A', span: 'Only' },
+        { id: 'b', label: 'B', span: 'Only' },
+      ],
+      rows: [
+        {
+          id: 'r1',
+          label: 'Row',
+          kind: 'category',
+          cells: [
+            { stub_row_id: 'r1', banner_id: 'a', percent: 1 },
+            { stub_row_id: 'r1', banner_id: 'b', percent: 2 },
+          ],
+        },
+      ],
+    };
+    const rule = normalizeTableRule({ type: 'shade_alternate_spans' })!;
+    expect(tableRuleSkipReason(source, rule)).toBe(
+      'This table has only one column group to shade.'
+    );
+    expect(styleMap(source, [rule]).size).toBe(0);
   });
 });
