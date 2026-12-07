@@ -1429,6 +1429,64 @@ describe('chat output panel', () => {
     expect(lead.toLowerCase()).not.toContain('chi_square');
   });
 
+  it.each([
+    {
+      name: 'awareness by gender',
+      columnA: 'aware_brand',
+      columnB: 'gender',
+      labels: [
+        { name: 'aware_brand', label: 'Awareness of Brand North' },
+        { name: 'gender', label: 'Gender' },
+      ],
+      expected: 'Chi-square: Awareness of Brand North by Gender',
+    },
+    {
+      name: 'trust by region',
+      columnA: 'trust',
+      columnB: 'region',
+      labels: [
+        { name: 'trust', label: 'Trust in the brand' },
+        { name: 'region', label: 'Region' },
+      ],
+      expected: 'Chi-square: Trust in the brand by Region',
+    },
+    {
+      name: 'preference by age',
+      columnA: 'pref',
+      columnB: 'age_band',
+      labels: [
+        { name: 'pref', label: 'Preferred coffee' },
+        { name: 'age_band', label: 'Age band' },
+      ],
+      expected: 'Chi-square: Preferred coffee by Age band',
+    },
+  ])(
+    'titles a chi_square card $name, not Expected counts and N more',
+    ({ columnA, columnB, labels, expected }) => {
+      const results = [
+        {
+          procedure: 'chi_square',
+          request_body: { column_a: columnA, column_b: columnB },
+          summary: {
+            line: "χ²(1, N = 800) = 1.150, p = 0.354, Cramér's V = 0.040, consistent with chance.",
+            statistic:
+              "χ²(1, N = 800) = 1.150, p = 0.354, Cramér's V = 0.040, consistent with chance.",
+            table: [
+              { title: 'Observed', columns: ['A', 'B'], rows: [] },
+              { title: 'Expected counts', columns: ['A', 'B'], rows: [] },
+              { title: 'Column %', columns: ['A', 'B'], rows: [] },
+              { title: 'Adjusted residuals', columns: ['A', 'B'], rows: [] },
+            ],
+          },
+        },
+      ];
+      expect(outputTitle(results as never, results[0].summary.line, labels)).toBe(expected);
+      expect(outputTitle(results as never, results[0].summary.line, labels)).not.toMatch(
+        /Expected counts and \d+ more/i
+      );
+    }
+  );
+
   it('drops raw R from a footnote sentence', () => {
     const text = guardUserText(
       'Ledger is 50.0%. Attaching package: survey. Calls: svydesign.default. masked from package:graphics.'

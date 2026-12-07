@@ -250,32 +250,31 @@ export function AnalysisResult({
   }, [rCheck, runId]);
   const shownCheck = mark.kind || rCheck;
   const rawStatement = mark.statement || rStatement;
+  // The independent R run printed different figures (a different base, say). The
+  // figures stay behind a notice until the person chooses to look (TEN-192). A check
+  // that failed to run is not a mismatch and holds nothing back (TEN-40).
+  const figuresDiffer =
+    shownCheck === 'mismatch' ||
+    (shownCheck === 'not_verified' && mark.reason === 'figures_differ');
   const shownStatement =
-    guardUserText(rawStatement || '') ||
-    (shownCheck === 'mismatch' || shownCheck === 'not_verified' ? 'The check did not match.' : '');
+    guardUserText(rawStatement || '') || (figuresDiffer ? 'The check did not match.' : '');
   // "unknown" means R did not stamp this table. Do not put "Check not run" on the
   // footnote while a Checks fold may list explanatory notes (TEN-249).
   // Pending stays off the footnote once the reply has landed (TEN-245) — poll still
   // upgrades to "Checked in R" / mismatch when the verification finishes.
-  // The independent R run printed different figures (a different base, say). The
-  // figures stay behind a notice until the person chooses to look (TEN-192). A check
-  // that failed to run is not a mismatch and holds nothing back.
-  const figuresDiffer =
-    shownCheck === 'mismatch' ||
-    (shownCheck === 'not_verified' && mark.reason === 'figures_differ');
   const held = figuresDiffer && !showAnyway;
   const checkLabel =
     shownCheck === 'pending'
       ? ''
-      : shownCheck === 'mismatch' || shownCheck === 'not_verified'
+      : figuresDiffer
         ? 'R mismatch'
-        : shownCheck === 'unknown'
+        : shownCheck === 'unknown' || shownCheck === 'not_verified'
           ? ''
           : shownCheck
             ? 'Checked in R'
             : '';
   const checkDetail =
-    shownCheck === 'unknown' || shownCheck === 'pending'
+    shownCheck === 'unknown' || shownCheck === 'pending' || !figuresDiffer
       ? ''
       : shownStatement && shownStatement !== 'R check unavailable.'
         ? ` · ${shownStatement}`

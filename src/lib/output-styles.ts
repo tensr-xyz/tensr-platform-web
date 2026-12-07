@@ -663,8 +663,9 @@ export type ReportedMetric = { label: string; value: string };
 
 const STATISTIC_LABELS: Array<[RegExp, string]> = [
   [/^(?:t|t[- ]?(?:statistic|value))$/, 't'],
+  [/^rao[-–]?scott\s*f$/, 'Rao–Scott F'],
   [/^(?:f|f[- ]?(?:statistic|value))$/, 'F'],
-  [/^(?:chi[- ]?(?:square|squared)|χ²|x2)(?: statistic)?$/, 'χ²'],
+  [/^(?:chi[- ]?(?:square|squared)|χ²|x2|pearson\s*x?²?)(?: statistic)?$/, 'χ²'],
   [/^(?:u|u[- ]?statistic|mann[- ]?whitney u)$/, 'U'],
   [/^(?:z|z[- ]?(?:statistic|value|score))$/, 'z'],
   [/^(?:h|h[- ]?statistic|kruskal[- ]?wallis h)$/, 'H'],
@@ -778,6 +779,12 @@ export type WriteUpFigures = {
   };
   groups: WriteUpGroup[];
   weighted: boolean;
+  /** Weighted association: Rao–Scott F named alongside χ² (TEN-40). */
+  alongside?: {
+    symbol: string;
+    value: number;
+    df: number[];
+  };
   postHoc?: {
     method: string;
     /** Which rows the pairs were computed on; empty when the result does not say. */
@@ -845,6 +852,20 @@ export function parseWriteUp(value: unknown): WriteUpFigures | null {
       postHoc = { method: String(hoc.method || 'Post hoc'), basis, pairs };
     }
   }
+  let alongside: WriteUpFigures['alongside'];
+  const side = block.alongside as Record<string, unknown> | undefined;
+  if (side && typeof side === 'object' && typeof side.symbol === 'string') {
+    const sideValue = finiteOrNull(side.value);
+    if (sideValue !== null) {
+      alongside = {
+        symbol: side.symbol,
+        value: sideValue,
+        df: (Array.isArray(side.df) ? side.df : []).filter(
+          (item): item is number => typeof item === 'number' && Number.isFinite(item)
+        ),
+      };
+    }
+  }
   return {
     kind: block.kind === 'association' ? 'association' : 'comparison',
     test: typeof block.test === 'string' ? block.test : '',
@@ -862,6 +883,7 @@ export function parseWriteUp(value: unknown): WriteUpFigures | null {
     },
     groups,
     weighted: block.weighted === true,
+    alongside,
     postHoc,
   };
 }
@@ -917,7 +939,7 @@ export function writeUpSentence(
   const sym = (value: string) => symbolText(value, st, markup);
   const { statistic } = figures;
   const decimals = options.decimals;
-  const reported = resultsSentence(st, {
+  let reported = resultsSentence(st, {
     statistic: statistic.symbol,
     value: statistic.value,
     df: statistic.df,
@@ -927,6 +949,24 @@ export function writeUpSentence(
     decimals,
     markup,
   });
+  if (figures.alongside) {
+    const side = resultsSentence(st, {
+      statistic: figures.alongside.symbol,
+      value: figures.alongside.value,
+      df: figures.alongside.df,
+      p: statistic.p,
+      effects: [],
+      n: null,
+      decimals,
+      markup,
+    });
+    // Drop the repeated p from the alongside clause; χ² already carries p.
+    const sideStat = side
+      .replace(/,?\s*p\s*(?:[=<>]|<)\s*[^,]+/i, '')
+      .trim()
+      .replace(/,\s*$/, '');
+    if (sideStat) reported = `${reported.replace(/\.$/, '')}; ${sideStat}`;
+  }
   const differs = statistic.p < 0.05;
   const outcome = text(midSentence(figures.outcome));
   const grouping = text(midSentence(figures.grouping));
