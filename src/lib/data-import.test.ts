@@ -1,12 +1,14 @@
 import {
   OTHER_PLACES,
   driveProviderFor,
+  enteredTableProblem,
   linkProblem,
   pasteProblem,
   pastedShape,
   pastedSummary,
 } from './data-import';
 import { sourceFileNote, type SourceFile } from '@/components/flow/sources-screen';
+import { ACCEPTED_UPLOAD_SHORT_LABEL } from './accepted-upload-types';
 
 describe('driveProviderFor', () => {
   it.each([
@@ -74,11 +76,36 @@ describe('pasted data', () => {
 });
 
 describe('other places', () => {
-  it('lists the four places in the design, with only the database held back', () => {
-    expect(OTHER_PLACES.map(place => place.id)).toEqual(['drive', 'url', 'database', 'paste']);
+  it('lists drive, url, database, paste and paste-or-enter-a-table; only database is held back', () => {
+    expect(OTHER_PLACES.map(place => place.id)).toEqual([
+      'drive',
+      'url',
+      'database',
+      'paste',
+      'entered_table',
+    ]);
     expect(OTHER_PLACES.filter(place => !place.available).map(place => place.id)).toEqual([
       'database',
     ]);
+    expect(OTHER_PLACES.find(place => place.id === 'entered_table')?.label).toMatch(/table/i);
+  });
+
+  it('says Excel tables can come in as tables on the drop zone line', () => {
+    expect(ACCEPTED_UPLOAD_SHORT_LABEL).toContain('Excel tables can come in as tables');
+  });
+});
+
+describe('entered table paste', () => {
+  it.each([
+    ['', false, 'Paste a finished table'],
+    ['Brand\tTotal', false, 'at least one row'],
+    ['Brand\nAlpha', false, 'row labels'],
+    ['Brand\tTotal\nAlpha\t40', false, ''],
+    ['anything', true, ''],
+  ])('text %j file=%s', (text, hasFile, fragment) => {
+    const problem = enteredTableProblem(text, hasFile);
+    if (!fragment) expect(problem).toBe('');
+    else expect(problem).toContain(fragment);
   });
 });
 
@@ -95,6 +122,15 @@ describe('sourceFileNote for imported files', () => {
       lineage_label: 'Pasted data',
     };
     expect(sourceFileNote(file)).toBe('Pasted data');
+  });
+
+  it('shows Entered table for a finished-table import', () => {
+    const file: SourceFile = {
+      id: '2b',
+      producing_operation: 'entered_table',
+      lineage_label: 'Entered table',
+    };
+    expect(sourceFileNote(file)).toBe('Entered table');
   });
 
   it('keeps Raw upload for an ordinary file', () => {

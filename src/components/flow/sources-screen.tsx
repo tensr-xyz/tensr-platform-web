@@ -287,7 +287,12 @@ export function sourceFileNote(file: SourceFile): string {
   const connector = file.survey_connector;
   if (connector?.label) return connector.label;
   if (file.linked_source?.label) return file.linked_source.label;
-  if (file.lineage_label && file.producing_operation === 'upload') return file.lineage_label;
+  if (
+    file.lineage_label &&
+    (file.producing_operation === 'upload' || file.producing_operation === 'entered_table')
+  ) {
+    return file.lineage_label;
+  }
   const fromOperation = SURVEY_PLATFORM_CHIPS.find(id => file.producing_operation === `${id}_pull`);
   const platform = connector?.platform || fromOperation;
   if (platform) {

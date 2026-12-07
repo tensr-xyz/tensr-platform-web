@@ -1,12 +1,14 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
 import {
   driveProviderFor,
+  enteredTableProblem,
+  importEnteredTable,
   importFromLink,
   importPastedData,
   importScope,
@@ -16,8 +18,22 @@ import {
   type OtherPlaceId,
 } from '@/lib/data-import';
 import type { PlatformPullResult } from '@/lib/survey-connectors';
+import './other-places-panel.css';
 
-/** The form under "Other places" in Add data (Paper 10c): a link, a cloud drive, or pasted rows. */
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      const comma = result.indexOf(',');
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.onerror = () => reject(new Error('Could not read that file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+/** The form under "Other places" in Add data (Paper 10c / TEN-160). */
 export function OtherPlacesPanel({
   place,
   onImported,
@@ -32,8 +48,11 @@ export function OtherPlacesPanel({
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [excelName, setExcelName] = useState('');
+  const [excelBase64, setExcelBase64] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
 
-  const provider = place === 'paste' ? '' : driveProviderFor(link);
+  const provider = place === 'paste' || place === 'entered_table' ? '' : driveProviderFor(link);
 
   const run = async () => {
     const token = getStytchBearerForTensrApi();
@@ -41,18 +60,36 @@ export function OtherPlacesPanel({
       setError('Sign in again to add data.');
       return;
     }
-    const problem = place === 'paste' ? pasteProblem(text) : linkProblem(link);
-    if (problem) {
-      setError(problem);
-      return;
+    if (place === 'entered_table') {
+      const problem = enteredTableProblem(text, Boolean(excelBase64));
+      if (problem) {
+        setError(problem);
+        return;
+      }
+    } else {
+      const problem = place === 'paste' ? pasteProblem(text) : linkProblem(link);
+      if (problem) {
+        setError(problem);
+        return;
+      }
     }
     setBusy(true);
     setError('');
     try {
-      const result =
-        place === 'paste'
-          ? await importPastedData(token, { text, name, scope: importScope() })
-          : await importFromLink(token, { url: link, scope: importScope() });
+      let result: PlatformPullResult;
+      if (place === 'entered_table') {
+        result = await importEnteredTable(token, {
+          text: excelBase64 ? undefined : text,
+          name,
+          filename: excelName || undefined,
+          contentBase64: excelBase64 || undefined,
+          scope: importScope(),
+        });
+      } else if (place === 'paste') {
+        result = await importPastedData(token, { text, name, scope: importScope() });
+      } else {
+        result = await importFromLink(token, { url: link, scope: importScope() });
+      }
       await onImported(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The data did not come in.');
@@ -63,12 +100,90 @@ export function OtherPlacesPanel({
 
   return (
     <div className="sources-surveys sources-other-panel">
-      {place === 'paste' ? (
+      {place === 'entered_table' ? (
+        <>
+          <strong>Paste or enter a table</strong>
+          <span className="flow-muted">
+            Already counted numbers — a crosstab, a topline, or a small grid. This becomes a table
+            in Tables, not a file of respondent rows. Paste from Excel, or choose an .xlsx / .xls
+            file.
+          </span>
+          <Input
+            value={name}
+            onChange={event => setName(event.target.value)}
+            aria-label="Name for this table"
+            placeholder="Name (optional)"
+          />
+          <Textarea
+            value={text}
+            onChange={event => {
+              setText(event.target.value);
+              if (event.target.value.trim()) {
+                setExcelName('');
+                setExcelBase64('');
+              }
+            }}
+            aria-label="Pasted table"
+            placeholder={'Brand\tTotal\tNorth\nAlpha\t40%\t42%\nBeta\t60%\t58%'}
+            rows={7}
+            disabled={Boolean(excelBase64)}
+          />
+          {pastedSummary(text) && !excelBase64 ? (
+            <span className="flow-muted">{pastedSummary(text)}</span>
+          ) : null}
+          <div className="other-places-excel-row">
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+              className="other-places-excel-input"
+              aria-label="Excel file that is already a table"
+              onChange={event => {
+                const file = event.target.files?.[0];
+                if (!file) return;
+                void fileToBase64(file)
+                  .then(encoded => {
+                    setExcelName(file.name);
+                    setExcelBase64(encoded);
+                    setText('');
+                    setError('');
+                  })
+                  .catch(err => {
+                    setError(err instanceof Error ? err.message : 'Could not read that file.');
+                  });
+              }}
+            />
+            <Button className="flow-btn" type="button" onClick={() => fileRef.current?.click()}>
+              Choose Excel…
+            </Button>
+            {excelName ? (
+              <span className="flow-muted other-places-excel-name" title={excelName}>
+                {excelName}
+              </span>
+            ) : (
+              <span className="flow-muted">.xlsx or .xls with the finished numbers</span>
+            )}
+            {excelName ? (
+              <Button
+                className="flow-btn"
+                type="button"
+                onClick={() => {
+                  setExcelName('');
+                  setExcelBase64('');
+                  if (fileRef.current) fileRef.current.value = '';
+                }}
+              >
+                Clear file
+              </Button>
+            ) : null}
+          </div>
+        </>
+      ) : place === 'paste' ? (
         <>
           <strong>Paste or type data</strong>
           <span className="flow-muted">
-            One row per line, the first row is the column names. Copy straight from Excel or type it
-            in.
+            One row per respondent, the first row is the column names. Copy straight from Excel or
+            type it in. For a finished crosstab, use Paste or enter a table instead.
           </span>
           <Input
             value={name}
@@ -117,10 +232,20 @@ export function OtherPlacesPanel({
           disabled={busy}
           onClick={() => void run()}
         >
-          {busy ? 'Adding…' : place === 'paste' ? 'Add data' : 'Import file'}
+          {busy
+            ? 'Adding…'
+            : place === 'entered_table'
+              ? 'Add table'
+              : place === 'paste'
+                ? 'Add data'
+                : 'Import file'}
         </Button>
       </div>
-      {error ? <p className="flow-error">{error}</p> : null}
+      {error ? (
+        <p className="flow-muted" role="alert">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }
