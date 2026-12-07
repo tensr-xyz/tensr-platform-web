@@ -8,7 +8,8 @@
 import { isBaseChartLabel } from '@/components/flow/run-document';
 import type { BannerBookLike } from '@/lib/table-presentation';
 
-const PERCENT_TEXT = /^[-+]?\d[\d,]*(?:\.\d+)?\s*%$/;
+/** Percent with optional trailing significance letters ("69.2% BCDEF", "45.7%\u00a0b"). */
+const PERCENT_TEXT = /^[-+]?\d[\d,]*(?:\.\d+)?\s*%(?:[\s\u00a0]+[A-Za-z]+)?$/;
 const NUMBER_TEXT = /^[-+]?\d[\d,]*(?:\.\d+)?$/;
 
 function slug(text: string): string {
@@ -30,7 +31,12 @@ function uniqueId(base: string, taken: Set<string>): string {
 }
 
 function parseNumber(text: string): number | null {
-  const value = Number(text.replace(/[,%\s]/g, ''));
+  // Drop trailing significance letters before reading the figure.
+  const cleaned = text
+    .trim()
+    .replace(/(?:[\s\u00a0]+)[A-Za-z]+$/, '')
+    .trim();
+  const value = Number(cleaned.replace(/[,%\s]/g, ''));
   return Number.isFinite(value) ? value : null;
 }
 

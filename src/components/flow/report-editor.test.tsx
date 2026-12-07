@@ -823,6 +823,96 @@ describe('ReportEditor formatting', () => {
     }
   );
 
+  it.each([
+    {
+      name: 'long letter cluster on Total with null percent',
+      baked: '69.2% BCDEFGHIJKL',
+      after: /69%\s*BCDEFGHIJKL/,
+      forbid: /69\.2/,
+    },
+    {
+      name: 'lowercase letter baked into mid-column text',
+      baked: '45.7%\u00a0b',
+      after: /45%\s*b/,
+      forbid: /45\.7/,
+    },
+    {
+      name: 'plain percent text with no letters still truncates',
+      baked: '43.2%',
+      after: /^43%$/,
+      forbid: /43\.2/,
+    },
+  ])(
+    'Hide decimals on an FT-shaped saved page truncates baked lettered cells ($name)',
+    async ({ baked, after, forbid }) => {
+      // Failed before the fix: lettered cells whose book only carries display text
+      // (percent null) kept their decimals on the live page grid (QA 7 Dec 20:25).
+      const banners = Array.from({ length: 13 }, (_, i) => ({
+        id: i === 0 ? 'total' : `c${i}`,
+        label:
+          i === 0 ? 'Total' : `Country ${i} · long category label that wraps on a dense banner`,
+      }));
+      mockedFlowJson.mockImplementation(
+        async (path: string, init?: { method?: string; body?: string }) => {
+          if (String(path).includes('/tables/spec-live')) {
+            return {
+              ok: true,
+              title: 'Frequency Table: FT × country',
+              base_label: 'Base: all respondents (2,400)',
+              weight: { weight_aware: true, weighted_n: 2400, unweighted_n: 2400 },
+              significance_display: 'column_letters',
+              significance_alpha: 0.05,
+              letters: [],
+              banner_columns: banners,
+              rows: [
+                {
+                  id: 'agree',
+                  label: 'Agree strongly with the statement about the brand',
+                  cells: banners.map((col, i) => ({
+                    banner_id: col.id,
+                    // Live API/analysis books often bake the shown string (with letters)
+                    // and leave percent empty on lettered cells.
+                    text: i === 0 ? baked : i === 1 && baked.includes('b') ? baked : `${40 + i}.4%`,
+                    percent: null,
+                    unweighted_n: 180 + i,
+                  })),
+                },
+              ],
+            };
+          }
+          if (
+            String(path).includes('/report/document') &&
+            (!init?.method || init.method === 'GET')
+          ) {
+            const doc = JSON.parse(JSON.stringify(defaultDocument));
+            const table = doc.document.pages[0].objects.find(
+              (obj: { kind?: string }) => obj.kind === 'table'
+            );
+            table.frame = { x: 0.06, y: 0.22, w: 0.88, h: 0.55 };
+            table.table_rules = [{ type: 'hide_decimals', places: 0, enabled: true }];
+            return doc;
+          }
+          return defaultFlowJson(path, init);
+        }
+      );
+      renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+      await waitFor(() => {
+        const cells = Array.from(document.querySelectorAll('td[data-value="true"]')).map(
+          node => node.textContent || ''
+        );
+        expect(cells.length).toBeGreaterThan(0);
+        expect(cells.some(text => after.test(text))).toBe(true);
+        expect(cells.some(text => forbid.test(text))).toBe(false);
+      });
+      const letterCell = Array.from(document.querySelectorAll('td[data-value="true"]')).find(node =>
+        /[A-Za-z]/.test(node.textContent || '')
+      );
+      if (letterCell) {
+        expect(letterCell.scrollWidth).toBeLessThanOrEqual(letterCell.clientWidth + 1);
+      }
+    }
+  );
+
   it('lists saved tables as the source of a table', async () => {
     renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
     fireEvent.click(await screen.findByText('62%'));

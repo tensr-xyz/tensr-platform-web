@@ -235,6 +235,52 @@ describe('canvasGridForTableObject cell formats', () => {
       expect(cell.text).toBe(expected);
     }
   );
+
+  it.each([
+    {
+      name: 'long letter cluster with percent missing',
+      text: '69.2% BCDEFGHIJKL',
+      expected: '69% BCDEFGHIJKL',
+    },
+    {
+      name: 'nbsp-joined lowercase letter with percent missing',
+      text: '45.7%\u00a0b',
+      expected: '45%\u00a0b',
+    },
+    {
+      name: 'plain baked percent with percent missing',
+      text: '43.2%',
+      expected: '43%',
+    },
+  ])(
+    'hide decimals reads the figure from baked cell text when percent is null ($name)',
+    ({ text, expected }) => {
+      // Failed before the fix: cellStat ignored lettered display text, so hide_decimals
+      // never wrote a style and the page kept 69.2% BCDEFGHIJKL.
+      const data = book(['total', 'a', 'b'], [{ id: 'r1', label: 'One', shares: [0, 0, 0] }], {
+        significance_display: 'column_letters',
+        letters: [],
+      });
+      for (const row of data.rows as Array<{ cells: Array<Record<string, unknown>> }>) {
+        for (const cell of row.cells) {
+          if (String(cell.banner_id) === 'total') {
+            cell.percent = null;
+            cell.text = text;
+          } else {
+            cell.percent = null;
+            cell.text = '37.1%';
+          }
+        }
+      }
+      const grid = canvasGridForTableObject(
+        data,
+        obj({ rules: [{ type: 'hide_decimals', places: 0 }] })
+      );
+      const body = grid.rows.find(row => row.id === 'r1')!;
+      expect(body.cells.find(item => item.columnId === 'total')!.text).toBe(expected);
+      expect(body.cells.find(item => item.columnId === 'a')!.text).toBe('37%');
+    }
+  );
 });
 
 describe('canvasGridForTableObject row edits', () => {
