@@ -126,6 +126,11 @@ import {
   invalidateReportDocument,
   projectQueryKeys,
 } from '@/lib/project-query-cache';
+import {
+  SURVEY_PASS_LIVE_REFETCH_MS,
+  isSurveyPassLive,
+  subscribeSurveyPassLive,
+} from '@/lib/survey-pass-live';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   currentExportDatasetId,
@@ -6402,12 +6407,21 @@ function ReportScreen({
     ready
   );
   const reportFileKey = reportLoadKey ?? '';
+  // While Analyse this survey is running, Banner book / Key findings refill from the
+  // live list — tables land as they are built, not only when the job ends (TEN-130 C3).
+  const surveyPassLive = useSyncExternalStore(
+    subscribeSurveyPassLive,
+    isSurveyPassLive,
+    () => false
+  );
+  const liveRefetch = surveyPassLive ? SURVEY_PASS_LIVE_REFETCH_MS : false;
   const overviewQuery = useProjectOverview(
     projectId,
     reportFileKey,
-    Boolean(datasetId && reportLoadKey !== null)
+    Boolean(datasetId && reportLoadKey !== null),
+    { refetchInterval: liveRefetch }
   );
-  const bannerReportDocument = useReportDocument(datasetId);
+  const bannerReportDocument = useReportDocument(datasetId, { refetchInterval: liveRefetch });
   // The Banner book card counts what Download builds: every table the report
   // shows (saved, key findings, Report pages), one current copy of each title.
   const savedTotal = useMemo(() => {
