@@ -3,7 +3,7 @@ import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import { chartsFromToolPayloads } from '@/lib/flow-result-charts';
 import type { DuplicationPanelData } from '@/components/flow/duplication-panel';
 import type { StandoutPanelData } from '@/components/flow/standout-stats-panel';
-import { cleanPersonLabel } from '@/lib/flow-columns';
+import { cleanPersonLabel, plainCompoundPersonLabel } from '@/lib/flow-columns';
 import {
   bannerHeading,
   formatProjectedThousands,
@@ -1221,6 +1221,8 @@ function isTotalBannerLeaf(column: { id?: unknown; label?: unknown }): boolean {
  * keep the leaf label on those extra columns.
  */
 function bannerBookTable(record: Record<string, unknown>): RunTable | null {
+  // Incomplete-audience retries marked superseded must not become a second grid (TEN-276 C4).
+  if (record.superseded === true) return null;
   const columns = Array.isArray(record.banner_columns)
     ? record.banner_columns.filter(
         (column): column is Record<string, unknown> =>
@@ -1858,10 +1860,13 @@ const SIDE_CAR_PROCEDURES = new Set([
 
 /** A funnel or crosstab card does not keep the frequency tables that ran beside it.
  *  A frequency (or other analysis) card likewise drops a sidecar quality-scan
- *  Changes table — those before/after rows are not the ask (TEN-253). */
+ *  Changes table — those before/after rows are not the ask (TEN-253).
+ *  Superseded retry banners (incomplete audience replaced on the same turn) stay
+ *  off the card (TEN-276 C4). */
 function focusRun(results: unknown): unknown {
   if (!Array.isArray(results)) return results;
-  const names = results.map(procedureOfRecord);
+  const live = results.filter(item => !isSupersededRecord(item));
+  const names = live.map(procedureOfRecord);
   const drop = new Set<string>();
   if (
     names.includes('brand_duplication') ||
@@ -1880,8 +1885,25 @@ function focusRun(results: unknown): unknown {
   if (hasPrimary && names.includes('data_quality_scan')) {
     drop.add('data_quality_scan');
   }
-  if (!drop.size) return results;
-  return results.filter(item => !drop.has(procedureOfRecord(item)));
+  if (!drop.size) return live;
+  return live.filter(item => !drop.has(procedureOfRecord(item)));
+}
+
+function isSupersededRecord(value: unknown): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const record = value as { superseded?: unknown; result?: unknown };
+  if (record.superseded === true) return true;
+  const nested = record.result;
+  if (!nested || typeof nested !== 'object' || Array.isArray(nested)) return false;
+  const inner = nested as { superseded?: unknown; result?: unknown };
+  if (inner.superseded === true) return true;
+  const book = inner.result;
+  return Boolean(
+    book &&
+    typeof book === 'object' &&
+    !Array.isArray(book) &&
+    (book as { superseded?: unknown }).superseded === true
+  );
 }
 
 export function resultViewFromToolResults(results: unknown): ResultView {
@@ -2067,6 +2089,7 @@ export function resultViewFromToolResults(results: unknown): ResultView {
       for (const item of value) visit(item, depth + 1, inDescriptives);
       return;
     }
+    if (isSupersededRecord(value)) return;
     const record = value as Record<string, unknown>;
     takeSample(record, sample);
     const descriptives =
@@ -2257,21 +2280,22 @@ export function resultViewFromToolResults(results: unknown): ResultView {
     // earlier turn that was stamped on but not applied (TEN-40).
     const labelledFilter = cell(record.filter_text);
     if (filterWasApplied(record)) {
-      if (labelledFilter) view.filter = labelledFilter;
+      if (labelledFilter) view.filter = plainCompoundPersonLabel(labelledFilter) || labelledFilter;
       else if (!view.filter) {
         const named = filterText(
           record.filter_ref ?? record.filter ?? record.filters ?? record.row_filters
         );
-        if (named) view.filter = named;
+        if (named) view.filter = plainCompoundPersonLabel(named) || named;
       }
     } else if (labelledFilter && view.filter) {
       // Nested book often carries the labelled filter_text after the parent
       // already recorded that filters ran — prefer the labels.
-      view.filter = labelledFilter;
+      view.filter = plainCompoundPersonLabel(labelledFilter) || labelledFilter;
     }
     if (!view.audience && audienceWasUsed(record)) {
       const audience = cell(record.audience_label);
-      if (audience) view.audience = audience;
+      // Footer Audience must match the table: plain words, every OR side (TEN-276 C2).
+      if (audience) view.audience = plainCompoundPersonLabel(audience) || audience;
     }
     if (!view.audienceDefinition) {
       const definition = cell(record.audience_description || record.audience_definition);
@@ -2643,10 +2667,13 @@ export function resultFootnote(
   test: string,
   columns: ColumnLabels[] = []
 ): string {
-  const rawFilter = labelFilter(view.filter, columns);
+  const audience = plainCompoundPersonLabel(view.audience) || view.audience;
+  const rawFilter =
+    plainCompoundPersonLabel(labelFilter(view.filter, columns)) ||
+    labelFilter(view.filter, columns);
   // Audience already names the subset — do not restate its filter clauses (TEN-242).
   const filter =
-    view.audience && filterRestatesAudience(rawFilter, view.audience, view.audienceDefinition)
+    audience && filterRestatesAudience(rawFilter, audience, view.audienceDefinition)
       ? ''
       : rawFilter;
   const detail = detailWithWeightLabel(view.baseDetail || '', view.weight || '', columns);
@@ -2663,8 +2690,8 @@ export function resultFootnote(
       : '';
   const parts = [
     detail ? '' : base.trim() || view.base,
-    view.audience
-      ? `Audience: ${view.audience}${view.audienceDefinition ? ` — ${view.audienceDefinition}` : ''}`
+    audience
+      ? `Audience: ${audience}${view.audienceDefinition ? ` — ${view.audienceDefinition}` : ''}`
       : '',
     view.wave ? `Wave: ${view.wave}` : '',
     view.source ? `Source: ${view.source}` : '',
