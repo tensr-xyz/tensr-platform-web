@@ -468,35 +468,50 @@ describe('prefetchReportTableBooks', () => {
     [5, 2, 3],
     [20, 0, 12],
   ])(
-    'opens %i tables (%i stale) in one call of %i, then seeds the cache',
+    'GETs %i live books (%i stale skipped) up to %i, never via tables/open',
     async (n, stale, sent) => {
       const client = makeClient();
       client.setQueryData(projectQueryKeys.overview('p', 'dA'), overview(n, stale));
-      mockFlowJson.mockImplementation((async (_path: string, init?: { body?: string }) => ({
-        tables: (JSON.parse(init?.body || '{}').tables as { spec_id: string }[]).map(item => ({
-          ok: true,
-          spec_id: item.spec_id,
-          book: { id: item.spec_id },
-        })),
-      })) as never);
+      mockFlowJson.mockImplementation((async (path: string) => {
+        const match = String(path).match(/\/tables\/([^/?]+)$/);
+        return { id: match?.[1] || 'unknown' };
+      }) as never);
       await prefetchReportTableBooks(client, 'p', 'dA', 'dA');
-      expect(mockFlowJson).toHaveBeenCalledTimes(1);
-      const sentTables = JSON.parse(
-        (mockFlowJson.mock.calls[0][1] as { body: string }).body
-      ).tables;
-      expect(sentTables).toHaveLength(sent);
+      const openCalls = mockFlowJson.mock.calls.filter(call =>
+        String(call[0]).includes('/tables/open')
+      );
+      expect(openCalls).toHaveLength(0);
+      const bookCalls = mockFlowJson.mock.calls.filter(call =>
+        /\/datasets\/[^/]+\/tables\/[^/?]+$/.test(String(call[0]))
+      );
+      expect(bookCalls).toHaveLength(sent);
       expect(client.getQueryData(projectQueryKeys.tableBook('dA', `s${stale}`))).toEqual({
         id: `s${stale}`,
       });
-      // a second hover finds them cached and sends nothing for those
+      // a second hover only fetches what the first pass left uncached
       mockFlowJson.mockClear();
       await prefetchReportTableBooks(client, 'p', 'dA', 'dA');
-      expect(mockFlowJson).toHaveBeenCalledTimes(n - stale > sent ? 1 : 0);
+      const remaining = Math.max(0, n - stale - sent);
+      expect(mockFlowJson).toHaveBeenCalledTimes(Math.min(12, remaining));
     }
   );
 
   it('does nothing before the overview is cached', async () => {
     await prefetchReportTableBooks(makeClient(), 'p', 'dA', 'dA');
     expect(mockFlowJson).not.toHaveBeenCalled();
+  });
+
+  it('caps a large live set (40+) at the prefetch limit without tables/open', async () => {
+    const client = makeClient();
+    client.setQueryData(projectQueryKeys.overview('p', 'dA,dB,dC'), overview(48, 0));
+    mockFlowJson.mockImplementation((async (path: string) => {
+      const match = String(path).match(/\/tables\/([^/?]+)$/);
+      return { id: match?.[1] || 'unknown', rows: 10_000 };
+    }) as never);
+    await prefetchReportTableBooks(client, 'p', 'dA,dB,dC', 'dA');
+    expect(mockFlowJson.mock.calls.some(call => String(call[0]).includes('/tables/open'))).toBe(
+      false
+    );
+    expect(mockFlowJson).toHaveBeenCalledTimes(12);
   });
 });
