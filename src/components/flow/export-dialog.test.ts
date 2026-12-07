@@ -3,6 +3,8 @@ import {
   bannerBookFromTables,
   bannerBookMembershipIds,
   DEFAULT_EXCEL_OPTIONS,
+  EXCEL_LAYOUT_CHOICES,
+  EXCEL_TABLE_STYLE_CHOICES,
   deckBatchPayload,
   deckBodyFromReport,
   deckButtonLabel,
@@ -843,6 +845,7 @@ describe('Excel export options', () => {
       hide_net_sum_rows: false,
       significance_letters: true,
       repeat_headings: true,
+      table_style: 'TableStyleMedium2',
     });
     expect(
       excelOptionsPayload({
@@ -851,6 +854,7 @@ describe('Excel export options', () => {
         hideNetSumRows: true,
         significanceLetters: false,
         repeatHeadings: false,
+        tableStyle: '',
       })
     ).toEqual({
       contents: false,
@@ -858,7 +862,52 @@ describe('Excel export options', () => {
       hide_net_sum_rows: true,
       significance_letters: false,
       repeat_headings: false,
+      table_style: '',
     });
+  });
+
+  it.each([
+    {
+      name: 'brand preference scorecard',
+      layout: 'scorecard' as const,
+      style: 'TableStyleMedium9' as const,
+    },
+    {
+      name: 'reach grid with no table look',
+      layout: 'scorecard' as const,
+      style: '' as const,
+    },
+    {
+      name: 'satisfaction sheet per table with dark style',
+      layout: 'sheet_per_table' as const,
+      style: 'TableStyleDark2' as const,
+    },
+  ])('posts scorecard layout and table style ($name)', async ({ layout, style }) => {
+    flowJson.mockReset();
+    flowJson
+      .mockResolvedValueOnce({
+        has_document: true,
+        document: {
+          pages: [page('p1', 'Reach', 'Insights', 'spec-1')],
+        },
+      })
+      .mockResolvedValueOnce({ book: { id: 'book-1' } })
+      .mockResolvedValueOnce({ status: 'complete', export_id: 'exp-1', filename: 'b.xlsx' });
+    await bannerBookFromTables('ds-1', 'b', {
+      excel: { ...DEFAULT_EXCEL_OPTIONS, layout, tableStyle: style },
+    });
+    const call = flowJson.mock.calls.find(args =>
+      String(args[0]).endsWith('/banner-books/book-1/export.xlsx')
+    );
+    const sent = JSON.parse(String((call?.[1] as { body: string }).body));
+    expect(sent.excel_options.layout).toBe(layout);
+    expect(sent.excel_options.table_style).toBe(style);
+  });
+
+  it('lists Scorecard among Excel layout choices (Paper TEN-138)', () => {
+    expect(EXCEL_LAYOUT_CHOICES.map(item => item.id)).toContain('scorecard');
+    expect(EXCEL_LAYOUT_CHOICES.find(item => item.id === 'scorecard')?.label).toBe('Scorecard');
+    expect(EXCEL_TABLE_STYLE_CHOICES.some(item => item.value === 'TableStyleMedium2')).toBe(true);
   });
 
   it('sends sections only for the sheet-per-section layout', () => {

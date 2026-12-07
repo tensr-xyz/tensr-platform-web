@@ -734,15 +734,26 @@ export async function everySavedTableSpecIds(
   return (await everySavedTableRefs(datasetId, projectId, known)).map(ref => ref.spec_id);
 }
 
-export type ExcelLayout = 'sheet_per_table' | 'sheet_per_section' | 'one_sheet';
+export type ExcelLayout = 'sheet_per_table' | 'sheet_per_section' | 'one_sheet' | 'scorecard';
 
-/** Excel choices on Report → Export (contents page, layout, rows, letters, headings). */
+/** Excel table looks the banner-book writer recognises (Q002 / Paper TEN-138). */
+export type ExcelTableStyleId =
+  | ''
+  | 'TableStyleMedium2'
+  | 'TableStyleMedium7'
+  | 'TableStyleMedium9'
+  | 'TableStyleLight1'
+  | 'TableStyleLight9'
+  | 'TableStyleDark2';
+
+/** Excel choices on Report → Export (contents, layout, scorecard, style, rows, letters). */
 export type ExcelExportOptions = {
   contents: boolean;
   layout: ExcelLayout;
   hideNetSumRows: boolean;
   significanceLetters: boolean;
   repeatHeadings: boolean;
+  tableStyle: ExcelTableStyleId;
 };
 
 export const DEFAULT_EXCEL_OPTIONS: ExcelExportOptions = {
@@ -751,12 +762,24 @@ export const DEFAULT_EXCEL_OPTIONS: ExcelExportOptions = {
   hideNetSumRows: false,
   significanceLetters: true,
   repeatHeadings: true,
+  tableStyle: 'TableStyleMedium2',
 };
 
 export const EXCEL_LAYOUT_CHOICES: { id: ExcelLayout; label: string }[] = [
   { id: 'sheet_per_table', label: 'Sheet per table' },
   { id: 'sheet_per_section', label: 'Sheet per section' },
   { id: 'one_sheet', label: 'One sheet' },
+  { id: 'scorecard', label: 'Scorecard' },
+];
+
+export const EXCEL_TABLE_STYLE_CHOICES: { value: ExcelTableStyleId; label: string }[] = [
+  { value: 'TableStyleMedium2', label: 'Medium 2' },
+  { value: 'TableStyleMedium7', label: 'Medium 7' },
+  { value: 'TableStyleMedium9', label: 'Medium 9' },
+  { value: 'TableStyleLight1', label: 'Light 1' },
+  { value: 'TableStyleLight9', label: 'Light 9' },
+  { value: 'TableStyleDark2', label: 'Dark 2' },
+  { value: '', label: 'None' },
 ];
 
 /** Report page groups as Excel sections: the page's own section, else its picker group. */
@@ -805,6 +828,7 @@ export function excelOptionsPayload(
     hide_net_sum_rows: options.hideNetSumRows,
     significance_letters: options.significanceLetters,
     repeat_headings: options.repeatHeadings,
+    table_style: options.tableStyle || '',
     ...(options.layout === 'sheet_per_section' ? { sections } : {}),
   };
 }
@@ -1564,6 +1588,27 @@ export function ExportDialog({
                           </Button>
                         ))}
                       </div>
+                      {excel.layout === 'scorecard' ? (
+                        <p className="xr-deck-note" data-testid="export-excel-scorecard-hint">
+                          Scorecard puts every cell on one sheet with a stable key so a client
+                          workbook can link with formulas.
+                        </p>
+                      ) : null}
+                      <label className="xp-field" data-testid="export-excel-table-style">
+                        <span>Table style</span>
+                        <ChoiceSelect
+                          aria-label="Excel table style"
+                          className="flow-input"
+                          value={excel.tableStyle}
+                          onValueChange={value =>
+                            setExcel(current => ({
+                              ...current,
+                              tableStyle: value as ExcelTableStyleId,
+                            }))
+                          }
+                          options={EXCEL_TABLE_STYLE_CHOICES}
+                        />
+                      </label>
                     </>
                   ) : (
                     <>
