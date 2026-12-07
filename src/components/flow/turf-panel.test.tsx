@@ -18,9 +18,15 @@ function tables(options: {
   frequency: string;
   size: number;
   steps: Array<[string, string, string]>;
+  itemNoun?: string;
+  frequencySentence?: string;
   runners?: boolean;
 }): RunTable[] {
   const items = options.steps.map(step => step[0]);
+  const noun = options.itemNoun ?? 'item';
+  const sentence =
+    options.frequencySentence ??
+    `On average, people who use either ${noun} use ${options.frequency} of the two.`;
   const out: RunTable[] = [
     {
       title: 'Reach and frequency',
@@ -29,6 +35,8 @@ function tables(options: {
         ['Reach', options.reach],
         ['Mean frequency', options.frequency],
         ['Portfolio size', String(options.size)],
+        ['Item noun', noun],
+        ['Frequency sentence', sentence],
       ],
     },
     {
@@ -61,37 +69,46 @@ function tables(options: {
 
 const CASES = [
   {
-    name: 'two titles, weighted decimals',
+    name: 'two brands, awareness',
     input: {
-      reach: '83.0%',
-      frequency: '1.145',
+      reach: '88.2%',
+      frequency: '1.295',
       size: 2,
+      itemNoun: 'brand',
+      frequencySentence: 'On average, people who know either brand know 1.3 of the two.',
       steps: [
-        ['Alpha', '59.5%', '59.5%'],
-        ['Beta', '83.0%', '23.5%'],
+        ['North Roast', '61.0%', '61.0%'],
+        ['South Blend', '88.2%', '27.2%'],
       ] as Array<[string, string, string]>,
     },
   },
   {
-    name: 'three titles, small shares',
+    name: 'three titles, readership',
     input: {
-      reach: '12.4%',
-      frequency: '0.140',
+      reach: '46.0%',
+      frequency: '0.600',
       size: 3,
+      itemNoun: 'title',
+      frequencySentence: 'On average, people who read any of these titles read 0.6 of the three.',
       steps: [
-        ['Gamma', '7.0%', '7.0%'],
-        ['Delta', '10.1%', '3.1%'],
-        ['Epsilon', '12.4%', '2.3%'],
+        ['Global Ledger', '28.0%', '28.0%'],
+        ['Capital Daily', '40.0%', '12.0%'],
+        ['Markets Journal', '46.0%', '6.0%'],
       ] as Array<[string, string, string]>,
     },
   },
   {
-    name: 'single title, 100% reach',
+    name: 'two products, purchase',
     input: {
-      reach: '100.0%',
-      frequency: '1.000',
-      size: 1,
-      steps: [['Zeta', '100.0%', '100.0%']] as Array<[string, string, string]>,
+      reach: '71.0%',
+      frequency: '1.420',
+      size: 2,
+      itemNoun: 'product',
+      frequencySentence: 'On average, people who buy either product buy 1.4 of the two.',
+      steps: [
+        ['Alpha Kit', '48.0%', '48.0%'],
+        ['Beta Pack', '71.0%', '23.0%'],
+      ] as Array<[string, string, string]>,
     },
   },
 ];
@@ -102,10 +119,37 @@ describe('turfPanelFromTables', () => {
     expect(panel).not.toBeNull();
     expect(panel?.reachText).toBe(input.reach);
     expect(panel?.frequencyText).toBe(input.frequency);
+    expect(panel?.frequencySentence).toBe(input.frequencySentence);
+    expect(panel?.itemNoun).toBe(input.itemNoun);
     expect(panel?.size).toBe(input.size);
     expect(panel?.items).toEqual(input.steps.map(step => step[0]));
     expect(panel?.steps.map(step => step.label)).toEqual(input.steps.map(step => step[0]));
     expect(panel?.steps.map(step => step.reachText)).toEqual(input.steps.map(step => step[1]));
+  });
+
+  it('defaults the noun to item when the API omits it', () => {
+    const panel = turfPanelFromTables(
+      tables({
+        reach: '40.0%',
+        frequency: '0.500',
+        size: 2,
+        steps: [
+          ['Alpha', '25.0%', '25.0%'],
+          ['Beta', '40.0%', '15.0%'],
+        ],
+      }).map(table =>
+        table.title === 'Reach and frequency'
+          ? {
+              ...table,
+              rows: table.rows.filter(
+                row => !['Item noun', 'Frequency sentence'].includes(String(row[0]))
+              ),
+            }
+          : table
+      )
+    );
+    expect(panel?.itemNoun).toBe('item');
+    expect(panel?.frequencySentence).toBe('');
   });
 
   it('is absent for any other output', () => {
@@ -115,7 +159,6 @@ describe('turfPanelFromTables', () => {
         { title: 'Frequencies', columns: ['Value', 'Count'], rows: [['Yes', '4']] },
       ])
     ).toBeNull();
-    // A reach row that is not a percent is not a TURF panel.
     expect(
       turfPanelFromTables([
         { title: 'Reach and frequency', columns: ['Statistic', 'Value'], rows: [['Reach', 'n/a']] },
@@ -125,7 +168,13 @@ describe('turfPanelFromTables', () => {
 
   it('still shows the headline when the step table is missing', () => {
     const panel = turfPanelFromTables(
-      tables({ reach: '40.0%', frequency: '0.500', size: 2, steps: [] })
+      tables({
+        reach: '40.0%',
+        frequency: '0.500',
+        size: 2,
+        itemNoun: 'item',
+        steps: [],
+      })
     );
     expect(panel?.steps).toEqual([]);
     expect(panel?.reachText).toBe('40.0%');
@@ -133,14 +182,19 @@ describe('turfPanelFromTables', () => {
 });
 
 describe('AnalysisResult with a TURF run', () => {
-  it.each(CASES)('shows the panel and keeps the other tables: $name', ({ input }) => {
+  it.each(CASES)('shows noun headings and the plain frequency sentence: $name', ({ input }) => {
     render(<AnalysisResult tables={tables({ ...input, runners: true })} />);
     const panel = screen.getByTestId('turf-panel');
-    expect(panel).toHaveTextContent(`Best ${input.size}-title portfolio`);
+    expect(panel).toHaveTextContent(`Best ${input.size}-${input.itemNoun} portfolio`);
+    expect(panel).toHaveTextContent(`Reach added by each ${input.itemNoun}`);
     expect(panel).toHaveTextContent(input.reach);
-    expect(panel).toHaveTextContent(input.frequency);
+    expect(panel).toHaveTextContent(input.frequencySentence!);
+    // Hardcoded media "title" only when the noun really is title.
+    if (input.itemNoun !== 'title') {
+      expect(panel).not.toHaveTextContent('title portfolio');
+      expect(panel).not.toHaveTextContent('each title');
+    }
     for (const [item] of input.steps) expect(panel).toHaveTextContent(item);
-    // The tables the panel shows are not drawn twice; the rest stay.
     for (const title of TURF_PANEL_TABLES) {
       expect(screen.queryByRole('heading', { name: title })).toBeNull();
     }
