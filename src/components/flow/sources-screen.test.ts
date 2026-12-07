@@ -230,6 +230,7 @@ describe('sources screen', () => {
       ['surveymonkey_pull', 'SurveyMonkey'],
       ['forsta_pull', 'Forsta / Decipher'],
       ['alchemer_pull', 'Alchemer'],
+      ['unicom_pull', 'UNICOM Intelligence'],
     ] as const) {
       expect(sourceFileNote({ producing_operation: op })).toBe(name);
       expect(

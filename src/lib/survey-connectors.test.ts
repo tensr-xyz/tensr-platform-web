@@ -29,7 +29,7 @@ describe('survey connectors client', () => {
     expect(rows[0]?.id).toBe('qualtrics');
   });
 
-  it.each(['qualtrics', 'surveymonkey', 'forsta', 'alchemer'])(
+  it.each(['qualtrics', 'surveymonkey', 'forsta', 'alchemer', 'unicom'])(
     'lists and pulls a %s survey through the same routes',
     async platform => {
       const fetchMock = jest
@@ -108,6 +108,7 @@ describe('connector form helpers', () => {
       'SurveyMonkey',
       'Forsta / Decipher',
       'Alchemer',
+      'UNICOM Intelligence',
     ]);
   });
 

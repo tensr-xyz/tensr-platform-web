@@ -271,7 +271,13 @@ export function resolveStackedSource(
 }
 
 /** Platforms with a live pull, in the order the chips show them. */
-export const SURVEY_PLATFORM_CHIPS = ['qualtrics', 'surveymonkey', 'forsta', 'alchemer'] as const;
+export const SURVEY_PLATFORM_CHIPS = [
+  'qualtrics',
+  'surveymonkey',
+  'forsta',
+  'alchemer',
+  'unicom',
+] as const;
 
 /** Refresh builds on the newest version of an upload, so coding made since stays in the new one. */
 export function refreshTarget(files: SourceFile[], root: SourceFile): SourceFile {
