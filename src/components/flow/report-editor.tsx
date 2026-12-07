@@ -2,7 +2,9 @@
 
 import { shownCount } from '@/components/flow/result-tables';
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -210,9 +212,11 @@ import {
   slidesChartPaletteMode,
 } from '@/lib/slides-chart-settings';
 import '@/components/flow/report-editor-chart-settings.css';
+import '@/components/flow/report-editor-table-fit.css';
 import {
-  fitTableScale,
+  fitTableToFrame,
   footnoteWithoutBase,
+  isValueCellText,
   pageHasBaseLineFor,
   tableColumnShares,
 } from '@/lib/report-table-fit';
@@ -654,6 +658,11 @@ type TableRowActions = {
   ) => void;
 };
 
+const TableFitContext = createContext<{
+  headers: string[] | null;
+  overflows: boolean;
+}>({ headers: null, overflows: false });
+
 /** Live table on the page: rule colours, per-cell format, frozen header, row actions. */
 function LiveTableGrid({
   grid,
@@ -666,6 +675,7 @@ function LiveTableGrid({
   minimal: boolean;
   actions?: TableRowActions;
 }) {
+  const fit = useContext(TableFitContext);
   const columnIds = grid.rows[0]?.cells.map(cell => cell.columnId) ?? [];
   const columnShares = tableColumnShares(columnIds.length);
   const borderWidth = minimal ? 0 : style.borderWidthPt;
@@ -774,11 +784,20 @@ function LiveTableGrid({
                 {row.cells.map((cell, colIndex) => {
                   const isHeader = row.header;
                   const customBorder = cell.borderColor != null || cell.borderWidthPt != null;
+                  const shownText =
+                    isHeader && fit.headers && fit.headers[colIndex] != null
+                      ? fit.headers[colIndex]!
+                      : cell.text;
+                  const valueCell = !isHeader && colIndex > 0 && isValueCellText(shownText);
                   return (
                     <td
                       key={`${cell.columnId}-${colIndex}`}
                       data-column-id={cell.columnId || undefined}
                       data-formatted={cell.fill || cell.color || cell.bold ? 'true' : undefined}
+                      data-value={valueCell ? 'true' : undefined}
+                      title={
+                        isHeader && shownText !== cell.text && cell.text ? cell.text : undefined
+                      }
                       style={{
                         background: cell.fill || (isHeader ? style.headerFill : style.bodyFill),
                         color: cell.color || (isHeader ? style.headerColor : style.bodyColor),
@@ -804,7 +823,7 @@ function LiveTableGrid({
                           : undefined
                       }
                     >
-                      {cell.text}
+                      {shownText}
                     </td>
                   );
                 })}
@@ -1293,8 +1312,9 @@ function TableObjectPreview({
 
 /**
  * Draws a table at the largest size that keeps every row, its title and its footnote
- * inside the frame it sits in. Content is laid out larger and scaled down, so long
- * labels also get more room to stay on fewer lines.
+ * inside the frame it sits in. Headers are abbreviated for wide banners; value cells
+ * and significance letters stay on one line. Content is laid out larger and scaled
+ * down. When even the smallest scale overflows, a flag is shown on the frame.
  */
 function FitToFrame({
   rows,
@@ -1317,8 +1337,8 @@ function FitToFrame({
 }) {
   const widthsKey = (columnWidths || []).join(',');
   const fit = useMemo(() => {
-    if (!frame) return 1;
-    return fitTableScale({
+    if (!frame) return { scale: 1, overflows: false, headers: rows[0] || [] };
+    return fitTableToFrame({
       rows,
       frame,
       pagePx: BASE_PAGE_PX,
@@ -1333,10 +1353,31 @@ function FitToFrame({
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, frame, fontSizePt, title, caption, hasMoreNote, widthsKey]);
-  if (fit >= 0.999) return <>{children}</>;
+  const contextValue = useMemo(
+    () => ({
+      headers: fit.headers.length ? fit.headers : null,
+      overflows: fit.overflows,
+    }),
+    [fit.headers, fit.overflows]
+  );
+  const body = (
+    <TableFitContext.Provider value={contextValue}>
+      {children}
+      {fit.overflows ? (
+        <p className="report-editor-table-overflow" data-testid="report-table-overflow">
+          Table does not fit this frame — resize the frame or hide columns.
+        </p>
+      ) : null}
+    </TableFitContext.Provider>
+  );
+  if (fit.scale >= 0.999 && !fit.overflows) return body;
   return (
-    <div className="report-editor-table-fit" data-fit={fit}>
-      <ScaledContent scale={fit}>{children}</ScaledContent>
+    <div
+      className="report-editor-table-fit"
+      data-fit={fit.scale}
+      data-overflow={fit.overflows ? 'true' : undefined}
+    >
+      <ScaledContent scale={fit.scale}>{body}</ScaledContent>
     </div>
   );
 }

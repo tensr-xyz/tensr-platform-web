@@ -132,6 +132,53 @@ describe('canvasGridForTableObject cell formats', () => {
     expect(y.cells[1]!.fill).toBeUndefined();
     expect(grid.rows.find(row => row.id === 'x')!.cells[2]!.fill).toBeUndefined();
   });
+
+  it.each([
+    {
+      name: 'one letter on a banner cell',
+      letters: [{ stub_row_id: 'r1', banner_id: 'a', letter: 'B' }],
+      expectOn: 'a',
+      mark: 'B',
+    },
+    {
+      name: 'several letters on one cell',
+      letters: [
+        { stub_row_id: 'r1', banner_id: 'b', letter: 'C' },
+        { stub_row_id: 'r1', banner_id: 'b', letter: 'D' },
+        { stub_row_id: 'r1', banner_id: 'b', letter: 'E' },
+      ],
+      expectOn: 'b',
+      mark: 'CDE',
+    },
+    {
+      name: 'letters off when significance is hidden',
+      letters: [{ stub_row_id: 'r1', banner_id: 'a', letter: 'B' }],
+      display: 'none',
+      expectOn: 'a',
+      mark: '',
+    },
+  ])(
+    'puts sig letters on the same line as the value ($name)',
+    ({ letters, expectOn, mark, display }) => {
+      const grid = canvasGridForTableObject(
+        book(['total', 'a', 'b'], [{ id: 'r1', label: 'One', shares: [50, 60, 70] }], {
+          significance_display: display || 'column_letters',
+          letters,
+        }),
+        obj({})
+      );
+      const body = grid.rows.find(row => row.id === 'r1')!;
+      const cell = body.cells.find(item => item.columnId === expectOn)!;
+      if (mark) {
+        expect(cell.text).toMatch(/%/);
+        expect(cell.text.replace(/\s/g, '')).toContain(mark);
+        // Non-breaking join so the letters cannot wrap onto their own line.
+        expect(cell.text.includes('\u00a0')).toBe(true);
+      } else {
+        expect(cell.text).toBe('60%');
+      }
+    }
+  );
 });
 
 describe('canvasGridForTableObject row edits', () => {

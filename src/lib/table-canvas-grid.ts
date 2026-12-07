@@ -1,5 +1,7 @@
 /** Report canvas table: the presented grid with the colour/format of every cell. */
 
+import { lettersFor, type SigLetter } from '@/lib/flow-survey';
+import { valueWithLetters } from '@/lib/report-table-fit';
 import {
   applyTablePresentation,
   styledCellText,
@@ -120,6 +122,10 @@ export function canvasGridFromPresented(
   const ordered = options?.keepOrder ? bodySource : affirmativeFirst(bodySource);
   const cap = options?.maxBodyRows ?? 12;
   const shown = ordered.slice(0, cap);
+  const letters = (Array.isArray(presented.letters) ? presented.letters : []) as SigLetter[];
+  const showLetters =
+    String(presented.significance_display || '') !== 'none' &&
+    letters.some(item => String(item.letter || '').trim());
 
   const rows: CanvasRow[] = [
     {
@@ -142,9 +148,22 @@ export function canvasGridFromPresented(
         const bannerId = String(cell.banner_id || '');
         const kind = String(cell.kind || kindById.get(bannerId) || '');
         // Tables read from an analysis result keep the text the result gave for each cell.
-        const shown =
+        let shownText =
           typeof cell.text === 'string' ? cell.text : formatPreviewCell(cell.percent, kind);
-        return [bannerId, shown] as const;
+        // Significance letters sit on the same line as the value (nbsp), never wrap alone.
+        if (
+          showLetters &&
+          typeof cell.text !== 'string' &&
+          kind !== 'rank' &&
+          kind !== 'difference'
+        ) {
+          const marks = lettersFor(letters, rowId, bannerId);
+          if (marks) shownText = valueWithLetters(shownText, marks);
+        } else if (showLetters && typeof cell.text === 'string' && !/[A-Za-z]/.test(cell.text)) {
+          const marks = lettersFor(letters, rowId, bannerId);
+          if (marks) shownText = valueWithLetters(shownText, marks);
+        }
+        return [bannerId, shownText] as const;
       })
     );
     rows.push({
