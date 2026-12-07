@@ -316,26 +316,37 @@ function pushChart(charts: AnalysisReportChart[], chart: unknown) {
   charts.push(chart as AnalysisReportChart);
 }
 
+/**
+ * Prefer `charts` when the report lists them. `chart` is often the same drawing as
+ * `charts[0]`, and pushing both is what put two segment maps on one card.
+ */
+function pushReportCharts(charts: AnalysisReportChart[], layer: Record<string, unknown> | null) {
+  if (!layer) return;
+  const listed = Array.isArray(layer.charts) ? layer.charts : [];
+  const fromList = listed.filter(item => item && typeof item === 'object');
+  if (fromList.length) {
+    for (const chart of fromList) pushChart(charts, chart);
+    return;
+  }
+  pushChart(charts, layer.chart);
+}
+
 function chartsFromEnvelope(envelope: Record<string, unknown> | null): AnalysisReportChart[] {
   if (!envelope) return [];
   const charts: AnalysisReportChart[] = [];
-  pushChart(charts, envelope.chart);
   const report = asRecord(envelope.report);
   if (report) {
-    pushChart(charts, report.chart);
-    if (Array.isArray(report.charts)) {
-      for (const chart of report.charts) pushChart(charts, chart);
-    }
+    pushReportCharts(charts, report);
+  } else {
+    pushChart(charts, envelope.chart);
   }
   const nested = asRecord(envelope.result);
   if (nested) {
-    pushChart(charts, nested.chart);
     const nestedReport = asRecord(nested.report);
     if (nestedReport) {
-      pushChart(charts, nestedReport.chart);
-      if (Array.isArray(nestedReport.charts)) {
-        for (const chart of nestedReport.charts) pushChart(charts, chart);
-      }
+      pushReportCharts(charts, nestedReport);
+    } else {
+      pushChart(charts, nested.chart);
     }
     if (!charts.length) {
       const frequencyTables =

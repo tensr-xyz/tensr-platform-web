@@ -339,7 +339,8 @@ function streamPath(top: { x: number; y: number }[], bottom: { x: number; y: num
   )} Z`;
 }
 
-const SCATTER_LEGEND_CAP = 34;
+/** Match the segment-name ceiling in the API so a legend never cuts a segment mid-word. */
+const SCATTER_LEGEND_CAP = 36;
 
 /** Characters the scatter legend shows: the longest group name, never less than the base. */
 export function scatterLegendChars(groups: string[], base: number): number {
@@ -599,8 +600,12 @@ function ChartBody({
     const colourByGroup = chart.kind === 'scatter' && groups.length > 0;
     // A segment name is shown whole: the legend is as wide as the longest name, up to a cap.
     const legendMax = scatterLegendChars(groups, layout.density === 'comfortable' ? 28 : 16);
+    // Room for the longest name in px (comfortable 12px ≈ 0.6em); never clip the legend text.
     const legendGutter = colourByGroup
-      ? Math.min(240, Math.max(72, Math.round(legendMax * layout.fontSize * 0.58 + 22)))
+      ? Math.min(
+          Math.max(120, Math.floor(layout.width * 0.42)),
+          Math.max(72, Math.round(legendMax * layout.fontSize * 0.62 + 24))
+        )
       : 0;
     const scatterLayout = colourByGroup
       ? {
@@ -813,7 +818,7 @@ function ChartBody({
                           fontWeight: focus === key ? 500 : 400,
                         }}
                       >
-                        {clipped(name, legendMax)}
+                        {name}
                       </text>
                     </g>
                   );

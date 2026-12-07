@@ -9,13 +9,15 @@ import { runDatasetAnalysis } from '@/lib/workspace-analysis';
 import { getMenuItemComponent } from '@/configs/analysis-config/menu-registry';
 import { recordTabSnapshot } from '@/lib/tab-history';
 import {
+  resolveDialogDataset,
   resolveSpreadsheetContextTab,
-  resolveWorkspaceDatasetId,
   WORKSPACE_DATASET_REQUIRED,
 } from '@/lib/workspace-dataset';
 import { apiClient } from '@/lib/api-client';
 import { flowJson } from '@/lib/flow-api';
 import { datasetPreviewFromPage } from '@/lib/analysis-definitions';
+import { adoptMenuSegmentVersion } from '@/lib/adopt-menu-segment-version';
+import { projectIdFromLocation } from '@/lib/output-preferences';
 import { useTabsStore, ViewType, type Tab } from '@/stores/tabs-store';
 import { useProjectStore } from '@/stores/project-store';
 import { useAnalysisSetupStore } from '@/stores/analysis-setup-store';
@@ -124,6 +126,7 @@ export function AnalysisSetupHost() {
   );
   const fileSystem = useProjectStore(s => s.fileSystem);
   const currentProject = useProjectStore(s => s.currentProject);
+  const workspaceDatasetId = useAnalysisSetupStore(s => s.workspaceDatasetId);
   const contextTabFingerprint = contextTab
     ? `${contextTab.id}:${contextTab.data?.initialColumns?.length ?? 0}`
     : '';
@@ -136,14 +139,18 @@ export function AnalysisSetupHost() {
   } | null>(null);
   const tabSchema = useMemo(() => columnsFromTab(contextTab), [contextTabFingerprint]);
   const effectiveSchema = schema.length ? schema : tabSchema;
+  // Prefer the project's active file (Flow sets workspaceDatasetId) so Analyses → Run
+  // uses the same version Sources / Tables are on.
   const datasetId = useMemo(
     () =>
-      resolveWorkspaceDatasetId({
-        tab: contextTab ?? activeTab,
+      resolveDialogDataset({
+        tabs,
+        activeTab,
+        activeDatasetId: workspaceDatasetId,
         projectId: currentProject?.id,
         fileSystem,
-      }),
-    [contextTab, activeTab, currentProject?.id, fileSystem]
+      }).datasetId,
+    [tabs, activeTab, workspaceDatasetId, currentProject?.id, fileSystem]
   );
 
   const setupOpen = setupOp !== null;
@@ -225,12 +232,19 @@ export function AnalysisSetupHost() {
           sourceDatasetId: datasetId,
           sourceTabName: activeTab?.name,
         });
+        // Menu segmentation saves membership on a new version. Put it in use with Undo,
+        // the same way chat does after a segment save (TEN-95 C6).
+        adoptMenuSegmentVersion({
+          projectId: projectIdFromLocation() || currentProject?.id,
+          previousDatasetId: datasetId,
+          result: (envelope as { result?: Record<string, unknown> } | null)?.result,
+        });
         closeSetup();
       } finally {
         setBusy(false);
       }
     },
-    [datasetId, activeTab?.name, closeSetup]
+    [datasetId, activeTab?.name, closeSetup, currentProject?.id]
   );
 
   return (

@@ -5,6 +5,7 @@ import {
   derivedDatasetFromToolResults,
   derivedWorkspacePath,
   editedVersionFromToolResults,
+  segmentVersionFromAnalyzeResult,
   segmentVersionFromToolResults,
   spreadsheetPatchFromDerivedDataset,
   toolResultsSavedWorkingVersion,
@@ -492,6 +493,53 @@ describe('segmentVersionFromToolResults', () => {
       ])
     ).toBeNull();
     expect(segmentVersionFromToolResults(undefined)).toBeNull();
+  });
+});
+
+describe('segmentVersionFromAnalyzeResult', () => {
+  it.each([
+    [
+      'k-means style cluster',
+      {
+        saved_column: 'Satisfaction segments (3)',
+        segment_dataset_id: 'menu-seg-3',
+        cluster_sizes: { '0': 40, '1': 35, '2': 25 },
+      },
+      { datasetId: 'menu-seg-3', column: 'Satisfaction segments (3)' },
+    ],
+    [
+      'density clusters with noise',
+      {
+        saved_column: 'Visit pattern groups',
+        saved_dataset_id: 'menu-dbscan',
+        segment_labels: ['Regular', 'Occasional', 'Noise'],
+      },
+      { datasetId: 'menu-dbscan', column: 'Visit pattern groups' },
+    ],
+    [
+      'latent classes',
+      {
+        saved_column: 'Attitude classes (4)',
+        derived_dataset_id: 'menu-lca-4',
+        class_size_rows: [
+          ['1', 50],
+          ['2', 40],
+          ['3', 30],
+          ['4', 20],
+        ],
+      },
+      { datasetId: 'menu-lca-4', column: 'Attitude classes (4)' },
+    ],
+  ])('reads a %s save from the menu analyze envelope', (_label, result, expected) => {
+    expect(segmentVersionFromAnalyzeResult(result)).toEqual(expected);
+  });
+
+  it.each([
+    ['no membership variable', { cluster_sizes: { '0': 10 }, n_clusters: 2 }],
+    ['column without a version id', { saved_column: 'Segments (2)', cluster_sizes: { '0': 1 } }],
+    ['non-segment analysis with a derived id', { saved_column: 'Themes', derived_dataset_id: 't' }],
+  ])('ignores %s', (_label, result) => {
+    expect(segmentVersionFromAnalyzeResult(result)).toBeNull();
   });
 });
 

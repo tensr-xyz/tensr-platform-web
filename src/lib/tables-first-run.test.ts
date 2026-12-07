@@ -93,10 +93,43 @@ describe('firstRunSuggestedQuestions', () => {
     const rows = firstRunSuggestedQuestions(outline, 3);
     expect(rows).toEqual([
       { value: 'titles', label: 'Which titles have you read', typeLabel: 'Multiple choice' },
-      { value: 'q7', label: 'Trust in brand', typeLabel: 'Rating scale' },
+      { value: 'q7', label: 'q7. Trust in brand', typeLabel: 'Rating scale' },
       { value: 'region', label: 'Region', typeLabel: 'Single choice' },
     ]);
     expect(rows.every(row => row.label !== 'Any other comments')).toBe(true);
+  });
+
+  it('shows file question numbers as "Q3. Label" and leaves unnumbered questions alone', () => {
+    const numbered: OutlineQuestion[] = [
+      {
+        key: 'Q3',
+        label: 'Which titles have you read',
+        kind: 'multi',
+        columns: ['Q3_a', 'Q3_b'],
+        stubValue: 'Q3',
+      },
+      {
+        key: 'Q7',
+        label: 'Trust in Global Ledger',
+        kind: 'scale 1-5',
+        columns: ['Q7'],
+        stubValue: 'Q7',
+        measureColumn: 'Q7',
+      },
+      {
+        key: 'region',
+        label: 'Region',
+        kind: 'single',
+        columns: ['region'],
+        stubValue: 'region',
+        measureColumn: 'region',
+      },
+    ];
+    expect(firstRunSuggestedQuestions(numbered, 3).map(row => row.label)).toEqual([
+      'Q3. Which titles have you read',
+      'Q7. Trust in Global Ledger',
+      'Region',
+    ]);
   });
 });
 
@@ -129,7 +162,10 @@ describe('firstRunAgentPrompts', () => {
 describe('filterFirstRunQuestions', () => {
   it('filters by label without exposing variable names as the match target', () => {
     const hits = filterFirstRunQuestions(outline, 'trust');
-    expect(hits).toEqual([{ value: 'q7', label: 'Trust in brand', typeLabel: 'Rating scale' }]);
+    expect(hits).toEqual([{ value: 'q7', label: 'q7. Trust in brand', typeLabel: 'Rating scale' }]);
+    expect(filterFirstRunQuestions(outline, 'q7')).toEqual([
+      { value: 'q7', label: 'q7. Trust in brand', typeLabel: 'Rating scale' },
+    ]);
     expect(filterFirstRunQuestions(outline, '')).toHaveLength(4);
   });
 });

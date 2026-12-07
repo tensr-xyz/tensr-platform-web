@@ -249,6 +249,24 @@ export function segmentVersionFromToolResults(
   return latest;
 }
 
+/**
+ * Menu Analyze runs return the membership save on the envelope result (not tool_results).
+ * Same shape as a successful chat segment save: variable name + new working version id.
+ */
+export function segmentVersionFromAnalyzeResult(
+  result: Record<string, unknown> | null | undefined
+): { datasetId: string; column: string } | null {
+  if (!result || typeof result !== 'object') return null;
+  // Route through the bag path (segmented + column + version). Do not lift fields onto the
+  // stream entry — that path skips the segment check and would treat any saved_column as one.
+  return segmentVersionFromToolResults([
+    {
+      name: 'run_analysis',
+      result: { ok: true, ...result },
+    },
+  ]);
+}
+
 /** Data edits a chat turn can save as a new working version of the file. */
 const SAVED_EDIT_OPERATIONS = new Set([
   'recode',

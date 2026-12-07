@@ -392,6 +392,51 @@ describe('flow result charts', () => {
     }
   );
 
+  it.each([
+    {
+      title: 'Cluster scatter (first two dimensions)',
+      groups: ['Value-led convinced', 'Happy', 'Unconvinced unhappy'],
+      size: 24,
+    },
+    {
+      title: 'DBSCAN clusters',
+      groups: ['Noise', 'Engaged frequent', 'Lapsed light spenders'],
+      size: 18,
+    },
+    {
+      title: 'Latent class map',
+      groups: ['Promoters', 'Sceptics', 'At-risk loyalists', 'Aware non-intenders'],
+      size: 40,
+    },
+  ])(
+    'draws one map when a report lists the same scatter as chart and charts ($title)',
+    ({ title, groups, size }) => {
+      const points = Array.from({ length: size }, (_, index) => ({
+        x: index * 0.1,
+        y: (index % 5) - 2,
+        group: groups[index % groups.length],
+      }));
+      const scatter = {
+        kind: 'scatter' as const,
+        title,
+        x_label: 'Dim 1',
+        y_label: 'Dim 2',
+        points,
+      };
+      const charts = chartsFromToolPayloads({
+        result: {
+          report: {
+            chart: scatter,
+            charts: [scatter],
+          },
+        },
+      });
+      expect(charts).toHaveLength(1);
+      expect(charts[0]?.kind).toBe('scatter');
+      expect(charts[0] && 'title' in charts[0] ? charts[0].title : '').toBe(title);
+    }
+  );
+
   it('keeps two maps of different dimensions or different segments', () => {
     const base = (x: string, group: string, shift = 0) => ({
       kind: 'scatter' as const,

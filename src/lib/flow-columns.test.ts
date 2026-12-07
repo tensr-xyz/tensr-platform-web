@@ -129,6 +129,62 @@ describe('picker columns', () => {
     expect(options[0].keywords).toMatch(/Title A/);
   });
 
+  it('shows file question numbers on stub picker labels as "Q3. Label"', () => {
+    const options = tableStubPickerOptions(
+      [
+        {
+          name: 'Q3',
+          label: 'Which titles have you read',
+          type: 'numeric',
+          value_labels: { '1': 'Yes', '0': 'No' },
+        },
+        {
+          name: 'Q7',
+          label: 'Q7 Trust in brand',
+          type: 'numeric',
+          measure: 'ordinal',
+          value_labels: { '1': 'Low', '5': 'High' },
+        },
+        {
+          name: 'S4',
+          label: 'Job title',
+          type: 'numeric',
+          value_labels: { '1': 'Analyst', '2': 'Manager' },
+        },
+        { name: 'region', label: 'Region', value_labels: { '1': 'North', '2': 'South' } },
+        {
+          name: 'Q4_1',
+          label: 'Have you heard of: Brew',
+          type: 'numeric',
+          value_labels: { '0': 'No', '1': 'Yes' },
+        },
+        {
+          name: 'Q4_2',
+          label: 'Have you heard of: Grind',
+          type: 'numeric',
+          value_labels: { '0': 'No', '1': 'Yes' },
+        },
+      ],
+      [
+        {
+          id: 'Q4',
+          name: 'Q4',
+          label: 'Have you heard of…',
+          kind: 'multiple_response',
+          columns: ['Q4_1', 'Q4_2'],
+        },
+      ],
+      []
+    );
+    expect(options.map(item => ({ value: item.value, label: item.label }))).toEqual([
+      { value: 'Q3', label: 'Q3. Which titles have you read' },
+      { value: 'Q7', label: 'Q7. Trust in brand' },
+      { value: 'S4', label: 'S4. Job title' },
+      { value: 'region', label: 'Region' },
+      { value: 'Q4', label: 'Q4. Have you heard of…' },
+    ]);
+  });
+
   it('keeps unlabelled text categoricals on the stub list when n_unique is low', () => {
     const options = tableStubPickerOptions(
       [

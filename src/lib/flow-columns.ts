@@ -1,6 +1,7 @@
 /** Columns the ANOVA dependent list may offer. A numeric companion stays even when the preview type is text. */
 
 import { labelledMeasure, orderedValueLabels } from '@/lib/measure-level';
+import { pickerLabelWithQuestionNumber } from '@/lib/picker-question-number';
 
 export type FlowColumn = {
   name: string;
@@ -9,6 +10,8 @@ export type FlowColumn = {
   measure?: string;
   measure_source?: string | null;
   role?: string | null;
+  /** User hid this question from pickers and Tables (TEN-161). */
+  user_hidden?: boolean | null;
   linked_set?: string | null;
   value_labels?: Record<string, string> | null;
   /** Distinct non-blank values. Stub/banner pickers use this for unlabelled text. */
@@ -728,11 +731,23 @@ export function tableStubPickerOptions(
   const outline = questionnaireOutline(columns, sets, { weightName });
   return outline
     .filter(item => item.kind !== 'open')
-    .map(item => ({
-      value: String(item.stubValue || item.columns[0] || item.key),
-      label: item.label,
-      ...(item.keywords ? { keywords: item.keywords } : {}),
-    }))
+    .map(item => {
+      const value = String(item.stubValue || item.columns[0] || item.key);
+      // Number from the question / set name only — not from item codes like r1 / t1.
+      const nameSources =
+        item.columns.length === 1
+          ? [value, item.key, item.measureColumn, item.columns[0]]
+          : [value, item.key];
+      const label = pickerLabelWithQuestionNumber(item.label, ...nameSources);
+      const keywords = [item.keywords, label !== item.label ? item.label : '']
+        .filter(Boolean)
+        .join(' ');
+      return {
+        value,
+        label,
+        ...(keywords ? { keywords } : {}),
+      };
+    })
     .filter(item => item.value);
 }
 
