@@ -6953,6 +6953,7 @@ function ReportScreen({
         ...(recipe.profileThemes?.length ? { profile_themes: recipe.profileThemes } : {}),
       };
       const { exportOverviewDeckAndDownload } = await import('@/lib/office-deck-job');
+      const asPdf = recipe.format === 'pdf';
       const stem =
         recipe.perMarket && recipe.perMarket.values.length > 1
           ? 'audience-overview-by-market'
@@ -6969,6 +6970,7 @@ function ReportScreen({
             templateBase64: template || undefined,
             perMarket: recipe.perMarket,
             retryJobId: recipe.retryJobId,
+            format: asPdf ? 'pdf' : undefined,
           })
         ) as Record<string, unknown>,
         {

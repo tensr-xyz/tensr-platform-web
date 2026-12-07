@@ -640,7 +640,8 @@ export async function exportOverviewDeckAndDownload(
 
   // Richer polling so market Status rows update while the batch runs.
   let exportId = String(created.export_id || '').trim();
-  let filename = created.filename || `${stem}.pptx`;
+  const asPdf = String(body.format || '').toLowerCase() === 'pdf';
+  let filename = created.filename || `${stem}.${asPdf ? 'pdf' : 'pptx'}`;
   let result: Record<string, unknown> = { ...created };
   const jobId = String(created.job_id || '').trim();
 
