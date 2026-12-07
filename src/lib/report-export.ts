@@ -322,6 +322,27 @@ function chartToHtmlSnippet(chart: NonNullable<AnalysisReport['chart']>): string
     return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600;margin-bottom:0.5rem">${title}</figcaption>
       <div style="text-align:center;line-height:1.6">${spans}</div></figure>`;
   }
+  if (chart.kind === 'number_tile' || chart.kind === 'gauge') {
+    const format = chart.format || 'plain';
+    const cards = chart.tiles
+      .map(tile => {
+        const raw = Number(tile.value);
+        const body =
+          format === 'percent'
+            ? `${Math.round(raw)}%`
+            : format === 'signed'
+              ? `${raw > 0 ? '+' : ''}${Math.round(raw)}`
+              : String(Math.round(raw));
+        const n =
+          typeof tile.n === 'number' && Number.isFinite(tile.n)
+            ? `<div style="font-size:12px;color:#71717a">n ${Math.round(tile.n)}</div>`
+            : '';
+        return `<div style="display:inline-block;min-width:140px;margin:8px;padding:20px 24px;border:1px solid #e4e4e7;border-radius:12px;text-align:center;background:#fafafa"><div style="font-size:36px;font-weight:700;color:#18181b">${escHtml(body)}</div><div style="font-size:13px;font-weight:500;color:#18181b;margin-top:6px">${escHtml(tile.label)}</div>${n}</div>`;
+      })
+      .join('');
+    return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600;margin-bottom:0.5rem">${title}</figcaption>
+      <div style="text-align:center">${cards}</div></figure>`;
+  }
   if (
     chart.kind === 'bar_grouped' ||
     chart.kind === 'bar_stacked' ||

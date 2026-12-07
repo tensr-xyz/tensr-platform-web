@@ -1297,6 +1297,226 @@ describe('ReportChart families and styling', () => {
     }
   });
 
+  it.each([
+    {
+      name: 'satisfaction axes',
+      axes: ['Very dissatisfied', 'Dissatisfied', 'Neutral', 'Satisfied', 'Very satisfied'],
+      series: [
+        { name: 'London', values: [8, 12, 18, 32, 30] },
+        { name: 'North', values: [10, 14, 20, 28, 28] },
+      ],
+    },
+    {
+      name: 'brand attributes',
+      axes: ['Price', 'Quality', 'Service', 'Availability'],
+      series: [{ name: 'Brand A', values: [60, 75, 55, 40] }],
+    },
+    {
+      name: 'visit frequency',
+      axes: ['Daily', 'Weekly', 'Monthly', 'Rarely'],
+      series: [
+        { name: 'Wave 1', values: [40, 28, 20, 12] },
+        { name: 'Wave 2', values: [36, 30, 22, 12] },
+        { name: 'Wave 3', values: [32, 31, 24, 13] },
+      ],
+    },
+  ])('draws a radar polygon per series with every axis ($name)', ({ axes, series }) => {
+    const { container } = render(
+      <ReportChart chart={{ kind: 'radar', title: 'Radar', axes, series }} density="comfortable" />
+    );
+    const svg = container.querySelector('[data-chart-kind="radar"]');
+    expect(svg).toBeTruthy();
+    expect(svg?.getAttribute('data-radar-axes')).toBe(String(axes.length));
+    expect(svg?.getAttribute('data-radar-series')).toBe(String(series.length));
+    expect(container.querySelectorAll('[data-radar-axis]')).toHaveLength(axes.length);
+    expect(container.querySelectorAll('[data-radar-point]')).toHaveLength(
+      axes.length * series.length
+    );
+  });
+
+  it.each([
+    {
+      name: 'two regions',
+      pies: [
+        {
+          label: 'London',
+          categories: ['Dissatisfied', 'Neutral', 'Satisfied'],
+          values: [18, 24, 58],
+          counts: [36, 48, 116],
+        },
+        {
+          label: 'North',
+          categories: ['Dissatisfied', 'Neutral', 'Satisfied'],
+          values: [22, 20, 58],
+          counts: [44, 40, 116],
+        },
+      ],
+    },
+    {
+      name: 'three waves',
+      pies: [
+        { label: 'W1', categories: ['Yes', 'No'], values: [44, 56] },
+        { label: 'W2', categories: ['Yes', 'No'], values: [38, 62] },
+        { label: 'W3', categories: ['Yes', 'No'], values: [31, 69] },
+      ],
+    },
+    {
+      name: 'four brands',
+      pies: ['A', 'B', 'C', 'D'].map(label => ({
+        label,
+        categories: ['Aware', 'Not aware'],
+        values: [70, 30],
+        counts: [350, 150],
+      })),
+    },
+  ])('draws one clustered pie per banner column ($name)', ({ pies }) => {
+    const { container } = render(
+      <ReportChart
+        chart={{ kind: 'pie_clustered', title: 'Clustered', pies }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="pie_clustered"]');
+    expect(svg).toBeTruthy();
+    expect(svg?.getAttribute('data-clustered-pies')).toBe(String(pies.length));
+    expect(container.querySelectorAll('[data-clustered-pie]')).toHaveLength(pies.length);
+    for (const pie of pies) {
+      expect(container.querySelector(`[data-clustered-pie="${pie.label}"]`)).toBeTruthy();
+    }
+  });
+
+  it.each([
+    {
+      name: 'signed scores by region',
+      tiles: [
+        { label: 'London', value: 42, n: 700, caption: 'Customer score' },
+        { label: 'North', value: 18, n: 640, caption: 'Customer score' },
+        { label: 'South', value: -6, n: 580, caption: 'Customer score' },
+      ],
+      format: 'signed' as const,
+    },
+    {
+      name: 'percent shares',
+      tiles: [
+        { label: 'Promoters', value: 48, n: 960 },
+        { label: 'Passives', value: 22, n: 440 },
+        { label: 'Detractors', value: 30, n: 600 },
+      ],
+      format: 'percent' as const,
+    },
+    {
+      name: 'single plain figure',
+      tiles: [{ label: 'Total', value: 240, n: 2118, caption: 'Visits' }],
+      format: 'plain' as const,
+    },
+  ])('draws one number tile per figure ($name)', ({ tiles, format }) => {
+    const { container } = render(
+      <ReportChart
+        chart={{ kind: 'number_tile', title: 'Tiles', tiles, format }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="number_tile"]');
+    expect(svg).toBeTruthy();
+    expect(svg?.getAttribute('data-tile-count')).toBe(String(tiles.length));
+    expect(container.querySelectorAll('[data-number-tile]')).toHaveLength(tiles.length);
+    for (const tile of tiles) {
+      const mark = container.querySelector(`[data-number-tile="${tile.label}"]`);
+      expect(mark).toBeTruthy();
+      expect(mark?.getAttribute('data-tile-value')).toBe(String(tile.value));
+      expect(mark?.textContent).toContain(tile.label);
+    }
+  });
+
+  it.each([
+    {
+      name: 'bipolar score gauge',
+      tiles: [
+        { label: 'London', value: 42 },
+        { label: 'North', value: -12 },
+      ],
+      min: -100,
+      max: 100,
+      format: 'signed' as const,
+    },
+    {
+      name: 'percent gauge',
+      tiles: [
+        { label: 'Yes', value: 44 },
+        { label: 'No', value: 56 },
+      ],
+      min: 0,
+      max: 100,
+      format: 'percent' as const,
+    },
+    {
+      name: 'single visits gauge',
+      tiles: [{ label: 'Total', value: 72 }],
+      min: 0,
+      max: 100,
+      format: 'percent' as const,
+    },
+  ])('draws a needle and arc on every gauge ($name)', ({ tiles, min, max, format }) => {
+    const { container } = render(
+      <ReportChart
+        chart={{ kind: 'gauge', title: 'Gauge', tiles, min, max, format }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="gauge"]');
+    expect(svg).toBeTruthy();
+    expect(svg?.getAttribute('data-gauge-count')).toBe(String(tiles.length));
+    expect(svg?.getAttribute('data-gauge-min')).toBe(String(min));
+    expect(svg?.getAttribute('data-gauge-max')).toBe(String(max));
+    expect(container.querySelectorAll('[data-gauge]')).toHaveLength(tiles.length);
+    expect(container.querySelectorAll('[data-gauge-needle]')).toHaveLength(tiles.length);
+    expect(container.querySelectorAll('[data-gauge-arc]').length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    {
+      name: 'weighted bubbles',
+      points: [
+        { x: 40, y: 55, label: 'Brand A', weight: 200, always_label: true },
+        { x: 60, y: 48, label: 'Brand B', weight: 120, always_label: true },
+        { x: 30, y: 70, label: 'Brand C', weight: 80, always_label: true },
+      ],
+    },
+    {
+      name: 'region bubbles',
+      points: [
+        { x: 22, y: 61, label: 'London', weight: 410, always_label: true },
+        { x: 28, y: 54, label: 'North', weight: 280, always_label: true },
+      ],
+    },
+    {
+      name: 'single-column sized marks',
+      points: [
+        { x: 1, y: 71, label: 'Alpha', weight: 142, always_label: true },
+        { x: 2, y: 58, label: 'Beta', weight: 116, always_label: true },
+        { x: 3, y: 42, label: 'Gamma', weight: 84, always_label: true },
+      ],
+    },
+  ])('sizes bubble marks by weight ($name)', ({ points }) => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'scatter',
+          title: 'Bubble',
+          x_label: 'X',
+          y_label: 'Y',
+          points,
+          point_size: 'weight',
+          label_points: true,
+        }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="scatter"]');
+    expect(svg?.getAttribute('data-point-size')).toBe('weight');
+    expect(container.querySelectorAll('circle').length).toBeGreaterThanOrEqual(points.length);
+  });
+
   it('shows value labels on grouped bars, lines and stacked bars, and hides them when off', () => {
     const base = {
       title: 'T',
@@ -1495,4 +1715,222 @@ describe('ReportChart data labels and annotations', () => {
       unmount();
     }
   );
+});
+
+describe('ReportChart error bars and trend lines', () => {
+  it.each([
+    {
+      name: 'grouped bar',
+      kind: 'bar_grouped' as const,
+      categories: ['A', 'B', 'C'],
+      values: [20, 40, 60],
+      errors: [2, 4, 3],
+    },
+    {
+      name: 'horizontal bar',
+      kind: 'bar_horizontal' as const,
+      categories: ['Yes', 'No'],
+      values: [35, 65],
+      errors: [5, 5],
+    },
+    {
+      name: 'line',
+      kind: 'line' as const,
+      categories: ['W1', 'W2', 'W3', 'W4'],
+      values: [10, 20, 30, 40],
+      errors: [1, 2, 1.5, 2.5],
+    },
+  ])('draws whiskers on every mark for $name', ({ kind, categories, values, errors }) => {
+    const { container, unmount } = render(
+      <ReportChart
+        chart={{
+          kind,
+          title: 'With CI',
+          x_label: kind === 'bar_horizontal' ? 'Percent' : 'Cat',
+          y_label: kind === 'bar_horizontal' ? 'Answer' : 'Percent',
+          categories,
+          series: [{ name: 'Total', values, errors, error_kind: 'ci' }],
+        }}
+        density="comfortable"
+      />
+    );
+    expect(container.querySelector('svg')?.getAttribute('data-error-bars')).toBe('on');
+    expect(container.querySelectorAll('[data-chart-error-bar]')).toHaveLength(categories.length);
+    unmount();
+  });
+
+  it.each([
+    {
+      name: 'linear rising',
+      values: [5, 15, 25, 35],
+      trend: [5, 15, 25, 35],
+      trend_kind: 'linear' as const,
+    },
+    {
+      name: 'moving average',
+      values: [10, 80, 10, 10],
+      trend: [10, 100 / 3, 100 / 3, 10],
+      trend_kind: 'ma' as const,
+    },
+    {
+      name: 'gentle slope',
+      values: [40, 42, 44],
+      trend: [40, 42, 44],
+      trend_kind: 'linear' as const,
+    },
+  ])('draws a dashed $trend_kind overlay ($name)', ({ values, trend, trend_kind }) => {
+    const { container, unmount } = render(
+      <ReportChart
+        chart={{
+          kind: 'line',
+          title: 'Trend',
+          x_label: 'Wave',
+          y_label: 'Percent',
+          categories: values.map((_, i) => `T${i}`),
+          series: [{ name: 'Total', values, trend, trend_kind }],
+        }}
+        density="comfortable"
+      />
+    );
+    expect(container.querySelector('svg')?.getAttribute('data-trend-line')).toBe('on');
+    expect(container.querySelector(`[data-trend-line="${trend_kind}"]`)).toBeTruthy();
+    unmount();
+  });
+});
+
+describe('ReportChart secondary Y, end labels and conditional colour', () => {
+  it.each([
+    {
+      name: 'aware vs mean',
+      primary: { name: 'Aware', values: [50, 55, 60] },
+      secondary: { name: 'Mean', values: [2.5, 2.8, 3.1] },
+    },
+    {
+      name: 'two regions',
+      primary: { name: 'North', values: [40, 42, 44, 46] },
+      secondary: { name: 'South', values: [1, 2, 3, 4] },
+    },
+    {
+      name: 'share vs index',
+      primary: { name: 'Share', values: [20, 30] },
+      secondary: { name: 'Index', values: [90, 110] },
+    },
+  ])('draws a right-hand Y axis for $name', ({ primary, secondary }) => {
+    const categories = primary.values.map((_, i) => `W${i + 1}`);
+    const { container, unmount } = render(
+      <ReportChart
+        chart={{
+          kind: 'line',
+          title: 'Dual',
+          x_label: 'Wave',
+          y_label: 'Percent',
+          y2_label: 'Score',
+          secondary_y: true,
+          categories,
+          series: [
+            { ...primary, y_axis: 'primary' },
+            { ...secondary, y_axis: 'secondary' },
+          ],
+        }}
+        density="comfortable"
+      />
+    );
+    expect(container.querySelector('svg')?.getAttribute('data-secondary-y')).toBe('on');
+    expect(container.querySelector('[data-secondary-y-axis]')).toBeTruthy();
+    expect(container.querySelectorAll('[data-secondary-y-tick]').length).toBeGreaterThan(0);
+    expect(container.querySelector('[data-y-axis="secondary"]')).toBeTruthy();
+    unmount();
+  });
+
+  it.each([
+    {
+      name: 'one series',
+      series: [{ name: 'Total', values: [10, 20, 30, 40] }],
+    },
+    {
+      name: 'two series',
+      series: [
+        { name: 'East', values: [12, 18, 22] },
+        { name: 'West', values: [30, 28, 26] },
+      ],
+    },
+    {
+      name: 'area',
+      kind: 'area' as const,
+      series: [{ name: 'Mentions', values: [5, 15, 25] }],
+    },
+  ])('labels the end of each line for $name', ({ series, kind }) => {
+    const values = series[0]!.values;
+    const { container, unmount } = render(
+      <ReportChart
+        chart={{
+          kind: kind || 'line',
+          title: 'Ends',
+          x_label: 'Wave',
+          y_label: 'Percent',
+          end_point_labels: true,
+          categories: values.map((_, i) => `T${i}`),
+          series,
+        }}
+        density="comfortable"
+      />
+    );
+    expect(container.querySelector('svg')?.getAttribute('data-end-point-labels')).toBe('on');
+    expect(container.querySelectorAll('[data-chart-end-label]')).toHaveLength(series.length);
+    unmount();
+  });
+
+  it.each([
+    {
+      name: 'above mean bars',
+      mode: 'above_mean' as const,
+      kind: 'bar_grouped' as const,
+      values: [10, 50, 90],
+      fills: ['#CFCFCB', '#1E6B58', '#1E6B58'],
+    },
+    {
+      name: 'traffic line',
+      mode: 'traffic' as const,
+      kind: 'line' as const,
+      values: [5, 50, 95],
+      fills: ['#CFCFCB', '#A15C12', '#1E6B58'],
+    },
+    {
+      name: 'above mean horizontal',
+      mode: 'above_mean' as const,
+      kind: 'bar_horizontal' as const,
+      values: [20, 80],
+      fills: ['#CFCFCB', '#1E6B58'],
+    },
+  ])('colours every mark for $name', ({ mode, kind, values, fills }) => {
+    // Fills asserted via data attribute + presence; exact hex may come from theme.
+    const { container, unmount } = render(
+      <ReportChart
+        chart={{
+          kind,
+          title: 'Conditional',
+          x_label: kind === 'bar_horizontal' ? 'Percent' : 'Cat',
+          y_label: kind === 'bar_horizontal' ? 'Answer' : 'Percent',
+          conditional_colour: mode,
+          categories: values.map((_, i) => `C${i}`),
+          series: [{ name: 'Total', values, point_fills: fills }],
+        }}
+        density="comfortable"
+      />
+    );
+    expect(container.querySelector('svg')?.getAttribute('data-conditional-colour')).toBe(mode);
+    if (kind === 'line') {
+      const circles = Array.from(container.querySelectorAll('circle'));
+      expect(circles.length).toBe(values.length);
+      fills.forEach((fill, index) => {
+        expect(circles[index]?.getAttribute('fill')).toBe(fill);
+      });
+    } else {
+      const rects = Array.from(container.querySelectorAll('rect')).filter(
+        r => Number(r.getAttribute('height') || 0) > 1 || Number(r.getAttribute('width') || 0) > 1
+      );
+      expect(rects.length).toBeGreaterThanOrEqual(values.length);
+    }
+    unmount();
+  });
 });

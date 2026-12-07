@@ -7,18 +7,30 @@ import { ChoiceSelect } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { ReportChart } from '@/components/molecules/report-chart';
 import {
+  BANNER_CHART_ERROR_BARS,
   BANNER_CHART_KINDS,
   BANNER_CHART_SORTS,
+  BANNER_CHART_TRENDS,
+  type BannerChartConditional,
+  type BannerChartErrorBars,
   type BannerChartKind,
   type BannerChartSeries,
   type BannerChartSort,
+  type BannerChartTrend,
   chartAxisTitles,
   chartFromBannerSeries,
+  finishBannerChart,
   matchHighlightLabel,
   rankedHighlightCategoryLabels,
   smallMultipleSeries,
-  styleBannerChart,
 } from '@/lib/flow-survey';
+import {
+  BANNER_CHART_CONDITIONAL,
+  chartSupportsConditionalColour,
+  chartSupportsEndPointLabels,
+  chartSupportsSecondaryY,
+} from '@/lib/chart-banner-axis-settings';
+import { chartSupportsErrorBars, chartSupportsTrendLine } from '@/lib/chart-banner-overlays';
 import {
   CHART_LABEL_DECIMALS,
   CHART_LABEL_POSITIONS,
@@ -46,8 +58,23 @@ const KIND_PATH: Record<BannerChartKind, string> = {
   word_cloud: 'M2 4h4M7 3h5M3 7h3M8 8h4M2 11h5M9 11h3',
   pie: 'M7 2a5 5 0 1 1 0 10A5 5 0 0 1 7 2zm0 0v5l4 2',
   donut: 'M7 2a5 5 0 1 1 0 10A5 5 0 0 1 7 2zm0 2.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
+  // Two small pies side by side (clustered pie).
+  clustered_pie:
+    'M4 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zm6 2a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z',
   // Center line with bars left and right (Paper TEN-146 diverging Likert).
   diverging: 'M7 1v12M2 4h4M2 7h4M2 10h4M8 4h4M8 7h4M8 10h4',
+  // Sized circles for bubble.
+  bubble: 'M4 7a2.5 2.5 0 1 1 0.01 0M10 5a1.8 1.8 0 1 1 0.01 0M9 10a1.2 1.2 0 1 1 0.01 0',
+  // Spider web for radar.
+  radar: 'M7 2l4 3.2-1.5 4.8H4.5L3 5.2 7 2zm0 2v5M4.2 5.5l5.6 3.2M9.8 5.5L4.2 8.7',
+  // Smooth density curve.
+  density: 'M2 11c1-4 2-7 3.5-7S8 9 9 7s1.5-4 3-4 1.5 4 2 8',
+  // Violin outline.
+  violin: 'M7 2c2 2 3 4 3 5.5S9 10 7 12C5 10 4 9 4 7.5S5 4 7 2z',
+  // Big figure for a number tile.
+  number_tile: 'M3 9h8M5 5h4M4 12h6',
+  // Semicircle gauge.
+  gauge: 'M2 11a5 5 0 0 1 10 0M7 11V6',
 };
 
 const FILL_KINDS = new Set<BannerChartKind>([
@@ -55,9 +82,14 @@ const FILL_KINDS = new Set<BannerChartKind>([
   'area_stacked',
   'pie',
   'donut',
+  'clustered_pie',
   'stacked',
   'stacked_100',
   'heatmap',
+  'bubble',
+  'violin',
+  'number_tile',
+  'gauge',
 ]);
 
 type PaletteMode = 'default' | 'colourblind' | 'custom';
@@ -111,6 +143,11 @@ export function TableBars({
   const [annotation, setAnnotation] = useState('');
   const [legend, setLegend] = useState(true);
   const [multiples, setMultiples] = useState(false);
+  const [errorBars, setErrorBars] = useState<BannerChartErrorBars>('none');
+  const [trendLine, setTrendLine] = useState<BannerChartTrend>('none');
+  const [secondaryY, setSecondaryY] = useState(false);
+  const [endPointLabels, setEndPointLabels] = useState(false);
+  const [conditionalColour, setConditionalColour] = useState<BannerChartConditional>('none');
   /** undefined = the chart's own text; a string (even empty) is the user's. */
   const [titleText, setTitleText] = useState<string | undefined>();
   const [answersTitle, setAnswersTitle] = useState<string | undefined>();
@@ -148,6 +185,25 @@ export function TableBars({
       }
       if (typeof stored.annotation === 'string') setAnnotation(stored.annotation);
       if (typeof stored.legend === 'boolean') setLegend(stored.legend);
+      if (stored.errorBars === 'none' || stored.errorBars === 'se' || stored.errorBars === 'ci') {
+        setErrorBars(stored.errorBars);
+      }
+      if (
+        stored.trendLine === 'none' ||
+        stored.trendLine === 'linear' ||
+        stored.trendLine === 'ma'
+      ) {
+        setTrendLine(stored.trendLine);
+      }
+      if (typeof stored.secondaryY === 'boolean') setSecondaryY(stored.secondaryY);
+      if (typeof stored.endPointLabels === 'boolean') setEndPointLabels(stored.endPointLabels);
+      if (
+        stored.conditionalColour === 'none' ||
+        stored.conditionalColour === 'above_mean' ||
+        stored.conditionalColour === 'traffic'
+      ) {
+        setConditionalColour(stored.conditionalColour);
+      }
       if (stored.title !== undefined) setTitleText(stored.title);
       if (stored.answersTitle !== undefined) setAnswersTitle(stored.answersTitle);
       if (stored.valuesTitle !== undefined) setValuesTitle(stored.valuesTitle);
@@ -163,6 +219,11 @@ export function TableBars({
       annotation,
       legend,
       sort,
+      errorBars,
+      trendLine,
+      secondaryY,
+      endPointLabels,
+      conditionalColour,
       ...(titleText === undefined ? {} : { title: titleText }),
       ...(answersTitle === undefined ? {} : { answersTitle }),
       ...(valuesTitle === undefined ? {} : { valuesTitle }),
@@ -176,6 +237,11 @@ export function TableBars({
     annotation,
     legend,
     sort,
+    errorBars,
+    trendLine,
+    secondaryY,
+    endPointLabels,
+    conditionalColour,
     titleText,
     answersTitle,
     valuesTitle,
@@ -184,6 +250,11 @@ export function TableBars({
     () => ({
       sort,
       legend,
+      errorBars,
+      trendLine,
+      secondaryY,
+      endPointLabels,
+      conditionalColour,
       ...(dataLabels === null ? {} : { dataLabels }),
       ...(labelsOn ? { labelPosition, labelDecimals } : {}),
       ...(annotation.trim() ? { annotation } : { annotation: '' }),
@@ -193,6 +264,11 @@ export function TableBars({
     [
       sort,
       legend,
+      errorBars,
+      trendLine,
+      secondaryY,
+      endPointLabels,
+      conditionalColour,
       dataLabels,
       labelsOn,
       labelPosition,
@@ -204,17 +280,23 @@ export function TableBars({
   );
   const chart = useMemo(
     () =>
-      styleBannerChart(
+      finishBannerChart(
         chartFromBannerSeries(series, kind, {
           title,
           significanceNote,
           highlightAnswer: activeHighlight,
           axisLabel,
         }),
-        titleText === undefined ? chartStyle : { ...chartStyle, title: titleText }
+        titleText === undefined ? chartStyle : { ...chartStyle, title: titleText },
+        series
       ),
     [series, kind, title, significanceNote, activeHighlight, chartStyle, axisLabel, titleText]
   );
+  const showErrorBarsControl = chartSupportsErrorBars(chart);
+  const showTrendControl = chartSupportsTrendLine(chart);
+  const showSecondaryYControl = chartSupportsSecondaryY(chart);
+  const showEndPointControl = chartSupportsEndPointLabels(chart);
+  const showConditionalControl = chartSupportsConditionalColour(chart);
   /** What the axes say before any edit, so the fields start with the real text. */
   const defaultTitles = useMemo(
     () =>
@@ -233,13 +315,14 @@ export function TableBars({
       splitting
         ? panels.map(panel => ({
             label: panel.label,
-            chart: styleBannerChart(
+            chart: finishBannerChart(
               chartFromBannerSeries(panel.series, kind, {
                 title: panel.label,
                 significanceNote,
                 highlightAnswer: activeHighlight,
               }),
-              { ...chartStyle, legend: false }
+              { ...chartStyle, legend: false },
+              panel.series
             ),
           }))
         : [],
@@ -411,6 +494,76 @@ export function TableBars({
         >
           Legend
         </Button>
+        {showErrorBarsControl ? (
+          <label className="table-chart-highlight">
+            <span>Error bars</span>
+            <ChoiceSelect
+              className="flow-input"
+              aria-label="Error bars"
+              value={errorBars}
+              onValueChange={value => setErrorBars(value as BannerChartErrorBars)}
+              options={BANNER_CHART_ERROR_BARS.map(option => ({
+                value: option.value,
+                label: option.label,
+              }))}
+              placeholder="Error bars"
+            />
+          </label>
+        ) : null}
+        {showTrendControl ? (
+          <label className="table-chart-highlight">
+            <span>Trend line</span>
+            <ChoiceSelect
+              className="flow-input"
+              aria-label="Trend line"
+              value={trendLine}
+              onValueChange={value => setTrendLine(value as BannerChartTrend)}
+              options={BANNER_CHART_TRENDS.map(option => ({
+                value: option.value,
+                label: option.label,
+              }))}
+              placeholder="Trend line"
+            />
+          </label>
+        ) : null}
+        {showSecondaryYControl ? (
+          <Button
+            className="flow-btn"
+            type="button"
+            data-active={secondaryY}
+            aria-pressed={secondaryY}
+            onClick={() => setSecondaryY(!secondaryY)}
+          >
+            Secondary Y
+          </Button>
+        ) : null}
+        {showEndPointControl ? (
+          <Button
+            className="flow-btn"
+            type="button"
+            data-active={endPointLabels}
+            aria-pressed={endPointLabels}
+            onClick={() => setEndPointLabels(!endPointLabels)}
+          >
+            End labels
+          </Button>
+        ) : null}
+        {showConditionalControl ? (
+          <label className="table-chart-highlight">
+            <span>Conditional</span>
+            <ChoiceSelect
+              className="flow-input"
+              aria-label="Conditional colour"
+              value={conditionalColour}
+              onValueChange={value => setConditionalColour(value as BannerChartConditional)}
+              options={BANNER_CHART_CONDITIONAL.map(option => ({
+                value: option.value,
+                label: option.label,
+              }))}
+              placeholder="Conditional"
+            />
+          </label>
+        ) : null}
         <Button
           className="flow-btn"
           type="button"

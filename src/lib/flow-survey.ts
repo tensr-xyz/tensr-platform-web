@@ -1,4 +1,12 @@
 import type { AnalysisReportChart } from './analysis-report-types';
+import {
+  applyBannerConditionalColour,
+  applyBannerEndPointLabels,
+  applyBannerSecondaryY,
+} from './chart-banner-axis-settings';
+import { applyBannerErrorBars, applyBannerTrendLine } from './chart-banner-overlays';
+import { specialChartFromBannerSeries } from './chart-banner-special';
+import { tileChartFromBannerSeries } from './chart-banner-tiles';
 import { CHART_HIGHLIGHT_ACCENT, CHART_HIGHLIGHT_MUTED } from './chart-theme';
 import { cleanPersonLabel } from './flow-columns';
 import { assignLikertSides, signDivergingValues } from './likert-diverging';
@@ -521,8 +529,28 @@ export type BannerChartValue = {
   letter?: string;
   /** Unweighted (or weighted fallback) cell count for hover tips. */
   n?: number;
+  /** Cell standard error (same units as `value`, usually percent points). */
+  se?: number;
+  ciLow?: number;
+  ciHigh?: number;
+  effectiveBase?: number;
 };
 export type BannerChartSeries = { label: string; values: BannerChartValue[] };
+
+/** Copy error-bar stats onto a chart value when the cell carries them. */
+function cellErrorStats(cell: BannerCell | undefined): Partial<BannerChartValue> {
+  if (!cell) return {};
+  const out: Partial<BannerChartValue> = {};
+  if (typeof cell.standard_error === 'number' && Number.isFinite(cell.standard_error)) {
+    out.se = cell.standard_error;
+  }
+  if (typeof cell.ci_low === 'number' && Number.isFinite(cell.ci_low)) out.ciLow = cell.ci_low;
+  if (typeof cell.ci_high === 'number' && Number.isFinite(cell.ci_high)) out.ciHigh = cell.ci_high;
+  if (typeof cell.effective_base === 'number' && Number.isFinite(cell.effective_base)) {
+    out.effectiveBase = cell.effective_base;
+  }
+  return out;
+}
 
 /** Cell count shown as "n" on chart hover; prefer unweighted, else weighted. */
 function cellHoverCount(cell: BannerCell | undefined): number | undefined {
@@ -587,6 +615,7 @@ export function chartSeriesFromBook(book: Record<string, unknown> | null): Banne
           value: Number.isFinite(raw) ? raw : 0,
           ...(letter ? { letter } : {}),
           ...(n !== undefined ? { n } : {}),
+          ...cellErrorStats(found),
         };
       }),
     }))
@@ -609,7 +638,14 @@ export type BannerChartKind =
   | 'funnel'
   | 'heatmap'
   | 'word_cloud'
-  | 'diverging';
+  | 'diverging'
+  | 'bubble'
+  | 'radar'
+  | 'density'
+  | 'violin'
+  | 'clustered_pie'
+  | 'number_tile'
+  | 'gauge';
 
 export const BANNER_CHART_KINDS: { value: BannerChartKind; label: string }[] = [
   { value: 'bar', label: 'Bar' },
@@ -623,14 +659,24 @@ export const BANNER_CHART_KINDS: { value: BannerChartKind; label: string }[] = [
   { value: 'area_stacked_100', label: '100% area' },
   { value: 'pie', label: 'Pie' },
   { value: 'donut', label: 'Donut' },
+  { value: 'clustered_pie', label: 'Clustered pie' },
   { value: 'funnel', label: 'Funnel' },
   { value: 'heatmap', label: 'Heatmap' },
   { value: 'word_cloud', label: 'Word cloud' },
   { value: 'diverging', label: 'Diverging' },
+  { value: 'bubble', label: 'Bubble' },
+  { value: 'radar', label: 'Radar' },
+  { value: 'density', label: 'Density' },
+  { value: 'violin', label: 'Violin' },
+  { value: 'number_tile', label: 'Number tile' },
+  { value: 'gauge', label: 'Gauge' },
 ];
 
 /** Chart styling that applies to any kind (Displayr Chart tab: labels, legend, sort). */
 export type BannerChartSort = 'table' | 'desc' | 'asc';
+export type BannerChartErrorBars = 'none' | 'se' | 'ci';
+export type BannerChartTrend = 'none' | 'linear' | 'ma';
+export type BannerChartConditional = 'none' | 'above_mean' | 'traffic';
 export type BannerChartStyle = {
   sort?: BannerChartSort;
   dataLabels?: boolean;
@@ -647,7 +693,29 @@ export type BannerChartStyle = {
   answersTitle?: string;
   /** Replaces the title on the values axis. Undefined keeps the default; '' removes it. */
   valuesTitle?: string;
+  /** Whiskers on bar / column / line: off, ±1 SE, or ~95% CI. */
+  errorBars?: BannerChartErrorBars;
+  /** Trend overlay on line charts: off, linear fit, or moving average. */
+  trendLine?: BannerChartTrend;
+  /** Put series after the first on a right-hand Y scale (line, 2+ series). */
+  secondaryY?: boolean;
+  /** Label each line/area at its last category. */
+  endPointLabels?: boolean;
+  /** Recolour marks from their values. */
+  conditionalColour?: BannerChartConditional;
 };
+
+export const BANNER_CHART_ERROR_BARS: { value: BannerChartErrorBars; label: string }[] = [
+  { value: 'none', label: 'Off' },
+  { value: 'se', label: 'SE' },
+  { value: 'ci', label: '95% CI' },
+];
+
+export const BANNER_CHART_TRENDS: { value: BannerChartTrend; label: string }[] = [
+  { value: 'none', label: 'Off' },
+  { value: 'linear', label: 'Linear' },
+  { value: 'ma', label: 'Moving avg' },
+];
 
 type AxisTitledChart = AnalysisReportChart & { x_label: string; y_label: string };
 
@@ -656,7 +724,11 @@ function hasAxisTitles(chart: AnalysisReportChart): chart is AxisTitledChart {
     chart.kind === 'heatmap' ||
     chart.kind === 'pie' ||
     chart.kind === 'donut' ||
-    chart.kind === 'word_cloud'
+    chart.kind === 'pie_clustered' ||
+    chart.kind === 'word_cloud' ||
+    chart.kind === 'radar' ||
+    chart.kind === 'number_tile' ||
+    chart.kind === 'gauge'
   )
     return false;
   return 'x_label' in chart && 'y_label' in chart && 'categories' in chart;
@@ -714,6 +786,12 @@ export function smallMultipleSeries(
             value: cell?.value ?? 0,
             ...(letter ? { letter } : {}),
             ...(typeof n === 'number' && Number.isFinite(n) ? { n } : {}),
+            ...(typeof cell?.se === 'number' ? { se: cell.se } : {}),
+            ...(typeof cell?.ciLow === 'number' ? { ciLow: cell.ciLow } : {}),
+            ...(typeof cell?.ciHigh === 'number' ? { ciHigh: cell.ciHigh } : {}),
+            ...(typeof cell?.effectiveBase === 'number'
+              ? { effectiveBase: cell.effectiveBase }
+              : {}),
           },
         ],
       };
@@ -948,6 +1026,27 @@ export function chartFromBannerSeries(
       })),
       ...(significance_note ? { significance_note } : {}),
     };
+  }
+
+  if (
+    kind === 'bubble' ||
+    kind === 'radar' ||
+    kind === 'density' ||
+    kind === 'violin' ||
+    kind === 'clustered_pie'
+  ) {
+    return specialChartFromBannerSeries(series, kind, {
+      title,
+      significanceNote: significance_note,
+      axisLabel: opts?.axisLabel,
+    });
+  }
+
+  if (kind === 'number_tile' || kind === 'gauge') {
+    return tileChartFromBannerSeries(series, kind, {
+      title,
+      significanceNote: significance_note,
+    });
   }
 
   if (kind === 'diverging') {
@@ -1187,6 +1286,17 @@ export function styleBannerChart(
           words: reorder(next.words, order) ?? [],
         };
       }
+    } else if (next.kind === 'number_tile' || next.kind === 'gauge') {
+      if (sort !== 'table') {
+        const order = sortOrder(
+          next.tiles.map(tile => tile.value),
+          sort
+        );
+        next = {
+          ...next,
+          tiles: reorder(next.tiles, order) ?? [],
+        };
+      }
     }
   }
 
@@ -1212,5 +1322,23 @@ export function styleBannerChart(
         ? ({ ...next, x_label: values, y_label: answers } as typeof next)
         : ({ ...next, x_label: answers, y_label: values } as typeof next);
   }
+  return next;
+}
+
+/**
+ * Style the chart then attach error bars / trend / axis overlays from the banner cells.
+ * Overlays run after sort so whiskers and trend follow the displayed category order.
+ */
+export function finishBannerChart(
+  chart: AnalysisReportChart | null,
+  style: BannerChartStyle,
+  source?: BannerChartSeries[]
+): AnalysisReportChart | null {
+  let next = styleBannerChart(chart, style);
+  next = applyBannerErrorBars(next, source, style.errorBars);
+  next = applyBannerTrendLine(next, style.trendLine);
+  next = applyBannerSecondaryY(next, style.secondaryY);
+  next = applyBannerEndPointLabels(next, style.endPointLabels);
+  next = applyBannerConditionalColour(next, style.conditionalColour);
   return next;
 }

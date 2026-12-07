@@ -1,0 +1,204 @@
+import {
+  bubbleFromBannerSeries,
+  clusteredPieFromBannerSeries,
+  densityFromBannerSeries,
+  densityFromMass,
+  radarFromBannerSeries,
+  specialChartFromBannerSeries,
+  violinFromBannerSeries,
+} from '@/lib/chart-banner-special';
+import type { BannerChartSeries } from '@/lib/flow-survey';
+import { chartFromBannerSeries } from '@/lib/flow-survey';
+
+function make(
+  rows: string[],
+  columns: string[],
+  valueAt: (row: number, col: number) => number,
+  nAt?: (row: number, col: number) => number
+): BannerChartSeries[] {
+  return rows.map((label, ri) => ({
+    label,
+    values: columns.map((name, ci) => ({
+      name,
+      value: valueAt(ri, ci),
+      ...(nAt ? { n: nAt(ri, ci) } : {}),
+    })),
+  }));
+}
+
+const shapes: { name: string; series: BannerChartSeries[] }[] = [
+  {
+    name: 'likert × region',
+    series: make(
+      ['Very dissatisfied', 'Dissatisfied', 'Neutral', 'Satisfied', 'Very satisfied'],
+      ['London', 'North', 'South'],
+      (r, c) => [8, 12, 18, 32, 30][r]! + c * 2,
+      (r, c) => [16, 24, 36, 64, 60][r]! + c * 4
+    ),
+  },
+  {
+    name: 'frequency × wave',
+    series: make(
+      ['Daily', 'Weekly', 'Monthly', 'Rarely'],
+      ['Wave 1', 'Wave 2'],
+      (r, c) => [40, 28, 20, 12][r]! - c * 3,
+      (r, c) => [200, 140, 100, 60][r]! - c * 10
+    ),
+  },
+  {
+    name: 'brand consideration set',
+    series: make(
+      ['Brand A', 'Brand B', 'Brand C', 'Brand D'],
+      ['Aware', 'Consider', 'Prefer'],
+      (r, c) => [70, 55, 40, 22][r]! - c * 8,
+      (r, c) => [350, 275, 200, 110][r]! - c * 25
+    ),
+  },
+];
+
+describe('densityFromMass', () => {
+  it.each([
+    {
+      name: 'three ordinal codes',
+      masses: [
+        { x: 1, mass: 10 },
+        { x: 2, mass: 40 },
+        { x: 3, mass: 20 },
+      ],
+    },
+    {
+      name: 'skewed high end',
+      masses: [
+        { x: 1, mass: 2 },
+        { x: 2, mass: 5 },
+        { x: 3, mass: 8 },
+        { x: 4, mass: 50 },
+      ],
+    },
+    {
+      name: 'single code still curves',
+      masses: [{ x: 2, mass: 100 }],
+    },
+  ])('builds a smooth curve for $name', ({ masses }) => {
+    const curve = densityFromMass(masses);
+    expect(curve.length).toBeGreaterThan(2);
+    expect(curve.every(point => Number.isFinite(point.x) && Number.isFinite(point.y))).toBe(true);
+    expect(Math.max(...curve.map(point => point.y))).toBeGreaterThan(0);
+  });
+});
+
+describe('banner special chart payloads', () => {
+  it.each(shapes)('keeps every answer on a bubble chart ($name)', ({ series }) => {
+    const chart = bubbleFromBannerSeries(series, { title: 'Bubble' });
+    expect(chart?.kind).toBe('scatter');
+    if (!chart || chart.kind !== 'scatter') return;
+    expect(chart.point_size).toBe('weight');
+    expect(chart.label_points).toBe(true);
+    expect(chart.points.map(point => point.label)).toEqual(series.map(row => row.label));
+    expect(chart.points.every(point => (point.weight ?? 0) > 0)).toBe(true);
+    // Two columns → x/y from first two groups; one column → y is the %.
+    if (series[0]!.values.length >= 2) {
+      series.forEach((row, index) => {
+        expect(chart.points[index]!.x).toBe(row.values[0]!.value);
+        expect(chart.points[index]!.y).toBe(row.values[1]!.value);
+      });
+    } else {
+      series.forEach((row, index) => {
+        expect(chart.points[index]!.y).toBe(row.values[0]!.value);
+      });
+    }
+  });
+
+  it.each(shapes)('keeps every answer and group on a radar chart ($name)', ({ series }) => {
+    const chart = radarFromBannerSeries(series, { title: 'Radar' });
+    expect(chart?.kind).toBe('radar');
+    if (!chart || chart.kind !== 'radar') return;
+    expect(chart.axes).toEqual(series.map(row => row.label));
+    expect(chart.series.map(item => item.name)).toEqual(series[0]!.values.map(item => item.name));
+    chart.series.forEach((item, columnIndex) => {
+      expect(item.values).toEqual(series.map(row => row.values[columnIndex]!.value));
+    });
+  });
+
+  it.each(shapes)('builds a density curve per banner column ($name)', ({ series }) => {
+    const chart = densityFromBannerSeries(series, { title: 'Density' });
+    expect(chart?.kind).toBe('density');
+    if (!chart || chart.kind !== 'density') return;
+    expect(chart.series.map(item => item.name)).toEqual(series[0]!.values.map(item => item.name));
+    chart.series.forEach(item => {
+      expect(item.points.length).toBeGreaterThan(2);
+      expect(item.points.every(point => point.y >= 0)).toBe(true);
+    });
+  });
+
+  it.each(shapes)('builds a violin group per banner column ($name)', ({ series }) => {
+    const chart = violinFromBannerSeries(series, { title: 'Violin' });
+    expect(chart?.kind).toBe('violin');
+    if (!chart || chart.kind !== 'violin') return;
+    expect(chart.groups.map(group => group.label)).toEqual(
+      series[0]!.values.map(item => item.name)
+    );
+    chart.groups.forEach(group => {
+      expect(group.density.length).toBeGreaterThan(2);
+      expect(group.min).toBeLessThanOrEqual(group.median);
+      expect(group.median).toBeLessThanOrEqual(group.max);
+    });
+  });
+
+  it.each(shapes)('builds one pie per banner column for clustered pie ($name)', ({ series }) => {
+    const chart = clusteredPieFromBannerSeries(series, { title: 'Clustered' });
+    expect(chart?.kind).toBe('pie_clustered');
+    if (!chart || chart.kind !== 'pie_clustered') return;
+    expect(chart.pies.map(pie => pie.label)).toEqual(series[0]!.values.map(item => item.name));
+    chart.pies.forEach((pie, columnIndex) => {
+      expect(pie.categories).toEqual(series.map(row => row.label));
+      expect(pie.values).toEqual(series.map(row => row.values[columnIndex]!.value));
+      expect(pie.counts).toEqual(series.map(row => row.values[columnIndex]!.n));
+    });
+  });
+
+  it('charts a single stub row as labelled bubbles along the groups', () => {
+    const series = make(
+      ['Total'],
+      ['East', 'West', 'South'],
+      (_r, c) => [40, 35, 25][c]!,
+      (_r, c) => [400, 350, 250][c]!
+    );
+    const chart = bubbleFromBannerSeries(series);
+    expect(chart?.kind).toBe('scatter');
+    if (!chart || chart.kind !== 'scatter') return;
+    expect(chart.points.map(point => point.label)).toEqual(['East', 'West', 'South']);
+    expect(chart.points.map(point => point.y)).toEqual([40, 35, 25]);
+  });
+
+  it('charts a single stub row as a radar when there are three or more groups', () => {
+    const series = make(
+      ['Profile'],
+      ['Price', 'Quality', 'Service', 'Availability'],
+      (_r, c) => [60, 75, 55, 40][c]!
+    );
+    const chart = radarFromBannerSeries(series);
+    expect(chart).toMatchObject({
+      kind: 'radar',
+      axes: ['Price', 'Quality', 'Service', 'Availability'],
+      series: [{ name: 'Profile', values: [60, 75, 55, 40] }],
+    });
+  });
+
+  it('refuses clustered pie and radar when the table is too small to plot', () => {
+    const thin = make(['Only'], ['A', 'B'], () => 50);
+    expect(clusteredPieFromBannerSeries(thin)).toBeNull();
+    expect(radarFromBannerSeries(make(['A', 'B'], ['G1', 'G2'], () => 10))).toBeNull();
+  });
+
+  it.each(['bubble', 'radar', 'density', 'violin', 'clustered_pie'] as const)(
+    'routes %s through chartFromBannerSeries',
+    kind => {
+      const series = shapes[0]!.series;
+      const viaHelper = specialChartFromBannerSeries(series, kind, { title: 'T' });
+      const viaBanner = chartFromBannerSeries(series, kind, { title: 'T' });
+      expect(viaBanner).toEqual(viaHelper);
+      expect(viaBanner).not.toBeNull();
+    }
+  );
+});

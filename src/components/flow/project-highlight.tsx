@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { ChoiceSelect } from '@/components/ui/select';
 import { projectQueryKeys } from '@/lib/project-query-cache';
 import { useProjectDetail, type ProjectDetailPayload } from '@/hooks/api/use-project-data';
 import {
@@ -14,12 +14,17 @@ import {
   type ProjectHighlight,
 } from '@/lib/project-highlight';
 
+const AUTOMATIC = '';
+
 /** TEN-206 · Details side column: the one answer every chart and deck highlights. */
 export function ProjectHighlightPanel({
   projectId,
+  answers = [],
   readOnly,
 }: {
   projectId: string;
+  /** Labels from the file (value labels + set members). Empty = automatic only. */
+  answers?: string[];
   /** Askers and viewers see the setting but cannot change it. */
   readOnly?: boolean;
 }) {
@@ -44,6 +49,34 @@ export function ProjectHighlightPanel({
   const locked = Boolean(readOnly) || busy || loading;
   const draft = normalizeProjectHighlight({ answer, comparator });
   const changed = !sameProjectHighlight(draft, saved);
+
+  const answerOptions = useMemo(() => {
+    const listed = answers
+      .map(label => String(label || '').trim())
+      .filter(Boolean)
+      .filter((label, index, all) => all.findIndex(other => other === label) === index);
+    // Keep a saved answer visible even when the file no longer lists it.
+    if (answer && !listed.some(label => label.toLowerCase() === answer.toLowerCase())) {
+      listed.unshift(answer);
+    }
+    return [
+      { value: AUTOMATIC, label: 'Automatic · the top answer' },
+      ...listed.map(label => ({ value: label, label })),
+    ];
+  }, [answers, answer]);
+
+  const comparatorOptions = useMemo(() => {
+    const listed = answerOptions
+      .filter(option => option.value && option.value.toLowerCase() !== answer.toLowerCase())
+      .map(option => ({ value: option.value, label: option.label }));
+    if (
+      comparator &&
+      !listed.some(option => option.value.toLowerCase() === comparator.toLowerCase())
+    ) {
+      listed.unshift({ value: comparator, label: comparator });
+    }
+    return [{ value: AUTOMATIC, label: 'None' }, ...listed];
+  }, [answerOptions, answer, comparator]);
 
   const save = async (next: ProjectHighlight) => {
     if (readOnly) return;
@@ -78,13 +111,18 @@ export function ProjectHighlightPanel({
         <span>Answer to highlight</span>
         <span className="project-highlight-input">
           <i className="project-highlight-swatch accent" aria-hidden="true" />
-          <Input
+          <ChoiceSelect
             aria-label="Answer to highlight"
             className="flow-input"
             value={answer}
             disabled={locked}
+            noun="answer"
             placeholder="Automatic · the top answer"
-            onChange={event => setAnswer(event.target.value)}
+            options={answerOptions}
+            onValueChange={next => {
+              setAnswer(next);
+              if (!next) setComparator('');
+            }}
           />
         </span>
       </label>
@@ -94,19 +132,21 @@ export function ProjectHighlightPanel({
         </span>
         <span className="project-highlight-input">
           <i className="project-highlight-swatch" aria-hidden="true" />
-          <Input
+          <ChoiceSelect
             aria-label="Compare with"
             className="flow-input"
             value={comparator}
             disabled={locked || !answer.trim()}
+            noun="answer"
             placeholder="None"
-            onChange={event => setComparator(event.target.value)}
+            options={comparatorOptions}
+            onValueChange={setComparator}
           />
         </span>
       </label>
       <p className="flow-muted project-highlight-note">
-        Every chart and deck shows this answer in the accent colour and the rest in grey. Type it as
-        it appears in your tables.
+        Every chart, table and deck shows this answer in the accent colour and the rest in grey.
+        Pick it from the answers in your file.
       </p>
       <div className="project-highlight-actions">
         <Button

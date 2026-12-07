@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { TableBars } from '@/components/flow/table-bars';
 import type { BannerChartSeries } from '@/lib/flow-survey';
 
@@ -593,6 +593,107 @@ describe('TableBars hover text on slices, stages and long labels', () => {
       expect(found.some(text => text.startsWith(`${label}: ${value}%`))).toBe(true);
     }
   });
+
+  it.each([
+    {
+      name: 'satisfaction × region',
+      series: banner(
+        [
+          ['Very dissatisfied', [8, 10, 9]],
+          ['Dissatisfied', [12, 14, 11]],
+          ['Neutral', [18, 20, 22]],
+          ['Satisfied', [32, 28, 30]],
+          ['Very satisfied', [30, 28, 28]],
+        ],
+        ['London', 'North', 'South']
+      ),
+    },
+    {
+      name: 'frequency × wave',
+      series: banner(
+        [
+          ['Daily', [40, 36]],
+          ['Weekly', [28, 30]],
+          ['Monthly', [20, 22]],
+          ['Rarely', [12, 12]],
+        ],
+        ['Wave 1', 'Wave 2']
+      ),
+    },
+    {
+      name: 'brand set',
+      series: banner(
+        [
+          ['Brand A', [70, 55, 40]],
+          ['Brand B', [55, 48, 30]],
+          ['Brand C', [40, 35, 22]],
+          ['Brand D', [22, 18, 12]],
+        ],
+        ['Aware', 'Consider', 'Prefer']
+      ),
+    },
+  ])(
+    'shows bubble, radar, density, violin and clustered pie from a banner ($name)',
+    ({ series }) => {
+      const { container, unmount } = render(<TableBars series={series} />);
+      pick('Bubble');
+      expect(container.querySelector('[data-chart-kind="scatter"]')).toBeTruthy();
+      expect(
+        container.querySelector('[data-chart-kind="scatter"]')?.getAttribute('data-point-size')
+      ).toBe('weight');
+      pick('Radar');
+      expect(container.querySelector('[data-chart-kind="radar"]')).toBeTruthy();
+      expect(container.querySelectorAll('[data-radar-axis]').length).toBe(series.length);
+      pick('Density');
+      expect(container.querySelector('[data-chart-kind="density"]')).toBeTruthy();
+      pick('Violin');
+      expect(container.querySelector('[data-chart-kind="violin"]')).toBeTruthy();
+      pick('Clustered pie');
+      expect(container.querySelector('[data-chart-kind="pie_clustered"]')).toBeTruthy();
+      expect(container.querySelectorAll('[data-clustered-pie]').length).toBe(
+        series[0]!.values.length
+      );
+      // Pie still available beside clustered pie.
+      pick('Pie');
+      expect(container.querySelector('[data-chart-kind="pie"]')).toBeTruthy();
+      unmount();
+    }
+  );
+
+  it.each([
+    {
+      name: 'score × region',
+      series: banner([['Customer score', [42, 18, -6]]], ['London', 'North', 'South']),
+      labels: ['London', 'North', 'South'],
+    },
+    {
+      name: 'index × wave',
+      series: banner([['Brand index', [12, -4, 28]]], ['Wave 1', 'Wave 2', 'Wave 3']),
+      labels: ['Wave 1', 'Wave 2', 'Wave 3'],
+    },
+    {
+      name: 'promoter shares',
+      series: single([
+        ['Promoters', 48],
+        ['Passives', 22],
+        ['Detractors', 30],
+      ]),
+      labels: ['Promoters', 'Passives', 'Detractors'],
+    },
+  ])('shows Number tile and Gauge for every figure ($name)', ({ series, labels }) => {
+    const { container, unmount } = render(<TableBars series={series} />);
+    pick('Number tile');
+    expect(container.querySelector('[data-chart-kind="number_tile"]')).toBeTruthy();
+    expect(container.querySelectorAll('[data-number-tile]')).toHaveLength(labels.length);
+    for (const label of labels) {
+      expect(container.querySelector(`[data-number-tile="${label}"]`)).toBeTruthy();
+    }
+    pick('Gauge');
+    expect(container.querySelector('[data-chart-kind="gauge"]')).toBeTruthy();
+    expect(container.querySelectorAll('[data-gauge]')).toHaveLength(labels.length);
+    expect(container.querySelectorAll('[data-gauge-needle]')).toHaveLength(labels.length);
+    unmount();
+  });
 });
 
 describe('TableBars small multiples', () => {
@@ -789,5 +890,253 @@ describe('TableBars data labels and annotations persist', () => {
       labelPosition: 'outside',
       labelDecimals: 1,
     });
+  });
+});
+
+describe('TableBars error bars and trend line', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  const withStats = (rows: [string, number, number][], column = 'Total'): BannerChartSeries[] =>
+    rows.map(([label, value, n]) => ({
+      label,
+      values: [{ name: column, value, n, ciLow: value - 5, ciHigh: value + 5 }],
+    }));
+
+  it.each([
+    {
+      name: 'three brands',
+      key: 'run-ci-brands',
+      series: withStats([
+        ['Alpha', 71, 200],
+        ['Beta', 58, 180],
+        ['Gamma', 42, 160],
+      ]),
+    },
+    {
+      name: 'yes no',
+      key: 'run-ci-yesno',
+      series: withStats([
+        ['Yes', 33, 90],
+        ['No', 67, 90],
+      ]),
+    },
+    {
+      name: 'likert',
+      key: 'run-ci-likert',
+      series: withStats([
+        ['Disagree', 12, 110],
+        ['Neutral', 20, 110],
+        ['Agree', 68, 110],
+      ]),
+    },
+  ])('shows CI whiskers on bars when Error bars is 95% CI ($name)', async ({ key, series }) => {
+    const { saveChartViewSettings } = await import('@/lib/chart-view-settings');
+    saveChartViewSettings(key, { errorBars: 'ci' });
+    const { container, unmount } = render(<TableBars series={series} settingsKey={key} />);
+    expect(await screen.findByRole('combobox', { name: 'Error bars' })).toHaveTextContent('95% CI');
+    await waitFor(() => {
+      expect(container.querySelector('svg[data-chart-kind]')?.getAttribute('data-error-bars')).toBe(
+        'on'
+      );
+    });
+    expect(container.querySelectorAll('[data-chart-error-bar]').length).toBe(series.length);
+    unmount();
+  });
+
+  it.each([
+    {
+      name: 'four waves',
+      key: 'run-trend-waves',
+      series: withStats([
+        ['W1', 10, 80],
+        ['W2', 20, 80],
+        ['W3', 30, 80],
+        ['W4', 40, 80],
+      ]),
+    },
+    {
+      name: 'three markets',
+      key: 'run-trend-markets',
+      series: withStats([
+        ['UK', 40, 120],
+        ['US', 45, 140],
+        ['DE', 50, 100],
+      ]),
+    },
+    {
+      name: 'spiky',
+      key: 'run-trend-spiky',
+      series: withStats([
+        ['A', 12, 60],
+        ['B', 70, 60],
+        ['C', 14, 60],
+      ]),
+    },
+  ])('draws a linear trend on a line chart ($name)', async ({ key, series }) => {
+    const { saveChartViewSettings } = await import('@/lib/chart-view-settings');
+    saveChartViewSettings(key, { trendLine: 'linear' });
+    const { container, unmount } = render(<TableBars series={series} settingsKey={key} />);
+    pick('Line');
+    expect(await screen.findByRole('combobox', { name: 'Trend line' })).toHaveTextContent('Linear');
+    await waitFor(() => {
+      expect(container.querySelector('svg[data-chart-kind]')?.getAttribute('data-trend-line')).toBe(
+        'on'
+      );
+    });
+    expect(container.querySelector('polyline[data-trend-line="linear"]')).toBeTruthy();
+    unmount();
+  });
+
+  it('restores error bars and trend after remount', async () => {
+    const key = 'run-error-trend';
+    const { saveChartViewSettings } = await import('@/lib/chart-view-settings');
+    saveChartViewSettings(key, { errorBars: 'ci', trendLine: 'ma' });
+    const series = withStats([
+      ['One', 20, 50],
+      ['Two', 40, 50],
+      ['Three', 60, 50],
+    ]);
+    const { container, unmount } = render(<TableBars series={series} settingsKey={key} />);
+    expect(await screen.findByRole('combobox', { name: 'Error bars' })).toHaveTextContent('95% CI');
+    await waitFor(() => {
+      expect(container.querySelector('svg[data-chart-kind]')?.getAttribute('data-error-bars')).toBe(
+        'on'
+      );
+    });
+    pick('Line');
+    expect(await screen.findByRole('combobox', { name: 'Trend line' })).toHaveTextContent(
+      'Moving avg'
+    );
+    await waitFor(() => {
+      expect(container.querySelector('polyline[data-trend-line="ma"]')).toBeTruthy();
+    });
+    unmount();
+  });
+
+  it('keeps Error bars off the control strip for pie charts', () => {
+    const series = withStats([
+      ['A', 40, 50],
+      ['B', 60, 50],
+    ]);
+    render(<TableBars series={series} />);
+    expect(screen.getByRole('combobox', { name: 'Error bars' })).toBeTruthy();
+    pick('Pie');
+    expect(screen.queryByRole('combobox', { name: 'Error bars' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Trend line' })).toBeNull();
+  });
+});
+
+describe('TableBars secondary Y, end labels and conditional colour', () => {
+  const multiGroup = (rows: [string, ...number[]][], cols: string[]): BannerChartSeries[] =>
+    rows.map(([label, ...vals]) => ({
+      label,
+      values: cols.map((name, index) => ({
+        name,
+        value: vals[index] ?? 0,
+        n: 80 + index * 5,
+      })),
+    }));
+
+  it.each([
+    {
+      name: 'two regions',
+      key: 'run-sec-y-regions',
+      series: multiGroup(
+        [
+          ['Aware', 50, 55, 60],
+          ['Mean', 2.5, 2.8, 3.1],
+        ],
+        ['W1', 'W2', 'W3']
+      ),
+    },
+    {
+      name: 'three brands',
+      key: 'run-sec-y-brands',
+      series: multiGroup(
+        [
+          ['Alpha', 40, 42],
+          ['Beta', 10, 12],
+          ['Gamma', 1, 2],
+        ],
+        ['North', 'South']
+      ),
+    },
+    {
+      name: 'share vs index',
+      key: 'run-sec-y-index',
+      series: multiGroup(
+        [
+          ['Share', 20, 30, 25, 35],
+          ['Index', 90, 110, 95, 120],
+        ],
+        ['Q1', 'Q2', 'Q3', 'Q4']
+      ),
+    },
+  ])('shows secondary Y and end labels on a multi-series line ($name)', async ({ key, series }) => {
+    const { saveChartViewSettings } = await import('@/lib/chart-view-settings');
+    saveChartViewSettings(key, {
+      secondaryY: true,
+      endPointLabels: true,
+      conditionalColour: 'above_mean',
+    });
+    const { container, unmount } = render(<TableBars series={series} settingsKey={key} />);
+    pick('Line');
+    expect(await screen.findByRole('button', { name: 'Secondary Y' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(screen.getByRole('button', { name: 'End labels' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(screen.getByRole('combobox', { name: 'Conditional colour' })).toHaveTextContent(
+      'Above mean'
+    );
+    await waitFor(() => {
+      const svg = container.querySelector('svg[data-chart-kind]');
+      expect(svg?.getAttribute('data-secondary-y')).toBe('on');
+      expect(svg?.getAttribute('data-end-point-labels')).toBe('on');
+      expect(svg?.getAttribute('data-conditional-colour')).toBe('above_mean');
+    });
+    expect(container.querySelectorAll('[data-chart-end-label]').length).toBe(series.length);
+    unmount();
+  });
+
+  it('restores secondary Y, end labels and conditional colour after remount', async () => {
+    const key = 'run-axis-settings';
+    const { saveChartViewSettings } = await import('@/lib/chart-view-settings');
+    saveChartViewSettings(key, {
+      secondaryY: true,
+      endPointLabels: true,
+      conditionalColour: 'traffic',
+    });
+    const series = multiGroup(
+      [
+        ['East', 10, 20, 30],
+        ['West', 40, 50, 60],
+      ],
+      ['A', 'B', 'C']
+    );
+    const { unmount } = render(<TableBars series={series} settingsKey={key} />);
+    pick('Line');
+    expect(await screen.findByRole('button', { name: 'Secondary Y' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(screen.getByRole('combobox', { name: 'Conditional colour' })).toHaveTextContent(
+      'Traffic'
+    );
+    unmount();
+  });
+
+  it('keeps Secondary Y off the strip until the line has two series', () => {
+    const series = multiGroup([['Only', 10, 20, 30]], ['W1', 'W2', 'W3']);
+    render(<TableBars series={series} />);
+    pick('Line');
+    expect(screen.queryByRole('button', { name: 'Secondary Y' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'End labels' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Conditional colour' })).toBeTruthy();
   });
 });

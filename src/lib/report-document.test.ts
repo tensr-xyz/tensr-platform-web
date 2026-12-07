@@ -94,6 +94,8 @@ import {
   setObjectTextStyle,
   setPageHidden,
   setPageLayout,
+  setChartPalette,
+  setChartType,
   setTableRules,
   setTableStyle,
   snapFrameToGrid,
@@ -1883,7 +1885,12 @@ describe('TEN-154: headline edit and linked table fill the layout slot', () => {
       obj => obj.kind === 'table' || obj.kind === 'chart'
     );
     // Still one content object per filled slot — never an empty "Link a saved table" sibling.
-    expect(content.some(obj => obj.kind === 'table' && obj.tableSpecId === spec)).toBe(true);
+    // Chart layouts keep kind "chart" so type/palette export; table layouts stay tables.
+    expect(
+      content.some(
+        obj => (obj.kind === 'table' || obj.kind === 'chart') && obj.tableSpecId === spec
+      )
+    ).toBe(true);
     expect(
       content.every(obj => obj.tableSpecId || obj.runId || obj.pinId || obj.kind === 'chart')
     ).toBe(true);
@@ -1891,5 +1898,36 @@ describe('TEN-154: headline edit and linked table fill the layout slot', () => {
       obj => obj.kind === 'table' && !obj.tableSpecId && !obj.runId && !obj.pinId
     );
     expect(emptyTables).toHaveLength(0);
+  });
+
+  it.each([
+    { type: 'column', palette: ['#112233', '#445566'] },
+    { type: 'sorted_bar', palette: ['#0072B2', '#E69F00', '#009E73'] },
+    { type: 'stacked_bar', palette: ['#1E6B58', '#C45C26'] },
+  ])('stores chart type $type and palette for PPTX export', ({ type, palette }) => {
+    const doc = addPage(normalizeReportDocument({ pages: [] }), {
+      title: 'Chart page',
+      layoutId: 'title_and_content',
+    });
+    const pageId = doc.pages[0]!.id;
+    const linked = insertTable(doc, pageId, { tableSpecId: `spec-${type}` });
+    const chart = linked.pages[0]!.objects.find(obj => obj.kind === 'chart');
+    expect(chart).toBeTruthy();
+    const typed = setChartType(linked, pageId, chart!.id, type);
+    const coloured = setChartPalette(typed, pageId, chart!.id, palette);
+    const saved = coloured.pages[0]!.objects.find(obj => obj.id === chart!.id)!;
+    expect(saved.kind).toBe('chart');
+    expect(saved.chartType).toBe(type);
+    expect(saved.chartPalette).toEqual(palette.map(c => c.toUpperCase()));
+    const apiObj = (
+      reportDocumentForApi(coloured).pages as Array<{
+        objects: Array<Record<string, unknown>>;
+      }>
+    )[0]!.objects.find(obj => obj.id === chart!.id)!;
+    expect(apiObj.chart_type).toBe(type);
+    expect(apiObj.chart_palette).toEqual(palette.map(c => c.toUpperCase()));
+    const style = objectAsStyleTemplate(saved);
+    expect(style.chartType).toBe(type);
+    expect(style.chartPalette).toEqual(palette.map(c => c.toUpperCase()));
   });
 });

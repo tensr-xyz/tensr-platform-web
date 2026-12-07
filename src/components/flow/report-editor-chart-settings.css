@@ -1,0 +1,63 @@
+/* TEN-154 C6: Slides chart type + palette inspector (Paper TEN-154 · Slides chart). */
+
+.report-editor-chart-type-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.report-editor-chart-type-grid .report-editor-style-chip {
+  flex: 1 1 48px;
+  min-width: 48px;
+}
+
+.report-editor-chart-palette-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.report-editor-chart-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.report-editor-chart-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--color-ink, #1b1c1a) 12%, transparent);
+  padding: 0;
+  cursor: pointer;
+}
+
+.report-editor-chart-swatch-add {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  border: 1px dashed var(--color-muted, #6a6b66);
+  background: transparent;
+  color: var(--color-muted, #6a6b66);
+  font-size: 12px;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+}
+
+.report-editor-chart-preview[data-orientation='column'] .report-editor-chart-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.report-editor-chart-preview[data-orientation='column'] .report-editor-chart-label {
+  width: 100%;
+}
+
+.report-editor-chart-preview[data-orientation='column'] .report-editor-chart-track {
+  width: 100%;
+  height: 10px;
+}

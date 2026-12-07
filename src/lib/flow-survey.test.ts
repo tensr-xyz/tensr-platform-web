@@ -8,6 +8,7 @@ import {
   codedStub,
   concatenateLetters,
   efficiencyPercent,
+  finishBannerChart,
   formatProjectedK,
   formatProjectedThousands,
   formatUniverseThousands,
@@ -20,6 +21,7 @@ import {
   styleBannerChart,
   type BannerChartSeries,
 } from './flow-survey';
+import { binomialPercentSe } from './chart-banner-overlays';
 
 describe('flow survey grid', () => {
   it('prefers the value label over a stored banner code', () => {
@@ -1205,6 +1207,147 @@ describe('banner chart families, styling and small multiples', () => {
     }
   );
 
+  it.each([
+    {
+      name: 'single-column awareness',
+      series: [
+        { label: 'Aware', values: [{ name: 'Total', value: 70, ciLow: 65, ciHigh: 75, n: 400 }] },
+        { label: 'Unaware', values: [{ name: 'Total', value: 30, ciLow: 25, ciHigh: 35, n: 400 }] },
+      ] as BannerChartSeries[],
+      kind: 'bar' as const,
+      mode: 'ci' as const,
+      expected: [5, 5],
+    },
+    {
+      name: 'multi-column with SE',
+      series: [
+        {
+          label: 'Agree',
+          values: [
+            { name: 'North', value: 55, se: 2.5, n: 120 },
+            { name: 'South', value: 48, se: 3, n: 90 },
+          ],
+        },
+        {
+          label: 'Disagree',
+          values: [
+            { name: 'North', value: 20, se: 1.5, n: 120 },
+            { name: 'South', value: 22, se: 2, n: 90 },
+          ],
+        },
+      ] as BannerChartSeries[],
+      kind: 'horizontal' as const,
+      mode: 'se' as const,
+      expectedFirst: [2.5, 3],
+    },
+    {
+      name: 'binomial CI from n only',
+      series: [
+        { label: 'Yes', values: [{ name: 'All', value: 50, n: 100 }] },
+        { label: 'No', values: [{ name: 'All', value: 50, n: 100 }] },
+      ] as BannerChartSeries[],
+      kind: 'line' as const,
+      mode: 'ci' as const,
+      expected: [1.96 * binomialPercentSe(50, 100), 1.96 * binomialPercentSe(50, 100)],
+    },
+  ])(
+    'keeps error-bar half-widths on $name ($mode)',
+    ({ series, kind, mode, expected, expectedFirst }) => {
+      const chart = finishBannerChart(
+        chartFromBannerSeries(series, kind),
+        { errorBars: mode },
+        series
+      );
+      expect(chart && 'series' in chart ? chart.series[0]?.error_kind : undefined).toBe(mode);
+      const errors = chart && 'series' in chart ? chart.series[0]?.errors : undefined;
+      const want = expected ?? expectedFirst ?? [];
+      expect(errors).toHaveLength(want.length);
+      want.forEach((value, index) => expect(errors?.[index]).toBeCloseTo(value, 5));
+    }
+  );
+
+  it.each([
+    {
+      name: 'four waves',
+      values: [10, 20, 30, 40],
+      mode: 'linear' as const,
+    },
+    {
+      name: 'spiky mentions',
+      values: [12, 60, 14, 16],
+      mode: 'ma' as const,
+    },
+    {
+      name: 'three regions',
+      values: [40, 45, 55],
+      mode: 'linear' as const,
+    },
+  ])('keeps a $mode trend overlay on a line chart ($name)', ({ values, mode }) => {
+    const series: BannerChartSeries[] = values.map((value, index) => ({
+      label: `W${index + 1}`,
+      values: [{ name: 'Total', value, n: 80 + index * 10 }],
+    }));
+    const chart = finishBannerChart(
+      chartFromBannerSeries(series, 'line'),
+      { trendLine: mode },
+      series
+    );
+    expect(chart && 'series' in chart ? chart.series[0]?.trend_kind : undefined).toBe(mode);
+    expect(chart && 'series' in chart ? chart.series[0]?.trend : undefined).toHaveLength(
+      values.length
+    );
+  });
+
+  it.each([
+    {
+      name: 'two groups three answers',
+      rows: ['A', 'B', 'C'],
+      cols: ['North', 'South'],
+    },
+    {
+      name: 'four waves by brand',
+      rows: ['Alpha', 'Beta'],
+      cols: ['W1', 'W2', 'W3', 'W4'],
+    },
+    {
+      name: 'aware vs mean style',
+      rows: ['Share', 'Score'],
+      cols: ['Q1', 'Q2', 'Q3'],
+    },
+  ])(
+    'keeps secondary Y, end labels and conditional colour on a line chart ($name)',
+    ({ rows, cols }) => {
+      const series = make(
+        rows,
+        cols,
+        (r, c) => (r + 1) * 10 + c,
+        () => ''
+      );
+      const chart = finishBannerChart(
+        chartFromBannerSeries(series, 'line'),
+        {
+          secondaryY: true,
+          endPointLabels: true,
+          conditionalColour: 'above_mean',
+        },
+        series
+      );
+      expect(chart && 'secondary_y' in chart ? chart.secondary_y : false).toBe(true);
+      expect(chart && 'end_point_labels' in chart ? chart.end_point_labels : false).toBe(true);
+      expect(chart && 'conditional_colour' in chart ? chart.conditional_colour : undefined).toBe(
+        'above_mean'
+      );
+      expect(chart && 'series' in chart ? chart.series.map(s => s.y_axis) : []).toEqual(
+        rows.map((_, i) => (i === 0 ? 'primary' : 'secondary'))
+      );
+      expect(
+        chart && 'series' in chart
+          ? chart.series.every(s => s.point_fills?.length === cols.length)
+          : false
+      ).toBe(true);
+    }
+  );
+
   it('splits a table into one panel per group, each plotting the answers', () => {
     for (const [rows, cols] of [
       [
@@ -1516,8 +1659,17 @@ describe('chart text styling', () => {
   });
 
   it.each(shapes)('has no axis titles on pies, funnels and heatmaps ($name)', ({ series }) => {
-    for (const kind of ['pie', 'donut', 'funnel', 'heatmap', 'word_cloud'] as const) {
+    for (const kind of [
+      'pie',
+      'donut',
+      'funnel',
+      'heatmap',
+      'word_cloud',
+      'radar',
+      'clustered_pie',
+    ] as const) {
       const base = chartFromBannerSeries(series, kind, { title: 'Original' });
+      if (!base) continue; // radar / clustered pie need enough answers and groups
       expect(chartAxisTitles(base)).toBeNull();
       const styled = styleBannerChart(base, { title: 'New', answersTitle: 'x', valuesTitle: 'y' });
       expect((styled as { title: string }).title).toBe('New');

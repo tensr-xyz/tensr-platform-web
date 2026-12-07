@@ -11,6 +11,7 @@ import {
   reportThemeForApi,
   type ReportTheme,
 } from '@/lib/report-theme';
+import { normalizeSlidesChartPalette, normalizeSlidesChartType } from '@/lib/slides-chart-settings';
 import {
   applyTablePresentation,
   normalizeTableEdits,
@@ -121,6 +122,10 @@ export type ReportObject = {
   tableEdits: TableEdits;
   /** Table-only language override for built-in labels; blank follows the report. */
   outputLanguage?: string;
+  /** Chart-only PPTX kind override; null/blank follows the question shape. */
+  chartType?: string | null;
+  /** Chart-only series colours; null inherits the report theme palette. */
+  chartPalette?: string[] | null;
   keepLive: boolean;
 };
 
@@ -1484,6 +1489,14 @@ function normalizeObject(raw: unknown, layoutId: string): ReportObject | null {
   const tableRules = normalizeTableRules(source.table_rules || source.tableRules || source.rules);
   const tableEdits = normalizeTableEdits(source.table_edits || source.tableEdits || source.edits);
   const binding = normalizeTextBinding(source.binding || source.live || source.dynamic);
+  const chartType =
+    kind === 'chart'
+      ? normalizeSlidesChartType(source.chart_type ?? source.chartType ?? source.pptx_chart)
+      : null;
+  const chartPalette =
+    kind === 'chart'
+      ? normalizeSlidesChartPalette(source.chart_palette ?? source.chartPalette)
+      : null;
   return {
     id: String(source.id || '').trim() || newId('obj'),
     kind,
@@ -1509,6 +1522,8 @@ function normalizeObject(raw: unknown, layoutId: string): ReportObject | null {
       kind === 'table'
         ? normalizeOutputLanguage(source.output_language ?? source.outputLanguage, true)
         : '',
+    chartType,
+    chartPalette,
     keepLive: source.keep_live !== false && source.keepLive !== false,
   };
 }
@@ -2160,6 +2175,8 @@ export type StyleTemplate = {
   tableRules?: TableRule[];
   textStyle?: TextBoxStyle;
   frame?: ReportFrame;
+  chartType?: string | null;
+  chartPalette?: string[] | null;
 };
 
 export function pageAsTemplate(page: ReportPage | unknown): PageTemplate {
@@ -2273,6 +2290,8 @@ export function objectAsStyleTemplate(obj: ReportObject | unknown): StyleTemplat
     kind: 'chart',
     textStyle: { ...normalised.textStyle },
     frame: { ...normalised.frame },
+    chartType: normalised.chartType || null,
+    chartPalette: normalised.chartPalette ? [...normalised.chartPalette] : null,
   };
 }
 
@@ -3234,15 +3253,27 @@ export function insertTable(
           ...item,
           objects: item.objects.map(obj => {
             if (obj.id !== emptySlot.id) return obj;
+            // Keep a chart slot as a chart so type/palette export to PPTX; table
+            // slots stay tables (styles, rules, cell edits).
+            const keepKind = obj.kind === 'chart' ? ('chart' as const) : ('table' as const);
             return {
               ...obj,
-              kind: 'table' as const,
+              kind: keepKind,
               tableSpecId: specId,
               runId: specId ? null : runId || obj.runId,
               pinId: specId ? null : pinId || obj.pinId,
-              tableStyle: normalizeTableStyle(options?.tableStyle ?? obj.tableStyle),
-              tableRules: normalizeTableRules(options?.tableRules ?? obj.tableRules),
-              tableEdits: normalizeTableEdits(options?.tableEdits ?? obj.tableEdits),
+              tableStyle:
+                keepKind === 'table'
+                  ? normalizeTableStyle(options?.tableStyle ?? obj.tableStyle)
+                  : normalizeTableStyle({}),
+              tableRules:
+                keepKind === 'table'
+                  ? normalizeTableRules(options?.tableRules ?? obj.tableRules)
+                  : [],
+              tableEdits:
+                keepKind === 'table'
+                  ? normalizeTableEdits(options?.tableEdits ?? obj.tableEdits)
+                  : normalizeTableEdits({}),
             };
           }),
         };
@@ -3281,6 +3312,70 @@ function patchTableObject(
       };
     }),
   };
+}
+
+function patchChartObject(
+  document: ReportDocument | unknown,
+  pageId: string,
+  objectId: string,
+  mutator: (obj: ReportObject) => ReportObject
+): ReportDocument {
+  const doc = normalizeReportDocument(document);
+  return {
+    ...doc,
+    pages: doc.pages.map(page => {
+      if (page.id !== String(pageId)) return page;
+      return {
+        ...page,
+        objects: page.objects.map(obj => {
+          if (obj.id !== String(objectId) || obj.kind !== 'chart') return obj;
+          return mutator(obj);
+        }),
+      };
+    }),
+  };
+}
+
+/** Point a chart at a saved table; type and palette stay as they are. */
+export function setChartSource(
+  document: ReportDocument | unknown,
+  pageId: string,
+  objectId: string,
+  tableSpecId: string | null
+): ReportDocument {
+  const specId = String(tableSpecId || '').trim() || null;
+  return patchChartObject(document, pageId, objectId, obj => ({
+    ...obj,
+    tableSpecId: specId,
+    runId: specId ? null : obj.runId,
+    pinId: specId ? null : obj.pinId,
+  }));
+}
+
+/** Chart type for PPTX export; blank/null follows the question shape. */
+export function setChartType(
+  document: ReportDocument | unknown,
+  pageId: string,
+  objectId: string,
+  chartType: string | null | undefined
+): ReportDocument {
+  return patchChartObject(document, pageId, objectId, obj => ({
+    ...obj,
+    chartType: normalizeSlidesChartType(chartType),
+  }));
+}
+
+/** Series colours for this chart; null inherits the report theme palette. */
+export function setChartPalette(
+  document: ReportDocument | unknown,
+  pageId: string,
+  objectId: string,
+  palette: string[] | null | undefined
+): ReportDocument {
+  return patchChartObject(document, pageId, objectId, obj => ({
+    ...obj,
+    chartPalette: normalizeSlidesChartPalette(palette),
+  }));
 }
 
 export function setTableStyle(
@@ -4522,6 +4617,9 @@ export function reportDocumentForApi(document: ReportDocument | unknown): Record
         table_rules: tableRulesForApi(obj.tableRules),
         table_edits: tableEditsForApi(obj.tableEdits),
         output_language: obj.outputLanguage || '',
+        chart_type: obj.kind === 'chart' ? obj.chartType || null : null,
+        chart_palette:
+          obj.kind === 'chart' && obj.chartPalette?.length ? [...obj.chartPalette] : null,
         keep_live: obj.keepLive,
       })),
     })),

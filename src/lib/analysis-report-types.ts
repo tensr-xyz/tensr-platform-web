@@ -78,6 +78,14 @@ type ChartAxisHints = {
   annotation?: string;
   /** Set false to hide the legend (default shows it when there is more than one series). */
   show_legend?: boolean;
+  /** Plot series after the first against a right-hand Y scale (line charts). */
+  secondary_y?: boolean;
+  /** Title for the secondary Y axis when `secondary_y` is on. */
+  y2_label?: string;
+  /** Label each line/area at its last category. */
+  end_point_labels?: boolean;
+  /** Recolour marks from their values (above mean / traffic thirds). */
+  conditional_colour?: 'none' | 'above_mean' | 'traffic';
 };
 
 /** Category series used by bar / line / area charts (optional errors and column letters). */
@@ -88,6 +96,13 @@ export type AnalysisReportCategorySeries = {
   error_kind?: 'se' | 'ci';
   /** Per-category column letters from the same test as the table (e.g. "AB"). */
   letters?: string[];
+  /** Trend / moving-average overlay values (same length as `values`). */
+  trend?: number[];
+  trend_kind?: 'linear' | 'ma';
+  /** Which Y scale this series uses when the chart has a secondary axis. */
+  y_axis?: 'primary' | 'secondary';
+  /** Per-category fill override (conditional colour). Falls back to the series palette. */
+  point_fills?: string[];
 };
 
 export type AnalysisReportChart =
@@ -216,6 +231,25 @@ export type AnalysisReportChart =
       counts?: number[];
     } & ChartAxisHints)
   | ({
+      /** One pie per banner column (Displayr clustered pie). */
+      kind: 'pie_clustered';
+      title: string;
+      pies: {
+        label: string;
+        categories: string[];
+        values: number[];
+        letters?: string[];
+        counts?: number[];
+      }[];
+    } & ChartAxisHints)
+  | ({
+      /** Spider / radar: axes around a circle, one polygon per series. */
+      kind: 'radar';
+      title: string;
+      axes: string[];
+      series: { name: string; values: number[] }[];
+    } & ChartAxisHints)
+  | ({
       kind: 'heatmap';
       title: string;
       x_label: string;
@@ -250,6 +284,36 @@ export type AnalysisReportChart =
         n?: number;
         letter?: string;
       }[];
+    } & ChartAxisHints)
+  | ({
+      /** Big labelled figure(s) from a banner table (Displayr number tile). */
+      kind: 'number_tile';
+      title: string;
+      tiles: {
+        label: string;
+        value: number;
+        n?: number;
+        letter?: string;
+        /** Extra context under the label (e.g. metric row name). */
+        caption?: string;
+      }[];
+      /** percent = share; signed = score with +/−; plain = raw number. */
+      format?: 'percent' | 'signed' | 'plain';
+    } & ChartAxisHints)
+  | ({
+      /** Classic semicircle gauge for the same figures as number_tile. */
+      kind: 'gauge';
+      title: string;
+      tiles: {
+        label: string;
+        value: number;
+        n?: number;
+        letter?: string;
+        caption?: string;
+      }[];
+      format?: 'percent' | 'signed' | 'plain';
+      min: number;
+      max: number;
     } & ChartAxisHints)
   | ({
       kind: 'sankey';

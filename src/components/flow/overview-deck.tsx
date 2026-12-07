@@ -189,6 +189,8 @@ export type OverviewBuildRequest = {
   perMarket?: { groupColumn: string; values: string[] };
   /** Retry only the markets that did not build in this earlier build. */
   retryJobId?: string;
+  /** PowerPoint (default) or PDF of the same reach/profile layouts (TEN-206 C4). */
+  format?: 'pptx' | 'pdf';
 };
 
 /** Index base for the deck: the full total, or any one value of the market column. */
@@ -220,6 +222,8 @@ export function overviewDeckPayload(args: {
   perMarket?: { groupColumn: string; values: string[] };
   /** Retry only the markets that did not build in this earlier build. */
   retryJobId?: string;
+  /** `pdf` builds reach/profile pages that match the PowerPoint deck. */
+  format?: 'pptx' | 'pdf';
 }): string {
   return JSON.stringify({
     ...(args.retryJobId ? { job_id: args.retryJobId, retry_failed: true } : {}),
@@ -227,6 +231,7 @@ export function overviewDeckPayload(args: {
     slides: args.slides || [],
     options: args.options || {},
     template_name: args.templateName || '',
+    ...(args.format === 'pdf' ? { format: 'pdf' } : {}),
     ...(args.templateBase64 ? { template_base64: args.templateBase64 } : {}),
     ...(args.perMarket
       ? {
@@ -758,8 +763,9 @@ export function OverviewDeck({
     setOrder(copy);
     setSaved(false);
   };
-  const build = (opts?: { retryFailed?: boolean }) => {
+  const build = (opts?: { retryFailed?: boolean; format?: 'pptx' | 'pdf' }) => {
     const retryJobId = opts?.retryFailed ? partial?.jobId : undefined;
+    const format = opts?.format === 'pdf' ? 'pdf' : 'pptx';
     if (!onBuild) {
       setSaved(true);
       return;
@@ -782,9 +788,11 @@ export function OverviewDeck({
     setBuildMessage(
       retryJobId
         ? 'Retrying the markets that did not build…'
-        : perMarket
-          ? 'Building overview tables…'
-          : 'Building the PowerPoint file…'
+        : format === 'pdf'
+          ? 'Building the PDF…'
+          : perMarket
+            ? 'Building overview tables…'
+            : 'Building the PowerPoint file…'
     );
     // A retry keeps the built markets showing Done; a new build starts clean.
     if (!retryJobId) {
@@ -814,6 +822,7 @@ export function OverviewDeck({
             : {}),
           ...(perMarket ? { perMarket: { groupColumn, values } } : {}),
           ...(retryJobId ? { retryJobId } : {}),
+          ...(format === 'pdf' ? { format: 'pdf' as const } : {}),
         },
         {
           onProgress: progress => {
@@ -892,9 +901,11 @@ export function OverviewDeck({
           return next;
         });
         setDownloadNote(
-          perMarket
-            ? `Downloaded ${nDecks} deck${nDecks === 1 ? '' : 's'} for ${buildAudience}.`
-            : `Downloaded the overview deck for ${buildAudience}.`
+          format === 'pdf'
+            ? `Downloaded the PDF for ${buildAudience}.`
+            : perMarket
+              ? `Downloaded ${nDecks} deck${nDecks === 1 ? '' : 's'} for ${buildAudience}.`
+              : `Downloaded the overview deck for ${buildAudience}.`
         );
       })
       .catch(err => {
@@ -1200,6 +1211,17 @@ export function OverviewDeck({
             <Button type="button" className="flow-btn" onClick={onClose}>
               {partial && !busy ? 'Close' : 'Cancel'}
             </Button>
+            {!perMarket && !partial ? (
+              <Button
+                type="button"
+                className="flow-btn"
+                disabled={busy}
+                onClick={() => build({ format: 'pdf' })}
+                data-testid="overview-deck-export-pdf"
+              >
+                Export PDF
+              </Button>
+            ) : null}
             <Button
               type="button"
               className="flow-btn primary"

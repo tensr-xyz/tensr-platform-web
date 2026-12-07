@@ -1,4 +1,12 @@
-import { isPendingTablePayload, resolveTablePayload } from '@/lib/tables-async';
+/**
+ * @jest-environment node
+ */
+import {
+  fetchExternalTableBook,
+  isExternalTablePayload,
+  isPendingTablePayload,
+  resolveTablePayload,
+} from '@/lib/tables-async';
 
 jest.mock('@/lib/analysis-runs', () => ({
   waitForAnalysisRun: jest.fn(),
@@ -8,9 +16,10 @@ import { waitForAnalysisRun } from '@/lib/analysis-runs';
 
 const wait = waitForAnalysisRun as jest.Mock;
 
-describe('tables-async (TEN-274)', () => {
+describe('tables-async (TEN-274 / TEN-154 C5)', () => {
   beforeEach(() => {
     wait.mockReset();
+    jest.restoreAllMocks();
   });
 
   it.each([
@@ -22,6 +31,17 @@ describe('tables-async (TEN-274)', () => {
     [null, false],
   ])('isPendingTablePayload(%j) → %s', (body, expected) => {
     expect(isPendingTablePayload(body as never)).toBe(expected);
+  });
+
+  it.each([
+    [{ status: 'external', book_url: 'https://s3.example/a.json' }, true],
+    [{ status: 'External', book_url: 'https://s3.example/b.json' }, true],
+    [{ status: 'external' }, false],
+    [{ status: 'pending', run_id: 'r1', book_url: 'https://s3.example/a.json' }, false],
+    [{ ok: true, rows: [] }, false],
+    [null, false],
+  ])('isExternalTablePayload(%j) → %s', (body, expected) => {
+    expect(isExternalTablePayload(body as never)).toBe(expected);
   });
 
   it('passes through a finished book without polling', async () => {
@@ -53,5 +73,109 @@ describe('tables-async (TEN-274)', () => {
     await expect(resolveTablePayload({ status: 'pending', run_id: 'run-9' })).rejects.toThrow(
       /still building/i
     );
+  });
+
+  it.each([
+    {
+      name: 'weighted banner',
+      envelope: {
+        status: 'external',
+        book_url: 'https://s3.example/weighted.json',
+        spec_id: 'spec-w',
+        title: 'Brand reach by market',
+      },
+      book: {
+        ok: true,
+        title: 'Brand reach by market',
+        rows: [{ id: 'r1', label: 'FT', cells: [{ column_percent: 22.5 }] }],
+        weight: { weight_aware: true },
+      },
+    },
+    {
+      name: 'unweighted frequencies',
+      envelope: {
+        status: 'external',
+        book_url: 'https://s3.example/unweighted.json',
+        spec_id: 'spec-u',
+      },
+      book: {
+        ok: true,
+        rows: [
+          { id: 'r1', label: 'Yes', cells: [{ column_percent: 40 }] },
+          { id: 'r2', label: 'No', cells: [{ column_percent: 60 }] },
+        ],
+      },
+    },
+    {
+      name: 'multi-stub grid without spec_id on the stored book',
+      envelope: {
+        status: 'external',
+        book_url: 'https://s3.example/grid.json',
+        spec_id: 'spec-grid',
+        title: 'Attitudes grid',
+      },
+      book: {
+        ok: true,
+        title: 'Attitudes grid',
+        rows: Array.from({ length: 5 }, (_, i) => ({
+          id: `r${i}`,
+          label: `Item ${i}`,
+          cells: [{ column_percent: 10 + i }],
+        })),
+      },
+      expectSpecId: 'spec-grid',
+    },
+  ])('fetches an external book for $name', async ({ envelope, book, expectSpecId }) => {
+    jest.spyOn(global, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify(book), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+    const out = await resolveTablePayload(envelope);
+    expect(global.fetch).toHaveBeenCalledWith(
+      envelope.book_url,
+      expect.objectContaining({ method: 'GET', cache: 'no-store' })
+    );
+    expect(out.rows).toEqual(book.rows);
+    if (expectSpecId) {
+      expect(out.spec_id).toBe(expectSpecId);
+      expect(out.table_spec_id).toBe(expectSpecId);
+    }
+  });
+
+  it('follows an external book nested on a completed analysis run', async () => {
+    wait.mockResolvedValue({
+      id: 'run-ext',
+      status: 'complete',
+      result: {
+        status: 'external',
+        book_url: 'https://s3.example/from-run.json',
+        spec_id: 'spec-run',
+      },
+    });
+    jest.spyOn(global, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          spec_id: 'spec-run',
+          rows: [{ id: 'a', cells: [{ column_percent: 5 }] }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+    const out = await resolveTablePayload({ status: 'pending', run_id: 'run-ext' });
+    expect(out.spec_id).toBe('spec-run');
+    expect(out.rows).toHaveLength(1);
+  });
+
+  it.each([403, 404, 500])('surfaces a clear error when book_url returns %s', async status => {
+    jest.spyOn(global, 'fetch').mockResolvedValue(new Response('nope', { status }));
+    await expect(
+      fetchExternalTableBook({
+        status: 'external',
+        book_url: 'https://s3.example/gone.json',
+      })
+    ).rejects.toThrow(/table|expired|open/i);
   });
 });

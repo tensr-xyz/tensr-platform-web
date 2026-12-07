@@ -645,6 +645,45 @@ describe('the deck and refresh screens', () => {
     });
   });
 
+  it.each([
+    { format: 'pdf' as const, expectKey: true },
+    { format: 'pptx' as const, expectKey: false },
+    { format: undefined, expectKey: false },
+  ])(
+    'overviewDeckPayload carries format pdf only when asked ($format)',
+    ({ format, expectKey }) => {
+      const body = JSON.parse(
+        overviewDeckPayload({
+          audience: 'Segment readers',
+          slides: OVERVIEW_SLIDES.slice(0, 2),
+          options: { headline: true },
+          format,
+        })
+      );
+      if (expectKey) {
+        expect(body.format).toBe('pdf');
+      } else {
+        expect(body).not.toHaveProperty('format');
+      }
+    }
+  );
+
+  it('offers Export PDF and builds with format pdf for three audiences', async () => {
+    for (const audience of ['Weekday readers', 'City buyers', 'Coastal travellers']) {
+      const onBuild = jest.fn(async () => undefined);
+      const { unmount } = render(
+        <OverviewDeck audience={audience} onBuild={onBuild} onClose={() => undefined} />
+      );
+      const pdfBtn = screen.getByTestId('overview-deck-export-pdf');
+      expect(pdfBtn).toHaveTextContent('Export PDF');
+      fireEvent.click(pdfBtn);
+      await waitFor(() => expect(onBuild).toHaveBeenCalled());
+      expect(onBuild.mock.calls[0][0].format).toBe('pdf');
+      expect(onBuild.mock.calls[0][0].audience).toBe(audience);
+      unmount();
+    }
+  });
+
   it('shows New data and Refresh N decks on the market panel', () => {
     const onRefresh = jest.fn(async () => undefined);
     render(
