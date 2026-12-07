@@ -88,11 +88,13 @@ export function numberedNextStepsFromTurn(opts: {
   const candidates: Array<{ label: string; prompt: string }> = [];
   const thisTurnBuiltReport = turnBuiltReportPages(toolResults);
   // Deck reshape chips only when this turn built a report, or the project already
-  // has one and this turn did not edit data (Paper 9e: after a recode, offer
-  // change/base chips — never stale board-deck prompts).
+  // has one and this turn did not edit data and did not land an analysis table
+  // (TEN-276: a single banner table must not offer Board / Short deck options).
   const reportReady =
     thisTurnBuiltReport ||
-    ((Boolean(opts.hasReportPins) || Boolean(opts.hasReportDocument)) && edits.length === 0);
+    ((Boolean(opts.hasReportPins) || Boolean(opts.hasReportDocument)) &&
+      edits.length === 0 &&
+      analysisTypes.length === 0);
 
   if (reportReady) {
     candidates.push({
@@ -602,8 +604,16 @@ function analysisTypesFromToolResults(toolResults: AgentLoopToolResult[]): strin
     if (entry.name !== 'run_analysis' && entry.name !== 'run_operations') continue;
     const fromArgs = String(entry.args?.analysis_type || '').trim();
     const fromResult = String(entry.result?.analysis_type || '').trim();
-    const key = fromArgs || fromResult;
-    if (key && !out.includes(key)) out.push(key);
+    const fromProcedure = String(
+      (entry as AgentLoopToolResult & { procedure?: unknown }).procedure ||
+        entry.result?.procedure ||
+        entry.args?.procedure ||
+        ''
+    ).trim();
+    const key = fromArgs || fromResult || fromProcedure;
+    if (key && key !== 'run_operations' && key !== 'run_analysis' && !out.includes(key)) {
+      out.push(key);
+    }
   }
   return out;
 }

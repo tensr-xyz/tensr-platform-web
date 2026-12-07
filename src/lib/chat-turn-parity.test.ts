@@ -136,6 +136,47 @@ describe('numberedNextStepsFromTurn', () => {
       'Refine for an audience',
     ]);
   });
+
+  it('TEN-276: a single table turn never offers Board / Short even when the project has a report', () => {
+    for (const toolResults of [
+      [
+        {
+          name: 'run_analysis' as const,
+          args: { analysis_type: 'banner_table' },
+          result: { ok: true, analysis_type: 'banner_table' },
+        },
+      ],
+      [
+        {
+          name: 'run_operations' as const,
+          args: { procedure: 'banner_table' },
+          result: { ok: true, procedure: 'banner_table' },
+        },
+      ],
+      [
+        {
+          name: 'run_operations' as const,
+          procedure: 'frequencies',
+          args: {},
+          result: { ok: true, procedure: 'frequencies' },
+        } as { name: 'run_operations'; args: object; result: object; procedure: string },
+      ],
+    ]) {
+      const steps = numberedNextStepsFromTurn({
+        hasReportPins: true,
+        hasReportDocument: true,
+        hasOutput: true,
+        toolResults,
+        columnLabels: ['Market', 'Age'],
+      });
+      const labels = steps.map(step => step.label);
+      expect(labels).not.toContain('Board version (5 slides)');
+      expect(labels).not.toContain('Short version');
+      expect(
+        labels.some(label => label === 'Explain this result' || label === 'Add to the report')
+      ).toBe(true);
+    }
+  });
 });
 
 describe('serverNextSteps', () => {
