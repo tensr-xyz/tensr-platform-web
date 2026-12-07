@@ -1,0 +1,114 @@
+.vw-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  min-width: 0;
+}
+
+.vw-card {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md, 10px);
+  background: var(--color-canvas);
+}
+
+.vw-card-wide {
+  flex: 1.6 1 340px;
+  gap: 12px;
+}
+
+.vw-card-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: var(--weight-medium);
+  line-height: 18px;
+  color: var(--color-ink);
+}
+
+.vw-figure {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+}
+
+.vw-figure-value {
+  font-size: 30px;
+  font-weight: var(--weight-medium);
+  line-height: 36px;
+  color: var(--color-ink);
+}
+
+.vw-figure-small .vw-figure-value {
+  font-size: 20px;
+  font-weight: var(--weight-medium);
+  line-height: 26px;
+}
+
+.vw-figure-label {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-muted);
+}
+
+.vw-chart {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.vw-chart-well {
+  fill: var(--color-well);
+}
+
+.vw-chart-range {
+  stroke: var(--color-accent);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+}
+
+.vw-chart-optimal {
+  fill: var(--color-accent);
+}
+
+.vw-chart-tick {
+  fill: var(--color-muted);
+  font-size: 11px;
+  font-family: inherit;
+}
+
+.vw-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vw-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-ink);
+}
+
+.vw-legend-swatch {
+  width: 14px;
+  height: 3px;
+  flex-shrink: 0;
+}
+
+.vw-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted);
+}

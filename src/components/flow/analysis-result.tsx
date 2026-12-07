@@ -35,6 +35,12 @@ import {
   maxdiffPanelFromTables,
 } from '@/components/flow/maxdiff-panel';
 import {
+  VAN_WESTENDORP_PANEL_CHART,
+  VAN_WESTENDORP_PANEL_TABLES,
+  VanWestendorpPanel,
+  vanWestendorpPanelFromTables,
+} from '@/components/flow/van-westendorp-panel';
+import {
   StandoutStatsPanel,
   standoutMetaLine,
   type StandoutPanelData,
@@ -291,6 +297,10 @@ export function AnalysisResult({
   const drivers = duplication || standout || held || turf ? null : driversPanelFromTables(tables);
   const maxdiff =
     duplication || standout || held || turf || drivers ? null : maxdiffPanelFromTables(tables);
+  const vanWestendorp =
+    duplication || standout || held || turf || drivers || maxdiff
+      ? null
+      : vanWestendorpPanelFromTables(tables);
   const shownTables =
     duplication || standout || held
       ? []
@@ -302,7 +312,11 @@ export function AnalysisResult({
             ? tables.filter(
                 table => !MAXDIFF_PANEL_TABLES.includes(String(table.title || '').trim())
               )
-            : tables;
+            : vanWestendorp
+              ? tables.filter(
+                  table => !VAN_WESTENDORP_PANEL_TABLES.includes(String(table.title || '').trim())
+                )
+              : tables;
   const shownCharts = held
     ? []
     : dedupeSameFigures(
@@ -316,7 +330,13 @@ export function AnalysisResult({
                 chart =>
                   !('title' in chart) || String(chart.title || '').trim() !== MAXDIFF_PANEL_CHART
               )
-            : charts
+            : vanWestendorp
+              ? charts.filter(
+                  chart =>
+                    !('title' in chart) ||
+                    String(chart.title || '').trim() !== VAN_WESTENDORP_PANEL_CHART
+                )
+              : charts
       );
   const splitLead = leadText
     ? leadText
@@ -516,6 +536,7 @@ export function AnalysisResult({
       {turf ? <TurfPanel panel={turf} /> : null}
       {drivers ? <DriversPanel panel={drivers} /> : null}
       {maxdiff ? <MaxDiffPanel panel={maxdiff} /> : null}
+      {vanWestendorp ? <VanWestendorpPanel panel={vanWestendorp} /> : null}
       {shownCharts.length ? (
         <div className="analysis-charts">
           {shownCharts.map((chart, index) => (
