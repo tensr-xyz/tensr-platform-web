@@ -1113,6 +1113,100 @@ describe('ReportChart families and styling', () => {
   });
 
   it.each([
+    {
+      name: '3x3 diagonal',
+      rows: ['Low', 'Mid', 'High'],
+      columns: ['North', 'Central', 'South'],
+      values: [
+        [10, 20, 30],
+        [15, 40, 25],
+        [12, 22, 55],
+      ],
+      letters: [
+        ['A', '', ''],
+        ['', 'B', ''],
+        ['', '', 'C'],
+      ],
+      sigCount: 3,
+    },
+    {
+      name: '2x4 sparse',
+      rows: ['Yes', 'No'],
+      columns: ['Q1', 'Q2', 'Q3', 'Q4'],
+      values: [
+        [71, 58, 44, 31],
+        [29, 42, 56, 69],
+      ],
+      letters: [
+        ['', 'A', '', 'BD'],
+        ['', '', '', ''],
+      ],
+      sigCount: 2,
+    },
+    {
+      name: '4x2 single letter',
+      rows: ['Never', 'Rarely', 'Often', 'Always'],
+      columns: ['Men', 'Women'],
+      values: [
+        [8, 11],
+        [14, 18],
+        [33, 29],
+        [45, 42],
+      ],
+      letters: [
+        ['', ''],
+        ['', ''],
+        ['', ''],
+        ['B', ''],
+      ],
+      sigCount: 1,
+    },
+  ])(
+    'marks significant heatmap cells with a border and letter ($name)',
+    ({ rows, columns, values, letters, sigCount }) => {
+      const { container } = render(
+        <ReportChart
+          chart={{
+            kind: 'heatmap',
+            title: 'Sig grid',
+            x_label: '',
+            y_label: '',
+            rows,
+            columns,
+            values,
+            letters,
+            data_labels: true,
+            significance_note: 'Column proportions test at 95%.',
+          }}
+          density="comfortable"
+        />
+      );
+      const cells = Array.from(container.querySelectorAll('[data-heatmap-cell]'));
+      expect(cells).toHaveLength(rows.length * columns.length);
+      const marked = cells.filter(cell => cell.getAttribute('data-heatmap-sig') === 'on');
+      expect(marked).toHaveLength(sigCount);
+      for (const cell of marked) {
+        expect(Number(cell.getAttribute('stroke-width'))).toBeGreaterThan(0);
+        expect(cell.getAttribute('stroke')).not.toBe('none');
+      }
+      const plain = cells.filter(cell => cell.getAttribute('data-heatmap-sig') !== 'on');
+      for (const cell of plain) {
+        expect(Number(cell.getAttribute('stroke-width') || 0)).toBe(0);
+      }
+      expect(container.querySelectorAll('[data-chart-letter]')).toHaveLength(sigCount);
+      expect(
+        container.querySelector('[data-chart-kind="heatmap"]')?.getAttribute('data-significance')
+      ).toBe('on');
+      // Stronger shade for the largest value, weaker for the smallest (value colouring).
+      const opacities = cells.map(cell => Number(cell.getAttribute('fill-opacity')));
+      const flat = values.flat();
+      expect(opacities[flat.indexOf(Math.max(...flat))]).toBeGreaterThan(
+        opacities[flat.indexOf(Math.min(...flat))] ?? 0
+      );
+    }
+  );
+
+  it.each([
     { stages: ['Aware', 'Tried'], values: [80, 20] },
     { stages: ['a', 'b', 'c', 'd', 'e'], values: [100, 70, 40, 30, 5] },
     { stages: ['only'], values: [55] },

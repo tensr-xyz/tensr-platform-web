@@ -291,9 +291,12 @@ function chartToHtmlSnippet(chart: NonNullable<AnalysisReport['chart']>): string
             const v = Number(chart.values[ri]?.[ci] ?? 0);
             const t = (v - lo) / span;
             const letter = String(chart.letters?.[ri]?.[ci] || '').trim();
+            const significant = Boolean(letter);
             const pct =
               Math.abs(v - Math.round(v)) < 0.05 ? `${Math.round(v)}%` : `${v.toFixed(1)}%`;
-            return `<td style="text-align:center;padding:6px 8px;font-size:12px;background:rgba(37,99,235,${(0.08 + 0.87 * t).toFixed(2)});color:${t > 0.55 ? '#fff' : '#18181b'}">${pct}${letter ? ` ${escHtml(letter)}` : ''}</td>`;
+            const ink = t > 0.55 ? '#fff' : significant ? '#1E6B58' : '#18181b';
+            const border = significant ? 'border:2px solid #1E6B58;' : '';
+            return `<td style="text-align:center;padding:6px 8px;font-size:12px;background:rgba(37,99,235,${(0.08 + 0.87 * t).toFixed(2)});color:${ink};${border}">${pct}${letter ? ` ${escHtml(letter)}` : ''}</td>`;
           })
           .join('');
         return `<tr><th style="text-align:right;font-size:12px;color:#64748b;padding:4px 8px">${escHtml(row)}</th>${cells}</tr>`;

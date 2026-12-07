@@ -19,7 +19,11 @@ import {
   withExtraPadB,
 } from '@/utils/chart-axis';
 import { placeLabels } from '@/utils/chart-labels';
-import { resolveSeriesColors, type ChartStylePreset } from '@/lib/chart-theme';
+import {
+  CHART_HIGHLIGHT_ACCENT,
+  resolveSeriesColors,
+  type ChartStylePreset,
+} from '@/lib/chart-theme';
 
 export type ReportChartProps = {
   chart: AnalysisReportChart;
@@ -1956,19 +1960,27 @@ function ChartBody({
               const v = chart.values[ri]?.[ci] ?? 0;
               const t = (v - lo) / span;
               const letter = String(chart.letters?.[ri]?.[ci] || '').trim();
+              // Same letter test as the table: accent stroke marks significant cells.
+              const significant = Boolean(letter);
+              const ink = t > 0.55 ? '#ffffff' : significant ? CHART_HIGHLIGHT_ACCENT : '#18181b';
               return (
                 <g key={`cell-${ri}-${ci}`}>
                   <rect
                     data-heatmap-cell
+                    data-heatmap-sig={significant ? 'on' : undefined}
                     x={padL + ci * cellW + 1}
                     y={gridTop + ri * cellH + 1}
                     width={Math.max(1, cellW - 2)}
                     height={Math.max(1, cellH - 2)}
                     fill={seriesFill[0]}
                     fillOpacity={0.08 + 0.87 * t}
+                    stroke={significant ? CHART_HIGHLIGHT_ACCENT : 'none'}
+                    strokeWidth={significant ? 2 : 0}
                     rx={2}
                   >
-                    <title>{`${rowLabel} · ${name}: ${formatPercentLabel(v)}`}</title>
+                    <title>
+                      {`${rowLabel} · ${name}: ${formatPercentLabel(v)}${letter ? ` ${letter}` : ''}`}
+                    </title>
                   </rect>
                   {showLabels || letter ? (
                     <text
@@ -1977,7 +1989,7 @@ function ChartBody({
                       x={padL + ci * cellW + cellW / 2}
                       y={gridTop + ri * cellH + cellH / 2 + layout.fontSize * 0.35}
                       textAnchor="middle"
-                      fill={t > 0.55 ? '#ffffff' : '#18181b'}
+                      fill={ink}
                       style={{ fontSize: layout.fontSize, fontWeight: letter ? 600 : 450 }}
                     >
                       {[showLabels ? formatPercentLabel(v) : '', letter].filter(Boolean).join(' ')}

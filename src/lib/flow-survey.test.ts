@@ -939,6 +939,49 @@ describe('banner chart families, styling and small multiples', () => {
     }
   );
 
+  it.each([
+    {
+      name: '3x3 letters on diagonal',
+      series: make(
+        ['Low', 'Mid', 'High'],
+        ['North', 'Central', 'South'],
+        (r, c) => 12 + r * 14 + c * 5,
+        (r, c) => (r === c ? String.fromCharCode(65 + c) : '')
+      ),
+    },
+    {
+      name: '4x2 weighted-style sparse letters',
+      series: make(
+        ['Never', 'Rarely', 'Often', 'Always'],
+        ['Wave 1', 'Wave 2'],
+        (r, c) => 5 + r * 9 + c * 2,
+        (r, c) => (r === 3 && c === 1 ? 'A' : r === 0 && c === 0 ? 'B' : '')
+      ),
+    },
+    {
+      name: '2x5 one lettered cell',
+      series: make(
+        ['Aware', 'Tried'],
+        ['Brand A', 'Brand B', 'Brand C', 'Brand D', 'Brand E'],
+        (r, c) => 70 - c * 8 - r * 5,
+        (r, c) => (r === 0 && c === 3 ? 'CE' : '')
+      ),
+    },
+  ])('keeps every crosstab cell and its letters on a heatmap payload ($name)', ({ series }) => {
+    const chart = chartFromBannerSeries(series, 'heatmap');
+    expect(chart?.kind).toBe('heatmap');
+    if (chart?.kind !== 'heatmap') return;
+    expect(chart.rows).toEqual(series.map(row => row.label));
+    expect(chart.columns).toEqual(series[0]!.values.map(item => item.name));
+    series.forEach((row, r) => {
+      row.values.forEach((cell, c) => {
+        expect(chart.values[r]![c]).toBe(cell.value);
+        expect(chart.letters?.[r]?.[c] || '').toBe(cell.letter || '');
+      });
+    });
+    expect(chart.letters?.flat().some(Boolean)).toBe(true);
+  });
+
   it.each(shapes)(
     'keeps funnel stages in table order and never sorts them ($name)',
     ({ series }) => {
