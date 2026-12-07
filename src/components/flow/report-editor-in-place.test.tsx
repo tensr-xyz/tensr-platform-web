@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { flowJson } from '@/lib/flow-api';
 import { ReportEditor } from './report-editor';
@@ -199,6 +200,95 @@ describe('typing into a text box on the page', () => {
     fireEvent.keyDown(document.body, { key: 'Enter' });
     fireEvent.keyDown(document.body, { key: 'a' });
     expect(screen.queryByTestId('report-inline-text')).toBeNull();
+  });
+
+  it.each([
+    {
+      prose: 'Prompted awareness reached XX this wave.',
+      select: [27, 29] as [number, number],
+      expectText: /Prompted awareness reached 60% this wave/,
+    },
+    {
+      prose: 'Share is now .',
+      select: [13, 13] as [number, number],
+      expectText: /Share is now 60%/,
+    },
+    {
+      prose: 'Highest among young adults at ##.',
+      select: [30, 32] as [number, number],
+      expectText: /Highest among young adults at 60%/,
+    },
+  ])(
+    'puts a live number into "$prose" from + Live value while typing',
+    async ({ prose, select, expectText }) => {
+      useServer([textBox('text-a', prose), tableObject()]);
+      renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+      fireEvent.doubleClick(await screen.findByText(prose));
+      const box = (await screen.findByTestId('report-inline-text')) as HTMLTextAreaElement;
+      // Let the open-select-all effect settle (including Strict Mode remount).
+      await act(async () => {
+        await Promise.resolve();
+      });
+      await act(async () => {
+        box.focus();
+        box.setSelectionRange(select[0], select[1]);
+        fireEvent.select(box);
+      });
+      expect(box.selectionStart).toBe(select[0]);
+      expect(box.selectionEnd).toBe(select[1]);
+      const live = screen.getByRole('button', { name: '+ Live value' });
+      fireEvent.mouseDown(live);
+      fireEvent.click(live);
+      await waitFor(() => expect(screen.queryByTestId('report-inline-text')).toBeNull());
+      const textBoxes = Array.from(
+        document.querySelectorAll('.report-editor-object[data-kind="text"]')
+      ).map(el => el.textContent);
+      expect(textBoxes.join('\n')).toMatch(expectText);
+      const chip = document.querySelector('.report-editor-live-value');
+      expect(chip?.textContent).toMatch(/60%/);
+      const inspector = screen.getByLabelText('Object inspector');
+      expect(within(inspector).getByText('Live value')).toBeTruthy();
+    }
+  );
+
+  it('still lets the author type around a live number mid-sentence', async () => {
+    useServer([
+      textBox('text-a', 'Share is 60% this wave.', {
+        runs: [
+          { text: 'Share is ' },
+          {
+            text: '60%',
+            binding: {
+              kind: 'cell',
+              row_key: 'Word 1',
+              col_key: 'Total',
+              table_spec_id: 'spec-live',
+            },
+          },
+          { text: ' this wave.' },
+        ],
+      }),
+      tableObject(),
+    ]);
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    const shown = await screen.findByText((content, node) => {
+      const text = node?.textContent || '';
+      return Boolean(
+        node?.classList?.contains('report-editor-object') && /Share is 60%/.test(text)
+      );
+    });
+    fireEvent.doubleClick(shown);
+    const box = (await screen.findByTestId('report-inline-text')) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: 'Share is 60% this wave among buyers.' } });
+    fireEvent.blur(box);
+    await waitFor(() =>
+      expect(
+        Array.from(document.querySelectorAll('.report-editor-object[data-kind="text"]'))
+          .map(el => el.textContent)
+          .join('\n')
+      ).toMatch(/among buyers/)
+    );
+    expect(document.querySelector('.report-editor-live-value')?.textContent).toMatch(/60%/);
   });
 
   it('does not take keystrokes meant for shortcuts', async () => {
