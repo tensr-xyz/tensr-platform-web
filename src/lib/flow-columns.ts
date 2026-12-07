@@ -9,6 +9,8 @@ export type FlowColumn = {
   measure?: string;
   measure_source?: string | null;
   role?: string | null;
+  /** User hid this question from pickers and Tables (TEN-161). */
+  user_hidden?: boolean | null;
   linked_set?: string | null;
   value_labels?: Record<string, string> | null;
   /** Distinct non-blank values. Stub/banner pickers use this for unlabelled text. */

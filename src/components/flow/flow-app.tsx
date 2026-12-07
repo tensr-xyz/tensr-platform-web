@@ -154,6 +154,15 @@ import { InterviewsScreen } from '@/components/flow/interviews-screen';
 import { FlowNotebook } from '@/components/flow/notebook-panel';
 import { AnovaModal } from '@/components/flow/anova-modal';
 import { MergeSmallAnswersDialog } from '@/components/flow/merge-small-answers-dialog';
+import {
+  columnOrderAfterDrag,
+  hideQuestionsBody,
+  hideQuestionsPath,
+  isUserHiddenColumn,
+  reorderOrderBody,
+  unhideAllBody,
+} from '@/lib/responses-hide-reorder';
+import '@/components/flow/responses-hide-reorder.css';
 import { DataChecksDialog } from '@/components/flow/data-checks-dialog';
 import { NewVariableDialog } from '@/components/flow/new-variable-dialog';
 import { ReportEditor } from '@/components/flow/report-editor';
@@ -4137,6 +4146,8 @@ function ResponsesScreen({
   const pageSize = 50;
   const [query, setQuery] = useState('');
   const [hiddenCols, setHiddenCols] = useState<string[]>([]);
+  const [draggingCol, setDraggingCol] = useState<string | null>(null);
+  const [dropTargetCol, setDropTargetCol] = useState<string | null>(null);
   const [sortCol, setSortCol] = useState<{ index: number; dir: 'asc' | 'desc' } | null>(null);
   const [editingCell, setEditingCell] = useState<{
     index: number;
@@ -4328,9 +4339,12 @@ function ResponsesScreen({
   const headerHits = visibleNames.filter(
     column => !needle || column.name.toLowerCase().includes(needle)
   );
-  const shownCols = (headerHits.length ? headerHits : visibleNames).filter(
-    column => !hiddenCols.includes(column.name)
-  );
+  const shownCols = (headerHits.length ? headerHits : visibleNames).filter(column => {
+    if (hiddenCols.includes(column.name)) return false;
+    const meta = columns.find(item => item.name === column.name || item.label === column.name);
+    return !isUserHiddenColumn(meta || { name: column.name });
+  });
+  const hasUserHiddenQuestions = columns.some(column => isUserHiddenColumn(column));
   const adoptVersion = (previousId: string, nextId: string, note: string) => {
     if (!nextId || !project?.id) return;
     setChosenId(nextId);
@@ -5225,44 +5239,86 @@ function ResponsesScreen({
                     <thead>
                       <tr>
                         <th>#</th>
-                        {shownCols.map((column, position) => (
-                          <th
-                            key={`${column.name}-${column.index}`}
-                            data-numeric={numericColumns.has(column.index) || undefined}
-                          >
-                            <Button
-                              type="button"
-                              className="sheet-col"
-                              data-active={columnMarked(column.name, column.index)}
-                              onClick={() => {
-                                setSelectedCol(position);
-                                if (!surveyCell) setSide('variable');
+                        {shownCols.map((column, position) => {
+                          const field = fieldAt(column.index, column.name);
+                          return (
+                            <th
+                              key={`${column.name}-${column.index}`}
+                              data-numeric={numericColumns.has(column.index) || undefined}
+                              className="sheet-col-drag"
+                              draggable
+                              data-dragging={draggingCol === field || undefined}
+                              data-drop-target={dropTargetCol === field || undefined}
+                              onDragStart={event => {
+                                event.dataTransfer.setData('text/plain', field);
+                                event.dataTransfer.effectAllowed = 'move';
+                                setDraggingCol(field);
                               }}
-                              onContextMenu={event => {
+                              onDragOver={event => {
                                 event.preventDefault();
-                                setColMenu({
-                                  name: column.name,
-                                  field: fieldAt(column.index, column.name),
-                                  index: column.index,
-                                  x: event.clientX,
-                                  y: event.clientY,
-                                });
+                                if (dropTargetCol !== field) setDropTargetCol(field);
+                              }}
+                              onDragLeave={() => {
+                                if (dropTargetCol === field) setDropTargetCol(null);
+                              }}
+                              onDrop={event => {
+                                event.preventDefault();
+                                const from =
+                                  event.dataTransfer.getData('text/plain') || draggingCol || '';
+                                setDraggingCol(null);
+                                setDropTargetCol(null);
+                                if (!datasetId || !from) return;
+                                const fullOrder =
+                                  variableNames.length > 0
+                                    ? variableNames
+                                    : columns.map(item => item.name);
+                                const next = columnOrderAfterDrag(fullOrder, from, field);
+                                if (!next) return;
+                                reviseColumn(
+                                  'reorder-variables',
+                                  reorderOrderBody(next),
+                                  'Column order saved as a new version.'
+                                );
+                              }}
+                              onDragEnd={() => {
+                                setDraggingCol(null);
+                                setDropTargetCol(null);
                               }}
                             >
-                              <span className="sheet-col-name">{column.name}</span>
-                              <span className="sheet-col-label">
-                                {sheetColumnHint(columnMeta(column.name))}
-                              </span>
-                              {showStats ? (
-                                <ColumnSpark
-                                  values={shownRows.map(({ row }) =>
-                                    String(row[column.index] ?? '')
-                                  )}
-                                />
-                              ) : null}
-                            </Button>
-                          </th>
-                        ))}
+                              <Button
+                                type="button"
+                                className="sheet-col"
+                                data-active={columnMarked(column.name, column.index)}
+                                onClick={() => {
+                                  setSelectedCol(position);
+                                  if (!surveyCell) setSide('variable');
+                                }}
+                                onContextMenu={event => {
+                                  event.preventDefault();
+                                  setColMenu({
+                                    name: column.name,
+                                    field,
+                                    index: column.index,
+                                    x: event.clientX,
+                                    y: event.clientY,
+                                  });
+                                }}
+                              >
+                                <span className="sheet-col-name">{column.name}</span>
+                                <span className="sheet-col-label">
+                                  {sheetColumnHint(columnMeta(column.name))}
+                                </span>
+                                {showStats ? (
+                                  <ColumnSpark
+                                    values={shownRows.map(({ row }) =>
+                                      String(row[column.index] ?? '')
+                                    )}
+                                  />
+                                ) : null}
+                              </Button>
+                            </th>
+                          );
+                        })}
                       </tr>
                     </thead>
                     <tbody>
@@ -5560,13 +5616,78 @@ function ResponsesScreen({
                   </Button>
                   <Button
                     type="button"
+                    data-testid="column-menu-hide"
                     onClick={() => {
-                      setHiddenCols(current => [...current, colMenu.name]);
+                      if (!datasetId) return;
+                      const field = colMenu.field;
+                      const label = colMenu.name;
                       setColMenu(null);
+                      void flowJson<{ summary?: string }>(hideQuestionsPath(datasetId), {
+                        method: 'POST',
+                        body: JSON.stringify(hideQuestionsBody(field)),
+                      })
+                        .then(result => {
+                          setHiddenCols(current =>
+                            current.includes(label) ? current : [...current, label]
+                          );
+                          setColumns(current =>
+                            current.map(column =>
+                              column.name === field || column.label === label
+                                ? { ...column, role: 'helper', user_hidden: true }
+                                : column
+                            )
+                          );
+                          void invalidateDatasetColumnReads(queryClient, datasetId);
+                          void invalidateDatasetSheetPages(queryClient, datasetId);
+                          setSheetNote(String(result.summary || 'Hidden from pickers and Tables.'));
+                        })
+                        .catch(err =>
+                          setSheetNote(
+                            err instanceof Error ? err.message : 'That question was not hidden.'
+                          )
+                        );
                     }}
                   >
                     Hide
                   </Button>
+                  {hasUserHiddenQuestions ? (
+                    <Button
+                      type="button"
+                      data-testid="column-menu-unhide-all"
+                      onClick={() => {
+                        if (!datasetId) return;
+                        setColMenu(null);
+                        void flowJson<{ summary?: string }>(hideQuestionsPath(datasetId), {
+                          method: 'POST',
+                          body: JSON.stringify(unhideAllBody()),
+                        })
+                          .then(result => {
+                            setHiddenCols([]);
+                            setColumns(current =>
+                              current.map(column =>
+                                isUserHiddenColumn(column)
+                                  ? { ...column, role: null, user_hidden: false }
+                                  : column
+                              )
+                            );
+                            void invalidateDatasetColumnReads(queryClient, datasetId);
+                            void invalidateDatasetSheetPages(queryClient, datasetId);
+                            setSheetNote(
+                              String(result.summary || 'Hidden questions are back in the list.')
+                            );
+                          })
+                          .catch(err =>
+                            setSheetNote(
+                              err instanceof Error
+                                ? err.message
+                                : 'Hidden questions were not restored.'
+                            )
+                          );
+                      }}
+                    >
+                      Unhide all
+                    </Button>
+                  ) : null}
                   <Button
                     type="button"
                     onClick={() =>

@@ -1,0 +1,11 @@
+/* TEN-161 C2 · Responses sheet header drag (Paper artboard). */
+
+.sheet-col-drag[data-dragging='true'] {
+  opacity: 0.55;
+}
+
+.sheet-col-drag[data-drop-target='true'] .sheet-col {
+  outline: 2px dashed var(--color-accent, #1e6b58);
+  outline-offset: -2px;
+  background: var(--color-accent-soft, #e8f1ed);
+}
