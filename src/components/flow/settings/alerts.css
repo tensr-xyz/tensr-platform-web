@@ -1,0 +1,51 @@
+/* Settings → Alerts (TEN-175). Classes stay under st-alerts- so they never clash. */
+
+.st-alerts-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 44px;
+  height: 24px;
+  padding: 2px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-line);
+  cursor: pointer;
+}
+
+.st-alerts-toggle[data-on='true'] {
+  background: var(--color-accent, #1e6b58);
+}
+
+.st-alerts-toggle-knob {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(27 28 26 / 12%);
+  transition: transform 120ms ease;
+}
+
+.st-alerts-toggle[data-on='true'] .st-alerts-toggle-knob {
+  transform: translateX(20px);
+}
+
+.st-alerts-toggle:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.st-alerts-foot-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.st-alerts-when-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 0;
+}
