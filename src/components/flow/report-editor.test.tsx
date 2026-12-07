@@ -749,6 +749,80 @@ describe('ReportEditor formatting', () => {
     );
   });
 
+  it.each([
+    {
+      name: 'several letters on Total',
+      percent: 69.2,
+      letter: 'BCD',
+      after: /69%\s*BCD/,
+    },
+    {
+      name: 'a lowercase letter on a banner cell',
+      percent: 45.7,
+      letter: 'b',
+      after: /45%\s*b/,
+    },
+    {
+      name: 'a cell with no letters still truncates',
+      percent: 44.8,
+      letter: '',
+      after: /^44%$/,
+    },
+  ])(
+    'Hide decimals without rounding keeps sig letters on the page ($name)',
+    async ({ percent, letter, after }) => {
+      // Failed before the fix: lettered cells kept 69.2% BCD (or lost the letters).
+      mockedFlowJson.mockImplementation(
+        async (path: string, init?: { method?: string; body?: string }) => {
+          if (String(path).includes('/tables/spec-live')) {
+            return {
+              ok: true,
+              title: 'Frequency Table: FT × country',
+              base_label: 'Base: all respondents (2,400)',
+              weight: { weight_aware: true, weighted_n: 2400, unweighted_n: 2400 },
+              significance_display: 'column_letters',
+              significance_alpha: 0.05,
+              letters: letter ? [{ stub_row_id: 'agree', banner_id: 'total', letter }] : [],
+              banner_columns: [
+                { id: 'total', label: 'Total' },
+                { id: 'uk', label: 'UK' },
+                { id: 'us', label: 'US' },
+              ],
+              rows: [
+                {
+                  id: 'agree',
+                  label: 'Agree',
+                  cells: [
+                    { banner_id: 'total', percent },
+                    { banner_id: 'uk', percent: 37.1 },
+                    { banner_id: 'us', percent: 43.2 },
+                  ],
+                },
+              ],
+            };
+          }
+          return defaultFlowJson(path, init);
+        }
+      );
+      renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+      const before = letter
+        ? await screen.findByText(new RegExp(`${Math.round(percent * 10) / 10}%`))
+        : await screen.findByText(`${Math.round(percent * 10) / 10}%`);
+      fireEvent.click(before);
+      const inspector = screen.getByLabelText('Object inspector');
+      fireEvent.click(within(inspector).getByRole('button', { name: '+ Add rule' }));
+      fireEvent.click(
+        within(inspector).getByRole('option', { name: 'Hide decimals without rounding' })
+      );
+      await waitFor(() => {
+        const cells = Array.from(document.querySelectorAll('td[data-value="true"]')).map(
+          node => node.textContent || ''
+        );
+        expect(cells.some(text => after.test(text))).toBe(true);
+      });
+    }
+  );
+
   it('lists saved tables as the source of a table', async () => {
     renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
     fireEvent.click(await screen.findByText('62%'));

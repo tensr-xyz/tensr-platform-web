@@ -1627,13 +1627,34 @@ function bannerMatches(book: BannerBookLike, columnId: string, chosen: Set<strin
   );
 }
 
-/** The text a cell shows once a rule has replaced it or added to it. */
+/** Trailing significance letters already on a formatted cell (e.g. "69.2% BCD"). */
+export function trailingSigLetters(shown: string): string {
+  const match = String(shown || '')
+    .trim()
+    .match(/(?:[\s\u00a0]+)([A-Za-z]+)$/);
+  return match?.[1] || '';
+}
+
+/**
+ * The text a cell shows once a rule has replaced it or added to it.
+ * Numeric replacements (hide decimals, etc.) keep any significance letters that
+ * were already on the cell; symbol/label replacements replace the whole cell.
+ */
 export function styledCellText(
   style: { text?: string; suffix?: string } | null | undefined,
   shown: string
 ): string {
   if (!style) return shown;
-  if (style.text) return style.text;
+  if (style.text) {
+    const next = style.text;
+    const marks = trailingSigLetters(shown);
+    // Keep letters only when the rule still shows a number (not "n/a", "<1%", "—").
+    if (marks && /^-?\d/.test(next.trim()) && !/[A-Za-z]/.test(next)) {
+      const join = shown.includes('\u00a0') ? '\u00a0' : ' ';
+      return `${next.trim()}${join}${marks}`;
+    }
+    return next;
+  }
   if (style.suffix && !['', '—', '-'].includes(shown.trim())) return `${shown} ${style.suffix}`;
   return shown;
 }

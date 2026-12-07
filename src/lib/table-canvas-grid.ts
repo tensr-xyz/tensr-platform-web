@@ -148,22 +148,11 @@ export function canvasGridFromPresented(
         const bannerId = String(cell.banner_id || '');
         const kind = String(cell.kind || kindById.get(bannerId) || '');
         // Tables read from an analysis result keep the text the result gave for each cell.
-        let shownText =
+        // Letters are applied after presentation styles so hide-decimals (and friends)
+        // truncate the value without wiping significance marks.
+        const shownText =
           typeof cell.text === 'string' ? cell.text : formatPreviewCell(cell.percent, kind);
-        // Significance letters sit on the same line as the value (nbsp), never wrap alone.
-        if (
-          showLetters &&
-          typeof cell.text !== 'string' &&
-          kind !== 'rank' &&
-          kind !== 'difference'
-        ) {
-          const marks = lettersFor(letters, rowId, bannerId);
-          if (marks) shownText = valueWithLetters(shownText, marks);
-        } else if (showLetters && typeof cell.text === 'string' && !/[A-Za-z]/.test(cell.text)) {
-          const marks = lettersFor(letters, rowId, bannerId);
-          if (marks) shownText = valueWithLetters(shownText, marks);
-        }
-        return [bannerId, shownText] as const;
+        return [bannerId, { text: shownText, kind }] as const;
       })
     );
     rows.push({
@@ -172,9 +161,18 @@ export function canvasGridFromPresented(
       header: false,
       cells: [
         styled(rowId, '', String(row.label || row.id || '').trim() || 'Row'),
-        ...banners.map(col =>
-          styled(rowId, String(col.id || ''), byBanner.get(String(col.id || '')) || '—')
-        ),
+        ...banners.map(col => {
+          const columnId = String(col.id || '');
+          const source = byBanner.get(columnId);
+          const cell = styled(rowId, columnId, source?.text || '—');
+          const kind = source?.kind || '';
+          const alreadyHasLetters = /[A-Za-z]/.test(cell.text);
+          if (showLetters && !alreadyHasLetters && kind !== 'rank' && kind !== 'difference') {
+            const marks = lettersFor(letters, rowId, columnId);
+            if (marks) return { ...cell, text: valueWithLetters(cell.text, marks) };
+          }
+          return cell;
+        }),
       ],
     });
   }

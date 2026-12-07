@@ -179,6 +179,62 @@ describe('canvasGridForTableObject cell formats', () => {
       }
     }
   );
+
+  it.each([
+    {
+      name: 'several column letters on one cell',
+      shares: [69.2, 45.7, 43.2],
+      letters: [{ stub_row_id: 'r1', banner_id: 'total', letter: 'BCD' }],
+      expectOn: 'total',
+      expected: '69%\u00a0BCD',
+    },
+    {
+      name: 'a lowercase letter on a mid column',
+      shares: [69.2, 45.7, 43.2],
+      letters: [{ stub_row_id: 'r1', banner_id: 'a', letter: 'b' }],
+      expectOn: 'a',
+      expected: '45%\u00a0b',
+    },
+    {
+      name: 'no letters on a cell still truncates',
+      shares: [69.2, 45.7, 43.2],
+      letters: [{ stub_row_id: 'r1', banner_id: 'total', letter: 'B' }],
+      expectOn: 'b',
+      expected: '43%',
+    },
+    {
+      name: 'pre-baked cell text that already carries letters',
+      shares: [51.7, 48.9, 50.7],
+      letters: [],
+      cellText: { a: '48.9% B' },
+      expectOn: 'a',
+      expected: '48% B',
+    },
+  ])(
+    'hide decimals truncates the value and keeps sig letters ($name)',
+    ({ shares, letters, expectOn, expected, cellText }) => {
+      // Failed before the fix: lettered cells either kept 69.2% or dropped the letters.
+      const data = book(['total', 'a', 'b'], [{ id: 'r1', label: 'One', shares }], {
+        significance_display: 'column_letters',
+        letters,
+      });
+      if (cellText) {
+        for (const row of data.rows as Array<{ cells: Array<Record<string, unknown>> }>) {
+          for (const cell of row.cells) {
+            const baked = (cellText as Record<string, string>)[String(cell.banner_id)];
+            if (baked) cell.text = baked;
+          }
+        }
+      }
+      const grid = canvasGridForTableObject(
+        data,
+        obj({ rules: [{ type: 'hide_decimals', places: 0 }] })
+      );
+      const body = grid.rows.find(row => row.id === 'r1')!;
+      const cell = body.cells.find(item => item.columnId === expectOn)!;
+      expect(cell.text).toBe(expected);
+    }
+  );
 });
 
 describe('canvasGridForTableObject row edits', () => {
