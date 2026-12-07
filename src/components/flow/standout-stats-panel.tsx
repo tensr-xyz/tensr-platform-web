@@ -42,8 +42,60 @@ export type StandoutPanelData = {
   min_base?: number;
 };
 
-/** Format index as Paper 14a "2.7× the average". */
-export function formatStandoutIndexPhrase(index: number | undefined, fallback = ''): string {
+/** True when the comparison is the file / rest — keep Paper 14a's "the average". */
+export function standoutUsesAverageNoun(comparison: string | undefined | null): boolean {
+  const folded = String(comparison || '')
+    .trim()
+    .toLowerCase()
+    .replace(/'/g, "'")
+    .replace(/\s+/g, ' ');
+  if (!folded) return true;
+  if (
+    folded === 'total' ||
+    folded === 'the average' ||
+    folded === 'average' ||
+    folded === 'all respondents' ||
+    folded === 'rest of the sample' ||
+    folded === 'rest of sample'
+  ) {
+    return true;
+  }
+  if (
+    /^(?:everyone|everybody|all(?:\s+the)?\s+respondents?)(?:\s+in\s+the\s+(?:file|sample|survey|data|dataset))?$/.test(
+      folded
+    )
+  ) {
+    return true;
+  }
+  if (
+    /\b(?:rest of the (?:sample|file|respondents|market|population|panel)|everyone else|everybody else|all others)\b/.test(
+      folded
+    )
+  ) {
+    return true;
+  }
+  if (
+    /\b(?:vs|versus)\.?\s+all(?:\s*$|\s+(?:respondents|markets|countries|regions|data|samples?|file|survey|others?)\b)/.test(
+      folded
+    )
+  ) {
+    return true;
+  }
+  return (
+    folded.includes('all respondents') ||
+    folded.includes('all markets') ||
+    folded.includes('full sample') ||
+    folded.includes('universe') ||
+    folded.includes('global total')
+  );
+}
+
+/** Format index as Paper 14a "2.7× the average", or "7.1× French adults" for a named base. */
+export function formatStandoutIndexPhrase(
+  index: number | undefined,
+  comparisonLabel: string = '',
+  fallback = ''
+): string {
   if (typeof index !== 'number' || !Number.isFinite(index) || index <= 0) {
     return fallback;
   }
@@ -52,7 +104,11 @@ export function formatStandoutIndexPhrase(index: number | undefined, fallback = 
     Math.abs(multiple - Math.round(multiple)) < 0.05
       ? `${Math.round(multiple)}`
       : multiple.toFixed(1);
-  return `${text}× the average`;
+  const noun =
+    comparisonLabel.trim() && !standoutUsesAverageNoun(comparisonLabel)
+      ? comparisonLabel.trim().replace(/\s+/g, ' ')
+      : 'the average';
+  return `${text}× ${noun}`;
 }
 
 function percentLabel(stat: StandoutStatItem): string {
@@ -73,18 +129,18 @@ function subjectLine(stat: StandoutStatItem): string {
   // Strip leading share / percent and trailing index from the plain line.
   return line
     .replace(/^(?:Half|A quarter|A third|Two thirds|Three quarters|\d+%)\s+/i, '')
-    .replace(/\s*\(\d+%\)\s*,\s*[\d.]+x the average\.?$/i, '')
-    .replace(/,\s*[\d.]+x the average\.?$/i, '')
+    .replace(/\s*\(\d+%\)\s*,\s*[\d.]+x\s+.+$/i, '')
+    .replace(/,\s*[\d.]+x\s+.+$/i, '')
     .trim();
 }
 
-function indexLine(stat: StandoutStatItem): string {
+function indexLine(stat: StandoutStatItem, comparisonLabel?: string): string {
   const phrase = String(stat.index_phrase || '').trim();
   if (phrase) {
-    // Engine stamps "2.7x the average"; Paper 14a shows a multiplication sign.
-    return phrase.replace(/x(?=\s+the average)/gi, '×');
+    // Engine stamps "2.7x the average" or "7.1x French adults"; Paper shows ×.
+    return phrase.replace(/(\d+(?:\.\d+)?)x\b/gi, '$1×');
   }
-  return formatStandoutIndexPhrase(stat.index);
+  return formatStandoutIndexPhrase(stat.index, '', comparisonLabel);
 }
 
 /** "6.7×" for the ranked list's Index column (index 100 = the comparison base). */
@@ -286,7 +342,7 @@ export function StandoutStatsPanel({
                 {group.stats.map((stat, index) => {
                   const pct = percentLabel(stat);
                   const subject = subjectLine(stat);
-                  const lift = indexLine(stat);
+                  const lift = indexLine(stat, panel.comparison_label);
                   return (
                     <div
                       key={`${group.theme}-${pct}-${subject}-${index}`}
