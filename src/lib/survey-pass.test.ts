@@ -2,6 +2,7 @@ jest.mock('@/lib/flow-api', () => ({ flowJson: jest.fn() }));
 
 import { flowJson } from '@/lib/flow-api';
 import {
+  asksOverallSurveyRead,
   chipLabels,
   liveStepRows,
   plannedSteps,
@@ -20,6 +21,34 @@ import {
 const proposal = (labels: string[], chosen: string[]): SurveyPassProposal => ({
   selected: { questions: chosen, groups: [] },
   options: { questions: labels.map(label => ({ column: label.toLowerCase(), label })), groups: [] },
+});
+
+describe('survey pass chat routing', () => {
+  it.each([
+    "what's the story here?",
+    'Summarise this survey',
+    'Give me a full read of this survey, the main story and what stands out',
+    'Analyze the whole survey for me',
+    'Can I get an overview of our survey?',
+    'Analyse this survey',
+    'full survey analysis please',
+    'What is the story of this survey?',
+  ])('opens the survey pass for an overall read: %s', message => {
+    expect(asksOverallSurveyRead(message)).toBe(true);
+  });
+
+  it.each([
+    'Give me the headline findings',
+    'What stands out about high spenders?',
+    'Summarise brand_tracker_wave3.csv.',
+    'Summarise the numeric columns',
+    'Summarise this dataset and flag outliers',
+    'Key findings to take to the client',
+    'Run descriptives on Age',
+    'What should I look at first in the file?',
+  ])('leaves other asks alone: %s', message => {
+    expect(asksOverallSurveyRead(message)).toBe(false);
+  });
 });
 
 describe('survey pass form helpers', () => {

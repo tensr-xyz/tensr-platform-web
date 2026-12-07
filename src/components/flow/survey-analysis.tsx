@@ -270,11 +270,14 @@ export function SurveyAnalysisChat({
   datasetId,
   fileName,
   projectHref,
+  ask,
   onAsk,
 }: {
   datasetId?: string;
   fileName?: string;
   projectHref?: string;
+  /** The chat line that opened this card (any overall-survey wording). */
+  ask?: string;
   onAsk: (prompt: string) => void;
 }) {
   const state = useSurveyAnalysis(datasetId, true);
@@ -289,10 +292,11 @@ export function SurveyAnalysisChat({
     nOpenEnded: proposal?.n_open_ended,
   });
   const followUps = run ? surveyFollowUps(run, { groups: form.groups }) : [];
+  const userLine = (ask || '').trim() || 'Analyse this survey';
 
   return (
     <section className="flow-thread chat-stage survey-chat" aria-label="Analyse this survey">
-      <div className="survey-user">Analyse this survey</div>
+      <div className="survey-user">{userLine}</div>
       <div className="survey-agent">
         <div className="survey-agent-name">
           <i /> Tensr agent

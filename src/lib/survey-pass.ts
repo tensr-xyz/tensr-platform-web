@@ -8,6 +8,73 @@ import {
   type OutlineSetWithStructure,
 } from '@/lib/flow-columns';
 
+/**
+ * Chat asks for an overall read / story / summary of the whole survey.
+ * Those open the survey-pass setup card (Paper 11b), not headline_findings.
+ * Not tied to the exact words "analyse this survey".
+ */
+export function asksOverallSurveyRead(message: string): boolean {
+  const folded = String(message || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  if (!folded) return false;
+
+  // Gap-list and audience-scan asks keep their own procedures.
+  if (
+    /\bheadline findings?\b/.test(folded) ||
+    /\bkey findings?\b/.test(folded) ||
+    /\btake to (?:a |the )?client\b/.test(folded) ||
+    /\bstandout\b/.test(folded) ||
+    /\bkiller stats?\b/.test(folded) ||
+    /\bwhat stands out about\b/.test(folded)
+  ) {
+    return false;
+  }
+
+  // A named column / file summary is not a whole-survey read.
+  if (
+    /\bsummar(?:y|ise|ize)\b.{0,48}\b(?:column|variable|field|numeric)\b/.test(folded) ||
+    /\bsummar(?:y|ise|ize)\b.{0,48}\b\S+\.(?:csv|sav|xlsx?|tsv)\b/.test(folded) ||
+    /\bsummar(?:y|ise|ize)\b.{0,48}\b(?:this |the )?(?:dataset|data file|file)\b/.test(folded)
+  ) {
+    return false;
+  }
+
+  if (
+    /\banaly[sz]e this survey\b/.test(folded) ||
+    /\bfull survey analysis\b/.test(folded) ||
+    /\banaly[sz]e (?:the |this )?(?:whole |entire )?survey\b/.test(folded)
+  ) {
+    return true;
+  }
+
+  if (/\bwhat(?:'s| is) the story here\b/.test(folded)) return true;
+
+  if (
+    /\b(?:summar(?:y|ise|ize)|(?:full |overall |complete )?read|overview|main story|the story)\b.{0,48}\b(?:this |the |our )?(?:whole |entire |full )?survey\b/.test(
+      folded
+    )
+  ) {
+    return true;
+  }
+  if (
+    /\b(?:this |the |our )?(?:whole |entire |full )?survey\b.{0,48}\b(?:summar(?:y|ise|ize)|(?:full |overall |complete )?read|overview|main story|the story)\b/.test(
+      folded
+    )
+  ) {
+    return true;
+  }
+  if (
+    /\b(?:full |overall |complete )read\b.{0,40}\b(?:this |the )?(?:survey|study)\b/.test(folded)
+  ) {
+    return true;
+  }
+  if (/\bmain story\b/.test(folded) && /\bsurvey\b/.test(folded)) return true;
+
+  return false;
+}
+
 export type SurveyPassOption = { column: string; label: string };
 
 export type SurveyPassInclude = {
