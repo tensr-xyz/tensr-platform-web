@@ -1,6 +1,7 @@
 import {
   builderColumns,
   defaultChartWeight,
+  defaultMultivariateColumns,
   looksLikeYesNo,
   metadataLabels,
   orderColumnsForChart,
@@ -128,6 +129,50 @@ describe('orderColumnsForChart', () => {
       expect(orderColumnsForChart(kind, columns, rows)).toEqual(columns);
     }
   );
+
+  it.each(['palm', 'parallel'] as const)(
+    '%s puts non-numeric brand/case first then numeric attributes',
+    kind => {
+      const demo = [
+        { id: 'region', header: 'Region' },
+        { id: 'gender', header: 'Gender' },
+        { id: 'satisfaction', header: 'Satisfaction' },
+        { id: 'trust', header: 'Trust' },
+        { id: 'value', header: 'Value for money' },
+      ];
+      const numeric = new Set(['satisfaction', 'trust', 'value']);
+      expect(
+        orderColumnsForChart(kind, demo, undefined, undefined, numeric).map(c => c.id)
+      ).toEqual(['region', 'gender', 'satisfaction', 'trust', 'value']);
+      expect(defaultMultivariateColumns(demo, numeric)).toEqual({
+        x: 'region',
+        y: 'satisfaction',
+      });
+    }
+  );
+
+  it('palm defaults stay file order when numeric types are unknown', () => {
+    const demo = [
+      { id: 'region', header: 'Region' },
+      { id: 'gender', header: 'Gender' },
+      { id: 'satisfaction', header: 'Satisfaction' },
+    ];
+    expect(orderColumnsForChart('palm', demo, undefined)).toEqual(demo);
+    expect(defaultMultivariateColumns(demo)).toEqual({ x: 'region', y: 'gender' });
+  });
+
+  it('parallel still finds a numeric first attribute among mixed columns', () => {
+    const demo = [
+      { id: 'brand', header: 'Brand' },
+      { id: 'wave', header: 'Wave' },
+      { id: 'price', header: 'Price' },
+      { id: 'quality', header: 'Quality' },
+    ];
+    expect(defaultMultivariateColumns(demo, new Set(['price', 'quality']))).toEqual({
+      x: 'brand',
+      y: 'price',
+    });
+  });
 });
 
 describe('defaultChartWeight', () => {

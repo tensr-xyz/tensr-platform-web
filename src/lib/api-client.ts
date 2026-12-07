@@ -1060,6 +1060,7 @@ class ApiClient {
         label_column?: string | null;
         attribute_columns?: string[];
         attribute_labels?: Record<string, string>;
+        persist?: boolean;
       }
     ) =>
       this.request<{
@@ -1068,6 +1069,8 @@ class ApiClient {
         n_rows_filtered: number;
         chart: import('@/lib/analysis-report-types').AnalysisReportChart;
         provenance?: Record<string, unknown>;
+        run_id?: string;
+        report?: import('@/lib/analysis-report-types').AnalysisReport;
       }>(`/datasets/${datasetId}/chart-data`, {
         method: 'POST',
         body: JSON.stringify(body),

@@ -823,6 +823,96 @@ describe('ReportEditor formatting', () => {
     }
   );
 
+  it.each([
+    {
+      name: 'long letter cluster on Total with null percent',
+      baked: '69.2% BCDEFGHIJKL',
+      after: /69%\s*BCDEFGHIJKL/,
+      forbid: /69\.2/,
+    },
+    {
+      name: 'lowercase letter baked into mid-column text',
+      baked: '45.7%\u00a0b',
+      after: /45%\s*b/,
+      forbid: /45\.7/,
+    },
+    {
+      name: 'plain percent text with no letters still truncates',
+      baked: '43.2%',
+      after: /^43%$/,
+      forbid: /43\.2/,
+    },
+  ])(
+    'Hide decimals on an FT-shaped saved page truncates baked lettered cells ($name)',
+    async ({ baked, after, forbid }) => {
+      // Failed before the fix: lettered cells whose book only carries display text
+      // (percent null) kept their decimals on the live page grid (QA 7 Dec 20:25).
+      const banners = Array.from({ length: 13 }, (_, i) => ({
+        id: i === 0 ? 'total' : `c${i}`,
+        label:
+          i === 0 ? 'Total' : `Country ${i} · long category label that wraps on a dense banner`,
+      }));
+      mockedFlowJson.mockImplementation(
+        async (path: string, init?: { method?: string; body?: string }) => {
+          if (String(path).includes('/tables/spec-live')) {
+            return {
+              ok: true,
+              title: 'Frequency Table: FT × country',
+              base_label: 'Base: all respondents (2,400)',
+              weight: { weight_aware: true, weighted_n: 2400, unweighted_n: 2400 },
+              significance_display: 'column_letters',
+              significance_alpha: 0.05,
+              letters: [],
+              banner_columns: banners,
+              rows: [
+                {
+                  id: 'agree',
+                  label: 'Agree strongly with the statement about the brand',
+                  cells: banners.map((col, i) => ({
+                    banner_id: col.id,
+                    // Live API/analysis books often bake the shown string (with letters)
+                    // and leave percent empty on lettered cells.
+                    text: i === 0 ? baked : i === 1 && baked.includes('b') ? baked : `${40 + i}.4%`,
+                    percent: null,
+                    unweighted_n: 180 + i,
+                  })),
+                },
+              ],
+            };
+          }
+          if (
+            String(path).includes('/report/document') &&
+            (!init?.method || init.method === 'GET')
+          ) {
+            const doc = JSON.parse(JSON.stringify(defaultDocument));
+            const table = doc.document.pages[0].objects.find(
+              (obj: { kind?: string }) => obj.kind === 'table'
+            );
+            table.frame = { x: 0.06, y: 0.22, w: 0.88, h: 0.55 };
+            table.table_rules = [{ type: 'hide_decimals', places: 0, enabled: true }];
+            return doc;
+          }
+          return defaultFlowJson(path, init);
+        }
+      );
+      renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+      await waitFor(() => {
+        const cells = Array.from(document.querySelectorAll('td[data-value="true"]')).map(
+          node => node.textContent || ''
+        );
+        expect(cells.length).toBeGreaterThan(0);
+        expect(cells.some(text => after.test(text))).toBe(true);
+        expect(cells.some(text => forbid.test(text))).toBe(false);
+      });
+      const letterCell = Array.from(document.querySelectorAll('td[data-value="true"]')).find(node =>
+        /[A-Za-z]/.test(node.textContent || '')
+      );
+      if (letterCell) {
+        expect(letterCell.scrollWidth).toBeLessThanOrEqual(letterCell.clientWidth + 1);
+      }
+    }
+  );
+
   it('lists saved tables as the source of a table', async () => {
     renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
     fireEvent.click(await screen.findByText('62%'));
@@ -2195,6 +2285,216 @@ describe('a link on selected words in a text box (TEN-143)', () => {
   });
 });
 
+describe('on-canvas titles follow report language (TEN-143 C3)', () => {
+  // Failed before the fix: footers went French but table + slide titles kept
+  // "Base: answered · … weighted (unweighted …)" in English (QA 7 Dec).
+  function ftShapedBook(opts: {
+    title: string;
+    baseLabel: string;
+    weighted: number;
+    unweighted: number;
+  }) {
+    const banners = Array.from({ length: 13 }, (_, i) => ({
+      id: `b${i}`,
+      label: i === 0 ? 'Total' : `Region ${i} · long category label that wraps on a dense banner`,
+    }));
+    return {
+      ok: true,
+      title: opts.title,
+      base_label: opts.baseLabel,
+      weight: {
+        weight_aware: true,
+        weighted_n: opts.weighted,
+        unweighted_n: opts.unweighted,
+      },
+      significance_display: 'column_letters',
+      significance_alpha: 0.05,
+      letters: [{ stub_row_id: 'agree', banner_id: 'b0', letter: 'BCDEFGHIJKL' }],
+      banner_columns: banners,
+      rows: [
+        {
+          id: 'agree',
+          label: 'Agree strongly with the statement about the brand',
+          cells: banners.map((col, i) => ({
+            banner_id: col.id,
+            percent: i === 0 ? 69.2 : 40 + i,
+          })),
+        },
+      ],
+    };
+  }
+
+  it.each([
+    {
+      name: 'French weighted answered base in title',
+      language: 'fr',
+      title: 'Favourable — Base: answered · 6,522,467 weighted (unweighted 4,875)',
+      slideTitle: 'Slide — Base: answered · 6,522,467 weighted (unweighted 4,875)',
+      baseLabel: 'Base: answered · 6,522,467 weighted (unweighted 4,875)',
+      weighted: 6522467,
+      unweighted: 4875,
+      expectTitleHas: ['Favourable', 'répondants', '6,522,467', 'pondéré'],
+      expectSlideHas: ['Slide', 'répondants', 'pondéré'],
+      expectMissing: ['answered', 'weighted (unweighted'],
+    },
+    {
+      name: 'German asked base in title',
+      language: 'de',
+      title: 'Frequency Table: Reach — Base: asked, n = 210',
+      slideTitle: 'Reach — Base: asked, n = 210',
+      baseLabel: 'Base: asked, n = 210',
+      weighted: 210,
+      unweighted: 180,
+      expectTitleHas: ['Reach', 'Befragte', '210'],
+      expectSlideHas: ['Reach', 'Befragte'],
+      expectMissing: ['asked', 'Frequency Table'],
+    },
+    {
+      name: 'Spanish answered n in title',
+      language: 'es',
+      title: 'Brand pick — Base: answered, n = 40',
+      slideTitle: 'Pick — Base: answered, n = 40',
+      baseLabel: 'Base: answered, n = 40',
+      weighted: 40,
+      unweighted: 40,
+      expectTitleHas: ['Brand pick', 'respondieron', '40'],
+      expectSlideHas: ['Pick', 'respondieron'],
+      expectMissing: ['answered'],
+    },
+  ])(
+    'Report canvas shows translated table and slide titles ($name)',
+    async ({
+      language,
+      title,
+      slideTitle,
+      baseLabel,
+      weighted,
+      unweighted,
+      expectTitleHas,
+      expectSlideHas,
+      expectMissing,
+    }) => {
+      mockedFlowJson.mockImplementation(
+        async (path: string, init?: { method?: string; body?: string }) => {
+          if (String(path).includes('/tables/spec-live')) {
+            return ftShapedBook({ title, baseLabel, weighted, unweighted });
+          }
+          if (
+            String(path).includes('/report/document') &&
+            (!init?.method || init.method === 'GET')
+          ) {
+            const doc = JSON.parse(JSON.stringify(defaultDocument));
+            doc.document.output_language = language;
+            doc.document.pages[0].objects[0].text = slideTitle;
+            return doc;
+          }
+          return defaultFlowJson(path, init);
+        }
+      );
+      renderEditor(<ReportEditor datasetId="ds-c3" pins={[]} />);
+      await screen.findByText(/69/);
+      const canvas = document.body.textContent || '';
+      for (const part of expectTitleHas) expect(canvas).toContain(part);
+      for (const part of expectSlideHas) expect(canvas).toContain(part);
+      for (const part of expectMissing) expect(canvas).not.toContain(part);
+      // Live FT-shaped paint: long letter cluster stays visible (no clipping of the cell text).
+      const letterCell = Array.from(document.querySelectorAll('td[data-value="true"]')).find(node =>
+        (node.textContent || '').includes('BCDEFGHIJKL')
+      );
+      expect(letterCell).toBeTruthy();
+      if (letterCell) {
+        expect(letterCell.scrollWidth).toBeLessThanOrEqual(letterCell.clientWidth + 1);
+      }
+    }
+  );
+});
+
+describe('how-to-read Figures shown follows report language (TEN-143 C5)', () => {
+  // Failed before the fix: methods pages had no Figures shown line, so French
+  // reports never showed translated statistic names (QA 7 Dec: not testable).
+  it.each([
+    {
+      name: 'French methods notes without Figures shown',
+      language: 'fr',
+      title: 'How to read this report',
+      section: 'Methods',
+      body: 'Comparisons use a 95% confidence level. No multiple-comparison correction is applied.',
+      expectHas: ['Chiffres présentés', '% colonne'],
+      expectMissing: ['Figures shown', 'Column %', 'column_proportion'],
+    },
+    {
+      name: 'German how-to-read page',
+      language: 'de',
+      title: 'How to read',
+      section: 'Methodology',
+      body: 'A letter or an arrow compares a group with the rest of the sample.',
+      expectHas: ['Angezeigte Werte', 'Spalten-%'],
+      expectMissing: ['Figures shown', 'Column %'],
+    },
+    {
+      name: 'Spanish methods already has Figures shown codes to translate',
+      language: 'es',
+      title: 'Methods',
+      section: 'methods',
+      body: 'Figures shown: Column %, Mean. Each figure comes from the saved result.',
+      expectHas: ['Cifras mostradas', '% columna', 'Media'],
+      expectMissing: ['Figures shown', 'Column %', 'Mean'],
+    },
+  ])(
+    'Report canvas shows translated Figures shown ($name)',
+    async ({ language, title, section, body, expectHas, expectMissing }) => {
+      mockedFlowJson.mockImplementation(
+        async (path: string, init?: { method?: string; body?: string }) => {
+          if (
+            String(path).includes('/report/document') &&
+            (!init?.method || init.method === 'GET')
+          ) {
+            return {
+              ok: true,
+              has_document: true,
+              document: {
+                output_language: language,
+                pages: [
+                  {
+                    id: 'methods',
+                    title,
+                    section,
+                    layout_id: 'title_and_content',
+                    objects: [
+                      {
+                        id: 'title-box',
+                        kind: 'text',
+                        slot_id: 'title',
+                        frame: { x: 0.06, y: 0.06, w: 0.88, h: 0.1 },
+                        text: title,
+                        z_index: 1,
+                      },
+                      {
+                        id: 'body-box',
+                        kind: 'text',
+                        frame: { x: 0.06, y: 0.2, w: 0.88, h: 0.5 },
+                        text: body,
+                        z_index: 2,
+                      },
+                    ],
+                  },
+                ],
+                default_labels: { net: 'NET', total: 'Total' },
+              },
+            };
+          }
+          return defaultFlowJson(path, init);
+        }
+      );
+      renderEditor(<ReportEditor datasetId="ds-c5" pins={[]} />);
+      await screen.findByText(new RegExp(expectHas[0]));
+      const canvas = document.body.textContent || '';
+      for (const part of expectHas) expect(canvas).toContain(part);
+      for (const part of expectMissing) expect(canvas).not.toContain(part);
+    }
+  );
+});
+
 describe('a table does not repeat the base the page already states (TEN-154)', () => {
   it('drops the base from the table footnote when a page text box says it', async () => {
     mockedFlowJson.mockImplementation((async (path: string, init?: { method?: string }) => {
@@ -2466,5 +2766,109 @@ describe('commentary linked to its table, and footer switches in the editor (TEN
         expect(lines).toHaveLength(2);
       }
     });
+  });
+});
+
+describe('TEN-149 From lists tables on other pages', () => {
+  function multiPageDoc() {
+    return {
+      ok: true,
+      has_document: true,
+      document: {
+        pages: [
+          {
+            id: 'page-brief',
+            title: 'Board briefing',
+            layout_id: 'title_and_content',
+            objects: [
+              {
+                id: 'note',
+                kind: 'text',
+                frame: { x: 0.1, y: 0.2, w: 0.7, h: 0.2 },
+                text: 'Reach is up this wave.',
+                text_style: { font_size_pt: 16 },
+                z_index: 1,
+                binding: {
+                  kind: 'cell',
+                  row_key: 'Prompted awareness',
+                  col_key: 'Total',
+                  table_spec_id: 'spec-live',
+                },
+              },
+            ],
+          },
+          {
+            id: 'page-table',
+            title: 'Awareness by age',
+            layout_id: 'title_and_content',
+            objects: [
+              {
+                id: 'table-a',
+                kind: 'table',
+                table_spec_id: 'spec-live',
+                frame: { x: 0.08, y: 0.28, w: 0.84, h: 0.5 },
+                table_style: { preset: 'default' },
+                table_rules: [],
+                table_edits: {},
+                z_index: 2,
+              },
+            ],
+          },
+        ],
+        default_labels: { net: 'NET', total: 'Total' },
+      },
+    };
+  }
+
+  it.each([
+    'Board briefing',
+    'Implications-style page with no table',
+    'Summary without a local grid',
+  ])('From lists the table from another page when on %s', async title => {
+    const payload = multiPageDoc();
+    if (title !== 'Board briefing') {
+      payload.document.pages[0]!.title = title;
+    }
+    mockedFlowJson.mockImplementation(async (path: string, init?: { method?: string }) => {
+      if (String(path).includes('/report/document') && (!init?.method || init.method === 'GET')) {
+        return payload;
+      }
+      return defaultFlowJson(path, init);
+    });
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    fireEvent.click(await screen.findByText('Reach is up this wave.'));
+    const inspector = screen.getByLabelText('Object inspector');
+    const from = within(inspector).getByRole('combobox', { name: 'Source table' });
+    expect(from).toBeTruthy();
+    expect(within(inspector).queryByText('No table on this page')).toBeNull();
+    expect(within(inspector).queryByText('No table in this report')).toBeNull();
+    // Linked by tableSpecId to the table that lives on the other page.
+    expect(from.textContent || '').toMatch(/Awareness by age/);
+    expect(from.textContent || '').not.toMatch(/No table/);
+  });
+
+  it('Add text places the new box below the slide title', async () => {
+    const saved: Array<{ pages: Array<{ objects: Array<{ id: string; frame: { y: number } }> }> }> =
+      [];
+    mockedFlowJson.mockImplementation(
+      async (path: string, init?: { method?: string; body?: string }) => {
+        if (init?.method === 'PUT') {
+          const document = JSON.parse(String(init.body || '{}')).document;
+          saved.push(document);
+          return { ok: true, document, n_pages: document.pages.length };
+        }
+        return defaultFlowJson(path, init);
+      }
+    );
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    await screen.findByText('Awareness is up');
+    fireEvent.click(screen.getByRole('button', { name: 'Text' }));
+    await waitFor(() => expect(saved.length).toBeGreaterThan(0));
+    const page = saved[saved.length - 1]!.pages[0]!;
+    const title = page.objects.find(obj => obj.id === 'text-a');
+    const created = page.objects.find(obj => obj.id !== 'text-a' && obj.id !== 'text-b');
+    expect(title).toBeTruthy();
+    expect(created).toBeTruthy();
+    expect(created!.frame.y).toBeGreaterThan(title!.frame.y + 0.1);
   });
 });

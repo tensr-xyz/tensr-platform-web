@@ -27,7 +27,13 @@ import {
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { OUTPUT_LANGUAGES, localiseGrid, localiseLabel, localiseNote } from '@/lib/output-labels';
+import {
+  OUTPUT_LANGUAGES,
+  ensureFiguresShownLine,
+  localiseGrid,
+  localiseLabel,
+  localiseNote,
+} from '@/lib/output-labels';
 import { savedTableOptions } from '@/lib/report-table-options';
 import {
   DropdownMenu,
@@ -39,6 +45,7 @@ import {
 import { flowJson } from '@/lib/flow-api';
 import { rewriteCommentaryFromTables } from '@/lib/live-text-rewrite';
 import { bookFromRunTable } from '@/lib/run-table-book';
+import { isEditableKeyboardTarget } from '@/utils/keyboard-shortcuts';
 import {
   useDatasetTableList,
   isTableGoneError,
@@ -69,6 +76,7 @@ import {
   fitPageTextFrames,
   hideTableRow,
   groupPagesIntoSection,
+  isHowToReadReportPage,
   insertDynamicText,
   insertImage,
   insertLiveValueAtRange,
@@ -80,12 +88,15 @@ import {
   bindCommentary,
   commentaryToRewrite,
   ensureAutoBaseLines,
+  listReportTables,
   liveTextSignature,
   liveTextSpecIds,
   liveValueFromLabel,
   liveValueReasonText,
   liveValueShowsLabel,
   mergeTableRowsIntoNet,
+  nextFreeTextFrame,
+  reportTableOptionLabel,
   moveObject,
   normalizeReportDocument,
   hrefOfRange,
@@ -218,6 +229,7 @@ import {
   footnoteWithoutBase,
   isValueCellText,
   pageHasBaseLineFor,
+  slideTableHeadline,
   tableColumnShares,
 } from '@/lib/report-table-fit';
 import { registerReportDocumentFlush } from '@/lib/report-document-flush';
@@ -368,9 +380,7 @@ function objectBinding(obj: ReportObject | null | undefined): TextBinding | null
 }
 
 function tableSourceLabel(table: ReportObject, index: number, pageTitle: string): string {
-  const title = pageTitle.trim();
-  if (title) return `T${index + 1} · ${title}`;
-  return `Table ${index + 1}`;
+  return reportTableOptionLabel({ indexOnPage: index, pageTitle });
 }
 
 /**
@@ -661,7 +671,8 @@ type TableRowActions = {
 const TableFitContext = createContext<{
   headers: string[] | null;
   overflows: boolean;
-}>({ headers: null, overflows: false });
+  columnShares: number[] | null;
+}>({ headers: null, overflows: false, columnShares: null });
 
 /** Live table on the page: rule colours, per-cell format, frozen header, row actions. */
 function LiveTableGrid({
@@ -677,7 +688,10 @@ function LiveTableGrid({
 }) {
   const fit = useContext(TableFitContext);
   const columnIds = grid.rows[0]?.cells.map(cell => cell.columnId) ?? [];
-  const columnShares = tableColumnShares(columnIds.length);
+  const columnShares =
+    fit.columnShares && fit.columnShares.length === columnIds.length
+      ? fit.columnShares
+      : tableColumnShares(columnIds.length);
   const borderWidth = minimal ? 0 : style.borderWidthPt;
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropHint, setDropHint] = useState<{ rowId: string; placement: RowDropPlacement } | null>(
@@ -937,6 +951,9 @@ function AnalysisRunTablePreview({
     ? footnoteWithoutBase((pinFooter || page.footer || '').trim())
     : (pinFooter || page.footer || '').trim();
   const caption = localiseNote(rawCaption, { language: outputLanguage });
+  const tableTitle = slideTableHeadline(
+    localiseNote(page.title || '', { language: outputLanguage })
+  );
   const minimal = style.preset === 'compact';
   const shownRows = book
     ? grid.rows.map(row => row.cells.map(cell => cell.text))
@@ -946,13 +963,13 @@ function AnalysisRunTablePreview({
       rows={shownRows}
       frame={frame}
       fontSizePt={style.fontSizePt}
-      title={page.title}
+      title={tableTitle}
       caption={caption}
       hasMoreNote={grid.hiddenBodyRows > 0}
       columnWidths={(grid.rows[0]?.cells || []).map(cell => style.columnWidths[cell.columnId])}
     >
       <div className="report-editor-table-preview" data-preset={style.preset} data-phase="ready">
-        {page.title ? <p className="report-editor-table-title">{page.title}</p> : null}
+        {tableTitle ? <p className="report-editor-table-title">{tableTitle}</p> : null}
         {!book ? (
           // Results that are not a grid of answers by columns (for example one line of text).
           <RunTableGrid
@@ -1240,8 +1257,11 @@ function TableObjectPreview({
   );
   const rows = grid.rows;
   const questionTitle = useMemo(
-    () => (linkedBook ? tablePreviewTitle(linkedBook) : ''),
-    [linkedBook]
+    () =>
+      linkedBook
+        ? slideTableHeadline(tablePreviewTitle(linkedBook, { language: outputLanguage }))
+        : '',
+    [linkedBook, outputLanguage]
   );
   const footnote = useMemo(() => {
     if (!linkedBook) return '';
@@ -1347,7 +1367,14 @@ function FitToFrame({
 }) {
   const widthsKey = (columnWidths || []).join(',');
   const fit = useMemo(() => {
-    if (!frame) return { scale: 1, overflows: false, headers: rows[0] || [] };
+    if (!frame) {
+      return {
+        scale: 1,
+        overflows: false,
+        headers: rows[0] || [],
+        columnShares: tableColumnShares(rows[0]?.length || 0),
+      };
+    }
     return fitTableToFrame({
       rows,
       frame,
@@ -1367,8 +1394,9 @@ function FitToFrame({
     () => ({
       headers: fit.headers.length ? fit.headers : null,
       overflows: fit.overflows,
+      columnShares: fit.columnShares.length ? fit.columnShares : null,
     }),
-    [fit.headers, fit.overflows]
+    [fit.headers, fit.overflows, fit.columnShares]
   );
   const body = (
     <TableFitContext.Provider value={contextValue}>
@@ -1541,6 +1569,9 @@ function CanvasObjectView({
   rowActions,
   hideBase = false,
   editing = false,
+  howToReadPage = false,
+  pageTitle = '',
+  figuresShownSources,
   onSelect,
   onDoubleClick,
   onPointerDown,
@@ -1565,6 +1596,11 @@ function CanvasObjectView({
   hideBase?: boolean;
   /** The text is being typed over by the in-place editor, so the box draws no text. */
   editing?: boolean;
+  /** Methods / How to read page — ensure Figures shown is visible (TEN-143 C5). */
+  howToReadPage?: boolean;
+  pageTitle?: string;
+  /** Table books / statistic codes used to build the Figures shown clause. */
+  figuresShownSources?: unknown[];
   onSelect: () => void;
   onDoubleClick?: () => void;
   onPointerDown?: (event: ReactPointerEvent<HTMLElement>) => void;
@@ -1591,6 +1627,20 @@ function CanvasObjectView({
   const isText = obj.kind === 'text';
   const hasRunBindings = obj.runs.some(run => run.binding);
   const hasRunLinks = partlyLinked;
+  const isTitleSlot =
+    String(obj.slotId || '')
+      .trim()
+      .toLowerCase() === 'title' ||
+    (pageTitle.trim() !== '' && text.trim().toLowerCase() === pageTitle.trim().toLowerCase());
+  // Slide titles often embed engine "Base: answered · …" wording; show them in the
+  // report language on the canvas (same catalogue as footers / export). Stored text stays English.
+  // How-to-read body also gains a Figures shown clause when older methods copy omitted it.
+  const displayText =
+    isText && howToReadPage && !isTitleSlot
+      ? ensureFiguresShownLine(text, ...(figuresShownSources || []))
+      : text;
+  const shownText = isText ? localiseNote(displayText, { language: outputLanguage }) : text;
+  const shownRunText = (runText: string) => localiseNote(runText, { language: outputLanguage });
   return (
     <Button
       type="button"
@@ -1650,7 +1700,7 @@ function CanvasObjectView({
                   className="report-editor-live-value"
                   data-stale={run.binding.stale ? 'true' : undefined}
                 >
-                  {run.text || '—'}
+                  {shownRunText(run.text || '') || '—'}
                 </span>
               ) : (
                 <span
@@ -1658,7 +1708,7 @@ function CanvasObjectView({
                   data-link={run.href ? 'true' : undefined}
                   style={run.href ? { textDecoration: 'underline' } : undefined}
                 >
-                  {run.text}
+                  {shownRunText(run.text)}
                 </span>
               )
             )
@@ -1667,10 +1717,10 @@ function CanvasObjectView({
               className="report-editor-live-value"
               data-stale={binding.stale ? 'true' : undefined}
             >
-              {text}
+              {shownText}
             </span>
           ) : (
-            text
+            shownText
           )}
         </span>
       ) : obj.kind === 'table' ? (
@@ -1747,11 +1797,14 @@ export function ReportEditor({
         event.target instanceof Element ? event.target.closest('[data-live-value-insert]') : null;
       if (!hit) return;
       const active = dom.activeElement;
-      if (active instanceof HTMLTextAreaElement && active.dataset.testid === 'report-inline-text') {
+      if (
+        (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) &&
+        (active.dataset.testid === 'report-inline-text' || active.dataset.inspectorText === 'true')
+      ) {
         liveCaretRef.current = {
           text: active.value,
-          start: active.selectionStart,
-          end: active.selectionEnd,
+          start: active.selectionStart ?? active.value.length,
+          end: active.selectionEnd ?? active.value.length,
         };
       }
       event.preventDefault();
@@ -1844,6 +1897,11 @@ export function ReportEditor({
   const flushSave = useRef<(() => void) | null>(null);
   /** Own PUT just settled the cache; boot must not rematerialize and re-run live-text effects. */
   const skipBootFromOwnSave = useRef(false);
+  /** Local undo of canvas / inspector edits (Cmd+Z). Version history remains separate. */
+  const undoStack = useRef<ReportDocument[]>([]);
+  const redoStack = useRef<ReportDocument[]>([]);
+  const documentRef = useRef(document);
+  documentRef.current = document;
 
   const page = useMemo(
     () => document.pages.find(item => item.id === pageId) || document.pages[0] || null,
@@ -1892,8 +1950,13 @@ export function ReportEditor({
   );
 
   const commit = useCallback(
-    (next: ReportDocument) => {
+    (next: ReportDocument, options?: { recordHistory?: boolean }) => {
       const ensured = ensurePages(normalizeReportDocument(next));
+      if (options?.recordHistory !== false) {
+        undoStack.current.push(documentRef.current);
+        if (undoStack.current.length > 40) undoStack.current.shift();
+        redoStack.current = [];
+      }
       setDocument(ensured);
       if (!ensured.pages.some(item => item.id === pageId)) {
         setPageId(ensured.pages[0]?.id || '');
@@ -1910,6 +1973,30 @@ export function ReportEditor({
     },
     [pageId, persist, setSelectedId]
   );
+
+  const undoEdit = useCallback(() => {
+    const previous = undoStack.current.pop();
+    if (!previous) return;
+    redoStack.current.push(documentRef.current);
+    const ensured = ensurePages(normalizeReportDocument(previous));
+    setDocument(ensured);
+    skipSave.current = false;
+    editSeq.current += 1;
+    dirtyRef.current = true;
+    persist(ensured);
+  }, [persist]);
+
+  const redoEdit = useCallback(() => {
+    const next = redoStack.current.pop();
+    if (!next) return;
+    undoStack.current.push(documentRef.current);
+    const ensured = ensurePages(normalizeReportDocument(next));
+    setDocument(ensured);
+    skipSave.current = false;
+    editSeq.current += 1;
+    dirtyRef.current = true;
+    persist(ensured);
+  }, [persist]);
 
   useEffect(() => {
     if (labelsRevision > 0 && datasetId) {
@@ -1943,7 +2030,7 @@ export function ReportEditor({
     const refreshed = refreshLiveText(document, sources, { sourcesComplete: settled });
     if (liveTextSignature(refreshed) !== liveTextSignature(document)) {
       if (reportFilterParam) setDocument(ensurePages(normalizeReportDocument(refreshed)));
-      else commit(refreshed);
+      else commit(refreshed, { recordHistory: false });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the book versions, not their identity
   }, [liveBooksKey, document, phase, liveSpecIds, reportFilterParam]);
@@ -1957,7 +2044,7 @@ export function ReportEditor({
         (item, index) => item.objects.length !== document.pages[index]?.objects.length
       )
     ) {
-      commit(ensured);
+      commit(ensured, { recordHistory: false });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the document only
   }, [document, phase]);
@@ -2172,6 +2259,29 @@ export function ReportEditor({
     () => (page?.objects || []).filter(obj => obj.kind === 'table'),
     [page]
   );
+  /** Tables on any slide — commentary pages rarely have their own. */
+  const reportTables = useMemo(() => listReportTables(document), [document]);
+  const fromTableOptions = useMemo(() => {
+    const placed = reportTables.map(entry => ({
+      value: entry.table.id,
+      label: reportTableOptionLabel(entry),
+      table: entry.table,
+      pageId: entry.pageId,
+    }));
+    const placedSpecs = new Set(
+      placed.map(item => String(item.table.tableSpecId || '').trim()).filter(Boolean)
+    );
+    const saved = sourceOptions
+      .filter(option => option.value && !placedSpecs.has(option.value))
+      .map(option => ({
+        value: `spec:${option.value}`,
+        label: option.label,
+        table: null as ReportObject | null,
+        pageId: '',
+        tableSpecId: option.value,
+      }));
+    return [...placed, ...saved];
+  }, [reportTables, sourceOptions]);
 
   const activePreset =
     STYLE_PRESETS.find(preset => {
@@ -2286,7 +2396,7 @@ export function ReportEditor({
     const before = new Set(page.objects.map(obj => obj.id));
     const next = insertTextBox(document, page.id, {
       text: 'New text',
-      frame: { x: 0.18, y: 0.18, w: 0.55, h: 0.16 },
+      frame: nextFreeTextFrame(page),
       textStyle: STYLE_PRESETS[0]?.style,
     });
     const created = next.pages
@@ -2395,9 +2505,19 @@ export function ReportEditor({
   const preferredTable = (): ReportObject | null => {
     if (selectedTable) return selectedTable;
     if (selectedLive?.sourceObjectId) {
-      return pageTables.find(obj => obj.id === selectedLive.sourceObjectId) || null;
+      return (
+        reportTables.find(entry => entry.table.id === selectedLive.sourceObjectId)?.table ||
+        pageTables.find(obj => obj.id === selectedLive.sourceObjectId) ||
+        null
+      );
     }
-    return pageTables[0] || null;
+    if (selectedLive?.tableSpecId) {
+      return (
+        reportTables.find(entry => entry.table.tableSpecId === selectedLive.tableSpecId)?.table ||
+        null
+      );
+    }
+    return pageTables[0] || reportTables[0]?.table || null;
   };
 
   const selectCreatedOnPage = (next: ReportDocument, before: Set<string>) => {
@@ -2409,19 +2529,39 @@ export function ReportEditor({
     if (created) setSelectedId(created.id);
   };
 
-  /** The table as the page last loaded it, for naming the first row of a new live value. */
-  const cachedBook = (table: ReportObject | null): unknown =>
-    table?.tableSpecId && page
-      ? queryClient.getQueryData(
-          projectQueryKeys.pageTable(datasetId || '', page.id, table.tableSpecId)
-        )
-      : undefined;
+  /** The table as last loaded for its page, for naming the first row of a new live value. */
+  const cachedBook = (table: ReportObject | null): unknown => {
+    if (!table?.tableSpecId || !datasetId) return undefined;
+    const hostPageId =
+      reportTables.find(entry => entry.table.id === table.id)?.pageId || page?.id || '';
+    if (!hostPageId) return undefined;
+    return queryClient.getQueryData(
+      projectQueryKeys.pageTable(datasetId, hostPageId, table.tableSpecId)
+    );
+  };
+
+  const resolveFromTable = (
+    value: string | null | undefined
+  ): { table: ReportObject | null; tableSpecId: string | null } => {
+    const raw = String(value || '').trim();
+    if (!raw) return { table: null, tableSpecId: null };
+    if (raw.startsWith('spec:')) {
+      return { table: null, tableSpecId: raw.slice(5) || null };
+    }
+    const hit = reportTables.find(entry => entry.table.id === raw);
+    return {
+      table: hit?.table || pageTables.find(obj => obj.id === raw) || null,
+      tableSpecId: hit?.table.tableSpecId || null,
+    };
+  };
 
   const liveBindingPayload = (
     kind: TextBindingKind,
     table: ReportObject | null,
-    current: TextBinding | null
+    current: TextBinding | null,
+    tableSpecId?: string | null
   ) => {
+    const specId = table?.tableSpecId || tableSpecId || current?.tableSpecId || null;
     const keys = defaultCellKeys(table, document.defaultLabels, cachedBook(table));
     if (kind === 'page_number') {
       return { kind: 'page_number' as const, template: current?.template || '{n}' };
@@ -2432,7 +2572,7 @@ export function ReportEditor({
         sourceObjectId: table?.id || null,
         runId: table?.runId || null,
         pinId: table?.pinId || null,
-        tableSpecId: table?.tableSpecId || null,
+        tableSpecId: specId,
         fingerprint: current?.fingerprint || null,
         stale: Boolean(current?.stale),
       };
@@ -2445,7 +2585,7 @@ export function ReportEditor({
       sourceObjectId: table?.id || null,
       runId: table?.runId || null,
       pinId: table?.pinId || null,
-      tableSpecId: table?.tableSpecId || null,
+      tableSpecId: specId,
       prefix: current?.prefix || '',
       suffix: current?.suffix || '',
       fingerprint: current?.fingerprint || null,
@@ -2457,14 +2597,25 @@ export function ReportEditor({
     if (!page) return;
     const table = preferredTable();
     const editingTarget = editing && editingObject && !editingObject.binding ? editingObject : null;
-    if (editingTarget) {
+    // Inspector Content field (or in-place edit): insert at the caret / selection.
+    const contentTarget =
+      !editingTarget &&
+      selected &&
+      selected.kind === 'text' &&
+      !selected.binding &&
+      liveCaretRef.current
+        ? selected
+        : null;
+    const insertTarget = editingTarget || contentTarget;
+    if (insertTarget) {
       const caret = liveCaretRef.current;
-      let draft =
-        caret?.text ?? (editingDraft != null ? editingDraft : objectPlainText(editingTarget));
-      let range =
+      const draft =
+        caret?.text ??
+        (editingDraft != null && editingTarget ? editingDraft : objectPlainText(insertTarget));
+      const range =
         caret != null
           ? { start: caret.start, end: caret.end }
-          : textRange && textRange.id === editingTarget.id
+          : textRange && textRange.id === insertTarget.id
             ? textRange
             : { start: draft.length, end: draft.length };
       const pageIndex = Math.max(
@@ -2476,7 +2627,7 @@ export function ReportEditor({
         insertLiveValueAtRange(
           document,
           page.id,
-          editingTarget.id,
+          insertTarget.id,
           liveBindingPayload(kind, table, null),
           range,
           {
@@ -2487,7 +2638,7 @@ export function ReportEditor({
           }
         )
       );
-      setSelectedId(editingTarget.id);
+      setSelectedId(insertTarget.id);
       setEditing(null);
       setEditingDraft(null);
       liveCaretRef.current = null;
@@ -2538,10 +2689,13 @@ export function ReportEditor({
   const rebindLiveValue = (kind: TextBindingKind, sourceTableId?: string | null) => {
     if (!page || !selected || selected.kind !== 'text') return;
     const current = objectBinding(selected);
+    const resolved = sourceTableId != null ? resolveFromTable(sourceTableId) : null;
     const table =
-      (sourceTableId ? pageTables.find(obj => obj.id === sourceTableId) : null) ||
+      resolved?.table ||
       (current?.sourceObjectId
-        ? pageTables.find(obj => obj.id === current.sourceObjectId)
+        ? reportTables.find(entry => entry.table.id === current.sourceObjectId)?.table ||
+          pageTables.find(obj => obj.id === current.sourceObjectId) ||
+          null
         : null) ||
       preferredTable();
     const pageIndex = Math.max(
@@ -2554,7 +2708,7 @@ export function ReportEditor({
         document,
         page.id,
         selected.id,
-        liveBindingPayload(kind, table, current),
+        liveBindingPayload(kind, table, current, resolved?.tableSpecId),
         {
           source: cachedBook(table),
           pageIndex,
@@ -3296,15 +3450,22 @@ export function ReportEditor({
   const handleKey = (event: KeyboardEvent) => {
     if (event.defaultPrevented || !page || phase !== 'ready') return;
     const target = event.target instanceof HTMLElement ? event.target : null;
-    const tag = target?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+    const typingInField = isEditableKeyboardTarget(event.target);
+    // Cmd/Ctrl+Z undoes canvas/inspector commits even while focus is in a field —
+    // those fields are controlled, so the browser's own undo cannot restore spaces.
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'z') {
+      event.preventDefault();
+      if (event.shiftKey) redoEdit();
+      else undoEdit();
       return;
     }
+    if (typingInField) return;
     if (target?.closest?.('[role="dialog"],[role="menu"],[role="listbox"]')) return;
     const inEditor =
       !target || target === globalThis.document.body || Boolean(rootRef.current?.contains(target));
     if (!inEditor) return;
     // One text box selected: Enter or any character starts typing over its words.
+    // Never steal Space / letters while focus is in an inspector input.
     if (!event.metaKey && !event.ctrlKey && !event.altKey) {
       const only = selectedObjects.length === 1 ? selectedObjects[0] : null;
       const onCanvas =
@@ -4162,6 +4323,8 @@ export function ReportEditor({
                         obj.kind === 'table' && pageHasBaseLineFor(page?.objects || [], obj.id)
                       }
                       editing={editing?.id === obj.id}
+                      howToReadPage={isHowToReadReportPage(page)}
+                      pageTitle={page?.title || ''}
                       onDoubleClick={
                         canEditTextInPlace(obj) ? () => startEditing(obj.id, null) : undefined
                       }
@@ -4839,18 +5002,19 @@ export function ReportEditor({
                   value={selectedLive.sourceObjectId || ''}
                   onValueChange={nextId => {
                     if (!page) return;
+                    const resolved = resolveFromTable(nextId);
                     commit(
                       bindCommentary(document, page.id, selected.id, {
-                        sourceObjectId: nextId || null,
+                        sourceObjectId: resolved.table?.id || null,
                         auto: selectedLive.auto,
                       })
                     );
                   }}
                   options={[
                     { value: '', label: 'Not linked to a table' },
-                    ...pageTables.map((table, index) => ({
-                      value: table.id,
-                      label: tableSourceLabel(table, index, page?.title || ''),
+                    ...fromTableOptions.map(option => ({
+                      value: option.value,
+                      label: option.label,
                     })),
                   ]}
                 />
@@ -4927,10 +5091,13 @@ export function ReportEditor({
                     <Input
                       value={selectedLive.rowKey || ''}
                       aria-label="Row label"
+                      data-inspector-text="true"
                       placeholder="Category"
                       onChange={event => {
                         if (!page) return;
                         const table =
+                          reportTables.find(entry => entry.table.id === selectedLive.sourceObjectId)
+                            ?.table ||
                           pageTables.find(obj => obj.id === selectedLive.sourceObjectId) ||
                           preferredTable();
                         commit(
@@ -4947,10 +5114,13 @@ export function ReportEditor({
                     <Input
                       value={selectedLive.colKey || ''}
                       aria-label="Column label"
+                      data-inspector-text="true"
                       placeholder="Total"
                       onChange={event => {
                         if (!page) return;
                         const table =
+                          reportTables.find(entry => entry.table.id === selectedLive.sourceObjectId)
+                            ?.table ||
                           pageTables.find(obj => obj.id === selectedLive.sourceObjectId) ||
                           preferredTable();
                         commit(
@@ -4973,24 +5143,37 @@ export function ReportEditor({
                 <span>From</span>
                 {selectedLive.kind === 'page_number' ? (
                   <div className="report-editor-readonly">
-                    {liveValueFromLabel(selectedLive, pageTables, { pageTitle: page?.title })}
+                    {liveValueFromLabel(selectedLive, pageTables, {
+                      pageTitle: page?.title,
+                      document,
+                    })}
                   </div>
                 ) : (
                   <ChoiceSelect
                     className="report-editor-select"
                     aria-label="Source table"
-                    value={selectedLive.sourceObjectId || ''}
+                    value={
+                      selectedLive.sourceObjectId ||
+                      reportTables.find(
+                        entry =>
+                          entry.table.tableSpecId &&
+                          entry.table.tableSpecId === selectedLive.tableSpecId
+                      )?.table.id ||
+                      (selectedLive.tableSpecId ? `spec:${selectedLive.tableSpecId}` : '')
+                    }
                     onValueChange={nextId => {
                       rebindLiveValue(selectedLive.kind, nextId || null);
                     }}
                     options={[
                       {
                         value: '',
-                        label: pageTables.length ? 'Choose a table' : 'No table on this page',
+                        label: fromTableOptions.length
+                          ? 'Choose a table'
+                          : 'No table in this report',
                       },
-                      ...pageTables.map((table, index) => ({
-                        value: table.id,
-                        label: tableSourceLabel(table, index, page?.title || ''),
+                      ...fromTableOptions.map(option => ({
+                        value: option.value,
+                        label: option.label,
                       })),
                     ]}
                   />
@@ -5032,12 +5215,30 @@ export function ReportEditor({
               <label className="report-editor-field">
                 <span>Content</span>
                 <Input
+                  aria-label="Content"
+                  data-inspector-text="true"
                   value={objectPlainText(selected)}
                   onChange={event => {
                     if (!page) return;
                     commit(
                       setObjectText(document, page.id, selected.id, { text: event.target.value })
                     );
+                  }}
+                  onSelect={event => {
+                    const field = event.currentTarget;
+                    liveCaretRef.current = {
+                      text: field.value,
+                      start: field.selectionStart ?? field.value.length,
+                      end: field.selectionEnd ?? field.value.length,
+                    };
+                  }}
+                  onKeyUp={event => {
+                    const field = event.currentTarget;
+                    liveCaretRef.current = {
+                      text: field.value,
+                      start: field.selectionStart ?? field.value.length,
+                      end: field.selectionEnd ?? field.value.length,
+                    };
                   }}
                 />
               </label>
@@ -5093,7 +5294,7 @@ export function ReportEditor({
                   }}
                 />
               </label>
-              {pageTables.length ? (
+              {fromTableOptions.length ? (
                 <>
                   <h3>Commentary</h3>
                   <label className="report-editor-field">
@@ -5104,17 +5305,19 @@ export function ReportEditor({
                       value=""
                       onValueChange={nextId => {
                         if (!page || !nextId) return;
+                        const resolved = resolveFromTable(nextId);
+                        if (!resolved.table) return;
                         commit(
                           bindCommentary(document, page.id, selected.id, {
-                            sourceObjectId: nextId,
+                            sourceObjectId: resolved.table.id,
                           })
                         );
                       }}
                       options={[
                         { value: '', label: 'Not linked to a table' },
-                        ...pageTables.map((table, index) => ({
-                          value: table.id,
-                          label: tableSourceLabel(table, index, page?.title || ''),
+                        ...fromTableOptions.map(option => ({
+                          value: option.value,
+                          label: option.label,
                         })),
                       ]}
                     />

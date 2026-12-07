@@ -1,0 +1,8 @@
+.chart-builder-preview {
+  max-height: 360px;
+  overflow: auto;
+  border: 1px solid var(--color-line, #e7e6e1);
+  border-radius: var(--radius-md, 10px);
+  padding: 12px;
+  background: var(--color-well, #f6f6f3);
+}

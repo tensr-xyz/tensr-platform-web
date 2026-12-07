@@ -42,6 +42,53 @@ function obj(partial: { style?: unknown; rules?: unknown; edits?: unknown }) {
 const bodyIds = (grid: ReturnType<typeof canvasGridForTableObject>) =>
   grid.rows.filter(row => !row.header).map(row => row.id);
 
+describe('canvasGridForTableObject header letter slots', () => {
+  // Failed before the fix: letter_slot stayed off the header, so fit never saw
+  // "United Kingdom (A)" and could not keep "UK (A)" apart from glued "UKA".
+  it.each([
+    {
+      name: 'markets with A/B/C slots',
+      columns: [
+        { id: 'uk', label: 'United Kingdom', letter_slot: 'A' },
+        { id: 'us', label: 'United States', letter_slot: 'B' },
+        { id: 'de', label: 'Germany', letter_slot: 'C' },
+      ],
+      expect: ['United Kingdom (A)', 'United States (B)', 'Germany (C)'],
+    },
+    {
+      name: 'already lettered labels are left alone',
+      columns: [
+        { id: 'uk', label: 'United Kingdom (A)', letter_slot: 'A' },
+        { id: 'us', label: 'US (B)', letter_slot: 'B' },
+      ],
+      expect: ['United Kingdom (A)', 'US (B)'],
+    },
+    {
+      name: 'no slots stays plain',
+      columns: [
+        { id: 'north', label: 'North' },
+        { id: 'south', label: 'South' },
+      ],
+      expect: ['North', 'South'],
+    },
+  ])('puts letter_slot on headers apart from the name ($name)', ({ columns, expect: expected }) => {
+    const data = {
+      banner_columns: columns,
+      rows: [
+        {
+          id: 'r1',
+          label: 'Agree',
+          cells: columns.map(col => ({ banner_id: col.id, percent: 40 })),
+        },
+      ],
+      significance_display: 'column_letters',
+    };
+    const grid = canvasGridForTableObject(data, obj({}));
+    const headers = grid.rows[0]!.cells.slice(1).map(cell => cell.text);
+    expect(headers).toEqual(expected);
+  });
+});
+
 describe('canvasGridForTableObject cell formats', () => {
   it.each([
     {
@@ -233,6 +280,52 @@ describe('canvasGridForTableObject cell formats', () => {
       const body = grid.rows.find(row => row.id === 'r1')!;
       const cell = body.cells.find(item => item.columnId === expectOn)!;
       expect(cell.text).toBe(expected);
+    }
+  );
+
+  it.each([
+    {
+      name: 'long letter cluster with percent missing',
+      text: '69.2% BCDEFGHIJKL',
+      expected: '69% BCDEFGHIJKL',
+    },
+    {
+      name: 'nbsp-joined lowercase letter with percent missing',
+      text: '45.7%\u00a0b',
+      expected: '45%\u00a0b',
+    },
+    {
+      name: 'plain baked percent with percent missing',
+      text: '43.2%',
+      expected: '43%',
+    },
+  ])(
+    'hide decimals reads the figure from baked cell text when percent is null ($name)',
+    ({ text, expected }) => {
+      // Failed before the fix: cellStat ignored lettered display text, so hide_decimals
+      // never wrote a style and the page kept 69.2% BCDEFGHIJKL.
+      const data = book(['total', 'a', 'b'], [{ id: 'r1', label: 'One', shares: [0, 0, 0] }], {
+        significance_display: 'column_letters',
+        letters: [],
+      });
+      for (const row of data.rows as Array<{ cells: Array<Record<string, unknown>> }>) {
+        for (const cell of row.cells) {
+          if (String(cell.banner_id) === 'total') {
+            cell.percent = null;
+            cell.text = text;
+          } else {
+            cell.percent = null;
+            cell.text = '37.1%';
+          }
+        }
+      }
+      const grid = canvasGridForTableObject(
+        data,
+        obj({ rules: [{ type: 'hide_decimals', places: 0 }] })
+      );
+      const body = grid.rows.find(row => row.id === 'r1')!;
+      expect(body.cells.find(item => item.columnId === 'total')!.text).toBe(expected);
+      expect(body.cells.find(item => item.columnId === 'a')!.text).toBe('37%');
     }
   );
 });

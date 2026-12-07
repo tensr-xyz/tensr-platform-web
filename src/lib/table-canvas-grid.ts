@@ -1,7 +1,7 @@
 /** Report canvas table: the presented grid with the colour/format of every cell. */
 
 import { lettersFor, type SigLetter } from '@/lib/flow-survey';
-import { valueWithLetters } from '@/lib/report-table-fit';
+import { joinHeaderLetter, splitHeaderLetter, valueWithLetters } from '@/lib/report-table-fit';
 import {
   applyTablePresentation,
   styledCellText,
@@ -88,7 +88,7 @@ export function canvasGridFromPresented(
 ): CanvasGrid {
   const banners = (presented.banner_columns || []).filter(
     col => col && typeof col === 'object'
-  ) as Array<{ id?: string; label?: string; kind?: string }>;
+  ) as Array<{ id?: string; label?: string; kind?: string; letter_slot?: string }>;
   const bodySource = (presented.rows || []).filter(
     row => row && typeof row === 'object' && String(row.kind || '') !== 'header'
   ) as Array<{
@@ -134,10 +134,16 @@ export function canvasGridFromPresented(
       header: true,
       cells: [
         { text: '', columnId: '' },
-        ...banners.map(col => ({
-          text: String(col.label || col.id || '').trim() || 'Column',
-          columnId: String(col.id || ''),
-        })),
+        ...banners.map(col => {
+          const raw = String(col.label || col.id || '').trim() || 'Column';
+          const slot = String(col.letter_slot || '')
+            .trim()
+            .toUpperCase();
+          // Keep the column letter apart from the name so fit can show "UK (A)",
+          // never glued initials like "UKA". Skip when the label already has it.
+          const text = slot && !splitHeaderLetter(raw).letter ? joinHeaderLetter(raw, slot) : raw;
+          return { text, columnId: String(col.id || '') };
+        }),
       ],
     },
   ];

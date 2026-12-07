@@ -5,12 +5,22 @@ const mockWorkspace = jest.fn();
 const mockChartData = jest.fn();
 const mockMetadata = jest.fn();
 const mockOpenTab = jest.fn();
+const mockNoteRun = jest.fn();
+const mockCloseDialog = jest.fn();
 
 jest.mock('@/hooks/use-workspace-dataset', () => ({
   useWorkspaceDataset: () => mockWorkspace(),
 }));
 jest.mock('@/lib/open-analysis-result-tab', () => ({
   openAnalysisResultTab: (...args: unknown[]) => mockOpenTab(...args),
+}));
+jest.mock('@/stores/analysis-setup-store', () => ({
+  useAnalysisSetupStore: {
+    getState: () => ({
+      noteRun: (...args: unknown[]) => mockNoteRun(...args),
+      closeDialog: (...args: unknown[]) => mockCloseDialog(...args),
+    }),
+  },
 }));
 jest.mock('@/lib/api-client', () => ({
   apiClient: {
@@ -19,6 +29,13 @@ jest.mock('@/lib/api-client', () => ({
       chartData: (...args: unknown[]) => mockChartData(...args),
     },
   },
+}));
+jest.mock('@/components/molecules/report-chart', () => ({
+  ReportChart: ({ chart }: { chart: { kind?: string; title?: string } }) => (
+    <div data-testid="report-chart-stub">
+      {chart.kind}:{chart.title}
+    </div>
+  ),
 }));
 
 beforeAll(() => {
@@ -194,6 +211,8 @@ describe('palm and parallel builders send attribute columns', () => {
     mockChartData.mockResolvedValue({
       chart: { kind, title: 't', attributes: ['Price', 'Quality'], trees: [], series: [] },
       n_rows_filtered: 4,
+      run_id: 'run-chart-1',
+      report: { meta: { title: 't' }, chart: { kind, title: 't' } },
     });
     mockWorkspace.mockReturnValue({
       datasetId: '11111111-1111-4111-8111-111111111111',
@@ -215,8 +234,76 @@ describe('palm and parallel builders send attribute columns', () => {
       x: 'brand',
       y: 'price',
       attribute_columns: ['quality'],
+      persist: true,
     });
-    expect(screen.getByText('Brand / case')).toBeTruthy();
-    expect(screen.getByText('More attributes')).toBeTruthy();
+    expect(mockNoteRun).toHaveBeenCalledWith({
+      op: 'chart_builder',
+      runId: 'run-chart-1',
+      datasetId: '11111111-1111-4111-8111-111111111111',
+    });
+  });
+
+  it('defaults the first attribute to a numeric column, not a categorical', async () => {
+    mockChartData.mockResolvedValue({
+      chart: {
+        kind: 'palm',
+        title: 'Palms',
+        attributes: ['Satisfaction', 'Trust'],
+        trees: [{ name: 'North', stem: 1, values: [1, 2] }],
+      },
+      n_rows_filtered: 3,
+    });
+    mockWorkspace.mockReturnValue({
+      datasetId: '11111111-1111-4111-8111-111111111111',
+      columns: ['region', 'gender', 'satisfaction', 'trust', 'value'],
+      options: [
+        { name: 'region', label: 'Region', numeric: false },
+        { name: 'gender', label: 'Gender', numeric: false },
+        { name: 'satisfaction', label: 'Satisfaction', numeric: true },
+        { name: 'trust', label: 'Trust', numeric: true },
+        { name: 'value', label: 'Value for money', numeric: true },
+      ],
+      loadingColumns: false,
+      tab: undefined,
+      tabName: undefined,
+    });
+    mockMetadata.mockResolvedValue({ active_weight_column: null, weight_columns: [], columns: [] });
+    const [, body] = await createChartAfterMetadata('Palm');
+    expect(body).toMatchObject({
+      kind: 'palm',
+      x: 'region',
+      y: 'satisfaction',
+      persist: true,
+    });
+    expect(body.y).not.toBe('gender');
+  });
+
+  it('shows the chart in the dialog when persist did not return a run id', async () => {
+    mockChartData.mockResolvedValue({
+      chart: {
+        kind: 'palm',
+        title: 'Visible palm',
+        attributes: ['A', 'B'],
+        trees: [{ name: 'X', stem: 2, values: [1, 2] }],
+      },
+      n_rows_filtered: 2,
+    });
+    mockWorkspace.mockReturnValue({
+      datasetId: '11111111-1111-4111-8111-111111111111',
+      columns: ['brand', 'a', 'b'],
+      options: [
+        { name: 'brand', label: 'Brand', numeric: false },
+        { name: 'a', label: 'A', numeric: true },
+        { name: 'b', label: 'B', numeric: true },
+      ],
+      loadingColumns: false,
+      tab: undefined,
+      tabName: undefined,
+    });
+    mockMetadata.mockResolvedValue({ active_weight_column: null, weight_columns: [], columns: [] });
+    await createChartAfterMetadata('Palm');
+    expect(mockNoteRun).not.toHaveBeenCalled();
+    expect(await screen.findByTestId('chart-builder-preview')).toBeTruthy();
+    expect(screen.getByTestId('report-chart-stub').textContent).toContain('palm');
   });
 });

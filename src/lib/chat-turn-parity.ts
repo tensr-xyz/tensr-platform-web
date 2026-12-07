@@ -598,10 +598,31 @@ export function notifyChatRunFinished(opts: {
   return false;
 }
 
+/** Analysis / table procedures that must not offer Board / Short reshape chips. */
+const ANALYSIS_PROCEDURES = new Set([
+  'banner_table',
+  'frequencies',
+  'descriptives',
+  'chi_square',
+  't_test',
+  'anova',
+  'linear_regression',
+  'logistic_regression',
+  'correlation',
+  'correlations',
+  'crosstab',
+  'standout_stats',
+  'headline_findings',
+  'drivers',
+  'count',
+  'means',
+  'percentile',
+  'significance_test',
+]);
+
 function analysisTypesFromToolResults(toolResults: AgentLoopToolResult[]): string[] {
   const out: string[] = [];
   for (const entry of toolResults) {
-    if (entry.name !== 'run_analysis' && entry.name !== 'run_operations') continue;
     const fromArgs = String(entry.args?.analysis_type || '').trim();
     const fromResult = String(entry.result?.analysis_type || '').trim();
     const fromProcedure = String(
@@ -610,10 +631,18 @@ function analysisTypesFromToolResults(toolResults: AgentLoopToolResult[]): strin
         entry.args?.procedure ||
         ''
     ).trim();
-    const key = fromArgs || fromResult || fromProcedure;
-    if (key && key !== 'run_operations' && key !== 'run_analysis' && !out.includes(key)) {
-      out.push(key);
+    const wrapper = String(entry.name || '').trim();
+    // v1 wraps as run_analysis / run_operations; v2 often uses the procedure as name.
+    const key = fromArgs || fromResult || fromProcedure || wrapper;
+    if (!key || key === 'run_operations' || key === 'run_analysis') continue;
+    if (
+      wrapper !== 'run_analysis' &&
+      wrapper !== 'run_operations' &&
+      !ANALYSIS_PROCEDURES.has(key.toLowerCase())
+    ) {
+      continue;
     }
+    if (!out.includes(key)) out.push(key);
   }
   return out;
 }

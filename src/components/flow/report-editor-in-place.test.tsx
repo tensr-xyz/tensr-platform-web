@@ -322,7 +322,7 @@ describe('a table on a slide fits its frame', () => {
         expect(fit).toBeTruthy();
         const scale = Number(fit?.getAttribute('data-fit'));
         expect(scale).toBeLessThan(1);
-        expect(scale).toBeGreaterThanOrEqual(0.35);
+        expect(scale).toBeGreaterThanOrEqual(0.25);
       }
     }
   );
@@ -429,11 +429,15 @@ describe('a wide banner table on a slide fits its frame', () => {
       1
     );
     expect(headers.length).toBe(labels.length);
-    const shortened = headers.filter((cell, index) => (cell.textContent || '') !== labels[index]);
-    expect(shortened.length).toBeGreaterThan(0);
-    // No letter-column splintering of a multi-word header.
+    // Headers may stay whole when the fit leaves them enough room; never letter-column.
     for (const cell of headers) {
       expect(cell.textContent || '').not.toMatch(/^[A-Za-z](\/[A-Za-z]){3,}$/);
+    }
+    const fit = document.querySelector('.report-editor-table-fit');
+    if (fit) {
+      const scale = Number(fit.getAttribute('data-fit'));
+      expect(scale).toBeGreaterThanOrEqual(0.25);
+      expect(scale).toBeLessThanOrEqual(1);
     }
     const valueCell = grid.querySelector('td[data-value="true"]');
     expect(valueCell).toBeTruthy();
@@ -462,6 +466,196 @@ describe('a wide banner table on a slide fits its frame', () => {
     expect(document.querySelector('.report-editor-table-fit')?.getAttribute('data-overflow')).toBe(
       'true'
     );
+  });
+
+  /**
+   * Live FT-shaped paint (TEN-144 QA 7 Dec 20:25 escape): 13 banner columns, long
+   * labels with column letters, letter clusters like "69.2% BCDEFGHIJKL". Failed before
+   * the fix: initials glued the letter (UKA), values clipped (scrollWidth > clientWidth),
+   * the title kept Base:… on a third line, and the amber note never appeared.
+   */
+  function mockTdWidths() {
+    const client = jest
+      .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.tagName !== 'TD') return 0;
+        const row = this.parentElement;
+        const table = this.closest('table');
+        if (!row || !table) return 0;
+        const index = Array.from(row.children).indexOf(this);
+        const col = table.querySelectorAll('col')[index] as HTMLElement | undefined;
+        const width = col?.style?.width || '';
+        // Content is laid out at 1/scale then drawn smaller; column % is of that layout.
+        const fit = this.closest('.report-editor-table-fit');
+        const scale = Math.max(0.25, Number(fit?.getAttribute('data-fit') || 1) || 1);
+        const layoutW = 820 / scale;
+        if (width.endsWith('%')) return Math.max(8, (parseFloat(width) / 100) * layoutW - 10);
+        if (width.endsWith('px')) return Math.max(8, parseFloat(width) - 10);
+        return 40;
+      });
+    const scroll = jest
+      .spyOn(HTMLElement.prototype, 'scrollWidth', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.tagName !== 'TD') return 0;
+        const text = this.textContent || '';
+        return Math.ceil(text.length * 11 * 0.56);
+      });
+    return () => {
+      client.mockRestore();
+      scroll.mockRestore();
+    };
+  }
+
+  it.each([
+    {
+      name: '13 markets with letter slots on headers',
+      labels: [
+        'Total (A)',
+        'United Kingdom (B)',
+        'United States (C)',
+        'Germany (D)',
+        'France (E)',
+        'Spain (F)',
+        'Italy (G)',
+        'Netherlands (H)',
+        'Belgium (I)',
+        'Sweden (J)',
+        'Poland (K)',
+        'Australia (L)',
+        'Japan (M)',
+      ],
+      title: 'Favourable — Base: answered · 6,522,467 weighted (unweighted 4,875)',
+      expectHeadline: 'Favourable',
+    },
+    {
+      name: '15 region bands',
+      labels: [
+        'Total (A)',
+        ...Array.from(
+          { length: 14 },
+          (_, i) => `Region band ${i + 1} north (${String.fromCharCode(66 + (i % 25))})`
+        ),
+      ],
+      title: 'Reach — Base: asked, n = 210',
+      expectHeadline: 'Reach',
+    },
+    {
+      name: '11 brands, no Base in title',
+      labels: [
+        'Total (A)',
+        ...Array.from(
+          { length: 10 },
+          (_, i) => `Competitor brand name ${i + 1} (${String.fromCharCode(66 + (i % 25))})`
+        ),
+      ],
+      title: 'Share who agree · FT × markets',
+      expectHeadline: 'Share who agree · FT × markets',
+    },
+  ])(
+    'FT-shaped wide banner on a slide keeps letters visible for $name',
+    async ({ labels, title, expectHeadline }) => {
+      const restore = mockTdWidths();
+      try {
+        useServer([tableObject({ frame: { x: 0.06, y: 0.22, w: 0.88, h: 0.55 } })], {
+          ...wideBook(labels, {
+            title,
+            bodyRows: 3,
+            letters: true,
+          }),
+          letters: labels.flatMap((label, colIndex) =>
+            colIndex === 0
+              ? [
+                  {
+                    stub_row_id: 'row-0',
+                    banner_id: `col-${colIndex}`,
+                    letter: 'BCDEFGHIJKL',
+                  },
+                ]
+              : [
+                  {
+                    stub_row_id: 'row-0',
+                    banner_id: `col-${colIndex}`,
+                    letter: String.fromCharCode(65 + (colIndex % 26)),
+                  },
+                ]
+          ),
+        });
+        renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+        const grid = await screen.findByTestId('report-table-grid');
+        const titleNode = document.querySelector('.report-editor-table-title');
+        expect(titleNode?.textContent || '').toBe(expectHeadline);
+        expect(titleNode?.textContent || '').not.toMatch(/Base:/i);
+
+        const headers = Array.from(
+          grid.querySelectorAll('tr')[0]?.querySelectorAll('td') || []
+        ).slice(1);
+        for (const cell of headers) {
+          const text = cell.textContent || '';
+          expect(text).not.toMatch(/^(UKA|USB|UAEI|HKK|GC|IE)$/);
+          if (/\([A-Z]\)$/.test(text) || text.includes('(')) {
+            expect(text).toMatch(/\([A-Z]\)$/);
+          }
+        }
+
+        const letterCell = Array.from(grid.querySelectorAll('td[data-value="true"]')).find(node =>
+          (node.textContent || '').includes('BCDEFGHIJKL')
+        );
+        expect(letterCell).toBeTruthy();
+        // Full letter cluster is in the DOM (not dropped). When fit still cannot
+        // make room, the amber note must show; otherwise every value cell's mocked
+        // scrollWidth stays within its column.
+        expect(letterCell!.textContent || '').toMatch(/%/);
+        expect(letterCell!.textContent || '').toContain('BCDEFGHIJKL');
+        const overflowing =
+          document.querySelector('.report-editor-table-fit')?.getAttribute('data-overflow') ===
+            'true' || Boolean(screen.queryByTestId('report-table-overflow'));
+        if (overflowing) {
+          expect(screen.getByTestId('report-table-overflow')).toBeTruthy();
+        } else {
+          expect(letterCell!.scrollWidth).toBeLessThanOrEqual(letterCell!.clientWidth + 1);
+          for (const cell of Array.from(grid.querySelectorAll('td[data-value="true"]'))) {
+            expect(cell.scrollWidth).toBeLessThanOrEqual(cell.clientWidth + 1);
+          }
+        }
+      } finally {
+        restore();
+      }
+    }
+  );
+
+  it('shows the amber overflow note when lettered cells still cannot fit', async () => {
+    const restore = mockTdWidths();
+    try {
+      useServer([tableObject({ frame: { x: 0.08, y: 0.4, w: 0.28, h: 0.14 } })], {
+        ...wideBook(
+          Array.from(
+            { length: 16 },
+            (_, i) => `Long market label number ${i + 1} (${String.fromCharCode(65 + (i % 26))})`
+          ),
+          {
+            bodyRows: 8,
+            title: 'Share across markets — Base: answered · 900 weighted (unweighted 800)',
+            letters: true,
+          }
+        ),
+        letters: Array.from({ length: 16 }, (_, colIndex) => ({
+          stub_row_id: 'row-0',
+          banner_id: `col-${colIndex}`,
+          letter: 'BCDEFGHIJKLM',
+        })),
+      });
+      renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+      await screen.findByTestId('report-table-grid');
+      expect(await screen.findByTestId('report-table-overflow')).toBeTruthy();
+      expect(
+        document.querySelector('.report-editor-table-fit')?.getAttribute('data-overflow')
+      ).toBe('true');
+      expect(document.querySelector('.report-editor-table-title')?.textContent || '').toBe(
+        'Share across markets'
+      );
+    } finally {
+      restore();
+    }
   });
 });
 
@@ -509,5 +703,121 @@ describe('the base line shows once under a table', () => {
     renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
     await screen.findByTestId('report-table-grid');
     expect(screen.getAllByText(baseLine)).toHaveLength(2);
+  });
+});
+
+describe('TEN-149 inspector fields keep spaces and insert live values', () => {
+  it.each([
+    {
+      label: 'Content',
+      start: 'Start',
+      typed: 'US reach is XX today.',
+    },
+    {
+      label: 'Content',
+      start: 'x',
+      typed: 'Share among young adults.',
+    },
+    {
+      label: 'Content',
+      start: 'Draft',
+      typed: 'one two three',
+    },
+  ])('types spaces into inspector $label: $typed', async ({ label, start, typed }) => {
+    const saved = useServer([textBox('text-a', start)]);
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    fireEvent.click(await screen.findByText(start));
+    const inspector = screen.getByLabelText('Object inspector');
+    const field = within(inspector).getByLabelText(label) as HTMLInputElement;
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: typed } });
+    expect(field.value).toBe(typed);
+    await waitFor(() => expect(saved.length).toBeGreaterThan(0), { timeout: 2000 });
+    const objects = (saved[saved.length - 1] as { pages: Array<{ objects: Obj[] }> }).pages[0]!
+      .objects;
+    expect(objects.find(item => item.id === 'text-a')?.text).toBe(typed);
+  });
+
+  it.each([{ col: 'United States (B)' }, { col: '18–34 cohort' }, { col: 'Total (A)' }])(
+    'types spaces into Column label: $col',
+    async ({ col }) => {
+      useServer([
+        textBox('text-a', '62%', {
+          binding: {
+            kind: 'cell',
+            row_key: 'Prompted awareness',
+            col_key: 'Total',
+            table_spec_id: 'spec-live',
+            source_object_id: 'table-a',
+          },
+        }),
+        tableObject(),
+      ]);
+      renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+      fireEvent.click(await screen.findByText(/62%/));
+      const inspector = screen.getByLabelText('Object inspector');
+      const field = within(inspector).getByLabelText('Column label') as HTMLInputElement;
+      fireEvent.focus(field);
+      fireEvent.change(field, { target: { value: col } });
+      expect(field.value).toBe(col);
+    }
+  );
+
+  it.each([
+    {
+      prose: 'US reach is XX today.',
+      select: [12, 14] as [number, number],
+      expectText: /US reach is 60% today/,
+    },
+    {
+      prose: 'Share among buyers is .',
+      select: [22, 22] as [number, number],
+      expectText: /Share among buyers is 60%/,
+    },
+    {
+      prose: 'Highest in the South at ##.',
+      select: [24, 26] as [number, number],
+      expectText: /Highest in the South at 60%/,
+    },
+  ])(
+    'inserts a live number from Content selection into "$prose"',
+    async ({ prose, select, expectText }) => {
+      useServer([textBox('text-a', prose), tableObject()]);
+      renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+      fireEvent.click(await screen.findByText(prose));
+      const inspector = screen.getByLabelText('Object inspector');
+      const field = within(inspector).getByLabelText('Content') as HTMLInputElement;
+      await act(async () => {
+        field.focus();
+        field.setSelectionRange(select[0], select[1]);
+        fireEvent.select(field);
+        fireEvent.keyUp(field, { key: 'Shift' });
+      });
+      expect(field.selectionStart).toBe(select[0]);
+      expect(field.selectionEnd).toBe(select[1]);
+      const live = screen.getByRole('button', { name: '+ Live value' });
+      fireEvent.mouseDown(live);
+      fireEvent.click(live);
+      await waitFor(() => {
+        const textBoxes = Array.from(
+          document.querySelectorAll('.report-editor-object[data-kind="text"]')
+        ).map(el => el.textContent);
+        expect(textBoxes.join('\n')).toMatch(expectText);
+      });
+      expect(document.querySelector('.report-editor-live-value')?.textContent).toMatch(/60%/);
+    }
+  );
+
+  it('Cmd+Z undoes an inspector Content edit', async () => {
+    useServer([textBox('text-a', 'Original words')]);
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    fireEvent.click(await screen.findByText('Original words'));
+    const field = within(screen.getByLabelText('Object inspector')).getByLabelText(
+      'Content'
+    ) as HTMLInputElement;
+    fireEvent.change(field, { target: { value: 'Changed words' } });
+    await waitFor(() => expect(screen.getByText('Changed words')).toBeTruthy());
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    await waitFor(() => expect(screen.getByText('Original words')).toBeTruthy());
   });
 });

@@ -328,6 +328,10 @@ export type AnalysisReportChart =
         letter?: string;
         /** Built-in UK geometry id when the label matched. */
         region_id?: string;
+        /** Every outline id this place shades (coarse market cuts). */
+        region_ids?: string[];
+        /** Answer row used when places are banner columns. */
+        metric?: string;
       }[];
       /** Stylised UK outline paths with fills for matched places. */
       outline: {
@@ -343,6 +347,8 @@ export type AnalysisReportChart =
       format?: 'percent' | 'signed' | 'plain';
       min: number;
       max: number;
+      /** Stub answer the choropleth is shaded by (crosstab maps). */
+      focus_label?: string;
     } & ChartAxisHints)
   | ({
       kind: 'sankey';

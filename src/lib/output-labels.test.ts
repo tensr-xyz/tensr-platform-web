@@ -1,4 +1,6 @@
 import {
+  ensureFiguresShownLine,
+  figuresShownEnglish,
   isTranslatedBaseLabel,
   localiseBook,
   localiseGrid,
@@ -19,6 +21,7 @@ import {
   insertTable,
   sampleSizeDescriptionText,
   tablePreviewFootnote,
+  tablePreviewTitle,
   refreshLiveText,
   insertSampleSizeDescription,
 } from './report-document';
@@ -238,6 +241,43 @@ describe('canvas caption language (TEN-143 C3)', () => {
       expect(input.base_label).toBe('Base: Unweighted, n = 11');
     }
   });
+
+  // Failed before the fix: tablePreviewTitle returned English "answered" / "asked"
+  // even when the report language was set (TEN-143 C3 QA: titles stayed English).
+  it.each([
+    {
+      title: 'Reach — Base: answered · 6,522,467 weighted (unweighted 4,875)',
+      language: 'fr',
+      has: ['Reach', 'répondants', '6,522,467', 'pondéré', '4,875'],
+      missing: ['answered', 'weighted (unweighted'],
+    },
+    {
+      title: 'Frequency Table: Score — Base: asked, n = 55',
+      language: 'de',
+      has: ['Score', 'Befragte', '55'],
+      missing: ['asked', 'Frequency Table'],
+    },
+    {
+      title: 'Pick — Base: answered · 12 weighted (unweighted 10)',
+      language: 'nl',
+      has: ['Pick', 'beantwoord', '12', 'gewogen', '10'],
+      missing: ['answered'],
+    },
+    {
+      title: 'Coffee — Base: answered, n = 40',
+      language: 'es',
+      has: ['Coffee', 'respondieron', '40'],
+      missing: ['answered'],
+    },
+  ] as const)(
+    'tablePreviewTitle follows report language: $language',
+    ({ title, language, has, missing }) => {
+      const out = tidy(tablePreviewTitle({ title }, { language }));
+      for (const part of has) expect(out).toContain(part);
+      for (const part of missing) expect(out).not.toContain(part);
+      expect(tidy(tablePreviewTitle({ title: out }, { language }))).toBe(out);
+    }
+  );
 });
 
 describe('Figures shown statistic names (TEN-143 C5)', () => {
@@ -332,6 +372,177 @@ describe('Figures shown statistic names (TEN-143 C5)', () => {
       expect(notes).toContain(lead);
       expect(notes).not.toContain('Figures shown');
       expect(notes).not.toContain('Column %');
+    }
+  });
+
+  it.each([
+    {
+      notes: 'Comparisons use a 95% confidence level.',
+      stats: ['column_proportion', 'mean'],
+      language: 'fr',
+      has: ['Chiffres présentés', '% colonne', 'Moyenne', '95%'],
+      missing: ['Figures shown', 'Column %', 'Mean', 'column_proportion'],
+    },
+    {
+      notes: 'Bases by question: Brand: Base 40.',
+      stats: ['row_proportion', 'count'],
+      language: 'de',
+      has: ['Angezeigte Werte', 'Zeilen-%', 'Anzahl'],
+      missing: ['Figures shown', 'Row %', 'row_proportion'],
+    },
+    {
+      notes: 'Each figure comes from the saved result.',
+      stats: ['projected_thousands', 'index'],
+      language: 'es',
+      has: ['Cifras mostradas', 'Miles proyectados', 'Índice'],
+      missing: ['Figures shown', 'Projected thousands', 'Index'],
+    },
+    {
+      notes: 'Figures shown: Column %, Mean. Already present.',
+      stats: ['column_proportion', 'mean'],
+      language: 'nl',
+      has: ['Getoonde cijfers', 'Kolom-%', 'Gemiddelde', 'Already present'],
+      missing: ['Figures shown', 'Column %', 'Mean'],
+    },
+  ] as const)(
+    'ensureFiguresShownLine keeps the clause when notes omit it ($language)',
+    ({ notes, stats, language, has, missing }) => {
+      const english = ensureFiguresShownLine(notes, stats);
+      expect(english).toMatch(/Figures shown:/i);
+      expect(english).not.toContain('column_proportion');
+      const out = tidy(localiseNote(english, { language }));
+      for (const part of has) expect(out).toContain(part);
+      for (const part of missing) expect(out).not.toContain(part);
+    }
+  );
+
+  it('figuresShownEnglish uses catalogue labels from books and defaults to Column %', () => {
+    expect(figuresShownEnglish()).toBe('Figures shown: Column %.');
+    expect(
+      figuresShownEnglish({ spec: { statistics: ['column_proportion', 'mean', 'count'] } })
+    ).toBe('Figures shown: Column %, Mean, Count.');
+    expect(
+      figuresShownEnglish(
+        { spec: { statistics: ['row_proportion'] } },
+        { book: { spec: { statistics: ['index', 'row_proportion'] } } }
+      )
+    ).toBe('Figures shown: Row %, Index.');
+  });
+});
+
+describe('engine base / methods wording in titles and notes (TEN-143 C2)', () => {
+  const tidy = (text: string) => text.replace(/\u00a0/g, ' ');
+
+  it.each([
+    [
+      'Base: answered · 6,522,467 weighted (unweighted 4,875)',
+      'fr',
+      ['répondants', '6,522,467', 'pondéré', '4,875'],
+      ['answered', 'weighted (unweighted'],
+    ],
+    [
+      'Base: asked · 210 weighted (unweighted 180)',
+      'de',
+      ['Befragte', '210', 'gewichtet', '180'],
+      ['asked', 'weighted (unweighted'],
+    ],
+    ['Coffee — Base: answered, n = 40', 'es', ['Coffee', 'respondieron', '40'], ['answered']],
+    [
+      'Pick — Base: answered · 12 weighted (unweighted 10)',
+      'nl',
+      ['beantwoord', '12', 'gewogen', '10'],
+      ['answered'],
+    ],
+  ] as const)(
+    'population phrases in base lines: %s',
+    (text, language, expectHas, expectMissing) => {
+      const out = tidy(localiseNote(text, { language }));
+      for (const part of expectHas) expect(out).toContain(part);
+      for (const part of expectMissing) expect(out).not.toContain(part);
+      expect(tidy(localiseNote(out, { language }))).toBe(out);
+    }
+  );
+
+  it.each([
+    [
+      'Banner crosstab of Coffee by Age with column percentages and significance letters (weighted base 6,522).',
+      'fr',
+      ['Tableau croisé', 'Coffee', 'Age', 'Base pondérée', '6,522'],
+      ['Banner crosstab', 'weighted base'],
+    ],
+    [
+      'Banner crosstab of Reach by Region and Wave with column percentages and significance letters.',
+      'de',
+      ['Banner-Kreuztabelle', 'Reach', 'Region and Wave'],
+      ['Banner crosstab'],
+    ],
+    [
+      "Banner crosstab of Brand by Region with column percentages and significance letters. Each brand's base is the people who answered, not all 4,875 respondents.",
+      'es',
+      ['Tabla cruzada', 'Brand', '4,875'],
+      ['Banner crosstab', 'people who answered', 'respondents'],
+    ],
+  ] as const)('banner crosstab methods notes: %s', (text, language, expectHas, expectMissing) => {
+    const out = tidy(localiseNote(text, { language }));
+    for (const part of expectHas) expect(out).toContain(part);
+    for (const part of expectMissing) expect(out).not.toContain(part);
+    expect(tidy(localiseNote(out, { language }))).toBe(out);
+  });
+
+  it('localiseBook translates titles, support and methods that embed base wording', () => {
+    const cases = [
+      {
+        language: 'fr',
+        title: 'Visit — Base: answered · 900 weighted (unweighted 800)',
+        baseLabel: 'Base: answered · 900 weighted (unweighted 800)',
+        support:
+          'Banner crosstab of Visit by Age with column percentages and significance letters (weighted base 900).',
+        has: ['répondants', 'pondéré', '900', 'Tableau croisé'],
+        missing: ['answered', 'Banner crosstab', 'weighted (unweighted'],
+      },
+      {
+        language: 'de',
+        title: 'Score — Base: asked, n = 55',
+        baseLabel: 'Base: asked, n = 55',
+        support:
+          'Banner crosstab of Score by Segment with column percentages and significance letters.',
+        has: ['Befragte', '55', 'Banner-Kreuztabelle'],
+        missing: ['asked', 'Banner crosstab'],
+      },
+      {
+        language: 'nl',
+        title: 'Pick — Base: answered · 12 weighted (unweighted 10)',
+        baseLabel: 'Base: answered · 12 weighted (unweighted 10)',
+        support:
+          "Banner crosstab of Pick by Wave with column percentages and significance letters. Each brand's base is the people who answered, not all 10 respondents.",
+        has: ['beantwoord', 'gewogen', '12'],
+        missing: ['answered', 'Banner crosstab', 'people who answered'],
+      },
+    ] as const;
+    for (const c of cases) {
+      const out = localiseBook(
+        {
+          title: c.title,
+          spec_title: c.title,
+          base_label: c.baseLabel,
+          support: c.support,
+          methods_notes: [c.support],
+          banner_columns: [{ id: 't', label: 'Total' }],
+          rows: [{ id: 'r', label: 'Brand A', kind: 'category', cells: [] }],
+        },
+        { language: c.language }
+      );
+      const blob = [
+        out.title,
+        out.spec_title,
+        out.base_label,
+        out.support,
+        ...(out.methods_notes as string[]),
+      ]
+        .map(String)
+        .join(' ');
+      for (const part of c.has) expect(blob).toContain(part);
+      for (const part of c.missing) expect(blob).not.toContain(part);
     }
   });
 });

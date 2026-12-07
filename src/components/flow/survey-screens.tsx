@@ -3593,7 +3593,11 @@ export function TablesBuilder({
                         className="tables-chip-clear"
                         type="button"
                         aria-label={`Remove ${labelFor(stub)}`}
-                        onClick={() => setStub('')}
+                        onClick={() => {
+                          setStub('');
+                          // Empty builder — never fall through to the raw scatter chart.
+                          setView('table');
+                        }}
                       >
                         ×
                       </Button>

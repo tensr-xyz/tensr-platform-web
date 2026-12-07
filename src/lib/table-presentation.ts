@@ -1103,6 +1103,32 @@ function isProtectedRow(row: Record<string, unknown>): boolean {
   return label === 'TOTAL' || label === 'BASE' || label === 'NET' || label.startsWith('NET ');
 }
 
+/**
+ * Read a number from baked cell display text, ignoring trailing significance
+ * letters ("69.2% BCDEFGHIJKL", "45.7%\u00a0b"). Used when the numeric field is
+ * missing so rules like hide-decimals still see the figure.
+ */
+export function numericFromCellText(text: unknown, statistic: string = 'percent'): number | null {
+  const raw = String(text ?? '')
+    .trim()
+    .replace(/(?:[\s\u00a0]+)[A-Za-z]+$/, '')
+    .trim();
+  if (!raw || raw === '—' || raw === '-' || raw === '–') return null;
+  const stat = String(statistic || 'percent')
+    .trim()
+    .toLowerCase();
+  if (stat === 'percent' || stat === 'row_percent' || stat === 'total_percent') {
+    const match = raw.match(/^[-+]?\d[\d,]*(?:\.\d+)?\s*%?$/);
+    if (!match) return null;
+    const number = Number(raw.replace(/[,%\s]/g, ''));
+    return Number.isFinite(number) ? number : null;
+  }
+  const match = raw.match(/^[-+]?\d[\d,]*(?:\.\d+)?$/);
+  if (!match) return null;
+  const number = Number(raw.replace(/,/g, ''));
+  return Number.isFinite(number) ? number : null;
+}
+
 function cellStat(
   cell: Record<string, unknown> | null | undefined,
   statistic: string
@@ -1110,7 +1136,11 @@ function cellStat(
   if (!cell) return null;
   let value: unknown = cell[statistic];
   if (value == null && statistic === 'count') value = cell.weighted_n;
-  if (value == null || value === '') return null;
+  if (value == null || value === '') {
+    // Lettered display text often arrives without a numeric percent (analysis
+    // results, some API books). Still let rules read the figure.
+    return numericFromCellText(cell.text, statistic);
+  }
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
 }

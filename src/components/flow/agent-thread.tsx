@@ -658,7 +658,21 @@ export function useAgentThread({
       const resolved = resolveNumberedNextStep(rawText, nextStepsRef.current);
       const text = resolved || rawText;
       if (!text.trim() || sendingRef.current || approvingRef.current) return false;
-      if (projectId && chatRunInFlight(projectId)) return false;
+      // TEN-241: a finished turn that left running=true (early return / stream race)
+      // made next-step chips and typing "1" silently no-op. Clear a stale idle run
+      // so Board / numbered follow-ups can start.
+      if (projectId && chatRunInFlight(projectId)) {
+        const idle =
+          !sendingRef.current && !approvingRef.current && statusRef.current !== 'Thinking…';
+        if (idle) {
+          const stuck = liveChatRun();
+          if (stuck?.projectId === projectId) {
+            publishLiveChatRun({ ...stuck, running: false, status: null });
+          }
+        } else {
+          return false;
+        }
+      }
       if (statusRef.current === 'Thinking…') return false;
       // Lock before bumping the turn token so a second Enter cannot slip through.
       sendingRef.current = true;
@@ -668,12 +682,14 @@ export function useAgentThread({
       const turnToken = ++turnTokenRef.current;
       ensureChatNotificationPermission();
       const startedAt = Date.now();
+      let publishedFinished = false;
       const publish = (patch: Partial<NonNullable<ReturnType<typeof liveChatRun>>>) => {
         if (!projectId) return;
         const prior = liveChatRun();
         // Only this turn's own run carries over. A finished run from another session must
         // not lend this new turn its session id.
         const ours = prior?.projectId === projectId && prior.running;
+        if (patch.running === false) publishedFinished = true;
         publishLiveChatRun({
           projectId,
           sessionId: ours ? prior.sessionId : sessionRef.current,
@@ -1106,6 +1122,16 @@ export function useAgentThread({
       } finally {
         sendingRef.current = false;
         setRunBusy(false);
+        // TEN-241: early returns on turnToken mismatch used to leave running=true,
+        // so the next chip / "1" send died on chatRunInFlight with no UI.
+        if (
+          !publishedFinished &&
+          turnToken === turnTokenRef.current &&
+          projectId &&
+          chatRunInFlight(projectId)
+        ) {
+          publish({ running: false, status: null });
+        }
       }
     },
     [

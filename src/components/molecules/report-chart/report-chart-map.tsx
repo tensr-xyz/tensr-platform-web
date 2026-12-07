@@ -43,18 +43,20 @@ export function renderMapChart(chart: MapChart, layout: ChartLayout) {
   const plotTop = layout.padT + (chart.title ? 10 : 0);
   const plotH = Math.max(120, layout.height - plotTop - layout.padB - footnoteH);
   const plotW = Math.max(120, layout.width - layout.padL - layout.padR);
-  const custom = chart.regions.filter(region => !region.region_id);
-  const legendW = custom.length || chart.regions.length <= 8 ? Math.min(200, plotW * 0.38) : 0;
-  const mapW = Math.max(80, plotW - (legendW ? legendW + 16 : 0));
+  const custom = chart.regions.filter(region => !region.region_id && !region.region_ids?.length);
+  const unmatchedNote = custom.length === chart.regions.length && chart.regions.length > 0;
+  // Always list places beside the map so region names and values are readable.
+  const legendW = Math.min(220, plotW * 0.4);
+  const mapW = Math.max(80, plotW - legendW - 16);
   const scale = Math.min(mapW / MAP_VIEW.w, plotH / MAP_VIEW.h);
   const drawnW = MAP_VIEW.w * scale;
   const drawnH = MAP_VIEW.h * scale;
   const mapX = layout.padL + Math.max(0, (mapW - drawnW) / 2);
   const mapY = plotTop + Math.max(0, (plotH - drawnH) / 2);
   const legendX = layout.padL + mapW + 16;
-  const legendPlaces = custom.length ? custom : chart.regions;
-  const showLegend = legendW > 0 && legendPlaces.length > 0;
-  const showLabels = Boolean(chart.data_labels);
+  const legendPlaces = chart.regions;
+  const showLegend = legendPlaces.length > 0 && chart.show_legend !== false;
+  const showLabels = chart.data_labels !== false;
   const rampId = `tensr-map-ramp-${Math.round(chart.min * 100)}-${Math.round(chart.max * 100)}-${chart.regions.length}`;
 
   return (
@@ -102,10 +104,11 @@ export function renderMapChart(chart: MapChart, layout: ChartLayout) {
                     textAnchor="middle"
                     dominantBaseline="middle"
                     fill="#18181b"
-                    style={{ fontSize: 9, fontWeight: 600 }}
+                    style={{ fontSize: 8, fontWeight: 600 }}
                     data-map-label={path.label}
                   >
                     {formatMapValue(path.value!, format, 0)}
+                    <title>{`${path.label}: ${formatMapValue(path.value!, format, 1)}`}</title>
                   </text>
                 );
               })
@@ -113,8 +116,19 @@ export function renderMapChart(chart: MapChart, layout: ChartLayout) {
       </g>
       {showLegend ? (
         <g data-map-legend="1">
+          {unmatchedNote ? (
+            <text
+              x={legendX}
+              y={plotTop + 4}
+              fill="#A15C12"
+              style={{ fontSize: layout.fontSize - 1 }}
+              data-map-unmatched-note
+            >
+              Labels aren’t on the UK outline
+            </text>
+          ) : null}
           {legendPlaces.map((place, index) => {
-            const y = plotTop + 8 + index * (layout.fontSize + 10);
+            const y = plotTop + (unmatchedNote ? 22 : 8) + index * (layout.fontSize + 10);
             if (y > plotTop + plotH - 8) return null;
             return (
               <g key={`leg-${place.label}-${index}`} data-map-legend-item={place.label}>

@@ -17,12 +17,27 @@
   word-break: normal;
 }
 
-/* Values + significance letters stay on one line. */
-.report-editor-table-preview td[data-value='true'],
-.report-editor-table-preview td:not(:first-child) {
+/* Headers may wrap at word boundaries over 2 lines ("UK (A)", "Ger. (C)"). */
+.report-editor-table-preview tr:first-child td:not(:first-child),
+.report-editor-table-preview tr[data-sticky] td:not(:first-child) {
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: normal;
+  hyphens: manual;
+  text-overflow: clip;
+}
+
+/* Values + significance letters stay on one line. Fit sizes columns for the
+ * full string; overflow:hidden only as a last resort when the amber note shows. */
+.report-editor-table-preview td[data-value='true'] {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: clip;
+}
+
+.report-editor-table-fit[data-overflow='true'] .report-editor-table-preview td[data-value='true'] {
+  /* Still clip when flagged, so a broken layout does not spill the frame. */
+  overflow: hidden;
 }
 
 /* Title: at most two lines inside the frame. */

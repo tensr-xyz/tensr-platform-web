@@ -103,42 +103,47 @@ export const UK_REGION_PATHS: MapRegionPath[] = [
 
 const UK_BY_ID = new Map(UK_REGION_PATHS.map(region => [region.id, region]));
 
-/** Aliases → geometry id. Match place labels generally, never a named survey file. */
-const UK_ALIASES: Record<string, UkRegionId> = {
-  scotland: 'scotland',
-  scot: 'scotland',
-  'north east': 'north_east',
-  northeast: 'north_east',
-  ne: 'north_east',
-  'north west': 'north_west',
-  northwest: 'north_west',
-  nw: 'north_west',
-  yorkshire: 'yorkshire',
-  'yorkshire and the humber': 'yorkshire',
-  'yorkshire & the humber': 'yorkshire',
-  humber: 'yorkshire',
-  'east midlands': 'east_midlands',
-  eastmidlands: 'east_midlands',
-  'west midlands': 'west_midlands',
-  westmidlands: 'west_midlands',
-  midlands: 'west_midlands',
-  east: 'east',
-  'east of england': 'east',
-  'east england': 'east',
-  eoe: 'east',
-  london: 'london',
-  'greater london': 'london',
-  'south east': 'south_east',
-  southeast: 'south_east',
-  se: 'south_east',
-  'south west': 'south_west',
-  southwest: 'south_west',
-  sw: 'south_west',
-  wales: 'wales',
-  cymru: 'wales',
-  'northern ireland': 'northern_ireland',
-  ni: 'northern_ireland',
-  ulster: 'northern_ireland',
+/** Aliases → one or more geometry ids. Coarse market labels shade every matching region. */
+const UK_ALIASES: Record<string, UkRegionId[]> = {
+  scotland: ['scotland'],
+  scot: ['scotland'],
+  'north east': ['north_east'],
+  northeast: ['north_east'],
+  ne: ['north_east'],
+  'north west': ['north_west'],
+  northwest: ['north_west'],
+  nw: ['north_west'],
+  // Coarse "North" / "South" / "Midlands" market cuts (common in UK trackers).
+  north: ['north_east', 'north_west', 'yorkshire'],
+  yorkshire: ['yorkshire'],
+  'yorkshire and the humber': ['yorkshire'],
+  'yorkshire & the humber': ['yorkshire'],
+  humber: ['yorkshire'],
+  'east midlands': ['east_midlands'],
+  eastmidlands: ['east_midlands'],
+  'west midlands': ['west_midlands'],
+  westmidlands: ['west_midlands'],
+  midlands: ['east_midlands', 'west_midlands'],
+  east: ['east'],
+  'east of england': ['east'],
+  'east england': ['east'],
+  eoe: ['east'],
+  london: ['london'],
+  'greater london': ['london'],
+  'south east': ['south_east'],
+  southeast: ['south_east'],
+  se: ['south_east'],
+  'south west': ['south_west'],
+  southwest: ['south_west'],
+  sw: ['south_west'],
+  south: ['south_east', 'south_west'],
+  wales: ['wales'],
+  cymru: ['wales'],
+  'northern ireland': ['northern_ireland'],
+  ni: ['northern_ireland'],
+  ulster: ['northern_ireland'],
+  'scotland and wales': ['scotland', 'wales'],
+  'scotland wales': ['scotland', 'wales'],
 };
 
 export function normalizePlaceLabel(label: string): string {
@@ -151,17 +156,50 @@ export function normalizePlaceLabel(label: string): string {
     .trim();
 }
 
-/** Resolve a place label to a built-in UK region when the wording matches. */
-export function matchUkRegionId(label: string): UkRegionId | null {
+/** Resolve a place label to every matching built-in UK region. */
+export function matchUkRegionIds(label: string): UkRegionId[] {
   const key = normalizePlaceLabel(label);
-  if (!key) return null;
-  if (UK_ALIASES[key]) return UK_ALIASES[key]!;
+  if (!key) return [];
+  if (UK_ALIASES[key]) return [...UK_ALIASES[key]!];
   // Partial containment for longer survey wording ("London region", "SE England").
-  for (const [alias, id] of Object.entries(UK_ALIASES)) {
+  for (const [alias, ids] of Object.entries(UK_ALIASES)) {
     if (alias.length < 3) continue;
-    if (key.includes(alias) || alias.includes(key)) return id;
+    if (key.includes(alias) || alias.includes(key)) return [...ids];
   }
-  return null;
+  return [];
+}
+
+/** First matching region id (back-compat for callers that need one). */
+export function matchUkRegionId(label: string): UkRegionId | null {
+  return matchUkRegionIds(label)[0] ?? null;
+}
+
+function isTotalColumn(name: string): boolean {
+  return /^(total|all|overall|base)$/i.test(String(name || '').trim());
+}
+
+function columnNames(series: BannerChartSeries[]): string[] {
+  const names: string[] = [];
+  for (const row of series) {
+    for (const item of row.values) if (!names.includes(item.name)) names.push(item.name);
+  }
+  return names;
+}
+
+function placeMatchScore(labels: string[]): number {
+  return labels.reduce((sum, label) => sum + (matchUkRegionIds(label).length > 0 ? 1 : 0), 0);
+}
+
+function toMapPlace(figure: BannerFigure): MapPlace {
+  const regionIds = matchUkRegionIds(figure.label);
+  return {
+    label: figure.label,
+    value: figure.value,
+    ...(figure.n !== undefined ? { n: figure.n } : {}),
+    ...(figure.letter ? { letter: figure.letter } : {}),
+    ...(regionIds[0] ? { regionId: regionIds[0] } : {}),
+    ...(regionIds.length ? { regionIds } : {}),
+  };
 }
 
 export type MapPlace = {
@@ -171,23 +209,50 @@ export type MapPlace = {
   letter?: string;
   /** Built-in geometry when the label matches a UK region. */
   regionId?: UkRegionId;
+  /** Every outline id this place shades (coarse North / Midlands / …). */
+  regionIds?: UkRegionId[];
+  /** Stub answer used when places are banner columns of a crosstab. */
+  metric?: string;
 };
 
 /**
- * One place per figure from the banner table.
- * Single stub → groups are places; frequency / Total column → answers are places.
+ * One place per geography (or figure) from the banner table.
+ * Prefer place-like banner columns on a crosstab (satisfaction × region) and
+ * colour by one focus answer; frequency / single-stub tables keep answers /
+ * groups as places.
  */
-export function placesFromBannerSeries(series: BannerChartSeries[]): MapPlace[] {
-  return figuresFromBannerSeries(series).map((figure: BannerFigure) => {
-    const regionId = matchUkRegionId(figure.label) || undefined;
-    return {
-      label: figure.label,
-      value: figure.value,
-      ...(figure.n !== undefined ? { n: figure.n } : {}),
-      ...(figure.letter ? { letter: figure.letter } : {}),
-      ...(regionId ? { regionId } : {}),
-    };
-  });
+export function placesFromBannerSeries(
+  series: BannerChartSeries[],
+  opts?: { focusLabel?: string }
+): MapPlace[] {
+  if (!series.length) return [];
+  const columns = columnNames(series).filter(name => !isTotalColumn(name));
+  const rowLabels = series.map(row => row.label);
+  const colScore = placeMatchScore(columns);
+  const rowScore = placeMatchScore(rowLabels);
+
+  // Crosstab with geography on the banner: shade regions by one answer row.
+  if (series.length > 1 && columns.length > 0 && colScore > 0 && colScore >= rowScore) {
+    const focus =
+      series.find(row => row.label === opts?.focusLabel) ||
+      series.find(row => !/^(net|total|base|all|overall)$/i.test(row.label.trim())) ||
+      series[0]!;
+    return columns.map(name => {
+      const cell = focus.values.find(item => item.name === name) ?? focus.values[0];
+      const regionIds = matchUkRegionIds(name);
+      return {
+        label: name,
+        value: Number.isFinite(cell?.value) ? (cell?.value ?? 0) : 0,
+        ...(typeof cell?.n === 'number' && Number.isFinite(cell.n) ? { n: cell.n } : {}),
+        ...(cell?.letter?.trim() ? { letter: cell.letter.trim() } : {}),
+        ...(regionIds[0] ? { regionId: regionIds[0] } : {}),
+        ...(regionIds.length ? { regionIds } : {}),
+        metric: focus.label,
+      };
+    });
+  }
+
+  return figuresFromBannerSeries(series).map(toMapPlace);
 }
 
 /** Choropleth fill from low→high using the Tensr accent ramp. */
@@ -215,31 +280,52 @@ export function mapValueRange(values: number[]): { min: number; max: number } {
 
 export function mapFromBannerSeries(
   series: BannerChartSeries[],
-  opts?: { title?: string; significanceNote?: string }
+  opts?: { title?: string; significanceNote?: string; focusLabel?: string }
 ): AnalysisReportChart | null {
-  const places = placesFromBannerSeries(series);
+  const places = placesFromBannerSeries(series, { focusLabel: opts?.focusLabel });
   if (!places.length) return null;
   const values = places.map(place => place.value);
-  const format = inferFigureFormat(series, values);
+  // Geography places are always a share / score per place — percent when 0..100.
+  const format =
+    places.some(place => place.metric) && values.every(v => v >= 0 && v <= 100)
+      ? ('percent' as BannerFigureFormat)
+      : inferFigureFormat(series, values);
   const range = mapValueRange(values);
-  const title = opts?.title || '';
+  const metric = places.find(place => place.metric)?.metric;
+  const baseTitle = opts?.title || '';
+  const title =
+    metric && baseTitle && !baseTitle.toLowerCase().includes(metric.toLowerCase())
+      ? `${baseTitle} · ${metric}`
+      : metric && !baseTitle
+        ? metric
+        : baseTitle;
   const significance_note = opts?.significanceNote?.trim() || undefined;
 
   const regions = places.map(place => {
     const fill = mapShade(place.value, range.min, range.max);
+    const ids = place.regionIds?.length ? place.regionIds : place.regionId ? [place.regionId] : [];
     return {
       label: place.label,
       value: place.value,
       fill,
       ...(place.n !== undefined ? { n: place.n } : {}),
       ...(place.letter ? { letter: place.letter } : {}),
-      ...(place.regionId ? { region_id: place.regionId } : {}),
+      ...(ids[0] ? { region_id: ids[0] } : {}),
+      ...(ids.length ? { region_ids: ids } : {}),
+      ...(place.metric ? { metric: place.metric } : {}),
     };
   });
 
   // Outline every built-in path; unmatched places sit in the custom list.
   const outline = UK_REGION_PATHS.map(path => {
-    const hit = regions.find(region => region.region_id === path.id);
+    const hit = regions.find(region => {
+      const ids = region.region_ids?.length
+        ? region.region_ids
+        : region.region_id
+          ? [region.region_id]
+          : [];
+      return ids.includes(path.id);
+    });
     return {
       id: path.id,
       label: hit?.label || path.label,
@@ -260,6 +346,7 @@ export function mapFromBannerSeries(
     format,
     min: range.min,
     max: range.max,
+    ...(metric ? { focus_label: metric } : {}),
     ...(significance_note ? { significance_note } : {}),
   };
 }
@@ -267,7 +354,7 @@ export function mapFromBannerSeries(
 export function mapChartFromBannerSeries(
   series: BannerChartSeries[],
   kind: BannerMapKind,
-  opts?: { title?: string; significanceNote?: string }
+  opts?: { title?: string; significanceNote?: string; focusLabel?: string }
 ): AnalysisReportChart | null {
   if (kind !== 'map') return null;
   return mapFromBannerSeries(series, opts);

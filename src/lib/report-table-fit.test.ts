@@ -10,6 +10,7 @@ import {
   isValueCellText,
   pageHasBaseLineFor,
   rowsForTableFit,
+  slideTableHeadline,
   tableColumnShares,
   valueWithLetters,
 } from './report-table-fit';
@@ -50,7 +51,7 @@ describe('tableColumnShares', () => {
     const narrow = tableColumnShares(4);
     const wide = tableColumnShares(14);
     expect(wide[0]!).toBeLessThan(narrow[0]!);
-    expect(wide[0]!).toBeLessThanOrEqual(0.28);
+    expect(wide[0]!).toBeLessThanOrEqual(0.22);
   });
 
   it('has nothing for no columns', () => {
@@ -117,6 +118,46 @@ describe('abbreviateHeader', () => {
   it('uses initials for multi-word labels when that is what fits', () => {
     const short = abbreviateHeader('United Kingdom', 28, 14);
     expect(short).toBe('UK');
+  });
+
+  // Failed before the fix: "United Kingdom (A)" → "UKA" (initials ate the column letter).
+  it.each([
+    ['United Kingdom (A)', 'UK (A)'],
+    ['United States (B)', 'US (B)'],
+    ['United Arab Emirates (I)', 'UAE (I)'],
+    ['Hong Kong (K)', 'HK (K)'],
+    ['Germany (C)', /^(Ger\.?|G|Germany) \(C\)$/],
+    ['Italy (E)', /^(Ita\.?|It\.?|I|Italy) \(E\)$/],
+  ])('keeps the column letter apart when shortening %j', (text, expected) => {
+    const short = abbreviateHeader(text, 28, 14);
+    if (typeof expected === 'string') expect(short).toBe(expected);
+    else expect(short).toMatch(expected);
+    expect(short).not.toMatch(/^(UKA|USB|UAEI|HKK|GC|IE)$/);
+    expect(short).toMatch(/\([A-Z]\)$/);
+  });
+
+  it.each([
+    ['Total (A)', 40],
+    ['18–34 (B)', 36],
+    ['North East (C)', 32],
+  ])('never glues the letter onto initials for %j', (text, width) => {
+    const short = abbreviateHeader(text, width, 12);
+    expect(short).toMatch(/\([A-Z]\)$/);
+    // Name part must not end by swallowing the column letter (UKA / USB).
+    expect(short).not.toMatch(/^[A-Z]{2,}[A-Z]$/);
+    expect(short.endsWith(`(${text.slice(-2, -1)})`) || /\([A-Z]\)$/.test(short)).toBe(true);
+  });
+});
+
+describe('slideTableHeadline', () => {
+  // Failed before the fix: the frame title kept "Base: answered · …" and clipped on line 3.
+  it.each([
+    ['Favourable — Base: answered · 6,522,467 weighted (unweighted 4,875)', 'Favourable'],
+    ['Frequency Table: Reach — Base: asked, n = 210', 'Reach'],
+    ['Brand pick · Base: answered, n = 40', 'Brand pick'],
+    ['Share who agree · FT × markets', 'Share who agree · FT × markets'],
+  ])('strips an embedded base from %j', (raw, expected) => {
+    expect(slideTableHeadline(raw)).toBe(expected);
   });
 });
 
@@ -263,15 +304,19 @@ describe('fitTableScale / fitTableToFrame', () => {
     });
     expect(result.scale).toBeGreaterThanOrEqual(MIN_TABLE_FIT);
     expect(result.scale).toBeLessThanOrEqual(1);
-    // Headers are shortened for the layout width.
+    // Headers stay readable (abbreviated when needed); never letter-column form.
     expect(result.headers.length).toBe(labels.length + 1);
-    const shortened = result.headers.slice(1).filter((h, i) => h !== labels[i]);
-    expect(shortened.length).toBeGreaterThan(0);
+    for (const header of result.headers.slice(1)) {
+      expect(header).not.toMatch(/^[A-Za-z](\/[A-Za-z]){3,}$/);
+    }
     // Value cells stay single-line at the chosen scale.
     const widthPx = (frame.w * PAGE - 11) / result.scale;
     const prepared = rowsForTableFit(rows, widthPx, base.fontPx);
     for (const cell of prepared[1]!.slice(1)) {
       expect(estimateWrappedLines(cell, 40, base.fontPx)).toBe(1);
+    }
+    if (!result.overflows) {
+      expect(result.columnShares.length).toBe(labels.length + 1);
     }
   });
 
@@ -289,6 +334,96 @@ describe('fitTableScale / fitTableToFrame', () => {
       title: 'A title that also takes room',
       caption: 'Base: all · Weighted · Letters: 95%',
       hasMoreNote: true,
+    });
+    expect(result.scale).toBe(MIN_TABLE_FIT);
+    expect(result.overflows).toBe(true);
+  });
+
+  // Failed before the fix: fit only checked height, so wide letter clusters clipped
+  // horizontally while overflows stayed false (QA 7 Dec 20:25).
+  it.each([
+    {
+      name: '13 markets with long letter clusters',
+      labels: [
+        'United Kingdom (A)',
+        'United States (B)',
+        'Germany (C)',
+        'France (D)',
+        'Spain (E)',
+        'Italy (F)',
+        'Netherlands (G)',
+        'Belgium (H)',
+        'Sweden (I)',
+        'Poland (J)',
+        'Australia (K)',
+        'Japan (L)',
+        'Brazil (M)',
+      ],
+      letters: 'BCDEFGHIJKLM',
+      frame: { w: 0.88, h: 0.55 },
+    },
+    {
+      name: '15 bands, shorter letters, tighter frame',
+      labels: Array.from(
+        { length: 15 },
+        (_, i) => `Region band ${i + 1} north (${String.fromCharCode(65 + (i % 26))})`
+      ),
+      letters: 'BCDE',
+      frame: { w: 0.7, h: 0.4 },
+    },
+    {
+      name: '11 brands, weighted-style letters, narrow frame',
+      labels: Array.from(
+        { length: 11 },
+        (_, i) => `Competitor brand name ${i + 1} (${String.fromCharCode(65 + (i % 26))})`
+      ),
+      letters: 'AbCdEfGh',
+      frame: { w: 0.55, h: 0.35 },
+    },
+  ])('counts value+letter width for $name', ({ labels, letters, frame }) => {
+    const rows = wideBanner(3, labels, letters);
+    const result = fitTableToFrame({
+      ...base,
+      rows,
+      frame,
+      title: 'Share who agree',
+    });
+    const widthPx = (frame.w * PAGE - 11) / result.scale;
+    const prepared = rowsForTableFit(rows, widthPx, base.fontPx);
+    const shares =
+      result.columnShares.length === prepared[0]!.length
+        ? result.columnShares
+        : tableColumnShares(prepared[0]!.length);
+    const colW = (i: number) => shares[i]! * widthPx;
+    for (let r = 1; r < prepared.length; r += 1) {
+      for (let c = 1; c < prepared[r]!.length; c += 1) {
+        const cell = prepared[r]![c]!;
+        const room = colW(c) - 11;
+        const charPx = base.fontPx * 0.56;
+        const needed = cell.length * charPx;
+        if (!result.overflows) {
+          expect(needed).toBeLessThanOrEqual(room + charPx);
+        }
+      }
+    }
+    for (const header of result.headers.slice(1)) {
+      expect(header).not.toMatch(/^(UKA|USB|UAEI|HKK)$/);
+      if (/\([A-Z]\)$/.test(labels[result.headers.indexOf(header) - 1] || '')) {
+        expect(header).toMatch(/\([A-Z]\)$/);
+      }
+    }
+  });
+
+  it('flags overflow when lettered values still cannot fit a tiny frame', () => {
+    const labels = Array.from(
+      { length: 14 },
+      (_, i) => `Long market label number ${i + 1} (${String.fromCharCode(65 + (i % 26))})`
+    );
+    const result = fitTableToFrame({
+      ...base,
+      rows: wideBanner(4, labels, 'BCDEFGHIJKLM'),
+      frame: { w: 0.35, h: 0.2 },
+      title: 'Share who agree across every market',
     });
     expect(result.scale).toBe(MIN_TABLE_FIT);
     expect(result.overflows).toBe(true);

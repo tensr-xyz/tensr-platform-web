@@ -131,10 +131,16 @@ export function applyBannerSecondaryY(
     }
     return cleared;
   }
+  const primary = chart.series[0];
+  const secondaryNames = chart.series.slice(1).map(ser => ser.name);
+  // Name each axis by the series on it so dual "Percent" labels aren't ambiguous.
+  const y_label = primary?.name || chart.y_label || '';
+  const y2_label = secondaryNames.join(', ') || chart.y_label || '';
   return {
     ...chart,
     secondary_y: true,
-    y2_label: chart.y_label || '',
+    y_label,
+    y2_label,
     series: chart.series.map((ser, index) => ({
       ...ser,
       y_axis: index === 0 ? 'primary' : 'secondary',

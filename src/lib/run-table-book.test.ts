@@ -58,6 +58,25 @@ describe('bookFromRunTable', () => {
     expect(new Set(colIds).size).toBe(cols);
   });
 
+  it.each([
+    { text: '69.2% BCDEFGHIJKL', percent: 69.2 },
+    { text: '45.7%\u00a0b', percent: 45.7 },
+    { text: '51.75% B', percent: 51.75 },
+  ])('parses percent from lettered cell text ($text)', ({ text, percent }) => {
+    // Failed before the fix: PERCENT_TEXT required end-of-string after %, so
+    // lettered result cells got percent: null and hide-decimals skipped them.
+    const book = bookFromRunTable([
+      ['', 'Total', 'UK'],
+      ['Agree', text, '43.2%'],
+    ])!;
+    const row = (
+      book.rows as Array<{ cells: Array<{ percent: number | null; text: string }> }>
+    )[0]!;
+    expect(row.cells[0]!.percent).toBe(percent);
+    expect(row.cells[0]!.text).toBe(text);
+    expect(row.cells[1]!.percent).toBe(43.2);
+  });
+
   it.each([[[]], [[['only header', 'x']]], [[['a'], ['b']]]])(
     'returns nothing for a grid with no body or no value column (%j)',
     grid => {

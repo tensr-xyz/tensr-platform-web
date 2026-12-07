@@ -111,7 +111,13 @@ describe('applyBannerSecondaryY', () => {
     expect(chart && 'series' in chart ? chart.series.map(s => s.y_axis) : []).toEqual(
       series.map((_, i) => (i === 0 ? 'primary' : 'secondary'))
     );
-    expect(chart && 'y2_label' in chart ? chart.y2_label : undefined).toBe('Percent');
+    expect(chart && 'y_label' in chart ? chart.y_label : undefined).toBe(series[0]!.name);
+    expect(chart && 'y2_label' in chart ? chart.y2_label : undefined).toBe(
+      series
+        .slice(1)
+        .map(item => item.name)
+        .join(', ')
+    );
   });
 
   it('clears secondary axis when turned off', () => {
