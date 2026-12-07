@@ -1,0 +1,130 @@
+/* TEN-171 · public viewer number drill-down (Paper TEN-171 · Number drill-down).
+   Kept beside the component so parallel lanes do not append to invite.css / flow.css. */
+
+.pv-drill {
+  margin-top: 12px;
+}
+
+.pv-drill-grid th,
+.pv-drill-grid td {
+  padding: 6px 10px;
+  font-size: 13px;
+  line-height: 18px;
+  vertical-align: middle;
+}
+
+.pv-drill-grid thead th {
+  color: var(--color-muted);
+  font-weight: 500;
+  text-align: right;
+}
+
+.pv-drill-grid tbody th {
+  text-align: left;
+  font-weight: 400;
+  color: var(--color-ink);
+}
+
+.pv-drill-grid td {
+  text-align: right;
+}
+
+.pv-drill-cell {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm, 6px);
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.pv-drill-cell:hover,
+.pv-drill-cell[data-active='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.pv-drill-letter {
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+.number-trace-popover {
+  width: 360px;
+  max-width: calc(100vw - 24px);
+  padding: 0;
+  border-radius: 12px;
+  border: 1px solid var(--color-line);
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  box-shadow: 0 12px 32px #1b1c1a29;
+}
+
+.number-trace {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.number-trace-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.number-trace-value {
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 500;
+  color: var(--color-ink);
+}
+
+.number-trace-context {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted);
+  text-align: right;
+}
+
+.number-trace-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.number-trace-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.number-trace-label {
+  color: var(--color-muted);
+  flex-shrink: 0;
+}
+
+.number-trace-detail {
+  color: var(--color-ink);
+  text-align: right;
+}
+
+.number-trace-accent {
+  color: var(--color-accent);
+}
+
+.number-trace-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

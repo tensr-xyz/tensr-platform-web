@@ -16,7 +16,13 @@ import {
   type AnalysisRelatedLink,
 } from '@/lib/analysis-chain-links';
 import { resolveReportBlocks } from '@/lib/report-blocks';
-import { loadOutputPreferences, OUTPUT_PREFERENCES_EVENT } from '@/lib/output-preferences';
+import {
+  loadOutputPreferences,
+  loadOutputStyle,
+  OUTPUT_PREFERENCES_EVENT,
+  projectIdFromLocation,
+  resolvedDecimalPlaces,
+} from '@/lib/output-preferences';
 import { presentStoredReport } from '@/lib/stored-report-display';
 import { reportApproachCopy } from '@/lib/report-approach-copy';
 import { ApproachText } from './approach-text';
@@ -34,7 +40,6 @@ import {
   sourceRowsUsedLabel,
 } from '@/lib/analysis-runs';
 import { copyTableRich } from '@/utils/apa-clipboard';
-import { loadOutputStyle, projectIdFromLocation } from '@/lib/output-preferences';
 import { OUTPUT_STYLES } from '@/lib/output-styles';
 import { ReportChartCard } from '@/components/molecules/report-chart-card';
 import { Button } from '@/components/atoms/button';
@@ -524,7 +529,10 @@ export function AnalysisReportView({
 }: Props) {
   const [places, setPlaces] = React.useState(3);
   React.useLayoutEffect(() => {
-    const apply = () => setPlaces(loadOutputPreferences().decimalPlaces);
+    const apply = () =>
+      setPlaces(
+        resolvedDecimalPlaces(loadOutputPreferences(), loadOutputStyle(projectIdFromLocation()))
+      );
     apply();
     window.addEventListener(OUTPUT_PREFERENCES_EVENT, apply);
     return () => window.removeEventListener(OUTPUT_PREFERENCES_EVENT, apply);

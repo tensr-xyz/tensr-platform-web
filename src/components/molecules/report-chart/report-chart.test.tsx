@@ -259,6 +259,109 @@ describe('ReportChart palette kinds', () => {
       .forEach(path => expect(path.getAttribute('d')).not.toContain('NaN'));
   });
 
+  it.each([
+    {
+      name: 'three brands three attributes',
+      attributes: ['Price', 'Quality', 'Service'],
+      trees: [
+        { name: 'Octavia', stem: 7, values: [8, 7, 6] },
+        { name: 'Ovo', stem: 6, values: [4, 8, 6] },
+        { name: 'E.ON', stem: 5, values: [7, 3, 5] },
+      ],
+    },
+    {
+      name: 'two attributes only',
+      attributes: ['Fresh', 'Staff'],
+      trees: [
+        { name: 'North', stem: 5, values: [4, 6] },
+        { name: 'South', stem: 3, values: [2, 4] },
+      ],
+    },
+    {
+      name: 'single tall palm',
+      attributes: ['A', 'B', 'C', 'D'],
+      trees: [{ name: 'Solo', stem: 9, values: [9, 8, 7, 6] }],
+    },
+  ])('draws a palm chart with $name', ({ attributes, trees }) => {
+    const { container } = render(
+      <ReportChart
+        chart={{ kind: 'palm', title: 'Palms', attributes, trees }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="palm"]')!;
+    expect(svg).toBeTruthy();
+    expect(svg.getAttribute('data-palm-trees')).toBe(String(trees.length));
+    expect(svg.getAttribute('data-palm-attributes')).toBe(String(attributes.length));
+    expect(svg.querySelectorAll('[data-palm-tree]').length).toBe(trees.length);
+    expect(svg.querySelectorAll('[data-palm-frond]').length).toBe(trees.length * attributes.length);
+  });
+
+  it('draws a title only for an empty palm chart', () => {
+    const { container } = render(
+      <ReportChart
+        chart={{ kind: 'palm', title: 'No rows', attributes: ['A', 'B'], trees: [] }}
+        density="compact"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="palm"]')!;
+    expect(svg.querySelectorAll('[data-palm-tree]').length).toBe(0);
+  });
+
+  it.each([
+    {
+      name: 'three series',
+      attributes: ['Price', 'Quality', 'Service'],
+      series: [
+        { name: 'Octavia', values: [8, 7, 6] },
+        { name: 'Ovo', values: [4, 8, 6] },
+        { name: 'E.ON', values: [7, 3, 5] },
+      ],
+    },
+    {
+      name: 'two axes',
+      attributes: ['Fresh', 'Staff'],
+      series: [
+        { name: 'North', values: [4, 6] },
+        { name: 'South', values: [2, 4] },
+      ],
+    },
+    {
+      name: 'wide attributes',
+      attributes: ['A', 'B', 'C', 'D', 'E'],
+      series: [{ name: 'Solo', values: [1, 2, 3, 4, 5] }],
+    },
+  ])('draws a parallel chart with $name', ({ attributes, series }) => {
+    const axes = attributes.map((label, index) => ({
+      label,
+      min: 0,
+      max: Math.max(...series.map(item => item.values[index] ?? 0), 1),
+    }));
+    const { container } = render(
+      <ReportChart
+        chart={{ kind: 'parallel', title: 'Parallel', attributes, axes, series }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="parallel"]')!;
+    expect(svg).toBeTruthy();
+    expect(svg.getAttribute('data-parallel-series')).toBe(String(series.length));
+    expect(svg.getAttribute('data-parallel-axes')).toBe(String(attributes.length));
+    expect(svg.querySelectorAll('[data-parallel-series]').length).toBe(series.length);
+    expect(svg.querySelectorAll('[data-parallel-axis]').length).toBe(attributes.length);
+  });
+
+  it('draws a title only for an empty parallel chart', () => {
+    const { container } = render(
+      <ReportChart
+        chart={{ kind: 'parallel', title: 'No rows', attributes: ['A', 'B'], axes: [], series: [] }}
+        density="compact"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="parallel"]')!;
+    expect(svg.querySelectorAll('[data-parallel-series]').length).toBe(0);
+  });
+
   it('draws a title only for an empty stream chart', () => {
     const { container } = render(
       <ReportChart
@@ -1471,6 +1574,87 @@ describe('ReportChart families and styling', () => {
     expect(container.querySelectorAll('[data-gauge]')).toHaveLength(tiles.length);
     expect(container.querySelectorAll('[data-gauge-needle]')).toHaveLength(tiles.length);
     expect(container.querySelectorAll('[data-gauge-arc]').length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    { name: '45% mid-arc', value: 45, min: 0, max: 100 },
+    { name: '72% high-arc', value: 72, min: 0, max: 100 },
+    { name: '+30 on signed scale', value: 30, min: -100, max: 100 },
+  ])('keeps the $name gauge needle above the hub', ({ value, min, max }) => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'gauge',
+          title: 'Gauge',
+          tiles: [{ label: 'Group', value }],
+          min,
+          max,
+          format: min < 0 ? 'signed' : 'percent',
+        }}
+        density="comfortable"
+      />
+    );
+    const needle = container.querySelector('[data-gauge-needle]');
+    expect(needle).toBeTruthy();
+    const tipY = Number(needle?.getAttribute('data-gauge-needle-y'));
+    const hubY = Number(needle?.getAttribute('data-gauge-hub-y'));
+    expect(tipY).toBeLessThan(hubY);
+  });
+
+  it.each([
+    {
+      name: 'number tile',
+      kind: 'number_tile' as const,
+      label: 'Very satisfied',
+      letter: 'cd',
+    },
+    {
+      name: 'gauge',
+      kind: 'gauge' as const,
+      label: 'North',
+      letter: 'b',
+    },
+    {
+      name: 'signed gauge',
+      kind: 'gauge' as const,
+      label: 'Midlands',
+      letter: 'a',
+    },
+  ])('puts sig letters next to the value on a $name, not the name', ({ kind, label, letter }) => {
+    const { container } = render(
+      <ReportChart
+        chart={
+          kind === 'number_tile'
+            ? {
+                kind: 'number_tile',
+                title: 'Tile',
+                tiles: [{ label, value: 45, letter, n: 38 }],
+                format: 'percent',
+              }
+            : {
+                kind: 'gauge',
+                title: 'Gauge',
+                tiles: [{ label, value: 45, letter, n: 38 }],
+                min: 0,
+                max: 100,
+                format: 'percent',
+              }
+        }
+        density="comfortable"
+      />
+    );
+    const labelNode = container.querySelector(
+      kind === 'number_tile' ? '[data-tile-label]' : '[data-gauge-label]'
+    );
+    // Name is the answer/group only — letters sit beside the value.
+    expect(labelNode?.textContent).toBe(label);
+    const letterNode = container.querySelector(
+      kind === 'number_tile' ? `[data-tile-letter="${letter}"]` : `[data-gauge-letter="${letter}"]`
+    );
+    expect(letterNode?.textContent).toBe(letter);
+    expect(
+      letterNode?.closest(kind === 'number_tile' ? '[data-tile-label]' : '[data-gauge-label]')
+    ).toBeNull();
   });
 
   it.each([

@@ -94,6 +94,8 @@ export type PaletteChartKind =
   | 'bump'
   | 'stream'
   | 'venn'
+  | 'palm'
+  | 'parallel'
   | 'labelled_scatter'
   | 'labelled_bubble';
 
@@ -114,16 +116,27 @@ export const PALETTE_MENU_TO_KIND: Record<string, PaletteChartKind> = {
   'Bump Chart': 'bump',
   Stream: 'stream',
   Venn: 'venn',
+  Palm: 'palm',
+  'Parallel Coordinates': 'parallel',
   'Labelled Scatter': 'labelled_scatter',
   'Labelled Bubble': 'labelled_bubble',
 };
 
 /** Charts the server draws. Without it there is no client copy to fall back to. */
-type ServerOnlyChartKind = 'bump' | 'stream' | 'venn' | 'labelled_scatter' | 'labelled_bubble';
+type ServerOnlyChartKind =
+  | 'bump'
+  | 'stream'
+  | 'venn'
+  | 'palm'
+  | 'parallel'
+  | 'labelled_scatter'
+  | 'labelled_bubble';
 const SERVER_ONLY_CHART_KINDS: ReadonlySet<PaletteChartKind> = new Set<ServerOnlyChartKind>([
   'bump',
   'stream',
   'venn',
+  'palm',
+  'parallel',
   'labelled_scatter',
   'labelled_bubble',
 ]);
@@ -141,6 +154,7 @@ export function chartColumnRoles(kind: PaletteChartKind | undefined): {
   x: string;
   y: string;
   label?: string;
+  attributes?: string;
 } {
   switch (kind) {
     case 'sankey':
@@ -151,6 +165,10 @@ export function chartColumnRoles(kind: PaletteChartKind | undefined): {
       return { x: 'Period (time)', y: 'Item to rank' };
     case 'stream':
       return { x: 'Period (time)', y: 'Item shown as a band' };
+    case 'palm':
+      return { x: 'Brand / case', y: 'First attribute', attributes: 'More attributes' };
+    case 'parallel':
+      return { x: 'Brand / case', y: 'First attribute', attributes: 'More attributes' };
     case 'labelled_scatter':
     case 'labelled_bubble':
       return { x: 'X axis (average)', y: 'Y axis (average)', label: 'Point label' };

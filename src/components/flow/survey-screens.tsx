@@ -60,6 +60,7 @@ import {
   type OutlineQuestion,
   type OutlineSetWithStructure,
 } from '@/lib/flow-columns';
+import { tablesChartUsesBanner } from '@/lib/tables-chart-entry';
 import { TableChart } from '@/components/flow/table-chart-panel';
 import { TableBars } from '@/components/flow/table-bars';
 import { NumberTracePopover } from '@/components/flow/number-trace-popover';
@@ -3391,7 +3392,7 @@ export function TablesBuilder({
           <p className="flow-muted">{firstRun ? 'None yet' : 'No banner books yet'}</p>
         )}
       </aside>
-      {view === 'chart' && !chartSeriesFromBook(book).length ? (
+      {view === 'chart' && !tablesChartUsesBanner({ book, stub }) ? (
         <TableChart
           datasetId={datasetId}
           projectId={projectId}
@@ -4113,6 +4114,11 @@ export function TablesBuilder({
                                 : undefined
                             }
                           />
+                        ) : view === 'chart' ? (
+                          <p className="flow-muted" data-tables-chart-empty>
+                            Run the table to chart it. Chart stays on this banner table — it never
+                            opens the respondent scatter builder.
+                          </p>
                         ) : (
                           <BannerGrid
                             book={book}

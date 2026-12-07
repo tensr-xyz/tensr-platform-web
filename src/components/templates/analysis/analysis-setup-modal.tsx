@@ -30,11 +30,15 @@ import {
 } from '@/lib/output-preferences';
 import { AnalysisDialogShell } from '@/components/molecules/analysis-dialog';
 import { Checkbox } from '@/components/atoms/checkbox';
-import { Input } from '@/components/atoms/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { useOutputStyle } from '@/hooks/use-output-style';
 import { projectIdFromLocation } from '@/lib/output-preferences';
-import { OUTPUT_STYLES, OUTPUT_STYLE_ORDER, resolveOutputStyleId } from '@/lib/output-styles';
+import {
+  OUTPUT_STYLES,
+  OUTPUT_STYLE_ORDER,
+  resolveOutputStyleId,
+  type OutputStyleId,
+} from '@/lib/output-styles';
 import { Label } from '@/components/atoms/label';
 import { renderAnalysisForm } from '@/components/templates/analysis/analysis-setup-forms';
 import { SpecDrivenSetup } from '@/components/templates/analysis/spec-driven-setup';
@@ -79,6 +83,21 @@ export function setupFormKind(
 ): 'loading' | 'spec' | 'legacy' {
   if (status === 'loading' || contextLoading) return 'loading';
   return status === 'ready' && hasSpec ? 'spec' : 'legacy';
+}
+
+/** Decimal places in Report output: style default first, then 0–4 overrides. */
+export function decimalPlaceOptions(styleId: OutputStyleId): { value: string; label: string }[] {
+  const style = OUTPUT_STYLES[styleId];
+  return [
+    {
+      value: '',
+      label: `${style.label} default (${style.defaultDecimals})`,
+    },
+    ...[0, 1, 2, 3, 4].map(places => ({
+      value: String(places),
+      label: String(places),
+    })),
+  ];
 }
 
 const DEFAULTS_LINE: Partial<Record<AnalysisKey, string>> = {
@@ -409,30 +428,23 @@ export function AnalysisSetupModal({
               </Label>
             </div>
             <div className="space-y-1">
-              <Label htmlFor="decimal-places" className="text-sm">
-                Decimal places
-              </Label>
-              <Input
-                id="decimal-places"
-                type="number"
-                min={0}
-                max={6}
-                step={1}
-                inputSize="sm"
-                className="h-8 w-24 rounded-md px-2 text-sm"
-                value={outputPrefs.decimalPlaces}
-                onChange={event => {
-                  const places = Number(event.target.value);
+              <Label className="text-sm">Decimal places</Label>
+              <ChoiceSelect
+                aria-label="Decimal places"
+                value={outputPrefs.decimalPlaces === null ? '' : String(outputPrefs.decimalPlaces)}
+                onValueChange={value => {
                   const next = {
                     ...outputPrefs,
-                    decimalPlaces: Number.isFinite(places)
-                      ? Math.max(0, Math.min(6, Math.round(places)))
-                      : outputPrefs.decimalPlaces,
+                    decimalPlaces: value === '' ? null : Number(value),
                   };
                   setOutputPrefs(next);
                   saveOutputPreferences(next);
                 }}
+                options={decimalPlaceOptions(outputStyle)}
               />
+              <p className="text-xs text-muted-foreground">
+                Follows the style until you pick a number.
+              </p>
             </div>
           </div>
         </>

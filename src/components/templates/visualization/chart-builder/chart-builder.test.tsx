@@ -185,3 +185,38 @@ describe('chart builder without a dataset', () => {
     expect(mockChartData).not.toHaveBeenCalled();
   });
 });
+
+describe('palm and parallel builders send attribute columns', () => {
+  it.each([
+    ['Palm', 'palm'],
+    ['Parallel Coordinates', 'parallel'],
+  ])('%s posts the brand, first attribute, and extra attributes', async (menu, kind) => {
+    mockChartData.mockResolvedValue({
+      chart: { kind, title: 't', attributes: ['Price', 'Quality'], trees: [], series: [] },
+      n_rows_filtered: 4,
+    });
+    mockWorkspace.mockReturnValue({
+      datasetId: '11111111-1111-4111-8111-111111111111',
+      columns: ['brand', 'price', 'quality', 'service'],
+      options: [
+        { name: 'brand', label: 'Brand', numeric: false },
+        { name: 'price', label: 'Price', numeric: true },
+        { name: 'quality', label: 'Quality', numeric: true },
+        { name: 'service', label: 'Service', numeric: true },
+      ],
+      loadingColumns: false,
+      tab: undefined,
+      tabName: undefined,
+    });
+    mockMetadata.mockResolvedValue({ active_weight_column: null, weight_columns: [], columns: [] });
+    const [, body] = await createChartAfterMetadata(menu);
+    expect(body).toMatchObject({
+      kind,
+      x: 'brand',
+      y: 'price',
+      attribute_columns: ['quality'],
+    });
+    expect(screen.getByText('Brand / case')).toBeTruthy();
+    expect(screen.getByText('More attributes')).toBeTruthy();
+  });
+});

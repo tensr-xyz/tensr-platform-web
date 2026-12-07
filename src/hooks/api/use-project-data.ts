@@ -510,7 +510,8 @@ export async function prefetchProjectTab(
       })
     );
   }
-  if (tab === 'report' || tab === 'tables') {
+  // Named file ids only — an empty fileKey forces the owner-scan overview (TEN-55).
+  if ((tab === 'report' || tab === 'tables') && fileKey) {
     jobs.push(
       client.prefetchQuery({
         queryKey: projectQueryKeys.overview(projectId, fileKey),
@@ -561,7 +562,7 @@ export async function prefetchProjectTab(
     );
   }
   await Promise.all(jobs);
-  if (tab === 'report' && datasetId) {
+  if (tab === 'report' && datasetId && fileKey) {
     // Overview is in cache now: open the live tables so the Report paints them at once.
     await prefetchReportTableBooks(client, projectId, fileKey, datasetId);
   }
@@ -570,6 +571,12 @@ export async function prefetchProjectTab(
 /** Max tables opened by a hover prefetch; the Report itself loads the rest. */
 const PREFETCH_BOOK_LIMIT = 12;
 
+/**
+ * Prefetch live Report books via per-table GET.
+ *
+ * POST tables/open only classifies (deferred, no book). Waiting on it before
+ * every GET added a full round-trip with nothing to seed (TEN-55).
+ */
 export async function prefetchReportTableBooks(
   client: QueryClient,
   projectId: string,
@@ -589,20 +596,11 @@ export async function prefetchReportTableBooks(
   const { missing } = splitCachedTableBooks(client, live);
   const batch = missing.slice(0, PREFETCH_BOOK_LIMIT);
   if (!batch.length) return;
-  const opened = await flowJson<{
-    tables?: { ok?: boolean; spec_id?: string; book?: Record<string, unknown>; stale?: boolean }[];
-  }>(`/datasets/projects/${projectId}/tables/open`, {
-    method: 'POST',
-    body: JSON.stringify({
-      tables: batch.map(row => ({ spec_id: row.specId, dataset_id: row.datasetId })),
-    }),
-    signal: AbortSignal.timeout(45_000),
-  }).catch(() => null);
-  for (const item of opened?.tables || []) {
-    if (!item.ok || item.stale || !item.book || !item.spec_id) continue;
-    const source = batch.find(row => row.specId === String(item.spec_id));
-    if (source) seedTableBook(client, source.datasetId, source.specId, item.book);
-  }
+  await Promise.all(
+    batch.map(row =>
+      fetchTableBook(client, row.datasetId, row.specId, { timeoutMs: 30_000 }).catch(() => null)
+    )
+  );
 }
 
 export function usePrefetchProjectTab() {

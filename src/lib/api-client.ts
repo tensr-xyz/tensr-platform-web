@@ -1058,6 +1058,8 @@ class ApiClient {
         weight_column?: string | null;
         error_bars?: 'none' | 'se' | 'ci';
         label_column?: string | null;
+        attribute_columns?: string[];
+        attribute_labels?: Record<string, string>;
       }
     ) =>
       this.request<{

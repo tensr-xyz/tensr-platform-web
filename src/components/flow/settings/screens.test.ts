@@ -12,6 +12,7 @@ describe('settings sections', () => {
   it('maps members onto organisation and defaults to general', () => {
     expect(settingsSection('members')).toBe('organisation');
     expect(settingsSection('teams')).toBe('teams');
+    expect(settingsSection('alerts')).toBe('alerts');
     expect(settingsSection('nope')).toBe('general');
     expect(settingsSection()).toBe('general');
   });

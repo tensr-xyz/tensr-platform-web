@@ -7,6 +7,7 @@ import {
   chartFootnoteLines,
   errorBarFootnoteLines,
 } from '@/lib/chart-error-bars';
+import { percentErrorEnds } from '@/lib/chart-banner-overlays';
 import {
   formatChartPercent,
   horizontalBarLabelX,
@@ -37,6 +38,7 @@ import {
   type ChartStylePreset,
 } from '@/lib/chart-theme';
 import { renderMapChart } from './report-chart-map';
+import { renderPalmChart, renderParallelChart } from './report-chart-palm';
 import { renderClusteredPieChart, renderRadarChart } from './report-chart-special';
 import { renderGaugeChart, renderNumberTileChart } from './report-chart-tiles';
 import './report-chart.css';
@@ -92,6 +94,20 @@ function formatAxisValue(
     return formatDateTick(d, inferDateResolution(dates.length ? dates : [d]));
   }
   return formatNumberTick(value, sampleValues);
+}
+
+/** Proportion charts plot % on 0–100; clamp CI whiskers so they never leave that range. */
+function whiskerEnds(
+  value: number,
+  halfWidth: number,
+  percentAxis: boolean
+): { low: number; high: number } {
+  if (!percentAxis) return { low: value - halfWidth, high: value + halfWidth };
+  return percentErrorEnds(value, halfWidth);
+}
+
+function isPercentAxisLabel(label: string | undefined): boolean {
+  return /percent|%/i.test(String(label || ''));
 }
 
 /** Prefer a stored value label over a bare code. Exact codes only — no rounding. */
@@ -1288,10 +1304,13 @@ function ChartBody({
     // One series: the legend would only repeat the axis labels.
     const hideLegend = chart.show_legend === false || series.length === 1;
     // Grouped horizontal: each series is a parallel bar; use max absolute for scale.
+    const percentAxis = isPercentAxisLabel(chart.x_label);
     const ySamples = series.flatMap(s =>
       s.values.flatMap((value, index) => {
         const error = s.errors?.[index];
-        return error ? [value - error, value, value + error] : [value];
+        if (!(error && error > 0)) return [value];
+        const ends = whiskerEnds(value, error, percentAxis);
+        return [ends.low, value, ends.high];
       })
     );
     const dataMin = ySamples.length ? Math.min(...ySamples) : 0;
@@ -1377,6 +1396,8 @@ function ChartBody({
             const x = Math.min(xZero, xVal);
             const letter = String(ser.letters?.[gi] || '').trim();
             const error = ser.errors?.[gi];
+            const ends =
+              error && error > 0 ? whiskerEnds(v, error, isPercentAxisLabel(chart.x_label)) : null;
             const yMid = y + barH / 2;
             const isHighlight = Boolean(highlightCategory) && cat === highlightCategory;
             const fill =
@@ -1406,18 +1427,18 @@ function ChartBody({
                 >
                   <title>{pointTip(cat, ser.name, v, series.length > 1)}</title>
                 </rect>
-                {error ? (
+                {ends ? (
                   <g stroke="#27272a" strokeWidth={1.2} data-chart-error-bar>
-                    <line x1={sx(v - error)} x2={sx(v + error)} y1={yMid} y2={yMid} />
+                    <line x1={sx(ends.low)} x2={sx(ends.high)} y1={yMid} y2={yMid} />
                     <line
-                      x1={sx(v - error)}
-                      x2={sx(v - error)}
+                      x1={sx(ends.low)}
+                      x2={sx(ends.low)}
                       y1={yMid - capHalf}
                       y2={yMid + capHalf}
                     />
                     <line
-                      x1={sx(v + error)}
-                      x2={sx(v + error)}
+                      x1={sx(ends.high)}
+                      x2={sx(ends.high)}
                       y1={yMid - capHalf}
                       y2={yMid + capHalf}
                     />
@@ -1535,11 +1556,18 @@ function ChartBody({
         stackedValues.slice(0, si + 1).reduce((sum, row) => sum + (row[gi] ?? 0), 0)
       )
     );
+    const percentY = isPercentAxisLabel(chart.y_label);
     const sampleSeriesValues = (s: (typeof series)[number]) =>
       s.values.flatMap((value, index) => {
         const error = s.errors?.[index];
         const trend = s.trend?.[index];
-        const points = error ? [value - error, value, value + error] : [value];
+        const points =
+          error && error > 0
+            ? (() => {
+                const ends = whiskerEnds(value, error, percentY);
+                return [ends.low, value, ends.high];
+              })()
+            : [value];
         return typeof trend === 'number' && Number.isFinite(trend) ? [...points, trend] : points;
       });
     const useSecondaryY =
@@ -1712,6 +1740,10 @@ function ChartBody({
                   {categories.map((_, gi) => {
                     const v = isStackedArea ? topOf(gi) : (ser.values[gi] ?? 0);
                     const error = isStackedArea ? undefined : ser.errors?.[gi];
+                    const ends =
+                      error && error > 0
+                        ? whiskerEnds(v, error, isPercentAxisLabel(chart.y_label))
+                        : null;
                     const letter = String(ser.letters?.[gi] || '').trim();
                     const labelValue = isPercentStack
                       ? (stackedValues[si]?.[gi] ?? 0)
@@ -1720,25 +1752,25 @@ function ChartBody({
                     const markFill = ser.point_fills?.[gi] || seriesFill[si % seriesFill.length];
                     return (
                       <g key={`${ser.name}-${gi}`}>
-                        {error ? (
+                        {ends ? (
                           <g stroke={color} strokeWidth={1.2} data-chart-error-bar>
                             <line
                               x1={xs[gi]}
                               x2={xs[gi]}
-                              y1={yOf(ser, v - error)}
-                              y2={yOf(ser, v + error)}
+                              y1={yOf(ser, ends.low)}
+                              y2={yOf(ser, ends.high)}
                             />
                             <line
                               x1={xs[gi] - 4}
                               x2={xs[gi] + 4}
-                              y1={yOf(ser, v - error)}
-                              y2={yOf(ser, v - error)}
+                              y1={yOf(ser, ends.low)}
+                              y2={yOf(ser, ends.low)}
                             />
                             <line
                               x1={xs[gi] - 4}
                               x2={xs[gi] + 4}
-                              y1={yOf(ser, v + error)}
-                              y2={yOf(ser, v + error)}
+                              y1={yOf(ser, ends.high)}
+                              y2={yOf(ser, ends.high)}
                             />
                           </g>
                         ) : null}
@@ -1874,6 +1906,10 @@ function ChartBody({
                   const yVal = sy(v);
                   const y = Math.min(yZero, yVal);
                   const error = ser.errors?.[gi];
+                  const ends =
+                    error && error > 0
+                      ? whiskerEnds(v, error, isPercentAxisLabel(chart.y_label))
+                      : null;
                   const xMid = x + barW / 2;
                   const letter = String(ser.letters?.[gi] || '').trim();
                   const letterY = Math.min(yVal, yZero) - 4;
@@ -1891,20 +1927,20 @@ function ChartBody({
                       >
                         <title>{pointTip(categories[gi], ser.name, v, series.length > 1)}</title>
                       </rect>
-                      {error ? (
+                      {ends ? (
                         <g stroke="#27272a" strokeWidth={1.2} data-chart-error-bar>
-                          <line x1={xMid} x2={xMid} y1={sy(v - error)} y2={sy(v + error)} />
+                          <line x1={xMid} x2={xMid} y1={sy(ends.low)} y2={sy(ends.high)} />
                           <line
                             x1={xMid - capHalf}
                             x2={xMid + capHalf}
-                            y1={sy(v - error)}
-                            y2={sy(v - error)}
+                            y1={sy(ends.low)}
+                            y2={sy(ends.low)}
                           />
                           <line
                             x1={xMid - capHalf}
                             x2={xMid + capHalf}
-                            y1={sy(v + error)}
-                            y2={sy(v + error)}
+                            y1={sy(ends.high)}
+                            y2={sy(ends.high)}
                           />
                         </g>
                       ) : null}
@@ -2948,6 +2984,14 @@ function ChartBody({
 
   if (chart.kind === 'radar') {
     return renderRadarChart(chart, baseLayout, seriesFill);
+  }
+
+  if (chart.kind === 'palm') {
+    return renderPalmChart(chart, baseLayout, seriesFill);
+  }
+
+  if (chart.kind === 'parallel') {
+    return renderParallelChart(chart, baseLayout, seriesFill);
   }
 
   if (chart.kind === 'number_tile') {

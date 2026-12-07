@@ -11,6 +11,7 @@ import {
 } from '@/components/molecules/dialog';
 import { Alert, AlertDescription } from '@/components/atoms/alert';
 import { Button } from '@/components/atoms/button';
+import { Checkbox } from '@/components/atoms/checkbox';
 import { Label } from '@/components/atoms/label';
 import {
   Select,
@@ -41,6 +42,7 @@ import {
 } from '@/lib/agent-chart-from-dataset';
 import { apiClient } from '@/lib/api-client';
 import { ApiRequestError } from '@/lib/api-error';
+import './chart-builder-attributes.css';
 
 type Props = { children: ReactNode; chartMenuName?: string };
 
@@ -85,6 +87,7 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
   const [errorBars, setErrorBars] = useState<ErrorBarKind>('none');
   const [weightCol, setWeightCol] = useState('__none__');
   const [labelCol, setLabelCol] = useState('');
+  const [attrCols, setAttrCols] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const weightTouchedRef = useRef(false);
@@ -93,6 +96,7 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
     setXCol('');
     setYCol('');
     setLabelCol('');
+    setAttrCols([]);
     weightTouchedRef.current = false;
     setWeightCol('__none__');
   }, [datasetId]);
@@ -121,6 +125,12 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
   }, [columns, metadata, labels, weightCol]);
   const roles = chartColumnRoles(kind);
   const needsLabel = Boolean(roles.label);
+  const needsAttributes = Boolean(roles.attributes);
+  const attributeChoices = useMemo(() => {
+    const x = xCol || columns[0]?.id;
+    const y = yCol || columns[1]?.id || columns[0]?.id;
+    return columns.filter(column => column.id !== x && column.id !== y);
+  }, [columns, xCol, yCol]);
 
   const run = async () => {
     if (!kind) {
@@ -146,11 +156,23 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
       setError('Choose the column that names each point');
       return;
     }
+    const defaultExtra =
+      needsAttributes && !attrCols.length
+        ? attributeChoices.slice(0, 1).map(column => column.id)
+        : attrCols;
+    const attributes = needsAttributes ? defaultExtra.filter(id => id && id !== x && id !== y) : [];
+    if (needsAttributes && attributes.length < 1) {
+      setError('Pick at least one more attribute column');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       const xHeader = columns.find(column => column.id === x)?.header ?? x;
       const yHeader = columns.find(column => column.id === y)?.header ?? y;
+      const attributeLabels = Object.fromEntries(
+        attributes.map(id => [id, columns.find(column => column.id === id)?.header ?? id])
+      );
       const filters = (sheetTab?.data?.columnFilters ?? []).map(filter => ({
         id: filter.id,
         operator: filter.value.operator,
@@ -171,6 +193,8 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
           weight_column: weightCol === '__none__' ? null : weightCol,
           error_bars: errorBars,
           label_column: label ?? null,
+          attribute_columns: attributes,
+          attribute_labels: attributeLabels,
         });
         built = remote.chart;
         rowsDataset = remote.n_rows_filtered;
@@ -206,7 +230,12 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
               analysis_key: 'chart_builder',
               title: chartMenuName,
               subtitle:
-                kind === 'sankey' || kind === 'bump' || kind === 'stream' || kind === 'venn'
+                kind === 'sankey' ||
+                kind === 'bump' ||
+                kind === 'stream' ||
+                kind === 'venn' ||
+                kind === 'palm' ||
+                kind === 'parallel'
                   ? `${xHeader} and ${yHeader}`
                   : `${yHeader} vs ${xHeader}`,
               generated_at: new Date().toISOString(),
@@ -232,6 +261,7 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
           weightColumn: weightCol === '__none__' ? null : weightCol,
           errorBars,
           labelColumn: label ?? null,
+          attributeColumns: attributes,
           filters,
         }),
         sourceDatasetId: datasetId,
@@ -303,6 +333,34 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+          ) : null}
+          {needsAttributes ? (
+            <div>
+              <Label>{roles.attributes}</Label>
+              <div className="chart-builder-attributes" role="group" aria-label={roles.attributes}>
+                {attributeChoices.map(column => {
+                  const checked = attrCols.includes(column.id);
+                  return (
+                    <label key={`a-${column.id}`} className="chart-builder-attributes__row">
+                      <Checkbox
+                        checked={checked}
+                        onCheckedChange={value => {
+                          setAttrCols(prev =>
+                            value === true
+                              ? [...prev.filter(id => id !== column.id), column.id]
+                              : prev.filter(id => id !== column.id)
+                          );
+                        }}
+                      />
+                      <span>{column.header}</span>
+                    </label>
+                  );
+                })}
+              </div>
+              <p className="chart-builder-attributes__hint">
+                Choose at least one more attribute. The first attribute above is always included.
+              </p>
             </div>
           ) : null}
           {kind === 'bar' || kind === 'line' ? (

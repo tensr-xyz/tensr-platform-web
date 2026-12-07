@@ -259,6 +259,18 @@ function chartToHtmlSnippet(chart: NonNullable<AnalysisReport['chart']>): string
     return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600">${title}</figcaption>
       <p style="font-size:13px;color:#334155">Only ${escHtml(a?.label ?? '')}: ${r.only_a}; both: ${r.both}; only ${escHtml(b?.label ?? '')}: ${r.only_b}; neither: ${r.neither}.</p></figure>`;
   }
+  if (chart.kind === 'palm') {
+    const trees = (chart.trees || []).map(tree => escHtml(tree.name)).join(', ');
+    const attrs = (chart.attributes || []).map(attr => escHtml(attr)).join(', ');
+    return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600">${title}</figcaption>
+      <p style="font-size:13px;color:#334155">Palm trees for ${trees || 'no cases'} across ${attrs || 'no attributes'}.</p></figure>`;
+  }
+  if (chart.kind === 'parallel') {
+    const items = (chart.series || []).map(item => escHtml(item.name)).join(', ');
+    const attrs = (chart.attributes || []).map(attr => escHtml(attr)).join(', ');
+    return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600">${title}</figcaption>
+      <p style="font-size:13px;color:#334155">Parallel coordinates for ${items || 'no cases'} across ${attrs || 'no attributes'}.</p></figure>`;
+  }
   if (chart.kind === 'funnel') {
     const max = Math.max(...chart.values.map(v => Math.max(0, Number(v) || 0)), 1);
     const rows = chart.stages

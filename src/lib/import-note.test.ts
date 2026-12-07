@@ -11,6 +11,7 @@ describe('importNoteFrom', () => {
       })
     ).toEqual({
       kind: 'data',
+      format: null,
       headline: 'Read 3 responses and 2 questions from your CSV file.',
       cameAcross: ['Category labels kept for 1 question'],
       notIncluded: [],
@@ -20,11 +21,13 @@ describe('importNoteFrom', () => {
   it('keeps a structure note and drops blank or non-text lines', () => {
     const note = importNoteFrom({
       kind: 'structure',
+      format: 'triple_s',
       headline: '  Read 12 questions from your Triple-S file.  ',
       came_across: ['', 4, 'Category labels kept for 12 questions'],
       not_included: ['Respondent answers: nothing to tabulate yet'],
     });
     expect(note?.kind).toBe('structure');
+    expect(note?.format).toBe('triple_s');
     expect(note?.headline).toBe('Read 12 questions from your Triple-S file.');
     expect(note?.cameAcross).toEqual(['Category labels kept for 12 questions']);
     expect(note?.notIncluded).toHaveLength(1);

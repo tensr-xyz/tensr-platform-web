@@ -32,7 +32,9 @@ import {
   uploadRejectionMessage,
 } from '@/lib/accepted-upload-types';
 import { importNoteFrom, type ImportNote } from '@/lib/import-note';
+import { structureCanAttachAnswers } from '@/lib/attach-answers';
 import { ImportNoteCard } from '@/components/flow/import-note-card';
+import { AttachAnswersDialog } from '@/components/flow/attach-answers-dialog';
 import {
   exportDatasetFormat,
   exportDatasetSavAndSps,
@@ -388,7 +390,12 @@ export function SourcesScreen({
   } | null>(null);
   const [refreshingLink, setRefreshingLink] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [importNote, setImportNote] = useState<{ fileName: string; note: ImportNote } | null>(null);
+  const [importNote, setImportNote] = useState<{
+    fileName: string;
+    note: ImportNote;
+    datasetId: string;
+  } | null>(null);
+  const [attachAnswersOpen, setAttachAnswersOpen] = useState(false);
   const [setupFile, setSetupFile] = useState<File | null>(null);
   const [setupNote, setSetupNote] = useState('');
   const [preparing, setPreparing] = useState(false);
@@ -475,14 +482,21 @@ export function SourcesScreen({
         resumedFraction: info?.resumedFraction ?? prev?.resumedFraction,
       }))
     )
-      .then(result => {
+      .then(async result => {
         const note = importNoteFrom(result.import_note);
-        if (note) setImportNote({ fileName: file.name, note });
+        if (note) {
+          setImportNote({ fileName: file.name, note, datasetId: result.dataset_id });
+          if (structureCanAttachAnswers(note)) setAttachAnswersOpen(true);
+        }
         const prep = result.prep;
         if (prep && typeof prep === 'object') {
           setProposal({ id: result.dataset_id, prep: prep as PrepProposal });
         }
-        return moveDatasetToProject(projectId, result.dataset_id);
+        await moveDatasetToProject(projectId, result.dataset_id);
+        await flowJson(`/api/projects/${projectId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ active_dataset_id: result.dataset_id }),
+        });
       })
       .then(() => onChanged())
       .catch(err => {
@@ -907,6 +921,11 @@ export function SourcesScreen({
             fileName={importNote.fileName}
             note={importNote.note}
             onDismiss={() => setImportNote(null)}
+            onAttachAnswers={
+              structureCanAttachAnswers(importNote.note)
+                ? () => setAttachAnswersOpen(true)
+                : undefined
+            }
           />
         ) : null}
 
@@ -1281,6 +1300,48 @@ export function SourcesScreen({
               });
               onChanged();
             });
+          }}
+        />
+      ) : null}
+
+      {importNote && structureCanAttachAnswers(importNote.note) ? (
+        <AttachAnswersDialog
+          open={attachAnswersOpen}
+          datasetId={importNote.datasetId}
+          structureFileName={importNote.fileName}
+          questionCount={
+            /^Read (\d[\d,]*) question/i.exec(importNote.note.headline)
+              ? Number(
+                  /^Read (\d[\d,]*) question/i.exec(importNote.note.headline)![1].replace(/,/g, '')
+                )
+              : null
+          }
+          onClose={() => setAttachAnswersOpen(false)}
+          onAttached={async result => {
+            setAttachAnswersOpen(false);
+            const note = importNoteFrom(result.import_note);
+            if (note) {
+              setImportNote({
+                fileName: result.original_filename || importNote.fileName,
+                note,
+                datasetId: result.dataset_id,
+              });
+            } else {
+              setImportNote(null);
+            }
+            await moveDatasetToProject(projectId, result.dataset_id);
+            await flowJson(`/api/projects/${projectId}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ active_dataset_id: result.dataset_id }),
+            });
+            showDatasetVersionUndoToast({
+              projectId,
+              previousDatasetId: result.parent_dataset_id,
+              currentDatasetId: result.dataset_id,
+              title: 'Answers attached as a new version',
+              onRestored: () => onChanged(),
+            });
+            onChanged();
           }}
         />
       ) : null}

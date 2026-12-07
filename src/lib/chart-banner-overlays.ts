@@ -14,12 +14,37 @@ export type BannerTrendMode = 'none' | 'linear' | 'ma';
 /** Per-cell stats carried on a chart value so overlays can be applied later. */
 export type BannerErrorStats = {
   value: number;
+  /** Cell count for hover tips — not the proportion base. */
   n?: number;
+  /** Column unweighted (or weighted) base for proportion SE / CI. */
+  columnBase?: number;
+  /** Kish effective base when weighted; preferred over columnBase. */
   effectiveBase?: number;
   se?: number;
   ciLow?: number;
   ciHigh?: number;
 };
+
+/** Sample size for a proportion: effective base, else column base — never the cell count alone when a column base exists. */
+export function proportionBase(stats: BannerErrorStats): number {
+  if (
+    typeof stats.effectiveBase === 'number' &&
+    Number.isFinite(stats.effectiveBase) &&
+    stats.effectiveBase > 0
+  ) {
+    return stats.effectiveBase;
+  }
+  if (
+    typeof stats.columnBase === 'number' &&
+    Number.isFinite(stats.columnBase) &&
+    stats.columnBase > 0
+  ) {
+    return stats.columnBase;
+  }
+  // Last resort for payloads that only carried a base on `n`.
+  if (typeof stats.n === 'number' && Number.isFinite(stats.n) && stats.n > 0) return stats.n;
+  return 0;
+}
 
 /** Percentages are on a 0–100 scale (same as the table). */
 export function binomialPercentSe(percent: number, n: number): number {
@@ -28,55 +53,98 @@ export function binomialPercentSe(percent: number, n: number): number {
   return Math.sqrt((p * (1 - p)) / n) * 100;
 }
 
-/** Half-width around the plotted percent for SE or approximate 95% CI whiskers. */
+/**
+ * Wilson score interval for a percentage, clamped to 0–100.
+ * Uses the column / effective base — not the cell count.
+ */
+export function wilsonPercentCi(
+  percent: number,
+  n: number,
+  z = 1.96
+): { low: number; high: number } {
+  if (!(n > 0) || !Number.isFinite(percent)) return { low: 0, high: 0 };
+  const p = Math.min(1, Math.max(0, percent / 100));
+  const z2 = z * z;
+  const denom = 1 + z2 / n;
+  const centre = p + z2 / (2 * n);
+  const margin = z * Math.sqrt((p * (1 - p) + z2 / (4 * n)) / n);
+  const low = Math.max(0, ((centre - margin) / denom) * 100);
+  const high = Math.min(100, ((centre + margin) / denom) * 100);
+  return { low, high };
+}
+
+/** Clamp a percent CI so whiskers never leave 0–100. */
+export function clampPercentCi(low: number, high: number): { low: number; high: number } {
+  const a = Number.isFinite(low) ? low : 0;
+  const b = Number.isFinite(high) ? high : 100;
+  return {
+    low: Math.max(0, Math.min(100, Math.min(a, b))),
+    high: Math.max(0, Math.min(100, Math.max(a, b))),
+  };
+}
+
+/** Half-width around the plotted percent for SE or 95% CI whiskers (Wilson when from n). */
 export function errorBarHalfWidth(stats: BannerErrorStats, mode: 'se' | 'ci'): number {
-  const nEff =
-    typeof stats.effectiveBase === 'number' &&
-    Number.isFinite(stats.effectiveBase) &&
-    stats.effectiveBase > 0
-      ? stats.effectiveBase
-      : typeof stats.n === 'number' && Number.isFinite(stats.n) && stats.n > 0
-        ? stats.n
-        : 0;
+  const nEff = proportionBase(stats);
 
   if (mode === 'ci') {
+    // Prefer Wilson from the column / effective base so a 2% cell on n≈80
+    // does not inherit a Wald interval built from the cell count.
+    if (nEff > 0) {
+      const { low, high } = wilsonPercentCi(stats.value, nEff);
+      const half = Math.max(stats.value - low, high - stats.value);
+      return half > 0 && Number.isFinite(half) ? half : 0;
+    }
     if (
       typeof stats.ciLow === 'number' &&
       typeof stats.ciHigh === 'number' &&
       Number.isFinite(stats.ciLow) &&
       Number.isFinite(stats.ciHigh)
     ) {
+      const { low, high } = clampPercentCi(stats.ciLow, stats.ciHigh);
       const half = Math.max(
-        Math.abs(stats.value - stats.ciLow),
-        Math.abs(stats.ciHigh - stats.value),
-        (stats.ciHigh - stats.ciLow) / 2
+        Math.abs(stats.value - low),
+        Math.abs(high - stats.value),
+        (high - low) / 2
       );
       return half > 0 && Number.isFinite(half) ? half : 0;
     }
     if (typeof stats.se === 'number' && Number.isFinite(stats.se) && stats.se > 0) {
       return 1.96 * stats.se;
     }
-    const se = binomialPercentSe(stats.value, nEff);
-    return se > 0 ? 1.96 * se : 0;
+    return 0;
   }
 
   if (typeof stats.se === 'number' && Number.isFinite(stats.se) && stats.se > 0) {
     return stats.se;
   }
+  if (nEff > 0) return binomialPercentSe(stats.value, nEff);
   if (
     typeof stats.ciLow === 'number' &&
     typeof stats.ciHigh === 'number' &&
     Number.isFinite(stats.ciLow) &&
     Number.isFinite(stats.ciHigh)
   ) {
+    const { low, high } = clampPercentCi(stats.ciLow, stats.ciHigh);
     const half = Math.max(
-      Math.abs(stats.value - stats.ciLow),
-      Math.abs(stats.ciHigh - stats.value),
-      (stats.ciHigh - stats.ciLow) / 2
+      Math.abs(stats.value - low),
+      Math.abs(high - stats.value),
+      (high - low) / 2
     );
     return half > 0 ? half / 1.96 : 0;
   }
-  return binomialPercentSe(stats.value, nEff);
+  return 0;
+}
+
+/** Whisker ends for a percent mark: always stay inside 0–100. */
+export function percentErrorEnds(value: number, halfWidth: number): { low: number; high: number } {
+  if (!(halfWidth > 0) || !Number.isFinite(value)) {
+    return { low: value, high: value };
+  }
+  return {
+    low: Math.max(0, value - halfWidth),
+    high: Math.min(100, value + halfWidth),
+  };
 }
 
 /** Ordinary least-squares line through equally spaced category indices. */

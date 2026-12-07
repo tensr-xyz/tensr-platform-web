@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import Link from 'next/link';
 import { useOrganizationContext } from '@/contexts/organisation-context';
+import { SettingsAlerts } from '@/components/flow/settings/alerts';
 import { SettingsBilling } from '@/components/flow/settings/billing';
 import { SettingsGeneral } from '@/components/flow/settings/general';
 import {
@@ -21,6 +22,7 @@ const SECTIONS = {
   usage: 'Usage',
   organisation: 'Organisation',
   teams: 'Teams',
+  alerts: 'Alerts',
 } as const;
 
 export type SettingsSection = keyof typeof SECTIONS;
@@ -62,6 +64,7 @@ export function SettingsScreen({ section }: { section?: string }) {
       />
     );
   else if (current === 'teams') body = <SettingsTeams />;
+  else if (current === 'alerts') body = <SettingsAlerts />;
   else body = <SettingsGeneral />;
 
   return (

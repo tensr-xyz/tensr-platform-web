@@ -50,6 +50,7 @@ import {
   tableFileNote,
   uniqueStale,
 } from '@/components/flow/project-tables';
+import { namedProjectFileKey } from '@/lib/project-named-files';
 import { loadTablesSettled, type StaleTable } from '@/components/flow/stale-table';
 import { PaletteNoMatch } from '@/components/flow/palette-no-match';
 import { SurveyAnalysisChat, SurveyAnalysisDialog } from '@/components/flow/survey-analysis';
@@ -108,7 +109,6 @@ import {
   fetchReportDocument,
   fetchTableBook,
   seedProjectOutputs,
-  seedTableBook,
   splitCachedTableBooks,
   useDatasetColumns,
   useMe,
@@ -1187,7 +1187,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
                     <ResponsesScreen
                       project={project}
                       datasets={datasets}
-                      ready={tabReady}
+                      ready={projectReady === projectId}
                       onChanged={reload}
                     />
                   </div>
@@ -1198,7 +1198,11 @@ export function FlowApp({ slug }: { slug: string[] }) {
                     hidden={page !== 'tables'}
                     data-project-tab="tables"
                   >
-                    <TablesScreen project={project} datasets={datasets} ready={tabReady} />
+                    <TablesScreen
+                      project={project}
+                      datasets={datasets}
+                      ready={projectReady === projectId}
+                    />
                   </div>
                 ) : null}
                 {visitedTabs.has('report') ? (
@@ -1211,7 +1215,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
                       projectId={projectId}
                       project={project}
                       datasets={datasets}
-                      ready={tabReady}
+                      ready={projectReady === projectId}
                       labelsRevision={findReplaceTick}
                     />
                   </div>
@@ -4361,13 +4365,13 @@ function ResponsesScreen({
   const projectFileIds = datasets
     .filter(row => row.project_id === project?.id)
     .map(row => datasetRowId(row))
-    .filter(Boolean)
-    .join(',');
+    .filter(Boolean);
+  const responsesFileKey = namedProjectFileKey(projectFileIds, ready);
   useEffect(() => {
     if (!datasetId || !project?.id) return;
-    // Prefer the named-file path; skip the owner scan while files are still loading.
-    if (!projectFileIds && !ready) return;
-    const fileIds = projectFileIds ? projectFileIds.split(',') : [];
+    // Prefer the named-file path; never owner-scan while project files are unknown (TEN-55).
+    if (responsesFileKey === null) return;
+    const fileIds = responsesFileKey ? responsesFileKey.split(',') : [];
     void loadProjectTables(project.id, datasetId, { fileIds, client: queryClient })
       .then(rows =>
         setSpecs(
@@ -4380,7 +4384,7 @@ function ResponsesScreen({
         )
       )
       .catch(() => setSpecs([]));
-  }, [datasetId, projectFileIds, project?.id, ready]);
+  }, [datasetId, responsesFileKey, project?.id, ready, queryClient]);
 
   const names = headers.length ? headers : columns.map(column => column.label || column.name);
   const needle = query.trim().toLowerCase();
@@ -6154,7 +6158,13 @@ function TablesScreen({
   const datasetId =
     chosen || project?.active_dataset_id || (files[0] ? datasetRowId(files[0]) : undefined);
   // Wait for the project's files so the first /tables call can name them (no owner scan).
-  if (!files.length && !ready) {
+  // Workspace "ready" alone is not enough — that used to mount with empty fileIds (TEN-55).
+  if (
+    namedProjectFileKey(
+      files.map(row => datasetRowId(row)),
+      ready
+    ) === null
+  ) {
     return (
       <section className="flow-panel" aria-busy="true">
         <Skeleton className="h-40 w-full" />
@@ -6386,16 +6396,16 @@ function ReportScreen({
 
   const templateInput = useRef<HTMLInputElement>(null);
 
-  const reportFileKey = datasets
-    .filter(row => row.project_id === projectId)
-    .map(row => datasetRowId(row))
-    .filter(Boolean)
-    .join(',');
-  const reportLoadKey = reportFileKey || (ready ? 'ready' : '');
+  // null while project files are unknown — never fire owner-scan /overview (TEN-55).
+  const reportLoadKey = namedProjectFileKey(
+    datasets.filter(row => row.project_id === projectId).map(row => datasetRowId(row)),
+    ready
+  );
+  const reportFileKey = reportLoadKey ?? '';
   const overviewQuery = useProjectOverview(
     projectId,
     reportFileKey,
-    Boolean(datasetId && reportLoadKey)
+    Boolean(datasetId && reportLoadKey !== null)
   );
   const bannerReportDocument = useReportDocument(datasetId);
   // The Banner book card counts what Download builds: every table the report
@@ -6443,7 +6453,7 @@ function ReportScreen({
     let live = true;
     // The file list arrives after the first paint. Waiting for it keeps the
     // overview on those files instead of scanning every file in the account.
-    if (!reportLoadKey) return;
+    if (reportLoadKey === null) return;
     // One fetch via useProjectOverview (shared with Outputs). Do not re-hit /overview here.
     if (overviewQuery.isError) {
       setTablesSettled(true);
@@ -6553,10 +6563,9 @@ function ReportScreen({
           label: titledWithQuestions(table.label, questions),
         }))
       );
-      let openFailed = false;
-      // Books already in the shared cache (fresh, not invalidated) cost no request; only
-      // the rest go to tables/open, and what comes back is cached per file + spec.
-      const { cached: cachedBooks, missing: uncachedRows } = splitCachedTableBooks(
+      // Overview already classified live vs stale. POST tables/open only re-classifies
+      // (deferred, no book) — waiting on it before every GET added a wasted round-trip (TEN-55).
+      const { cached: cachedBooks } = splitCachedTableBooks(
         queryClient,
         liveRows.map(row => ({
           ...row,
@@ -6564,55 +6573,17 @@ function ReportScreen({
           datasetId: String(row.dataset_id || datasetId),
         }))
       );
-      const opened = uncachedRows.length
-        ? await flowJson<{
-            tables?: {
-              ok?: boolean;
-              spec_id?: string;
-              book?: Record<string, unknown>;
-              stale?: boolean;
-            }[];
-          }>(`/datasets/projects/${projectId}/tables/open`, {
-            method: 'POST',
-            body: JSON.stringify({
-              tables: uncachedRows.map(row => ({
-                spec_id: row.spec_id,
-                dataset_id: row.dataset_id,
-              })),
-            }),
-            signal: AbortSignal.timeout(45_000),
-          }).catch(() => {
-            openFailed = true;
-            return null;
-          })
-        : { tables: [] };
-      if (!live) return;
-      const staleFromOpen = new Set(
-        (opened?.tables || [])
-          .filter(item => item.stale && item.spec_id)
-          .map(item => String(item.spec_id))
-      );
-      const byId = new Map<string, Record<string, unknown>>(cachedBooks);
-      for (const item of opened?.tables || []) {
-        if (!item.ok || !item.book || !item.spec_id) continue;
-        const specId = String(item.spec_id);
-        byId.set(specId, item.book as Record<string, unknown>);
-        const source = uncachedRows.find(row => row.specId === specId);
-        if (source) seedTableBook(queryClient, source.datasetId, specId, item.book);
-      }
-      const rows = liveRows
-        .filter(row => !staleFromOpen.has(String(row.spec_id || '')))
-        .map(row => ({
-          id: String(row.spec_id || ''),
-          label: String(row.label || ''),
-          datasetId: String(row.dataset_id || datasetId),
-          filename: String(row.filename || ''),
-          number: Number(row.table_number) || 0,
-        }));
+      const rows = liveRows.map(row => ({
+        id: String(row.spec_id || ''),
+        label: String(row.label || ''),
+        datasetId: String(row.dataset_id || datasetId),
+        filename: String(row.filename || ''),
+        number: Number(row.table_number) || 0,
+      }));
       const settled = await loadTablesSettled(
         rows,
         row => {
-          const cached = byId.get(row.id);
+          const cached = cachedBooks.get(row.id);
           if (cached) return Promise.resolve(cached);
           return fetchTableBook(queryClient, row.datasetId, row.id, { timeoutMs: 30_000 });
         },
@@ -6652,17 +6623,8 @@ function ReportScreen({
           table: reportTableFromBook(row.id, label, row.number, detail, labels),
         };
       });
-      // A failed tables/open with nothing else to show must not leave empty deliverables.
-      if (
-        liveRows.length > 0 &&
-        readyRows.length === 0 &&
-        (openFailed || settled.failed.length > 0)
-      ) {
-        throw new Error(
-          openFailed
-            ? 'Could not open saved tables. Try again.'
-            : 'Could not load saved tables. Try again.'
-        );
+      if (liveRows.length > 0 && readyRows.length === 0 && settled.failed.length > 0) {
+        throw new Error('Could not load saved tables. Try again.');
       }
       setSpecs(
         readyRows.map(row => ({
@@ -6675,18 +6637,8 @@ function ReportScreen({
       );
       setPicked(readyRows.map(row => row.id));
       setTablesSettled(true);
-      const refused = liveRows
-        .filter(row => staleFromOpen.has(String(row.spec_id || '')))
-        .map(row => ({
-          id: String(row.spec_id || ''),
-          label: titledWithQuestions(String(row.label || ''), questions),
-          number: Number(row.table_number) || 0,
-          datasetId: String(row.dataset_id || ''),
-          filename: String(row.filename || ''),
-          detail: String(row.detail || 'Rebuild this table on the current file.'),
-        }));
       setStaleTables(current =>
-        uniqueStale([...current, ...refused, ...settled.stale]).map(table => ({
+        uniqueStale([...current, ...settled.stale]).map(table => ({
           ...table,
           label: titledWithQuestions(table.label, questions),
         }))
