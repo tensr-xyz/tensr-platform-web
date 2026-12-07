@@ -1,9 +1,10 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import { ReportChart } from '@/components/molecules/report-chart';
 import {
   BANNER_CHART_KINDS,
@@ -18,8 +19,16 @@ import {
   smallMultipleSeries,
   styleBannerChart,
 } from '@/lib/flow-survey';
+import {
+  CHART_LABEL_DECIMALS,
+  CHART_LABEL_POSITIONS,
+  type ChartDataLabelDecimals,
+  type ChartDataLabelPosition,
+} from '@/lib/chart-data-labels';
 import { CHART_COLOURBLIND_SAFE } from '@/lib/chart-theme';
+import { loadChartViewSettings, saveChartViewSettings } from '@/lib/chart-view-settings';
 import { CHART_TEXT_SCALES, type ChartTextSize } from '@/utils/chart-axis';
+import './table-bars.css';
 
 const KIND_PATH: Record<BannerChartKind, string> = {
   bar: 'M3 12V7M7 12V3M11 12V5',
@@ -33,8 +42,12 @@ const KIND_PATH: Record<BannerChartKind, string> = {
   area_stacked_100: 'M2 12V2h10v10H2zM2 7l3-1 3 1 4-1',
   funnel: 'M2 3h10M3.5 7h7M5 11h4',
   heatmap: 'M2 2h4v4H2zM8 2h4v4H8zM2 8h4v4H2zM8 8h4v4H8z',
+  // Scattered short strokes for a word cloud (Paper TEN-146 word cloud).
+  word_cloud: 'M2 4h4M7 3h5M3 7h3M8 8h4M2 11h5M9 11h3',
   pie: 'M7 2a5 5 0 1 1 0 10A5 5 0 0 1 7 2zm0 0v5l4 2',
   donut: 'M7 2a5 5 0 1 1 0 10A5 5 0 0 1 7 2zm0 2.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
+  // Center line with bars left and right (Paper TEN-146 diverging Likert).
+  diverging: 'M7 1v12M2 4h4M2 7h4M2 10h4M8 4h4M8 7h4M8 10h4',
 };
 
 const FILL_KINDS = new Set<BannerChartKind>([
@@ -67,6 +80,7 @@ export function TableBars({
   highlightAnswer,
   projectHighlight,
   axisLabel,
+  settingsKey,
   onAddToReport,
 }: {
   series: BannerChartSeries[];
@@ -82,6 +96,8 @@ export function TableBars({
   projectHighlight?: string;
   /** Names the answers axis (the question) when the table has a single column. */
   axisLabel?: string;
+  /** Persist data labels / annotation across reload for this table. */
+  settingsKey?: string;
   onAddToReport?: () => void;
 }) {
   const [kind, setKind] = useState<BannerChartKind>('bar');
@@ -90,6 +106,9 @@ export function TableBars({
   const [sort, setSort] = useState<BannerChartSort>('table');
   /** null = the kind's own default (on for ranked, funnel and heatmap). */
   const [dataLabels, setDataLabels] = useState<boolean | null>(null);
+  const [labelPosition, setLabelPosition] = useState<ChartDataLabelPosition>('outside');
+  const [labelDecimals, setLabelDecimals] = useState<ChartDataLabelDecimals>(1);
+  const [annotation, setAnnotation] = useState('');
   const [legend, setLegend] = useState(true);
   const [multiples, setMultiples] = useState(false);
   /** undefined = the chart's own text; a string (even empty) is the user's. */
@@ -98,6 +117,7 @@ export function TableBars({
   const [valuesTitle, setValuesTitle] = useState<string | undefined>();
   const [textSize, setTextSize] = useState<ChartTextSize>('default');
   const [customColours, setCustomColours] = useState<string[]>(CUSTOM_START);
+  const [hydrated, setHydrated] = useState(!settingsKey);
   const panels = useMemo(() => smallMultipleSeries(series), [series]);
   const canSplit = panels.length > 1;
   const splitting = multiples && canSplit;
@@ -112,15 +132,75 @@ export function TableBars({
     kind === 'ranked'
       ? [picked, tableAnswer, projectAnswer].find(label => label && rankedLabels.includes(label))
       : undefined;
+  const labelsOn = dataLabels ?? (kind === 'ranked' || kind === 'funnel' || kind === 'heatmap');
+  useEffect(() => {
+    if (!settingsKey) {
+      setHydrated(true);
+      return;
+    }
+    const stored = loadChartViewSettings(settingsKey);
+    if (stored) {
+      if (stored.sort) setSort(stored.sort);
+      if (stored.dataLabels !== undefined) setDataLabels(stored.dataLabels);
+      if (stored.labelPosition) setLabelPosition(stored.labelPosition);
+      if (stored.labelDecimals === 0 || stored.labelDecimals === 1 || stored.labelDecimals === 2) {
+        setLabelDecimals(stored.labelDecimals);
+      }
+      if (typeof stored.annotation === 'string') setAnnotation(stored.annotation);
+      if (typeof stored.legend === 'boolean') setLegend(stored.legend);
+      if (stored.title !== undefined) setTitleText(stored.title);
+      if (stored.answersTitle !== undefined) setAnswersTitle(stored.answersTitle);
+      if (stored.valuesTitle !== undefined) setValuesTitle(stored.valuesTitle);
+    }
+    setHydrated(true);
+  }, [settingsKey]);
+  useEffect(() => {
+    if (!settingsKey || !hydrated) return;
+    saveChartViewSettings(settingsKey, {
+      dataLabels,
+      labelPosition,
+      labelDecimals,
+      annotation,
+      legend,
+      sort,
+      ...(titleText === undefined ? {} : { title: titleText }),
+      ...(answersTitle === undefined ? {} : { answersTitle }),
+      ...(valuesTitle === undefined ? {} : { valuesTitle }),
+    });
+  }, [
+    settingsKey,
+    hydrated,
+    dataLabels,
+    labelPosition,
+    labelDecimals,
+    annotation,
+    legend,
+    sort,
+    titleText,
+    answersTitle,
+    valuesTitle,
+  ]);
   const chartStyle = useMemo(
     () => ({
       sort,
       legend,
       ...(dataLabels === null ? {} : { dataLabels }),
+      ...(labelsOn ? { labelPosition, labelDecimals } : {}),
+      ...(annotation.trim() ? { annotation } : { annotation: '' }),
       ...(answersTitle === undefined ? {} : { answersTitle }),
       ...(valuesTitle === undefined ? {} : { valuesTitle }),
     }),
-    [sort, legend, dataLabels, answersTitle, valuesTitle]
+    [
+      sort,
+      legend,
+      dataLabels,
+      labelsOn,
+      labelPosition,
+      labelDecimals,
+      annotation,
+      answersTitle,
+      valuesTitle,
+    ]
   );
   const chart = useMemo(
     () =>
@@ -284,18 +364,44 @@ export function TableBars({
         <Button
           className="flow-btn"
           type="button"
-          data-active={dataLabels ?? (kind === 'ranked' || kind === 'funnel' || kind === 'heatmap')}
-          aria-pressed={
-            dataLabels ?? (kind === 'ranked' || kind === 'funnel' || kind === 'heatmap')
-          }
-          onClick={() =>
-            setDataLabels(
-              !(dataLabels ?? (kind === 'ranked' || kind === 'funnel' || kind === 'heatmap'))
-            )
-          }
+          data-active={labelsOn}
+          aria-pressed={labelsOn}
+          onClick={() => setDataLabels(!labelsOn)}
         >
           Data labels
         </Button>
+        {labelsOn ? (
+          <>
+            <label className="table-chart-highlight">
+              <span>Position</span>
+              <ChoiceSelect
+                className="flow-input"
+                aria-label="Data label position"
+                value={labelPosition}
+                onValueChange={value => setLabelPosition(value as ChartDataLabelPosition)}
+                options={CHART_LABEL_POSITIONS.map(option => ({
+                  value: option.value,
+                  label: option.label,
+                }))}
+                placeholder="Position"
+              />
+            </label>
+            <label className="table-chart-highlight">
+              <span>Decimals</span>
+              <ChoiceSelect
+                className="flow-input"
+                aria-label="Data label decimals"
+                value={String(labelDecimals)}
+                onValueChange={value => setLabelDecimals(Number(value) as ChartDataLabelDecimals)}
+                options={CHART_LABEL_DECIMALS.map(option => ({
+                  value: String(option.value),
+                  label: option.label,
+                }))}
+                placeholder="Decimals"
+              />
+            </label>
+          </>
+        ) : null}
         <Button
           className="flow-btn"
           type="button"
@@ -410,6 +516,17 @@ export function TableBars({
             ) : null}
           </div>
         ) : null}
+        <label className="table-chart-annotation">
+          <span>Annotation</span>
+          <Textarea
+            className="flow-input"
+            aria-label="Chart annotation"
+            value={annotation}
+            placeholder="Add a text note"
+            rows={2}
+            onChange={event => setAnnotation(event.target.value)}
+          />
+        </label>
       </div>
       {splitting ? (
         <div className="table-chart-multiples" data-small-multiples={panelCharts.length}>

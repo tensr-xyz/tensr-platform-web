@@ -70,6 +70,12 @@ type ChartAxisHints = {
   significance_note?: string;
   /** Draw the value on bars, points, slices and cells. */
   data_labels?: boolean;
+  /** Where the value sits relative to the mark (outside / inside / centre). */
+  data_label_position?: 'outside' | 'inside' | 'centre';
+  /** Fixed decimal places for data labels (0–2). Omit for the auto 0/1 rule. */
+  data_label_decimals?: 0 | 1 | 2;
+  /** Free-text note drawn with the chart (survives reload with chart settings). */
+  annotation?: string;
   /** Set false to hide the legend (default shows it when there is more than one series). */
   show_legend?: boolean;
 };
@@ -148,7 +154,7 @@ export type AnalysisReportChart =
       }[];
     } & ChartAxisHints)
   | ({
-      kind: 'bar_grouped' | 'bar_stacked' | 'bar_stacked_100' | 'bar_horizontal';
+      kind: 'bar_grouped' | 'bar_stacked' | 'bar_stacked_100' | 'bar_horizontal' | 'bar_diverging';
       title: string;
       x_label: string;
       y_label: string;
@@ -206,6 +212,8 @@ export type AnalysisReportChart =
       values: number[];
       /** Per-slice column letters from the same test as the table. */
       letters?: string[];
+      /** Per-slice cell counts (n) for hover tips. */
+      counts?: number[];
     } & ChartAxisHints)
   | ({
       kind: 'heatmap';
@@ -228,6 +236,20 @@ export type AnalysisReportChart =
       stages: string[];
       values: number[];
       letters?: string[];
+      /** Per-stage cell counts (n) for hover tips. */
+      counts?: number[];
+    } & ChartAxisHints)
+  | ({
+      kind: 'word_cloud';
+      title: string;
+      /** Theme / open-end labels sized by value (mention % or count share). */
+      words: {
+        label: string;
+        value: number;
+        /** Cell count (n) for hover tips when the table carries it. */
+        n?: number;
+        letter?: string;
+      }[];
     } & ChartAxisHints)
   | ({
       kind: 'sankey';

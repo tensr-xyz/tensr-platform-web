@@ -1,6 +1,10 @@
 /** Report document: pages with positioned live objects (slide editor engine). */
 
-import { DEFAULT_OUTPUT_LANGUAGE, normalizeOutputLanguage } from '@/lib/output-labels';
+import {
+  DEFAULT_OUTPUT_LANGUAGE,
+  localiseNote,
+  normalizeOutputLanguage,
+} from '@/lib/output-labels';
 import {
   getPageLayout,
   normalizeReportTheme,
@@ -569,34 +573,36 @@ function formatBaseCount(value: unknown): string {
   return Math.round(number).toLocaleString('en-GB');
 }
 
-export function sampleSizeDescriptionText(source: unknown): string {
+export function sampleSizeDescriptionText(
+  source: unknown,
+  options?: { language?: string }
+): string {
   if (!source || typeof source !== 'object') return '';
   const book = source as Record<string, unknown>;
+  let line = '';
   const label = String(book.base_label || '').trim();
   if (label) {
-    if (/^base\s*:/i.test(label)) return `Base:${label.replace(/^base\s*:/i, '')}`;
-    if (/^base\b/i.test(label)) return `Base: ${label.replace(/^base\s+/i, '')}`;
-    return label;
+    if (/^base\s*:/i.test(label)) line = `Base:${label.replace(/^base\s*:/i, '')}`;
+    else if (/^base\b/i.test(label)) line = `Base: ${label.replace(/^base\s+/i, '')}`;
+    else line = label;
+  } else {
+    const weight =
+      book.weight && typeof book.weight === 'object'
+        ? (book.weight as Record<string, unknown>)
+        : null;
+    if (weight?.weight_aware && weight.weighted_n != null && weight.unweighted_n != null) {
+      const shown = formatBaseCount(weight.weighted_n);
+      const unweighted = formatBaseCount(weight.unweighted_n);
+      const ess = formatBaseCount(weight.kish_effective_base ?? weight.kish_ess);
+      line = `Base: ${shown} weighted (unweighted ${unweighted})`;
+      if (ess) line = `${line}; Kish effective n = ${ess}`;
+    } else if (book.answered_n != null && book.respondent_n != null) {
+      line = `Base: answered ${formatBaseCount(book.answered_n)} of ${formatBaseCount(book.respondent_n)}`;
+    } else if (book.respondent_n != null) {
+      line = `Base: all respondents (${formatBaseCount(book.respondent_n)})`;
+    }
   }
-  const weight =
-    book.weight && typeof book.weight === 'object'
-      ? (book.weight as Record<string, unknown>)
-      : null;
-  if (weight?.weight_aware && weight.weighted_n != null && weight.unweighted_n != null) {
-    const shown = formatBaseCount(weight.weighted_n);
-    const unweighted = formatBaseCount(weight.unweighted_n);
-    const ess = formatBaseCount(weight.kish_effective_base ?? weight.kish_ess);
-    let line = `Base: ${shown} weighted (unweighted ${unweighted})`;
-    if (ess) line = `${line}; Kish effective n = ${ess}`;
-    return line;
-  }
-  if (book.answered_n != null && book.respondent_n != null) {
-    return `Base: answered ${formatBaseCount(book.answered_n)} of ${formatBaseCount(book.respondent_n)}`;
-  }
-  if (book.respondent_n != null) {
-    return `Base: all respondents (${formatBaseCount(book.respondent_n)})`;
-  }
-  return '';
+  return localiseNote(line, { language: options?.language });
 }
 
 /** Question label shown above a live table preview (never a variable code). */
@@ -612,13 +618,16 @@ export function tablePreviewTitle(source: unknown): string {
 /** Footer under a live table — base, weight, and letter tests when present. */
 export function tablePreviewFootnote(
   source: unknown,
-  options: { withoutBase?: boolean } = {}
+  options: { withoutBase?: boolean; language?: string } = {}
 ): string {
   if (!source || typeof source !== 'object') return '';
   const book = source as Record<string, unknown>;
   const parts: string[] = [];
+  // Build English first, then translate once so figures and data wording stay put.
   // The page may already carry its own base line; the table does not say it twice.
-  const base = options.withoutBase ? '' : sampleSizeDescriptionText(book);
+  const base = options.withoutBase
+    ? ''
+    : sampleSizeDescriptionText(book, { language: DEFAULT_OUTPUT_LANGUAGE });
   if (base) parts.push(base);
   const weight =
     book.weight && typeof book.weight === 'object'
@@ -642,7 +651,7 @@ export function tablePreviewFootnote(
     const pct = alpha === 0.01 ? '99%' : alpha === 0.1 ? '90%' : '95%';
     parts.push(`Letters: ${pct} vs column`);
   }
-  return parts.join(' · ');
+  return localiseNote(parts.join(' · '), { language: options.language });
 }
 
 /** CSS font stack so missing webfonts never fall back to the browser serif default. */
@@ -1197,6 +1206,7 @@ export function resolveBindingText(
     source?: unknown;
     pageIndex?: number;
     pageCount?: number;
+    language?: string;
   }
 ): string {
   if (!binding) return '';
@@ -1204,7 +1214,7 @@ export function resolveBindingText(
     return pageNumberText(options?.pageIndex ?? 0, options?.pageCount ?? 1, binding.template);
   }
   if (binding.kind === 'sample_size') {
-    return sampleSizeDescriptionText(options?.source);
+    return sampleSizeDescriptionText(options?.source, { language: options?.language });
   }
   if (binding.kind === 'cell') {
     const value = cellValueText(options?.source, {
@@ -2621,6 +2631,7 @@ export function insertSampleSizeDescription(
     textStyle?: Partial<TextBoxStyle> | Record<string, unknown>;
   }
 ): ReportDocument {
+  const doc = normalizeReportDocument(document);
   const fingerprint = options?.source != null ? sourceFingerprint(options.source) : null;
   const binding = normalizeTextBinding({
     kind: 'sample_size',
@@ -2630,8 +2641,15 @@ export function insertSampleSizeDescription(
     table_spec_id: options?.tableSpecId,
     fingerprint,
   });
-  const text = options?.source != null ? sampleSizeDescriptionText(options.source) : '';
-  return insertTextBox(document, pageId, {
+  const linkedTable =
+    options?.sourceObjectId &&
+    doc.pages
+      .find(page => page.id === String(pageId))
+      ?.objects.find(obj => obj.id === options.sourceObjectId && obj.kind === 'table');
+  const language = linkedTable ? tableOutputLanguage(doc, linkedTable) : doc.outputLanguage;
+  const text =
+    options?.source != null ? sampleSizeDescriptionText(options.source, { language }) : '';
+  return insertTextBox(doc, pageId, {
     text: text || 'Sample size',
     frame: options?.frame || { x: 0.06, y: 0.88, w: 0.88, h: 0.08 },
     textStyle: { fontSizePt: 12, color: '#6A6B66', ...(options?.textStyle || {}) },
@@ -2834,6 +2852,7 @@ function refreshBinding(
     pageIndex: number;
     pageCount: number;
     sourcesComplete: boolean;
+    language?: string;
   }
 ): { text: string; binding: TextBinding } {
   const { source } = options;
@@ -2871,6 +2890,7 @@ function refreshBinding(
     source,
     pageIndex: options.pageIndex,
     pageCount: options.pageCount,
+    language: options.language,
   });
   if (text) return { text, binding: finish({ fingerprint, stale: false, reason: null }) };
   return { text: '', binding: finish({ stale: true, reason: 'value_missing' }) };
@@ -2897,12 +2917,18 @@ export function refreshLiveText(
       const objects = page.objects.map(obj => {
         let next = obj;
         if (obj.binding) {
+          const linkedTable =
+            obj.binding.sourceObjectId &&
+            page.objects.find(
+              item => item.id === obj.binding?.sourceObjectId && item.kind === 'table'
+            );
           const result = refreshBinding(obj.binding, {
             source: lookupLiveSource(obj.binding, page.objects, lookup),
             pageIndex,
             pageCount,
             // Only a table we could have loaded can be reported as removed.
             sourcesComplete: sourcesComplete && Boolean(bindingSpecId(obj.binding, page.objects)),
+            language: linkedTable ? tableOutputLanguage(doc, linkedTable) : doc.outputLanguage,
           });
           next = {
             ...next,
@@ -2914,11 +2940,17 @@ export function refreshLiveText(
         if (!next.runs.some(run => run.binding)) return next;
         const runs = next.runs.map(run => {
           if (!run.binding) return run;
+          const linkedTable =
+            run.binding.sourceObjectId &&
+            page.objects.find(
+              item => item.id === run.binding?.sourceObjectId && item.kind === 'table'
+            );
           const result = refreshBinding(run.binding, {
             source: lookupLiveSource(run.binding, page.objects, lookup),
             pageIndex,
             pageCount,
             sourcesComplete: sourcesComplete && Boolean(bindingSpecId(run.binding, page.objects)),
+            language: linkedTable ? tableOutputLanguage(doc, linkedTable) : doc.outputLanguage,
           });
           return { ...run, text: result.text || run.text, binding: result.binding };
         });

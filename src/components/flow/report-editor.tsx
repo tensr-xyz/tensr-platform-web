@@ -25,7 +25,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { OUTPUT_LANGUAGES, localiseGrid, localiseLabel } from '@/lib/output-labels';
+import { OUTPUT_LANGUAGES, localiseGrid, localiseLabel, localiseNote } from '@/lib/output-labels';
 import { savedTableOptions } from '@/lib/report-table-options';
 import {
   DropdownMenu,
@@ -900,9 +900,10 @@ function AnalysisRunTablePreview({
   if (!page?.rows.length) {
     return <p className="report-editor-table-empty">Could not load this table.</p>;
   }
-  const caption = hideBase
+  const rawCaption = hideBase
     ? footnoteWithoutBase((pinFooter || page.footer || '').trim())
     : (pinFooter || page.footer || '').trim();
+  const caption = localiseNote(rawCaption, { language: outputLanguage });
   const minimal = style.preset === 'compact';
   const shownRows = book
     ? grid.rows.map(row => row.cells.map(cell => cell.text))
@@ -1148,9 +1149,13 @@ function TableObjectPreview({
     [tableQuery.data]
   );
   const footnote = useMemo(() => {
-    const full = tableQuery.data ? tablePreviewFootnote(tableQuery.data) : '';
-    return hideBase ? footnoteWithoutBase(full) : full;
-  }, [tableQuery.data, hideBase]);
+    if (!tableQuery.data) return '';
+    // Drop the English base before translating so a translated "Basis:" is not left behind.
+    return tablePreviewFootnote(tableQuery.data, {
+      withoutBase: hideBase,
+      language: outputLanguage,
+    });
+  }, [tableQuery.data, hideBase, outputLanguage]);
   // Analysis-run tables (Add to report) have a run id but no saved table spec.
   if (!specId && runId) {
     return (

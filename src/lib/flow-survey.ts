@@ -1,6 +1,7 @@
 import type { AnalysisReportChart } from './analysis-report-types';
 import { CHART_HIGHLIGHT_ACCENT, CHART_HIGHLIGHT_MUTED } from './chart-theme';
 import { cleanPersonLabel } from './flow-columns';
+import { assignLikertSides, signDivergingValues } from './likert-diverging';
 import { significanceFootnoteLine, type TableSignificanceSettings } from './table-significance';
 
 export type BannerColumn = {
@@ -514,8 +515,32 @@ export function bannerFootnote(
   return parts.join(' · ');
 }
 
-export type BannerChartValue = { name: string; value: number; letter?: string };
+export type BannerChartValue = {
+  name: string;
+  value: number;
+  letter?: string;
+  /** Unweighted (or weighted fallback) cell count for hover tips. */
+  n?: number;
+};
 export type BannerChartSeries = { label: string; values: BannerChartValue[] };
+
+/** Cell count shown as "n" on chart hover; prefer unweighted, else weighted. */
+function cellHoverCount(cell: BannerCell | undefined): number | undefined {
+  if (!cell) return undefined;
+  if (typeof cell.unweighted_n === 'number' && Number.isFinite(cell.unweighted_n)) {
+    return cell.unweighted_n;
+  }
+  if (typeof cell.weighted_n === 'number' && Number.isFinite(cell.weighted_n)) {
+    return cell.weighted_n;
+  }
+  return undefined;
+}
+
+/** Parallel counts for pie / donut / funnel when any slice has an n. */
+function seriesCounts(values: { n?: number }[]): number[] | undefined {
+  if (!values.some(item => typeof item.n === 'number' && Number.isFinite(item.n))) return undefined;
+  return values.map(item => (typeof item.n === 'number' && Number.isFinite(item.n) ? item.n : 0));
+}
 
 /** Footnote for charts that draw the same column letters as the table. */
 export function chartSignificanceNote(book: Record<string, unknown> | null): string | undefined {
@@ -556,10 +581,12 @@ export function chartSeriesFromBook(book: Record<string, unknown> | null): Banne
           paired && column.letter_slot
             ? bannerHeading({ ...column, letter_slot: undefined })
             : bannerHeading(column);
+        const n = cellHoverCount(found);
         return {
           name: heading,
           value: Number.isFinite(raw) ? raw : 0,
           ...(letter ? { letter } : {}),
+          ...(n !== undefined ? { n } : {}),
         };
       }),
     }))
@@ -580,7 +607,9 @@ export type BannerChartKind =
   | 'pie'
   | 'donut'
   | 'funnel'
-  | 'heatmap';
+  | 'heatmap'
+  | 'word_cloud'
+  | 'diverging';
 
 export const BANNER_CHART_KINDS: { value: BannerChartKind; label: string }[] = [
   { value: 'bar', label: 'Bar' },
@@ -596,6 +625,8 @@ export const BANNER_CHART_KINDS: { value: BannerChartKind; label: string }[] = [
   { value: 'donut', label: 'Donut' },
   { value: 'funnel', label: 'Funnel' },
   { value: 'heatmap', label: 'Heatmap' },
+  { value: 'word_cloud', label: 'Word cloud' },
+  { value: 'diverging', label: 'Diverging' },
 ];
 
 /** Chart styling that applies to any kind (Displayr Chart tab: labels, legend, sort). */
@@ -603,6 +634,12 @@ export type BannerChartSort = 'table' | 'desc' | 'asc';
 export type BannerChartStyle = {
   sort?: BannerChartSort;
   dataLabels?: boolean;
+  /** outside / inside / centre — only applied when data labels are on. */
+  labelPosition?: 'outside' | 'inside' | 'centre';
+  /** Fixed decimals for data labels (0–2). */
+  labelDecimals?: 0 | 1 | 2;
+  /** Free-text note shown with the chart. '' clears it. */
+  annotation?: string;
   legend?: boolean;
   /** Replaces the chart title. Undefined keeps the table's own title; '' removes it. */
   title?: string;
@@ -615,7 +652,13 @@ export type BannerChartStyle = {
 type AxisTitledChart = AnalysisReportChart & { x_label: string; y_label: string };
 
 function hasAxisTitles(chart: AnalysisReportChart): chart is AxisTitledChart {
-  if (chart.kind === 'heatmap' || chart.kind === 'pie' || chart.kind === 'donut') return false;
+  if (
+    chart.kind === 'heatmap' ||
+    chart.kind === 'pie' ||
+    chart.kind === 'donut' ||
+    chart.kind === 'word_cloud'
+  )
+    return false;
   return 'x_label' in chart && 'y_label' in chart && 'categories' in chart;
 }
 
@@ -629,7 +672,7 @@ export function chartAxisTitles(
   chart: AnalysisReportChart | null
 ): { answers: string; values: string } | null {
   if (!chart || !hasAxisTitles(chart)) return null;
-  return chart.kind === 'bar_horizontal'
+  return chart.kind === 'bar_horizontal' || chart.kind === 'bar_diverging'
     ? { answers: chart.y_label || '', values: chart.x_label || '' }
     : { answers: chart.x_label || '', values: chart.y_label || '' };
 }
@@ -642,7 +685,9 @@ export const BANNER_CHART_SORTS: { value: BannerChartSort; label: string }[] = [
 
 /**
  * Small multiples: one panel per banner column (group), each plotting the stub
- * rows as categories. Needs two or more stub rows to have something to compare.
+ * rows as categories. Shape matches a one-column table so bar / column / line
+ * put answers on the axis in one colour. Needs two or more stub rows and two
+ * or more groups to have something to split.
  */
 export function smallMultipleSeries(
   series: BannerChartSeries[]
@@ -655,20 +700,24 @@ export function smallMultipleSeries(
   if (names.length < 2) return [];
   return names.map(name => ({
     label: name,
-    series: [
-      {
-        label: name,
-        values: series.map(row => {
-          const cell = row.values.find(item => item.name === name);
-          const letter = cell?.letter?.trim();
-          return {
-            name: row.label,
+    // One series row per answer with a single cell for this group — same shape
+    // as a Total-only table, so bar / horizontal / line use answersOnAxis.
+    series: series.map(row => {
+      const cell = row.values.find(item => item.name === name);
+      const letter = cell?.letter?.trim();
+      const n = cell?.n;
+      return {
+        label: row.label,
+        values: [
+          {
+            name,
             value: cell?.value ?? 0,
             ...(letter ? { letter } : {}),
-          };
-        }),
-      },
-    ],
+            ...(typeof n === 'number' && Number.isFinite(n) ? { n } : {}),
+          },
+        ],
+      };
+    }),
   }));
 }
 
@@ -715,7 +764,7 @@ export function rankedHighlightCategoryLabels(series: BannerChartSeries[]): stri
   return series.map(row => row.label);
 }
 
-type PivotRow = { label: string; value: number; letter: string };
+type PivotRow = { label: string; value: number; letter: string; n?: number };
 
 /**
  * One value per answer: a single stub row spreads its banner columns; several
@@ -733,6 +782,7 @@ function pivotBannerSeries(
         label: item.name,
         value: item.value,
         letter: item.letter?.trim() || '',
+        ...(typeof item.n === 'number' && Number.isFinite(item.n) ? { n: item.n } : {}),
       })),
     };
   }
@@ -747,7 +797,12 @@ function pivotBannerSeries(
     rows: series.map(row => {
       const cell = row.values.find(item => item.name === prefer) ??
         row.values[0] ?? { name: '', value: 0 };
-      return { label: row.label, value: cell.value, letter: cell.letter?.trim() || '' };
+      return {
+        label: row.label,
+        value: cell.value,
+        letter: cell.letter?.trim() || '',
+        ...(typeof cell.n === 'number' && Number.isFinite(cell.n) ? { n: cell.n } : {}),
+      };
     }),
   };
 }
@@ -786,12 +841,14 @@ export function chartFromBannerSeries(
     const seriesName = pivot.seriesName;
     if (kind === 'funnel') {
       const letters = rows.map(row => row.letter);
+      const counts = seriesCounts(rows);
       return {
         kind: 'funnel',
         title,
         stages: rows.map(row => row.label),
         values: rows.map(row => row.value),
         ...(letters.some(Boolean) ? { letters } : {}),
+        ...(counts ? { counts } : {}),
         data_labels: true,
         ...(significance_note ? { significance_note } : {}),
       };
@@ -830,28 +887,28 @@ export function chartFromBannerSeries(
         row.values,
         row.values.map(item => item.name)
       );
+      const counts = seriesCounts(row.values);
       return {
         kind: pieKind,
         title,
         categories: row.values.map(item => item.name),
         values: row.values.map(item => item.value),
         ...(letters ? { letters } : {}),
+        ...(counts ? { counts } : {}),
         ...(significance_note ? { significance_note } : {}),
       };
     }
     const column = series[0]?.values[0]?.name;
-    const letters = series.map(row => {
-      const cell = row.values.find(item => item.name === column) ?? row.values[0];
-      return cell?.letter?.trim() || '';
-    });
+    const cells = series.map(row => row.values.find(item => item.name === column) ?? row.values[0]);
+    const letters = cells.map(cell => cell?.letter?.trim() || '');
+    const counts = seriesCounts(cells.map(cell => ({ n: cell?.n })));
     return {
       kind: pieKind,
       title,
       categories: series.map(row => row.label),
-      values: series.map(
-        row => row.values.find(item => item.name === column)?.value ?? row.values[0]?.value ?? 0
-      ),
+      values: cells.map(cell => cell?.value ?? 0),
       ...(letters.some(Boolean) ? { letters } : {}),
+      ...(counts ? { counts } : {}),
       ...(significance_note ? { significance_note } : {}),
     };
   }
@@ -873,6 +930,62 @@ export function chartFromBannerSeries(
       ),
       ...(letters.some(row => row.some(Boolean)) ? { letters } : {}),
       data_labels: true,
+      ...(significance_note ? { significance_note } : {}),
+    };
+  }
+
+  if (kind === 'word_cloud') {
+    // Same pivot as pie / funnel: themes (or a single row's groups) become words.
+    const pivot = pivotBannerSeries(series, opts?.valueColumn, y_label);
+    return {
+      kind: 'word_cloud',
+      title,
+      words: pivot.rows.map(row => ({
+        label: row.label,
+        value: row.value,
+        ...(typeof row.n === 'number' && Number.isFinite(row.n) ? { n: row.n } : {}),
+        ...(row.letter ? { letter: row.letter } : {}),
+      })),
+      ...(significance_note ? { significance_note } : {}),
+    };
+  }
+
+  if (kind === 'diverging') {
+    const categories = series[0]!.values.map(item => item.name);
+    const answerLabels = series.map(row => row.label);
+    const sides = assignLikertSides(answerLabels);
+    if (!sides) return null;
+    const totals = categories.map(name =>
+      series.reduce(
+        (sum, row) => sum + Math.abs(row.values.find(item => item.name === name)?.value ?? 0),
+        0
+      )
+    );
+    const chartSeries = series.map(row => {
+      const scaled = categories.map((name, gi) => {
+        const raw = Math.abs(row.values.find(item => item.name === name)?.value ?? 0);
+        const total = totals[gi] || 0;
+        return total > 0 ? (raw / total) * 100 : 0;
+      });
+      const values = signDivergingValues(
+        categories.map(() => row.label),
+        scaled,
+        sides
+      );
+      const letters = seriesLetters(row.values, categories);
+      return {
+        name: row.label,
+        values,
+        ...(letters ? { letters } : {}),
+      };
+    });
+    return {
+      kind: 'bar_diverging',
+      title,
+      x_label: 'Percent',
+      y_label: opts?.axisLabel?.trim() || '',
+      categories,
+      series: chartSeries,
       ...(significance_note ? { significance_note } : {}),
     };
   }
@@ -1014,7 +1127,7 @@ export function styleBannerChart(
       const mode: BannerChartSort = fills?.length && sort === 'table' ? 'desc' : sort;
       const columns = next.series as { values: number[] }[];
       const totals = next.categories.map((_, index) =>
-        columns.reduce((sum, ser) => sum + (ser.values[index] ?? 0), 0)
+        columns.reduce((sum, ser) => sum + Math.abs(ser.values[index] ?? 0), 0)
       );
       if (mode !== 'table') {
         const order = sortOrder(totals, mode);
@@ -1038,6 +1151,7 @@ export function styleBannerChart(
           categories: reorder(next.categories, order) ?? [],
           values: reorder(next.values, order) ?? [],
           ...(next.letters ? { letters: reorder(next.letters, order) } : {}),
+          ...(next.counts ? { counts: reorder(next.counts, order) } : {}),
         };
       }
     } else if (next.kind === 'funnel') {
@@ -1048,6 +1162,7 @@ export function styleBannerChart(
           stages: reorder(next.stages, order) ?? [],
           values: reorder(next.values, order) ?? [],
           ...(next.letters ? { letters: reorder(next.letters, order) } : {}),
+          ...(next.counts ? { counts: reorder(next.counts, order) } : {}),
         };
       }
     } else if (next.kind === 'heatmap') {
@@ -1061,11 +1176,28 @@ export function styleBannerChart(
           ...(next.letters ? { letters: reorder(next.letters, order) } : {}),
         };
       }
+    } else if (next.kind === 'word_cloud') {
+      if (sort !== 'table') {
+        const order = sortOrder(
+          next.words.map(word => word.value),
+          sort
+        );
+        next = {
+          ...next,
+          words: reorder(next.words, order) ?? [],
+        };
+      }
     }
   }
 
   if (style.dataLabels !== undefined)
     next = { ...next, data_labels: style.dataLabels } as typeof next;
+  if (style.labelPosition !== undefined)
+    next = { ...next, data_label_position: style.labelPosition } as typeof next;
+  if (style.labelDecimals !== undefined)
+    next = { ...next, data_label_decimals: style.labelDecimals } as typeof next;
+  if (style.annotation !== undefined)
+    next = { ...next, annotation: style.annotation.trim() } as typeof next;
   if (style.legend === false) next = { ...next, show_legend: false } as typeof next;
   if (style.title !== undefined) next = { ...next, title: style.title.trim() } as typeof next;
   if (
@@ -1076,7 +1208,7 @@ export function styleBannerChart(
     const answers = style.answersTitle !== undefined ? style.answersTitle.trim() : current.answers;
     const values = style.valuesTitle !== undefined ? style.valuesTitle.trim() : current.values;
     next =
-      next.kind === 'bar_horizontal'
+      next.kind === 'bar_horizontal' || next.kind === 'bar_diverging'
         ? ({ ...next, x_label: values, y_label: answers } as typeof next)
         : ({ ...next, x_label: answers, y_label: values } as typeof next);
   }

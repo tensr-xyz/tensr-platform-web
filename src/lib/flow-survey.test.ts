@@ -524,6 +524,124 @@ describe('flow survey grid', () => {
     });
   });
 
+  it.each([
+    {
+      name: 'satisfaction answers under Total',
+      banner_columns: [{ id: 'total', label: 'Total' }],
+      rows: [
+        {
+          id: 'sat',
+          label: 'Satisfied',
+          kind: 'value',
+          cells: [{ banner_id: 'total', percent: 45.2, unweighted_n: 91 }],
+        },
+        {
+          id: 'neu',
+          label: 'Neutral',
+          kind: 'value',
+          cells: [{ banner_id: 'total', percent: 30, unweighted_n: 60 }],
+        },
+        {
+          id: 'dis',
+          label: 'Dissatisfied',
+          kind: 'value',
+          cells: [{ banner_id: 'total', percent: 24.8, unweighted_n: 49 }],
+        },
+      ],
+      pieCategories: ['Satisfied', 'Neutral', 'Dissatisfied'],
+      pieValues: [45.2, 30, 24.8],
+      pieCounts: [91, 60, 49],
+      funnelStages: ['Satisfied', 'Neutral', 'Dissatisfied'],
+    },
+    {
+      name: 'visit frequency under a named column',
+      banner_columns: [{ id: 'aud', label: 'region=North' }],
+      rows: [
+        {
+          id: 'w',
+          label: 'Weekly',
+          kind: 'value',
+          cells: [{ banner_id: 'aud', percent: 12.5, unweighted_n: 25 }],
+        },
+        {
+          id: 'm',
+          label: 'Monthly',
+          kind: 'value',
+          cells: [{ banner_id: 'aud', percent: 37.5, weighted_n: 75.2 }],
+        },
+        {
+          id: 'r',
+          label: 'Rarely',
+          kind: 'value',
+          cells: [{ banner_id: 'aud', percent: 50, unweighted_n: 100 }],
+        },
+      ],
+      pieCategories: ['Weekly', 'Monthly', 'Rarely'],
+      pieValues: [12.5, 37.5, 50],
+      pieCounts: [25, 75.2, 100],
+      funnelStages: ['Weekly', 'Monthly', 'Rarely'],
+    },
+    {
+      name: 'single stub row pie of banner columns',
+      banner_columns: [
+        { id: 'east', label: 'region=East' },
+        { id: 'west', label: 'region=West' },
+      ],
+      rows: [
+        {
+          id: 'yes',
+          label: 'Yes',
+          kind: 'value',
+          cells: [
+            { banner_id: 'east', percent: 71.1, unweighted_n: 1422 },
+            { banner_id: 'west', percent: 18.9, unweighted_n: 378 },
+          ],
+        },
+      ],
+      pieCategories: ['East', 'West'],
+      pieValues: [71.1, 18.9],
+      pieCounts: [1422, 378],
+      funnelStages: ['East', 'West'],
+      singleRowPie: true,
+    },
+  ])(
+    'carries cell counts onto pie, donut and funnel charts ($name)',
+    ({ banner_columns, rows, pieCategories, pieValues, pieCounts, funnelStages, singleRowPie }) => {
+      const book = { banner_columns, rows };
+      const series = chartSeriesFromBook(book);
+      expect(series.flatMap(row => row.values.map(cell => cell.n))).toEqual(
+        expect.arrayContaining(pieCounts)
+      );
+
+      const pieSource = singleRowPie ? [series[0]!] : series;
+      for (const kind of ['pie', 'donut'] as const) {
+        const chart = chartFromBannerSeries(pieSource, kind);
+        expect(chart).toMatchObject({
+          kind,
+          categories: pieCategories,
+          values: pieValues,
+          counts: pieCounts,
+        });
+      }
+
+      const funnel = chartFromBannerSeries(pieSource, 'funnel');
+      expect(funnel).toMatchObject({
+        kind: 'funnel',
+        stages: funnelStages,
+        values: pieValues,
+        counts: pieCounts,
+      });
+
+      const sorted = styleBannerChart(chartFromBannerSeries(pieSource, 'pie'), { sort: 'desc' });
+      if (!sorted || sorted.kind !== 'pie') throw new Error('expected pie');
+      const order = [...pieValues]
+        .map((value, index) => ({ value, index }))
+        .sort((a, b) => b.value - a.value)
+        .map(item => item.index);
+      expect(sorted.counts).toEqual(order.map(index => pieCounts[index]));
+    }
+  );
+
   it('carries the same column letters onto bar, stacked, horizontal, line, area, pie and donut charts', () => {
     const book = {
       significance_display: 'letters',
@@ -730,6 +848,81 @@ describe('banner chart families, styling and small multiples', () => {
   );
 
   it.each(shapes)(
+    'keeps every table cell on stacked bar, 100% stacked and stacked area ($name)',
+    ({ series }) => {
+      const expectedCats = series[0]!.values.map(item => item.name);
+      const expectedSeries = series.map(row => ({
+        name: row.label,
+        values: expectedCats.map(name => row.values.find(item => item.name === name)?.value ?? 0),
+      }));
+      for (const [kind, chartKind] of [
+        ['stacked', 'bar_stacked'],
+        ['stacked_100', 'bar_stacked_100'],
+        ['area_stacked', 'area_stacked'],
+      ] as const) {
+        const chart = chartFromBannerSeries(series, kind);
+        expect(chart).toMatchObject({
+          kind: chartKind,
+          categories: expectedCats,
+          series: expectedSeries,
+        });
+        if (kind === 'stacked_100') expect(chart).toMatchObject({ y_label: 'Percent' });
+      }
+    }
+  );
+
+  it.each([
+    {
+      name: 'agree / disagree words',
+      series: make(
+        ['Strongly disagree', 'Disagree', 'Neither', 'Agree', 'Strongly agree'],
+        ['North', 'South'],
+        (r, c) => [12, 18, 10, 30, 30][r]! + c * 2
+      ),
+      negNames: ['Strongly disagree', 'Disagree'],
+      posNames: ['Neither', 'Agree', 'Strongly agree'],
+    },
+    {
+      name: 'satisfaction words',
+      series: make(
+        ['Very dissatisfied', 'Dissatisfied', 'Neutral', 'Satisfied', 'Very satisfied'],
+        ['Under 35', '35-54', '55+'],
+        (r, c) => 8 + r * 5 + c * 3
+      ),
+      negNames: ['Very dissatisfied', 'Dissatisfied'],
+      posNames: ['Neutral', 'Satisfied', 'Very satisfied'],
+    },
+    {
+      name: 'ordered numeric codes',
+      series: make(['1', '2', '3', '4', '5'], ['Wave A', 'Wave B'], (r, c) => 10 + r * 4 + c),
+      negNames: ['1', '2'],
+      posNames: ['3', '4', '5'],
+    },
+  ])(
+    'builds a Likert diverging stack that keeps column totals at 100% ($name)',
+    ({ series, negNames, posNames }) => {
+      const chart = chartFromBannerSeries(series, 'diverging');
+      expect(chart?.kind).toBe('bar_diverging');
+      if (!chart || chart.kind !== 'bar_diverging') return;
+      expect(chart.categories).toEqual(series[0]!.values.map(item => item.name));
+      expect(chart.series.map(row => row.name)).toEqual(series.map(row => row.label));
+      chart.categories.forEach((_, gi) => {
+        const signed = chart.series.map(row => row.values[gi] ?? 0);
+        const absTotal = signed.reduce((sum, value) => sum + Math.abs(value), 0);
+        expect(absTotal).toBeCloseTo(100, 5);
+        for (const name of negNames) {
+          const row = chart.series.find(item => item.name === name)!;
+          expect(row.values[gi]!).toBeLessThanOrEqual(0);
+        }
+        for (const name of posNames) {
+          const row = chart.series.find(item => item.name === name)!;
+          expect(row.values[gi]!).toBeGreaterThanOrEqual(0);
+        }
+      });
+    }
+  );
+
+  it.each(shapes)(
     'builds a heatmap with one row per answer and one column per group ($name)',
     ({ series }) => {
       const chart = chartFromBannerSeries(series, 'heatmap');
@@ -746,6 +939,49 @@ describe('banner chart families, styling and small multiples', () => {
     }
   );
 
+  it.each([
+    {
+      name: '3x3 letters on diagonal',
+      series: make(
+        ['Low', 'Mid', 'High'],
+        ['North', 'Central', 'South'],
+        (r, c) => 12 + r * 14 + c * 5,
+        (r, c) => (r === c ? String.fromCharCode(65 + c) : '')
+      ),
+    },
+    {
+      name: '4x2 weighted-style sparse letters',
+      series: make(
+        ['Never', 'Rarely', 'Often', 'Always'],
+        ['Wave 1', 'Wave 2'],
+        (r, c) => 5 + r * 9 + c * 2,
+        (r, c) => (r === 3 && c === 1 ? 'A' : r === 0 && c === 0 ? 'B' : '')
+      ),
+    },
+    {
+      name: '2x5 one lettered cell',
+      series: make(
+        ['Aware', 'Tried'],
+        ['Brand A', 'Brand B', 'Brand C', 'Brand D', 'Brand E'],
+        (r, c) => 70 - c * 8 - r * 5,
+        (r, c) => (r === 0 && c === 3 ? 'CE' : '')
+      ),
+    },
+  ])('keeps every crosstab cell and its letters on a heatmap payload ($name)', ({ series }) => {
+    const chart = chartFromBannerSeries(series, 'heatmap');
+    expect(chart?.kind).toBe('heatmap');
+    if (chart?.kind !== 'heatmap') return;
+    expect(chart.rows).toEqual(series.map(row => row.label));
+    expect(chart.columns).toEqual(series[0]!.values.map(item => item.name));
+    series.forEach((row, r) => {
+      row.values.forEach((cell, c) => {
+        expect(chart.values[r]![c]).toBe(cell.value);
+        expect(chart.letters?.[r]?.[c] || '').toBe(cell.letter || '');
+      });
+    });
+    expect(chart.letters?.flat().some(Boolean)).toBe(true);
+  });
+
   it.each(shapes)(
     'keeps funnel stages in table order and never sorts them ($name)',
     ({ series }) => {
@@ -756,6 +992,65 @@ describe('banner chart families, styling and small multiples', () => {
       expect(chart.stages).toHaveLength(chart.values.length);
     }
   );
+
+  it.each([
+    {
+      name: 'coded themes with Total column',
+      series: make(
+        ['Taste', 'Staff', 'Price', 'Queue'],
+        ['Total'],
+        (r, _c) => [42, 28, 19, 11][r]!
+      ),
+    },
+    {
+      name: 'open-end phrases with n',
+      series: [
+        {
+          label: 'Friendly barista',
+          values: [{ name: 'Mentions', value: 31.2, n: 156 }],
+        },
+        {
+          label: 'Too expensive',
+          values: [{ name: 'Mentions', value: 22.5, n: 112 }],
+        },
+        {
+          label: 'Slow service',
+          values: [{ name: 'Mentions', value: 18.1, n: 90 }],
+        },
+        {
+          label: 'Great atmosphere',
+          values: [{ name: 'Mentions', value: 14.4, n: 72 }],
+        },
+        {
+          label: 'Inconsistent quality',
+          values: [{ name: 'Mentions', value: 9.8, n: 49 }],
+        },
+      ],
+    },
+    {
+      name: 'single theme row spread across groups',
+      series: make(['Mention share'], ['Brand A', 'Brand B', 'Brand C'], (_r, c) => 55 - c * 12),
+    },
+  ])('keeps every theme and its value on a word cloud payload ($name)', ({ series }) => {
+    const chart = chartFromBannerSeries(series, 'word_cloud');
+    expect(chart?.kind).toBe('word_cloud');
+    if (chart?.kind !== 'word_cloud') return;
+    if (series.length === 1 && (series[0]?.values.length ?? 0) > 1) {
+      expect(chart.words.map(word => word.label)).toEqual(series[0]!.values.map(item => item.name));
+      expect(chart.words.map(word => word.value)).toEqual(
+        series[0]!.values.map(item => item.value)
+      );
+    } else {
+      expect(chart.words.map(word => word.label)).toEqual(series.map(row => row.label));
+      series.forEach((row, index) => {
+        expect(chart.words[index]!.value).toBe(row.values[0]!.value);
+        if (typeof row.values[0]!.n === 'number') {
+          expect(chart.words[index]!.n).toBe(row.values[0]!.n);
+        }
+      });
+    }
+    expect(chart.words.every(word => word.label.trim().length > 0)).toBe(true);
+  });
 
   it('spreads a single row across its groups for a funnel', () => {
     const chart = chartFromBannerSeries(
@@ -863,6 +1158,53 @@ describe('banner chart families, styling and small multiples', () => {
     expect(styleBannerChart(null, { sort: 'desc' })).toBeNull();
   });
 
+  it.each([
+    {
+      name: 'two-answer brand table',
+      rows: ['Alpha', 'Beta'],
+      cols: ['Total'],
+      kind: 'bar' as const,
+      position: 'outside' as const,
+      decimals: 1 as const,
+      note: 'Alpha leads this wave.',
+    },
+    {
+      name: 'likert by region',
+      rows: ['Dissatisfied', 'Neutral', 'Satisfied'],
+      cols: ['North', 'South'],
+      kind: 'horizontal' as const,
+      position: 'inside' as const,
+      decimals: 0 as const,
+      note: 'Column %.',
+    },
+    {
+      name: 'funnel stages',
+      rows: ['Aware', 'Consider', 'Choose'],
+      cols: ['All'],
+      kind: 'funnel' as const,
+      position: 'centre' as const,
+      decimals: 2 as const,
+      note: 'Keep stage order.',
+    },
+  ])(
+    'keeps label position, decimals and annotation on $name',
+    ({ rows, cols, kind, position, decimals, note }) => {
+      const series = make(rows, cols, (r, c) => (r + 1) * (c + 2) * 7);
+      const styled = styleBannerChart(chartFromBannerSeries(series, kind), {
+        dataLabels: true,
+        labelPosition: position,
+        labelDecimals: decimals,
+        annotation: note,
+      });
+      expect(styled).toMatchObject({
+        data_labels: true,
+        data_label_position: position,
+        data_label_decimals: decimals,
+        annotation: note,
+      });
+    }
+  );
+
   it('splits a table into one panel per group, each plotting the answers', () => {
     for (const [rows, cols] of [
       [
@@ -887,9 +1229,9 @@ describe('banner chart families, styling and small multiples', () => {
       const panels = smallMultipleSeries(series);
       expect(panels.map(panel => panel.label)).toEqual(cols);
       for (const [index, panel] of panels.entries()) {
-        expect(panel.series).toHaveLength(1);
-        expect(panel.series[0]!.values.map(item => item.name)).toEqual(rows);
-        expect(panel.series[0]!.values.map(item => item.value)).toEqual(
+        expect(panel.series.map(row => row.label)).toEqual(rows);
+        expect(panel.series.map(row => row.values[0]!.name)).toEqual(rows.map(() => cols[index]!));
+        expect(panel.series.map(row => row.values[0]!.value)).toEqual(
           rows.map((_, r) => r * 10 + index)
         );
       }
@@ -899,6 +1241,60 @@ describe('banner chart families, styling and small multiples', () => {
       expect(bars && 'categories' in bars ? bars.categories : []).toEqual(rows);
     }
   });
+
+  it.each([
+    {
+      name: 'satisfaction × region',
+      rows: ['Dissatisfied', 'Neutral', 'Satisfied'],
+      cols: ['London', 'Manchester', 'Leeds'],
+      cell: (r: number, c: number) => 12 + r * 9 + c * 4,
+    },
+    {
+      name: 'yes/no × age',
+      rows: ['Yes', 'No'],
+      cols: ['Under 35', '35 to 54', '55+'],
+      cell: (r: number, c: number) => 40 - r * 18 + c * 3,
+    },
+    {
+      name: 'brand × wave',
+      rows: ['Brew & Co', 'Bean Street', 'Daily Grind', 'Other'],
+      cols: ['W1', 'W2', 'W3', 'W4'],
+      cell: (r: number, c: number) => 55 - r * 8 + c * 2,
+    },
+  ])(
+    'builds bar, column and line small multiples that keep every cell ($name)',
+    ({ rows, cols, cell }) => {
+      const series = rows.map((label, r) => ({
+        label,
+        values: cols.map((name, c) => ({
+          name,
+          value: cell(r, c),
+          n: 80 + r * 7 + c,
+          ...(r === 0 && c === 1 ? { letter: 'B' } : {}),
+        })),
+      }));
+      const panels = smallMultipleSeries(series);
+      expect(panels).toHaveLength(cols.length);
+      for (const kind of ['bar', 'horizontal', 'line'] as const) {
+        for (const [index, panel] of panels.entries()) {
+          const chart = chartFromBannerSeries(panel.series, kind, { title: panel.label });
+          expect(chart).not.toBeNull();
+          expect(chart?.title).toBe(cols[index]);
+          if (!chart || !('categories' in chart) || !('series' in chart)) {
+            throw new Error(`expected axis chart for ${kind}`);
+          }
+          expect(chart.categories).toEqual(rows);
+          expect(chart.series).toHaveLength(1);
+          expect(chart.series[0]!.values).toEqual(rows.map((_, r) => cell(r, index)));
+          if (kind === 'bar') expect(chart.kind).toBe('bar_grouped');
+          if (kind === 'horizontal') expect(chart.kind).toBe('bar_horizontal');
+          if (kind === 'line') expect(chart.kind).toBe('line');
+        }
+      }
+      expect(panels[1]!.series[0]!.values[0]!.letter).toBe('B');
+      expect(panels[0]!.series[1]!.values[0]!.n).toBe(80 + 7);
+    }
+  );
 
   it('offers no small multiples when there is nothing to split', () => {
     expect(smallMultipleSeries([])).toEqual([]);
@@ -1120,7 +1516,7 @@ describe('chart text styling', () => {
   });
 
   it.each(shapes)('has no axis titles on pies, funnels and heatmaps ($name)', ({ series }) => {
-    for (const kind of ['pie', 'donut', 'funnel', 'heatmap'] as const) {
+    for (const kind of ['pie', 'donut', 'funnel', 'heatmap', 'word_cloud'] as const) {
       const base = chartFromBannerSeries(series, kind, { title: 'Original' });
       expect(chartAxisTitles(base)).toBeNull();
       const styled = styleBannerChart(base, { title: 'New', answersTitle: 'x', valuesTitle: 'y' });

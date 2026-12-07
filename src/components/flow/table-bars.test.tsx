@@ -354,6 +354,9 @@ describe('TableBars hover text on slices, stages and long labels', () => {
       node => node.textContent || ''
     );
 
+  const withCounts = (rows: [string, number, number][], column = 'Total'): BannerChartSeries[] =>
+    rows.map(([label, value, n]) => ({ label, values: [{ name: column, value, n }] }));
+
   it.each([
     [
       'Pie',
@@ -385,6 +388,45 @@ describe('TableBars hover text on slices, stages and long labels', () => {
     const found = tips(container);
     for (const [label, value] of rows) {
       expect(found).toContain(`${label}: ${value}%`);
+    }
+  });
+
+  it.each([
+    [
+      'Pie',
+      [
+        ['Satisfied', 45.2, 91],
+        ['Neutral', 30, 60],
+        ['Dissatisfied', 24.8, 49],
+      ] as [string, number, number][],
+    ],
+    [
+      'Donut',
+      [
+        ['Weekly', 12.5, 25],
+        ['Monthly', 37.5, 75],
+        ['Rarely', 50, 100],
+      ] as [string, number, number][],
+    ],
+    [
+      'Pie',
+      [
+        ['Brand A', 71.1, 1422],
+        ['Brand B', 18.9, 378],
+      ] as [string, number, number][],
+      'Audience',
+    ],
+  ])('shows label, percent and n on every %s slice hover', (kind, rows, column = 'Total') => {
+    const { container } = render(<TableBars series={withCounts(rows, column)} />);
+    pick(kind);
+    const found = tips(container);
+    for (const [label, value, n] of rows) {
+      const pct =
+        Math.abs(value - Math.round(value)) < 0.05
+          ? `${Math.round(value)}%`
+          : `${value.toFixed(1)}%`;
+      const expected = `${label}: ${pct} · n ${n.toLocaleString('en-GB')}`;
+      expect(found).toContain(expected);
     }
   });
 
@@ -429,6 +471,44 @@ describe('TableBars hover text on slices, stages and long labels', () => {
   );
 
   it.each([
+    [
+      [
+        ['Aware', 80, 400],
+        ['Consider', 50, 250],
+        ['Buy', 20, 100],
+      ] as [string, number, number][],
+      ['Consider', '62.5%'],
+    ],
+    [
+      [
+        ['Opened', 100, 1000],
+        ['Clicked', 40, 400],
+      ] as [string, number, number][],
+      ['Clicked', '40%'],
+    ],
+    [
+      [
+        ['Stage A', 90, 9],
+        ['Stage B', 45, 4],
+        ['Stage C', 15, 1],
+        ['Stage D', 5, 0],
+      ] as [string, number, number][],
+      ['Stage C', '33.3%'],
+    ],
+  ])('shows label, percent and n on every funnel stage hover', (rows, [stage, rate]) => {
+    const { container } = render(<TableBars series={withCounts(rows)} />);
+    pick('Funnel');
+    const found = tips(container);
+    for (const [label, value, n] of rows) {
+      const expected = `${label}: ${value}% · n ${n.toLocaleString('en-GB')}`;
+      expect(found.some(text => text.startsWith(expected))).toBe(true);
+    }
+    expect(
+      found.some(text => text.startsWith(`${stage}:`) && text.includes(`${rate} of the step`))
+    ).toBe(true);
+  });
+
+  it.each([
     ['A very long answer label that cannot fit on the axis of a small chart'],
     ['Strongly agree with the statement about the brand being good value for money'],
     ['Somewhat dissatisfied with the delivery speed, packaging and the returns process'],
@@ -468,5 +548,246 @@ describe('TableBars hover text on slices, stages and long labels', () => {
     );
     expect(labels.length).toBeGreaterThan(0);
     expect(labels.every(node => !node.querySelector('title'))).toBe(true);
+  });
+
+  it.each([
+    {
+      name: 'coded themes',
+      rows: [
+        ['Taste', 41],
+        ['Staff', 27],
+        ['Price', 18],
+        ['Queue', 9],
+      ] as [string, number][],
+    },
+    {
+      name: 'open-end phrases',
+      rows: [
+        ['Friendly barista', 33],
+        ['Too expensive', 21],
+        ['Slow service', 14],
+      ] as [string, number][],
+    },
+    {
+      name: 'short labels',
+      rows: [
+        ['Clean', 12],
+        ['Noisy', 8],
+        ['Cosy', 22],
+        ['Busy', 11],
+        ['Bright', 17],
+      ] as [string, number][],
+    },
+  ])('shows a Word cloud with every theme label ($name)', ({ rows }) => {
+    const { container } = render(<TableBars series={single(rows)} />);
+    pick('Word cloud');
+    expect(container.querySelector('[data-chart-kind="word_cloud"]')).toBeTruthy();
+    const marks = Array.from(container.querySelectorAll('[data-word-cloud-word]'));
+    expect(marks).toHaveLength(rows.length);
+    const labels = marks.map(node => node.getAttribute('data-word-label') || '');
+    for (const [label] of rows) {
+      expect(labels).toContain(label);
+    }
+    const found = tips(container);
+    for (const [label, value] of rows) {
+      expect(found.some(text => text.startsWith(`${label}: ${value}%`))).toBe(true);
+    }
+  });
+});
+
+describe('TableBars small multiples', () => {
+  const shapes: { name: string; series: BannerChartSeries[]; groups: string[] }[] = [
+    {
+      name: 'satisfaction × region',
+      groups: ['London', 'Manchester', 'Leeds'],
+      series: banner(
+        [
+          ['Dissatisfied', [18, 22, 15]],
+          ['Neutral', [24, 20, 28]],
+          ['Satisfied', [58, 58, 57]],
+        ],
+        ['London', 'Manchester', 'Leeds']
+      ),
+    },
+    {
+      name: 'yes/no × age',
+      groups: ['Under 35', '35 to 54', '55+'],
+      series: banner(
+        [
+          ['Yes', [44, 38, 31]],
+          ['No', [56, 62, 69]],
+        ],
+        ['Under 35', '35 to 54', '55+']
+      ),
+    },
+    {
+      name: 'brand × wave',
+      groups: ['W1', 'W2', 'W3', 'W4'],
+      series: banner(
+        [
+          ['Brew & Co', [71, 68, 65, 62]],
+          ['Bean Street', [58, 55, 52, 49]],
+          ['Daily Grind', [42, 45, 47, 50]],
+          ['Other', [20, 22, 24, 26]],
+        ],
+        ['W1', 'W2', 'W3', 'W4']
+      ),
+    },
+  ];
+
+  it.each(shapes)(
+    'shows one panel per banner column for bar, column and line ($name)',
+    ({ series, groups }) => {
+      for (const kind of ['Bar', 'Horizontal', 'Line'] as const) {
+        const { container, unmount } = render(<TableBars series={series} />);
+        pick(kind);
+        pick('Small multiples');
+        const grid = container.querySelector('[data-small-multiples]');
+        expect(grid).not.toBeNull();
+        expect(grid?.getAttribute('data-small-multiples')).toBe(String(groups.length));
+        const charts = Array.from(container.querySelectorAll('svg[data-chart-kind]'));
+        expect(charts).toHaveLength(groups.length);
+        const titles = charts.flatMap(svg =>
+          Array.from(svg.querySelectorAll('text')).map(node => node.textContent || '')
+        );
+        for (const group of groups) {
+          expect(titles.some(text => text.includes(group))).toBe(true);
+        }
+        unmount();
+      }
+    }
+  );
+
+  it('keeps Small multiples off until there are two rows and two groups', () => {
+    const { rerender } = render(
+      <TableBars series={banner([['Only', [10, 20]]], ['East', 'West'])} />
+    );
+    expect(screen.getByRole('button', { name: 'Small multiples' })).toBeDisabled();
+    rerender(
+      <TableBars
+        series={banner(
+          [
+            ['A', [10]],
+            ['B', [20]],
+          ],
+          ['Only']
+        )}
+      />
+    );
+    expect(screen.getByRole('button', { name: 'Small multiples' })).toBeDisabled();
+    rerender(
+      <TableBars
+        series={banner(
+          [
+            ['A', [10, 20]],
+            ['B', [30, 40]],
+          ],
+          ['East', 'West']
+        )}
+      />
+    );
+    const toggle = screen.getByRole('button', { name: 'Small multiples' });
+    expect(toggle).not.toBeDisabled();
+    pick('Small multiples');
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('TableBars data labels and annotations persist', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  const cases = [
+    {
+      key: 'run-north',
+      series: single([
+        ['North', 41.2],
+        ['South', 33.8],
+      ]),
+      note: 'North is ahead.',
+      labelDecimals: 2 as const,
+      labelPosition: 'inside' as const,
+      positionLabel: 'Inside',
+    },
+    {
+      key: 'table:likert-1',
+      series: single([
+        ['Disagree', 12],
+        ['Neutral', 20],
+        ['Agree', 68],
+      ]),
+      note: 'Most agree.',
+      labelDecimals: 0 as const,
+      labelPosition: 'centre' as const,
+      positionLabel: 'Centre',
+    },
+    {
+      key: 'run-funnel-aware',
+      series: single([
+        ['Aware', 80.55],
+        ['Tried', 44.1],
+        ['Buy', 18.2],
+      ]),
+      note: 'Funnel note.',
+      labelDecimals: 1 as const,
+      labelPosition: 'outside' as const,
+      positionLabel: 'Outside',
+    },
+  ];
+
+  it.each(cases)(
+    'restores data labels, position, decimals and annotation after remount ($key)',
+    async ({ key, series, note, labelDecimals, labelPosition, positionLabel }) => {
+      const { saveChartViewSettings } = await import('@/lib/chart-view-settings');
+      saveChartViewSettings(key, {
+        dataLabels: true,
+        labelPosition,
+        labelDecimals,
+        annotation: note,
+      });
+      const { container, unmount } = render(<TableBars series={series} settingsKey={key} />);
+      expect(await screen.findByDisplayValue(note)).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Data labels' })).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      );
+      expect(screen.getByRole('combobox', { name: 'Data label position' }).textContent).toContain(
+        positionLabel
+      );
+      expect(screen.getByRole('combobox', { name: 'Data label decimals' }).textContent).toContain(
+        String(labelDecimals)
+      );
+      expect(container.querySelector('[data-chart-annotation]')?.textContent).toBe(note);
+      expect(
+        container.querySelector('svg[data-chart-kind]')?.getAttribute('data-label-decimals')
+      ).toBe(String(labelDecimals));
+      unmount();
+    }
+  );
+
+  it('writes annotation and data-label choices so a later mount can reload them', async () => {
+    const key = 'run-write-back';
+    const series = single([
+      ['One', 25],
+      ['Two', 75],
+    ]);
+    const { container, unmount } = render(<TableBars series={series} settingsKey={key} />);
+    pick('Data labels');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Chart annotation' }), {
+      target: { value: 'Saved for the next visit.' },
+    });
+    expect(container.querySelector('[data-chart-annotation]')?.textContent).toBe(
+      'Saved for the next visit.'
+    );
+    await screen.findByDisplayValue('Saved for the next visit.');
+    unmount();
+    const { loadChartViewSettings } = await import('@/lib/chart-view-settings');
+    expect(loadChartViewSettings(key)).toMatchObject({
+      dataLabels: true,
+      annotation: 'Saved for the next visit.',
+      labelPosition: 'outside',
+      labelDecimals: 1,
+    });
   });
 });

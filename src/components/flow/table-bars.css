@@ -1,0 +1,46 @@
+/* Small multiples grid for Tables chart view (TEN-146 C4). */
+.table-chart-multiples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+
+.table-chart-multiples > figure,
+.table-chart-multiples > .table-chart-panel {
+  flex: 1 1 220px;
+  min-width: 200px;
+  max-width: 100%;
+  margin: 0;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md, 10px);
+  padding: 8px 10px 4px;
+  background: var(--color-canvas);
+  box-sizing: border-box;
+}
+
+/* Data labels + annotation controls (TEN-146 C7). */
+.table-chart-annotation {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+  max-width: 520px;
+  font-size: 12px;
+  color: var(--color-muted);
+}
+
+.table-chart-annotation .flow-input {
+  flex: 1;
+  min-height: 56px;
+  height: auto;
+  width: 100%;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  padding: 8px 10px;
+  resize: vertical;
+  font: inherit;
+}

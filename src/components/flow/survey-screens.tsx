@@ -4063,6 +4063,13 @@ export function TablesBuilder({
                             title={title}
                             axisLabel={labelFor(stub)}
                             significanceNote={chartSignificanceNote(book)}
+                            settingsKey={
+                              book.run_id
+                                ? String(book.run_id)
+                                : specId
+                                  ? `table:${specId}`
+                                  : undefined
+                            }
                             highlightAnswer={
                               typeof book.highlight_answer === 'string'
                                 ? book.highlight_answer

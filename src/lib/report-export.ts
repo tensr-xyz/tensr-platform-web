@@ -291,9 +291,12 @@ function chartToHtmlSnippet(chart: NonNullable<AnalysisReport['chart']>): string
             const v = Number(chart.values[ri]?.[ci] ?? 0);
             const t = (v - lo) / span;
             const letter = String(chart.letters?.[ri]?.[ci] || '').trim();
+            const significant = Boolean(letter);
             const pct =
               Math.abs(v - Math.round(v)) < 0.05 ? `${Math.round(v)}%` : `${v.toFixed(1)}%`;
-            return `<td style="text-align:center;padding:6px 8px;font-size:12px;background:rgba(37,99,235,${(0.08 + 0.87 * t).toFixed(2)});color:${t > 0.55 ? '#fff' : '#18181b'}">${pct}${letter ? ` ${escHtml(letter)}` : ''}</td>`;
+            const ink = t > 0.55 ? '#fff' : significant ? '#1E6B58' : '#18181b';
+            const border = significant ? 'border:2px solid #1E6B58;' : '';
+            return `<td style="text-align:center;padding:6px 8px;font-size:12px;background:rgba(37,99,235,${(0.08 + 0.87 * t).toFixed(2)});color:${ink};${border}">${pct}${letter ? ` ${escHtml(letter)}` : ''}</td>`;
           })
           .join('');
         return `<tr><th style="text-align:right;font-size:12px;color:#64748b;padding:4px 8px">${escHtml(row)}</th>${cells}</tr>`;
@@ -302,11 +305,29 @@ function chartToHtmlSnippet(chart: NonNullable<AnalysisReport['chart']>): string
     return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600;margin-bottom:0.5rem">${title}</figcaption>
       <table style="border-collapse:collapse"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table></figure>`;
   }
+  if (chart.kind === 'word_cloud') {
+    const values = chart.words.map(word => Math.abs(Number(word.value) || 0));
+    const lo = values.length ? Math.min(...values) : 0;
+    const hi = values.length ? Math.max(...values) : 1;
+    const span = hi - lo || 1;
+    const spans = chart.words
+      .map(word => {
+        const v = Math.abs(Number(word.value) || 0);
+        const t = (v - lo) / span;
+        const size = Math.round(12 + t * 28);
+        const pct = Math.abs(v - Math.round(v)) < 0.05 ? `${Math.round(v)}%` : `${v.toFixed(1)}%`;
+        return `<span style="display:inline-block;margin:4px 8px;font-size:${size}px;font-weight:${t > 0.55 ? 700 : 500};color:#1E6B58" title="${escHtml(word.label)}: ${pct}">${escHtml(word.label)}</span>`;
+      })
+      .join('');
+    return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600;margin-bottom:0.5rem">${title}</figcaption>
+      <div style="text-align:center;line-height:1.6">${spans}</div></figure>`;
+  }
   if (
     chart.kind === 'bar_grouped' ||
     chart.kind === 'bar_stacked' ||
     chart.kind === 'bar_stacked_100' ||
     chart.kind === 'bar_horizontal' ||
+    chart.kind === 'bar_diverging' ||
     chart.kind === 'bar' ||
     chart.kind === 'line' ||
     chart.kind === 'area' ||

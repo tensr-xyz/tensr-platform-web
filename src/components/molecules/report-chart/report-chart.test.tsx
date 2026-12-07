@@ -874,6 +874,55 @@ describe('ReportChart palette kinds', () => {
     ).toBe(true);
   });
 
+  it.each([
+    {
+      name: 'agree scale',
+      categories: ['North', 'South'],
+      series: [
+        { name: 'Disagree', values: [-25, -18] },
+        { name: 'Neutral', values: [15, 20] },
+        { name: 'Agree', values: [60, 62] },
+      ],
+    },
+    {
+      name: 'satisfaction scale',
+      categories: ['Under 35', '55+'],
+      series: [
+        { name: 'Dissatisfied', values: [-30, -12] },
+        { name: 'Neutral', values: [20, 18] },
+        { name: 'Satisfied', values: [50, 70] },
+      ],
+    },
+    {
+      name: 'likelihood scale',
+      categories: ['Wave 1'],
+      series: [
+        { name: 'Unlikely', values: [-40] },
+        { name: 'Neither', values: [10] },
+        { name: 'Likely', values: [50] },
+      ],
+    },
+  ])('draws a diverging stack with a centre line for $name', ({ categories, series }) => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'bar_diverging',
+          title: 'Scale',
+          x_label: 'Percent',
+          y_label: '',
+          categories,
+          series,
+        }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="bar_diverging"]');
+    expect(svg).toBeTruthy();
+    expect(svg?.querySelector('[data-chart-zero]')).toBeTruthy();
+    expect(container.textContent).toContain(categories[0]);
+    expect(container.querySelector('[data-chart-legend="series"]')).toBeTruthy();
+  });
+
   it('draws horizontal bars with category labels on the left', () => {
     const { container } = render(
       <ReportChart
@@ -1064,6 +1113,100 @@ describe('ReportChart families and styling', () => {
   });
 
   it.each([
+    {
+      name: '3x3 diagonal',
+      rows: ['Low', 'Mid', 'High'],
+      columns: ['North', 'Central', 'South'],
+      values: [
+        [10, 20, 30],
+        [15, 40, 25],
+        [12, 22, 55],
+      ],
+      letters: [
+        ['A', '', ''],
+        ['', 'B', ''],
+        ['', '', 'C'],
+      ],
+      sigCount: 3,
+    },
+    {
+      name: '2x4 sparse',
+      rows: ['Yes', 'No'],
+      columns: ['Q1', 'Q2', 'Q3', 'Q4'],
+      values: [
+        [71, 58, 44, 31],
+        [29, 42, 56, 69],
+      ],
+      letters: [
+        ['', 'A', '', 'BD'],
+        ['', '', '', ''],
+      ],
+      sigCount: 2,
+    },
+    {
+      name: '4x2 single letter',
+      rows: ['Never', 'Rarely', 'Often', 'Always'],
+      columns: ['Men', 'Women'],
+      values: [
+        [8, 11],
+        [14, 18],
+        [33, 29],
+        [45, 42],
+      ],
+      letters: [
+        ['', ''],
+        ['', ''],
+        ['', ''],
+        ['B', ''],
+      ],
+      sigCount: 1,
+    },
+  ])(
+    'marks significant heatmap cells with a border and letter ($name)',
+    ({ rows, columns, values, letters, sigCount }) => {
+      const { container } = render(
+        <ReportChart
+          chart={{
+            kind: 'heatmap',
+            title: 'Sig grid',
+            x_label: '',
+            y_label: '',
+            rows,
+            columns,
+            values,
+            letters,
+            data_labels: true,
+            significance_note: 'Column proportions test at 95%.',
+          }}
+          density="comfortable"
+        />
+      );
+      const cells = Array.from(container.querySelectorAll('[data-heatmap-cell]'));
+      expect(cells).toHaveLength(rows.length * columns.length);
+      const marked = cells.filter(cell => cell.getAttribute('data-heatmap-sig') === 'on');
+      expect(marked).toHaveLength(sigCount);
+      for (const cell of marked) {
+        expect(Number(cell.getAttribute('stroke-width'))).toBeGreaterThan(0);
+        expect(cell.getAttribute('stroke')).not.toBe('none');
+      }
+      const plain = cells.filter(cell => cell.getAttribute('data-heatmap-sig') !== 'on');
+      for (const cell of plain) {
+        expect(Number(cell.getAttribute('stroke-width') || 0)).toBe(0);
+      }
+      expect(container.querySelectorAll('[data-chart-letter]')).toHaveLength(sigCount);
+      expect(
+        container.querySelector('[data-chart-kind="heatmap"]')?.getAttribute('data-significance')
+      ).toBe('on');
+      // Stronger shade for the largest value, weaker for the smallest (value colouring).
+      const opacities = cells.map(cell => Number(cell.getAttribute('fill-opacity')));
+      const flat = values.flat();
+      expect(opacities[flat.indexOf(Math.max(...flat))]).toBeGreaterThan(
+        opacities[flat.indexOf(Math.min(...flat))] ?? 0
+      );
+    }
+  );
+
+  it.each([
     { stages: ['Aware', 'Tried'], values: [80, 20] },
     { stages: ['a', 'b', 'c', 'd', 'e'], values: [100, 70, 40, 30, 5] },
     { stages: ['only'], values: [55] },
@@ -1087,6 +1230,72 @@ describe('ReportChart families and styling', () => {
       }
     }
   );
+
+  it.each([
+    {
+      name: 'coded themes',
+      words: [
+        { label: 'Taste', value: 41 },
+        { label: 'Staff', value: 27 },
+        { label: 'Price', value: 18 },
+        { label: 'Queue', value: 9 },
+      ],
+    },
+    {
+      name: 'open-end with n',
+      words: [
+        { label: 'Friendly barista', value: 33.5, n: 167 },
+        { label: 'Too expensive', value: 21.2, n: 106 },
+        { label: 'Slow service', value: 14.8, n: 74 },
+      ],
+    },
+    {
+      name: 'many short codes as labels',
+      words: [
+        { label: 'Clean', value: 12 },
+        { label: 'Noisy', value: 8 },
+        { label: 'Cosy', value: 22 },
+        { label: 'Dark', value: 5 },
+        { label: 'Bright', value: 17 },
+        { label: 'Busy', value: 11 },
+      ],
+    },
+  ])('draws one word-cloud label per theme sized by value ($name)', ({ words }) => {
+    const { container } = render(
+      <ReportChart chart={{ kind: 'word_cloud', title: 'Themes', words }} density="comfortable" />
+    );
+    expect(container.querySelector('[data-chart-kind="word_cloud"]')).toBeTruthy();
+    const marks = Array.from(container.querySelectorAll('[data-word-cloud-word]'));
+    expect(marks).toHaveLength(words.length);
+    const byLabel = Object.fromEntries(
+      marks.map(node => [
+        node.getAttribute('data-word-label') || '',
+        Number(node.getAttribute('data-word-value')),
+      ])
+    );
+    for (const word of words) {
+      expect(byLabel[word.label]).toBe(word.value);
+    }
+    const ranked = [...words].sort((a, b) => b.value - a.value);
+    if (ranked[0]!.value > ranked[ranked.length - 1]!.value) {
+      const top = marks
+        .find(node => node.getAttribute('data-word-label') === ranked[0]!.label)
+        ?.querySelector('text') as HTMLElement;
+      const bottom = marks
+        .find(node => node.getAttribute('data-word-label') === ranked[ranked.length - 1]!.label)
+        ?.querySelector('text') as HTMLElement;
+      expect(Number.parseFloat(top.style.fontSize || '0')).toBeGreaterThanOrEqual(
+        Number.parseFloat(bottom.style.fontSize || '0')
+      );
+    }
+    const tips = marks.map(node => node.querySelector('title')?.textContent || '');
+    for (const word of words) {
+      expect(tips.some(tip => tip.startsWith(`${word.label}:`))).toBe(true);
+      if (typeof word.n === 'number') {
+        expect(tips.some(tip => tip.includes(`n ${word.n!.toLocaleString('en-GB')}`))).toBe(true);
+      }
+    }
+  });
 
   it('shows value labels on grouped bars, lines and stacked bars, and hides them when off', () => {
     const base = {
@@ -1199,4 +1408,91 @@ describe('streamLayers', () => {
     expect(bands[0][0].top - bands[0][0].bottom).toBe(0);
     expect(bands[1][1].top - bands[1][1].bottom).toBe(0);
   });
+});
+
+describe('ReportChart data labels and annotations', () => {
+  const shapes = [
+    {
+      name: 'brand shares',
+      categories: ['Alpha', 'Beta', 'Gamma'],
+      values: [71.14, 58.3, 42.06],
+      note: 'Alpha leads awareness.',
+      decimals: 1 as const,
+      expected: ['71.1%', '58.3%', '42.1%'],
+    },
+    {
+      name: 'yes no',
+      categories: ['Yes', 'No'],
+      values: [12.5, 87.5],
+      note: 'Most say no.',
+      decimals: 0 as const,
+      expected: ['13%', '88%'],
+    },
+    {
+      name: 'four options',
+      categories: ['A', 'B', 'C', 'D'],
+      values: [10.125, 20.255, 30.375, 39.245],
+      note: 'Rounded to two places.',
+      decimals: 2 as const,
+      expected: ['10.13%', '20.25%', '30.38%', '39.24%'],
+    },
+  ];
+
+  it.each(shapes)(
+    'formats bar labels to $decimals decimals and shows the annotation ($name)',
+    ({ categories, values, note, decimals, expected }) => {
+      const { container, unmount } = render(
+        <ReportChart
+          chart={{
+            kind: 'bar_grouped',
+            title: 'Shares',
+            x_label: 'Answer',
+            y_label: 'Percent',
+            categories,
+            series: [{ name: 'Total', values }],
+            data_labels: true,
+            data_label_decimals: decimals,
+            data_label_position: 'outside',
+            annotation: note,
+          }}
+          density="comfortable"
+        />
+      );
+      const labels = Array.from(container.querySelectorAll('[data-chart-data-label]')).map(
+        node => node.textContent
+      );
+      expect(labels).toEqual(expected);
+      expect(container.querySelector('[data-chart-annotation]')?.textContent).toBe(note);
+      expect(container.querySelector('svg')?.getAttribute('data-label-decimals')).toBe(
+        String(decimals)
+      );
+      unmount();
+    }
+  );
+
+  it.each(['outside', 'inside', 'centre'] as const)(
+    'marks horizontal bars with position %s',
+    position => {
+      const { container, unmount } = render(
+        <ReportChart
+          chart={{
+            kind: 'bar_horizontal',
+            title: 'H',
+            x_label: 'Percent',
+            y_label: 'Answer',
+            categories: ['One', 'Two'],
+            series: [{ name: 'Total', values: [40, 60] }],
+            data_labels: true,
+            data_label_position: position,
+          }}
+          density="comfortable"
+        />
+      );
+      expect(container.querySelector('svg')?.getAttribute('data-label-position')).toBe(position);
+      expect(
+        container.querySelector('[data-chart-data-label]')?.getAttribute('data-label-position')
+      ).toBe(position);
+      unmount();
+    }
+  );
 });

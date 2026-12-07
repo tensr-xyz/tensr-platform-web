@@ -4,6 +4,9 @@
  * Labels that come from the data (answers, question wording) are never touched.
  */
 
+export { localiseNote } from '@/lib/output-note-labels';
+import { localiseNote } from '@/lib/output-note-labels';
+
 export const DEFAULT_OUTPUT_LANGUAGE = 'en';
 
 export const OUTPUT_LANGUAGES: { code: string; label: string }[] = [
@@ -102,6 +105,69 @@ const BUILT_IN: Catalogue = {
     pt: '% linha',
     nl: 'Rij-%',
   },
+  'total %': {
+    en: 'Total %',
+    fr: '% total',
+    de: 'Gesamt-%',
+    es: '% total',
+    it: '% totale',
+    pt: '% total',
+    nl: 'Totaal-%',
+  },
+  index: {
+    en: 'Index',
+    fr: 'Indice',
+    de: 'Index',
+    es: 'Índice',
+    it: 'Indice',
+    pt: 'Índice',
+    nl: 'Index',
+  },
+  'projected thousands': {
+    en: 'Projected thousands',
+    fr: 'Milliers projetés',
+    de: 'Projizierte Tausender',
+    es: 'Miles proyectados',
+    it: 'Migliaia proiettate',
+    pt: 'Milhares projetados',
+    nl: 'Geprojecteerde duizendtallen',
+  },
+  'effective base': {
+    en: 'Effective base',
+    fr: 'Base effective',
+    de: 'Effektive Basis',
+    es: 'Base efectiva',
+    it: 'Base effettiva',
+    pt: 'Base efetiva',
+    nl: 'Effectieve basis',
+  },
+  'standard error': {
+    en: 'Standard error',
+    fr: 'Erreur type',
+    de: 'Standardfehler',
+    es: 'Error estándar',
+    it: 'Errore standard',
+    pt: 'Erro padrão',
+    nl: 'Standaardfout',
+  },
+  'responses %': {
+    en: 'Responses %',
+    fr: '% réponses',
+    de: 'Antworten-%',
+    es: '% respuestas',
+    it: '% risposte',
+    pt: '% respostas',
+    nl: 'Antwoorden-%',
+  },
+  'confidence interval': {
+    en: 'Confidence interval',
+    fr: 'Intervalle de confiance',
+    de: 'Konfidenzintervall',
+    es: 'Intervalo de confianza',
+    it: 'Intervallo di confidenza',
+    pt: 'Intervalo de confiança',
+    nl: 'Betrouwbaarheidsinterval',
+  },
 };
 
 const ALIASES: Record<string, string> = {
@@ -112,7 +178,24 @@ const ALIASES: Record<string, string> = {
   'base (n)': 'base',
   'base:': 'base',
   'column percent': 'column %',
+  'column proportion': 'column %',
+  column_proportion: 'column %',
   'row percent': 'row %',
+  'row proportion': 'row %',
+  row_proportion: 'row %',
+  'column mean': 'mean',
+  column_mean: 'mean',
+  'total percent': 'total %',
+  'total proportion': 'total %',
+  total_proportion: 'total %',
+  projected_thousands: 'projected thousands',
+  'projected 000s': 'projected thousands',
+  unweighted_base: 'unweighted base',
+  effective_base: 'effective base',
+  standard_error: 'standard error',
+  column_responses_percent: 'responses %',
+  confidence_interval: 'confidence interval',
+  counts: 'count',
 };
 
 export type RenameLabels = { net?: string; total?: string } | null | undefined;
@@ -178,6 +261,28 @@ export function localiseLabel(
   return text;
 }
 
+/** Display name for a statistic code or label in the output language. */
+export function statisticLabel(raw: unknown, options?: { language?: string }): string {
+  const text = raw == null ? '' : String(raw).trim();
+  if (!text) return text;
+  let key = keyFor(text);
+  if (!key && text.includes('_')) key = keyFor(text.replace(/_/g, ' '));
+  if (key) return builtIn(key, normalizeOutputLanguage(options?.language));
+  const human = text.replace(/_/g, ' ').trim();
+  return human ? human.charAt(0).toUpperCase() + human.slice(1) : human;
+}
+
+/** Translate each comma-separated statistic name in a Figures shown list. */
+export function localiseStatNameList(names: string, language: string): string {
+  return names
+    .split(',')
+    .map(part => {
+      const trimmed = part.trim();
+      return trimmed ? localiseLabel(trimmed, { language }) : trimmed;
+    })
+    .join(', ');
+}
+
 export function labelsAreDefault(language: unknown, renames: RenameLabels): boolean {
   if (normalizeOutputLanguage(language) !== DEFAULT_OUTPUT_LANGUAGE) return false;
   const net = String(renames?.net || '').trim();
@@ -187,7 +292,15 @@ export function labelsAreDefault(language: unknown, renames: RenameLabels): bool
 
 type BookLike = Record<string, unknown>;
 
-/** Copy of a table book with every built-in row, column and stub label localised. */
+const NOTE_FIELDS = [
+  'base_label',
+  'base_text',
+  'letter_test',
+  'reading_notes',
+  'footnote',
+] as const;
+
+/** Copy of a table book with every built-in row, column, stub and note localised. */
 export function localiseBook<T extends BookLike>(
   book: T,
   options?: { language?: string; renames?: RenameLabels }
@@ -195,6 +308,20 @@ export function localiseBook<T extends BookLike>(
   if (!book || typeof book !== 'object') return book;
   if (labelsAreDefault(options?.language, options?.renames)) return book;
   const out = JSON.parse(JSON.stringify(book)) as BookLike;
+  const language = normalizeOutputLanguage(options?.language);
+  if (language !== DEFAULT_OUTPUT_LANGUAGE) {
+    out.output_language = language;
+    for (const field of NOTE_FIELDS) {
+      if (typeof out[field] === 'string' && out[field]) {
+        out[field] = localiseNote(out[field], { language });
+      }
+    }
+    if (Array.isArray(out.methods_notes)) {
+      out.methods_notes = out.methods_notes.map(note =>
+        typeof note === 'string' ? localiseNote(note, { language }) : note
+      );
+    }
+  }
   const fix = (item: unknown, field = 'label') => {
     if (item && typeof item === 'object') {
       const record = item as Record<string, unknown>;
