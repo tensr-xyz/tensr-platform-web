@@ -298,6 +298,11 @@ const NOTE_FIELDS = [
   'letter_test',
   'reading_notes',
   'footnote',
+  'title',
+  'spec_title',
+  'support',
+  'summary',
+  'caption',
 ] as const;
 
 /** Copy of a table book with every built-in row, column, stub and note localised. */

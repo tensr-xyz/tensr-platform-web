@@ -206,6 +206,69 @@ const NOTE_SENTENCES: NoteSentence[] = [
     },
   },
   {
+    pattern:
+      'Banner crosstab of (?<stub>.+?) by (?<by>.+?) with column percentages and significance letters \\((?<base>[^)]+)\\)\\.',
+    flags: 'g',
+    templates: {
+      fr: 'Tableau croisé de {stub} par {by} avec pourcentages en colonne et lettres de significativité ({base}).',
+      de: 'Banner-Kreuztabelle von {stub} nach {by} mit Spaltenanteilen und Signifikanzbuchstaben ({base}).',
+      es: 'Tabla cruzada de {stub} por {by} con porcentajes de columna y letras de significación ({base}).',
+      it: 'Tabella crociata di {stub} per {by} con percentuali di colonna e lettere di significatività ({base}).',
+      pt: 'Tabela cruzada de {stub} por {by} com percentagens de coluna e letras de significância ({base}).',
+      nl: 'Banner-kruistabel van {stub} naar {by} met kolompercentages en significantieletters ({base}).',
+    },
+  },
+  {
+    pattern:
+      "Banner crosstab of (?<stub>.+?) by (?<by>.+?) with column percentages and significance letters\\. Each brand's base is the people who answered, not all (?<n>[\\d,\\.]+) respondents\\.",
+    flags: 'g',
+    templates: {
+      fr: 'Tableau croisé de {stub} par {by} avec pourcentages en colonne et lettres de significativité. La base de chaque marque est les personnes qui ont répondu, pas les {n} répondants au total.',
+      de: 'Banner-Kreuztabelle von {stub} nach {by} mit Spaltenanteilen und Signifikanzbuchstaben. Die Basis jeder Marke sind die Personen, die geantwortet haben, nicht alle {n} Befragten.',
+      es: 'Tabla cruzada de {stub} por {by} con porcentajes de columna y letras de significación. La base de cada marca son quienes respondieron, no los {n} encuestados en total.',
+      it: 'Tabella crociata di {stub} per {by} con percentuali di colonna e lettere di significatività. La base di ogni marca sono chi ha risposto, non tutti i {n} intervistati.',
+      pt: 'Tabela cruzada de {stub} por {by} com percentagens de coluna e letras de significância. A base de cada marca são quem respondeu, não os {n} respondentes no total.',
+      nl: 'Banner-kruistabel van {stub} naar {by} met kolompercentages en significantieletters. De basis van elk merk zijn de mensen die hebben geantwoord, niet alle {n} respondenten.',
+    },
+  },
+  {
+    pattern:
+      'Banner crosstab of (?<stub>.+?) by (?<by>.+?) with column percentages and significance letters\\.',
+    flags: 'g',
+    templates: {
+      fr: 'Tableau croisé de {stub} par {by} avec pourcentages en colonne et lettres de significativité.',
+      de: 'Banner-Kreuztabelle von {stub} nach {by} mit Spaltenanteilen und Signifikanzbuchstaben.',
+      es: 'Tabla cruzada de {stub} por {by} con porcentajes de columna y letras de significación.',
+      it: 'Tabella crociata di {stub} per {by} con percentuali di colonna e lettere di significatività.',
+      pt: 'Tabela cruzada de {stub} por {by} com percentagens de coluna e letras de significância.',
+      nl: 'Banner-kruistabel van {stub} naar {by} met kolompercentages en significantieletters.',
+    },
+  },
+  {
+    pattern: '\\bthe people who answered\\b',
+    flags: 'g',
+    templates: {
+      fr: 'les personnes qui ont répondu',
+      de: 'die Personen, die geantwortet haben',
+      es: 'quienes respondieron',
+      it: 'chi ha risposto',
+      pt: 'quem respondeu',
+      nl: 'de mensen die hebben geantwoord',
+    },
+  },
+  {
+    pattern: '\\bpeople who answered\\b',
+    flags: 'g',
+    templates: {
+      fr: 'personnes qui ont répondu',
+      de: 'Personen, die geantwortet haben',
+      es: 'quienes respondieron',
+      it: 'chi ha risposto',
+      pt: 'quem respondeu',
+      nl: 'mensen die hebben geantwoord',
+    },
+  },
+  {
     pattern: '\\banswered (?<a>[\\d,\\.]+) of (?<b>[\\d,\\.]+)',
     flags: 'g',
     templates: {
@@ -227,6 +290,30 @@ const NOTE_SENTENCES: NoteSentence[] = [
       it: 'tutti gli intervistati',
       pt: 'todos os respondentes',
       nl: 'alle respondenten',
+    },
+  },
+  {
+    pattern: '\\bnot all (?<n>[\\d,\\.]+) respondents\\b',
+    flags: 'g',
+    templates: {
+      fr: 'pas les {n} répondants au total',
+      de: 'nicht alle {n} Befragten',
+      es: 'no los {n} encuestados en total',
+      it: 'non tutti i {n} intervistati',
+      pt: 'não os {n} respondentes no total',
+      nl: 'niet alle {n} respondenten',
+    },
+  },
+  {
+    pattern: '(?<n>[\\d,\\.]+) rows in base',
+    flags: 'g',
+    templates: {
+      fr: '{n} lignes en base',
+      de: '{n} Zeilen in der Basis',
+      es: '{n} filas en la base',
+      it: '{n} righe in base',
+      pt: '{n} linhas na base',
+      nl: '{n} rijen in de basis',
     },
   },
   {
@@ -279,7 +366,7 @@ const NOTE_SENTENCES: NoteSentence[] = [
   },
 ];
 
-const NOTE_SEGMENT = '(?:^|(?<=· )|(?<=; )|(?<=\\. ))';
+const NOTE_SEGMENT = '(?:^|(?<=· )|(?<=; )|(?<=\\. )|(?<=— )|(?<=– )|(?<=- ))';
 
 const NOTE_LEAD_WORDS: Record<string, NoteTemplates> = {
   weight: {
@@ -316,6 +403,22 @@ const NOTE_PLAIN_WORDS: Record<string, NoteTemplates> = {
     it: 'ponderato',
     pt: 'ponderado',
     nl: 'gewogen',
+  },
+  answered: {
+    fr: 'répondants',
+    de: 'Beantwortet',
+    es: 'respondieron',
+    it: 'risposto',
+    pt: 'responderam',
+    nl: 'beantwoord',
+  },
+  asked: {
+    fr: 'interrogés',
+    de: 'Befragte',
+    es: 'preguntados',
+    it: 'interrogati',
+    pt: 'perguntados',
+    nl: 'gevraagd',
   },
 };
 
