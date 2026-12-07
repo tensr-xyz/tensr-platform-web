@@ -2,9 +2,15 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { PublicShareViewer, RunBlock } from './public-share-viewer';
 import type { PublicSharePayload } from '@/lib/public-share';
 import type { PublicViewerControl } from '@/lib/share-viewer-controls';
+import type { AnalysisReport } from '@/lib/analysis-report-types';
+
+const receivedReports: AnalysisReport[] = [];
 
 jest.mock('@/components/organisms/analysis-report-view', () => ({
-  AnalysisReportView: () => <div>report</div>,
+  AnalysisReportView: ({ report }: { report: AnalysisReport }) => {
+    receivedReports.push(report);
+    return <div>report</div>;
+  },
 }));
 
 const bannerRun = {
@@ -166,5 +172,28 @@ describe('PublicShareViewer number drill-down (TEN-171)', () => {
     );
     expect(screen.getByText('report')).toBeInTheDocument();
     expect(screen.queryByTestId('public-share-drill')).toBeNull();
+  });
+
+  it('never passes analysis_log or session_trace into the report view on a public link', () => {
+    receivedReports.length = 0;
+    render(
+      <RunBlock
+        run={{
+          id: 'loggy',
+          report: {
+            meta: { title: 'Country table', generated_at: '2026-01-01', rows_dataset: 50 },
+            tables: [{ title: 't', columns: ['A'], rows: [['1']] }],
+            summary: 'ok',
+            analysis_log: 'MODEL finish {{r1.n_used}} {{table:r1}}',
+            session_trace: 'I have not yet read the per-country percentages',
+          },
+        }}
+      />
+    );
+    expect(screen.getByText('report')).toBeInTheDocument();
+    expect(receivedReports).toHaveLength(1);
+    expect(receivedReports[0].analysis_log).toBeUndefined();
+    expect(receivedReports[0].session_trace).toBeUndefined();
+    expect(receivedReports[0].meta.title).toBe('Country table');
   });
 });

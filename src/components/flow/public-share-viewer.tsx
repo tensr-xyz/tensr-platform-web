@@ -22,6 +22,7 @@ import {
   type PublicPageLinkTarget,
   type PublicTextSegment,
 } from '@/lib/public-share-page-links';
+import { publicShareReportForViewer } from '@/lib/public-share-report';
 import type { AnalysisReport } from '@/lib/analysis-report-types';
 import type { PublicViewerControl, SavedViewerView } from '@/lib/share-viewer-controls';
 
@@ -33,7 +34,7 @@ function storedReport(run: Record<string, unknown> | undefined): AnalysisReport 
   if (!record.meta || typeof record.meta.title !== 'string' || !Array.isArray(record.tables)) {
     return null;
   }
-  return record;
+  return publicShareReportForViewer(record);
 }
 
 function pageTextObjects(page: PublicShareReportPage | undefined) {

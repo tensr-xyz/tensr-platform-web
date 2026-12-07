@@ -1058,6 +1058,9 @@ function ChartObjectPreview({
     ) || null;
   const specId = String(obj.tableSpecId || '').trim();
   const tableQuery = usePageTableBook(datasetId, pageId, specId);
+  // A report filter re-runs the linked table: never keep painting a frozen pin
+  // snapshot while the live book describes the kept respondents (TEN-152).
+  const reportFilterParam = useReportFilterParam(datasetId);
   const pinBars = (pin?.bars || []).filter(bar => {
     const label = String(bar?.label || '').trim();
     return label && !isBaseChartLabel(label);
@@ -1066,7 +1069,9 @@ function ChartObjectPreview({
     () => (tableQuery.data ? shareBarsFromBannerBook(tableQuery.data) : []),
     [tableQuery.data]
   );
-  let bars = pinBars.length ? pinBars : liveBars;
+  // Under a report filter, never paint the pin's frozen bars — wait for the live book.
+  const filterOn = Boolean(reportFilterParam);
+  let bars = filterOn ? liveBars : pinBars.length ? pinBars : liveBars;
   if (obj.chartType === 'sorted_bar' || obj.chartType === 'mean_bar') {
     bars = [...bars].sort((a, b) => (Number(b.percent) || 0) - (Number(a.percent) || 0));
   }
@@ -1077,11 +1082,16 @@ function ChartObjectPreview({
         ? themePalette
         : null;
   const orientation = obj.chartType === 'column' ? 'column' : 'bar';
-  const baseFooter = String(
+  const pinFooter = String(
     (pin as { baseFooter?: string; base_footer?: string } | null)?.baseFooter ||
       (pin as { baseFooter?: string; base_footer?: string } | null)?.base_footer ||
       ''
   ).trim();
+  const liveFooter =
+    filterOn && tableQuery.data
+      ? tablePreviewFootnote(tableQuery.data as Record<string, unknown>, {})
+      : '';
+  const baseFooter = (filterOn ? liveFooter || pinFooter : pinFooter || liveFooter).trim();
   if (!bars.length) {
     if (specId && datasetId && tableQuery.isPending) {
       return (

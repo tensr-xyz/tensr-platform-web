@@ -734,14 +734,143 @@ describe('bannerBookFromTables', () => {
     await bannerBookFromTables('ds-1', 'audience', { pageIds: ['p1'] });
     expect(flowJson).toHaveBeenCalledWith('/datasets/ds-1/banner-books', {
       method: 'POST',
-      body: JSON.stringify({ name: 'Banner book', spec_ids: ['spec-1'] }),
+      body: JSON.stringify({
+        name: 'Banner book',
+        spec_ids: ['spec-1'],
+        exact_specs: true,
+      }),
     });
-    expect(flowJson).toHaveBeenCalledWith('/datasets/ds-1/banner-books/book-1/export.xlsx', {
-      method: 'POST',
-      body: JSON.stringify({ target_dataset_id: 'ds-1', mapping: {} }),
+    const exportCall = flowJson.mock.calls.find(args =>
+      String(args[0]).endsWith('/banner-books/book-1/export.xlsx')
+    );
+    expect(exportCall).toBeTruthy();
+    const exportBody = JSON.parse(String((exportCall?.[1] as { body: string }).body));
+    expect(exportBody).toMatchObject({
+      target_dataset_id: 'ds-1',
+      mapping: {},
+      exact_pages: true,
+      page_ids: ['p1'],
+    });
+    expect(exportBody.report_document).toEqual({
+      pages: [
+        {
+          id: 'p1',
+          title: 'Reach',
+          section: 'Insights',
+          objects: [{ kind: 'table', table_spec_id: 'spec-1' }],
+        },
+      ],
     });
     expect(downloadExport).toHaveBeenCalledWith('/exports/exp-1', 'audience-banner-book.xlsx');
   });
+
+  it.each([
+    {
+      name: 'run-linked page without a saved table id',
+      pages: [
+        {
+          id: 'd2',
+          title: 'Publisher × Country',
+          section: 'Insights',
+          objects: [{ kind: 'table', run_id: 'run-ft' }],
+        },
+        {
+          id: 'early',
+          title: 'Income',
+          section: 'Insights',
+          objects: [{ kind: 'table', table_spec_id: 'spec-income' }],
+        },
+      ],
+      pageIds: ['d2'],
+      wantSpecs: [] as string[],
+    },
+    {
+      name: 'mid-list saved table, not the first saves',
+      pages: [
+        {
+          id: 'p1',
+          title: 'First',
+          section: 'Insights',
+          objects: [{ kind: 'table', table_spec_id: 'spec-1' }],
+        },
+        {
+          id: 'p9',
+          title: 'Ninth',
+          section: 'Insights',
+          objects: [{ kind: 'table', table_spec_id: 'spec-9' }],
+        },
+      ],
+      pageIds: ['p9'],
+      wantSpecs: ['spec-9'],
+    },
+    {
+      name: 'two ticked pages keep page order and drop the unticked save',
+      pages: [
+        {
+          id: 'a',
+          title: 'A',
+          section: 'Insights',
+          objects: [{ kind: 'table', table_spec_id: 'spec-a' }],
+        },
+        {
+          id: 'b',
+          title: 'B',
+          section: 'Insights',
+          objects: [{ kind: 'chart', table_spec_id: 'spec-b' }],
+        },
+        {
+          id: 'c',
+          title: 'C',
+          section: 'Insights',
+          objects: [{ kind: 'table', table_spec_id: 'spec-c' }],
+        },
+      ],
+      pageIds: ['b', 'a'],
+      // Document order among the ticked pages (not click order).
+      wantSpecs: ['spec-a', 'spec-b'],
+    },
+  ])(
+    'Report Export Excel uses ticked pages only ($name)',
+    async ({ pages, pageIds, wantSpecs }) => {
+      mockRoutes({
+        '/datasets/ds-1/report/document': { has_document: true, document: { pages } },
+        '/datasets/ds-1/banner-books': { book: { id: 'book-pages' } },
+        '/datasets/ds-1/banner-books/book-pages/export.xlsx': {
+          status: 'complete',
+          export_id: 'exp-pages',
+          filename: 'pages-banner-book.xlsx',
+        },
+        '/datasets/ds-1/tables': {
+          specs: [
+            { spec_id: 'spec-1', label: 'First', table_number: 1 },
+            { spec_id: 'spec-6', label: 'Sixth', table_number: 6 },
+            { spec_id: 'spec-7', label: 'Seventh', table_number: 7 },
+            { spec_id: 'spec-income', label: 'Income', table_number: 1 },
+          ],
+        },
+      });
+      await bannerBookFromTables('ds-1', 'report', { pageIds });
+      const saveCall = flowJson.mock.calls.find(
+        args => String(args[0]) === '/datasets/ds-1/banner-books'
+      );
+      const saveBody = JSON.parse(String((saveCall?.[1] as { body: string }).body));
+      expect(saveBody.exact_specs).toBe(true);
+      expect(saveBody.spec_ids).toEqual(wantSpecs);
+      // Must not fall back to the project's early saved tables.
+      expect(saveBody.spec_ids).not.toEqual(expect.arrayContaining(['spec-1', 'spec-6', 'spec-7']));
+      const exportCall = flowJson.mock.calls.find(args =>
+        String(args[0]).endsWith('/banner-books/book-pages/export.xlsx')
+      );
+      const exportBody = JSON.parse(String((exportCall?.[1] as { body: string }).body));
+      expect(exportBody.exact_pages).toBe(true);
+      expect(exportBody.page_ids).toEqual(pageIds);
+      expect(exportBody.report_document).toEqual({ pages });
+      // everySaved membership list must not be consulted for a page-ticked export.
+      expect(flowJson.mock.calls.some(args => String(args[0]) === '/datasets/ds-1/tables')).toBe(
+        false
+      );
+    }
+  );
 
   it('posts every report table when everySaved is set (saved plus key findings)', async () => {
     mockRoutes({

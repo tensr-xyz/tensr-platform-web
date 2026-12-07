@@ -870,6 +870,7 @@ export async function bannerBookFromTables(
   if (!datasetId) throw new Error('Open a file first.');
   let specIds = uniqueSpecIds(opts?.specIds || []);
   const pageIds = (opts?.pageIds || []).map(id => String(id || '').trim()).filter(Boolean);
+  const fromReportPages = pageIds.length > 0 && !opts?.everySaved;
   let reportDocument: Record<string, unknown> | null = null;
   if (!specIds.length && !opts?.everySaved) {
     try {
@@ -886,19 +887,25 @@ export async function bannerBookFromTables(
     // Use picker page ids (pagesFromReportDocument) so missing raw page.id
     // values still match the checkboxes in the Export dialog.
     specIds = tableSpecIdsFromReportPages(reportDocument, pageIds.length ? pageIds : undefined);
-    if (!specIds.length) {
+    // Report → Export with ticked pages must not fall back to every saved table
+    // (TEN-138): pages may link a run without a table_spec_id; the export route
+    // still builds those from the report document.
+    if (!specIds.length && !fromReportPages) {
       specIds = tableSpecIdsFromReportDocument(reportDocument);
     }
   }
   let specRefs: BannerBookTableRef[] = [];
-  if (!specIds.length) {
+  if (!specIds.length && !fromReportPages) {
     specRefs = await everySavedTableRefs(datasetId, opts?.projectId);
     specIds = specRefs.map(ref => ref.spec_id);
   }
-  if (!specIds.length) {
+  if (!specIds.length && !fromReportPages) {
     throw new Error(
       'Add Report pages with tables, or save a table in Tables, before building a banner book.'
     );
+  }
+  if (fromReportPages && !reportDocument) {
+    throw new Error('The Report pages could not be loaded. Open Report, then try Export again.');
   }
   const saved = await flowJson<{ book?: { id?: string } }>(`/datasets/${datasetId}/banner-books`, {
     method: 'POST',
@@ -906,6 +913,7 @@ export async function bannerBookFromTables(
       name: 'Banner book',
       spec_ids: specIds,
       ...(specRefs.length ? { spec_refs: specRefs } : {}),
+      ...(fromReportPages ? { exact_specs: true } : {}),
     }),
   });
   const bookId = saved.book?.id;
@@ -919,6 +927,13 @@ export async function bannerBookFromTables(
       target_dataset_id: datasetId,
       mapping: {},
       ...reportFilterExportField(opts?.reportFilter),
+      ...(fromReportPages
+        ? {
+            exact_pages: true,
+            page_ids: pageIds,
+            report_document: reportDocument,
+          }
+        : {}),
       ...(opts?.excel
         ? {
             excel_options: excelOptionsPayload(
