@@ -785,7 +785,7 @@ export function useAgentThread({
           });
           return true;
         }
-        // FT: update-in-place is out of scope — say so, do not reshape or invent UI.
+        // Update-in-place: chat cannot take the file — point to Report → Export.
         if (updateDeckAsk) {
           shown(() => {
             setAnswer(POWERPOINT_UPDATE_NOT_YET);

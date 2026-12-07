@@ -108,3 +108,14 @@ export function reportPagesPlan(input: {
   if (input.datasetId) return 'read';
   return input.datasetPending ? 'wait' : 'none';
 }
+
+/**
+ * Top-bar Export mounts the dialog as soon as it is open. It never waits for the
+ * file that holds the Report — that wait happens inside the dialog.
+ */
+export function shouldMountExportDialog(
+  exportOpen: boolean,
+  projectId: string | null | undefined
+): boolean {
+  return Boolean(exportOpen && String(projectId || '').trim());
+}

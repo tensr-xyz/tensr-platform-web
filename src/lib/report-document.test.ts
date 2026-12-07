@@ -773,11 +773,14 @@ describe('reshapeReportDocument', () => {
     'PowerPoint Update for this report keeping the client edits',
     'Update in place the uploaded .pptx and refresh every chart',
     'Refresh numbers in the existing deck the client already has',
-  ])('treats update-in-place asks as out of scope, not reshape: %s', message => {
+  ])('treats update-in-place asks as Export path, not reshape: %s', message => {
     expect(asksPowerpointUpdateInPlace(message)).toBe(true);
     expect(asksNewClientDeckBuild(message)).toBe(false);
     expect(parseReportReshapeRequest(message)).toBeNull();
-    expect(POWERPOINT_UPDATE_NOT_YET.toLowerCase()).toContain('not available yet');
+    const copy = POWERPOINT_UPDATE_NOT_YET.toLowerCase();
+    expect(copy).not.toContain('not available yet');
+    expect(copy).toMatch(/export/);
+    expect(copy).toMatch(/update a deck/);
   });
 
   it.each([

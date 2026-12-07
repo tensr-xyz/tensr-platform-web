@@ -4375,13 +4375,16 @@ export function reshapeReportDocument(
   };
 }
 
-/** FT: update-in-place is out of scope — chat says so instead of reshaping or building. */
+/**
+ * Chat cannot take a .pptx. Point update-in-place asks to Report → Export instead of
+ * reshaping, building a new deck, or claiming the feature is missing.
+ */
 export const POWERPOINT_UPDATE_NOT_YET =
-  'Updating an existing PowerPoint in place is not available yet. Export a fresh deck from Report, or upload a template when you build a new deck.';
+  'Chat cannot take a PowerPoint file. Open Report → Export → PowerPoint → Update a deck you already have, choose the .pptx, review what will change, then Update deck.';
 
 /**
  * True when chat asks to push new figures into a deck the client already has.
- * Do not invent a review UI; say it is not available yet.
+ * Point them to Report → Export; do not invent a review UI in chat.
  */
 export function asksPowerpointUpdateInPlace(message: string): boolean {
   const folded = String(message || '')

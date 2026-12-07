@@ -130,6 +130,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   currentExportDatasetId,
   pickReportDocumentDataset,
+  shouldMountExportDialog,
   reportExportCandidates,
 } from '@/lib/report-export-source';
 import {
@@ -1290,7 +1291,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
             onClose={() => setShareOpen(false)}
           />
         ) : null}
-        {exportOpen && projectId ? (
+        {shouldMountExportDialog(exportOpen, projectId) ? (
           <ExportDialog
             kind="report"
             title={project?.name || 'Report'}
@@ -1309,7 +1310,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
             runIds={exportPins.map(pin => pin.runId)}
             datasetId={exportSource ? exportSource.id || openDatasetId : undefined}
             datasetPending={!exportSource}
-            projectId={projectId}
+            projectId={projectId || undefined}
             onClose={() => setExportOpen(false)}
           />
         ) : null}
