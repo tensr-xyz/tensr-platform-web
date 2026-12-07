@@ -62,4 +62,43 @@ describe('VersionHistoryDialog', () => {
     expect(screen.getByText('Current version')).toBeInTheDocument();
     expect(await screen.findByText('5 pages')).toBeInTheDocument();
   });
+
+  it('collapses same-minute twin rows so Version history does not list them twice', async () => {
+    mockHistory(
+      [
+        {
+          id: 'r-new',
+          summary: 'Edited report',
+          n_pages: 19,
+          created_at: '2026-12-04T15:21:40Z',
+          created_by_name: 'oliverdarby99',
+        },
+        {
+          id: 'r-twin',
+          summary: 'Edited report',
+          n_pages: 19,
+          created_at: '2026-12-04T15:21:05Z',
+          created_by_name: 'oliverdarby99',
+        },
+        {
+          id: 'r-pin',
+          summary: 'Pinned an output to the report',
+          n_pages: 4,
+          created_at: '2026-12-04T15:21:50Z',
+        },
+        {
+          id: 'r-old',
+          summary: 'Edited report',
+          n_pages: 19,
+          created_at: '2026-12-03T15:21:00Z',
+        },
+      ],
+      9
+    );
+    render(<VersionHistoryDialog datasetId="ds1" open onOpenChange={jest.fn()} />);
+    expect(await screen.findByText('Pinned an output to the report')).toBeInTheDocument();
+    // Twin "Edited report · 19 pages · 15:21" rows collapse to one; the prior day stays.
+    expect(screen.getAllByText('Edited report')).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /^Restore / })).toHaveLength(3);
+  });
 });

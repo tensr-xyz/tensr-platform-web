@@ -69,6 +69,7 @@ import {
   groupPagesIntoSection,
   insertDynamicText,
   insertImage,
+  insertLiveValueAtRange,
   insertPageNumber,
   insertSampleSizeDescription,
   insertShape,
@@ -108,6 +109,7 @@ import {
   setDocumentTheme,
   setObjectHidden,
   setObjectBinding,
+  setObjectLiveBinding,
   setObjectText,
   setObjectTextStyle,
   setPageHidden,
@@ -178,8 +180,10 @@ import {
   fitPageWidth,
   floatingToolbarPlacement,
   SAVED_TABLE_DRAG_TYPE,
+  PINNED_OUTPUT_DRAG_TYPE,
   filterSavedTables,
   frameAtDrop,
+  pinnedOutputOptions,
   movePage,
   normalizeImageAddress,
   nudgeDistance,
@@ -1362,11 +1366,13 @@ function ScaledContent({ scale, children }: { scale: number; children: ReactNode
   );
 }
 
-/** A text box can be typed into on the page unless its words come from live data. */
+/**
+ * A text box can be typed into on the page unless the whole box is a live value.
+ * Mid-sentence live runs stay editable so the author can change the words around them.
+ */
 export function canEditTextInPlace(obj: ReportObject | null | undefined): boolean {
   if (!obj || obj.kind !== 'text') return false;
-  if (obj.binding) return false;
-  return !obj.runs.some(run => run.binding);
+  return !obj.binding;
 }
 
 /**
@@ -1382,6 +1388,7 @@ function InlineTextEditor({
   onDone,
   onCancel,
   onRange,
+  onDraft,
 }: {
   obj: ReportObject;
   frame: ReportFrame;
@@ -1391,6 +1398,8 @@ function InlineTextEditor({
   onCancel: () => void;
   /** The words currently selected in the box, so a link can go on just those. */
   onRange?: (start: number, end: number) => void;
+  /** Live draft while typing, so + Live value can insert into unsaved words. */
+  onDraft?: (text: string) => void;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const finished = useRef(false);
@@ -1402,6 +1411,8 @@ function InlineTextEditor({
     el.focus();
     if (seed != null) el.setSelectionRange(el.value.length, el.value.length);
     else el.select();
+    onRange?.(el.selectionStart, el.selectionEnd);
+    onDraft?.(el.value);
     // Only on open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1438,6 +1449,7 @@ function InlineTextEditor({
       }}
       onChange={event => {
         setValue(event.target.value);
+        onDraft?.(event.target.value);
         onRange?.(event.target.selectionStart, event.target.selectionEnd);
       }}
       onSelect={event =>
@@ -1669,6 +1681,33 @@ export function ReportEditor({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   /** The text box being typed into on the page, and the key that opened it, if any. */
   const [editing, setEditing] = useState<{ id: string; seed: string | null } | null>(null);
+  /** Draft words while typing, so a live value can land mid-sentence before save. */
+  const [editingDraft, setEditingDraft] = useState<string | null>(null);
+  /** Latest caret in the open field; read on + Live value before focus moves. */
+  const liveCaretRef = useRef<{ text: string; start: number; end: number } | null>(null);
+  /** Skip the blur finish when + Live value already committed the draft. */
+  const skipEditFinishRef = useRef(false);
+  useEffect(() => {
+    // Capture-phase: React's bubble onMouseDown runs after focus has already moved.
+    // Use globalThis — this component's report state is also named `document`.
+    const dom = globalThis.document;
+    const onMouseDown = (event: MouseEvent) => {
+      const hit =
+        event.target instanceof Element ? event.target.closest('[data-live-value-insert]') : null;
+      if (!hit) return;
+      const active = dom.activeElement;
+      if (active instanceof HTMLTextAreaElement && active.dataset.testid === 'report-inline-text') {
+        liveCaretRef.current = {
+          text: active.value,
+          start: active.selectionStart,
+          end: active.selectionEnd,
+        };
+      }
+      event.preventDefault();
+    };
+    dom.addEventListener('mousedown', onMouseDown, true);
+    return () => dom.removeEventListener('mousedown', onMouseDown, true);
+  }, []);
   /** The one object the inspector formats; null when none or several are selected. */
   const selectedId = selectedIds.length === 1 ? (selectedIds[0] ?? null) : null;
   const setSelectedId = useCallback((id: string | null) => setSelectedIds(id ? [id] : []), []);
@@ -1683,7 +1722,12 @@ export function ReportEditor({
   const [actionMenu, setActionMenu] = useState<{ x: number; y: number } | null>(null);
   const [imageOpen, setImageOpen] = useState(false);
   const [tableQuery, setTableQuery] = useState('');
-  const [draggingTable, setDraggingTable] = useState<{ id: string; label: string } | null>(null);
+  const [pinQuery, setPinQuery] = useState('');
+  const [draggingTray, setDraggingTray] = useState<{
+    kind: 'saved_table' | 'pinned_output';
+    id: string;
+    label: string;
+  } | null>(null);
   const [dropOver, setDropOver] = useState(false);
   const [imageDraft, setImageDraft] = useState('');
   const [imageError, setImageError] = useState('');
@@ -2071,6 +2115,7 @@ export function ReportEditor({
   );
   const tableList = useDatasetTableList(datasetId, { acrossVersions: true });
   const sourceOptions = useMemo(() => savedTableOptions(tableList.data?.specs), [tableList.data]);
+  const pinOptions = useMemo(() => pinnedOutputOptions(pins), [pins]);
   const selectedLive = selected?.kind === 'text' ? objectBinding(selected) : null;
   const pageTables = useMemo(
     () => (page?.objects || []).filter(obj => obj.kind === 'table'),
@@ -2097,12 +2142,20 @@ export function ReportEditor({
     if (!canEditTextInPlace(target)) return;
     setSelectedId(objectId);
     setTextRange(null);
+    const initial = seed ?? (target ? objectPlainText(target) : '');
+    setEditingDraft(initial);
+    liveCaretRef.current = { text: initial, start: 0, end: initial.length };
     setEditing({ id: objectId, seed });
   };
 
   const finishEditing = (text: string) => {
     const current = editing;
     setEditing(null);
+    setEditingDraft(null);
+    if (skipEditFinishRef.current) {
+      skipEditFinishRef.current = false;
+      return;
+    }
     if (!current || !page) return;
     const target = page.objects.find(item => item.id === current.id);
     if (!target || text === objectPlainText(target)) return;
@@ -2238,8 +2291,55 @@ export function ReportEditor({
     }
   };
 
+  /** Add a pinned analysis output (no saved table) to the page at a drop point. */
+  const addPinnedOutput = (
+    pin: { id: string; runId: string },
+    point?: { x: number; y: number }
+  ) => {
+    if (!page || !pin.runId) return;
+    const size = { w: 0.84, h: 0.52 };
+    const before = new Set(page.objects.map(obj => obj.id));
+    const next = insertTable(document, page.id, {
+      runId: pin.runId,
+      pinId: pin.id,
+      frame: point ? frameAtDrop(point, size) : { x: 0.08, y: 0.28, ...size },
+      tableStyle: { preset: 'default' },
+    });
+    const pageAfter = next.pages.find(item => item.id === page.id);
+    const created =
+      pageAfter?.objects.find(obj => !before.has(obj.id)) ||
+      pageAfter?.objects.find(
+        obj =>
+          (obj.kind === 'table' || obj.kind === 'chart') &&
+          String(obj.runId || '').trim() === String(pin.runId).trim()
+      );
+    commit(next);
+    if (created) {
+      setSelectedId(created.id);
+      setEditCells(false);
+      setSelectedRowIds([]);
+    }
+  };
+
   const draggedSpecId = (event: ReactDragEvent<HTMLElement>): string =>
-    event.dataTransfer?.getData(SAVED_TABLE_DRAG_TYPE) || draggingTable?.id || '';
+    event.dataTransfer?.getData(SAVED_TABLE_DRAG_TYPE) ||
+    (draggingTray?.kind === 'saved_table' ? draggingTray.id : '') ||
+    '';
+
+  const draggedPinnedOutput = (
+    event: ReactDragEvent<HTMLElement>
+  ): { id: string; runId: string } | null => {
+    const raw =
+      event.dataTransfer?.getData(PINNED_OUTPUT_DRAG_TYPE) ||
+      (draggingTray?.kind === 'pinned_output' ? draggingTray.id : '');
+    if (!raw) return null;
+    const pin = pinOptions.find(option => option.id === raw || option.runId === raw);
+    if (pin) return { id: pin.id, runId: pin.runId };
+    // Payload may be "pinId|runId" when the tray list has not refreshed yet.
+    const [id, runId] = String(raw).split('|');
+    if (runId) return { id: id || `pin-${runId}`, runId };
+    return null;
+  };
 
   const preferredTable = (): ReportObject | null => {
     if (selectedTable) return selectedTable;
@@ -2266,10 +2366,84 @@ export function ReportEditor({
         )
       : undefined;
 
+  const liveBindingPayload = (
+    kind: TextBindingKind,
+    table: ReportObject | null,
+    current: TextBinding | null
+  ) => {
+    const keys = defaultCellKeys(table, document.defaultLabels, cachedBook(table));
+    if (kind === 'page_number') {
+      return { kind: 'page_number' as const, template: current?.template || '{n}' };
+    }
+    if (kind === 'sample_size') {
+      return {
+        kind: 'sample_size' as const,
+        sourceObjectId: table?.id || null,
+        runId: table?.runId || null,
+        pinId: table?.pinId || null,
+        tableSpecId: table?.tableSpecId || null,
+        fingerprint: current?.fingerprint || null,
+        stale: Boolean(current?.stale),
+      };
+    }
+    return {
+      kind: 'cell' as const,
+      rowKey: current?.kind === 'cell' && current.rowKey ? current.rowKey : keys.rowKey,
+      colKey: current?.kind === 'cell' && current.colKey ? current.colKey : keys.colKey,
+      stat: current?.stat || 'percent',
+      sourceObjectId: table?.id || null,
+      runId: table?.runId || null,
+      pinId: table?.pinId || null,
+      tableSpecId: table?.tableSpecId || null,
+      prefix: current?.prefix || '',
+      suffix: current?.suffix || '',
+      fingerprint: current?.fingerprint || null,
+      stale: Boolean(current?.stale),
+    };
+  };
+
   const addLiveValue = (kind: TextBindingKind) => {
     if (!page) return;
-    const before = new Set(page.objects.map(obj => obj.id));
     const table = preferredTable();
+    const editingTarget = editing && editingObject && !editingObject.binding ? editingObject : null;
+    if (editingTarget) {
+      const caret = liveCaretRef.current;
+      let draft =
+        caret?.text ?? (editingDraft != null ? editingDraft : objectPlainText(editingTarget));
+      let range =
+        caret != null
+          ? { start: caret.start, end: caret.end }
+          : textRange && textRange.id === editingTarget.id
+            ? textRange
+            : { start: draft.length, end: draft.length };
+      const pageIndex = Math.max(
+        0,
+        document.pages.findIndex(item => item.id === page.id)
+      );
+      skipEditFinishRef.current = true;
+      commit(
+        insertLiveValueAtRange(
+          document,
+          page.id,
+          editingTarget.id,
+          liveBindingPayload(kind, table, null),
+          range,
+          {
+            source: cachedBook(table),
+            pageIndex,
+            pageCount: document.pages.length,
+            text: draft,
+          }
+        )
+      );
+      setSelectedId(editingTarget.id);
+      setEditing(null);
+      setEditingDraft(null);
+      liveCaretRef.current = null;
+      setTextRange(null);
+      return;
+    }
+    const before = new Set(page.objects.map(obj => obj.id));
     if (kind === 'page_number') {
       selectCreatedOnPage(
         insertPageNumber(document, page.id, {
@@ -2319,55 +2493,24 @@ export function ReportEditor({
         ? pageTables.find(obj => obj.id === current.sourceObjectId)
         : null) ||
       preferredTable();
-    const keys = defaultCellKeys(table, document.defaultLabels, cachedBook(table));
     const pageIndex = Math.max(
       0,
       document.pages.findIndex(item => item.id === page.id)
     );
-    if (kind === 'page_number') {
-      commit(
-        setObjectBinding(
-          document,
-          page.id,
-          selected.id,
-          {
-            kind: 'page_number',
-            template: current?.template || '{n}',
-          },
-          { pageIndex, pageCount: document.pages.length }
-        )
-      );
-      return;
-    }
-    if (kind === 'sample_size') {
-      commit(
-        setObjectBinding(document, page.id, selected.id, {
-          kind: 'sample_size',
-          sourceObjectId: table?.id || null,
-          runId: table?.runId || null,
-          pinId: table?.pinId || null,
-          tableSpecId: table?.tableSpecId || null,
-          fingerprint: current?.fingerprint || null,
-          stale: Boolean(current?.stale),
-        })
-      );
-      return;
-    }
+    const runIndex = selected.binding ? -1 : selected.runs.findIndex(run => Boolean(run.binding));
     commit(
-      setObjectBinding(document, page.id, selected.id, {
-        kind: 'cell',
-        rowKey: current?.kind === 'cell' && current.rowKey ? current.rowKey : keys.rowKey,
-        colKey: current?.kind === 'cell' && current.colKey ? current.colKey : keys.colKey,
-        stat: current?.stat || 'percent',
-        sourceObjectId: table?.id || null,
-        runId: table?.runId || null,
-        pinId: table?.pinId || null,
-        tableSpecId: table?.tableSpecId || null,
-        prefix: current?.prefix || '',
-        suffix: current?.suffix || '',
-        fingerprint: current?.fingerprint || null,
-        stale: Boolean(current?.stale),
-      })
+      setObjectLiveBinding(
+        document,
+        page.id,
+        selected.id,
+        liveBindingPayload(kind, table, current),
+        {
+          source: cachedBook(table),
+          pageIndex,
+          pageCount: document.pages.length,
+          runIndex: runIndex >= 0 ? runIndex : undefined,
+        }
+      )
     );
   };
 
@@ -3539,6 +3682,7 @@ export function ReportEditor({
         <Button
           type="button"
           className="report-editor-chip live"
+          data-live-value-insert="true"
           onClick={() => addLiveValue('cell')}
         >
           + Live value
@@ -3887,10 +4031,14 @@ export function ReportEditor({
                 aria-label={page?.title || 'Page'}
                 ref={pageRef}
                 data-snap={snapOn}
-                data-drop={dropOver && draggingTable ? 'true' : undefined}
+                data-drop={dropOver && draggingTray ? 'true' : undefined}
                 onDragOver={event => {
-                  if (!draggingTable && !event.dataTransfer?.types?.includes(SAVED_TABLE_DRAG_TYPE))
-                    return;
+                  const types = event.dataTransfer?.types || [];
+                  const fromTray =
+                    draggingTray ||
+                    types.includes(SAVED_TABLE_DRAG_TYPE) ||
+                    types.includes(PINNED_OUTPUT_DRAG_TYPE);
+                  if (!fromTray) return;
                   event.preventDefault();
                   event.dataTransfer.dropEffect = 'copy';
                   if (!dropOver) setDropOver(true);
@@ -3902,20 +4050,27 @@ export function ReportEditor({
                 }}
                 onDrop={event => {
                   const specId = draggedSpecId(event);
+                  const pin = draggedPinnedOutput(event);
                   setDropOver(false);
-                  setDraggingTable(null);
-                  if (!specId || !pageRef.current) return;
-                  event.preventDefault();
+                  setDraggingTray(null);
+                  if (!pageRef.current) return;
                   const rect = pageRef.current.getBoundingClientRect();
-                  addSavedTable(
-                    specId,
+                  const point =
                     rect.width && rect.height
                       ? {
                           x: (event.clientX - rect.left) / rect.width,
                           y: (event.clientY - rect.top) / rect.height,
                         }
-                      : undefined
-                  );
+                      : undefined;
+                  if (specId) {
+                    event.preventDefault();
+                    addSavedTable(specId, point);
+                    return;
+                  }
+                  if (pin) {
+                    event.preventDefault();
+                    addPinnedOutput(pin, point);
+                  }
                 }}
                 style={{
                   fontFamily: cssFontStack(document.theme.fontFamily),
@@ -3975,8 +4130,27 @@ export function ReportEditor({
                     scale={effectiveZoom}
                     seed={editing.seed}
                     onDone={finishEditing}
-                    onCancel={() => setEditing(null)}
-                    onRange={(start, end) => setTextRange({ id: editingObject.id, start, end })}
+                    onCancel={() => {
+                      setEditing(null);
+                      setEditingDraft(null);
+                      liveCaretRef.current = null;
+                    }}
+                    onRange={(start, end) => {
+                      setTextRange({ id: editingObject.id, start, end });
+                      liveCaretRef.current = {
+                        text: liveCaretRef.current?.text ?? objectPlainText(editingObject),
+                        start,
+                        end,
+                      };
+                    }}
+                    onDraft={text => {
+                      setEditingDraft(text);
+                      liveCaretRef.current = {
+                        text,
+                        start: liveCaretRef.current?.start ?? text.length,
+                        end: liveCaretRef.current?.end ?? text.length,
+                      };
+                    }}
                   />
                 ) : null}
                 {selectedObjects.length === 1 && selectedObjects[0] ? (
@@ -4075,9 +4249,9 @@ export function ReportEditor({
                     </Button>
                   </div>
                 ) : null}
-                {dropOver && draggingTable ? (
+                {dropOver && draggingTray ? (
                   <span className="report-editor-drop-note" data-testid="report-editor-drop-note">
-                    Drop to add {draggingTable.label}
+                    Drop to add {draggingTray.label}
                   </span>
                 ) : null}
                 {guides.map(guide => (
@@ -4705,11 +4879,17 @@ export function ReportEditor({
                       placeholder="Category"
                       onChange={event => {
                         if (!page) return;
+                        const table =
+                          pageTables.find(obj => obj.id === selectedLive.sourceObjectId) ||
+                          preferredTable();
                         commit(
-                          setObjectBinding(document, page.id, selected.id, {
-                            ...selectedLive,
-                            rowKey: event.target.value,
-                          })
+                          setObjectLiveBinding(
+                            document,
+                            page.id,
+                            selected.id,
+                            { ...selectedLive, rowKey: event.target.value },
+                            { source: cachedBook(table) }
+                          )
                         );
                       }}
                     />
@@ -4719,11 +4899,17 @@ export function ReportEditor({
                       placeholder="Total"
                       onChange={event => {
                         if (!page) return;
+                        const table =
+                          pageTables.find(obj => obj.id === selectedLive.sourceObjectId) ||
+                          preferredTable();
                         commit(
-                          setObjectBinding(document, page.id, selected.id, {
-                            ...selectedLive,
-                            colKey: event.target.value,
-                          })
+                          setObjectLiveBinding(
+                            document,
+                            page.id,
+                            selected.id,
+                            { ...selectedLive, colKey: event.target.value },
+                            { source: cachedBook(table) }
+                          )
                         );
                       }}
                     />
@@ -5059,10 +5245,14 @@ export function ReportEditor({
                           event.dataTransfer.setData(SAVED_TABLE_DRAG_TYPE, option.value);
                           event.dataTransfer.setData('text/plain', option.label);
                           event.dataTransfer.effectAllowed = 'copy';
-                          setDraggingTable({ id: option.value, label: option.label });
+                          setDraggingTray({
+                            kind: 'saved_table',
+                            id: option.value,
+                            label: option.label,
+                          });
                         }}
                         onDragEnd={() => {
-                          setDraggingTable(null);
+                          setDraggingTray(null);
                           setDropOver(false);
                         }}
                       >
@@ -5086,6 +5276,66 @@ export function ReportEditor({
               ) : (
                 <p className="flow-muted">
                   No saved tables yet. Save one in Tables and it appears here.
+                </p>
+              )}
+              <div className="report-editor-divider" />
+              <h3>Pinned outputs</h3>
+              <p className="flow-muted">Drag a chat output onto the slide, or press Add.</p>
+              {pinOptions.length ? (
+                <>
+                  <Input
+                    value={pinQuery}
+                    aria-label="Find an output"
+                    placeholder="Find an output"
+                    onChange={event => setPinQuery(event.target.value)}
+                  />
+                  <div className="report-editor-tray" role="list" aria-label="Pinned outputs">
+                    {filterSavedTables(pinOptions, pinQuery).map(option => (
+                      <div
+                        key={option.id}
+                        role="listitem"
+                        className="report-editor-tray-item"
+                        draggable
+                        data-testid="pinned-output-item"
+                        data-run-id={option.runId}
+                        onDragStart={event => {
+                          event.dataTransfer.setData(
+                            PINNED_OUTPUT_DRAG_TYPE,
+                            `${option.id}|${option.runId}`
+                          );
+                          event.dataTransfer.setData('text/plain', option.label);
+                          event.dataTransfer.effectAllowed = 'copy';
+                          setDraggingTray({
+                            kind: 'pinned_output',
+                            id: option.id,
+                            label: option.label,
+                          });
+                        }}
+                        onDragEnd={() => {
+                          setDraggingTray(null);
+                          setDropOver(false);
+                        }}
+                      >
+                        <span className="report-editor-tray-name">⋮⋮ {option.label}</span>
+                        <Button
+                          type="button"
+                          className="report-editor-tray-add"
+                          aria-label={`Add ${option.label} to this slide`}
+                          disabled={!page}
+                          onClick={() => addPinnedOutput({ id: option.id, runId: option.runId })}
+                        >
+                          Add
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                  {!filterSavedTables(pinOptions, pinQuery).length ? (
+                    <p className="flow-muted">No pinned output matches that.</p>
+                  ) : null}
+                </>
+              ) : (
+                <p className="flow-muted">
+                  No pinned outputs yet. Add one from Outputs and it appears here.
                 </p>
               )}
               <div className="report-editor-divider" />

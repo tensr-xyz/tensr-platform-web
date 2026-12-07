@@ -5,6 +5,7 @@ import {
   reportFileRequest,
   reportFileSource,
   reportPagesPlan,
+  shouldMountExportDialog,
 } from '@/lib/report-export-source';
 
 const withPages = (n: number) => ({
@@ -105,5 +106,17 @@ describe('reportPagesPlan', () => {
     [{ kind: 'chart', datasetId: 'd9' }, 'none'],
   ])('opens the dialog and decides what to do with the pages: %j', (input, expected) => {
     expect(reportPagesPlan(input)).toBe(expected);
+  });
+});
+
+describe('shouldMountExportDialog', () => {
+  it.each([
+    [true, 'p1', true],
+    [true, '  proj  ', true],
+    [true, '', false],
+    [true, null, false],
+    [false, 'p1', false],
+  ] as const)('exportOpen=%s projectId=%j → %s', (open, projectId, want) => {
+    expect(shouldMountExportDialog(open, projectId)).toBe(want);
   });
 });

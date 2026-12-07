@@ -43,12 +43,14 @@ import {
   hideTableRow,
   insertDynamicText,
   insertImage,
+  insertLiveValueAtRange,
   insertPageNumber,
   insertSampleSizeDescription,
   insertShape,
   insertTable,
   setTableSource,
   insertTextBox,
+  setObjectLiveBinding,
   bookCellRecords,
   cellValueText,
   liveTextSignature,
@@ -773,11 +775,14 @@ describe('reshapeReportDocument', () => {
     'PowerPoint Update for this report keeping the client edits',
     'Update in place the uploaded .pptx and refresh every chart',
     'Refresh numbers in the existing deck the client already has',
-  ])('treats update-in-place asks as out of scope, not reshape: %s', message => {
+  ])('treats update-in-place asks as Export path, not reshape: %s', message => {
     expect(asksPowerpointUpdateInPlace(message)).toBe(true);
     expect(asksNewClientDeckBuild(message)).toBe(false);
     expect(parseReportReshapeRequest(message)).toBeNull();
-    expect(POWERPOINT_UPDATE_NOT_YET.toLowerCase()).toContain('not available yet');
+    const copy = POWERPOINT_UPDATE_NOT_YET.toLowerCase();
+    expect(copy).not.toContain('not available yet');
+    expect(copy).toMatch(/export/);
+    expect(copy).toMatch(/update a deck/);
   });
 
   it.each([
@@ -1836,6 +1841,175 @@ describe('links on part of a text box', () => {
         .join('')
     ).toBe('click here');
     expect(replaceRunsText(linked, '')).toEqual([]);
+  });
+});
+
+describe('live numbers inside a sentence (TEN-149)', () => {
+  const awarenessBook = {
+    base_label: 'Base: all respondents (1,204)',
+    weight: { weight_aware: true, weighted_n: 1204 },
+    banner_columns: [
+      { id: 'total', label: 'Total' },
+      { id: 'young', label: '18–34' },
+    ],
+    rows: [
+      {
+        id: 'aware',
+        label: 'Prompted awareness',
+        cells: [
+          { banner_id: 'total', percent: 62 },
+          { banner_id: 'young', percent: 71 },
+        ],
+      },
+    ],
+  };
+
+  function proseDoc(text: string) {
+    let doc = normalizeReportDocument({
+      pages: [{ id: 'p1', title: 'Awareness by age', objects: [] }],
+    });
+    doc = insertTable(doc, 'p1', { tableSpecId: 'spec-a' });
+    const table = doc.pages[0]!.objects.find(obj => obj.kind === 'table')!;
+    doc = insertTextBox(doc, 'p1', {
+      text,
+      frame: { x: 0.1, y: 0.1, w: 0.7, h: 0.12 },
+    });
+    const box = doc.pages[0]!.objects.find(obj => obj.kind === 'text')!;
+    return { doc, table, box };
+  }
+
+  it.each([
+    {
+      name: 'replaces a placeholder with a cell value',
+      text: 'Prompted awareness reached __ this wave.',
+      start: 27,
+      end: 29,
+      kind: 'cell' as const,
+      expected: 'Prompted awareness reached 62% this wave.',
+      live: '62%',
+    },
+    {
+      name: 'inserts a cell value at the caret',
+      text: 'Share is now .',
+      start: 13,
+      end: 13,
+      kind: 'cell' as const,
+      expected: 'Share is now 62%.',
+      live: '62%',
+    },
+    {
+      name: 'puts the base description mid-sentence',
+      text: 'Note — SAMPLE.',
+      start: 7,
+      end: 13,
+      kind: 'sample_size' as const,
+      expected: 'Note — Base: all respondents (1,204).',
+      live: 'Base: all respondents (1,204)',
+    },
+  ])('$name', ({ text, start, end, kind, expected, live }) => {
+    const { doc, table, box } = proseDoc(text);
+    const next = insertLiveValueAtRange(
+      doc,
+      'p1',
+      box.id,
+      kind === 'cell'
+        ? {
+            kind: 'cell',
+            rowKey: 'Prompted awareness',
+            colKey: 'Total',
+            sourceObjectId: table.id,
+            tableSpecId: 'spec-a',
+          }
+        : {
+            kind: 'sample_size',
+            sourceObjectId: table.id,
+            tableSpecId: 'spec-a',
+          },
+      { start, end },
+      { source: awarenessBook }
+    );
+    const obj = next.pages[0]!.objects.find(item => item.id === box.id)!;
+    expect(obj.binding).toBeNull();
+    expect(textFromRuns(obj.runs)).toBe(expected);
+    expect(obj.text).toBe(expected);
+    const bound = obj.runs.filter(run => run.binding);
+    expect(bound).toHaveLength(1);
+    expect(bound[0]!.text).toBe(live);
+    expect(bound[0]!.binding?.kind).toBe(kind);
+  });
+
+  it('keeps neighbouring words when the live run is rebound', () => {
+    const { doc, table, box } = proseDoc('Reached XX among under-35s.');
+    const withLive = insertLiveValueAtRange(
+      doc,
+      'p1',
+      box.id,
+      {
+        kind: 'cell',
+        rowKey: 'Prompted awareness',
+        colKey: 'Total',
+        sourceObjectId: table.id,
+        tableSpecId: 'spec-a',
+      },
+      { start: 8, end: 10 },
+      { source: awarenessBook }
+    );
+    const rebound = setObjectLiveBinding(
+      withLive,
+      'p1',
+      box.id,
+      {
+        kind: 'cell',
+        rowKey: 'Prompted awareness',
+        colKey: '18–34',
+        sourceObjectId: table.id,
+        tableSpecId: 'spec-a',
+      },
+      { source: awarenessBook }
+    );
+    const obj = rebound.pages[0]!.objects.find(item => item.id === box.id)!;
+    expect(textFromRuns(obj.runs)).toBe('Reached 71% among under-35s.');
+    expect(
+      obj.runs
+        .filter(run => !run.binding)
+        .map(run => run.text)
+        .join('')
+    ).toBe('Reached  among under-35s.');
+  });
+
+  it('refreshes only the live run when its table numbers change', () => {
+    const { doc, table, box } = proseDoc('Share is 62% this wave.');
+    const withLive = insertLiveValueAtRange(
+      doc,
+      'p1',
+      box.id,
+      {
+        kind: 'cell',
+        rowKey: 'Prompted awareness',
+        colKey: 'Total',
+        sourceObjectId: table.id,
+        tableSpecId: 'spec-a',
+      },
+      { start: 9, end: 12 },
+      { source: awarenessBook }
+    );
+    const updatedBook = {
+      ...awarenessBook,
+      rows: [
+        {
+          id: 'aware',
+          label: 'Prompted awareness',
+          cells: [
+            { banner_id: 'total', percent: 64 },
+            { banner_id: 'young', percent: 71 },
+          ],
+        },
+      ],
+    };
+    const refreshed = refreshLiveText(withLive, { 'spec-a': updatedBook });
+    const obj = refreshed.pages[0]!.objects.find(item => item.id === box.id)!;
+    expect(textFromRuns(obj.runs)).toBe('Share is 64% this wave.');
+    expect(obj.runs.some(run => run.binding?.kind === 'cell')).toBe(true);
   });
 });
 

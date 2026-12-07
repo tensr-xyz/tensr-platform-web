@@ -130,6 +130,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   currentExportDatasetId,
   pickReportDocumentDataset,
+  shouldMountExportDialog,
   reportExportCandidates,
 } from '@/lib/report-export-source';
 import {
@@ -1290,7 +1291,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
             onClose={() => setShareOpen(false)}
           />
         ) : null}
-        {exportOpen && projectId ? (
+        {shouldMountExportDialog(exportOpen, projectId) ? (
           <ExportDialog
             kind="report"
             title={project?.name || 'Report'}
@@ -1309,7 +1310,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
             runIds={exportPins.map(pin => pin.runId)}
             datasetId={exportSource ? exportSource.id || openDatasetId : undefined}
             datasetPending={!exportSource}
-            projectId={projectId}
+            projectId={projectId || undefined}
             onClose={() => setExportOpen(false)}
           />
         ) : null}
@@ -7123,6 +7124,8 @@ function ReportScreen({
         template,
         templateName,
         exactDocument,
+        // Same respondent picks as Report → Filter (TEN-152).
+        reportFilter: reportFilterParamKey || undefined,
       }),
       { onProgress: message => setNote(message) }
     );
@@ -7184,6 +7187,7 @@ function ReportScreen({
       datasetId: exportDatasetId,
       projectId,
       projectName: project?.name,
+      reportFilter: reportFilterParamKey || undefined,
     });
     const ready = await bannerBookFromTables(request.datasetId, request.stem, {
       ...request.opts,

@@ -328,6 +328,43 @@ export function zoomLabel(zoom: number | 'fit'): string {
 /** The drag type a saved table carries from the tray to the slide. */
 export const SAVED_TABLE_DRAG_TYPE = 'application/x-tensr-saved-table';
 
+/** The drag type a pinned analysis output carries from the tray to the slide. */
+export const PINNED_OUTPUT_DRAG_TYPE = 'application/x-tensr-pinned-output';
+
+export type PinnedOutputOption = {
+  id: string;
+  runId: string;
+  label: string;
+};
+
+/**
+ * Pins that come from an analysis run (not a saved-table stub) and can be
+ * dropped onto a slide. Labels are the finding headline the user reads —
+ * never the run id. Saved-table stubs use a `table:` run id and stay out;
+ * the Saved tables tray already covers those.
+ */
+export function pinnedOutputOptions(
+  pins: Array<{
+    id?: string;
+    runId?: string;
+    run_id?: string;
+    headline?: string;
+    title?: string;
+  }>
+): PinnedOutputOption[] {
+  const out: PinnedOutputOption[] = [];
+  const seen = new Set<string>();
+  for (const pin of pins) {
+    const runId = String(pin.runId || pin.run_id || '').trim();
+    if (!runId || runId.startsWith('table:') || seen.has(runId)) continue;
+    seen.add(runId);
+    const label = String(pin.headline || pin.title || '').trim() || 'Pinned output';
+    const id = String(pin.id || '').trim() || `pin-${runId}`;
+    out.push({ id, runId, label });
+  }
+  return out;
+}
+
 /**
  * Where a table dropped on the page lands: centred on the drop point and kept
  * on the page. The point and the size are shares of the page.

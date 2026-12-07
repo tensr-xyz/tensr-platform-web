@@ -3,6 +3,8 @@ import {
   bannerBookFromTables,
   bannerBookMembershipIds,
   DEFAULT_EXCEL_OPTIONS,
+  EXCEL_LAYOUT_CHOICES,
+  EXCEL_TABLE_STYLE_CHOICES,
   deckBatchPayload,
   deckBodyFromReport,
   deckButtonLabel,
@@ -235,6 +237,21 @@ describe('overviewBannerBookArgs', () => {
       datasetId: 'ds-3',
       stem: 'banner-book',
       opts: { everySaved: true },
+    });
+  });
+
+  it('forwards an active report filter so Overview Excel matches the report (TEN-152)', () => {
+    const picks = [{ column: 'region', values: ['London'] }];
+    expect(
+      overviewBannerBookArgs({
+        datasetId: 'ds-4',
+        projectName: 'Wave 4',
+        reportFilter: picks,
+      })
+    ).toEqual({
+      datasetId: 'ds-4',
+      stem: 'Wave-4',
+      opts: { everySaved: true, reportFilter: picks },
     });
   });
 });
@@ -774,6 +791,45 @@ describe('bannerBookFromTables', () => {
     await expect(bannerBookFromTables('ds-1', 'empty')).rejects.toThrow(/save a table/i);
     expect(downloadExport).not.toHaveBeenCalled();
   });
+
+  it.each([
+    {
+      name: 'one region answer',
+      filter: [{ column: 'region', values: ['North'] }],
+    },
+    {
+      name: 'two questions',
+      filter: [
+        { column: 'age', values: ['18-34'] },
+        { column: 'sex', values: ['Female'] },
+      ],
+    },
+    {
+      name: 'JSON string from the report filter store',
+      filter: JSON.stringify([{ column: 'wave', values: ['4'] }]),
+      want: [{ column: 'wave', values: ['4'] }],
+    },
+  ])('POSTs report_filter on export.xlsx for $name (TEN-152)', async ({ filter, want }) => {
+    mockRoutes({
+      '/datasets/ds-1/tables': { specs: [{ spec_id: 't1', label: 'One' }] },
+      '/datasets/ds-1/banner-books': { book: { id: 'book-f' } },
+      '/datasets/ds-1/banner-books/book-f/export.xlsx': {
+        status: 'complete',
+        export_id: 'exp-f',
+        filename: 'filtered-banner-book.xlsx',
+      },
+    });
+    await bannerBookFromTables('ds-1', 'filtered', {
+      everySaved: true,
+      reportFilter: filter,
+    });
+    const exportCall = flowJson.mock.calls.find(call =>
+      String(call[0]).endsWith('/banner-books/book-f/export.xlsx')
+    );
+    const body = JSON.parse(String(exportCall?.[1]?.body || '{}'));
+    expect(body.report_filter).toEqual(want || filter);
+    expect(body.target_dataset_id).toBe('ds-1');
+  });
 });
 
 describe('workbookFromRunDocument', () => {
@@ -843,6 +899,7 @@ describe('Excel export options', () => {
       hide_net_sum_rows: false,
       significance_letters: true,
       repeat_headings: true,
+      table_style: 'TableStyleMedium2',
     });
     expect(
       excelOptionsPayload({
@@ -851,6 +908,7 @@ describe('Excel export options', () => {
         hideNetSumRows: true,
         significanceLetters: false,
         repeatHeadings: false,
+        tableStyle: '',
       })
     ).toEqual({
       contents: false,
@@ -858,7 +916,52 @@ describe('Excel export options', () => {
       hide_net_sum_rows: true,
       significance_letters: false,
       repeat_headings: false,
+      table_style: '',
     });
+  });
+
+  it.each([
+    {
+      name: 'brand preference scorecard',
+      layout: 'scorecard' as const,
+      style: 'TableStyleMedium9' as const,
+    },
+    {
+      name: 'reach grid with no table look',
+      layout: 'scorecard' as const,
+      style: '' as const,
+    },
+    {
+      name: 'satisfaction sheet per table with dark style',
+      layout: 'sheet_per_table' as const,
+      style: 'TableStyleDark2' as const,
+    },
+  ])('posts scorecard layout and table style ($name)', async ({ layout, style }) => {
+    flowJson.mockReset();
+    flowJson
+      .mockResolvedValueOnce({
+        has_document: true,
+        document: {
+          pages: [page('p1', 'Reach', 'Insights', 'spec-1')],
+        },
+      })
+      .mockResolvedValueOnce({ book: { id: 'book-1' } })
+      .mockResolvedValueOnce({ status: 'complete', export_id: 'exp-1', filename: 'b.xlsx' });
+    await bannerBookFromTables('ds-1', 'b', {
+      excel: { ...DEFAULT_EXCEL_OPTIONS, layout, tableStyle: style },
+    });
+    const call = flowJson.mock.calls.find(args =>
+      String(args[0]).endsWith('/banner-books/book-1/export.xlsx')
+    );
+    const sent = JSON.parse(String((call?.[1] as { body: string }).body));
+    expect(sent.excel_options.layout).toBe(layout);
+    expect(sent.excel_options.table_style).toBe(style);
+  });
+
+  it('lists Scorecard among Excel layout choices (Paper TEN-138)', () => {
+    expect(EXCEL_LAYOUT_CHOICES.map(item => item.id)).toContain('scorecard');
+    expect(EXCEL_LAYOUT_CHOICES.find(item => item.id === 'scorecard')?.label).toBe('Scorecard');
+    expect(EXCEL_TABLE_STYLE_CHOICES.some(item => item.value === 'TableStyleMedium2')).toBe(true);
   });
 
   it('sends sections only for the sheet-per-section layout', () => {

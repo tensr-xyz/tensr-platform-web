@@ -316,6 +316,35 @@ export type AnalysisReportChart =
       max: number;
     } & ChartAxisHints)
   | ({
+      /** Geographic choropleth of place labels (Displayr map). */
+      kind: 'map';
+      title: string;
+      /** Every place from the table (matched + custom). */
+      regions: {
+        label: string;
+        value: number;
+        fill: string;
+        n?: number;
+        letter?: string;
+        /** Built-in UK geometry id when the label matched. */
+        region_id?: string;
+      }[];
+      /** Stylised UK outline paths with fills for matched places. */
+      outline: {
+        id: string;
+        label: string;
+        d: string;
+        fill: string;
+        value?: number;
+        n?: number;
+        letter?: string;
+        matched: boolean;
+      }[];
+      format?: 'percent' | 'signed' | 'plain';
+      min: number;
+      max: number;
+    } & ChartAxisHints)
+  | ({
       kind: 'sankey';
       title: string;
       nodes: { id: string; name: string }[];

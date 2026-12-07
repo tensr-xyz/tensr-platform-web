@@ -8,6 +8,7 @@ import {
   fitPageWidth,
   frameAtDrop,
   floatingToolbarPlacement,
+  pinnedOutputOptions,
   movePage,
   normalizeImageAddress,
   nudgeDistance,
@@ -525,5 +526,56 @@ describe('saved tables dropped on a slide', () => {
     ['nothing', 0],
   ])('filters saved tables by "%s"', (query, count) => {
     expect(filterSavedTables(tables, query)).toHaveLength(count);
+  });
+});
+
+describe('pinned outputs in the slides tray', () => {
+  it.each([
+    [
+      'headline from a banner run',
+      [{ id: 'pin-a', runId: 'run-banner', headline: 'Under-35s lead on awareness' }],
+      [{ id: 'pin-a', runId: 'run-banner', label: 'Under-35s lead on awareness' }],
+    ],
+    [
+      'title when there is no headline',
+      [{ id: 'pin-b', run_id: 'run-nps', title: 'Promoters by region' }],
+      [{ id: 'pin-b', runId: 'run-nps', label: 'Promoters by region' }],
+    ],
+    [
+      'fallback label when neither headline nor title is set',
+      [{ id: 'pin-c', runId: 'run-empty' }],
+      [{ id: 'pin-c', runId: 'run-empty', label: 'Pinned output' }],
+    ],
+  ])('lists %s', (_name, pins, expected) => {
+    expect(pinnedOutputOptions(pins)).toEqual(expected);
+  });
+
+  it('skips saved-table stubs, blanks and duplicate runs', () => {
+    expect(
+      pinnedOutputOptions([
+        { id: 'from-table', runId: 'table:spec-1', headline: 'Saved as a table' },
+        { id: 'no-run', headline: 'Orphan pin' },
+        { id: 'pin-1', runId: 'run-shared', headline: 'First name' },
+        { id: 'pin-2', runId: 'run-shared', headline: 'Duplicate run' },
+        { id: 'pin-3', runId: 'run-turf', headline: 'Reach of three claims' },
+      ])
+    ).toEqual([
+      { id: 'pin-1', runId: 'run-shared', label: 'First name' },
+      { id: 'pin-3', runId: 'run-turf', label: 'Reach of three claims' },
+    ]);
+  });
+
+  it.each([
+    ['lead', 1],
+    ['REGION brand', 1],
+    ['drivers consideration', 1],
+    ['zzz', 0],
+  ])('filters pinned outputs by "%s"', (query, count) => {
+    const pins = pinnedOutputOptions([
+      { id: 'p1', runId: 'r1', headline: 'Under-35s lead on awareness' },
+      { id: 'p2', runId: 'r2', headline: 'Brand use by region' },
+      { id: 'p3', runId: 'r3', headline: 'Consideration drivers' },
+    ]);
+    expect(filterSavedTables(pins, query)).toHaveLength(count);
   });
 });

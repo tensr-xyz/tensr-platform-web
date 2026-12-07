@@ -67,7 +67,38 @@ export function revisionsEmptyLabel(): string {
   return 'No earlier versions yet. Each change you save to the report is kept here.';
 }
 
-/** Newest first; rows without an id are dropped. */
+function minuteBucket(createdAt: string | undefined): string {
+  const when = createdAt ? new Date(createdAt) : null;
+  if (!when || Number.isNaN(when.getTime())) return String(createdAt || '');
+  return `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())}T${pad(when.getHours())}:${pad(when.getMinutes())}`;
+}
+
+/** Display twin key: same minute, summary and page count look identical in the dialog. */
+export function revisionDisplayKey(revision: ReportRevision): string {
+  const summary = String(revision.summary || '').trim() || 'Edited report';
+  const pages = Math.max(0, Math.floor(Number(revision.n_pages) || 0));
+  return `${minuteBucket(revision.created_at)}|${summary}|${pages}`;
+}
+
+/**
+ * Newest first; rows without an id are dropped.
+ * Consecutive same-minute display twins collapse to the newest (TEN-151 QA).
+ * Rows with no usable timestamp are never treated as twins.
+ */
 export function visibleRevisions(rows: ReportRevision[] | undefined): ReportRevision[] {
-  return (rows || []).filter(row => row && String(row.id || '').trim());
+  const kept: ReportRevision[] = [];
+  for (const row of rows || []) {
+    if (!row || !String(row.id || '').trim()) continue;
+    const prev = kept[kept.length - 1];
+    if (
+      prev &&
+      minuteBucket(prev.created_at) &&
+      minuteBucket(row.created_at) &&
+      revisionDisplayKey(prev) === revisionDisplayKey(row)
+    ) {
+      continue;
+    }
+    kept.push(row);
+  }
+  return kept;
 }

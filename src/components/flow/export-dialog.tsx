@@ -58,9 +58,12 @@ import {
   isAppendixExportPage,
   isSummaryExportPage,
   pagesFromReportDocument,
+  reportFilterExportField,
   reportPageGroupKey,
   type ReportExportPage,
 } from '@/lib/office-deck-job';
+import { reportFilterParam } from '@/lib/report-filter';
+import { useReportFilter } from '@/stores/report-filter-store';
 import {
   reportFileRequest,
   reportFileSource,
@@ -263,16 +266,19 @@ export async function deckFromTables(
   opts?: {
     pageIds?: string[];
     onProgress?: (message: string) => void;
+    /** Report → Filter picks so the deck matches the on-screen subset (TEN-152). */
+    reportFilter?: unknown;
   }
 ) {
-  const body = await deckBodyFromReport(datasetId, opts?.pageIds);
+  const body = await deckBodyFromReport(datasetId, opts?.pageIds, opts?.reportFilter);
   await exportOfficeDeckAndDownload(datasetId, stem, body, { onProgress: opts?.onProgress });
 }
 
 /** Request body for /export/deck built from the stored Report (page order kept) or saved tables. */
 export async function deckBodyFromReport(
   datasetId: string,
-  pageIdsIn?: string[]
+  pageIdsIn?: string[],
+  reportFilter?: unknown
 ): Promise<Record<string, unknown>> {
   let reportDocument: Record<string, unknown> | null = null;
   try {
@@ -321,6 +327,7 @@ export async function deckBodyFromReport(
       ? { exact_document: true }
       : {}),
     ...(pageIds.length ? { page_ids: pageIds } : {}),
+    ...reportFilterExportField(reportFilter),
   };
 }
 
@@ -450,13 +457,22 @@ export function overviewBannerBookArgs(args: {
   datasetId: string;
   projectId?: string;
   projectName?: string;
-}): { datasetId: string; stem: string; opts: { projectId?: string; everySaved: true } } {
+  /** Respondent picks from Report → Filter (TEN-152). */
+  reportFilter?: unknown;
+}): {
+  datasetId: string;
+  stem: string;
+  opts: { projectId?: string; everySaved: true; reportFilter?: unknown };
+} {
   return {
     datasetId: args.datasetId,
     stem: bannerBookFileStem(args.projectName),
     opts: {
       ...(args.projectId ? { projectId: args.projectId } : {}),
       everySaved: true,
+      ...(args.reportFilter != null && args.reportFilter !== ''
+        ? { reportFilter: args.reportFilter }
+        : {}),
     },
   };
 }
@@ -734,15 +750,26 @@ export async function everySavedTableSpecIds(
   return (await everySavedTableRefs(datasetId, projectId, known)).map(ref => ref.spec_id);
 }
 
-export type ExcelLayout = 'sheet_per_table' | 'sheet_per_section' | 'one_sheet';
+export type ExcelLayout = 'sheet_per_table' | 'sheet_per_section' | 'one_sheet' | 'scorecard';
 
-/** Excel choices on Report → Export (contents page, layout, rows, letters, headings). */
+/** Excel table looks the banner-book writer recognises (Q002 / Paper TEN-138). */
+export type ExcelTableStyleId =
+  | ''
+  | 'TableStyleMedium2'
+  | 'TableStyleMedium7'
+  | 'TableStyleMedium9'
+  | 'TableStyleLight1'
+  | 'TableStyleLight9'
+  | 'TableStyleDark2';
+
+/** Excel choices on Report → Export (contents, layout, scorecard, style, rows, letters). */
 export type ExcelExportOptions = {
   contents: boolean;
   layout: ExcelLayout;
   hideNetSumRows: boolean;
   significanceLetters: boolean;
   repeatHeadings: boolean;
+  tableStyle: ExcelTableStyleId;
 };
 
 export const DEFAULT_EXCEL_OPTIONS: ExcelExportOptions = {
@@ -751,12 +778,24 @@ export const DEFAULT_EXCEL_OPTIONS: ExcelExportOptions = {
   hideNetSumRows: false,
   significanceLetters: true,
   repeatHeadings: true,
+  tableStyle: 'TableStyleMedium2',
 };
 
 export const EXCEL_LAYOUT_CHOICES: { id: ExcelLayout; label: string }[] = [
   { id: 'sheet_per_table', label: 'Sheet per table' },
   { id: 'sheet_per_section', label: 'Sheet per section' },
   { id: 'one_sheet', label: 'One sheet' },
+  { id: 'scorecard', label: 'Scorecard' },
+];
+
+export const EXCEL_TABLE_STYLE_CHOICES: { value: ExcelTableStyleId; label: string }[] = [
+  { value: 'TableStyleMedium2', label: 'Medium 2' },
+  { value: 'TableStyleMedium7', label: 'Medium 7' },
+  { value: 'TableStyleMedium9', label: 'Medium 9' },
+  { value: 'TableStyleLight1', label: 'Light 1' },
+  { value: 'TableStyleLight9', label: 'Light 9' },
+  { value: 'TableStyleDark2', label: 'Dark 2' },
+  { value: '', label: 'None' },
 ];
 
 /** Report page groups as Excel sections: the page's own section, else its picker group. */
@@ -805,6 +844,7 @@ export function excelOptionsPayload(
     hide_net_sum_rows: options.hideNetSumRows,
     significance_letters: options.significanceLetters,
     repeat_headings: options.repeatHeadings,
+    table_style: options.tableStyle || '',
     ...(options.layout === 'sheet_per_section' ? { sections } : {}),
   };
 }
@@ -821,6 +861,8 @@ export async function bannerBookFromTables(
     everySaved?: boolean;
     /** Excel layout choices from the Export dialog. */
     excel?: ExcelExportOptions;
+    /** Report → Filter picks so the workbook matches the on-screen subset (TEN-152). */
+    reportFilter?: unknown;
     onProgress?: (message: string) => void;
     download?: boolean;
   }
@@ -876,6 +918,7 @@ export async function bannerBookFromTables(
     {
       target_dataset_id: datasetId,
       mapping: {},
+      ...reportFilterExportField(opts?.reportFilter),
       ...(opts?.excel
         ? {
             excel_options: excelOptionsPayload(
@@ -953,6 +996,9 @@ export function ExportDialog({
 }) {
   // The file's columns are usually already held by the screen behind the dialog.
   const queryClient = useOptionalQueryClient();
+  // Report → Filter: Export PPTX / Excel must use the same respondents as the report.
+  const activeReportFilter = useReportFilter(datasetId);
+  const reportFilterPicks = reportFilterParam(activeReportFilter || []);
   const [error, setError] = useState('');
   const [note, setNote] = useState(document.summary);
   const [caption, setCaption] = useState(title);
@@ -1276,7 +1322,9 @@ export function ExportDialog({
           note: datasetId
             ? perGroup
               ? 'One PowerPoint per group value'
-              : meta.note
+              : reportFilterPicks
+                ? 'The pages on the filtered respondents'
+                : meta.note
             : 'Open a file to build a deck',
           soon: !datasetId,
           run: () => {
@@ -1288,6 +1336,7 @@ export function ExportDialog({
             }
             return deckFromTables(datasetId || '', stem, {
               pageIds: selectedPageIds,
+              reportFilter: reportFilterPicks || undefined,
               onProgress: message => setBusy(message),
             });
           },
@@ -1296,13 +1345,18 @@ export function ExportDialog({
       if (meta.id === 'xlsx') {
         return {
           ...meta,
-          note: datasetId ? meta.note : 'Open a file to build a banner book',
+          note: datasetId
+            ? reportFilterPicks
+              ? 'Every table on the filtered respondents'
+              : meta.note
+            : 'Open a file to build a banner book',
           soon: !datasetId,
           run: () =>
             bannerBookFromTables(datasetId || '', stem, {
               pageIds: selectedPageIds,
               projectId,
               excel,
+              reportFilter: reportFilterPicks || undefined,
               onProgress: message => setBusy(message),
             }),
         };
@@ -1564,6 +1618,27 @@ export function ExportDialog({
                           </Button>
                         ))}
                       </div>
+                      {excel.layout === 'scorecard' ? (
+                        <p className="xr-deck-note" data-testid="export-excel-scorecard-hint">
+                          Scorecard puts every cell on one sheet with a stable key so a client
+                          workbook can link with formulas.
+                        </p>
+                      ) : null}
+                      <label className="xp-field" data-testid="export-excel-table-style">
+                        <span>Table style</span>
+                        <ChoiceSelect
+                          aria-label="Excel table style"
+                          className="flow-input"
+                          value={excel.tableStyle}
+                          onValueChange={value =>
+                            setExcel(current => ({
+                              ...current,
+                              tableStyle: value as ExcelTableStyleId,
+                            }))
+                          }
+                          options={EXCEL_TABLE_STYLE_CHOICES}
+                        />
+                      </label>
                     </>
                   ) : (
                     <>

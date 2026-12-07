@@ -51,6 +51,7 @@ export type OfficeDeckJobSnapshot = {
 /**
  * The request body for a report deck. `exactDocument` is Slides → Download PPTX: the pages
  * as the author sees and edited them. Without it the deck is rebuilt from saved tables.
+ * `reportFilter` (TEN-152) re-runs every table on the respondents the report filter keeps.
  */
 export function reportDeckBody(input: {
   specIds: string[];
@@ -60,7 +61,10 @@ export function reportDeckBody(input: {
   template?: string;
   templateName?: string;
   exactDocument?: boolean;
+  /** Respondent picks already applied on screen; codes only, never labels. */
+  reportFilter?: unknown;
 }): Record<string, unknown> {
+  const filter = reportFilterExportField(input.reportFilter);
   return {
     // Only the tables the pages show are read for an exact export.
     spec_ids: input.exactDocument ? [] : input.specIds,
@@ -70,7 +74,31 @@ export function reportDeckBody(input: {
     name: input.name,
     ...(input.template ? { template_base64: input.template } : {}),
     ...(input.templateName ? { template_name: input.templateName } : {}),
+    ...filter,
   };
+}
+
+/** Body field for deck / banner-book export when a report filter is in force. */
+export function reportFilterExportField(raw: unknown): { report_filter?: unknown } {
+  if (raw == null || raw === '' || raw === false) return {};
+  if (Array.isArray(raw)) {
+    return raw.length ? { report_filter: raw } : {};
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return {};
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      return Array.isArray(parsed) && parsed.length ? { report_filter: parsed } : {};
+    } catch {
+      return {};
+    }
+  }
+  if (typeof raw === 'object') {
+    const picks = (raw as { filters?: unknown }).filters;
+    if (Array.isArray(picks) && picks.length) return { report_filter: picks };
+  }
+  return {};
 }
 
 export type DeckExportMode =

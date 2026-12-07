@@ -1394,6 +1394,45 @@ export function setRunsHref(
   return mergeTextRuns([...sliceRuns(runs, 0, from), ...middle, ...sliceRuns(runs, to, total)]);
 }
 
+/**
+ * Put a live binding on [start, end) of the runs, or insert at a caret when start === end.
+ * Neighbouring words keep their marks; the live run has no link of its own.
+ */
+export function setRunsLiveBinding(
+  runs: TextRun[],
+  start: number,
+  end: number,
+  binding: TextBinding | null,
+  displayText: string,
+  style: TextBoxStyle
+): TextRun[] {
+  const total = textFromRuns(runs).length;
+  const from = Math.max(0, Math.min(Math.max(0, start), Math.max(0, end), total));
+  const to = Math.max(from, Math.min(Math.max(start, end), total));
+  const head = sliceRuns(runs, 0, from);
+  const tail = sliceRuns(runs, to, total);
+  const model =
+    head[head.length - 1] ||
+    (to > from ? sliceRuns(runs, from, to)[0] : null) ||
+    tail[0] ||
+    runsForText(displayText || '—', [], style)[0];
+  if (!model) return runs;
+  const shown = String(displayText || '').trim() || '—';
+  if (!binding) {
+    const plain: TextRun = { ...model, text: shown, href: null, binding: null };
+    return mergeTextRuns([...head, plain, ...tail]);
+  }
+  const live: TextRun = {
+    ...model,
+    text: shown,
+    href: null,
+    binding,
+    color: model.color || '#1E6B58',
+    bold: true,
+  };
+  return mergeTextRuns([...head, live, ...tail]);
+}
+
 /** The link shared by every character in [start, end), or '' when they differ or have none. */
 export function hrefOfRange(runs: TextRun[], start: number, end: number): string {
   const pieces = sliceRuns(runs, Math.min(start, end), Math.max(start, end));
@@ -2808,6 +2847,143 @@ export function setObjectBinding(
             binding,
             text: text || obj.text,
             runs: [],
+          };
+        }),
+      };
+    }),
+  };
+}
+
+/**
+ * Insert a live number into the words of a text box at [start, end). A caret
+ * (start === end) inserts; a selection replaces those characters. The box itself
+ * stays unbound so the number sits mid-sentence as a run.
+ */
+export function insertLiveValueAtRange(
+  document: ReportDocument | unknown,
+  pageId: string,
+  objectId: string,
+  bindingRaw: Partial<TextBinding> | Record<string, unknown> | null | undefined,
+  range: { start: number; end: number },
+  options?: {
+    source?: unknown;
+    pageIndex?: number;
+    pageCount?: number;
+    /** Draft words while the author is typing; defaults to the saved text. */
+    text?: string;
+  }
+): ReportDocument {
+  const doc = normalizeReportDocument(document);
+  const binding = normalizeTextBinding(bindingRaw);
+  if (!binding) return doc;
+  const pageIndex =
+    options?.pageIndex ??
+    Math.max(
+      0,
+      doc.pages.findIndex(page => page.id === String(pageId))
+    );
+  const pageCount = options?.pageCount ?? doc.pages.length;
+  const resolved =
+    resolveBindingText(binding, {
+      source: options?.source,
+      pageIndex,
+      pageCount,
+    }) ||
+    (binding.kind === 'sample_size'
+      ? 'Sample size'
+      : binding.kind === 'page_number'
+        ? pageNumberText(pageIndex, pageCount, binding.template)
+        : `${binding.prefix || ''}—${binding.suffix || ''}`);
+  return {
+    ...doc,
+    pages: doc.pages.map(page => {
+      if (page.id !== String(pageId)) return page;
+      return {
+        ...page,
+        objects: page.objects.map(obj => {
+          if (obj.id !== String(objectId) || obj.kind !== 'text') return obj;
+          const plain =
+            options?.text != null ? String(options.text) : textFromRuns(obj.runs) || obj.text;
+          const base = runsForText(plain, obj.runs, obj.textStyle);
+          const runs = setRunsLiveBinding(
+            base,
+            range.start,
+            range.end,
+            binding,
+            resolved,
+            obj.textStyle
+          );
+          const text = textFromRuns(runs).trim() || plain;
+          return { ...obj, binding: null, text, runs };
+        }),
+      };
+    }),
+  };
+}
+
+/**
+ * Update the live binding on a text box without wiping mid-sentence prose.
+ * Whole-box bindings still replace the box; a run binding updates only that run.
+ */
+export function setObjectLiveBinding(
+  document: ReportDocument | unknown,
+  pageId: string,
+  objectId: string,
+  bindingRaw: Partial<TextBinding> | Record<string, unknown> | null | undefined,
+  options?: {
+    source?: unknown;
+    pageIndex?: number;
+    pageCount?: number;
+    runIndex?: number;
+  }
+): ReportDocument {
+  const doc = normalizeReportDocument(document);
+  const page = doc.pages.find(item => item.id === String(pageId));
+  const obj = page?.objects.find(item => item.id === String(objectId));
+  if (!obj || obj.kind !== 'text') return doc;
+  const runIndex =
+    options?.runIndex ?? (obj.binding ? -1 : obj.runs.findIndex(run => Boolean(run.binding)));
+  if (runIndex < 0 || !obj.runs[runIndex]?.binding) {
+    return setObjectBinding(document, pageId, objectId, bindingRaw, options);
+  }
+  const binding = normalizeTextBinding(bindingRaw);
+  const pageIndex =
+    options?.pageIndex ??
+    Math.max(
+      0,
+      doc.pages.findIndex(item => item.id === String(pageId))
+    );
+  const pageCount = options?.pageCount ?? doc.pages.length;
+  const resolved = binding
+    ? resolveBindingText(binding, {
+        source: options?.source,
+        pageIndex,
+        pageCount,
+      })
+    : '';
+  let fallback = obj.runs[runIndex]!.text || '—';
+  if (binding?.kind === 'sample_size') fallback = resolved || 'Sample size';
+  else if (binding?.kind === 'page_number')
+    fallback = resolved || pageNumberText(pageIndex, pageCount, binding.template);
+  else if (binding?.kind === 'cell')
+    fallback = resolved || `${binding.prefix || ''}—${binding.suffix || ''}`;
+  const shown = resolved || fallback;
+  return {
+    ...doc,
+    pages: doc.pages.map(item => {
+      if (item.id !== String(pageId)) return item;
+      return {
+        ...item,
+        objects: item.objects.map(entry => {
+          if (entry.id !== String(objectId) || entry.kind !== 'text') return entry;
+          const runs = entry.runs.map((run, index) =>
+            index === runIndex ? { ...run, text: shown, binding, href: null } : run
+          );
+          return {
+            ...entry,
+            binding: null,
+            runs,
+            text: textFromRuns(runs).trim() || entry.text,
           };
         }),
       };
@@ -4375,13 +4551,16 @@ export function reshapeReportDocument(
   };
 }
 
-/** FT: update-in-place is out of scope — chat says so instead of reshaping or building. */
+/**
+ * Chat cannot take a .pptx. Point update-in-place asks to Report → Export instead of
+ * reshaping, building a new deck, or claiming the feature is missing.
+ */
 export const POWERPOINT_UPDATE_NOT_YET =
-  'Updating an existing PowerPoint in place is not available yet. Export a fresh deck from Report, or upload a template when you build a new deck.';
+  'Chat cannot take a PowerPoint file. Open Report → Export → PowerPoint → Update a deck you already have, choose the .pptx, review what will change, then Update deck.';
 
 /**
  * True when chat asks to push new figures into a deck the client already has.
- * Do not invent a review UI; say it is not available yet.
+ * Point them to Report → Export; do not invent a review UI in chat.
  */
 export function asksPowerpointUpdateInPlace(message: string): boolean {
   const folded = String(message || '')
