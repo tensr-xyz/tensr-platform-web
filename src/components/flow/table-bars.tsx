@@ -41,6 +41,8 @@ const KIND_PATH: Record<BannerChartKind, string> = {
   area_stacked_100: 'M2 12V2h10v10H2zM2 7l3-1 3 1 4-1',
   funnel: 'M2 3h10M3.5 7h7M5 11h4',
   heatmap: 'M2 2h4v4H2zM8 2h4v4H8zM2 8h4v4H2zM8 8h4v4H8z',
+  // Scattered short strokes for a word cloud (Paper TEN-146 word cloud).
+  word_cloud: 'M2 4h4M7 3h5M3 7h3M8 8h4M2 11h5M9 11h3',
   pie: 'M7 2a5 5 0 1 1 0 10A5 5 0 0 1 7 2zm0 0v5l4 2',
   donut: 'M7 2a5 5 0 1 1 0 10A5 5 0 0 1 7 2zm0 2.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
   // Center line with bars left and right (Paper TEN-146 diverging Likert).

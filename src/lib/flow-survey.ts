@@ -608,6 +608,7 @@ export type BannerChartKind =
   | 'donut'
   | 'funnel'
   | 'heatmap'
+  | 'word_cloud'
   | 'diverging';
 
 export const BANNER_CHART_KINDS: { value: BannerChartKind; label: string }[] = [
@@ -624,6 +625,7 @@ export const BANNER_CHART_KINDS: { value: BannerChartKind; label: string }[] = [
   { value: 'donut', label: 'Donut' },
   { value: 'funnel', label: 'Funnel' },
   { value: 'heatmap', label: 'Heatmap' },
+  { value: 'word_cloud', label: 'Word cloud' },
   { value: 'diverging', label: 'Diverging' },
 ];
 
@@ -650,7 +652,13 @@ export type BannerChartStyle = {
 type AxisTitledChart = AnalysisReportChart & { x_label: string; y_label: string };
 
 function hasAxisTitles(chart: AnalysisReportChart): chart is AxisTitledChart {
-  if (chart.kind === 'heatmap' || chart.kind === 'pie' || chart.kind === 'donut') return false;
+  if (
+    chart.kind === 'heatmap' ||
+    chart.kind === 'pie' ||
+    chart.kind === 'donut' ||
+    chart.kind === 'word_cloud'
+  )
+    return false;
   return 'x_label' in chart && 'y_label' in chart && 'categories' in chart;
 }
 
@@ -926,6 +934,22 @@ export function chartFromBannerSeries(
     };
   }
 
+  if (kind === 'word_cloud') {
+    // Same pivot as pie / funnel: themes (or a single row's groups) become words.
+    const pivot = pivotBannerSeries(series, opts?.valueColumn, y_label);
+    return {
+      kind: 'word_cloud',
+      title,
+      words: pivot.rows.map(row => ({
+        label: row.label,
+        value: row.value,
+        ...(typeof row.n === 'number' && Number.isFinite(row.n) ? { n: row.n } : {}),
+        ...(row.letter ? { letter: row.letter } : {}),
+      })),
+      ...(significance_note ? { significance_note } : {}),
+    };
+  }
+
   if (kind === 'diverging') {
     const categories = series[0]!.values.map(item => item.name);
     const answerLabels = series.map(row => row.label);
@@ -1150,6 +1174,17 @@ export function styleBannerChart(
           rows: reorder(next.rows, order) ?? [],
           values: reorder(next.values, order) ?? [],
           ...(next.letters ? { letters: reorder(next.letters, order) } : {}),
+        };
+      }
+    } else if (next.kind === 'word_cloud') {
+      if (sort !== 'table') {
+        const order = sortOrder(
+          next.words.map(word => word.value),
+          sort
+        );
+        next = {
+          ...next,
+          words: reorder(next.words, order) ?? [],
         };
       }
     }

@@ -305,6 +305,23 @@ function chartToHtmlSnippet(chart: NonNullable<AnalysisReport['chart']>): string
     return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600;margin-bottom:0.5rem">${title}</figcaption>
       <table style="border-collapse:collapse"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table></figure>`;
   }
+  if (chart.kind === 'word_cloud') {
+    const values = chart.words.map(word => Math.abs(Number(word.value) || 0));
+    const lo = values.length ? Math.min(...values) : 0;
+    const hi = values.length ? Math.max(...values) : 1;
+    const span = hi - lo || 1;
+    const spans = chart.words
+      .map(word => {
+        const v = Math.abs(Number(word.value) || 0);
+        const t = (v - lo) / span;
+        const size = Math.round(12 + t * 28);
+        const pct = Math.abs(v - Math.round(v)) < 0.05 ? `${Math.round(v)}%` : `${v.toFixed(1)}%`;
+        return `<span style="display:inline-block;margin:4px 8px;font-size:${size}px;font-weight:${t > 0.55 ? 700 : 500};color:#1E6B58" title="${escHtml(word.label)}: ${pct}">${escHtml(word.label)}</span>`;
+      })
+      .join('');
+    return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600;margin-bottom:0.5rem">${title}</figcaption>
+      <div style="text-align:center;line-height:1.6">${spans}</div></figure>`;
+  }
   if (
     chart.kind === 'bar_grouped' ||
     chart.kind === 'bar_stacked' ||

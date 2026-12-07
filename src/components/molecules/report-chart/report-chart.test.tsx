@@ -1231,6 +1231,72 @@ describe('ReportChart families and styling', () => {
     }
   );
 
+  it.each([
+    {
+      name: 'coded themes',
+      words: [
+        { label: 'Taste', value: 41 },
+        { label: 'Staff', value: 27 },
+        { label: 'Price', value: 18 },
+        { label: 'Queue', value: 9 },
+      ],
+    },
+    {
+      name: 'open-end with n',
+      words: [
+        { label: 'Friendly barista', value: 33.5, n: 167 },
+        { label: 'Too expensive', value: 21.2, n: 106 },
+        { label: 'Slow service', value: 14.8, n: 74 },
+      ],
+    },
+    {
+      name: 'many short codes as labels',
+      words: [
+        { label: 'Clean', value: 12 },
+        { label: 'Noisy', value: 8 },
+        { label: 'Cosy', value: 22 },
+        { label: 'Dark', value: 5 },
+        { label: 'Bright', value: 17 },
+        { label: 'Busy', value: 11 },
+      ],
+    },
+  ])('draws one word-cloud label per theme sized by value ($name)', ({ words }) => {
+    const { container } = render(
+      <ReportChart chart={{ kind: 'word_cloud', title: 'Themes', words }} density="comfortable" />
+    );
+    expect(container.querySelector('[data-chart-kind="word_cloud"]')).toBeTruthy();
+    const marks = Array.from(container.querySelectorAll('[data-word-cloud-word]'));
+    expect(marks).toHaveLength(words.length);
+    const byLabel = Object.fromEntries(
+      marks.map(node => [
+        node.getAttribute('data-word-label') || '',
+        Number(node.getAttribute('data-word-value')),
+      ])
+    );
+    for (const word of words) {
+      expect(byLabel[word.label]).toBe(word.value);
+    }
+    const ranked = [...words].sort((a, b) => b.value - a.value);
+    if (ranked[0]!.value > ranked[ranked.length - 1]!.value) {
+      const top = marks
+        .find(node => node.getAttribute('data-word-label') === ranked[0]!.label)
+        ?.querySelector('text') as HTMLElement;
+      const bottom = marks
+        .find(node => node.getAttribute('data-word-label') === ranked[ranked.length - 1]!.label)
+        ?.querySelector('text') as HTMLElement;
+      expect(Number.parseFloat(top.style.fontSize || '0')).toBeGreaterThanOrEqual(
+        Number.parseFloat(bottom.style.fontSize || '0')
+      );
+    }
+    const tips = marks.map(node => node.querySelector('title')?.textContent || '');
+    for (const word of words) {
+      expect(tips.some(tip => tip.startsWith(`${word.label}:`))).toBe(true);
+      if (typeof word.n === 'number') {
+        expect(tips.some(tip => tip.includes(`n ${word.n!.toLocaleString('en-GB')}`))).toBe(true);
+      }
+    }
+  });
+
   it('shows value labels on grouped bars, lines and stacked bars, and hides them when off', () => {
     const base = {
       title: 'T',

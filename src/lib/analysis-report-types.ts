@@ -240,6 +240,18 @@ export type AnalysisReportChart =
       counts?: number[];
     } & ChartAxisHints)
   | ({
+      kind: 'word_cloud';
+      title: string;
+      /** Theme / open-end labels sized by value (mention % or count share). */
+      words: {
+        label: string;
+        value: number;
+        /** Cell count (n) for hover tips when the table carries it. */
+        n?: number;
+        letter?: string;
+      }[];
+    } & ChartAxisHints)
+  | ({
       kind: 'sankey';
       title: string;
       nodes: { id: string; name: string }[];

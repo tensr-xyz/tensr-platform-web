@@ -993,6 +993,65 @@ describe('banner chart families, styling and small multiples', () => {
     }
   );
 
+  it.each([
+    {
+      name: 'coded themes with Total column',
+      series: make(
+        ['Taste', 'Staff', 'Price', 'Queue'],
+        ['Total'],
+        (r, _c) => [42, 28, 19, 11][r]!
+      ),
+    },
+    {
+      name: 'open-end phrases with n',
+      series: [
+        {
+          label: 'Friendly barista',
+          values: [{ name: 'Mentions', value: 31.2, n: 156 }],
+        },
+        {
+          label: 'Too expensive',
+          values: [{ name: 'Mentions', value: 22.5, n: 112 }],
+        },
+        {
+          label: 'Slow service',
+          values: [{ name: 'Mentions', value: 18.1, n: 90 }],
+        },
+        {
+          label: 'Great atmosphere',
+          values: [{ name: 'Mentions', value: 14.4, n: 72 }],
+        },
+        {
+          label: 'Inconsistent quality',
+          values: [{ name: 'Mentions', value: 9.8, n: 49 }],
+        },
+      ],
+    },
+    {
+      name: 'single theme row spread across groups',
+      series: make(['Mention share'], ['Brand A', 'Brand B', 'Brand C'], (_r, c) => 55 - c * 12),
+    },
+  ])('keeps every theme and its value on a word cloud payload ($name)', ({ series }) => {
+    const chart = chartFromBannerSeries(series, 'word_cloud');
+    expect(chart?.kind).toBe('word_cloud');
+    if (chart?.kind !== 'word_cloud') return;
+    if (series.length === 1 && (series[0]?.values.length ?? 0) > 1) {
+      expect(chart.words.map(word => word.label)).toEqual(series[0]!.values.map(item => item.name));
+      expect(chart.words.map(word => word.value)).toEqual(
+        series[0]!.values.map(item => item.value)
+      );
+    } else {
+      expect(chart.words.map(word => word.label)).toEqual(series.map(row => row.label));
+      series.forEach((row, index) => {
+        expect(chart.words[index]!.value).toBe(row.values[0]!.value);
+        if (typeof row.values[0]!.n === 'number') {
+          expect(chart.words[index]!.n).toBe(row.values[0]!.n);
+        }
+      });
+    }
+    expect(chart.words.every(word => word.label.trim().length > 0)).toBe(true);
+  });
+
   it('spreads a single row across its groups for a funnel', () => {
     const chart = chartFromBannerSeries(
       make(['Only'], ['Seen', 'Tried', 'Bought'], (_r, c) => 90 - c * 30),
@@ -1457,7 +1516,7 @@ describe('chart text styling', () => {
   });
 
   it.each(shapes)('has no axis titles on pies, funnels and heatmaps ($name)', ({ series }) => {
-    for (const kind of ['pie', 'donut', 'funnel', 'heatmap'] as const) {
+    for (const kind of ['pie', 'donut', 'funnel', 'heatmap', 'word_cloud'] as const) {
       const base = chartFromBannerSeries(series, kind, { title: 'Original' });
       expect(chartAxisTitles(base)).toBeNull();
       const styled = styleBannerChart(base, { title: 'New', answersTitle: 'x', valuesTitle: 'y' });

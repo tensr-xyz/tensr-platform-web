@@ -14,6 +14,7 @@ import {
   type ChartDataLabelDecimals,
   type ChartDataLabelPosition,
 } from '@/lib/chart-data-labels';
+import { layoutWordCloud } from '@/lib/word-cloud-layout';
 import {
   type ChartDensity,
   type ChartLayout,
@@ -2079,6 +2080,68 @@ function ChartBody({
             data-chart-footnote
             x={padL}
             y={bodyH + 2 + (index + 1) * footnoteLineH}
+            fill="#71717a"
+            style={{ fontSize: layout.fontSize }}
+          >
+            {line}
+          </text>
+        ))}
+      </svg>
+    );
+  }
+
+  if (chart.kind === 'word_cloud') {
+    const layout = baseLayout;
+    const footnoteLines = chartFootnoteLines(chart);
+    const footnoteLineH = layout.fontSize + 4;
+    const footnoteH = footnoteLines.length ? footnoteLines.length * footnoteLineH + 6 : 0;
+    const cloudTop = layout.padT + 4;
+    const cloudH = Math.max(160, layout.height - cloudTop - 8);
+    const cloudW = layout.width - layout.padL - layout.padR;
+    const placed = layoutWordCloud(chart.words, cloudW, cloudH);
+    const hasLetters = chart.words.some(word => String(word.letter || '').trim());
+    return (
+      <svg
+        data-chart-kind="word_cloud"
+        data-significance={hasLetters ? 'on' : undefined}
+        viewBox={`0 0 ${layout.width} ${cloudTop + cloudH + footnoteH}`}
+        className="h-auto w-full max-w-full"
+        aria-hidden
+      >
+        <ChartTitle layout={layout} title={chart.title} />
+        {placed.map(word => {
+          const fill = seriesFill[word.colorIndex % Math.max(1, seriesFill.length)] || '#1E6B58';
+          const tip = pointTip(word.label, undefined, word.value, false, word.n);
+          return (
+            <g
+              key={`${word.label}-${word.colorIndex}`}
+              data-word-cloud-word
+              data-word-label={word.label}
+              data-word-value={String(word.value)}
+            >
+              <title>{tip}</title>
+              <text
+                x={layout.padL + word.x}
+                y={cloudTop + word.y}
+                textAnchor="middle"
+                dominantBaseline="middle"
+                fill={fill}
+                style={{
+                  fontSize: word.fontSize,
+                  fontWeight: word.fontSize >= 28 ? 700 : word.fontSize >= 18 ? 600 : 500,
+                }}
+              >
+                {word.label}
+              </text>
+            </g>
+          );
+        })}
+        {footnoteLines.map((line, index) => (
+          <text
+            key={line}
+            data-chart-footnote
+            x={layout.padL}
+            y={cloudTop + cloudH + 2 + (index + 1) * footnoteLineH}
             fill="#71717a"
             style={{ fontSize: layout.fontSize }}
           >

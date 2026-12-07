@@ -549,6 +549,50 @@ describe('TableBars hover text on slices, stages and long labels', () => {
     expect(labels.length).toBeGreaterThan(0);
     expect(labels.every(node => !node.querySelector('title'))).toBe(true);
   });
+
+  it.each([
+    {
+      name: 'coded themes',
+      rows: [
+        ['Taste', 41],
+        ['Staff', 27],
+        ['Price', 18],
+        ['Queue', 9],
+      ] as [string, number][],
+    },
+    {
+      name: 'open-end phrases',
+      rows: [
+        ['Friendly barista', 33],
+        ['Too expensive', 21],
+        ['Slow service', 14],
+      ] as [string, number][],
+    },
+    {
+      name: 'short labels',
+      rows: [
+        ['Clean', 12],
+        ['Noisy', 8],
+        ['Cosy', 22],
+        ['Busy', 11],
+        ['Bright', 17],
+      ] as [string, number][],
+    },
+  ])('shows a Word cloud with every theme label ($name)', ({ rows }) => {
+    const { container } = render(<TableBars series={single(rows)} />);
+    pick('Word cloud');
+    expect(container.querySelector('[data-chart-kind="word_cloud"]')).toBeTruthy();
+    const marks = Array.from(container.querySelectorAll('[data-word-cloud-word]'));
+    expect(marks).toHaveLength(rows.length);
+    const labels = marks.map(node => node.getAttribute('data-word-label') || '');
+    for (const [label] of rows) {
+      expect(labels).toContain(label);
+    }
+    const found = tips(container);
+    for (const [label, value] of rows) {
+      expect(found.some(text => text.startsWith(`${label}: ${value}%`))).toBe(true);
+    }
+  });
 });
 
 describe('TableBars small multiples', () => {
