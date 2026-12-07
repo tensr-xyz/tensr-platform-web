@@ -611,13 +611,15 @@ export function sampleSizeDescriptionText(
 }
 
 /** Question label shown above a live table preview (never a variable code). */
-export function tablePreviewTitle(source: unknown): string {
+export function tablePreviewTitle(source: unknown, options?: { language?: string }): string {
   if (!source || typeof source !== 'object') return '';
   const book = source as Record<string, unknown>;
   const raw = String(book.title || '').trim();
   if (!raw) return '';
   const stripped = raw.replace(/^Frequency Table:\s*/i, '').trim();
-  return stripped || raw;
+  // Engine titles often embed "Base: answered · … weighted …"; follow the report
+  // language the same way footers do (TEN-143 C3).
+  return localiseNote(stripped || raw, { language: options?.language });
 }
 
 /** Footer under a live table — base, weight, and letter tests when present. */

@@ -19,6 +19,7 @@ import {
   insertTable,
   sampleSizeDescriptionText,
   tablePreviewFootnote,
+  tablePreviewTitle,
   refreshLiveText,
   insertSampleSizeDescription,
 } from './report-document';
@@ -238,6 +239,43 @@ describe('canvas caption language (TEN-143 C3)', () => {
       expect(input.base_label).toBe('Base: Unweighted, n = 11');
     }
   });
+
+  // Failed before the fix: tablePreviewTitle returned English "answered" / "asked"
+  // even when the report language was set (TEN-143 C3 QA: titles stayed English).
+  it.each([
+    {
+      title: 'Reach — Base: answered · 6,522,467 weighted (unweighted 4,875)',
+      language: 'fr',
+      has: ['Reach', 'répondants', '6,522,467', 'pondéré', '4,875'],
+      missing: ['answered', 'weighted (unweighted'],
+    },
+    {
+      title: 'Frequency Table: Score — Base: asked, n = 55',
+      language: 'de',
+      has: ['Score', 'Befragte', '55'],
+      missing: ['asked', 'Frequency Table'],
+    },
+    {
+      title: 'Pick — Base: answered · 12 weighted (unweighted 10)',
+      language: 'nl',
+      has: ['Pick', 'beantwoord', '12', 'gewogen', '10'],
+      missing: ['answered'],
+    },
+    {
+      title: 'Coffee — Base: answered, n = 40',
+      language: 'es',
+      has: ['Coffee', 'respondieron', '40'],
+      missing: ['answered'],
+    },
+  ] as const)(
+    'tablePreviewTitle follows report language: $language',
+    ({ title, language, has, missing }) => {
+      const out = tidy(tablePreviewTitle({ title }, { language }));
+      for (const part of has) expect(out).toContain(part);
+      for (const part of missing) expect(out).not.toContain(part);
+      expect(tidy(tablePreviewTitle({ title: out }, { language }))).toBe(out);
+    }
+  );
 });
 
 describe('Figures shown statistic names (TEN-143 C5)', () => {

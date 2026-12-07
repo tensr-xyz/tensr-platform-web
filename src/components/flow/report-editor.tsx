@@ -937,6 +937,7 @@ function AnalysisRunTablePreview({
     ? footnoteWithoutBase((pinFooter || page.footer || '').trim())
     : (pinFooter || page.footer || '').trim();
   const caption = localiseNote(rawCaption, { language: outputLanguage });
+  const tableTitle = localiseNote(page.title || '', { language: outputLanguage });
   const minimal = style.preset === 'compact';
   const shownRows = book
     ? grid.rows.map(row => row.cells.map(cell => cell.text))
@@ -946,13 +947,13 @@ function AnalysisRunTablePreview({
       rows={shownRows}
       frame={frame}
       fontSizePt={style.fontSizePt}
-      title={page.title}
+      title={tableTitle}
       caption={caption}
       hasMoreNote={grid.hiddenBodyRows > 0}
       columnWidths={(grid.rows[0]?.cells || []).map(cell => style.columnWidths[cell.columnId])}
     >
       <div className="report-editor-table-preview" data-preset={style.preset} data-phase="ready">
-        {page.title ? <p className="report-editor-table-title">{page.title}</p> : null}
+        {tableTitle ? <p className="report-editor-table-title">{tableTitle}</p> : null}
         {!book ? (
           // Results that are not a grid of answers by columns (for example one line of text).
           <RunTableGrid
@@ -1240,8 +1241,8 @@ function TableObjectPreview({
   );
   const rows = grid.rows;
   const questionTitle = useMemo(
-    () => (linkedBook ? tablePreviewTitle(linkedBook) : ''),
-    [linkedBook]
+    () => (linkedBook ? tablePreviewTitle(linkedBook, { language: outputLanguage }) : ''),
+    [linkedBook, outputLanguage]
   );
   const footnote = useMemo(() => {
     if (!linkedBook) return '';
@@ -1591,6 +1592,10 @@ function CanvasObjectView({
   const isText = obj.kind === 'text';
   const hasRunBindings = obj.runs.some(run => run.binding);
   const hasRunLinks = partlyLinked;
+  // Slide titles often embed engine "Base: answered · …" wording; show them in the
+  // report language on the canvas (same catalogue as footers / export). Stored text stays English.
+  const shownText = isText ? localiseNote(text, { language: outputLanguage }) : text;
+  const shownRunText = (runText: string) => localiseNote(runText, { language: outputLanguage });
   return (
     <Button
       type="button"
@@ -1650,7 +1655,7 @@ function CanvasObjectView({
                   className="report-editor-live-value"
                   data-stale={run.binding.stale ? 'true' : undefined}
                 >
-                  {run.text || '—'}
+                  {shownRunText(run.text || '') || '—'}
                 </span>
               ) : (
                 <span
@@ -1658,7 +1663,7 @@ function CanvasObjectView({
                   data-link={run.href ? 'true' : undefined}
                   style={run.href ? { textDecoration: 'underline' } : undefined}
                 >
-                  {run.text}
+                  {shownRunText(run.text)}
                 </span>
               )
             )
@@ -1667,10 +1672,10 @@ function CanvasObjectView({
               className="report-editor-live-value"
               data-stale={binding.stale ? 'true' : undefined}
             >
-              {text}
+              {shownText}
             </span>
           ) : (
-            text
+            shownText
           )}
         </span>
       ) : obj.kind === 'table' ? (

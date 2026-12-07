@@ -2195,6 +2195,130 @@ describe('a link on selected words in a text box (TEN-143)', () => {
   });
 });
 
+describe('on-canvas titles follow report language (TEN-143 C3)', () => {
+  // Failed before the fix: footers went French but table + slide titles kept
+  // "Base: answered · … weighted (unweighted …)" in English (QA 7 Dec).
+  function ftShapedBook(opts: {
+    title: string;
+    baseLabel: string;
+    weighted: number;
+    unweighted: number;
+  }) {
+    const banners = Array.from({ length: 13 }, (_, i) => ({
+      id: `b${i}`,
+      label: i === 0 ? 'Total' : `Region ${i} · long category label that wraps on a dense banner`,
+    }));
+    return {
+      ok: true,
+      title: opts.title,
+      base_label: opts.baseLabel,
+      weight: {
+        weight_aware: true,
+        weighted_n: opts.weighted,
+        unweighted_n: opts.unweighted,
+      },
+      significance_display: 'column_letters',
+      significance_alpha: 0.05,
+      letters: [{ stub_row_id: 'agree', banner_id: 'b0', letter: 'BCDEFGHIJKL' }],
+      banner_columns: banners,
+      rows: [
+        {
+          id: 'agree',
+          label: 'Agree strongly with the statement about the brand',
+          cells: banners.map((col, i) => ({
+            banner_id: col.id,
+            percent: i === 0 ? 69.2 : 40 + i,
+          })),
+        },
+      ],
+    };
+  }
+
+  it.each([
+    {
+      name: 'French weighted answered base in title',
+      language: 'fr',
+      title: 'Favourable — Base: answered · 6,522,467 weighted (unweighted 4,875)',
+      slideTitle: 'Slide — Base: answered · 6,522,467 weighted (unweighted 4,875)',
+      baseLabel: 'Base: answered · 6,522,467 weighted (unweighted 4,875)',
+      weighted: 6522467,
+      unweighted: 4875,
+      expectTitleHas: ['Favourable', 'répondants', '6,522,467', 'pondéré'],
+      expectSlideHas: ['Slide', 'répondants', 'pondéré'],
+      expectMissing: ['answered', 'weighted (unweighted'],
+    },
+    {
+      name: 'German asked base in title',
+      language: 'de',
+      title: 'Frequency Table: Reach — Base: asked, n = 210',
+      slideTitle: 'Reach — Base: asked, n = 210',
+      baseLabel: 'Base: asked, n = 210',
+      weighted: 210,
+      unweighted: 180,
+      expectTitleHas: ['Reach', 'Befragte', '210'],
+      expectSlideHas: ['Reach', 'Befragte'],
+      expectMissing: ['asked', 'Frequency Table'],
+    },
+    {
+      name: 'Spanish answered n in title',
+      language: 'es',
+      title: 'Brand pick — Base: answered, n = 40',
+      slideTitle: 'Pick — Base: answered, n = 40',
+      baseLabel: 'Base: answered, n = 40',
+      weighted: 40,
+      unweighted: 40,
+      expectTitleHas: ['Brand pick', 'respondieron', '40'],
+      expectSlideHas: ['Pick', 'respondieron'],
+      expectMissing: ['answered'],
+    },
+  ])(
+    'Report canvas shows translated table and slide titles ($name)',
+    async ({
+      language,
+      title,
+      slideTitle,
+      baseLabel,
+      weighted,
+      unweighted,
+      expectTitleHas,
+      expectSlideHas,
+      expectMissing,
+    }) => {
+      mockedFlowJson.mockImplementation(
+        async (path: string, init?: { method?: string; body?: string }) => {
+          if (String(path).includes('/tables/spec-live')) {
+            return ftShapedBook({ title, baseLabel, weighted, unweighted });
+          }
+          if (
+            String(path).includes('/report/document') &&
+            (!init?.method || init.method === 'GET')
+          ) {
+            const doc = JSON.parse(JSON.stringify(defaultDocument));
+            doc.document.output_language = language;
+            doc.document.pages[0].objects[0].text = slideTitle;
+            return doc;
+          }
+          return defaultFlowJson(path, init);
+        }
+      );
+      renderEditor(<ReportEditor datasetId="ds-c3" pins={[]} />);
+      await screen.findByText(/69/);
+      const canvas = document.body.textContent || '';
+      for (const part of expectTitleHas) expect(canvas).toContain(part);
+      for (const part of expectSlideHas) expect(canvas).toContain(part);
+      for (const part of expectMissing) expect(canvas).not.toContain(part);
+      // Live FT-shaped paint: long letter cluster stays visible (no clipping of the cell text).
+      const letterCell = Array.from(document.querySelectorAll('td[data-value="true"]')).find(node =>
+        (node.textContent || '').includes('BCDEFGHIJKL')
+      );
+      expect(letterCell).toBeTruthy();
+      if (letterCell) {
+        expect(letterCell.scrollWidth).toBeLessThanOrEqual(letterCell.clientWidth + 1);
+      }
+    }
+  );
+});
+
 describe('a table does not repeat the base the page already states (TEN-154)', () => {
   it('drops the base from the table footnote when a page text box says it', async () => {
     mockedFlowJson.mockImplementation((async (path: string, init?: { method?: string }) => {
