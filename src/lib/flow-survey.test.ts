@@ -21,7 +21,7 @@ import {
   styleBannerChart,
   type BannerChartSeries,
 } from './flow-survey';
-import { binomialPercentSe } from './chart-banner-overlays';
+import { percentErrorEnds, wilsonPercentCi } from './chart-banner-overlays';
 
 describe('flow survey grid', () => {
   it('prefers the value label over a stored banner code', () => {
@@ -505,14 +505,14 @@ describe('flow survey grid', () => {
     const pie = chartFromBannerSeries(series, 'pie', { title: 'Awareness' });
     expect(pie).toEqual({
       kind: 'pie',
-      title: 'Awareness',
+      title: 'Awareness · East',
       categories: ['Yes', 'No'],
       values: [60, 40],
     });
 
     expect(chartFromBannerSeries(series, 'donut', { title: 'Awareness' })).toEqual({
       kind: 'donut',
-      title: 'Awareness',
+      title: 'Awareness · East',
       categories: ['Yes', 'No'],
       values: [60, 40],
     });
@@ -1209,10 +1209,10 @@ describe('banner chart families, styling and small multiples', () => {
 
   it.each([
     {
-      name: 'single-column awareness',
+      name: 'single-column awareness from stored CI only',
       series: [
-        { label: 'Aware', values: [{ name: 'Total', value: 70, ciLow: 65, ciHigh: 75, n: 400 }] },
-        { label: 'Unaware', values: [{ name: 'Total', value: 30, ciLow: 25, ciHigh: 35, n: 400 }] },
+        { label: 'Aware', values: [{ name: 'Total', value: 70, ciLow: 65, ciHigh: 75 }] },
+        { label: 'Unaware', values: [{ name: 'Total', value: 30, ciLow: 25, ciHigh: 35 }] },
       ] as BannerChartSeries[],
       kind: 'bar' as const,
       mode: 'ci' as const,
@@ -1241,18 +1241,18 @@ describe('banner chart families, styling and small multiples', () => {
       expectedFirst: [2.5, 3],
     },
     {
-      name: 'binomial CI from n only',
+      name: 'Wilson CI from column base',
       series: [
-        { label: 'Yes', values: [{ name: 'All', value: 50, n: 100 }] },
-        { label: 'No', values: [{ name: 'All', value: 50, n: 100 }] },
+        { label: 'Yes', values: [{ name: 'All', value: 50, columnBase: 100 }] },
+        { label: 'No', values: [{ name: 'All', value: 50, columnBase: 100 }] },
       ] as BannerChartSeries[],
       kind: 'line' as const,
       mode: 'ci' as const,
-      expected: [1.96 * binomialPercentSe(50, 100), 1.96 * binomialPercentSe(50, 100)],
+      wilson: true,
     },
   ])(
     'keeps error-bar half-widths on $name ($mode)',
-    ({ series, kind, mode, expected, expectedFirst }) => {
+    ({ series, kind, mode, expected, expectedFirst, wilson }) => {
       const chart = finishBannerChart(
         chartFromBannerSeries(series, kind),
         { errorBars: mode },
@@ -1260,11 +1260,75 @@ describe('banner chart families, styling and small multiples', () => {
       );
       expect(chart && 'series' in chart ? chart.series[0]?.error_kind : undefined).toBe(mode);
       const errors = chart && 'series' in chart ? chart.series[0]?.errors : undefined;
+      if (wilson) {
+        const { low, high } = wilsonPercentCi(50, 100);
+        const half = Math.max(50 - low, high - 50);
+        expect(errors).toHaveLength(2);
+        expect(errors?.[0]).toBeCloseTo(half, 5);
+        expect(errors?.[1]).toBeCloseTo(half, 5);
+        return;
+      }
       const want = expected ?? expectedFirst ?? [];
       expect(errors).toHaveLength(want.length);
       want.forEach((value, index) => expect(errors?.[index]).toBeCloseTo(value, 5));
     }
   );
+
+  it.each([
+    {
+      name: 'rare cell on a mid-size column',
+      series: [
+        {
+          label: 'Very dissatisfied',
+          values: [
+            { name: 'North', value: 2, n: 2, columnBase: 80 },
+            { name: 'South', value: 5, n: 4, columnBase: 90 },
+          ],
+        },
+        {
+          label: 'Satisfied',
+          values: [
+            { name: 'North', value: 55, n: 44, columnBase: 80 },
+            { name: 'South', value: 48, n: 43, columnBase: 90 },
+          ],
+        },
+      ] as BannerChartSeries[],
+    },
+    {
+      name: 'weighted effective base on a low share',
+      series: [
+        {
+          label: 'Yes',
+          values: [{ name: 'Total', value: 8, n: 3, effectiveBase: 64, columnBase: 70 }],
+        },
+      ] as BannerChartSeries[],
+    },
+    {
+      name: 'single-column awareness with column bases',
+      series: [
+        { label: 'Aware', values: [{ name: 'Total', value: 12, n: 9, columnBase: 110 }] },
+        { label: 'Unaware', values: [{ name: 'Total', value: 88, n: 97, columnBase: 110 }] },
+      ] as BannerChartSeries[],
+    },
+  ])('95% CI whiskers use the column base and stay inside 0–100 ($name)', ({ series }) => {
+    const chart = finishBannerChart(
+      chartFromBannerSeries(series, 'bar'),
+      { errorBars: 'ci' },
+      series
+    );
+    expect(chart && 'series' in chart ? chart.series[0]?.error_kind : undefined).toBe('ci');
+    const errors = chart && 'series' in chart ? chart.series[0]?.errors : undefined;
+    const values = chart && 'series' in chart ? chart.series[0]?.values : undefined;
+    expect(errors?.length).toBe(values?.length);
+    errors?.forEach((half, index) => {
+      const value = values?.[index] ?? 0;
+      expect(half).toBeGreaterThan(0);
+      expect(half).toBeLessThan(20);
+      const ends = percentErrorEnds(value, half);
+      expect(ends.low).toBeGreaterThanOrEqual(0);
+      expect(ends.high).toBeLessThanOrEqual(100);
+    });
+  });
 
   it.each([
     {
@@ -1571,6 +1635,81 @@ describe('single-column and ranked charts', () => {
       expect(picked.highlight_category).toBe(pick);
     }
   );
+});
+
+describe('pie titles name the column', () => {
+  it.each([
+    {
+      name: 'satisfaction by region',
+      title: 'Satisfaction',
+      series: [
+        {
+          label: 'Very satisfied',
+          values: [
+            { name: 'North', value: 22 },
+            { name: 'London', value: 31 },
+          ],
+        },
+        {
+          label: 'Dissatisfied',
+          values: [
+            { name: 'North', value: 18 },
+            { name: 'London', value: 12 },
+          ],
+        },
+      ] as BannerChartSeries[],
+      want: 'Satisfaction · North',
+    },
+    {
+      name: 'brand by wave',
+      title: 'Awareness',
+      series: [
+        {
+          label: 'Aware',
+          values: [
+            { name: 'Wave 1', value: 40 },
+            { name: 'Wave 2', value: 44 },
+          ],
+        },
+        {
+          label: 'Unaware',
+          values: [
+            { name: 'Wave 1', value: 60 },
+            { name: 'Wave 2', value: 56 },
+          ],
+        },
+      ] as BannerChartSeries[],
+      want: 'Awareness · Wave 1',
+    },
+    {
+      name: 'column only when title empty',
+      title: '',
+      series: [
+        {
+          label: 'Yes',
+          values: [
+            { name: 'Men', value: 55 },
+            { name: 'Women', value: 48 },
+          ],
+        },
+        {
+          label: 'No',
+          values: [
+            { name: 'Men', value: 45 },
+            { name: 'Women', value: 52 },
+          ],
+        },
+      ] as BannerChartSeries[],
+      want: 'Men',
+    },
+  ])('names the plotted column on a single pie ($name)', ({ title, series, want }) => {
+    const pie = chartFromBannerSeries(series, 'pie', { title });
+    const donut = chartFromBannerSeries(series, 'donut', { title });
+    expect(pie?.kind).toBe('pie');
+    expect(donut?.kind).toBe('donut');
+    expect(pie && 'title' in pie ? pie.title : '').toBe(want);
+    expect(donut && 'title' in donut ? donut.title : '').toBe(want);
+  });
 });
 
 describe('chart text styling', () => {

@@ -54,7 +54,18 @@ function footnoteBlock(
   ));
 }
 
-function gaugeGeometry(value: number, min: number, max: number, cx: number, cy: number, r: number) {
+/**
+ * Semicircle gauge on SVG (y grows downward): angles from π (left) to 0 (right)
+ * through the TOP, so mid values point up — never below the hub.
+ */
+export function gaugeGeometry(
+  value: number,
+  min: number,
+  max: number,
+  cx: number,
+  cy: number,
+  r: number
+) {
   const span = Math.max(1e-9, max - min);
   const t = Math.max(0, Math.min(1, (value - min) / span));
   const start = Math.PI;
@@ -62,13 +73,15 @@ function gaugeGeometry(value: number, min: number, max: number, cx: number, cy: 
   const angle = start + t * (end - start);
   const polar = (a: number, radius: number) => ({
     x: cx + radius * Math.cos(a),
-    y: cy + radius * Math.sin(a),
+    // SVG y is down; negate sin so the arc stays above the hub.
+    y: cy - radius * Math.sin(a),
   });
   const arc = (from: number, to: number) => {
     const a0 = polar(from, r);
     const a1 = polar(to, r);
     const large = Math.abs(to - from) > Math.PI ? 1 : 0;
-    return `M ${a0.x} ${a0.y} A ${r} ${r} 0 ${large} 1 ${a1.x} ${a1.y}`;
+    // sweep-flag 0 = counterclockwise in SVG = through the top with -sin.
+    return `M ${a0.x} ${a0.y} A ${r} ${r} 0 ${large} 0 ${a1.x} ${a1.y}`;
   };
   const tip = polar(angle, r - 2);
   return {
@@ -142,6 +155,15 @@ export function renderNumberTileChart(
               style={{ fontSize: figureSize, fontWeight: 700 }}
             >
               {formatBannerFigure(tile.value, format, chart.data_label_decimals ?? 0)}
+              {letter ? (
+                <tspan
+                  data-tile-letter={letter}
+                  dx={figureSize * 0.18}
+                  style={{ fontSize: figureSize * 0.45, fontWeight: 600 }}
+                >
+                  {letter}
+                </tspan>
+              ) : null}
             </text>
             <text
               x={cx}
@@ -149,9 +171,9 @@ export function renderNumberTileChart(
               textAnchor="middle"
               fill="#18181b"
               style={{ fontSize: layout.fontSize, fontWeight: 500 }}
+              data-tile-label={tile.label}
             >
               {tile.label}
-              {letter ? ` ${letter}` : ''}
             </text>
             {tile.caption ? (
               <text
@@ -260,6 +282,8 @@ export function renderGaugeChart(
               strokeWidth={2}
               strokeLinecap="round"
               data-gauge-needle
+              data-gauge-needle-y={String(geo.tip.y)}
+              data-gauge-hub-y={String(geo.hub.y)}
             />
             <circle cx={geo.hub.x} cy={geo.hub.y} r={4} fill="#18181b" />
             <text
@@ -288,6 +312,15 @@ export function renderGaugeChart(
               style={{ fontSize: Math.max(18, Math.min(36, r * 0.45)), fontWeight: 700 }}
             >
               {valueText}
+              {letter ? (
+                <tspan
+                  data-gauge-letter={letter}
+                  dx={Math.max(6, r * 0.12)}
+                  style={{ fontSize: Math.max(12, r * 0.22), fontWeight: 600 }}
+                >
+                  {letter}
+                </tspan>
+              ) : null}
             </text>
             <text
               x={cx}
@@ -295,9 +328,9 @@ export function renderGaugeChart(
               textAnchor="middle"
               fill="#18181b"
               style={{ fontSize: layout.fontSize, fontWeight: 500 }}
+              data-gauge-label={tile.label}
             >
               {tile.label}
-              {letter ? ` ${letter}` : ''}
             </text>
           </g>
         );

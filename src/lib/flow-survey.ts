@@ -530,6 +530,8 @@ export type BannerChartValue = {
   letter?: string;
   /** Unweighted (or weighted fallback) cell count for hover tips. */
   n?: number;
+  /** Column base for proportion SE / CI (never the cell count). */
+  columnBase?: number;
   /** Cell standard error (same units as `value`, usually percent points). */
   se?: number;
   ciLow?: number;
@@ -550,6 +552,13 @@ function cellErrorStats(cell: BannerCell | undefined): Partial<BannerChartValue>
   if (typeof cell.effective_base === 'number' && Number.isFinite(cell.effective_base)) {
     out.effectiveBase = cell.effective_base;
   }
+  const columnBase =
+    typeof cell.column_unweighted_n === 'number' && Number.isFinite(cell.column_unweighted_n)
+      ? cell.column_unweighted_n
+      : typeof cell.column_weighted_n === 'number' && Number.isFinite(cell.column_weighted_n)
+        ? cell.column_weighted_n
+        : undefined;
+  if (columnBase !== undefined && columnBase > 0) out.columnBase = columnBase;
   return out;
 }
 
@@ -796,6 +805,7 @@ export function smallMultipleSeries(
             ...(typeof cell?.effectiveBase === 'number'
               ? { effectiveBase: cell.effectiveBase }
               : {}),
+            ...(typeof cell?.columnBase === 'number' ? { columnBase: cell.columnBase } : {}),
           },
         ],
       };
@@ -980,13 +990,16 @@ export function chartFromBannerSeries(
         ...(significance_note ? { significance_note } : {}),
       };
     }
-    const column = series[0]?.values[0]?.name;
+    const column = series[0]?.values[0]?.name || '';
     const cells = series.map(row => row.values.find(item => item.name === column) ?? row.values[0]);
     const letters = cells.map(cell => cell?.letter?.trim() || '');
     const counts = seriesCounts(cells.map(cell => ({ n: cell?.n })));
+    // Name the column so a single pie of several groups is not anonymous.
+    const pieTitle =
+      column && title ? (title.includes(column) ? title : `${title} · ${column}`) : column || title;
     return {
       kind: pieKind,
-      title,
+      title: pieTitle,
       categories: series.map(row => row.label),
       values: cells.map(cell => cell?.value ?? 0),
       ...(letters.some(Boolean) ? { letters } : {}),

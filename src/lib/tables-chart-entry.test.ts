@@ -1,0 +1,90 @@
+import { pickNonIdChartAxes, tablesChartUsesBanner } from './tables-chart-entry';
+
+describe('tablesChartUsesBanner', () => {
+  it.each([
+    {
+      name: 'stub selected with no book yet',
+      opts: { stub: 'satisfaction', book: null },
+      want: true,
+    },
+    {
+      name: 'banner book with answer rows',
+      opts: {
+        stub: '',
+        book: {
+          rows: [
+            {
+              id: 'r1',
+              label: 'Satisfied',
+              kind: 'code',
+              cells: [{ banner_id: 'north', percent: 40, unweighted_n: 32 }],
+            },
+          ],
+          columns: [{ id: 'north', label: 'North' }],
+        },
+      },
+      want: true,
+    },
+    {
+      name: 'frequency table with Total only',
+      opts: {
+        stub: 'theme',
+        book: {
+          rows: [
+            {
+              id: 't1',
+              label: 'Price',
+              kind: 'code',
+              cells: [{ banner_id: 'total', percent: 22, unweighted_n: 44 }],
+            },
+          ],
+          columns: [{ id: 'total', label: 'Total' }],
+        },
+      },
+      want: true,
+    },
+  ])('keeps Chart on the banner path for $name', ({ opts, want }) => {
+    expect(tablesChartUsesBanner(opts)).toBe(want);
+  });
+
+  it('only allows the scatter fallback when there is no table context', () => {
+    expect(tablesChartUsesBanner({ stub: '', book: null })).toBe(false);
+    expect(tablesChartUsesBanner({ stub: '  ', book: { rows: [] } })).toBe(false);
+  });
+});
+
+describe('pickNonIdChartAxes', () => {
+  it.each([
+    {
+      name: 'resp_id first',
+      columns: [
+        { name: 'resp_id', label: 'Respondent ID' },
+        { name: 'region', label: 'Region' },
+        { name: 'score', label: 'Score' },
+      ],
+      x: 'region',
+      y: 'score',
+    },
+    {
+      name: 'id then brand',
+      columns: [
+        { name: 'id', label: 'ID' },
+        { name: 'brand', label: 'Brand' },
+        { name: 'visits', label: 'Visits' },
+      ],
+      x: 'brand',
+      y: 'visits',
+    },
+    {
+      name: 'serial_no only with a measure',
+      columns: [
+        { name: 'serial_no', label: 'Serial' },
+        { name: 'nps', label: 'NPS' },
+      ],
+      x: 'nps',
+      y: 'nps',
+    },
+  ])('skips ID columns for $name', ({ columns, x, y }) => {
+    expect(pickNonIdChartAxes(columns)).toEqual({ x, y });
+  });
+});

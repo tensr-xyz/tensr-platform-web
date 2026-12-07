@@ -1577,6 +1577,87 @@ describe('ReportChart families and styling', () => {
   });
 
   it.each([
+    { name: '45% mid-arc', value: 45, min: 0, max: 100 },
+    { name: '72% high-arc', value: 72, min: 0, max: 100 },
+    { name: '+30 on signed scale', value: 30, min: -100, max: 100 },
+  ])('keeps the $name gauge needle above the hub', ({ value, min, max }) => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'gauge',
+          title: 'Gauge',
+          tiles: [{ label: 'Group', value }],
+          min,
+          max,
+          format: min < 0 ? 'signed' : 'percent',
+        }}
+        density="comfortable"
+      />
+    );
+    const needle = container.querySelector('[data-gauge-needle]');
+    expect(needle).toBeTruthy();
+    const tipY = Number(needle?.getAttribute('data-gauge-needle-y'));
+    const hubY = Number(needle?.getAttribute('data-gauge-hub-y'));
+    expect(tipY).toBeLessThan(hubY);
+  });
+
+  it.each([
+    {
+      name: 'number tile',
+      kind: 'number_tile' as const,
+      label: 'Very satisfied',
+      letter: 'cd',
+    },
+    {
+      name: 'gauge',
+      kind: 'gauge' as const,
+      label: 'North',
+      letter: 'b',
+    },
+    {
+      name: 'signed gauge',
+      kind: 'gauge' as const,
+      label: 'Midlands',
+      letter: 'a',
+    },
+  ])('puts sig letters next to the value on a $name, not the name', ({ kind, label, letter }) => {
+    const { container } = render(
+      <ReportChart
+        chart={
+          kind === 'number_tile'
+            ? {
+                kind: 'number_tile',
+                title: 'Tile',
+                tiles: [{ label, value: 45, letter, n: 38 }],
+                format: 'percent',
+              }
+            : {
+                kind: 'gauge',
+                title: 'Gauge',
+                tiles: [{ label, value: 45, letter, n: 38 }],
+                min: 0,
+                max: 100,
+                format: 'percent',
+              }
+        }
+        density="comfortable"
+      />
+    );
+    const labelNode = container.querySelector(
+      kind === 'number_tile' ? '[data-tile-label]' : '[data-gauge-label]'
+    );
+    // Name is the answer/group only — letters sit beside the value.
+    expect(labelNode?.textContent).toBe(label);
+    const letterNode = container.querySelector(
+      kind === 'number_tile' ? `[data-tile-letter="${letter}"]` : `[data-gauge-letter="${letter}"]`
+    );
+    expect(letterNode?.textContent).toBe(letter);
+    expect(
+      letterNode?.closest(kind === 'number_tile' ? '[data-tile-label]' : '[data-gauge-label]')
+    ).toBeNull();
+  });
+
+  it.each([
     {
       name: 'UK regions',
       regions: [

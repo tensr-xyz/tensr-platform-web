@@ -1071,6 +1071,151 @@ describe('TableBars error bars and trend line', () => {
     expect(screen.queryByRole('combobox', { name: 'Error bars' })).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Trend line' })).toBeNull();
   });
+
+  it.each([
+    {
+      name: 'rare dissatisfaction by region',
+      series: [
+        {
+          label: 'Very dissatisfied',
+          values: [
+            { name: 'North', value: 2, n: 2, columnBase: 80 },
+            { name: 'South', value: 4, n: 3, columnBase: 85 },
+          ],
+        },
+        {
+          label: 'Satisfied',
+          values: [
+            { name: 'North', value: 55, n: 44, columnBase: 80 },
+            { name: 'South', value: 50, n: 42, columnBase: 85 },
+          ],
+        },
+      ] as BannerChartSeries[],
+    },
+    {
+      name: 'low share theme by wave',
+      series: [
+        {
+          label: 'Price',
+          values: [
+            { name: 'W1', value: 3, n: 2, columnBase: 90 },
+            { name: 'W2', value: 5, n: 4, columnBase: 95 },
+          ],
+        },
+        {
+          label: 'Taste',
+          values: [
+            { name: 'W1', value: 40, n: 36, columnBase: 90 },
+            { name: 'W2', value: 38, n: 36, columnBase: 95 },
+          ],
+        },
+      ] as BannerChartSeries[],
+    },
+    {
+      name: 'weighted effective base',
+      series: [
+        {
+          label: 'Yes',
+          values: [{ name: 'Total', value: 6, n: 2, columnBase: 70, effectiveBase: 55 }],
+        },
+        {
+          label: 'No',
+          values: [{ name: 'Total', value: 94, n: 66, columnBase: 70, effectiveBase: 55 }],
+        },
+      ] as BannerChartSeries[],
+    },
+  ])('CI whiskers stay on 0–100 using the column base ($name)', async ({ series }) => {
+    const key = `run-ci-clamp-${series[0]?.label}`;
+    const { saveChartViewSettings } = await import('@/lib/chart-view-settings');
+    saveChartViewSettings(key, { errorBars: 'ci' });
+    const { container, unmount } = render(<TableBars series={series} settingsKey={key} />);
+    expect(await screen.findByRole('combobox', { name: 'Error bars' })).toHaveTextContent('95% CI');
+    await waitFor(() => {
+      expect(container.querySelector('svg[data-chart-kind]')?.getAttribute('data-error-bars')).toBe(
+        'on'
+      );
+    });
+    expect(container.querySelectorAll('[data-chart-error-bar]').length).toBeGreaterThan(0);
+    // Axis must not open below 0 for a percent chart with a rare cell.
+    const ticks = Array.from(container.querySelectorAll('text')).map(
+      node => node.textContent || ''
+    );
+    expect(ticks.some(text => /^-/.test(text.trim()))).toBe(false);
+    unmount();
+  });
+});
+
+describe('TableBars pie names the column', () => {
+  it.each([
+    {
+      name: 'satisfaction × region',
+      title: 'Satisfaction',
+      series: [
+        {
+          label: 'Satisfied',
+          values: [
+            { name: 'North', value: 40 },
+            { name: 'London', value: 55 },
+          ],
+        },
+        {
+          label: 'Dissatisfied',
+          values: [
+            { name: 'North', value: 20 },
+            { name: 'London', value: 12 },
+          ],
+        },
+      ] as BannerChartSeries[],
+      want: 'Satisfaction · North',
+    },
+    {
+      name: 'awareness × wave',
+      title: 'Awareness',
+      series: [
+        {
+          label: 'Aware',
+          values: [
+            { name: 'Wave 1', value: 50 },
+            { name: 'Wave 2', value: 54 },
+          ],
+        },
+        {
+          label: 'Unaware',
+          values: [
+            { name: 'Wave 1', value: 50 },
+            { name: 'Wave 2', value: 46 },
+          ],
+        },
+      ] as BannerChartSeries[],
+      want: 'Awareness · Wave 1',
+    },
+    {
+      name: 'prefer × gender',
+      title: 'Preference',
+      series: [
+        {
+          label: 'Yes',
+          values: [
+            { name: 'Men', value: 48 },
+            { name: 'Women', value: 52 },
+          ],
+        },
+        {
+          label: 'No',
+          values: [
+            { name: 'Men', value: 52 },
+            { name: 'Women', value: 48 },
+          ],
+        },
+      ] as BannerChartSeries[],
+      want: 'Preference · Men',
+    },
+  ])('shows $want on a single pie ($name)', ({ title, series, want }) => {
+    const { container } = render(<TableBars series={series} title={title} />);
+    pick('Pie');
+    expect(container.querySelector('[data-chart-kind="pie"]')).toBeTruthy();
+    expect(container.textContent).toContain(want);
+  });
 });
 
 describe('TableBars secondary Y, end labels and conditional colour', () => {

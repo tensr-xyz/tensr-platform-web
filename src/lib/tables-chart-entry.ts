@@ -1,0 +1,36 @@
+/**
+ * Tables → Chart entry path (TEN-146).
+ * Banner tables must open TableBars, never the raw scatter builder with an ID axis.
+ */
+
+import { isIdColumn } from '@/lib/flow-columns';
+import { chartSeriesFromBook } from '@/lib/flow-survey';
+
+/**
+ * True when Chart should stay on the banner-table chart (type picker), not scatter.
+ * Any open stub or book with cells keeps the researcher on that path.
+ */
+export function tablesChartUsesBanner(opts: {
+  book?: Record<string, unknown> | null;
+  stub?: string | null;
+}): boolean {
+  if (String(opts.stub || '').trim()) return true;
+  if (chartSeriesFromBook(opts.book ?? null).length > 0) return true;
+  const rows = opts.book && Array.isArray(opts.book.rows) ? opts.book.rows : [];
+  return rows.length > 0;
+}
+
+/** Axis picks for the legacy respondent-level chart: never default to an ID column. */
+export function pickNonIdChartAxes(columns: { name: string; label?: string }[]): {
+  x: string;
+  y: string;
+} {
+  const usable = columns.filter(
+    column => !isIdColumn(column.name) && !isIdColumn(String(column.label || ''))
+  );
+  const pool = usable.length ? usable : columns;
+  return {
+    x: pool[0]?.name || '',
+    y: pool[1]?.name || pool[0]?.name || '',
+  };
+}

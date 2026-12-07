@@ -13,6 +13,7 @@ import { ExportDialog } from '@/components/flow/export-dialog';
 import { chartExplainInput, fitLabel, linearFit } from '@/components/flow/table-chart';
 import { ExplainThisPanel } from '@/components/flow/explain-this-panel';
 import { runDocument } from '@/components/flow/run-document';
+import { pickNonIdChartAxes } from '@/lib/tables-chart-entry';
 
 type ChartColumn = { name: string; label: string };
 type ChartKind = 'scatter' | 'bar' | 'line' | 'boxplot';
@@ -92,8 +93,9 @@ export function TableChart({
 
   useEffect(() => {
     if (!columns.length) return;
-    setX(current => current || columns[0]?.name || '');
-    setY(current => current || columns[1]?.name || columns[0]?.name || '');
+    const axes = pickNonIdChartAxes(columns);
+    setX(current => current || axes.x);
+    setY(current => current || axes.y);
   }, [columns]);
 
   useEffect(() => {
