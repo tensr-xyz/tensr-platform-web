@@ -229,6 +229,7 @@ import {
   footnoteWithoutBase,
   isValueCellText,
   pageHasBaseLineFor,
+  slideTableHeadline,
   tableColumnShares,
 } from '@/lib/report-table-fit';
 import { registerReportDocumentFlush } from '@/lib/report-document-flush';
@@ -670,7 +671,8 @@ type TableRowActions = {
 const TableFitContext = createContext<{
   headers: string[] | null;
   overflows: boolean;
-}>({ headers: null, overflows: false });
+  columnShares: number[] | null;
+}>({ headers: null, overflows: false, columnShares: null });
 
 /** Live table on the page: rule colours, per-cell format, frozen header, row actions. */
 function LiveTableGrid({
@@ -686,7 +688,10 @@ function LiveTableGrid({
 }) {
   const fit = useContext(TableFitContext);
   const columnIds = grid.rows[0]?.cells.map(cell => cell.columnId) ?? [];
-  const columnShares = tableColumnShares(columnIds.length);
+  const columnShares =
+    fit.columnShares && fit.columnShares.length === columnIds.length
+      ? fit.columnShares
+      : tableColumnShares(columnIds.length);
   const borderWidth = minimal ? 0 : style.borderWidthPt;
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropHint, setDropHint] = useState<{ rowId: string; placement: RowDropPlacement } | null>(
@@ -946,7 +951,9 @@ function AnalysisRunTablePreview({
     ? footnoteWithoutBase((pinFooter || page.footer || '').trim())
     : (pinFooter || page.footer || '').trim();
   const caption = localiseNote(rawCaption, { language: outputLanguage });
-  const tableTitle = localiseNote(page.title || '', { language: outputLanguage });
+  const tableTitle = slideTableHeadline(
+    localiseNote(page.title || '', { language: outputLanguage })
+  );
   const minimal = style.preset === 'compact';
   const shownRows = book
     ? grid.rows.map(row => row.cells.map(cell => cell.text))
@@ -1250,7 +1257,10 @@ function TableObjectPreview({
   );
   const rows = grid.rows;
   const questionTitle = useMemo(
-    () => (linkedBook ? tablePreviewTitle(linkedBook, { language: outputLanguage }) : ''),
+    () =>
+      linkedBook
+        ? slideTableHeadline(tablePreviewTitle(linkedBook, { language: outputLanguage }))
+        : '',
     [linkedBook, outputLanguage]
   );
   const footnote = useMemo(() => {
@@ -1357,7 +1367,14 @@ function FitToFrame({
 }) {
   const widthsKey = (columnWidths || []).join(',');
   const fit = useMemo(() => {
-    if (!frame) return { scale: 1, overflows: false, headers: rows[0] || [] };
+    if (!frame) {
+      return {
+        scale: 1,
+        overflows: false,
+        headers: rows[0] || [],
+        columnShares: tableColumnShares(rows[0]?.length || 0),
+      };
+    }
     return fitTableToFrame({
       rows,
       frame,
@@ -1377,8 +1394,9 @@ function FitToFrame({
     () => ({
       headers: fit.headers.length ? fit.headers : null,
       overflows: fit.overflows,
+      columnShares: fit.columnShares.length ? fit.columnShares : null,
     }),
-    [fit.headers, fit.overflows]
+    [fit.headers, fit.overflows, fit.columnShares]
   );
   const body = (
     <TableFitContext.Provider value={contextValue}>

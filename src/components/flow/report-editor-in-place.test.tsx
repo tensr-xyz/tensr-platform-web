@@ -322,7 +322,7 @@ describe('a table on a slide fits its frame', () => {
         expect(fit).toBeTruthy();
         const scale = Number(fit?.getAttribute('data-fit'));
         expect(scale).toBeLessThan(1);
-        expect(scale).toBeGreaterThanOrEqual(0.35);
+        expect(scale).toBeGreaterThanOrEqual(0.25);
       }
     }
   );
@@ -429,11 +429,15 @@ describe('a wide banner table on a slide fits its frame', () => {
       1
     );
     expect(headers.length).toBe(labels.length);
-    const shortened = headers.filter((cell, index) => (cell.textContent || '') !== labels[index]);
-    expect(shortened.length).toBeGreaterThan(0);
-    // No letter-column splintering of a multi-word header.
+    // Headers may stay whole when the fit leaves them enough room; never letter-column.
     for (const cell of headers) {
       expect(cell.textContent || '').not.toMatch(/^[A-Za-z](\/[A-Za-z]){3,}$/);
+    }
+    const fit = document.querySelector('.report-editor-table-fit');
+    if (fit) {
+      const scale = Number(fit.getAttribute('data-fit'));
+      expect(scale).toBeGreaterThanOrEqual(0.25);
+      expect(scale).toBeLessThanOrEqual(1);
     }
     const valueCell = grid.querySelector('td[data-value="true"]');
     expect(valueCell).toBeTruthy();
@@ -462,6 +466,196 @@ describe('a wide banner table on a slide fits its frame', () => {
     expect(document.querySelector('.report-editor-table-fit')?.getAttribute('data-overflow')).toBe(
       'true'
     );
+  });
+
+  /**
+   * Live FT-shaped paint (TEN-144 QA 7 Dec 20:25 escape): 13 banner columns, long
+   * labels with column letters, letter clusters like "69.2% BCDEFGHIJKL". Failed before
+   * the fix: initials glued the letter (UKA), values clipped (scrollWidth > clientWidth),
+   * the title kept Base:… on a third line, and the amber note never appeared.
+   */
+  function mockTdWidths() {
+    const client = jest
+      .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.tagName !== 'TD') return 0;
+        const row = this.parentElement;
+        const table = this.closest('table');
+        if (!row || !table) return 0;
+        const index = Array.from(row.children).indexOf(this);
+        const col = table.querySelectorAll('col')[index] as HTMLElement | undefined;
+        const width = col?.style?.width || '';
+        // Content is laid out at 1/scale then drawn smaller; column % is of that layout.
+        const fit = this.closest('.report-editor-table-fit');
+        const scale = Math.max(0.25, Number(fit?.getAttribute('data-fit') || 1) || 1);
+        const layoutW = 820 / scale;
+        if (width.endsWith('%')) return Math.max(8, (parseFloat(width) / 100) * layoutW - 10);
+        if (width.endsWith('px')) return Math.max(8, parseFloat(width) - 10);
+        return 40;
+      });
+    const scroll = jest
+      .spyOn(HTMLElement.prototype, 'scrollWidth', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.tagName !== 'TD') return 0;
+        const text = this.textContent || '';
+        return Math.ceil(text.length * 11 * 0.56);
+      });
+    return () => {
+      client.mockRestore();
+      scroll.mockRestore();
+    };
+  }
+
+  it.each([
+    {
+      name: '13 markets with letter slots on headers',
+      labels: [
+        'Total (A)',
+        'United Kingdom (B)',
+        'United States (C)',
+        'Germany (D)',
+        'France (E)',
+        'Spain (F)',
+        'Italy (G)',
+        'Netherlands (H)',
+        'Belgium (I)',
+        'Sweden (J)',
+        'Poland (K)',
+        'Australia (L)',
+        'Japan (M)',
+      ],
+      title: 'Favourable — Base: answered · 6,522,467 weighted (unweighted 4,875)',
+      expectHeadline: 'Favourable',
+    },
+    {
+      name: '15 region bands',
+      labels: [
+        'Total (A)',
+        ...Array.from(
+          { length: 14 },
+          (_, i) => `Region band ${i + 1} north (${String.fromCharCode(66 + (i % 25))})`
+        ),
+      ],
+      title: 'Reach — Base: asked, n = 210',
+      expectHeadline: 'Reach',
+    },
+    {
+      name: '11 brands, no Base in title',
+      labels: [
+        'Total (A)',
+        ...Array.from(
+          { length: 10 },
+          (_, i) => `Competitor brand name ${i + 1} (${String.fromCharCode(66 + (i % 25))})`
+        ),
+      ],
+      title: 'Share who agree · FT × markets',
+      expectHeadline: 'Share who agree · FT × markets',
+    },
+  ])(
+    'FT-shaped wide banner on a slide keeps letters visible for $name',
+    async ({ labels, title, expectHeadline }) => {
+      const restore = mockTdWidths();
+      try {
+        useServer([tableObject({ frame: { x: 0.06, y: 0.22, w: 0.88, h: 0.55 } })], {
+          ...wideBook(labels, {
+            title,
+            bodyRows: 3,
+            letters: true,
+          }),
+          letters: labels.flatMap((label, colIndex) =>
+            colIndex === 0
+              ? [
+                  {
+                    stub_row_id: 'row-0',
+                    banner_id: `col-${colIndex}`,
+                    letter: 'BCDEFGHIJKL',
+                  },
+                ]
+              : [
+                  {
+                    stub_row_id: 'row-0',
+                    banner_id: `col-${colIndex}`,
+                    letter: String.fromCharCode(65 + (colIndex % 26)),
+                  },
+                ]
+          ),
+        });
+        renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+        const grid = await screen.findByTestId('report-table-grid');
+        const titleNode = document.querySelector('.report-editor-table-title');
+        expect(titleNode?.textContent || '').toBe(expectHeadline);
+        expect(titleNode?.textContent || '').not.toMatch(/Base:/i);
+
+        const headers = Array.from(
+          grid.querySelectorAll('tr')[0]?.querySelectorAll('td') || []
+        ).slice(1);
+        for (const cell of headers) {
+          const text = cell.textContent || '';
+          expect(text).not.toMatch(/^(UKA|USB|UAEI|HKK|GC|IE)$/);
+          if (/\([A-Z]\)$/.test(text) || text.includes('(')) {
+            expect(text).toMatch(/\([A-Z]\)$/);
+          }
+        }
+
+        const letterCell = Array.from(grid.querySelectorAll('td[data-value="true"]')).find(node =>
+          (node.textContent || '').includes('BCDEFGHIJKL')
+        );
+        expect(letterCell).toBeTruthy();
+        // Full letter cluster is in the DOM (not dropped). When fit still cannot
+        // make room, the amber note must show; otherwise every value cell's mocked
+        // scrollWidth stays within its column.
+        expect(letterCell!.textContent || '').toMatch(/%/);
+        expect(letterCell!.textContent || '').toContain('BCDEFGHIJKL');
+        const overflowing =
+          document.querySelector('.report-editor-table-fit')?.getAttribute('data-overflow') ===
+            'true' || Boolean(screen.queryByTestId('report-table-overflow'));
+        if (overflowing) {
+          expect(screen.getByTestId('report-table-overflow')).toBeTruthy();
+        } else {
+          expect(letterCell!.scrollWidth).toBeLessThanOrEqual(letterCell!.clientWidth + 1);
+          for (const cell of Array.from(grid.querySelectorAll('td[data-value="true"]'))) {
+            expect(cell.scrollWidth).toBeLessThanOrEqual(cell.clientWidth + 1);
+          }
+        }
+      } finally {
+        restore();
+      }
+    }
+  );
+
+  it('shows the amber overflow note when lettered cells still cannot fit', async () => {
+    const restore = mockTdWidths();
+    try {
+      useServer([tableObject({ frame: { x: 0.08, y: 0.4, w: 0.28, h: 0.14 } })], {
+        ...wideBook(
+          Array.from(
+            { length: 16 },
+            (_, i) => `Long market label number ${i + 1} (${String.fromCharCode(65 + (i % 26))})`
+          ),
+          {
+            bodyRows: 8,
+            title: 'Share across markets — Base: answered · 900 weighted (unweighted 800)',
+            letters: true,
+          }
+        ),
+        letters: Array.from({ length: 16 }, (_, colIndex) => ({
+          stub_row_id: 'row-0',
+          banner_id: `col-${colIndex}`,
+          letter: 'BCDEFGHIJKLM',
+        })),
+      });
+      renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+      await screen.findByTestId('report-table-grid');
+      expect(await screen.findByTestId('report-table-overflow')).toBeTruthy();
+      expect(
+        document.querySelector('.report-editor-table-fit')?.getAttribute('data-overflow')
+      ).toBe('true');
+      expect(document.querySelector('.report-editor-table-title')?.textContent || '').toBe(
+        'Share across markets'
+      );
+    } finally {
+      restore();
+    }
   });
 });
 

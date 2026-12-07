@@ -9,7 +9,7 @@
  */
 
 /** Smallest a table is shrunk to before we flag that it still overflows. */
-export const MIN_TABLE_FIT = 0.35;
+export const MIN_TABLE_FIT = 0.25;
 
 const AVERAGE_CHAR_EM = 0.56;
 const BOLD_CHAR_EM = 0.6;
@@ -29,6 +29,56 @@ export const FRAME_CHROME_PX = 11;
 /** Non-breaking space between a percent and its significance letters. */
 export const VALUE_LETTER_JOIN = '\u00a0';
 
+/** Trailing column letter on a banner header, e.g. "United Kingdom (A)". */
+const HEADER_LETTER_SUFFIX = /\s*\(([A-Za-z])\)\s*$/;
+
+/**
+ * Peel a trailing significance column letter off a header so abbreviation can
+ * keep it apart ("UK (A)"), never glued into initials ("UKA").
+ */
+export function splitHeaderLetter(text: string): { name: string; letter: string | null } {
+  const clean = String(text || '').trim();
+  const match = clean.match(HEADER_LETTER_SUFFIX);
+  if (!match || match.index == null) return { name: clean, letter: null };
+  const name = clean.slice(0, match.index).trim();
+  const letter = String(match[1] || '')
+    .trim()
+    .toUpperCase();
+  if (!name || !letter) return { name: clean, letter: null };
+  return { name, letter };
+}
+
+export function joinHeaderLetter(name: string, letter: string | null | undefined): string {
+  const clean = String(name || '').trim();
+  const mark = String(letter || '')
+    .trim()
+    .toUpperCase();
+  if (!clean) return mark ? `(${mark})` : '';
+  if (!mark) return clean;
+  return `${clean} (${mark})`;
+}
+
+/**
+ * Frame title above a live table on a slide. Engine titles often embed
+ * "Base: answered · …"; that belongs in the footnote, not a third clipped line.
+ */
+export function slideTableHeadline(title: string): string {
+  let clean = String(title || '').trim();
+  if (!clean) return '';
+  clean = clean.replace(/^Frequency Table:\s*/i, '').trim();
+  clean = clean
+    .replace(/\s*[—–-]\s*Base\s*:.*$/i, '')
+    .replace(/\s*·\s*Base\s*:.*$/i, '')
+    .replace(/\s+Base\s*:.*$/i, '')
+    .trim();
+  return clean;
+}
+
+function estimateTextWidthPx(text: string, fontPx: number, bold = false): number {
+  const charPx = Math.max(1, fontPx * (bold ? BOLD_CHAR_EM : AVERAGE_CHAR_EM));
+  return String(text || '').length * charPx;
+}
+
 /**
  * Share of the table width for each column. The label column gets the most room;
  * number columns share the rest, so a long answer label wraps instead of being cut off.
@@ -38,11 +88,14 @@ export function tableColumnShares(columnCount: number): number[] {
   const n = Math.max(0, Math.floor(columnCount));
   if (n <= 0) return [];
   if (n === 1) return [1];
-  // Wide banners: leave more of the width for the many value columns.
+  // Wide banners: leave more of the width for the many value columns
+  // (letter clusters like "69.2% BCDEFGHIJKL" need the room).
   const first =
-    n >= 10
-      ? Math.min(0.28, Math.max(0.16, 1 - 0.065 * (n - 1)))
-      : Math.min(0.55, Math.max(0.3, 1 - 0.12 * (n - 1)));
+    n >= 14
+      ? Math.min(0.18, Math.max(0.12, 1 - 0.06 * (n - 1)))
+      : n >= 10
+        ? Math.min(0.22, Math.max(0.14, 1 - 0.065 * (n - 1)))
+        : Math.min(0.55, Math.max(0.3, 1 - 0.12 * (n - 1)));
   const rest = (1 - first) / (n - 1);
   return [first, ...Array.from({ length: n - 1 }, () => rest)];
 }
@@ -71,7 +124,8 @@ export function valueWithLetters(value: string, letters: string): string {
 /**
  * Shorten a column header so it fits in at most HEADER_MAX_LINES without breaking
  * mid-word. Multi-word labels become initials when that still fits; otherwise the
- * longest prefix that fits is kept with an ellipsis.
+ * longest prefix that fits is kept with an ellipsis. A trailing column letter
+ * ("United Kingdom (A)") stays apart as "UK (A)", never glued into "UKA".
  */
 export function abbreviateHeader(
   text: string,
@@ -81,30 +135,46 @@ export function abbreviateHeader(
 ): string {
   const clean = String(text || '').trim();
   if (!clean) return clean;
+  const { name, letter } = splitHeaderLetter(clean);
+  const letterSuffix = letter ? ` (${letter})` : '';
+  const letterWidth = letter ? estimateTextWidthPx(letterSuffix, fontPx, bold) : 0;
   const room = Math.max(0, widthPx - CELL_PAD_X - CELL_BORDER);
-  if (estimateWrappedLines(clean, room, fontPx, bold, { breakWords: false }) <= HEADER_MAX_LINES) {
-    return clean;
+  const nameRoom = Math.max(0, room - letterWidth);
+  const withLetter = (shortName: string) => joinHeaderLetter(shortName, letter);
+
+  if (
+    estimateWrappedLines(withLetter(name), room, fontPx, bold, { breakWords: false }) <=
+    HEADER_MAX_LINES
+  ) {
+    return withLetter(name);
   }
-  const words = clean.split(/\s+/).filter(Boolean);
+
+  const words = name.split(/\s+/).filter(Boolean);
   if (words.length >= 2) {
     const initials = words
       .map(word => {
-        const letter = word.match(/[A-Za-z0-9]/)?.[0];
-        return letter ? letter.toUpperCase() : '';
+        const mark = word.match(/[A-Za-z0-9]/)?.[0];
+        return mark ? mark.toUpperCase() : '';
       })
       .join('');
-    if (
-      initials.length >= 2 &&
-      estimateWrappedLines(initials, room, fontPx, bold, { breakWords: false }) <= 1
-    ) {
-      return initials;
+    // Prefer initials + letter ("UK (A)") over a mid-word ellipsis ("U… (A)"),
+    // even in a tight column — headers may wrap onto a second line.
+    if (initials.length >= 2) {
+      return withLetter(initials);
     }
+    if (words[0] && words[0].length >= 3) {
+      return withLetter(`${words[0].slice(0, 3)}.`);
+    }
+  } else if (name.length >= 3) {
+    // "Germany (C)" → "Ger. (C)" rather than "G… (C)".
+    return withLetter(`${name.slice(0, 3)}.`);
   }
+
   const charPx = Math.max(1, fontPx * (bold ? BOLD_CHAR_EM : AVERAGE_CHAR_EM));
-  const perLine = Math.max(1, Math.floor(room / charPx));
-  if (clean.length <= perLine) return clean;
+  const perLine = Math.max(1, Math.floor(Math.max(nameRoom, room) / charPx));
+  if (name.length <= perLine) return withLetter(name);
   const cut = Math.max(1, perLine - 1);
-  return `${clean.slice(0, cut).trimEnd()}…`;
+  return withLetter(`${name.slice(0, cut).trimEnd()}…`);
 }
 
 /**
@@ -165,12 +235,7 @@ export function estimateTableHeight(
 ): number {
   const columnCount = rows.reduce((most, row) => Math.max(most, row.length), 0);
   if (!columnCount) return 0;
-  const shares = tableColumnShares(columnCount);
-  const fixed = options?.columnWidths || [];
-  const widths = shares.map((share, index) => {
-    const own = Number(fixed[index]);
-    return Number.isFinite(own) && own > 0 ? own : share * widthPx;
-  });
+  const widths = columnWidthsForFit(rows, widthPx, fontPx, options);
   let total = 0;
   rows.forEach((row, rowIndex) => {
     let lines = 1;
@@ -227,7 +292,57 @@ export type TableFitResult = {
   overflows: boolean;
   /** Header row with abbreviated labels for the chosen scale. */
   headers: string[];
+  /** Column width shares (0–1) after borrowing room for lettered values. */
+  columnShares: number[];
 };
+
+/**
+ * Column pixel widths for a layout. When value+letter cells need more than an
+ * equal share, borrow from the label column so letters stay visible.
+ */
+export function columnWidthsForFit(
+  rows: string[][],
+  widthPx: number,
+  fontPx: number,
+  options?: { columnWidths?: Array<number | null | undefined> }
+): number[] {
+  const columnCount = rows.reduce((most, row) => Math.max(most, row.length), 0);
+  if (!columnCount) return [];
+  const shares = tableColumnShares(columnCount);
+  const fixed = options?.columnWidths || [];
+  const widths = shares.map((share, index) => {
+    const own = Number(fixed[index]);
+    return Number.isFinite(own) && own > 0 ? own : share * widthPx;
+  });
+  if (columnCount < 2) return widths;
+  // Longest single-line need per value column (body cells + abbreviated header room).
+  const needs = Array.from({ length: columnCount }, () => 0);
+  for (let col = 1; col < columnCount; col += 1) {
+    let longest = 0;
+    for (let rowIndex = 1; rowIndex < rows.length; rowIndex += 1) {
+      const cell = String(rows[rowIndex]?.[col] || '');
+      longest = Math.max(longest, estimateTextWidthPx(cell, fontPx, false));
+    }
+    needs[col] = longest + CELL_PAD_X + CELL_BORDER;
+  }
+  let deficit = 0;
+  for (let col = 1; col < columnCount; col += 1) {
+    if (needs[col]! > widths[col]!) deficit += needs[col]! - widths[col]!;
+  }
+  if (deficit <= 0) return widths;
+  const labelFloor = widthPx * (columnCount >= 10 ? 0.1 : 0.18);
+  const borrow = Math.min(deficit, Math.max(0, widths[0]! - labelFloor));
+  if (borrow <= 0) return widths;
+  widths[0] = widths[0]! - borrow;
+  // Distribute borrowed width to the columns that need it, proportional to shortfall.
+  for (let col = 1; col < columnCount; col += 1) {
+    const short = Math.max(0, needs[col]! - widths[col]!);
+    if (short <= 0 || deficit <= 0) continue;
+    const add = (short / deficit) * borrow;
+    widths[col] = widths[col]! + add;
+  }
+  return widths;
+}
 
 /**
  * Rows ready to measure/draw: header labels abbreviated for the layout width at
@@ -240,13 +355,7 @@ export function rowsForTableFit(
   options?: { columnWidths?: Array<number | null | undefined> }
 ): string[][] {
   if (!rows.length) return rows;
-  const columnCount = rows.reduce((most, row) => Math.max(most, row.length), 0);
-  const shares = tableColumnShares(columnCount);
-  const fixed = options?.columnWidths || [];
-  const widths = shares.map((share, index) => {
-    const own = Number(fixed[index]);
-    return Number.isFinite(own) && own > 0 ? own : share * widthPx;
-  });
+  const widths = columnWidthsForFit(rows, widthPx, fontPx, options);
   return rows.map((row, rowIndex) => {
     if (rowIndex !== 0) return row.map(cell => String(cell ?? ''));
     return row.map((cell, col) => {
@@ -262,7 +371,7 @@ function fittedHeight(input: TableFitInput, scale: number, rows: string[][]): nu
   let height = estimateTableHeight(rows, widthPx, input.fontPx, {
     columnWidths: input.columnWidths,
   });
-  const title = String(input.title || '').trim();
+  const title = slideTableHeadline(String(input.title || ''));
   if (title) {
     height +=
       Math.min(
@@ -282,24 +391,70 @@ function fittedHeight(input: TableFitInput, scale: number, rows: string[][]): nu
 }
 
 /**
+ * True when every abbreviated header and every value+letter cell fits its column
+ * width on one line. Fit used to ignore this and only check height, so sig letters
+ * clipped while overflows stayed false.
+ */
+export function tableFitsHorizontally(
+  rows: string[][],
+  widthPx: number,
+  fontPx: number,
+  options?: { columnWidths?: Array<number | null | undefined> }
+): boolean {
+  const columnCount = rows.reduce((most, row) => Math.max(most, row.length), 0);
+  if (!columnCount) return true;
+  const widths = columnWidthsForFit(rows, widthPx, fontPx, options);
+  for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+    const row = rows[rowIndex] || [];
+    for (let col = 0; col < columnCount; col += 1) {
+      if (col === 0) continue;
+      const room = Math.max(0, (widths[col] || 0) - CELL_PAD_X - CELL_BORDER);
+      const cell = String(row[col] || '');
+      if (!cell) continue;
+      const bold = rowIndex === 0;
+      const needed = estimateTextWidthPx(cell, fontPx, bold);
+      // Allow a half-character of rounding so borderline fits do not false-overflow.
+      if (needed > room + fontPx * 0.3) return false;
+    }
+  }
+  return true;
+}
+
+/**
  * The largest scale (1 down to MIN_TABLE_FIT) at which the table, its title and its
  * footnote fit the frame. Headers are abbreviated for that scale. Content is laid
  * out `1/scale` larger and drawn at `scale`. When even the floor overflows, the
  * result still returns MIN_TABLE_FIT with `overflows: true`.
  */
+function sharesFromWidths(widths: number[], widthPx: number): number[] {
+  const total = Math.max(1, widthPx);
+  return widths.map(width => Math.max(0, width) / total);
+}
+
 export function fitTableToFrame(input: TableFitInput): TableFitResult {
   const frameW = Math.max(1, input.frame.w * input.pagePx - FRAME_CHROME_PX);
   const frameH = Math.max(1, input.frame.h * input.pageHeightPx - FRAME_CHROME_PX);
   if (!input.rows.length) {
-    return { scale: 1, overflows: false, headers: [] };
+    return { scale: 1, overflows: false, headers: [], columnShares: [] };
   }
   const tryScale = (scale: number) => {
     const widthPx = frameW / scale;
+    const widths = columnWidthsForFit(input.rows, widthPx, input.fontPx, {
+      columnWidths: input.columnWidths,
+    });
     const rows = rowsForTableFit(input.rows, widthPx, input.fontPx, {
       columnWidths: input.columnWidths,
     });
     const height = fittedHeight(input, scale, rows);
-    return { rows, height, fits: height <= frameH };
+    const wideOk = tableFitsHorizontally(rows, widthPx, input.fontPx, {
+      columnWidths: input.columnWidths,
+    });
+    return {
+      rows,
+      height,
+      fits: height <= frameH && wideOk,
+      columnShares: sharesFromWidths(widths, widthPx),
+    };
   };
   for (let scale = 1; scale > MIN_TABLE_FIT; scale = Math.round((scale - 0.05) * 100) / 100) {
     const attempt = tryScale(scale);
@@ -308,6 +463,7 @@ export function fitTableToFrame(input: TableFitInput): TableFitResult {
         scale,
         overflows: false,
         headers: attempt.rows[0] || [],
+        columnShares: attempt.columnShares,
       };
     }
   }
@@ -316,6 +472,7 @@ export function fitTableToFrame(input: TableFitInput): TableFitResult {
     scale: MIN_TABLE_FIT,
     overflows: !floor.fits,
     headers: floor.rows[0] || [],
+    columnShares: floor.columnShares,
   };
 }
 
