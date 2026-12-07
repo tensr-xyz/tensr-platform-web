@@ -20,7 +20,9 @@ import {
   uploadRejectionMessage,
 } from '@/lib/accepted-upload-types';
 import { importNoteFrom, type ImportNote } from '@/lib/import-note';
+import { structureCanAttachAnswers } from '@/lib/attach-answers';
 import { ImportNoteCard } from '@/components/flow/import-note-card';
+import { AttachAnswersDialog } from '@/components/flow/attach-answers-dialog';
 import {
   exportDatasetFormat,
   exportDatasetSavAndSps,
@@ -196,7 +198,12 @@ export function DatasetsScreen({
   const [moving, setMoving] = useState<ShellDataset | null>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
-  const [importNote, setImportNote] = useState<{ fileName: string; note: ImportNote } | null>(null);
+  const [importNote, setImportNote] = useState<{
+    fileName: string;
+    note: ImportNote;
+    datasetId: string;
+  } | null>(null);
+  const [attachAnswersOpen, setAttachAnswersOpen] = useState(false);
   const [names, setNames] = useState<Record<string, string>>({});
 
   const projectById = useMemo(() => new Map(projects.map(item => [item.id, item])), [projects]);
@@ -351,7 +358,10 @@ export function DatasetsScreen({
     void uploadDatasetFile(file, token, 'workspace')
       .then(result => {
         const note = importNoteFrom(result.import_note);
-        if (note) setImportNote({ fileName: file.name, note });
+        if (note) {
+          setImportNote({ fileName: file.name, note, datasetId: result.dataset_id });
+          if (structureCanAttachAnswers(note)) setAttachAnswersOpen(true);
+        }
         return onChanged();
       })
       .catch(err => setError(err instanceof Error ? err.message : 'The file did not upload.'))
@@ -548,6 +558,33 @@ export function DatasetsScreen({
           fileName={importNote.fileName}
           note={importNote.note}
           onDismiss={() => setImportNote(null)}
+          onAttachAnswers={
+            structureCanAttachAnswers(importNote.note)
+              ? () => setAttachAnswersOpen(true)
+              : undefined
+          }
+        />
+      ) : null}
+      {importNote && structureCanAttachAnswers(importNote.note) ? (
+        <AttachAnswersDialog
+          open={attachAnswersOpen}
+          datasetId={importNote.datasetId}
+          structureFileName={importNote.fileName}
+          onClose={() => setAttachAnswersOpen(false)}
+          onAttached={result => {
+            setAttachAnswersOpen(false);
+            const note = importNoteFrom(result.import_note);
+            if (note) {
+              setImportNote({
+                fileName: result.original_filename || importNote.fileName,
+                note,
+                datasetId: result.dataset_id,
+              });
+            } else {
+              setImportNote(null);
+            }
+            void onChanged();
+          }}
         />
       ) : null}
       {error ? <p className="ds-error">{error}</p> : null}
