@@ -1475,6 +1475,123 @@ describe('ReportChart families and styling', () => {
 
   it.each([
     {
+      name: 'UK regions',
+      regions: [
+        { label: 'London', value: 28, fill: '#1E6B58', region_id: 'london', n: 560 },
+        { label: 'South East', value: 22, fill: '#3F8A75', region_id: 'south_east', n: 440 },
+        { label: 'Scotland', value: 11, fill: '#C5DED4', region_id: 'scotland', n: 220 },
+      ],
+      outline: [
+        {
+          id: 'london',
+          label: 'London',
+          d: 'M132 156 L148 152 L154 168 L142 178 L128 172 L126 160 Z',
+          fill: '#1E6B58',
+          value: 28,
+          matched: true,
+        },
+        {
+          id: 'south_east',
+          label: 'South East',
+          d: 'M138 168 L162 156 L172 180 L158 204 L136 198 L128 176 Z',
+          fill: '#3F8A75',
+          value: 22,
+          matched: true,
+        },
+        {
+          id: 'scotland',
+          label: 'Scotland',
+          d: 'M118 18 L142 28 L148 48 L132 58 L118 52 L108 36 Z',
+          fill: '#C5DED4',
+          value: 11,
+          matched: true,
+        },
+        {
+          id: 'wales',
+          label: 'Wales',
+          d: 'M48 108 L74 118 L78 148 L58 162 L38 148 L36 122 Z',
+          fill: '#F3F4F2',
+          matched: false,
+        },
+      ],
+    },
+    {
+      name: 'custom metros',
+      regions: [
+        { label: 'Bay Area', value: 18, fill: '#6AA891' },
+        { label: 'Twin Cities', value: 9, fill: '#A8CFC1' },
+      ],
+      outline: [
+        {
+          id: 'london',
+          label: 'London',
+          d: 'M132 156 L148 152 L154 168 L142 178 L128 172 L126 160 Z',
+          fill: '#F3F4F2',
+          matched: false,
+        },
+      ],
+    },
+    {
+      name: 'mixed UK and custom',
+      regions: [
+        { label: 'Wales', value: 14, fill: '#8FBFAD', region_id: 'wales' },
+        { label: 'Texas', value: 19, fill: '#3F8A75' },
+      ],
+      outline: [
+        {
+          id: 'wales',
+          label: 'Wales',
+          d: 'M48 108 L74 118 L78 148 L58 162 L38 148 L36 122 Z',
+          fill: '#8FBFAD',
+          value: 14,
+          matched: true,
+        },
+        {
+          id: 'london',
+          label: 'London',
+          d: 'M132 156 L148 152 L154 168 L142 178 L128 172 L126 160 Z',
+          fill: '#F3F4F2',
+          matched: false,
+        },
+      ],
+    },
+  ])('shades every place on a geographic map ($name)', ({ regions, outline }) => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'map',
+          title: 'Region',
+          regions,
+          outline,
+          format: 'percent',
+          min: 0,
+          max: 30,
+        }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="map"]');
+    expect(svg).toBeTruthy();
+    expect(svg?.getAttribute('data-map-region-count')).toBe(String(regions.length));
+    expect(container.querySelector('[data-map-outline="uk"]')).toBeTruthy();
+    expect(container.querySelector('[data-map-scale="1"]')).toBeTruthy();
+    for (const path of outline.filter(item => item.matched)) {
+      const mark = container.querySelector(`[data-map-region="${path.label}"]`);
+      expect(mark).toBeTruthy();
+      expect(mark?.getAttribute('data-map-matched')).toBe('1');
+      expect(mark?.getAttribute('data-map-value')).toBe(String(path.value));
+    }
+    const custom = regions.filter(region => !region.region_id);
+    if (custom.length) {
+      expect(container.querySelector('[data-map-legend="1"]')).toBeTruthy();
+      for (const place of custom) {
+        expect(container.querySelector(`[data-map-legend-item="${place.label}"]`)).toBeTruthy();
+      }
+    }
+  });
+
+  it.each([
+    {
       name: 'weighted bubbles',
       points: [
         { x: 40, y: 55, label: 'Brand A', weight: 200, always_label: true },

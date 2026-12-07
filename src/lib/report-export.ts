@@ -343,6 +343,24 @@ function chartToHtmlSnippet(chart: NonNullable<AnalysisReport['chart']>): string
     return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600;margin-bottom:0.5rem">${title}</figcaption>
       <div style="text-align:center">${cards}</div></figure>`;
   }
+  if (chart.kind === 'map') {
+    const format = chart.format || 'plain';
+    const rows = chart.regions
+      .map(region => {
+        const raw = Number(region.value);
+        const body =
+          format === 'percent'
+            ? `${Math.round(raw)}%`
+            : format === 'signed'
+              ? `${raw > 0 ? '+' : ''}${Math.round(raw)}`
+              : String(Math.round(raw));
+        const where = region.region_id ? 'UK region' : 'Custom place';
+        return `<tr><td style="padding:6px 10px"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${escHtml(region.fill)};margin-right:8px"></span>${escHtml(region.label)}</td><td style="padding:6px 10px;text-align:right;font-weight:600">${escHtml(body)}</td><td style="padding:6px 10px;color:#71717a;font-size:12px">${escHtml(where)}</td></tr>`;
+      })
+      .join('');
+    return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600;margin-bottom:0.5rem">${title}</figcaption>
+      <table style="border-collapse:collapse"><tbody>${rows}</tbody></table></figure>`;
+  }
   if (
     chart.kind === 'bar_grouped' ||
     chart.kind === 'bar_stacked' ||

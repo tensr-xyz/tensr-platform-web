@@ -75,6 +75,8 @@ const KIND_PATH: Record<BannerChartKind, string> = {
   number_tile: 'M3 9h8M5 5h4M4 12h6',
   // Semicircle gauge.
   gauge: 'M2 11a5 5 0 0 1 10 0M7 11V6',
+  // Stylised land outline for geographic map.
+  map: 'M4 3l3 1 2 3-1 3-3 1-2-2-1-3 2-3zm7 2l2 1 1 3-2 4-2 1-1-3 0-4 2-2zM3 11l2 1v2H3z',
 };
 
 const FILL_KINDS = new Set<BannerChartKind>([
@@ -90,6 +92,7 @@ const FILL_KINDS = new Set<BannerChartKind>([
   'violin',
   'number_tile',
   'gauge',
+  'map',
 ]);
 
 type PaletteMode = 'default' | 'colourblind' | 'custom';

@@ -36,6 +36,7 @@ import {
   resolveSeriesColors,
   type ChartStylePreset,
 } from '@/lib/chart-theme';
+import { renderMapChart } from './report-chart-map';
 import { renderClusteredPieChart, renderRadarChart } from './report-chart-special';
 import { renderGaugeChart, renderNumberTileChart } from './report-chart-tiles';
 import './report-chart.css';
@@ -2955,6 +2956,10 @@ function ChartBody({
 
   if (chart.kind === 'gauge') {
     return renderGaugeChart(chart, baseLayout);
+  }
+
+  if (chart.kind === 'map') {
+    return renderMapChart(chart, baseLayout);
   }
 
   if (chart.kind === 'pie_clustered') {

@@ -694,6 +694,51 @@ describe('TableBars hover text on slices, stages and long labels', () => {
     expect(container.querySelectorAll('[data-gauge-needle]')).toHaveLength(labels.length);
     unmount();
   });
+
+  it.each([
+    {
+      name: 'UK region frequency',
+      series: single([
+        ['London', 28],
+        ['South East', 22],
+        ['North West', 16],
+        ['Scotland', 11],
+      ]),
+      matched: ['London', 'South East', 'North West', 'Scotland'],
+    },
+    {
+      name: 'score × region stub',
+      series: banner([['Brand score', [12, -4, 8]]], ['Yorkshire', 'Wales', 'Northern Ireland']),
+      matched: ['Yorkshire', 'Wales', 'Northern Ireland'],
+    },
+    {
+      name: 'custom metros with one UK place',
+      series: single([
+        ['London', 31],
+        ['Bay Area', 18],
+        ['Twin Cities', 9],
+      ]),
+      matched: ['London'],
+      custom: ['Bay Area', 'Twin Cities'],
+    },
+  ])('shows a Map choropleth for every place ($name)', ({ series, matched, custom }) => {
+    const { container, unmount } = render(<TableBars series={series} />);
+    pick('Map');
+    expect(container.querySelector('[data-chart-kind="map"]')).toBeTruthy();
+    expect(container.querySelector('[data-map-outline="uk"]')).toBeTruthy();
+    for (const label of matched) {
+      const mark = container.querySelector(`[data-map-region="${label}"]`);
+      expect(mark).toBeTruthy();
+      expect(mark?.getAttribute('data-map-matched')).toBe('1');
+    }
+    if (custom?.length) {
+      expect(container.querySelector('[data-map-legend="1"]')).toBeTruthy();
+      for (const label of custom) {
+        expect(container.querySelector(`[data-map-legend-item="${label}"]`)).toBeTruthy();
+      }
+    }
+    unmount();
+  });
 });
 
 describe('TableBars small multiples', () => {

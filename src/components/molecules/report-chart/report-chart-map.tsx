@@ -1,0 +1,183 @@
+/** Geographic map marks for Tables Chart (TEN-146 C11). */
+
+import type { AnalysisReportChart } from '@/lib/analysis-report-types';
+import { formatMapValue } from '@/lib/chart-banner-map';
+import { chartAnnotationText, chartFootnoteLines } from '@/lib/chart-error-bars';
+import type { ChartLayout } from '@/utils/chart-axis';
+
+type MapChart = Extract<AnalysisReportChart, { kind: 'map' }>;
+
+const MAP_VIEW = { w: 200, h: 250 };
+
+function ChartTitle({ layout, title }: { layout: ChartLayout; title: string }) {
+  if (!title) return null;
+  return (
+    <text
+      x={layout.width / 2}
+      y={Math.max(14, layout.padT * 0.55)}
+      textAnchor="middle"
+      fill="#18181b"
+      style={{ fontSize: layout.fontSize + 1, fontWeight: 600 }}
+    >
+      {title}
+    </text>
+  );
+}
+
+function placeTip(
+  label: string,
+  value: number | undefined,
+  format: MapChart['format'],
+  n?: number
+): string {
+  if (value === undefined || !Number.isFinite(value)) return label;
+  const body = formatMapValue(value, format || 'plain', 1);
+  const base = `${label}: ${body}`;
+  return typeof n === 'number' && Number.isFinite(n) ? `${base} · n ${Math.round(n)}` : base;
+}
+
+export function renderMapChart(chart: MapChart, layout: ChartLayout) {
+  const format = chart.format || 'plain';
+  const footnoteLines = [...chartFootnoteLines(chart), chartAnnotationText(chart)].filter(Boolean);
+  const footnoteH = footnoteLines.length ? footnoteLines.length * (layout.fontSize + 4) + 8 : 0;
+  const plotTop = layout.padT + (chart.title ? 10 : 0);
+  const plotH = Math.max(120, layout.height - plotTop - layout.padB - footnoteH);
+  const plotW = Math.max(120, layout.width - layout.padL - layout.padR);
+  const custom = chart.regions.filter(region => !region.region_id);
+  const legendW = custom.length || chart.regions.length <= 8 ? Math.min(200, plotW * 0.38) : 0;
+  const mapW = Math.max(80, plotW - (legendW ? legendW + 16 : 0));
+  const scale = Math.min(mapW / MAP_VIEW.w, plotH / MAP_VIEW.h);
+  const drawnW = MAP_VIEW.w * scale;
+  const drawnH = MAP_VIEW.h * scale;
+  const mapX = layout.padL + Math.max(0, (mapW - drawnW) / 2);
+  const mapY = plotTop + Math.max(0, (plotH - drawnH) / 2);
+  const legendX = layout.padL + mapW + 16;
+  const legendPlaces = custom.length ? custom : chart.regions;
+  const showLegend = legendW > 0 && legendPlaces.length > 0;
+  const showLabels = Boolean(chart.data_labels);
+  const rampId = `tensr-map-ramp-${Math.round(chart.min * 100)}-${Math.round(chart.max * 100)}-${chart.regions.length}`;
+
+  return (
+    <svg
+      data-chart-kind="map"
+      data-map-region-count={String(chart.regions.length)}
+      viewBox={`0 0 ${layout.width} ${layout.height}`}
+      width="100%"
+      height="100%"
+      role="img"
+      aria-label={chart.title || 'Map'}
+    >
+      <ChartTitle layout={layout} title={chart.title} />
+      <g transform={`translate(${mapX} ${mapY}) scale(${scale})`} data-map-outline="uk">
+        {chart.outline.map(path => (
+          <path
+            key={path.id}
+            d={path.d}
+            fill={path.fill}
+            stroke="#FFFFFF"
+            strokeWidth={1.5}
+            data-map-region={path.label}
+            data-map-matched={path.matched ? '1' : '0'}
+            data-map-value={path.value !== undefined ? String(path.value) : undefined}
+          >
+            <title>{placeTip(path.label, path.value, format, path.n)}</title>
+          </path>
+        ))}
+        {showLabels
+          ? chart.outline
+              .filter(path => path.matched && path.value !== undefined)
+              .map(path => {
+                // Approximate label at path centroid from the first move + average of later points.
+                const nums = path.d.match(/-?\d+(\.\d+)?/g)?.map(Number) || [];
+                const xs = nums.filter((_, i) => i % 2 === 0);
+                const ys = nums.filter((_, i) => i % 2 === 1);
+                if (!xs.length || !ys.length) return null;
+                const cx = xs.reduce((a, b) => a + b, 0) / xs.length;
+                const cy = ys.reduce((a, b) => a + b, 0) / ys.length;
+                return (
+                  <text
+                    key={`lbl-${path.id}`}
+                    x={cx}
+                    y={cy}
+                    textAnchor="middle"
+                    dominantBaseline="middle"
+                    fill="#18181b"
+                    style={{ fontSize: 9, fontWeight: 600 }}
+                    data-map-label={path.label}
+                  >
+                    {formatMapValue(path.value!, format, 0)}
+                  </text>
+                );
+              })
+          : null}
+      </g>
+      {showLegend ? (
+        <g data-map-legend="1">
+          {legendPlaces.map((place, index) => {
+            const y = plotTop + 8 + index * (layout.fontSize + 10);
+            if (y > plotTop + plotH - 8) return null;
+            return (
+              <g key={`leg-${place.label}-${index}`} data-map-legend-item={place.label}>
+                <rect
+                  x={legendX}
+                  y={y - 8}
+                  width={10}
+                  height={10}
+                  rx={2}
+                  fill={place.fill}
+                  stroke="#E7E6E1"
+                />
+                <text
+                  x={legendX + 16}
+                  y={y}
+                  fill="#18181b"
+                  style={{ fontSize: layout.fontSize - 1 }}
+                >
+                  {`${place.label} · ${formatMapValue(place.value, format, 0)}`}
+                </text>
+              </g>
+            );
+          })}
+        </g>
+      ) : null}
+      <g data-map-scale="1">
+        <defs>
+          <linearGradient id={rampId} x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="#E8F1ED" />
+            <stop offset="100%" stopColor="#1E6B58" />
+          </linearGradient>
+        </defs>
+        <rect
+          x={layout.padL}
+          y={plotTop + plotH - 14}
+          width={Math.min(72, mapW * 0.35)}
+          height={6}
+          rx={3}
+          fill={`url(#${rampId})`}
+        />
+        <text
+          x={layout.padL + Math.min(72, mapW * 0.35) + 8}
+          y={plotTop + plotH - 9}
+          fill="#71717a"
+          style={{ fontSize: layout.fontSize - 2 }}
+        >
+          Low → high
+        </text>
+      </g>
+      {footnoteLines.map((line, index) => (
+        <text
+          key={`fn-${index}`}
+          x={layout.padL}
+          y={Math.min(
+            layout.height - 4,
+            plotTop + plotH + 12 + (index + 1) * (layout.fontSize + 4)
+          )}
+          fill="#71717a"
+          style={{ fontSize: layout.fontSize - 1 }}
+        >
+          {line}
+        </text>
+      ))}
+    </svg>
+  );
+}

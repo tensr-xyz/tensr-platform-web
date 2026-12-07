@@ -5,6 +5,7 @@ import {
   applyBannerSecondaryY,
 } from './chart-banner-axis-settings';
 import { applyBannerErrorBars, applyBannerTrendLine } from './chart-banner-overlays';
+import { mapChartFromBannerSeries } from './chart-banner-map';
 import { specialChartFromBannerSeries } from './chart-banner-special';
 import { tileChartFromBannerSeries } from './chart-banner-tiles';
 import { CHART_HIGHLIGHT_ACCENT, CHART_HIGHLIGHT_MUTED } from './chart-theme';
@@ -645,7 +646,8 @@ export type BannerChartKind =
   | 'violin'
   | 'clustered_pie'
   | 'number_tile'
-  | 'gauge';
+  | 'gauge'
+  | 'map';
 
 export const BANNER_CHART_KINDS: { value: BannerChartKind; label: string }[] = [
   { value: 'bar', label: 'Bar' },
@@ -670,6 +672,7 @@ export const BANNER_CHART_KINDS: { value: BannerChartKind; label: string }[] = [
   { value: 'violin', label: 'Violin' },
   { value: 'number_tile', label: 'Number tile' },
   { value: 'gauge', label: 'Gauge' },
+  { value: 'map', label: 'Map' },
 ];
 
 /** Chart styling that applies to any kind (Displayr Chart tab: labels, legend, sort). */
@@ -728,7 +731,8 @@ function hasAxisTitles(chart: AnalysisReportChart): chart is AxisTitledChart {
     chart.kind === 'word_cloud' ||
     chart.kind === 'radar' ||
     chart.kind === 'number_tile' ||
-    chart.kind === 'gauge'
+    chart.kind === 'gauge' ||
+    chart.kind === 'map'
   )
     return false;
   return 'x_label' in chart && 'y_label' in chart && 'categories' in chart;
@@ -1049,6 +1053,13 @@ export function chartFromBannerSeries(
     });
   }
 
+  if (kind === 'map') {
+    return mapChartFromBannerSeries(series, kind, {
+      title,
+      significanceNote: significance_note,
+    });
+  }
+
   if (kind === 'diverging') {
     const categories = series[0]!.values.map(item => item.name);
     const answerLabels = series.map(row => row.label);
@@ -1295,6 +1306,17 @@ export function styleBannerChart(
         next = {
           ...next,
           tiles: reorder(next.tiles, order) ?? [],
+        };
+      }
+    } else if (next.kind === 'map') {
+      if (sort !== 'table') {
+        const order = sortOrder(
+          next.regions.map(region => region.value),
+          sort
+        );
+        next = {
+          ...next,
+          regions: reorder(next.regions, order) ?? [],
         };
       }
     }
