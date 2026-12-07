@@ -9,6 +9,7 @@ import {
   officeDeckStuckMessage,
   pagesFromReportDocument,
   reportDeckBody,
+  reportFilterExportField,
   deckExportMode,
   reportPageGroupKey,
   waitForOfficeDeckJob,
@@ -518,4 +519,55 @@ describe('reportDeckBody (TEN-154)', () => {
     expect(body).not.toHaveProperty('exact_document');
     expect(body.spec_ids).toEqual(['a', 'b', 'c']);
   });
+});
+
+describe('reportFilterExportField / reportDeckBody report filter (TEN-152)', () => {
+  it.each([
+    {
+      name: 'array of picks',
+      raw: [{ column: 'region', values: ['North'] }],
+      want: [{ column: 'region', values: ['North'] }],
+    },
+    {
+      name: 'JSON string from the store key',
+      raw: JSON.stringify([
+        { column: 'age', values: ['18-34'] },
+        { column: 'sex', values: ['Female'] },
+      ]),
+      want: [
+        { column: 'age', values: ['18-34'] },
+        { column: 'sex', values: ['Female'] },
+      ],
+    },
+    {
+      name: 'rolling period pick',
+      raw: [{ column: 'when', period: { n: 3, unit: 'months' } }],
+      want: [{ column: 'when', period: { n: 3, unit: 'months' } }],
+    },
+  ])('carries $name onto the deck body', ({ raw, want }) => {
+    expect(reportFilterExportField(raw)).toEqual({ report_filter: want });
+    const body = reportDeckBody({
+      specIds: ['t1'],
+      outputs: [],
+      reportDocument: { pages: [] },
+      name: 'Deck',
+      reportFilter: raw,
+    });
+    expect(body.report_filter).toEqual(want);
+  });
+
+  it.each([null, undefined, '', [], '[]', { filters: [] }])(
+    'omits report_filter when there is no pick (%p)',
+    raw => {
+      expect(reportFilterExportField(raw)).toEqual({});
+      const body = reportDeckBody({
+        specIds: ['t1'],
+        outputs: [],
+        reportDocument: { pages: [] },
+        name: 'Deck',
+        reportFilter: raw as never,
+      });
+      expect(body).not.toHaveProperty('report_filter');
+    }
+  );
 });

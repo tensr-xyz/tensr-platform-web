@@ -58,9 +58,12 @@ import {
   isAppendixExportPage,
   isSummaryExportPage,
   pagesFromReportDocument,
+  reportFilterExportField,
   reportPageGroupKey,
   type ReportExportPage,
 } from '@/lib/office-deck-job';
+import { reportFilterParam } from '@/lib/report-filter';
+import { useReportFilter } from '@/stores/report-filter-store';
 import {
   reportFileRequest,
   reportFileSource,
@@ -263,16 +266,19 @@ export async function deckFromTables(
   opts?: {
     pageIds?: string[];
     onProgress?: (message: string) => void;
+    /** Report → Filter picks so the deck matches the on-screen subset (TEN-152). */
+    reportFilter?: unknown;
   }
 ) {
-  const body = await deckBodyFromReport(datasetId, opts?.pageIds);
+  const body = await deckBodyFromReport(datasetId, opts?.pageIds, opts?.reportFilter);
   await exportOfficeDeckAndDownload(datasetId, stem, body, { onProgress: opts?.onProgress });
 }
 
 /** Request body for /export/deck built from the stored Report (page order kept) or saved tables. */
 export async function deckBodyFromReport(
   datasetId: string,
-  pageIdsIn?: string[]
+  pageIdsIn?: string[],
+  reportFilter?: unknown
 ): Promise<Record<string, unknown>> {
   let reportDocument: Record<string, unknown> | null = null;
   try {
@@ -321,6 +327,7 @@ export async function deckBodyFromReport(
       ? { exact_document: true }
       : {}),
     ...(pageIds.length ? { page_ids: pageIds } : {}),
+    ...reportFilterExportField(reportFilter),
   };
 }
 
@@ -450,13 +457,22 @@ export function overviewBannerBookArgs(args: {
   datasetId: string;
   projectId?: string;
   projectName?: string;
-}): { datasetId: string; stem: string; opts: { projectId?: string; everySaved: true } } {
+  /** Respondent picks from Report → Filter (TEN-152). */
+  reportFilter?: unknown;
+}): {
+  datasetId: string;
+  stem: string;
+  opts: { projectId?: string; everySaved: true; reportFilter?: unknown };
+} {
   return {
     datasetId: args.datasetId,
     stem: bannerBookFileStem(args.projectName),
     opts: {
       ...(args.projectId ? { projectId: args.projectId } : {}),
       everySaved: true,
+      ...(args.reportFilter != null && args.reportFilter !== ''
+        ? { reportFilter: args.reportFilter }
+        : {}),
     },
   };
 }
@@ -845,6 +861,8 @@ export async function bannerBookFromTables(
     everySaved?: boolean;
     /** Excel layout choices from the Export dialog. */
     excel?: ExcelExportOptions;
+    /** Report → Filter picks so the workbook matches the on-screen subset (TEN-152). */
+    reportFilter?: unknown;
     onProgress?: (message: string) => void;
     download?: boolean;
   }
@@ -900,6 +918,7 @@ export async function bannerBookFromTables(
     {
       target_dataset_id: datasetId,
       mapping: {},
+      ...reportFilterExportField(opts?.reportFilter),
       ...(opts?.excel
         ? {
             excel_options: excelOptionsPayload(
@@ -977,6 +996,9 @@ export function ExportDialog({
 }) {
   // The file's columns are usually already held by the screen behind the dialog.
   const queryClient = useOptionalQueryClient();
+  // Report → Filter: Export PPTX / Excel must use the same respondents as the report.
+  const activeReportFilter = useReportFilter(datasetId);
+  const reportFilterPicks = reportFilterParam(activeReportFilter || []);
   const [error, setError] = useState('');
   const [note, setNote] = useState(document.summary);
   const [caption, setCaption] = useState(title);
@@ -1300,7 +1322,9 @@ export function ExportDialog({
           note: datasetId
             ? perGroup
               ? 'One PowerPoint per group value'
-              : meta.note
+              : reportFilterPicks
+                ? 'The pages on the filtered respondents'
+                : meta.note
             : 'Open a file to build a deck',
           soon: !datasetId,
           run: () => {
@@ -1312,6 +1336,7 @@ export function ExportDialog({
             }
             return deckFromTables(datasetId || '', stem, {
               pageIds: selectedPageIds,
+              reportFilter: reportFilterPicks || undefined,
               onProgress: message => setBusy(message),
             });
           },
@@ -1320,13 +1345,18 @@ export function ExportDialog({
       if (meta.id === 'xlsx') {
         return {
           ...meta,
-          note: datasetId ? meta.note : 'Open a file to build a banner book',
+          note: datasetId
+            ? reportFilterPicks
+              ? 'Every table on the filtered respondents'
+              : meta.note
+            : 'Open a file to build a banner book',
           soon: !datasetId,
           run: () =>
             bannerBookFromTables(datasetId || '', stem, {
               pageIds: selectedPageIds,
               projectId,
               excel,
+              reportFilter: reportFilterPicks || undefined,
               onProgress: message => setBusy(message),
             }),
         };

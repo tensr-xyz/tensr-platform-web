@@ -239,6 +239,21 @@ describe('overviewBannerBookArgs', () => {
       opts: { everySaved: true },
     });
   });
+
+  it('forwards an active report filter so Overview Excel matches the report (TEN-152)', () => {
+    const picks = [{ column: 'region', values: ['London'] }];
+    expect(
+      overviewBannerBookArgs({
+        datasetId: 'ds-4',
+        projectName: 'Wave 4',
+        reportFilter: picks,
+      })
+    ).toEqual({
+      datasetId: 'ds-4',
+      stem: 'Wave-4',
+      opts: { everySaved: true, reportFilter: picks },
+    });
+  });
 });
 
 describe('isUserSavedTableRow / filterUserSavedTableRows', () => {
@@ -775,6 +790,45 @@ describe('bannerBookFromTables', () => {
       .mockResolvedValueOnce({ specs: [] });
     await expect(bannerBookFromTables('ds-1', 'empty')).rejects.toThrow(/save a table/i);
     expect(downloadExport).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      name: 'one region answer',
+      filter: [{ column: 'region', values: ['North'] }],
+    },
+    {
+      name: 'two questions',
+      filter: [
+        { column: 'age', values: ['18-34'] },
+        { column: 'sex', values: ['Female'] },
+      ],
+    },
+    {
+      name: 'JSON string from the report filter store',
+      filter: JSON.stringify([{ column: 'wave', values: ['4'] }]),
+      want: [{ column: 'wave', values: ['4'] }],
+    },
+  ])('POSTs report_filter on export.xlsx for $name (TEN-152)', async ({ filter, want }) => {
+    mockRoutes({
+      '/datasets/ds-1/tables': { specs: [{ spec_id: 't1', label: 'One' }] },
+      '/datasets/ds-1/banner-books': { book: { id: 'book-f' } },
+      '/datasets/ds-1/banner-books/book-f/export.xlsx': {
+        status: 'complete',
+        export_id: 'exp-f',
+        filename: 'filtered-banner-book.xlsx',
+      },
+    });
+    await bannerBookFromTables('ds-1', 'filtered', {
+      everySaved: true,
+      reportFilter: filter,
+    });
+    const exportCall = flowJson.mock.calls.find(call =>
+      String(call[0]).endsWith('/banner-books/book-f/export.xlsx')
+    );
+    const body = JSON.parse(String(exportCall?.[1]?.body || '{}'));
+    expect(body.report_filter).toEqual(want || filter);
+    expect(body.target_dataset_id).toBe('ds-1');
   });
 });
 

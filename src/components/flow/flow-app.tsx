@@ -7124,6 +7124,8 @@ function ReportScreen({
         template,
         templateName,
         exactDocument,
+        // Same respondent picks as Report → Filter (TEN-152).
+        reportFilter: reportFilterParamKey || undefined,
       }),
       { onProgress: message => setNote(message) }
     );
@@ -7185,6 +7187,7 @@ function ReportScreen({
       datasetId: exportDatasetId,
       projectId,
       projectName: project?.name,
+      reportFilter: reportFilterParamKey || undefined,
     });
     const ready = await bannerBookFromTables(request.datasetId, request.stem, {
       ...request.opts,
