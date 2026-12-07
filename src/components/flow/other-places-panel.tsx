@@ -132,7 +132,7 @@ export function OtherPlacesPanel({
             <span className="flow-muted">{pastedSummary(text)}</span>
           ) : null}
           <div className="other-places-excel-row">
-            <input
+            <Input
               ref={fileRef}
               type="file"
               accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
