@@ -7,18 +7,23 @@ import { ChoiceSelect } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { ReportChart } from '@/components/molecules/report-chart';
 import {
+  BANNER_CHART_ERROR_BARS,
   BANNER_CHART_KINDS,
   BANNER_CHART_SORTS,
+  BANNER_CHART_TRENDS,
+  type BannerChartErrorBars,
   type BannerChartKind,
   type BannerChartSeries,
   type BannerChartSort,
+  type BannerChartTrend,
   chartAxisTitles,
   chartFromBannerSeries,
+  finishBannerChart,
   matchHighlightLabel,
   rankedHighlightCategoryLabels,
   smallMultipleSeries,
-  styleBannerChart,
 } from '@/lib/flow-survey';
+import { chartSupportsErrorBars, chartSupportsTrendLine } from '@/lib/chart-banner-overlays';
 import {
   CHART_LABEL_DECIMALS,
   CHART_LABEL_POSITIONS,
@@ -111,6 +116,8 @@ export function TableBars({
   const [annotation, setAnnotation] = useState('');
   const [legend, setLegend] = useState(true);
   const [multiples, setMultiples] = useState(false);
+  const [errorBars, setErrorBars] = useState<BannerChartErrorBars>('none');
+  const [trendLine, setTrendLine] = useState<BannerChartTrend>('none');
   /** undefined = the chart's own text; a string (even empty) is the user's. */
   const [titleText, setTitleText] = useState<string | undefined>();
   const [answersTitle, setAnswersTitle] = useState<string | undefined>();
@@ -148,6 +155,16 @@ export function TableBars({
       }
       if (typeof stored.annotation === 'string') setAnnotation(stored.annotation);
       if (typeof stored.legend === 'boolean') setLegend(stored.legend);
+      if (stored.errorBars === 'none' || stored.errorBars === 'se' || stored.errorBars === 'ci') {
+        setErrorBars(stored.errorBars);
+      }
+      if (
+        stored.trendLine === 'none' ||
+        stored.trendLine === 'linear' ||
+        stored.trendLine === 'ma'
+      ) {
+        setTrendLine(stored.trendLine);
+      }
       if (stored.title !== undefined) setTitleText(stored.title);
       if (stored.answersTitle !== undefined) setAnswersTitle(stored.answersTitle);
       if (stored.valuesTitle !== undefined) setValuesTitle(stored.valuesTitle);
@@ -163,6 +180,8 @@ export function TableBars({
       annotation,
       legend,
       sort,
+      errorBars,
+      trendLine,
       ...(titleText === undefined ? {} : { title: titleText }),
       ...(answersTitle === undefined ? {} : { answersTitle }),
       ...(valuesTitle === undefined ? {} : { valuesTitle }),
@@ -176,6 +195,8 @@ export function TableBars({
     annotation,
     legend,
     sort,
+    errorBars,
+    trendLine,
     titleText,
     answersTitle,
     valuesTitle,
@@ -184,6 +205,8 @@ export function TableBars({
     () => ({
       sort,
       legend,
+      errorBars,
+      trendLine,
       ...(dataLabels === null ? {} : { dataLabels }),
       ...(labelsOn ? { labelPosition, labelDecimals } : {}),
       ...(annotation.trim() ? { annotation } : { annotation: '' }),
@@ -193,6 +216,8 @@ export function TableBars({
     [
       sort,
       legend,
+      errorBars,
+      trendLine,
       dataLabels,
       labelsOn,
       labelPosition,
@@ -204,17 +229,20 @@ export function TableBars({
   );
   const chart = useMemo(
     () =>
-      styleBannerChart(
+      finishBannerChart(
         chartFromBannerSeries(series, kind, {
           title,
           significanceNote,
           highlightAnswer: activeHighlight,
           axisLabel,
         }),
-        titleText === undefined ? chartStyle : { ...chartStyle, title: titleText }
+        titleText === undefined ? chartStyle : { ...chartStyle, title: titleText },
+        series
       ),
     [series, kind, title, significanceNote, activeHighlight, chartStyle, axisLabel, titleText]
   );
+  const showErrorBarsControl = chartSupportsErrorBars(chart);
+  const showTrendControl = chartSupportsTrendLine(chart);
   /** What the axes say before any edit, so the fields start with the real text. */
   const defaultTitles = useMemo(
     () =>
@@ -233,13 +261,14 @@ export function TableBars({
       splitting
         ? panels.map(panel => ({
             label: panel.label,
-            chart: styleBannerChart(
+            chart: finishBannerChart(
               chartFromBannerSeries(panel.series, kind, {
                 title: panel.label,
                 significanceNote,
                 highlightAnswer: activeHighlight,
               }),
-              { ...chartStyle, legend: false }
+              { ...chartStyle, legend: false },
+              panel.series
             ),
           }))
         : [],
@@ -411,6 +440,38 @@ export function TableBars({
         >
           Legend
         </Button>
+        {showErrorBarsControl ? (
+          <label className="table-chart-highlight">
+            <span>Error bars</span>
+            <ChoiceSelect
+              className="flow-input"
+              aria-label="Error bars"
+              value={errorBars}
+              onValueChange={value => setErrorBars(value as BannerChartErrorBars)}
+              options={BANNER_CHART_ERROR_BARS.map(option => ({
+                value: option.value,
+                label: option.label,
+              }))}
+              placeholder="Error bars"
+            />
+          </label>
+        ) : null}
+        {showTrendControl ? (
+          <label className="table-chart-highlight">
+            <span>Trend line</span>
+            <ChoiceSelect
+              className="flow-input"
+              aria-label="Trend line"
+              value={trendLine}
+              onValueChange={value => setTrendLine(value as BannerChartTrend)}
+              options={BANNER_CHART_TRENDS.map(option => ({
+                value: option.value,
+                label: option.label,
+              }))}
+              placeholder="Trend line"
+            />
+          </label>
+        ) : null}
         <Button
           className="flow-btn"
           type="button"

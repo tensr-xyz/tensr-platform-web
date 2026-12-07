@@ -88,6 +88,9 @@ export type AnalysisReportCategorySeries = {
   error_kind?: 'se' | 'ci';
   /** Per-category column letters from the same test as the table (e.g. "AB"). */
   letters?: string[];
+  /** Trend / moving-average overlay values (same length as `values`). */
+  trend?: number[];
+  trend_kind?: 'linear' | 'ma';
 };
 
 export type AnalysisReportChart =

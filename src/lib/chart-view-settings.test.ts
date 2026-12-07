@@ -37,6 +37,23 @@ describe('chart view settings persist', () => {
         annotation: 'Note for the board pack.',
         legend: false,
         sort: 'desc' as const,
+        errorBars: 'ci' as const,
+        trendLine: 'linear' as const,
+      },
+    ],
+    [
+      'run-delta-se',
+      {
+        errorBars: 'se' as const,
+        trendLine: 'ma' as const,
+        legend: true,
+      },
+    ],
+    [
+      'run-epsilon-off',
+      {
+        errorBars: 'none' as const,
+        trendLine: 'none' as const,
       },
     ],
   ])('round-trips settings for key %s', (key, settings) => {

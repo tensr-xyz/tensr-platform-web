@@ -1496,3 +1496,84 @@ describe('ReportChart data labels and annotations', () => {
     }
   );
 });
+
+describe('ReportChart error bars and trend lines', () => {
+  it.each([
+    {
+      name: 'grouped bar',
+      kind: 'bar_grouped' as const,
+      categories: ['A', 'B', 'C'],
+      values: [20, 40, 60],
+      errors: [2, 4, 3],
+    },
+    {
+      name: 'horizontal bar',
+      kind: 'bar_horizontal' as const,
+      categories: ['Yes', 'No'],
+      values: [35, 65],
+      errors: [5, 5],
+    },
+    {
+      name: 'line',
+      kind: 'line' as const,
+      categories: ['W1', 'W2', 'W3', 'W4'],
+      values: [10, 20, 30, 40],
+      errors: [1, 2, 1.5, 2.5],
+    },
+  ])('draws whiskers on every mark for $name', ({ kind, categories, values, errors }) => {
+    const { container, unmount } = render(
+      <ReportChart
+        chart={{
+          kind,
+          title: 'With CI',
+          x_label: kind === 'bar_horizontal' ? 'Percent' : 'Cat',
+          y_label: kind === 'bar_horizontal' ? 'Answer' : 'Percent',
+          categories,
+          series: [{ name: 'Total', values, errors, error_kind: 'ci' }],
+        }}
+        density="comfortable"
+      />
+    );
+    expect(container.querySelector('svg')?.getAttribute('data-error-bars')).toBe('on');
+    expect(container.querySelectorAll('[data-chart-error-bar]')).toHaveLength(categories.length);
+    unmount();
+  });
+
+  it.each([
+    {
+      name: 'linear rising',
+      values: [5, 15, 25, 35],
+      trend: [5, 15, 25, 35],
+      trend_kind: 'linear' as const,
+    },
+    {
+      name: 'moving average',
+      values: [10, 80, 10, 10],
+      trend: [10, 100 / 3, 100 / 3, 10],
+      trend_kind: 'ma' as const,
+    },
+    {
+      name: 'gentle slope',
+      values: [40, 42, 44],
+      trend: [40, 42, 44],
+      trend_kind: 'linear' as const,
+    },
+  ])('draws a dashed $trend_kind overlay ($name)', ({ values, trend, trend_kind }) => {
+    const { container, unmount } = render(
+      <ReportChart
+        chart={{
+          kind: 'line',
+          title: 'Trend',
+          x_label: 'Wave',
+          y_label: 'Percent',
+          categories: values.map((_, i) => `T${i}`),
+          series: [{ name: 'Total', values, trend, trend_kind }],
+        }}
+        density="comfortable"
+      />
+    );
+    expect(container.querySelector('svg')?.getAttribute('data-trend-line')).toBe('on');
+    expect(container.querySelector(`[data-trend-line="${trend_kind}"]`)).toBeTruthy();
+    unmount();
+  });
+});

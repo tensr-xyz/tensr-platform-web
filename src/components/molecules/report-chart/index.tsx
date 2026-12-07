@@ -1314,6 +1314,7 @@ function ChartBody({
             const xVal = sx(v);
             const x = Math.min(xZero, xVal);
             const letter = String(ser.letters?.[gi] || '').trim();
+            const error = ser.errors?.[gi];
             const yMid = y + barH / 2;
             const isHighlight = Boolean(highlightCategory) && cat === highlightCategory;
             const fill =
@@ -1329,6 +1330,7 @@ function ChartBody({
               (showDataLabels && (labelPosition ?? 'outside') === 'outside'
                 ? Math.max(28, letterSize * 2.4)
                 : 4);
+            const capHalf = Math.max(2, Math.min(5, barH * 0.35));
             return (
               <g key={`${gi}-${si}`}>
                 <rect
@@ -1341,6 +1343,23 @@ function ChartBody({
                 >
                   <title>{pointTip(cat, ser.name, v, series.length > 1)}</title>
                 </rect>
+                {error ? (
+                  <g stroke="#27272a" strokeWidth={1.2} data-chart-error-bar>
+                    <line x1={sx(v - error)} x2={sx(v + error)} y1={yMid} y2={yMid} />
+                    <line
+                      x1={sx(v - error)}
+                      x2={sx(v - error)}
+                      y1={yMid - capHalf}
+                      y2={yMid + capHalf}
+                    />
+                    <line
+                      x1={sx(v + error)}
+                      x2={sx(v + error)}
+                      y1={yMid - capHalf}
+                      y2={yMid + capHalf}
+                    />
+                  </g>
+                ) : null}
                 {showDataLabels ? (
                   <text
                     data-chart-data-label
@@ -1460,7 +1479,11 @@ function ChartBody({
       : series.flatMap(s =>
           s.values.flatMap((value, index) => {
             const error = s.errors?.[index];
-            return error ? [value - error, value, value + error] : [value];
+            const trend = s.trend?.[index];
+            const points = error ? [value - error, value, value + error] : [value];
+            return typeof trend === 'number' && Number.isFinite(trend)
+              ? [...points, trend]
+              : points;
           })
         );
     const hasLetters = series.some(s => s.letters?.some(letter => String(letter || '').trim()));
@@ -1523,6 +1546,9 @@ function ChartBody({
       <svg
         data-chart-kind={chart.kind}
         data-error-bars={errorBarFootnoteLines(chart).length ? 'on' : undefined}
+        data-trend-line={
+          series.some(ser => Array.isArray(ser.trend) && ser.trend.length > 1) ? 'on' : undefined
+        }
         data-significance={hasLetters ? 'on' : undefined}
         data-data-labels={showLabels ? 'on' : undefined}
         data-label-position={showLabels ? labelPosition || 'outside' : undefined}
@@ -1548,6 +1574,10 @@ function ChartBody({
                 .reverse()
                 .join(' ');
               const color = seriesFill[si % seriesFill.length];
+              const trendPts =
+                !isStackedArea && ser.trend?.length
+                  ? ser.trend.map((value, gi) => `${xs[gi]},${sy(value)}`).join(' ')
+                  : '';
               return (
                 <g key={ser.name}>
                   {isArea && categories.length ? (
@@ -1562,6 +1592,17 @@ function ChartBody({
                     />
                   ) : null}
                   <polyline points={pts} fill="none" stroke={color} strokeWidth={2} />
+                  {trendPts ? (
+                    <polyline
+                      data-trend-line={ser.trend_kind || 'linear'}
+                      points={trendPts}
+                      fill="none"
+                      stroke={color}
+                      strokeWidth={1.6}
+                      strokeDasharray="5 4"
+                      strokeOpacity={0.85}
+                    />
+                  ) : null}
                   {categories.map((_, gi) => {
                     const v = isStackedArea ? topOf(gi) : (ser.values[gi] ?? 0);
                     const error = isStackedArea ? undefined : ser.errors?.[gi];
@@ -1572,7 +1613,7 @@ function ChartBody({
                     return (
                       <g key={`${ser.name}-${gi}`}>
                         {error ? (
-                          <g stroke={color} strokeWidth={1.2}>
+                          <g stroke={color} strokeWidth={1.2} data-chart-error-bar>
                             <line x1={xs[gi]} x2={xs[gi]} y1={sy(v - error)} y2={sy(v + error)} />
                             <line
                               x1={xs[gi] - 4}
@@ -1725,7 +1766,7 @@ function ChartBody({
                         <title>{pointTip(categories[gi], ser.name, v, series.length > 1)}</title>
                       </rect>
                       {error ? (
-                        <g stroke="#27272a" strokeWidth={1.2}>
+                        <g stroke="#27272a" strokeWidth={1.2} data-chart-error-bar>
                           <line x1={xMid} x2={xMid} y1={sy(v - error)} y2={sy(v + error)} />
                           <line
                             x1={xMid - capHalf}

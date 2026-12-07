@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { TableBars } from '@/components/flow/table-bars';
 import type { BannerChartSeries } from '@/lib/flow-survey';
 
@@ -789,5 +789,140 @@ describe('TableBars data labels and annotations persist', () => {
       labelPosition: 'outside',
       labelDecimals: 1,
     });
+  });
+});
+
+describe('TableBars error bars and trend line', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  const withStats = (rows: [string, number, number][], column = 'Total'): BannerChartSeries[] =>
+    rows.map(([label, value, n]) => ({
+      label,
+      values: [{ name: column, value, n, ciLow: value - 5, ciHigh: value + 5 }],
+    }));
+
+  it.each([
+    {
+      name: 'three brands',
+      key: 'run-ci-brands',
+      series: withStats([
+        ['Alpha', 71, 200],
+        ['Beta', 58, 180],
+        ['Gamma', 42, 160],
+      ]),
+    },
+    {
+      name: 'yes no',
+      key: 'run-ci-yesno',
+      series: withStats([
+        ['Yes', 33, 90],
+        ['No', 67, 90],
+      ]),
+    },
+    {
+      name: 'likert',
+      key: 'run-ci-likert',
+      series: withStats([
+        ['Disagree', 12, 110],
+        ['Neutral', 20, 110],
+        ['Agree', 68, 110],
+      ]),
+    },
+  ])('shows CI whiskers on bars when Error bars is 95% CI ($name)', async ({ key, series }) => {
+    const { saveChartViewSettings } = await import('@/lib/chart-view-settings');
+    saveChartViewSettings(key, { errorBars: 'ci' });
+    const { container, unmount } = render(<TableBars series={series} settingsKey={key} />);
+    expect(await screen.findByRole('combobox', { name: 'Error bars' })).toHaveTextContent('95% CI');
+    await waitFor(() => {
+      expect(container.querySelector('svg[data-chart-kind]')?.getAttribute('data-error-bars')).toBe(
+        'on'
+      );
+    });
+    expect(container.querySelectorAll('[data-chart-error-bar]').length).toBe(series.length);
+    unmount();
+  });
+
+  it.each([
+    {
+      name: 'four waves',
+      key: 'run-trend-waves',
+      series: withStats([
+        ['W1', 10, 80],
+        ['W2', 20, 80],
+        ['W3', 30, 80],
+        ['W4', 40, 80],
+      ]),
+    },
+    {
+      name: 'three markets',
+      key: 'run-trend-markets',
+      series: withStats([
+        ['UK', 40, 120],
+        ['US', 45, 140],
+        ['DE', 50, 100],
+      ]),
+    },
+    {
+      name: 'spiky',
+      key: 'run-trend-spiky',
+      series: withStats([
+        ['A', 12, 60],
+        ['B', 70, 60],
+        ['C', 14, 60],
+      ]),
+    },
+  ])('draws a linear trend on a line chart ($name)', async ({ key, series }) => {
+    const { saveChartViewSettings } = await import('@/lib/chart-view-settings');
+    saveChartViewSettings(key, { trendLine: 'linear' });
+    const { container, unmount } = render(<TableBars series={series} settingsKey={key} />);
+    pick('Line');
+    expect(await screen.findByRole('combobox', { name: 'Trend line' })).toHaveTextContent('Linear');
+    await waitFor(() => {
+      expect(container.querySelector('svg[data-chart-kind]')?.getAttribute('data-trend-line')).toBe(
+        'on'
+      );
+    });
+    expect(container.querySelector('polyline[data-trend-line="linear"]')).toBeTruthy();
+    unmount();
+  });
+
+  it('restores error bars and trend after remount', async () => {
+    const key = 'run-error-trend';
+    const { saveChartViewSettings } = await import('@/lib/chart-view-settings');
+    saveChartViewSettings(key, { errorBars: 'ci', trendLine: 'ma' });
+    const series = withStats([
+      ['One', 20, 50],
+      ['Two', 40, 50],
+      ['Three', 60, 50],
+    ]);
+    const { container, unmount } = render(<TableBars series={series} settingsKey={key} />);
+    expect(await screen.findByRole('combobox', { name: 'Error bars' })).toHaveTextContent('95% CI');
+    await waitFor(() => {
+      expect(container.querySelector('svg[data-chart-kind]')?.getAttribute('data-error-bars')).toBe(
+        'on'
+      );
+    });
+    pick('Line');
+    expect(await screen.findByRole('combobox', { name: 'Trend line' })).toHaveTextContent(
+      'Moving avg'
+    );
+    await waitFor(() => {
+      expect(container.querySelector('polyline[data-trend-line="ma"]')).toBeTruthy();
+    });
+    unmount();
+  });
+
+  it('keeps Error bars off the control strip for pie charts', () => {
+    const series = withStats([
+      ['A', 40, 50],
+      ['B', 60, 50],
+    ]);
+    render(<TableBars series={series} />);
+    expect(screen.getByRole('combobox', { name: 'Error bars' })).toBeTruthy();
+    pick('Pie');
+    expect(screen.queryByRole('combobox', { name: 'Error bars' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Trend line' })).toBeNull();
   });
 });
