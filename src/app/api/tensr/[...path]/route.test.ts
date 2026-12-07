@@ -402,6 +402,27 @@ describe('TEN-277: proxied body never claims to be gzipped after Node decompress
   );
 
   it.each([
+    ['saved table book', ['datasets', 'ds-big-1', 'tables', 'spec-wide']],
+    ['analysis run', ['datasets', 'analysis-runs', 'run-wide-9']],
+    ['dataset metadata', ['datasets', 'ds-meta-gz', 'metadata']],
+  ])('asks upstream for gzip on non-stream GET %s so large JSON fits', async (_label, path) => {
+    const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+    const req = new NextRequest(`http://localhost/api/tensr/${path.join('/')}`, {
+      headers: { authorization: 'Bearer t' },
+    });
+    await GET(req, { params: Promise.resolve({ path }) });
+    expect(fetchSpy).toHaveBeenCalled();
+    const init = fetchSpy.mock.calls[0]?.[1] as RequestInit | undefined;
+    const headers = new Headers(init?.headers);
+    expect(headers.get('Accept-Encoding')).toBe('gzip');
+  });
+
+  it.each([
     ['gzip', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'book.xlsx'],
     ['br', 'application/pdf', 'slides.pdf'],
     ['deflate', 'application/octet-stream', 'blob.bin'],

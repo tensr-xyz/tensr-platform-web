@@ -1126,15 +1126,32 @@ function TableObjectPreview({
       ''
   ).trim();
   const tableQuery = usePageTableBook(datasetId, pageId, specId);
+  // Only paint a book whose saved-table id matches this object. A stale cache
+  // entry or a previous selection must never title another table's preview.
+  const linkedBook = useMemo(() => {
+    const data = tableQuery.data as Record<string, unknown> | undefined;
+    if (!data || !specId) return undefined;
+    const bookSpec = String(
+      data.spec_id ||
+        data.table_spec_id ||
+        (data.spec && typeof data.spec === 'object'
+          ? (data.spec as { id?: unknown; spec_id?: unknown }).id ||
+            (data.spec as { id?: unknown; spec_id?: unknown }).spec_id
+          : '') ||
+        ''
+    ).trim();
+    if (bookSpec && bookSpec !== specId) return undefined;
+    return data;
+  }, [tableQuery.data, specId]);
   const grid = useMemo(
     () =>
-      canvasGridForTableObject(tableQuery.data as Record<string, unknown> | undefined, obj, {
+      canvasGridForTableObject(linkedBook, obj, {
         defaultLabels,
         outputLanguage,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
-      tableQuery.data,
+      linkedBook,
       obj.tableRules,
       obj.tableEdits,
       obj.tableStyle,
@@ -1145,17 +1162,17 @@ function TableObjectPreview({
   );
   const rows = grid.rows;
   const questionTitle = useMemo(
-    () => (tableQuery.data ? tablePreviewTitle(tableQuery.data) : ''),
-    [tableQuery.data]
+    () => (linkedBook ? tablePreviewTitle(linkedBook) : ''),
+    [linkedBook]
   );
   const footnote = useMemo(() => {
-    if (!tableQuery.data) return '';
+    if (!linkedBook) return '';
     // Drop the English base before translating so a translated "Basis:" is not left behind.
-    return tablePreviewFootnote(tableQuery.data, {
+    return tablePreviewFootnote(linkedBook, {
       withoutBase: hideBase,
       language: outputLanguage,
     });
-  }, [tableQuery.data, hideBase, outputLanguage]);
+  }, [linkedBook, hideBase, outputLanguage]);
   // Analysis-run tables (Add to report) have a run id but no saved table spec.
   if (!specId && runId) {
     return (
@@ -1175,7 +1192,7 @@ function TableObjectPreview({
   const phase: 'idle' | 'loading' | 'ready' | 'error' =
     !specId || !datasetId
       ? 'idle'
-      : tableQuery.isPending && !tableQuery.data
+      : tableQuery.isPending && !linkedBook
         ? 'loading'
         : tableQuery.isError
           ? 'error'
@@ -1187,7 +1204,7 @@ function TableObjectPreview({
 
   const body = (
     <div className="report-editor-table-preview" data-preset={style.preset} data-phase={phase}>
-      {questionTitle && (showGrid || phase === 'error') ? (
+      {questionTitle && showGrid ? (
         <p className="report-editor-table-title">{questionTitle}</p>
       ) : null}
       {showGrid ? (
@@ -2142,9 +2159,16 @@ export function ReportEditor({
       frame: point ? frameAtDrop(point, size) : { x: 0.08, y: 0.28, ...size },
       tableStyle: { preset: 'default' },
     });
-    const created = next.pages
-      .find(item => item.id === page.id)
-      ?.objects.find(obj => !before.has(obj.id));
+    const pageAfter = next.pages.find(item => item.id === page.id);
+    // Filling an empty layout slot reuses that object's id — still select it so
+    // the preview and inspector follow the linked table, not a previous selection.
+    const created =
+      pageAfter?.objects.find(obj => !before.has(obj.id)) ||
+      pageAfter?.objects.find(
+        obj =>
+          (obj.kind === 'table' || obj.kind === 'chart') &&
+          String(obj.tableSpecId || '').trim() === String(specId).trim()
+      );
     commit(next);
     if (created) {
       setSelectedId(created.id);

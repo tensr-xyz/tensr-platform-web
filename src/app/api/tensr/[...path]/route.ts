@@ -178,6 +178,11 @@ async function proxyRequest(req: NextRequest, pathSegments: string[]): Promise<N
   const distinctId = req.headers.get('x-tensr-distinct-id');
   if (streamPath) {
     headers.set('Accept', 'text/event-stream');
+  } else {
+    // Ask the datasets Lambda to gzip large JSON (tables, runs). Node fetch
+    // decompresses before we re-stream, so the browser never sees content-encoding.
+    // Without this, wide saved tables hit the 6 MB Lambda cap as plain JSON (TEN-154 C5).
+    headers.set('Accept-Encoding', 'gzip');
   }
 
   const init: RequestInit = {
