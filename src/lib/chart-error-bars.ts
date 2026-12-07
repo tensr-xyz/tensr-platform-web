@@ -30,6 +30,13 @@ export function chartFootnoteLines(chart: AnalysisReportChart): string[] {
   return lines;
 }
 
+/** User-written chart annotation (separate from the significance footnote). */
+export function chartAnnotationText(chart: AnalysisReportChart): string {
+  return 'annotation' in chart && typeof chart.annotation === 'string'
+    ? chart.annotation.trim()
+    : '';
+}
+
 export function errorBarFootnote(chart: AnalysisReportChart): string | null {
   const lines = errorBarFootnoteLines(chart);
   return lines.length ? lines.join(' ') : null;

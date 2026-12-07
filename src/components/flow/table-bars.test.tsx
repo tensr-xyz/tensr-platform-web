@@ -648,3 +648,102 @@ describe('TableBars small multiples', () => {
     expect(toggle).toHaveAttribute('aria-pressed', 'true');
   });
 });
+
+describe('TableBars data labels and annotations persist', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  const cases = [
+    {
+      key: 'run-north',
+      series: single([
+        ['North', 41.2],
+        ['South', 33.8],
+      ]),
+      note: 'North is ahead.',
+      labelDecimals: 2 as const,
+      labelPosition: 'inside' as const,
+      positionLabel: 'Inside',
+    },
+    {
+      key: 'table:likert-1',
+      series: single([
+        ['Disagree', 12],
+        ['Neutral', 20],
+        ['Agree', 68],
+      ]),
+      note: 'Most agree.',
+      labelDecimals: 0 as const,
+      labelPosition: 'centre' as const,
+      positionLabel: 'Centre',
+    },
+    {
+      key: 'run-funnel-aware',
+      series: single([
+        ['Aware', 80.55],
+        ['Tried', 44.1],
+        ['Buy', 18.2],
+      ]),
+      note: 'Funnel note.',
+      labelDecimals: 1 as const,
+      labelPosition: 'outside' as const,
+      positionLabel: 'Outside',
+    },
+  ];
+
+  it.each(cases)(
+    'restores data labels, position, decimals and annotation after remount ($key)',
+    async ({ key, series, note, labelDecimals, labelPosition, positionLabel }) => {
+      const { saveChartViewSettings } = await import('@/lib/chart-view-settings');
+      saveChartViewSettings(key, {
+        dataLabels: true,
+        labelPosition,
+        labelDecimals,
+        annotation: note,
+      });
+      const { container, unmount } = render(<TableBars series={series} settingsKey={key} />);
+      expect(await screen.findByDisplayValue(note)).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Data labels' })).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      );
+      expect(screen.getByRole('combobox', { name: 'Data label position' }).textContent).toContain(
+        positionLabel
+      );
+      expect(screen.getByRole('combobox', { name: 'Data label decimals' }).textContent).toContain(
+        String(labelDecimals)
+      );
+      expect(container.querySelector('[data-chart-annotation]')?.textContent).toBe(note);
+      expect(
+        container.querySelector('svg[data-chart-kind]')?.getAttribute('data-label-decimals')
+      ).toBe(String(labelDecimals));
+      unmount();
+    }
+  );
+
+  it('writes annotation and data-label choices so a later mount can reload them', async () => {
+    const key = 'run-write-back';
+    const series = single([
+      ['One', 25],
+      ['Two', 75],
+    ]);
+    const { container, unmount } = render(<TableBars series={series} settingsKey={key} />);
+    pick('Data labels');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Chart annotation' }), {
+      target: { value: 'Saved for the next visit.' },
+    });
+    expect(container.querySelector('[data-chart-annotation]')?.textContent).toBe(
+      'Saved for the next visit.'
+    );
+    await screen.findByDisplayValue('Saved for the next visit.');
+    unmount();
+    const { loadChartViewSettings } = await import('@/lib/chart-view-settings');
+    expect(loadChartViewSettings(key)).toMatchObject({
+      dataLabels: true,
+      annotation: 'Saved for the next visit.',
+      labelPosition: 'outside',
+      labelDecimals: 1,
+    });
+  });
+});

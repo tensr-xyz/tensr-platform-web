@@ -1343,3 +1343,90 @@ describe('streamLayers', () => {
     expect(bands[1][1].top - bands[1][1].bottom).toBe(0);
   });
 });
+
+describe('ReportChart data labels and annotations', () => {
+  const shapes = [
+    {
+      name: 'brand shares',
+      categories: ['Alpha', 'Beta', 'Gamma'],
+      values: [71.14, 58.3, 42.06],
+      note: 'Alpha leads awareness.',
+      decimals: 1 as const,
+      expected: ['71.1%', '58.3%', '42.1%'],
+    },
+    {
+      name: 'yes no',
+      categories: ['Yes', 'No'],
+      values: [12.5, 87.5],
+      note: 'Most say no.',
+      decimals: 0 as const,
+      expected: ['13%', '88%'],
+    },
+    {
+      name: 'four options',
+      categories: ['A', 'B', 'C', 'D'],
+      values: [10.125, 20.255, 30.375, 39.245],
+      note: 'Rounded to two places.',
+      decimals: 2 as const,
+      expected: ['10.13%', '20.25%', '30.38%', '39.24%'],
+    },
+  ];
+
+  it.each(shapes)(
+    'formats bar labels to $decimals decimals and shows the annotation ($name)',
+    ({ categories, values, note, decimals, expected }) => {
+      const { container, unmount } = render(
+        <ReportChart
+          chart={{
+            kind: 'bar_grouped',
+            title: 'Shares',
+            x_label: 'Answer',
+            y_label: 'Percent',
+            categories,
+            series: [{ name: 'Total', values }],
+            data_labels: true,
+            data_label_decimals: decimals,
+            data_label_position: 'outside',
+            annotation: note,
+          }}
+          density="comfortable"
+        />
+      );
+      const labels = Array.from(container.querySelectorAll('[data-chart-data-label]')).map(
+        node => node.textContent
+      );
+      expect(labels).toEqual(expected);
+      expect(container.querySelector('[data-chart-annotation]')?.textContent).toBe(note);
+      expect(container.querySelector('svg')?.getAttribute('data-label-decimals')).toBe(
+        String(decimals)
+      );
+      unmount();
+    }
+  );
+
+  it.each(['outside', 'inside', 'centre'] as const)(
+    'marks horizontal bars with position %s',
+    position => {
+      const { container, unmount } = render(
+        <ReportChart
+          chart={{
+            kind: 'bar_horizontal',
+            title: 'H',
+            x_label: 'Percent',
+            y_label: 'Answer',
+            categories: ['One', 'Two'],
+            series: [{ name: 'Total', values: [40, 60] }],
+            data_labels: true,
+            data_label_position: position,
+          }}
+          density="comfortable"
+        />
+      );
+      expect(container.querySelector('svg')?.getAttribute('data-label-position')).toBe(position);
+      expect(
+        container.querySelector('[data-chart-data-label]')?.getAttribute('data-label-position')
+      ).toBe(position);
+      unmount();
+    }
+  );
+});

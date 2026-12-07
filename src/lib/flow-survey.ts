@@ -632,6 +632,12 @@ export type BannerChartSort = 'table' | 'desc' | 'asc';
 export type BannerChartStyle = {
   sort?: BannerChartSort;
   dataLabels?: boolean;
+  /** outside / inside / centre — only applied when data labels are on. */
+  labelPosition?: 'outside' | 'inside' | 'centre';
+  /** Fixed decimals for data labels (0–2). */
+  labelDecimals?: 0 | 1 | 2;
+  /** Free-text note shown with the chart. '' clears it. */
+  annotation?: string;
   legend?: boolean;
   /** Replaces the chart title. Undefined keeps the table's own title; '' removes it. */
   title?: string;
@@ -1151,6 +1157,12 @@ export function styleBannerChart(
 
   if (style.dataLabels !== undefined)
     next = { ...next, data_labels: style.dataLabels } as typeof next;
+  if (style.labelPosition !== undefined)
+    next = { ...next, data_label_position: style.labelPosition } as typeof next;
+  if (style.labelDecimals !== undefined)
+    next = { ...next, data_label_decimals: style.labelDecimals } as typeof next;
+  if (style.annotation !== undefined)
+    next = { ...next, annotation: style.annotation.trim() } as typeof next;
   if (style.legend === false) next = { ...next, show_legend: false } as typeof next;
   if (style.title !== undefined) next = { ...next, title: style.title.trim() } as typeof next;
   if (

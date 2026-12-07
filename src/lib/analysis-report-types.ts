@@ -70,6 +70,12 @@ type ChartAxisHints = {
   significance_note?: string;
   /** Draw the value on bars, points, slices and cells. */
   data_labels?: boolean;
+  /** Where the value sits relative to the mark (outside / inside / centre). */
+  data_label_position?: 'outside' | 'inside' | 'centre';
+  /** Fixed decimal places for data labels (0–2). Omit for the auto 0/1 rule. */
+  data_label_decimals?: 0 | 1 | 2;
+  /** Free-text note drawn with the chart (survives reload with chart settings). */
+  annotation?: string;
   /** Set false to hide the legend (default shows it when there is more than one series). */
   show_legend?: boolean;
 };

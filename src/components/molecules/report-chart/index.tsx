@@ -2,7 +2,18 @@
 
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { AnalysisReportChart, ChartAxisScale } from '@/lib/analysis-report-types';
-import { chartFootnoteLines, errorBarFootnoteLines } from '@/lib/chart-error-bars';
+import {
+  chartAnnotationText,
+  chartFootnoteLines,
+  errorBarFootnoteLines,
+} from '@/lib/chart-error-bars';
+import {
+  formatChartPercent,
+  horizontalBarLabelX,
+  verticalBarLabelY,
+  type ChartDataLabelDecimals,
+  type ChartDataLabelPosition,
+} from '@/lib/chart-data-labels';
 import {
   type ChartDensity,
   type ChartLayout,
@@ -24,6 +35,7 @@ import {
   resolveSeriesColors,
   type ChartStylePreset,
 } from '@/lib/chart-theme';
+import './report-chart.css';
 
 export type ReportChartProps = {
   chart: AnalysisReportChart;
@@ -265,11 +277,27 @@ function AxisFrame({
   );
 }
 
-function formatPercentLabel(value: number): string {
-  if (!Number.isFinite(value)) return '';
-  return Math.abs(value - Math.round(value)) < 0.05
-    ? `${Math.round(value)}%`
-    : `${value.toFixed(1)}%`;
+function formatPercentLabel(
+  value: number,
+  decimals?: ChartDataLabelDecimals | number | null
+): string {
+  return formatChartPercent(value, decimals);
+}
+
+function labelDecimalsOf(chart: AnalysisReportChart): ChartDataLabelDecimals | undefined {
+  const value =
+    'data_label_decimals' in chart
+      ? (chart as { data_label_decimals?: unknown }).data_label_decimals
+      : undefined;
+  return value === 0 || value === 1 || value === 2 ? value : undefined;
+}
+
+function labelPositionOf(chart: AnalysisReportChart): ChartDataLabelPosition | undefined {
+  const value =
+    'data_label_position' in chart
+      ? (chart as { data_label_position?: unknown }).data_label_position
+      : undefined;
+  return value === 'outside' || value === 'inside' || value === 'centre' ? value : undefined;
 }
 
 function formatCountLabel(count: number): string {
@@ -1195,6 +1223,8 @@ function ChartBody({
     const { categories, series } = chart;
     const categoryFills = chart.category_fills;
     const showDataLabels = Boolean(chart.data_labels);
+    const labelPosition = labelPositionOf(chart);
+    const labelDecimals = labelDecimalsOf(chart);
     const highlightCategory = String(chart.highlight_category || '').trim();
     const hasLetters = series.some(s => s.letters?.some(letter => String(letter || '').trim()));
     // One series: the legend would only repeat the axis labels.
@@ -1258,11 +1288,15 @@ function ChartBody({
     const footnoteLineH = layout.fontSize + 4;
     const footnoteH = footnoteLines.length ? footnoteLines.length * footnoteLineH + 6 : 0;
     const letterSize = Math.max(9, layout.fontSize - 1);
-    const formatDataLabel = formatPercentLabel;
+    const formatDataLabel = (value: number) => formatPercentLabel(value, labelDecimals);
 
     return (
       <svg
         data-chart-kind="bar_horizontal"
+        data-label-position={showDataLabels ? labelPosition || 'outside' : undefined}
+        data-label-decimals={
+          showDataLabels && labelDecimals != null ? String(labelDecimals) : undefined
+        }
         data-chart-highlight={highlightCategory || undefined}
         data-error-bars={errorBarFootnoteLines(chart).length ? 'on' : undefined}
         data-significance={hasLetters ? 'on' : undefined}
@@ -1287,8 +1321,13 @@ function ChartBody({
               seriesFill[0] ||
               '#4F81BD';
             const labelFill = isHighlight ? fill : '#71717a';
-            const valueAnchor = Math.max(xVal, xZero) + 6;
-            const letterX = valueAnchor + (showDataLabels ? Math.max(28, letterSize * 2.4) : 0);
+            const labelPlace = horizontalBarLabelX(labelPosition, xVal, xZero, layout.fontSize);
+            const letterX =
+              Math.max(xVal, xZero) +
+              6 +
+              (showDataLabels && (labelPosition ?? 'outside') === 'outside'
+                ? Math.max(28, letterSize * 2.4)
+                : 4);
             return (
               <g key={`${gi}-${si}`}>
                 <rect
@@ -1304,9 +1343,10 @@ function ChartBody({
                 {showDataLabels ? (
                   <text
                     data-chart-data-label
-                    x={valueAnchor}
+                    data-label-position={labelPosition || 'outside'}
+                    x={labelPlace.x}
                     y={yMid + layout.fontSize * 0.35}
-                    textAnchor="start"
+                    textAnchor={labelPlace.anchor}
                     fill={isHighlight ? fill : '#52525b'}
                     style={{ fontSize: layout.fontSize, fontWeight: isHighlight ? 600 : 450 }}
                   >
@@ -1391,6 +1431,8 @@ function ChartBody({
       chart.kind === 'bar_stacked' || chart.kind === 'bar_stacked_100' || isStackedArea;
     const isPercentStack = chart.kind === 'bar_stacked_100' || chart.kind === 'area_stacked_100';
     const showLabels = Boolean(chart.data_labels);
+    const labelPosition = labelPositionOf(chart);
+    const labelDecimals = labelDecimalsOf(chart);
     // One series: the legend would only repeat the axis labels.
     const showLegend = chart.show_legend !== false && series.length > 1;
     const stackTotals = categories.map((_, gi) =>
@@ -1482,6 +1524,10 @@ function ChartBody({
         data-error-bars={errorBarFootnoteLines(chart).length ? 'on' : undefined}
         data-significance={hasLetters ? 'on' : undefined}
         data-data-labels={showLabels ? 'on' : undefined}
+        data-label-position={showLabels ? labelPosition || 'outside' : undefined}
+        data-label-decimals={
+          showLabels && labelDecimals != null ? String(labelDecimals) : undefined
+        }
         viewBox={`0 0 ${layout.width} ${layout.height + footnoteH}`}
         className="h-auto w-full max-w-full"
         aria-hidden
@@ -1554,13 +1600,19 @@ function ChartBody({
                         {showLabels ? (
                           <text
                             data-chart-data-label
+                            data-label-position={labelPosition || 'outside'}
                             x={xs[gi]}
-                            y={sy(v) - 6 - (letter ? letterSize + 2 : 0)}
+                            y={
+                              verticalBarLabelY(labelPosition, sy(v), yZero, letterSize) -
+                              (letter && (labelPosition ?? 'outside') === 'outside'
+                                ? letterSize + 2
+                                : 0)
+                            }
                             textAnchor="middle"
                             fill="#52525b"
                             style={{ fontSize: letterSize, fontWeight: 450 }}
                           >
-                            {formatPercentLabel(labelValue)}
+                            {formatPercentLabel(labelValue, labelDecimals)}
                           </text>
                         ) : null}
                         {letter ? (
@@ -1608,13 +1660,17 @@ function ChartBody({
                       {showLabels && v > 0 && segH >= letterSize + 2 ? (
                         <text
                           data-chart-data-label
+                          data-label-position={labelPosition || 'centre'}
                           x={xMid}
                           y={(yTop + yBottom) / 2 + letterSize * 0.35 - (letter ? letterSize : 0)}
                           textAnchor="middle"
                           fill="#18181b"
                           style={{ fontSize: letterSize, fontWeight: 450 }}
                         >
-                          {formatPercentLabel(isPercentStack ? v : (ser.values[gi] ?? 0))}
+                          {formatPercentLabel(
+                            isPercentStack ? v : (ser.values[gi] ?? 0),
+                            labelDecimals
+                          )}
                         </text>
                       ) : null}
                       {letter && segH >= letterSize + 2 ? (
@@ -1654,6 +1710,7 @@ function ChartBody({
                   const xMid = x + barW / 2;
                   const letter = String(ser.letters?.[gi] || '').trim();
                   const letterY = Math.min(yVal, yZero) - 4;
+                  const labelY = verticalBarLabelY(labelPosition, yVal, yZero, letterSize);
                   return (
                     <g key={`${gi}-${si}`}>
                       <rect
@@ -1686,13 +1743,19 @@ function ChartBody({
                       {showLabels ? (
                         <text
                           data-chart-data-label
+                          data-label-position={labelPosition || 'outside'}
                           x={xMid}
-                          y={letterY - (letter ? letterSize + 2 : 0)}
+                          y={
+                            labelY -
+                            (letter && (labelPosition ?? 'outside') === 'outside'
+                              ? letterSize + 2
+                              : 0)
+                          }
                           textAnchor="middle"
                           fill="#52525b"
                           style={{ fontSize: letterSize, fontWeight: 450 }}
                         >
-                          {formatPercentLabel(v)}
+                          {formatPercentLabel(v, labelDecimals)}
                         </text>
                       ) : null}
                       {letter ? (
@@ -1772,6 +1835,7 @@ function ChartBody({
       )
     );
     const hasLetters = (chart.letters || []).some(letter => String(letter || '').trim());
+    const labelDecimals = labelDecimalsOf(chart);
     const padL = Math.max(layout.padL, labelPad);
     const plotW = layout.width - padL - layout.padR;
     const maxV = Math.max(0, ...chart.values.map(v => Math.max(0, v)));
@@ -1791,6 +1855,9 @@ function ChartBody({
         data-chart-kind="funnel"
         data-significance={hasLetters ? 'on' : undefined}
         data-data-labels={chart.data_labels !== false ? 'on' : undefined}
+        data-label-decimals={
+          chart.data_labels !== false && labelDecimals != null ? String(labelDecimals) : undefined
+        }
         viewBox={`0 0 ${layout.width} ${bodyH + footnoteH}`}
         className="h-auto w-full max-w-full"
         aria-hidden
@@ -1841,7 +1908,7 @@ function ChartBody({
                   fill={w > 56 ? '#ffffff' : '#18181b'}
                   style={{ fontSize: layout.fontSize, fontWeight: 500 }}
                 >
-                  {formatPercentLabel(v)}
+                  {formatPercentLabel(v, labelDecimals)}
                 </text>
               ) : null}
               {step != null ? (
@@ -1919,6 +1986,7 @@ function ChartBody({
     const span = hi - lo || 1;
     const hasLetters = (chart.letters || []).some(row => row.some(l => String(l || '').trim()));
     const showLabels = chart.data_labels !== false;
+    const labelDecimals = labelDecimalsOf(chart);
     const colChars = Math.max(4, Math.floor(cellW / (layout.fontSize * 0.55)));
     const footnoteLines = chartFootnoteLines(chart);
     const footnoteLineH = layout.fontSize + 4;
@@ -1928,6 +1996,9 @@ function ChartBody({
         data-chart-kind="heatmap"
         data-significance={hasLetters ? 'on' : undefined}
         data-data-labels={showLabels ? 'on' : undefined}
+        data-label-decimals={
+          showLabels && labelDecimals != null ? String(labelDecimals) : undefined
+        }
         viewBox={`0 0 ${layout.width} ${bodyH + footnoteH}`}
         className="h-auto w-full max-w-full"
         aria-hidden
@@ -1992,7 +2063,9 @@ function ChartBody({
                       fill={ink}
                       style={{ fontSize: layout.fontSize, fontWeight: letter ? 600 : 450 }}
                     >
-                      {[showLabels ? formatPercentLabel(v) : '', letter].filter(Boolean).join(' ')}
+                      {[showLabels ? formatPercentLabel(v, labelDecimals) : '', letter]
+                        .filter(Boolean)
+                        .join(' ')}
                     </text>
                   ) : null}
                 </g>
@@ -2646,6 +2719,7 @@ function ChartBody({
     const total = chart.values.reduce((sum, value) => sum + Math.max(0, value), 0);
     const showLegend = chart.show_legend !== false && chart.categories.length > 0;
     const showLabels = Boolean(chart.data_labels);
+    const labelDecimals = labelDecimalsOf(chart);
     const legendMax = layout.density === 'comfortable' ? 28 : 16;
     const legendGutter = showLegend
       ? Math.min(180, Math.max(88, Math.round(legendMax * layout.fontSize * 0.6 + 20)))
@@ -2734,7 +2808,7 @@ function ChartBody({
                   fill="#ffffff"
                   style={{ fontSize: Math.max(9, layout.fontSize - 1), fontWeight: 500 }}
                 >
-                  {formatPercentLabel(slice.share)}
+                  {formatPercentLabel(slice.share, labelDecimals)}
                 </text>
               ) : null
             )
@@ -2965,6 +3039,11 @@ export function ReportChart({
         </>
       ) : null}
       <ChartBody chart={chart} layout={layout} seriesFill={seriesFill} />
+      {chartAnnotationText(chart) ? (
+        <div className="report-chart-annotation" data-chart-annotation>
+          {chartAnnotationText(chart)}
+        </div>
+      ) : null}
       {apa ? <figcaption className="text-xs">Note. {note}</figcaption> : null}
     </figure>
   );

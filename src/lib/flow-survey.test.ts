@@ -1099,6 +1099,53 @@ describe('banner chart families, styling and small multiples', () => {
     expect(styleBannerChart(null, { sort: 'desc' })).toBeNull();
   });
 
+  it.each([
+    {
+      name: 'two-answer brand table',
+      rows: ['Alpha', 'Beta'],
+      cols: ['Total'],
+      kind: 'bar' as const,
+      position: 'outside' as const,
+      decimals: 1 as const,
+      note: 'Alpha leads this wave.',
+    },
+    {
+      name: 'likert by region',
+      rows: ['Dissatisfied', 'Neutral', 'Satisfied'],
+      cols: ['North', 'South'],
+      kind: 'horizontal' as const,
+      position: 'inside' as const,
+      decimals: 0 as const,
+      note: 'Column %.',
+    },
+    {
+      name: 'funnel stages',
+      rows: ['Aware', 'Consider', 'Choose'],
+      cols: ['All'],
+      kind: 'funnel' as const,
+      position: 'centre' as const,
+      decimals: 2 as const,
+      note: 'Keep stage order.',
+    },
+  ])(
+    'keeps label position, decimals and annotation on $name',
+    ({ rows, cols, kind, position, decimals, note }) => {
+      const series = make(rows, cols, (r, c) => (r + 1) * (c + 2) * 7);
+      const styled = styleBannerChart(chartFromBannerSeries(series, kind), {
+        dataLabels: true,
+        labelPosition: position,
+        labelDecimals: decimals,
+        annotation: note,
+      });
+      expect(styled).toMatchObject({
+        data_labels: true,
+        data_label_position: position,
+        data_label_decimals: decimals,
+        annotation: note,
+      });
+    }
+  );
+
   it('splits a table into one panel per group, each plotting the answers', () => {
     for (const [rows, cols] of [
       [

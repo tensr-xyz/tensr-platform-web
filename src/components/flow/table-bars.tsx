@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
@@ -18,7 +18,14 @@ import {
   smallMultipleSeries,
   styleBannerChart,
 } from '@/lib/flow-survey';
+import {
+  CHART_LABEL_DECIMALS,
+  CHART_LABEL_POSITIONS,
+  type ChartDataLabelDecimals,
+  type ChartDataLabelPosition,
+} from '@/lib/chart-data-labels';
 import { CHART_COLOURBLIND_SAFE } from '@/lib/chart-theme';
+import { loadChartViewSettings, saveChartViewSettings } from '@/lib/chart-view-settings';
 import { CHART_TEXT_SCALES, type ChartTextSize } from '@/utils/chart-axis';
 import './table-bars.css';
 
@@ -70,6 +77,7 @@ export function TableBars({
   highlightAnswer,
   projectHighlight,
   axisLabel,
+  settingsKey,
   onAddToReport,
 }: {
   series: BannerChartSeries[];
@@ -85,6 +93,8 @@ export function TableBars({
   projectHighlight?: string;
   /** Names the answers axis (the question) when the table has a single column. */
   axisLabel?: string;
+  /** Persist data labels / annotation across reload for this table. */
+  settingsKey?: string;
   onAddToReport?: () => void;
 }) {
   const [kind, setKind] = useState<BannerChartKind>('bar');
@@ -93,6 +103,9 @@ export function TableBars({
   const [sort, setSort] = useState<BannerChartSort>('table');
   /** null = the kind's own default (on for ranked, funnel and heatmap). */
   const [dataLabels, setDataLabels] = useState<boolean | null>(null);
+  const [labelPosition, setLabelPosition] = useState<ChartDataLabelPosition>('outside');
+  const [labelDecimals, setLabelDecimals] = useState<ChartDataLabelDecimals>(1);
+  const [annotation, setAnnotation] = useState('');
   const [legend, setLegend] = useState(true);
   const [multiples, setMultiples] = useState(false);
   /** undefined = the chart's own text; a string (even empty) is the user's. */
@@ -101,6 +114,7 @@ export function TableBars({
   const [valuesTitle, setValuesTitle] = useState<string | undefined>();
   const [textSize, setTextSize] = useState<ChartTextSize>('default');
   const [customColours, setCustomColours] = useState<string[]>(CUSTOM_START);
+  const [hydrated, setHydrated] = useState(!settingsKey);
   const panels = useMemo(() => smallMultipleSeries(series), [series]);
   const canSplit = panels.length > 1;
   const splitting = multiples && canSplit;
@@ -115,15 +129,75 @@ export function TableBars({
     kind === 'ranked'
       ? [picked, tableAnswer, projectAnswer].find(label => label && rankedLabels.includes(label))
       : undefined;
+  const labelsOn = dataLabels ?? (kind === 'ranked' || kind === 'funnel' || kind === 'heatmap');
+  useEffect(() => {
+    if (!settingsKey) {
+      setHydrated(true);
+      return;
+    }
+    const stored = loadChartViewSettings(settingsKey);
+    if (stored) {
+      if (stored.sort) setSort(stored.sort);
+      if (stored.dataLabels !== undefined) setDataLabels(stored.dataLabels);
+      if (stored.labelPosition) setLabelPosition(stored.labelPosition);
+      if (stored.labelDecimals === 0 || stored.labelDecimals === 1 || stored.labelDecimals === 2) {
+        setLabelDecimals(stored.labelDecimals);
+      }
+      if (typeof stored.annotation === 'string') setAnnotation(stored.annotation);
+      if (typeof stored.legend === 'boolean') setLegend(stored.legend);
+      if (stored.title !== undefined) setTitleText(stored.title);
+      if (stored.answersTitle !== undefined) setAnswersTitle(stored.answersTitle);
+      if (stored.valuesTitle !== undefined) setValuesTitle(stored.valuesTitle);
+    }
+    setHydrated(true);
+  }, [settingsKey]);
+  useEffect(() => {
+    if (!settingsKey || !hydrated) return;
+    saveChartViewSettings(settingsKey, {
+      dataLabels,
+      labelPosition,
+      labelDecimals,
+      annotation,
+      legend,
+      sort,
+      ...(titleText === undefined ? {} : { title: titleText }),
+      ...(answersTitle === undefined ? {} : { answersTitle }),
+      ...(valuesTitle === undefined ? {} : { valuesTitle }),
+    });
+  }, [
+    settingsKey,
+    hydrated,
+    dataLabels,
+    labelPosition,
+    labelDecimals,
+    annotation,
+    legend,
+    sort,
+    titleText,
+    answersTitle,
+    valuesTitle,
+  ]);
   const chartStyle = useMemo(
     () => ({
       sort,
       legend,
       ...(dataLabels === null ? {} : { dataLabels }),
+      ...(labelsOn ? { labelPosition, labelDecimals } : {}),
+      ...(annotation.trim() ? { annotation } : { annotation: '' }),
       ...(answersTitle === undefined ? {} : { answersTitle }),
       ...(valuesTitle === undefined ? {} : { valuesTitle }),
     }),
-    [sort, legend, dataLabels, answersTitle, valuesTitle]
+    [
+      sort,
+      legend,
+      dataLabels,
+      labelsOn,
+      labelPosition,
+      labelDecimals,
+      annotation,
+      answersTitle,
+      valuesTitle,
+    ]
   );
   const chart = useMemo(
     () =>
@@ -287,18 +361,44 @@ export function TableBars({
         <Button
           className="flow-btn"
           type="button"
-          data-active={dataLabels ?? (kind === 'ranked' || kind === 'funnel' || kind === 'heatmap')}
-          aria-pressed={
-            dataLabels ?? (kind === 'ranked' || kind === 'funnel' || kind === 'heatmap')
-          }
-          onClick={() =>
-            setDataLabels(
-              !(dataLabels ?? (kind === 'ranked' || kind === 'funnel' || kind === 'heatmap'))
-            )
-          }
+          data-active={labelsOn}
+          aria-pressed={labelsOn}
+          onClick={() => setDataLabels(!labelsOn)}
         >
           Data labels
         </Button>
+        {labelsOn ? (
+          <>
+            <label className="table-chart-highlight">
+              <span>Position</span>
+              <ChoiceSelect
+                className="flow-input"
+                aria-label="Data label position"
+                value={labelPosition}
+                onValueChange={value => setLabelPosition(value as ChartDataLabelPosition)}
+                options={CHART_LABEL_POSITIONS.map(option => ({
+                  value: option.value,
+                  label: option.label,
+                }))}
+                placeholder="Position"
+              />
+            </label>
+            <label className="table-chart-highlight">
+              <span>Decimals</span>
+              <ChoiceSelect
+                className="flow-input"
+                aria-label="Data label decimals"
+                value={String(labelDecimals)}
+                onValueChange={value => setLabelDecimals(Number(value) as ChartDataLabelDecimals)}
+                options={CHART_LABEL_DECIMALS.map(option => ({
+                  value: String(option.value),
+                  label: option.label,
+                }))}
+                placeholder="Decimals"
+              />
+            </label>
+          </>
+        ) : null}
         <Button
           className="flow-btn"
           type="button"
@@ -413,6 +513,17 @@ export function TableBars({
             ) : null}
           </div>
         ) : null}
+        <label className="table-chart-annotation">
+          <span>Annotation</span>
+          <textarea
+            className="flow-input"
+            aria-label="Chart annotation"
+            value={annotation}
+            placeholder="Add a text note"
+            rows={2}
+            onChange={event => setAnnotation(event.target.value)}
+          />
+        </label>
       </div>
       {splitting ? (
         <div className="table-chart-multiples" data-small-multiples={panelCharts.length}>

@@ -1,0 +1,76 @@
+import {
+  loadChartViewSettings,
+  mergeChartViewSettings,
+  saveChartViewSettings,
+} from '@/lib/chart-view-settings';
+
+describe('chart view settings persist', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it.each([
+    [
+      'run-alpha',
+      {
+        dataLabels: true,
+        labelPosition: 'outside' as const,
+        labelDecimals: 1 as const,
+        annotation: 'North leads on awareness.',
+      },
+    ],
+    [
+      'table:spec-beta',
+      {
+        dataLabels: true,
+        labelPosition: 'inside' as const,
+        labelDecimals: 0 as const,
+        annotation: 'Values are column %.',
+      },
+    ],
+    [
+      'run-gamma-weighted',
+      {
+        dataLabels: false,
+        labelPosition: 'centre' as const,
+        labelDecimals: 2 as const,
+        annotation: 'Note for the board pack.',
+        legend: false,
+        sort: 'desc' as const,
+      },
+    ],
+  ])('round-trips settings for key %s', (key, settings) => {
+    saveChartViewSettings(key, settings);
+    expect(loadChartViewSettings(key)).toEqual(settings);
+    expect(loadChartViewSettings(`${key}-other`)).toBeNull();
+  });
+
+  it('lets live overrides beat stored values without dropping the rest', () => {
+    const stored = {
+      dataLabels: true,
+      labelPosition: 'outside' as const,
+      labelDecimals: 1 as const,
+      annotation: 'Stored note',
+      legend: true,
+    };
+    expect(
+      mergeChartViewSettings(stored, {
+        labelDecimals: 2,
+        annotation: 'Live note',
+      })
+    ).toEqual({
+      dataLabels: true,
+      labelPosition: 'outside',
+      labelDecimals: 2,
+      annotation: 'Live note',
+      legend: true,
+    });
+  });
+
+  it('ignores empty keys and bad JSON', () => {
+    expect(loadChartViewSettings('')).toBeNull();
+    expect(loadChartViewSettings(null)).toBeNull();
+    window.localStorage.setItem('tensr-chart-view:broken', '{not-json');
+    expect(loadChartViewSettings('broken')).toBeNull();
+  });
+});
