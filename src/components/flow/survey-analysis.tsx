@@ -33,6 +33,7 @@ import {
   type SurveyPassRun,
   type SurveyStepRow,
 } from '@/lib/survey-pass';
+import { setSurveyPassLive } from '@/lib/survey-pass-live';
 
 const CHIP_LIMIT = 5;
 
@@ -58,6 +59,13 @@ function useSurveyAnalysis(datasetId: string | undefined, active: boolean) {
   const [progress, setProgress] = useState<SurveyPassJob | null>(null);
   const [nQuestions, setNQuestions] = useState<number | null>(null);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!running) return;
+    // Report overview refetches while this is set, so Banner book count rises mid-run.
+    setSurveyPassLive(true);
+    return () => setSurveyPassLive(false);
+  }, [running]);
 
   useEffect(() => {
     if (!active || !datasetId) return;
@@ -384,7 +392,7 @@ export function SurveyAnalysisChat({
                   <span>
                     {running
                       ? 'This can take a few minutes on a large file. You can stay on this page.'
-                      : 'Builds the data check, tables, key findings and Report pages now, then hands the open ends to chat'}
+                      : 'Builds tables, charts and open-end codes, then a Report you can edit and export'}
                   </span>
                 </div>
               </>

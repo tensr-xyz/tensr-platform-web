@@ -1560,6 +1560,10 @@ export function buildBodyFromForm(form: AnalysisFormState): Record<string, unkno
     };
   }
   if (analysis === 'network') {
+    if (networkIngest === 'rating_battery') {
+      if (selectedCols.length < 2) throw new Error('Select at least two rating columns');
+      return { columns: selectedCols };
+    }
     if (networkIngest === 'adjacency') {
       if (selectedCols.length < 2) throw new Error('Select at least two adjacency columns');
       return { adjacency_columns: selectedCols };
@@ -1904,7 +1908,7 @@ export function defaultFormFieldsFromSchema(
     clusterByCol: '',
     randomSlopeCols: [] as string[],
     reml: true,
-    networkIngest: 'edge_list' as const,
+    networkIngest: 'rating_battery' as const,
     networkWeightCol: '',
     openTextLexicon: '',
     bannerWeight: '',
@@ -1924,6 +1928,10 @@ export function defaultFormForAnalysis(
 ): AnalysisFormState {
   const fields = defaultFormFieldsFromSchema(schema, preview);
   if (analysis === 'network') {
+    fields.networkIngest = 'rating_battery';
+    const numeric = schema.filter(col => /num|float|int|double|scale|likert/i.test(col.type));
+    const pick = (numeric.length >= 2 ? numeric : schema).slice(0, 6).map(col => col.name);
+    fields.selectedCols = pick;
     fields.chiA = schema[0]?.name ?? '';
     fields.chiB = schema[Math.min(1, Math.max(0, schema.length - 1))]?.name ?? '';
   }
@@ -2018,7 +2026,7 @@ export type AnalysisFormState = {
   clusterByCol: string;
   randomSlopeCols: string[];
   reml: boolean;
-  networkIngest: 'edge_list' | 'adjacency';
+  networkIngest: 'edge_list' | 'adjacency' | 'rating_battery';
   networkWeightCol: string;
   openTextLexicon: string;
   weightCol: string;
@@ -2296,8 +2304,15 @@ export function formStateFromBody(
     if (body.n_classes != null) state.pcaNComponents = String(body.n_classes);
   }
   if (op === 'network') {
+    const rating = body.columns as string[] | undefined;
     const adj = body.adjacency_columns as string[] | undefined;
-    if (adj?.length) {
+    if (rating?.length) {
+      state.networkIngest = 'rating_battery';
+      state.selectedCols = rating;
+      state.chiA = '';
+      state.chiB = '';
+      state.networkWeightCol = '';
+    } else if (adj?.length) {
       state.networkIngest = 'adjacency';
       state.selectedCols = adj;
       state.chiA = '';
@@ -2620,7 +2635,7 @@ export const ANALYSIS_WIZARD_META: Record<AnalysisKey, AnalysisWizardMeta> = {
   },
   network: {
     summary:
-      'Centrality, density, components, and modularity from an edge list or adjacency matrix.',
+      'Centrality, density, components, and a labelled network chart from a rating battery, edge list, or adjacency matrix.',
   },
   code_open_text: {
     summary: 'Code a free-text column with quote spans traced back to source rows.',

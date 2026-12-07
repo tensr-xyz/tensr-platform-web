@@ -32,6 +32,14 @@ function networkForm(overrides: Partial<AnalysisFormState> = {}): AnalysisFormSt
 }
 
 describe('network analysis form', () => {
+  it('builds a rating-battery body from selected numeric columns', () => {
+    const form = networkForm({
+      networkIngest: 'rating_battery',
+      selectedCols: ['n1', 'n2', 'n3'],
+    });
+    expect(buildBodyFromForm(form)).toEqual({ columns: ['n1', 'n2', 'n3'] });
+  });
+
   it('builds an edge-list body with source, target, and optional weight', () => {
     const form = networkForm({
       networkIngest: 'edge_list',
@@ -74,7 +82,11 @@ describe('network analysis form', () => {
     expect(buildBodyFromForm(form)).toEqual({ source: 'from_id', target: 'to_id' });
   });
 
-  it('restores edge-list and adjacency bodies into the form', () => {
+  it('restores rating-battery, edge-list and adjacency bodies into the form', () => {
+    const rating = formStateFromBody('network', { columns: ['n1', 'n2', 'n3'] }, SCHEMA);
+    expect(rating.networkIngest).toBe('rating_battery');
+    expect(rating.selectedCols).toEqual(['n1', 'n2', 'n3']);
+
     const edge = formStateFromBody(
       'network',
       { source: 'from_id', target: 'to_id', weight: 'w' },
@@ -90,7 +102,16 @@ describe('network analysis form', () => {
     expect(adj.selectedCols).toEqual(['n1', 'n2', 'n3']);
   });
 
-  it('requires source and target, or at least two adjacency columns', () => {
+  it('requires rating columns, source and target, or adjacency columns', () => {
+    const ratingEmpty = networkForm({ networkIngest: 'rating_battery', selectedCols: [] });
+    expect(analysisRequiredFieldsSatisfied('network', ratingEmpty, SCHEMA)).toBe(false);
+
+    const ratingOk = networkForm({
+      networkIngest: 'rating_battery',
+      selectedCols: ['n1', 'n2', 'n3'],
+    });
+    expect(analysisRequiredFieldsSatisfied('network', ratingOk, SCHEMA)).toBe(true);
+
     const edgeEmpty = networkForm({ networkIngest: 'edge_list', chiA: '', chiB: '' });
     expect(analysisRequiredFieldsSatisfied('network', edgeEmpty, SCHEMA)).toBe(false);
     expect(

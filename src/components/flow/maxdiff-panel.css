@@ -1,0 +1,143 @@
+.maxdiff-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  min-width: 0;
+}
+
+.maxdiff-card {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md, 10px);
+  background: var(--color-canvas);
+}
+
+.maxdiff-card-wide {
+  flex: 1.6 1 340px;
+  gap: 12px;
+}
+
+.maxdiff-card-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: var(--weight-medium);
+  line-height: 18px;
+  color: var(--color-ink);
+}
+
+.maxdiff-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.maxdiff-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.maxdiff-row-label {
+  flex: 0 0 140px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
+.maxdiff-bar {
+  flex: 1;
+  display: flex;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--color-well);
+  overflow: hidden;
+}
+
+.maxdiff-bar-fill {
+  background: var(--color-accent);
+  height: 100%;
+}
+
+.maxdiff-row-value {
+  flex: 0 0 52px;
+  text-align: right;
+  font-size: 13px;
+  font-weight: var(--weight-medium);
+  line-height: 16px;
+  color: var(--color-ink);
+  white-space: nowrap;
+}
+
+.maxdiff-counts {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.maxdiff-count-header,
+.maxdiff-count-row {
+  display: flex;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.maxdiff-count-header {
+  padding-top: 0;
+  padding-bottom: 6px;
+}
+
+.maxdiff-count-item {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
+.maxdiff-count-header .maxdiff-count-item,
+.maxdiff-count-header .maxdiff-count-best,
+.maxdiff-count-header .maxdiff-count-worst {
+  font-size: 12px;
+  color: var(--color-muted);
+  font-weight: var(--weight-regular, 400);
+}
+
+.maxdiff-count-best,
+.maxdiff-count-worst {
+  flex: 0 0 48px;
+  text-align: right;
+  font-size: 13px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.maxdiff-count-best {
+  font-weight: var(--weight-medium);
+  color: var(--color-ink);
+}
+
+.maxdiff-count-worst {
+  color: var(--color-muted);
+}
+
+.maxdiff-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted);
+}

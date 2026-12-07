@@ -951,7 +951,7 @@ function RegressionTabs(
 }
 
 export function NetworkForm({ form, setForm, schema, allNames, notices, errors }: FormSliceProps) {
-  const ingest = form.networkIngest ?? 'edge_list';
+  const ingest = form.networkIngest ?? 'rating_battery';
   return (
     <section className="space-y-3">
       <FormSectionLabel>Input</FormSectionLabel>
@@ -959,6 +959,7 @@ export function NetworkForm({ form, setForm, schema, allNames, notices, errors }
         value={ingest}
         onChange={networkIngest => setForm(f => ({ ...f, networkIngest }))}
         options={[
+          { value: 'rating_battery' as const, label: 'Rating battery' },
           { value: 'edge_list' as const, label: 'Edge list' },
           { value: 'adjacency' as const, label: 'Adjacency matrix' },
         ]}
@@ -993,6 +994,22 @@ export function NetworkForm({ form, setForm, schema, allNames, notices, errors }
             names={allNames}
             expectedType="numeric"
             notices={notices[WIZARD_FIELD.valueCol]}
+          />
+        </>
+      ) : ingest === 'rating_battery' ? (
+        <>
+          <p className="text-[10px] leading-snug text-muted-foreground">
+            Select the rating statements. Links are correlations between them; the chart shows each
+            statement by its label.
+          </p>
+          <MultiColumnPicker
+            selected={form.selectedCols}
+            onChange={selectedCols => setForm(f => ({ ...f, selectedCols }))}
+            schema={schema}
+            filterSlot="numeric"
+            showTypeShortcuts
+            minSelected={2}
+            errors={errors[WIZARD_FIELD.columns]}
           />
         </>
       ) : (

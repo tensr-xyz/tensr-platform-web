@@ -93,7 +93,8 @@ export function shouldRetryProjectQuery(failureCount: number, error: unknown): b
 export function useProjectOverview(
   projectId: string | undefined | null,
   fileKey: string,
-  enabled = true
+  enabled = true,
+  options?: { refetchInterval?: number | false }
 ) {
   const path = overviewPath(projectId || '', fileKey);
   return useQuery({
@@ -108,6 +109,7 @@ export function useProjectOverview(
     enabled: Boolean(projectId) && enabled,
     staleTime: PROJECT_STALE_MS.tables,
     refetchOnMount: false,
+    refetchInterval: options?.refetchInterval,
     retry: shouldRetryProjectQuery,
   });
 }
@@ -143,7 +145,10 @@ export function fetchReportDocument(
   });
 }
 
-export function useReportDocument(datasetId: string | undefined | null) {
+export function useReportDocument(
+  datasetId: string | undefined | null,
+  options?: { refetchInterval?: number | false }
+) {
   return useQuery({
     queryKey: projectQueryKeys.reportDocument(datasetId || ''),
     queryFn: () =>
@@ -154,6 +159,7 @@ export function useReportDocument(datasetId: string | undefined | null) {
     enabled: Boolean(datasetId),
     staleTime: PROJECT_STALE_MS.report,
     refetchOnMount: true,
+    refetchInterval: options?.refetchInterval,
   });
 }
 

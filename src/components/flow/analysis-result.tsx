@@ -29,6 +29,24 @@ import {
   driversPanelFromTables,
 } from '@/components/flow/drivers-panel';
 import {
+  MAXDIFF_PANEL_CHART,
+  MAXDIFF_PANEL_TABLES,
+  MaxDiffPanel,
+  maxdiffPanelFromTables,
+} from '@/components/flow/maxdiff-panel';
+import {
+  VAN_WESTENDORP_PANEL_CHART,
+  VAN_WESTENDORP_PANEL_TABLES,
+  VanWestendorpPanel,
+  vanWestendorpPanelFromTables,
+} from '@/components/flow/van-westendorp-panel';
+import {
+  GABOR_GRANGER_PANEL_CHART,
+  GABOR_GRANGER_PANEL_TABLES,
+  GaborGrangerPanel,
+  gaborGrangerPanelFromTables,
+} from '@/components/flow/gabor-granger-panel';
+import {
   StandoutStatsPanel,
   standoutMetaLine,
   type StandoutPanelData,
@@ -283,6 +301,16 @@ export function AnalysisResult({
     'This output';
   const turf = duplication || standout || held ? null : turfPanelFromTables(tables);
   const drivers = duplication || standout || held || turf ? null : driversPanelFromTables(tables);
+  const maxdiff =
+    duplication || standout || held || turf || drivers ? null : maxdiffPanelFromTables(tables);
+  const vanWestendorp =
+    duplication || standout || held || turf || drivers || maxdiff
+      ? null
+      : vanWestendorpPanelFromTables(tables);
+  const gaborGranger =
+    duplication || standout || held || turf || drivers || maxdiff || vanWestendorp
+      ? null
+      : gaborGrangerPanelFromTables(tables);
   const shownTables =
     duplication || standout || held
       ? []
@@ -290,7 +318,19 @@ export function AnalysisResult({
         ? tables.filter(table => !TURF_PANEL_TABLES.includes(String(table.title || '').trim()))
         : drivers
           ? tables.filter(table => !DRIVERS_PANEL_TABLES.includes(String(table.title || '').trim()))
-          : tables;
+          : maxdiff
+            ? tables.filter(
+                table => !MAXDIFF_PANEL_TABLES.includes(String(table.title || '').trim())
+              )
+            : vanWestendorp
+              ? tables.filter(
+                  table => !VAN_WESTENDORP_PANEL_TABLES.includes(String(table.title || '').trim())
+                )
+              : gaborGranger
+                ? tables.filter(
+                    table => !GABOR_GRANGER_PANEL_TABLES.includes(String(table.title || '').trim())
+                  )
+                : tables;
   const shownCharts = held
     ? []
     : dedupeSameFigures(
@@ -299,7 +339,24 @@ export function AnalysisResult({
               chart =>
                 !('title' in chart) || String(chart.title || '').trim() !== DRIVERS_PANEL_CHART
             )
-          : charts
+          : maxdiff
+            ? charts.filter(
+                chart =>
+                  !('title' in chart) || String(chart.title || '').trim() !== MAXDIFF_PANEL_CHART
+              )
+            : vanWestendorp
+              ? charts.filter(
+                  chart =>
+                    !('title' in chart) ||
+                    String(chart.title || '').trim() !== VAN_WESTENDORP_PANEL_CHART
+                )
+              : gaborGranger
+                ? charts.filter(
+                    chart =>
+                      !('title' in chart) ||
+                      String(chart.title || '').trim() !== GABOR_GRANGER_PANEL_CHART
+                  )
+                : charts
       );
   const splitLead = leadText
     ? leadText
@@ -498,6 +555,9 @@ export function AnalysisResult({
       ) : null}
       {turf ? <TurfPanel panel={turf} /> : null}
       {drivers ? <DriversPanel panel={drivers} /> : null}
+      {maxdiff ? <MaxDiffPanel panel={maxdiff} /> : null}
+      {vanWestendorp ? <VanWestendorpPanel panel={vanWestendorp} /> : null}
+      {gaborGranger ? <GaborGrangerPanel panel={gaborGranger} /> : null}
       {shownCharts.length ? (
         <div className="analysis-charts">
           {shownCharts.map((chart, index) => (

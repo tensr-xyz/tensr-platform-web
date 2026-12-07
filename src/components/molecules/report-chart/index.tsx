@@ -41,6 +41,7 @@ import { renderMapChart } from './report-chart-map';
 import { renderPalmChart, renderParallelChart } from './report-chart-palm';
 import { renderClusteredPieChart, renderRadarChart } from './report-chart-special';
 import { renderGaugeChart, renderNumberTileChart } from './report-chart-tiles';
+import { NetworkChart } from './network-chart';
 import './report-chart.css';
 
 export type ReportChartProps = {
@@ -2866,6 +2867,10 @@ function ChartBody({
         </text>
       </svg>
     );
+  }
+
+  if (chart.kind === 'network') {
+    return <NetworkChart chart={chart} density={baseLayout.density} />;
   }
 
   if (chart.kind === 'path_diagram') {
