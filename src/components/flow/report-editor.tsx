@@ -4274,7 +4274,7 @@ export function ReportEditor({
                       style={{ background: colour }}
                       title={colour}
                     >
-                      <input
+                      <Input
                         type="color"
                         value={colour}
                         aria-label={`Series colour ${index + 1}`}
