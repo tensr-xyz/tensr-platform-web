@@ -1,5 +1,7 @@
 /** Report canvas table: the presented grid with the colour/format of every cell. */
 
+import { lettersFor, type SigLetter } from '@/lib/flow-survey';
+import { valueWithLetters } from '@/lib/report-table-fit';
 import {
   applyTablePresentation,
   styledCellText,
@@ -120,6 +122,10 @@ export function canvasGridFromPresented(
   const ordered = options?.keepOrder ? bodySource : affirmativeFirst(bodySource);
   const cap = options?.maxBodyRows ?? 12;
   const shown = ordered.slice(0, cap);
+  const letters = (Array.isArray(presented.letters) ? presented.letters : []) as SigLetter[];
+  const showLetters =
+    String(presented.significance_display || '') !== 'none' &&
+    letters.some(item => String(item.letter || '').trim());
 
   const rows: CanvasRow[] = [
     {
@@ -142,9 +148,11 @@ export function canvasGridFromPresented(
         const bannerId = String(cell.banner_id || '');
         const kind = String(cell.kind || kindById.get(bannerId) || '');
         // Tables read from an analysis result keep the text the result gave for each cell.
-        const shown =
+        // Letters are applied after presentation styles so hide-decimals (and friends)
+        // truncate the value without wiping significance marks.
+        const shownText =
           typeof cell.text === 'string' ? cell.text : formatPreviewCell(cell.percent, kind);
-        return [bannerId, shown] as const;
+        return [bannerId, { text: shownText, kind }] as const;
       })
     );
     rows.push({
@@ -153,9 +161,18 @@ export function canvasGridFromPresented(
       header: false,
       cells: [
         styled(rowId, '', String(row.label || row.id || '').trim() || 'Row'),
-        ...banners.map(col =>
-          styled(rowId, String(col.id || ''), byBanner.get(String(col.id || '')) || '—')
-        ),
+        ...banners.map(col => {
+          const columnId = String(col.id || '');
+          const source = byBanner.get(columnId);
+          const cell = styled(rowId, columnId, source?.text || '—');
+          const kind = source?.kind || '';
+          const alreadyHasLetters = /[A-Za-z]/.test(cell.text);
+          if (showLetters && !alreadyHasLetters && kind !== 'rank' && kind !== 'difference') {
+            const marks = lettersFor(letters, rowId, columnId);
+            if (marks) return { ...cell, text: valueWithLetters(cell.text, marks) };
+          }
+          return cell;
+        }),
       ],
     });
   }

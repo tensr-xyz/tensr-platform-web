@@ -18833,8 +18833,9 @@ button.audience-op {
   border: 1px solid var(--color-line);
   padding: 3px 5px;
   overflow: hidden;
-  /* Long answer labels wrap onto more lines; they are never cut off with "…". */
-  overflow-wrap: anywhere;
+  /* Word-boundary wrap only — never letter-column splintering on narrow banners. */
+  overflow-wrap: break-word;
+  word-break: normal;
   white-space: normal;
 }
 
@@ -21603,11 +21604,12 @@ button.audience-op {
   width: 100%;
 }
 
-/* Row labels wrap instead of being cut to "Friendly and helpful s…". */
+/* Row labels wrap at word boundaries instead of being cut to "Friendly and helpful s…". */
 .report-editor-table-preview td:first-child {
   white-space: normal;
   text-overflow: clip;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .report-editor-table-fit-inner .report-editor-table-preview {

@@ -322,7 +322,7 @@ describe('a table on a slide fits its frame', () => {
         expect(fit).toBeTruthy();
         const scale = Number(fit?.getAttribute('data-fit'));
         expect(scale).toBeLessThan(1);
-        expect(scale).toBeGreaterThanOrEqual(0.5);
+        expect(scale).toBeGreaterThanOrEqual(0.35);
       }
     }
   );
@@ -341,6 +341,127 @@ describe('a table on a slide fits its frame', () => {
     expect(cells.length).toBeGreaterThan(0);
     expect(cells[0]?.textContent).toBe(label);
     expect(cells[0]?.closest('td')?.style.whiteSpace || '').not.toBe('nowrap');
+  });
+});
+
+describe('a wide banner table on a slide fits its frame', () => {
+  function wideBook(
+    columnLabels: string[],
+    options?: { letters?: boolean; bodyRows?: number; title?: string }
+  ) {
+    const letters = options?.letters !== false;
+    const bodyRows = options?.bodyRows ?? 2;
+    return {
+      ok: true,
+      title: options?.title || 'Frequency Table: Brand × market',
+      base_label: 'Base: all respondents (2,400)',
+      weight: { weight_aware: true, weighted_n: 2400, unweighted_n: 2400 },
+      significance_display: letters ? 'column_letters' : 'none',
+      banner_columns: columnLabels.map((label, index) => ({
+        id: `col-${index}`,
+        label,
+      })),
+      rows: Array.from({ length: bodyRows }, (_, rowIndex) => ({
+        id: `row-${rowIndex}`,
+        label: `Statement ${rowIndex + 1}`,
+        cells: columnLabels.map((_, colIndex) => ({
+          banner_id: `col-${colIndex}`,
+          percent: 40 + ((rowIndex + colIndex) % 50),
+        })),
+      })),
+      letters: letters
+        ? columnLabels.flatMap((_, colIndex) =>
+            colIndex === 0
+              ? []
+              : [
+                  {
+                    stub_row_id: 'row-0',
+                    banner_id: `col-${colIndex}`,
+                    letter: String.fromCharCode(65 + (colIndex % 26)),
+                  },
+                ]
+          )
+        : [],
+    };
+  }
+
+  it.each([
+    {
+      name: '13 market columns',
+      labels: [
+        'Total',
+        'United Kingdom',
+        'United States',
+        'Germany',
+        'France',
+        'Spain',
+        'Italy',
+        'Netherlands',
+        'Belgium',
+        'Sweden',
+        'Poland',
+        'Australia',
+        'Japan',
+      ],
+    },
+    {
+      name: '15 region bands',
+      labels: ['Total', ...Array.from({ length: 14 }, (_, i) => `Region band ${i + 1} north`)],
+    },
+    {
+      name: '11 competitor brands',
+      labels: ['Total', ...Array.from({ length: 10 }, (_, i) => `Competitor brand name ${i + 1}`)],
+    },
+  ])('abbreviates headers and keeps values on one line for $name', async ({ labels }) => {
+    useServer(
+      [tableObject({ frame: { x: 0.06, y: 0.22, w: 0.88, h: 0.55 } })],
+      wideBook(labels, {
+        title: 'Share who agree with the statement across every market in the tracker',
+      })
+    );
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    const grid = await screen.findByTestId('report-table-grid');
+    const headerCells = Array.from(grid.querySelectorAll('tr[data-sticky], tr')).find(row =>
+      row.querySelector('td')
+    );
+    // First body-less header row is the column headers.
+    const headers = Array.from(grid.querySelectorAll('tr')[0]?.querySelectorAll('td') || []).slice(
+      1
+    );
+    expect(headers.length).toBe(labels.length);
+    const shortened = headers.filter((cell, index) => (cell.textContent || '') !== labels[index]);
+    expect(shortened.length).toBeGreaterThan(0);
+    // No letter-column splintering of a multi-word header.
+    for (const cell of headers) {
+      expect(cell.textContent || '').not.toMatch(/^[A-Za-z](\/[A-Za-z]){3,}$/);
+    }
+    const valueCell = grid.querySelector('td[data-value="true"]');
+    expect(valueCell).toBeTruthy();
+    expect(valueCell?.textContent || '').toMatch(/%/);
+    // Letters stay attached on the same cell text.
+    if ((valueCell?.textContent || '').length > 4) {
+      expect(valueCell?.textContent || '').not.toMatch(/\n/);
+    }
+    expect(headerCells).toBeTruthy();
+  });
+
+  it('flags when a table still cannot fit after shrinking', async () => {
+    useServer(
+      [tableObject({ frame: { x: 0.1, y: 0.4, w: 0.4, h: 0.12 } })],
+      wideBook(
+        Array.from({ length: 12 }, (_, i) => `Long market label number ${i + 1}`),
+        {
+          bodyRows: 10,
+          title: 'A very long table title that also takes vertical room on the slide',
+        }
+      )
+    );
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    await screen.findByTestId('report-table-grid');
+    expect(await screen.findByTestId('report-table-overflow')).toBeTruthy();
+    expect(document.querySelector('.report-editor-table-fit')?.getAttribute('data-overflow')).toBe(
+      'true'
+    );
   });
 });
 

@@ -317,6 +317,18 @@ describe('hide decimals without rounding', () => {
     const styles = styleMap(source, [{ type: 'hide_decimals', places }]);
     expect([...styles.values()].map(item => item.text)).toEqual([expected, expected]);
   });
+
+  it.each([
+    { shown: '69.2% BCD', text: '69%', expected: '69% BCD' },
+    { shown: '45.7%\u00a0b', text: '45%', expected: '45%\u00a0b' },
+    { shown: '51.7% B', text: '51%', expected: '51% B' },
+    { shown: '12.9%', text: '12%', expected: '12%' },
+    { shown: '5% A', text: 'n/a', expected: 'n/a' },
+    { shown: '0.4% Z', text: '<1%', expected: '<1%' },
+  ])('keeps letters on numeric replacements ($shown → $expected)', ({ shown, text, expected }) => {
+    // Failed before the fix: styledCellText({ text: '69%' }, '69.2% BCD') returned '69%'.
+    expect(styledCellText({ text }, shown)).toBe(expected);
+  });
 });
 
 describe('shade alternate column groups', () => {
