@@ -3,6 +3,7 @@ import { codingVersionStatus, type CodingFile } from '@/components/flow/coding-v
 import {
   displayedCount,
   figuresForStatistics,
+  figuresForTableRow,
   shownDecimals,
   shownStatistics,
   tableFootStatus,
@@ -129,5 +130,22 @@ describe('round 13', () => {
     expect(figuresForStatistics(['column_proportion', 'count'])).toEqual(['percent', 'count']);
     expect(figuresForStatistics(['count', 'column_mean'])).toEqual(['count', 'mean']);
     expect(shownStatistics('count', true)).toEqual(['count', 'column_mean']);
+  });
+
+  it('paints ranking average-rank cells as means and keeps First/Top shares as percents', () => {
+    const shown = figuresForStatistics(['column_proportion']);
+    expect(figuresForTableRow({ kind: 'ranking' }, { mean: 1.8, percent: null }, shown)).toEqual([
+      'mean',
+    ]);
+    expect(
+      figuresForTableRow({ kind: 'ranking' }, { mean: 2.1, percent: undefined }, shown)
+    ).toEqual(['mean']);
+    expect(figuresForTableRow({ kind: 'ranking' }, { mean: null, percent: 41 }, shown)).toEqual(
+      shown
+    );
+    expect(figuresForTableRow({ kind: 'value' }, { mean: 1.8, percent: null }, shown)).toEqual(
+      shown
+    );
+    expect(figuresForTableRow({ kind: 'mean' }, { mean: 3.2 }, shown)).toEqual(['mean']);
   });
 });

@@ -4,6 +4,7 @@ import {
   mergeSmallConfirmLabel,
   mergeSmallPreviewRows,
   mergeSmallRowDetail,
+  mergeSmallThresholdBaseLabel,
   mergeSmallThresholdOptions,
   parseMergeSmallMaxPct,
   type MergeSmallPreview,
@@ -29,6 +30,11 @@ describe('merge small answers helpers', () => {
     expect(mergeSmallConfirmLabel(1)).toBe('Merge 1 answer');
     expect(parseMergeSmallMaxPct('3')).toBe(3);
     expect(parseMergeSmallMaxPct('7')).toBe(DEFAULT_MERGE_SMALL_MAX_PCT);
+    expect(mergeSmallThresholdBaseLabel(null)).toBe('of answers');
+    expect(mergeSmallThresholdBaseLabel({ weighted: false } as MergeSmallPreview)).toBe(
+      'of answers'
+    );
+    expect(mergeSmallThresholdBaseLabel({ weighted: true } as MergeSmallPreview)).toBe('weighted');
   });
 
   it('prefers categories with stay/merge actions from the preview', () => {

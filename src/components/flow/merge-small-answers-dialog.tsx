@@ -11,6 +11,7 @@ import {
   mergeSmallConfirmLabel,
   mergeSmallPreviewRows,
   mergeSmallRowDetail,
+  mergeSmallThresholdBaseLabel,
   mergeSmallThresholdOptions,
   parseMergeSmallMaxPct,
   type MergeSmallMaxPct,
@@ -156,7 +157,7 @@ export function MergeSmallAnswersDialog({
             options={mergeSmallThresholdOptions()}
             onValueChange={value => void rescan(parseMergeSmallMaxPct(value), combinedLabel)}
           />
-          <span>of answers</span>
+          <span>{mergeSmallThresholdBaseLabel(preview)}</span>
         </div>
 
         <div className="merge-small-rows" aria-busy={busy}>

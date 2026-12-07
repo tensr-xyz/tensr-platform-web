@@ -328,6 +328,78 @@ describe('run-agent-loop client helpers', () => {
     expect(charts[0]?.title).toBe('Revenue');
   });
 
+  it.each([
+    {
+      name: 'run_data_quality_scan',
+      result: {
+        charts: [
+          {
+            kind: 'bar_horizontal',
+            title: 'Missing patterns',
+            x_label: 'Respondents',
+            y_label: 'Blank on',
+            categories: ['Visit frequency', 'Brand trust'],
+            series: [{ name: 'Respondents', values: [40, 28] }],
+          },
+          {
+            kind: 'bar_grouped',
+            title: 'Blank questions per respondent',
+            x_label: 'Blank questions',
+            y_label: 'Respondents',
+            categories: ['0', '1', '2'],
+            series: [{ name: 'Respondents', values: [120, 40, 20] }],
+          },
+        ],
+      },
+    },
+    {
+      name: 'run_data_quality_scan',
+      result: {
+        report: {
+          charts: [
+            {
+              kind: 'bar_horizontal',
+              title: 'Missing patterns',
+              x_label: 'Respondents',
+              y_label: 'Blank on',
+              categories: ['Awareness'],
+              series: [{ name: 'Respondents', values: [15] }],
+            },
+          ],
+        },
+      },
+    },
+    {
+      name: 'run_data_quality_scan',
+      result: {
+        chart: {
+          kind: 'bar_grouped',
+          title: 'Blank questions per respondent',
+          x_label: 'Blank questions',
+          y_label: 'Respondents',
+          categories: ['0', '3'],
+          series: [{ name: 'Respondents', values: [90, 10] }],
+        },
+        charts: [
+          {
+            kind: 'bar_grouped',
+            title: 'Blank questions per respondent',
+            x_label: 'Blank questions',
+            y_label: 'Respondents',
+            categories: ['0', '3'],
+            series: [{ name: 'Respondents', values: [90, 10] }],
+          },
+        ],
+      },
+    },
+  ])('chartsFromToolResults reads charts arrays from quality scans %#', entry => {
+    const charts = chartsFromToolResults([entry]);
+    expect(charts.length).toBeGreaterThanOrEqual(1);
+    expect(charts.every(chart => typeof chart.title === 'string' && chart.title.length > 0)).toBe(
+      true
+    );
+  });
+
   describe('chart de-duplication', () => {
     const bar = (title: string, categories: string[], values: number[]) => ({
       kind: 'bar',

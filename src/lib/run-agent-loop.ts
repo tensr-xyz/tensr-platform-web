@@ -303,8 +303,33 @@ export function chartsFromToolResults(
     const result = entry.result;
     if (!result) continue;
 
+    if (Array.isArray(result.charts)) {
+      for (const chart of result.charts) {
+        if (chart && typeof chart === 'object') {
+          charts.push(chart as AnalysisReportChart);
+        }
+      }
+    }
+
     if (result.chart && typeof result.chart === 'object') {
       charts.push(result.chart as AnalysisReportChart);
+    }
+
+    const report =
+      result.report && typeof result.report === 'object'
+        ? (result.report as Record<string, unknown>)
+        : null;
+    if (report) {
+      if (Array.isArray(report.charts)) {
+        for (const chart of report.charts) {
+          if (chart && typeof chart === 'object') {
+            charts.push(chart as AnalysisReportChart);
+          }
+        }
+      }
+      if (report.chart && typeof report.chart === 'object') {
+        charts.push(report.chart as AnalysisReportChart);
+      }
     }
 
     if (entry.name === 'run_analysis' && result.result && typeof result.result === 'object') {

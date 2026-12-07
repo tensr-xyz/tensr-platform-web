@@ -1,0 +1,92 @@
+/* TEN-163 C7 · Tables Base menu (Paper: TEN-163 · Tables · Base menu) */
+
+.tables-base-menu {
+  width: min(280px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+}
+
+.tables-base-menu-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tables-base-menu-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--flow-ink, #1b1c1a);
+}
+
+.tables-base-menu-lead {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  color: var(--flow-muted, #6a6b66);
+}
+
+.tables-base-menu-options {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tables-base-option {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tables-base-option:hover {
+  background: var(--flow-well, #f6f6f3);
+}
+
+.tables-base-option[data-active='true'] {
+  background: var(--flow-accent-soft, #e8f1ed);
+}
+
+.tables-base-option-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tables-base-option-label {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--flow-ink, #1b1c1a);
+}
+
+.tables-base-option-n {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--flow-muted, #6a6b66);
+  white-space: nowrap;
+}
+
+.tables-base-option[data-active='true'] .tables-base-option-n {
+  color: var(--flow-accent, #1e6b58);
+}
+
+.tables-base-option-hint {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  color: var(--flow-muted, #6a6b66);
+}

@@ -18,6 +18,9 @@ export type MergeSmallPreview = {
   combined_label: string;
   combined_value?: string;
   base_n: number;
+  base_weighted?: number | null;
+  /** True when the threshold used the file's active survey weight. */
+  weighted?: boolean;
   categories?: MergeSmallCategoryRow[];
   small_categories: Array<{
     value: string;
@@ -33,6 +36,13 @@ export type MergeSmallPreview = {
   }>;
   summary?: string;
 };
+
+/** Paper 9d trailing copy: "weighted" when the preview used a weight, else "of answers". */
+export function mergeSmallThresholdBaseLabel(
+  preview: MergeSmallPreview | null | undefined
+): string {
+  return preview?.weighted ? 'weighted' : 'of answers';
+}
 
 export const DEFAULT_MERGE_SMALL_MAX_PCT: MergeSmallMaxPct = 3;
 
