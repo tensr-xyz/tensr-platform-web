@@ -24,6 +24,8 @@ export { Select, SelectContent, SelectItem, SelectTrigger, SelectValue };
 
 const EMPTY = '__empty__';
 const SEARCH_FROM = 12;
+/** Same layer as ColumnSelect: above analysis/export dialogs (z-[200]). */
+const PORTAL_LAYER = 'z-[250]';
 
 /** The search box and empty line name what is in the list, not always "questions". */
 export function choiceSearchWords(noun?: string): { search: string; none: string } {
@@ -103,7 +105,7 @@ export function ChoiceSelect({
         </PopoverTrigger>
         <PopoverContent
           align="start"
-          className="w-[min(28rem,calc(100vw-2rem))] p-0"
+          className={cn(PORTAL_LAYER, 'w-[min(28rem,calc(100vw-2rem))] p-0')}
           sideOffset={4}
         >
           <Command>
@@ -144,7 +146,7 @@ export function ChoiceSelect({
       >
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent className={PORTAL_LAYER}>
         {listed.map(item => (
           <SelectItem key={item.value} value={item.value}>
             {item.label}
