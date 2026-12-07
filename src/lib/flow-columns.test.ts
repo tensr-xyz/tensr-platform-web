@@ -962,6 +962,28 @@ describe('TEN-41 person-facing labels', () => {
     expect(cleanPersonLabel('Golf ~ Personal interests (I1)')).toBe('Golf ~ Personal interests');
   });
 
+  it('TEN-276 C2: plainGridLabel never leaves a tilde or survey code on footers', () => {
+    const { plainCompoundPersonLabel, plainGridLabel } = jest.requireActual('./flow-columns');
+    const shapes = [
+      'Business decision maker ~ Any business purchase decision (B2)',
+      'Buyer ~ Any purchase decision (B2)',
+      'Finance ~ Involved in business purchase decisions (P3)',
+      'Owns the business ~ Company ownership (O1)',
+      'Harbor Gazette ~ Past 30 days reach (any platform)',
+      'C-suite executives [NET]',
+    ];
+    for (const raw of shapes) {
+      const plain = plainGridLabel(raw);
+      expect(plain).toBeTruthy();
+      expect(plain).not.toContain(' ~ ');
+      expect(plain).not.toMatch(/\((B2|P3|O1)\)/);
+      expect(plain).not.toMatch(/\[NET\]/i);
+      const joined = plainCompoundPersonLabel(`Leaders or ${raw}`);
+      expect(joined).not.toContain(' ~ ');
+      expect(joined).toContain('Leaders or ');
+    }
+  });
+
   it('opens the Themes screen on the newest main-theme column', () => {
     const { defaultThemeColumn } = jest.requireActual('./flow-columns');
     // Both roles present: the main theme wins, and the later question wins.

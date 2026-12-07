@@ -3,7 +3,7 @@ import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import { chartsFromToolPayloads } from '@/lib/flow-result-charts';
 import type { DuplicationPanelData } from '@/components/flow/duplication-panel';
 import type { StandoutPanelData } from '@/components/flow/standout-stats-panel';
-import { cleanPersonLabel } from '@/lib/flow-columns';
+import { cleanPersonLabel, plainCompoundPersonLabel } from '@/lib/flow-columns';
 import {
   bannerHeading,
   formatProjectedThousands,
@@ -2280,21 +2280,22 @@ export function resultViewFromToolResults(results: unknown): ResultView {
     // earlier turn that was stamped on but not applied (TEN-40).
     const labelledFilter = cell(record.filter_text);
     if (filterWasApplied(record)) {
-      if (labelledFilter) view.filter = labelledFilter;
+      if (labelledFilter) view.filter = plainCompoundPersonLabel(labelledFilter) || labelledFilter;
       else if (!view.filter) {
         const named = filterText(
           record.filter_ref ?? record.filter ?? record.filters ?? record.row_filters
         );
-        if (named) view.filter = named;
+        if (named) view.filter = plainCompoundPersonLabel(named) || named;
       }
     } else if (labelledFilter && view.filter) {
       // Nested book often carries the labelled filter_text after the parent
       // already recorded that filters ran — prefer the labels.
-      view.filter = labelledFilter;
+      view.filter = plainCompoundPersonLabel(labelledFilter) || labelledFilter;
     }
     if (!view.audience && audienceWasUsed(record)) {
       const audience = cell(record.audience_label);
-      if (audience) view.audience = audience;
+      // Footer Audience must match the table: plain words, every OR side (TEN-276 C2).
+      if (audience) view.audience = plainCompoundPersonLabel(audience) || audience;
     }
     if (!view.audienceDefinition) {
       const definition = cell(record.audience_description || record.audience_definition);
@@ -2666,10 +2667,13 @@ export function resultFootnote(
   test: string,
   columns: ColumnLabels[] = []
 ): string {
-  const rawFilter = labelFilter(view.filter, columns);
+  const audience = plainCompoundPersonLabel(view.audience) || view.audience;
+  const rawFilter =
+    plainCompoundPersonLabel(labelFilter(view.filter, columns)) ||
+    labelFilter(view.filter, columns);
   // Audience already names the subset — do not restate its filter clauses (TEN-242).
   const filter =
-    view.audience && filterRestatesAudience(rawFilter, view.audience, view.audienceDefinition)
+    audience && filterRestatesAudience(rawFilter, audience, view.audienceDefinition)
       ? ''
       : rawFilter;
   const detail = detailWithWeightLabel(view.baseDetail || '', view.weight || '', columns);
@@ -2686,8 +2690,8 @@ export function resultFootnote(
       : '';
   const parts = [
     detail ? '' : base.trim() || view.base,
-    view.audience
-      ? `Audience: ${view.audience}${view.audienceDefinition ? ` — ${view.audienceDefinition}` : ''}`
+    audience
+      ? `Audience: ${audience}${view.audienceDefinition ? ` — ${view.audienceDefinition}` : ''}`
       : '',
     view.wave ? `Wave: ${view.wave}` : '',
     view.source ? `Source: ${view.source}` : '',

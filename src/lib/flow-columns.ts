@@ -581,6 +581,55 @@ export function cleanPersonLabel(label: string, code = ''): string {
   return text;
 }
 
+const NET_OR_TOTAL_BRACKET = /\s*\[(?:net|total)\]\s*/gi;
+
+function sentenceCaseTail(text: string): string {
+  const raw = String(text || '').trim();
+  if (!raw) return raw;
+  return raw[0].toUpperCase() === raw[0] ? raw[0].toLowerCase() + raw.slice(1) : raw;
+}
+
+/**
+ * Rewrite ``Item ~ Stem`` into a plain phrase for footers / Filter lines.
+ * Never leave the tilde or a survey code (TEN-276 C2). Mirrors API plain_grid_label.
+ */
+export function plainGridLabel(label: string, code = ''): string {
+  let cleaned = stripStructuralItemQualifiers(
+    stripSurveyCodeBrackets(String(label || '').trim(), code)
+  );
+  cleaned = cleaned.replace(NET_OR_TOTAL_BRACKET, ' ').replace(/\s+/g, ' ').trim();
+  if (!cleaned.includes(' ~ ')) return cleaned;
+  const [left, right] = cleaned.split(' ~ ', 2).map(part => part.trim());
+  if (!left || !right) return cleaned.replace(/ ~ /g, ': ');
+  if (PERIOD_OR_REACH_STEM.test(right)) return left;
+  const involved =
+    /^(involved in)\s+(?:business\s+)?(purchase\s+decisions|buying\s+decisions|decisions)\s*$/i.exec(
+      right
+    );
+  if (involved) return `Involved in ${left} purchase decisions`;
+  const interest = /^(interested in|interest in)\s+(.+)$/i.exec(right);
+  if (interest) return `interested in ${left}`;
+  const responsible = /^(responsible for)\s+(.+)$/i.exec(right);
+  if (responsible) return `Responsible for ${left}`;
+  return `${left} (${sentenceCaseTail(right)})`;
+}
+
+/** Rewrite each side of a joined audience name so no raw ``~`` remains (TEN-276 C2). */
+export function plainCompoundPersonLabel(label: string, code = ''): string {
+  const raw = String(label || '').trim();
+  if (!raw) return raw;
+  for (const joiner of [' or ', ' and ', ', '] as const) {
+    if (raw.includes(joiner)) {
+      const parts = raw
+        .split(joiner)
+        .map(part => plainGridLabel(part.trim(), code) || part.trim())
+        .filter(Boolean);
+      if (parts.length) return parts.join(joiner);
+    }
+  }
+  return plainGridLabel(raw, code) || raw;
+}
+
 /** Sentence-case a leading lowercase letter on set titles. */
 function sentenceCaseStem(label: string): string {
   const text = cleanPersonLabel(label.trim().replace(/\s+/g, ' '));
