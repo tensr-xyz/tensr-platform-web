@@ -129,6 +129,35 @@ describe('ReportChart palette kinds', () => {
     expect(container.querySelector('path')).toBeTruthy();
   });
 
+  it('draws a network chart with statement labels and weighted links', () => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'network',
+          title: 'Network of statements',
+          nodes: [
+            { id: 'a', x: 0.2, y: 0.3, label: 'Trust' },
+            { id: 'b', x: 0.7, y: 0.25, label: 'Value for money' },
+            { id: 'c', x: 0.45, y: 0.75, label: 'Satisfaction' },
+          ],
+          edges: [
+            { from: 'a', to: 'b', weight: 0.72, label: '0.72' },
+            { from: 'a', to: 'c', weight: 0.41, label: '0.41' },
+            { from: 'b', to: 'c', weight: 0.55, label: '0.55' },
+          ],
+        }}
+        density="comfortable"
+      />
+    );
+    expect(container.querySelector('[data-chart-kind="network"]')).toBeTruthy();
+    expect(container.querySelectorAll('[data-chart-kind="network"] circle').length).toBe(3);
+    expect(container.querySelectorAll('[data-chart-kind="network"] line').length).toBe(3);
+    expect(screen.getByText('Trust')).toBeTruthy();
+    expect(screen.getByText('Value for money')).toBeTruthy();
+    expect(screen.getByText('Satisfaction')).toBeTruthy();
+    expect(screen.getByText('0.72')).toBeTruthy();
+  });
+
   it('draws a sankey with source and target nodes', () => {
     const { container } = render(
       <ReportChart

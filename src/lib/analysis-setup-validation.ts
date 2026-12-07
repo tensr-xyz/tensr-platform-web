@@ -356,9 +356,11 @@ function appendRequiredFieldErrors(
         2, 'Select at least two within-subject measures.');
       break;
     case 'network':
-      if (form.networkIngest === 'adjacency') {
-        require(WIZARD_FIELD.columns, form.selectedCols.length >=
-          2, 'Select at least two adjacency columns.');
+      if (form.networkIngest === 'adjacency' || form.networkIngest === 'rating_battery') {
+        require(WIZARD_FIELD.columns, form.selectedCols.length >= 2, form.networkIngest ===
+          'rating_battery'
+          ? 'Select at least two rating columns.'
+          : 'Select at least two adjacency columns.');
       } else {
         require(WIZARD_FIELD.chiA, !!form.chiA?.trim(), 'Select a source column.');
         require(WIZARD_FIELD.chiB, !!form.chiB?.trim(), 'Select a target column.');
@@ -409,9 +411,11 @@ function appendRequiredFieldErrors(
         2, 'Select at least two within-subject measures.');
       break;
     case 'network':
-      if (form.networkIngest === 'adjacency') {
-        require(WIZARD_FIELD.columns, form.selectedCols.length >=
-          2, 'Select at least two adjacency columns.');
+      if (form.networkIngest === 'adjacency' || form.networkIngest === 'rating_battery') {
+        require(WIZARD_FIELD.columns, form.selectedCols.length >= 2, form.networkIngest ===
+          'rating_battery'
+          ? 'Select at least two rating columns.'
+          : 'Select at least two adjacency columns.');
       } else {
         require(WIZARD_FIELD.chiA, !!form.chiA?.trim(), 'Select a source column.');
         require(WIZARD_FIELD.chiB, !!form.chiB?.trim(), 'Select a target column.');
@@ -1278,7 +1282,7 @@ export function analysisRequiredFieldsSatisfied(
     case 'mixed_anova':
       return !!(form.subjectCol?.trim() && form.groupCol?.trim() && form.selectedCols.length >= 2);
     case 'network':
-      if (form.networkIngest === 'adjacency') {
+      if (form.networkIngest === 'adjacency' || form.networkIngest === 'rating_battery') {
         return form.selectedCols.length >= 2;
       }
       return !!(form.chiA?.trim() && form.chiB?.trim());

@@ -403,6 +403,12 @@ export type AnalysisReportChart =
         kind: 'latent' | 'observed' | string;
       }[];
       edges: { from: string; to: string; label?: string }[];
+    }
+  | {
+      kind: 'network';
+      title: string;
+      nodes: { id: string; x: number; y: number; label: string }[];
+      edges: { from: string; to: string; weight?: number; label?: string }[];
     };
 
 export type AnalysisReportBlock =
