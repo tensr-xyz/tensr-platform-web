@@ -69,4 +69,74 @@ describe('report version history copy', () => {
     ]);
     expect(visibleRevisions(undefined)).toEqual([]);
   });
+
+  it.each([
+    {
+      name: 'same minute, same summary and pages',
+      rows: [
+        { id: 'new', summary: 'Edited report', n_pages: 19, created_at: '2026-12-04T15:21:40Z' },
+        { id: 'twin', summary: 'Edited report', n_pages: 19, created_at: '2026-12-04T15:21:05Z' },
+        {
+          id: 'earlier',
+          summary: 'Edited report',
+          n_pages: 19,
+          created_at: '2026-12-04T14:10:00Z',
+        },
+      ],
+      ids: ['new', 'earlier'],
+    },
+    {
+      name: 'different summaries in the same minute',
+      rows: [
+        {
+          id: 'pin',
+          summary: 'Pinned an output to the report',
+          n_pages: 4,
+          created_at: '2026-11-01T10:00:30Z',
+        },
+        { id: 'edit', summary: 'Edited report', n_pages: 4, created_at: '2026-11-01T10:00:10Z' },
+      ],
+      ids: ['pin', 'edit'],
+    },
+    {
+      name: 'same summary, same minute, different page counts',
+      rows: [
+        { id: 'big', summary: 'Edited report', n_pages: 12, created_at: '2026-11-01T10:00:50Z' },
+        { id: 'small', summary: 'Edited report', n_pages: 3, created_at: '2026-11-01T10:00:01Z' },
+      ],
+      ids: ['big', 'small'],
+    },
+    {
+      name: 'deck-build twins collapse; prior minute stays',
+      rows: [
+        {
+          id: 'a',
+          summary: 'Updated report from a deck build',
+          n_pages: 7,
+          created_at: '2026-11-01T09:15:59Z',
+        },
+        {
+          id: 'b',
+          summary: 'Updated report from a deck build',
+          n_pages: 7,
+          created_at: '2026-11-01T09:15:20Z',
+        },
+        {
+          id: 'c',
+          summary: 'Updated report from a deck build',
+          n_pages: 7,
+          created_at: '2026-11-01T09:15:01Z',
+        },
+        {
+          id: 'd',
+          summary: 'Updated report from a deck build',
+          n_pages: 7,
+          created_at: '2026-11-01T09:14:59Z',
+        },
+      ],
+      ids: ['a', 'd'],
+    },
+  ])('collapses same-minute display twins ($name)', ({ rows, ids }) => {
+    expect(visibleRevisions(rows).map(row => row.id)).toEqual(ids);
+  });
 });
