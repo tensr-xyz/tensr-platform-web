@@ -1080,9 +1080,9 @@ describe('banner chart families, styling and small multiples', () => {
       const panels = smallMultipleSeries(series);
       expect(panels.map(panel => panel.label)).toEqual(cols);
       for (const [index, panel] of panels.entries()) {
-        expect(panel.series).toHaveLength(1);
-        expect(panel.series[0]!.values.map(item => item.name)).toEqual(rows);
-        expect(panel.series[0]!.values.map(item => item.value)).toEqual(
+        expect(panel.series.map(row => row.label)).toEqual(rows);
+        expect(panel.series.map(row => row.values[0]!.name)).toEqual(rows.map(() => cols[index]!));
+        expect(panel.series.map(row => row.values[0]!.value)).toEqual(
           rows.map((_, r) => r * 10 + index)
         );
       }
@@ -1092,6 +1092,60 @@ describe('banner chart families, styling and small multiples', () => {
       expect(bars && 'categories' in bars ? bars.categories : []).toEqual(rows);
     }
   });
+
+  it.each([
+    {
+      name: 'satisfaction × region',
+      rows: ['Dissatisfied', 'Neutral', 'Satisfied'],
+      cols: ['London', 'Manchester', 'Leeds'],
+      cell: (r: number, c: number) => 12 + r * 9 + c * 4,
+    },
+    {
+      name: 'yes/no × age',
+      rows: ['Yes', 'No'],
+      cols: ['Under 35', '35 to 54', '55+'],
+      cell: (r: number, c: number) => 40 - r * 18 + c * 3,
+    },
+    {
+      name: 'brand × wave',
+      rows: ['Brew & Co', 'Bean Street', 'Daily Grind', 'Other'],
+      cols: ['W1', 'W2', 'W3', 'W4'],
+      cell: (r: number, c: number) => 55 - r * 8 + c * 2,
+    },
+  ])(
+    'builds bar, column and line small multiples that keep every cell ($name)',
+    ({ rows, cols, cell }) => {
+      const series = rows.map((label, r) => ({
+        label,
+        values: cols.map((name, c) => ({
+          name,
+          value: cell(r, c),
+          n: 80 + r * 7 + c,
+          ...(r === 0 && c === 1 ? { letter: 'B' } : {}),
+        })),
+      }));
+      const panels = smallMultipleSeries(series);
+      expect(panels).toHaveLength(cols.length);
+      for (const kind of ['bar', 'horizontal', 'line'] as const) {
+        for (const [index, panel] of panels.entries()) {
+          const chart = chartFromBannerSeries(panel.series, kind, { title: panel.label });
+          expect(chart).not.toBeNull();
+          expect(chart?.title).toBe(cols[index]);
+          if (!chart || !('categories' in chart) || !('series' in chart)) {
+            throw new Error(`expected axis chart for ${kind}`);
+          }
+          expect(chart.categories).toEqual(rows);
+          expect(chart.series).toHaveLength(1);
+          expect(chart.series[0]!.values).toEqual(rows.map((_, r) => cell(r, index)));
+          if (kind === 'bar') expect(chart.kind).toBe('bar_grouped');
+          if (kind === 'horizontal') expect(chart.kind).toBe('bar_horizontal');
+          if (kind === 'line') expect(chart.kind).toBe('line');
+        }
+      }
+      expect(panels[1]!.series[0]!.values[0]!.letter).toBe('B');
+      expect(panels[0]!.series[1]!.values[0]!.n).toBe(80 + 7);
+    }
+  );
 
   it('offers no small multiples when there is nothing to split', () => {
     expect(smallMultipleSeries([])).toEqual([]);

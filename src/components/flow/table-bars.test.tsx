@@ -550,3 +550,101 @@ describe('TableBars hover text on slices, stages and long labels', () => {
     expect(labels.every(node => !node.querySelector('title'))).toBe(true);
   });
 });
+
+describe('TableBars small multiples', () => {
+  const shapes: { name: string; series: BannerChartSeries[]; groups: string[] }[] = [
+    {
+      name: 'satisfaction × region',
+      groups: ['London', 'Manchester', 'Leeds'],
+      series: banner(
+        [
+          ['Dissatisfied', [18, 22, 15]],
+          ['Neutral', [24, 20, 28]],
+          ['Satisfied', [58, 58, 57]],
+        ],
+        ['London', 'Manchester', 'Leeds']
+      ),
+    },
+    {
+      name: 'yes/no × age',
+      groups: ['Under 35', '35 to 54', '55+'],
+      series: banner(
+        [
+          ['Yes', [44, 38, 31]],
+          ['No', [56, 62, 69]],
+        ],
+        ['Under 35', '35 to 54', '55+']
+      ),
+    },
+    {
+      name: 'brand × wave',
+      groups: ['W1', 'W2', 'W3', 'W4'],
+      series: banner(
+        [
+          ['Brew & Co', [71, 68, 65, 62]],
+          ['Bean Street', [58, 55, 52, 49]],
+          ['Daily Grind', [42, 45, 47, 50]],
+          ['Other', [20, 22, 24, 26]],
+        ],
+        ['W1', 'W2', 'W3', 'W4']
+      ),
+    },
+  ];
+
+  it.each(shapes)(
+    'shows one panel per banner column for bar, column and line ($name)',
+    ({ series, groups }) => {
+      for (const kind of ['Bar', 'Horizontal', 'Line'] as const) {
+        const { container, unmount } = render(<TableBars series={series} />);
+        pick(kind);
+        pick('Small multiples');
+        const grid = container.querySelector('[data-small-multiples]');
+        expect(grid).not.toBeNull();
+        expect(grid?.getAttribute('data-small-multiples')).toBe(String(groups.length));
+        const charts = Array.from(container.querySelectorAll('svg[data-chart-kind]'));
+        expect(charts).toHaveLength(groups.length);
+        const titles = charts.flatMap(svg =>
+          Array.from(svg.querySelectorAll('text')).map(node => node.textContent || '')
+        );
+        for (const group of groups) {
+          expect(titles.some(text => text.includes(group))).toBe(true);
+        }
+        unmount();
+      }
+    }
+  );
+
+  it('keeps Small multiples off until there are two rows and two groups', () => {
+    const { rerender } = render(
+      <TableBars series={banner([['Only', [10, 20]]], ['East', 'West'])} />
+    );
+    expect(screen.getByRole('button', { name: 'Small multiples' })).toBeDisabled();
+    rerender(
+      <TableBars
+        series={banner(
+          [
+            ['A', [10]],
+            ['B', [20]],
+          ],
+          ['Only']
+        )}
+      />
+    );
+    expect(screen.getByRole('button', { name: 'Small multiples' })).toBeDisabled();
+    rerender(
+      <TableBars
+        series={banner(
+          [
+            ['A', [10, 20]],
+            ['B', [30, 40]],
+          ],
+          ['East', 'West']
+        )}
+      />
+    );
+    const toggle = screen.getByRole('button', { name: 'Small multiples' });
+    expect(toggle).not.toBeDisabled();
+    pick('Small multiples');
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  });
+});

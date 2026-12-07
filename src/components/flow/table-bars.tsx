@@ -20,6 +20,7 @@ import {
 } from '@/lib/flow-survey';
 import { CHART_COLOURBLIND_SAFE } from '@/lib/chart-theme';
 import { CHART_TEXT_SCALES, type ChartTextSize } from '@/utils/chart-axis';
+import './table-bars.css';
 
 const KIND_PATH: Record<BannerChartKind, string> = {
   bar: 'M3 12V7M7 12V3M11 12V5',

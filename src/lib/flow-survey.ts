@@ -671,7 +671,9 @@ export const BANNER_CHART_SORTS: { value: BannerChartSort; label: string }[] = [
 
 /**
  * Small multiples: one panel per banner column (group), each plotting the stub
- * rows as categories. Needs two or more stub rows to have something to compare.
+ * rows as categories. Shape matches a one-column table so bar / column / line
+ * put answers on the axis in one colour. Needs two or more stub rows and two
+ * or more groups to have something to split.
  */
 export function smallMultipleSeries(
   series: BannerChartSeries[]
@@ -684,20 +686,24 @@ export function smallMultipleSeries(
   if (names.length < 2) return [];
   return names.map(name => ({
     label: name,
-    series: [
-      {
-        label: name,
-        values: series.map(row => {
-          const cell = row.values.find(item => item.name === name);
-          const letter = cell?.letter?.trim();
-          return {
-            name: row.label,
+    // One series row per answer with a single cell for this group — same shape
+    // as a Total-only table, so bar / horizontal / line use answersOnAxis.
+    series: series.map(row => {
+      const cell = row.values.find(item => item.name === name);
+      const letter = cell?.letter?.trim();
+      const n = cell?.n;
+      return {
+        label: row.label,
+        values: [
+          {
+            name,
             value: cell?.value ?? 0,
             ...(letter ? { letter } : {}),
-          };
-        }),
-      },
-    ],
+            ...(typeof n === 'number' && Number.isFinite(n) ? { n } : {}),
+          },
+        ],
+      };
+    }),
   }));
 }
 
