@@ -283,6 +283,65 @@ export function localiseStatNameList(names: string, language: string): string {
     .join(', ');
 }
 
+function statisticsFromSource(source: unknown): unknown[] {
+  if (!source || typeof source !== 'object') return [];
+  const record = source as Record<string, unknown>;
+  for (const key of ['book', 'table'] as const) {
+    const nested = record[key];
+    if (nested && typeof nested === 'object' && nested !== source) {
+      const found = statisticsFromSource(nested);
+      if (found.length) return found;
+    }
+  }
+  const spec =
+    record.spec && typeof record.spec === 'object'
+      ? (record.spec as Record<string, unknown>)
+      : null;
+  const stats = Array.isArray(spec?.statistics) ? spec.statistics : null;
+  if (stats?.length) return stats.filter(item => String(item ?? '').trim());
+  return [];
+}
+
+/** English ``Figures shown: Column %, Mean.`` from statistic codes (never raw codes). */
+export function figuresShownEnglish(...sources: unknown[]): string {
+  const ordered: string[] = [];
+  const seen = new Set<string>();
+  const add = (raw: unknown) => {
+    const label = statisticLabel(raw, { language: DEFAULT_OUTPUT_LANGUAGE });
+    if (!label) return;
+    const key = label.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    ordered.push(label);
+  };
+  for (const source of sources) {
+    if (Array.isArray(source)) {
+      for (const item of source) {
+        if (item && typeof item === 'object' && !Array.isArray(item)) {
+          for (const code of statisticsFromSource(item)) add(code);
+        } else {
+          add(item);
+        }
+      }
+      continue;
+    }
+    for (const code of statisticsFromSource(source)) add(code);
+  }
+  if (!ordered.length) add('column_proportion');
+  return `Figures shown: ${ordered.join(', ')}.`;
+}
+
+/** Prepend Figures shown when the text does not already carry that clause. */
+export function ensureFiguresShownLine(text: unknown, ...sources: unknown[]): string {
+  const raw = text == null ? '' : String(text);
+  if (/Figures shown\s*:/i.test(raw)) return raw;
+  const clause = figuresShownEnglish(...sources);
+  const stripped = raw.trim();
+  if (!stripped) return clause;
+  if (raw.includes('\n')) return `${clause}\n\n${stripped}`;
+  return `${clause} ${stripped}`;
+}
+
 export function labelsAreDefault(language: unknown, renames: RenameLabels): boolean {
   if (normalizeOutputLanguage(language) !== DEFAULT_OUTPUT_LANGUAGE) return false;
   const net = String(renames?.net || '').trim();

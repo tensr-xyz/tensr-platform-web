@@ -27,7 +27,13 @@ import {
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { OUTPUT_LANGUAGES, localiseGrid, localiseLabel, localiseNote } from '@/lib/output-labels';
+import {
+  OUTPUT_LANGUAGES,
+  ensureFiguresShownLine,
+  localiseGrid,
+  localiseLabel,
+  localiseNote,
+} from '@/lib/output-labels';
 import { savedTableOptions } from '@/lib/report-table-options';
 import {
   DropdownMenu,
@@ -69,6 +75,7 @@ import {
   fitPageTextFrames,
   hideTableRow,
   groupPagesIntoSection,
+  isHowToReadReportPage,
   insertDynamicText,
   insertImage,
   insertLiveValueAtRange,
@@ -1542,6 +1549,9 @@ function CanvasObjectView({
   rowActions,
   hideBase = false,
   editing = false,
+  howToReadPage = false,
+  pageTitle = '',
+  figuresShownSources,
   onSelect,
   onDoubleClick,
   onPointerDown,
@@ -1566,6 +1576,11 @@ function CanvasObjectView({
   hideBase?: boolean;
   /** The text is being typed over by the in-place editor, so the box draws no text. */
   editing?: boolean;
+  /** Methods / How to read page — ensure Figures shown is visible (TEN-143 C5). */
+  howToReadPage?: boolean;
+  pageTitle?: string;
+  /** Table books / statistic codes used to build the Figures shown clause. */
+  figuresShownSources?: unknown[];
   onSelect: () => void;
   onDoubleClick?: () => void;
   onPointerDown?: (event: ReactPointerEvent<HTMLElement>) => void;
@@ -1592,9 +1607,19 @@ function CanvasObjectView({
   const isText = obj.kind === 'text';
   const hasRunBindings = obj.runs.some(run => run.binding);
   const hasRunLinks = partlyLinked;
+  const isTitleSlot =
+    String(obj.slotId || '')
+      .trim()
+      .toLowerCase() === 'title' ||
+    (pageTitle.trim() !== '' && text.trim().toLowerCase() === pageTitle.trim().toLowerCase());
   // Slide titles often embed engine "Base: answered · …" wording; show them in the
   // report language on the canvas (same catalogue as footers / export). Stored text stays English.
-  const shownText = isText ? localiseNote(text, { language: outputLanguage }) : text;
+  // How-to-read body also gains a Figures shown clause when older methods copy omitted it.
+  const displayText =
+    isText && howToReadPage && !isTitleSlot
+      ? ensureFiguresShownLine(text, ...(figuresShownSources || []))
+      : text;
+  const shownText = isText ? localiseNote(displayText, { language: outputLanguage }) : text;
   const shownRunText = (runText: string) => localiseNote(runText, { language: outputLanguage });
   return (
     <Button
@@ -4167,6 +4192,8 @@ export function ReportEditor({
                         obj.kind === 'table' && pageHasBaseLineFor(page?.objects || [], obj.id)
                       }
                       editing={editing?.id === obj.id}
+                      howToReadPage={isHowToReadReportPage(page)}
+                      pageTitle={page?.title || ''}
                       onDoubleClick={
                         canEditTextInPlace(obj) ? () => startEditing(obj.id, null) : undefined
                       }

@@ -2319,6 +2319,92 @@ describe('on-canvas titles follow report language (TEN-143 C3)', () => {
   );
 });
 
+describe('how-to-read Figures shown follows report language (TEN-143 C5)', () => {
+  // Failed before the fix: methods pages had no Figures shown line, so French
+  // reports never showed translated statistic names (QA 7 Dec: not testable).
+  it.each([
+    {
+      name: 'French methods notes without Figures shown',
+      language: 'fr',
+      title: 'How to read this report',
+      section: 'Methods',
+      body: 'Comparisons use a 95% confidence level. No multiple-comparison correction is applied.',
+      expectHas: ['Chiffres présentés', '% colonne'],
+      expectMissing: ['Figures shown', 'Column %', 'column_proportion'],
+    },
+    {
+      name: 'German how-to-read page',
+      language: 'de',
+      title: 'How to read',
+      section: 'Methodology',
+      body: 'A letter or an arrow compares a group with the rest of the sample.',
+      expectHas: ['Angezeigte Werte', 'Spalten-%'],
+      expectMissing: ['Figures shown', 'Column %'],
+    },
+    {
+      name: 'Spanish methods already has Figures shown codes to translate',
+      language: 'es',
+      title: 'Methods',
+      section: 'methods',
+      body: 'Figures shown: Column %, Mean. Each figure comes from the saved result.',
+      expectHas: ['Cifras mostradas', '% columna', 'Media'],
+      expectMissing: ['Figures shown', 'Column %', 'Mean'],
+    },
+  ])(
+    'Report canvas shows translated Figures shown ($name)',
+    async ({ language, title, section, body, expectHas, expectMissing }) => {
+      mockedFlowJson.mockImplementation(
+        async (path: string, init?: { method?: string; body?: string }) => {
+          if (
+            String(path).includes('/report/document') &&
+            (!init?.method || init.method === 'GET')
+          ) {
+            return {
+              ok: true,
+              has_document: true,
+              document: {
+                output_language: language,
+                pages: [
+                  {
+                    id: 'methods',
+                    title,
+                    section,
+                    layout_id: 'title_and_content',
+                    objects: [
+                      {
+                        id: 'title-box',
+                        kind: 'text',
+                        slot_id: 'title',
+                        frame: { x: 0.06, y: 0.06, w: 0.88, h: 0.1 },
+                        text: title,
+                        z_index: 1,
+                      },
+                      {
+                        id: 'body-box',
+                        kind: 'text',
+                        frame: { x: 0.06, y: 0.2, w: 0.88, h: 0.5 },
+                        text: body,
+                        z_index: 2,
+                      },
+                    ],
+                  },
+                ],
+                default_labels: { net: 'NET', total: 'Total' },
+              },
+            };
+          }
+          return defaultFlowJson(path, init);
+        }
+      );
+      renderEditor(<ReportEditor datasetId="ds-c5" pins={[]} />);
+      await screen.findByText(new RegExp(expectHas[0]));
+      const canvas = document.body.textContent || '';
+      for (const part of expectHas) expect(canvas).toContain(part);
+      for (const part of expectMissing) expect(canvas).not.toContain(part);
+    }
+  );
+});
+
 describe('a table does not repeat the base the page already states (TEN-154)', () => {
   it('drops the base from the table footnote when a page text box says it', async () => {
     mockedFlowJson.mockImplementation((async (path: string, init?: { method?: string }) => {

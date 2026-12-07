@@ -1,4 +1,6 @@
 import {
+  ensureFiguresShownLine,
+  figuresShownEnglish,
   isTranslatedBaseLabel,
   localiseBook,
   localiseGrid,
@@ -371,6 +373,60 @@ describe('Figures shown statistic names (TEN-143 C5)', () => {
       expect(notes).not.toContain('Figures shown');
       expect(notes).not.toContain('Column %');
     }
+  });
+
+  it.each([
+    {
+      notes: 'Comparisons use a 95% confidence level.',
+      stats: ['column_proportion', 'mean'],
+      language: 'fr',
+      has: ['Chiffres présentés', '% colonne', 'Moyenne', '95%'],
+      missing: ['Figures shown', 'Column %', 'Mean', 'column_proportion'],
+    },
+    {
+      notes: 'Bases by question: Brand: Base 40.',
+      stats: ['row_proportion', 'count'],
+      language: 'de',
+      has: ['Angezeigte Werte', 'Zeilen-%', 'Anzahl'],
+      missing: ['Figures shown', 'Row %', 'row_proportion'],
+    },
+    {
+      notes: 'Each figure comes from the saved result.',
+      stats: ['projected_thousands', 'index'],
+      language: 'es',
+      has: ['Cifras mostradas', 'Miles proyectados', 'Índice'],
+      missing: ['Figures shown', 'Projected thousands', 'Index'],
+    },
+    {
+      notes: 'Figures shown: Column %, Mean. Already present.',
+      stats: ['column_proportion', 'mean'],
+      language: 'nl',
+      has: ['Getoonde cijfers', 'Kolom-%', 'Gemiddelde', 'Already present'],
+      missing: ['Figures shown', 'Column %', 'Mean'],
+    },
+  ] as const)(
+    'ensureFiguresShownLine keeps the clause when notes omit it ($language)',
+    ({ notes, stats, language, has, missing }) => {
+      const english = ensureFiguresShownLine(notes, stats);
+      expect(english).toMatch(/Figures shown:/i);
+      expect(english).not.toContain('column_proportion');
+      const out = tidy(localiseNote(english, { language }));
+      for (const part of has) expect(out).toContain(part);
+      for (const part of missing) expect(out).not.toContain(part);
+    }
+  );
+
+  it('figuresShownEnglish uses catalogue labels from books and defaults to Column %', () => {
+    expect(figuresShownEnglish()).toBe('Figures shown: Column %.');
+    expect(
+      figuresShownEnglish({ spec: { statistics: ['column_proportion', 'mean', 'count'] } })
+    ).toBe('Figures shown: Column %, Mean, Count.');
+    expect(
+      figuresShownEnglish(
+        { spec: { statistics: ['row_proportion'] } },
+        { book: { spec: { statistics: ['index', 'row_proportion'] } } }
+      )
+    ).toBe('Figures shown: Row %, Index.');
   });
 });
 

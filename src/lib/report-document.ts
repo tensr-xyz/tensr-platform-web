@@ -4126,14 +4126,26 @@ function isVariantSection(section: string | null | undefined): boolean {
   );
 }
 
+/** True for Methods / How to read pages (not evidence appendix). */
+export function isHowToReadReportPage(
+  page: Pick<ReportPage, 'title' | 'section'> | null | undefined
+): boolean {
+  if (!page) return false;
+  const title = String(page.title || '')
+    .trim()
+    .toLowerCase();
+  const section = String(page.section || '')
+    .trim()
+    .toLowerCase();
+  return METHODS_MARKERS.some(
+    marker => title === marker || title.startsWith(marker) || section === marker
+  );
+}
+
 function isMethodsOrAppendixPage(page: ReportPage): boolean {
   const title = page.title.trim().toLowerCase();
   const section = (page.section || '').trim().toLowerCase();
-  if (
-    METHODS_MARKERS.some(
-      marker => title === marker || title.startsWith(marker) || section === marker
-    )
-  ) {
+  if (isHowToReadReportPage(page)) {
     return true;
   }
   if (APPENDIX_MARKERS.some(marker => title.includes(marker) || section.includes(marker))) {
