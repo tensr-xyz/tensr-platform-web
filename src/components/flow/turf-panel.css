@@ -1,0 +1,10 @@
+/* TEN-96 C8: plain frequency sentence under the reach figure. */
+.turf-frequency-sentence {
+  max-width: 28rem;
+}
+
+.turf-frequency-sentence .turf-figure-label {
+  display: block;
+  line-height: 1.35;
+  text-wrap: pretty;
+}

@@ -53,6 +53,7 @@ import {
 import { loadTablesSettled, type StaleTable } from '@/components/flow/stale-table';
 import { PaletteNoMatch } from '@/components/flow/palette-no-match';
 import { SurveyAnalysisChat, SurveyAnalysisDialog } from '@/components/flow/survey-analysis';
+import { asksOverallSurveyRead } from '@/lib/survey-pass';
 import {
   isCodedColumnName,
   isCodedOpenEndColumn,
@@ -2979,6 +2980,7 @@ function EmptyChat({
   mode,
   setMode,
   send,
+  onSurveyPass,
   sourcesHref,
   columns,
   attachments,
@@ -3004,6 +3006,8 @@ function EmptyChat({
   mode: 'ask' | 'plan' | 'agent';
   setMode: (value: 'ask' | 'plan' | 'agent') => void;
   send: (text?: string) => void;
+  /** Opens the survey-pass setup card (Paper 11b) without sending to the agent. */
+  onSurveyPass?: (ask: string) => void;
   sourcesHref: string;
   columns: string[] | null;
   attachments: AgentLoopAttachment[];
@@ -3012,17 +3016,6 @@ function EmptyChat({
   attachError: string | null;
 }) {
   const name = file?.original_filename || 'this file';
-  const [surveyChat, setSurveyChat] = useState(false);
-  if (surveyChat && datasetId) {
-    return (
-      <SurveyAnalysisChat
-        datasetId={datasetId}
-        fileName={name}
-        projectHref={projectHref}
-        onAsk={send}
-      />
-    );
-  }
   return (
     <section className="flow-thread chat-stage">
       {!ready ? (
@@ -3055,7 +3048,9 @@ function EmptyChat({
                   type="button"
                   data-featured={starter.survey ? 'true' : undefined}
                   disabled={starter.survey && !datasetId}
-                  onClick={() => (starter.survey ? setSurveyChat(true) : send(starter.prompt))}
+                  onClick={() =>
+                    starter.survey ? onSurveyPass?.(starter.prompt) : send(starter.prompt)
+                  }
                 >
                   <span className="chat-starter-mark">
                     <StarterIcon index={index} />
@@ -3347,6 +3342,45 @@ function ChatScreen({
     checks,
     downloads,
   } = thread;
+  // TEN-130 C5: overall survey read/story asks open the setup card, not headline_findings.
+  const [surveyAsk, setSurveyAsk] = useState<string | null>(null);
+  const openSurveyPass = useCallback(
+    (ask: string) => {
+      setSurveyAsk(ask.trim() || 'Analyse this survey');
+      setQuestion('');
+    },
+    [setQuestion]
+  );
+  const routeSend = useCallback(
+    (text?: string): undefined => {
+      const message = (text ?? question).trim();
+      if (datasetId && asksOverallSurveyRead(message)) {
+        openSurveyPass(message);
+        return undefined;
+      }
+      return send(text);
+    },
+    [datasetId, question, openSurveyPass, send]
+  );
+  const surveyThread = useMemo(() => ({ ...thread, send: routeSend }), [thread, routeSend]);
+  const leaveSurveyPass = useCallback(
+    (prompt: string) => {
+      setSurveyAsk(null);
+      send(prompt);
+    },
+    [send]
+  );
+  const startNewChat = useCallback(() => {
+    setSurveyAsk(null);
+    clearChat();
+  }, [clearChat]);
+  const openChatSession = useCallback(
+    (sessionId: string) => {
+      setSurveyAsk(null);
+      openChat(sessionId);
+    },
+    [openChat]
+  );
   const inReport =
     Boolean(runIds[0] && reportPins.some(pin => pin.runId === runIds[0])) ||
     reportedRun === runIds[0];
@@ -3573,12 +3607,12 @@ function ChatScreen({
           audiences={askerAudiences}
           chats={sessions}
           openSessionId={openSessionId}
-          onOpen={openChat}
-          onNew={clearChat}
+          onOpen={openChatSession}
+          onNew={startNewChat}
         />
       ) : (
         <aside className="flow-rail">
-          <Button className="chat-new" type="button" onClick={clearChat}>
+          <Button className="chat-new" type="button" onClick={startNewChat}>
             <NavIcon kind="plus" /> New chat
           </Button>
           <div className="flow-muted chat-label">Chats</div>
@@ -3596,7 +3630,7 @@ function ChatScreen({
                 className="chat-item"
                 type="button"
                 data-active={session.session_id === openSessionId}
-                onClick={() => openChat(session.session_id)}
+                onClick={() => openChatSession(session.session_id)}
               >
                 <ChatRowLabel title={chatTitle(session)} session={session} showCheck={!asker} />
               </Button>
@@ -3730,11 +3764,19 @@ function ChatScreen({
           />
         </aside>
       )}
-      {showThread ? (
+      {surveyAsk && datasetId ? (
+        <SurveyAnalysisChat
+          datasetId={datasetId}
+          fileName={file?.original_filename}
+          projectHref={projectHref}
+          ask={surveyAsk}
+          onAsk={leaveSurveyPass}
+        />
+      ) : showThread ? (
         <>
           <section className="flow-thread">
             <AgentThreadColumn
-              thread={thread}
+              thread={surveyThread}
               projectHref={projectHref}
               recipes={recipes}
               placeholder={
@@ -4036,7 +4078,8 @@ function ChatScreen({
           setQuestion={setQuestion}
           mode={mode}
           setMode={setMode}
-          send={send}
+          send={routeSend}
+          onSurveyPass={openSurveyPass}
           sourcesHref={`${projectHref}/sources`}
           datasetId={datasetId}
           projectHref={projectHref}
