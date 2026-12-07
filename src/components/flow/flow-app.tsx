@@ -7305,6 +7305,7 @@ function ReportScreen({
           pins={reportPins}
           labelsRevision={labelsRevision}
           focusRunId={openRunId}
+          projectHighlight={projectHighlight || undefined}
         />
       </section>
     );

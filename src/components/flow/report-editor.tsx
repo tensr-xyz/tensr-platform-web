@@ -216,6 +216,7 @@ import { registerReportDocumentFlush } from '@/lib/report-document-flush';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/rest';
 import { Segmented } from '@/components/ui/segmented';
 import { chartFromBannerBook } from '@/lib/flow-result-charts';
+import { highlightCategoryFills, HIGHLIGHT_PEER_GREY } from '@/lib/project-highlight';
 import { getPageLayout } from '@/lib/report-theme';
 import {
   clientBaseFooterFromTable,
@@ -1016,12 +1017,15 @@ function ChartObjectPreview({
   datasetId,
   pageId,
   themePalette,
+  projectHighlight,
 }: {
   obj: ReportObject;
   pins: PinLike[];
   datasetId: string | null;
   pageId: string;
   themePalette?: string[];
+  /** Project highlighted answer: that bar uses the accent, the rest grey. */
+  projectHighlight?: string;
 }) {
   const pin =
     pins.find(
@@ -1085,19 +1089,27 @@ function ChartObjectPreview({
       </p>
     );
   }
+  const labels = bars.map(bar => String(bar.label || '').trim());
+  const accentFill =
+    (palette && palette.length ? palette[0] : null) || 'var(--color-accent, #1E6B58)';
+  const highlightFills = highlightCategoryFills(labels, projectHighlight, accentFill);
   return (
     <div
       className="report-editor-chart-preview"
       aria-label="Chart"
       data-orientation={orientation}
       data-chart-type={obj.chartType || 'auto'}
+      data-chart-highlight={
+        highlightFills ? labels.find((_, index) => highlightFills[index] === accentFill) : undefined
+      }
     >
       {bars.map((bar, index) => {
         const percent = Number(bar.percent) || 0;
-        const fill =
-          palette && palette.length
-            ? palette[index % palette.length]
-            : 'var(--color-accent, #1E6B58)';
+        const fill = highlightFills
+          ? highlightFills[index] || HIGHLIGHT_PEER_GREY
+          : palette && palette.length
+            ? palette[index % palette.length] || accentFill
+            : accentFill;
         return (
           <div key={`${bar.label}-${index}`} className="report-editor-chart-row">
             <div className="report-editor-chart-label">
@@ -1460,6 +1472,7 @@ function CanvasObjectView({
   defaultLabels,
   outputLanguage,
   themePalette,
+  projectHighlight,
   frame,
   scale = 1,
   rowActions,
@@ -1479,6 +1492,7 @@ function CanvasObjectView({
   defaultLabels?: DefaultLabels;
   outputLanguage?: string;
   themePalette?: string[];
+  projectHighlight?: string;
   /** Live frame while dragging or resizing; the saved frame otherwise. */
   frame?: ReportFrame;
   /** Page zoom against the base page width. */
@@ -1618,6 +1632,7 @@ function CanvasObjectView({
             datasetId={datasetId}
             pageId={pageId}
             themePalette={themePalette}
+            projectHighlight={projectHighlight}
           />
         </ScaledContent>
       ) : obj.kind === 'shape' ? (
@@ -1636,6 +1651,7 @@ export function ReportEditor({
   pins = [],
   labelsRevision = 0,
   focusRunId = '',
+  projectHighlight,
 }: {
   datasetId: string | null;
   pins?: PinLike[];
@@ -1643,6 +1659,8 @@ export function ReportEditor({
   labelsRevision?: number;
   /** Deep link from Add / Open in report — select the page for this run. */
   focusRunId?: string;
+  /** Project highlighted answer for report-page charts (TEN-206 C3). */
+  projectHighlight?: string;
 }) {
   const queryClient = useQueryClient();
   const storedDocument = useReportDocument(datasetId);
@@ -3930,6 +3948,7 @@ export function ReportEditor({
                       defaultLabels={document.defaultLabels}
                       outputLanguage={tableOutputLanguage(document, obj)}
                       themePalette={document.theme.chartPalette}
+                      projectHighlight={projectHighlight}
                       frame={preview?.[obj.id]}
                       scale={effectiveZoom}
                       rowActions={obj.kind === 'table' ? rowActionsFor(obj) : undefined}

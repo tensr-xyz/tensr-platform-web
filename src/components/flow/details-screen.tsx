@@ -42,6 +42,7 @@ import {
 } from '@/lib/label-workbook';
 import { ProjectAiSettingsPanel } from '@/components/flow/project-ai-settings';
 import { ProjectHighlightPanel } from '@/components/flow/project-highlight';
+import { highlightAnswerChoices } from '@/lib/project-highlight';
 import { StudyBrief } from '@/components/flow/study-brief';
 import { isAiEnabled } from '@/lib/ai-controls';
 import { SaveTemplateDialog } from '@/components/flow/save-template-dialog';
@@ -946,7 +947,13 @@ export function DetailsScreen({
           </div>
         </div>
         <SidePanel id="details" defaultWidth={280} className="details-side">
-          {projectId ? <ProjectHighlightPanel projectId={projectId} readOnly={asker} /> : null}
+          {projectId ? (
+            <ProjectHighlightPanel
+              projectId={projectId}
+              answers={highlightAnswerChoices(columns || [], variableSets)}
+              readOnly={asker}
+            />
+          ) : null}
           <div>
             <div className="flow-muted details-label">Waves</div>
             {files.length ? (
