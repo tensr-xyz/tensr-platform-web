@@ -51,7 +51,10 @@ import {
 } from '@/lib/upload-dataset';
 import { UploadPrepCard } from '@/components/flow/upload-prep-card';
 import { UploadLimitCard, UploadProgressCard } from '@/components/flow/upload-progress-card';
+import { fileMark } from '@/lib/upload-file-mark';
 import type { PrepProposal } from '@/components/flow/upload-prep';
+
+export { fileMark };
 import { ResponseQualityPanel } from '@/components/flow/response-quality-panel';
 import { TabSpecDialog } from '@/components/flow/tab-spec-dialog';
 import type { TabSpecBuildResult } from '@/lib/tab-spec-panel';
@@ -312,17 +315,6 @@ export function sourceFileNote(file: SourceFile): string {
 
 export function sourceRowCount(file: SourceFile): string {
   return file.n_rows ? `${file.n_rows.toLocaleString('en-GB')} rows` : 'No rows';
-}
-
-export function fileMark(name: string): string {
-  const ext = name.split('.').pop()?.toLowerCase() || '';
-  if (ext === 'csv' || ext === 'tsv') return ext.toUpperCase();
-  if (ext === 'tab' || ext === 'txt' || ext === 'dat') return 'TXT';
-  if (ext === 'xlsx' || ext === 'xls') return 'XLS';
-  if (ext === 'parquet') return 'PQ';
-  if (ext === 'zsav') return 'SAV';
-  if (['sav', 'dta', 'sss', 'json'].includes(ext)) return ext.toUpperCase();
-  return 'FILE';
 }
 
 /** Kind badge for a Sources row. A raked copy keeps the parent's .sav mark, not FILE. */

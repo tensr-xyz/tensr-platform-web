@@ -47,8 +47,11 @@ import {
   rememberedDatasetId,
   skipUploadPrep,
   uploadDatasetFile,
+  UploadTooLargeError,
   type RememberedUpload,
 } from '@/lib/upload-dataset';
+import { UploadLimitCard, UploadProgressCard } from '@/components/flow/upload-progress-card';
+import { fileMark } from '@/lib/upload-file-mark';
 import { formatApiErrorMessage } from '@/lib/api-error';
 import {
   BLANK_START_OPTION,
@@ -754,7 +757,13 @@ export function NewProjectDialog({
   const [file, setFile] = useState<File | null>(null);
   const [existing, setExisting] = useState('');
   const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState<number | null>(null);
+  const [progress, setProgress] = useState<{
+    name: string;
+    size: number;
+    pct: number;
+    resumedFraction?: number;
+  } | null>(null);
+  const [overLimit, setOverLimit] = useState<{ name: string; message: string } | null>(null);
   const [error, setError] = useState('');
   const [proposal, setProposal] = useState<{ id: string; prep: PrepProposal } | null>(null);
   const [importNote, setImportNote] = useState<{ fileName: string; note: ImportNote } | null>(null);
@@ -830,6 +839,7 @@ export function NewProjectDialog({
     setExisting('');
     setError('');
     setProgress(null);
+    setOverLimit(null);
     setProposal(null);
     setImportNote(null);
     setQualtricsOpen(false);
@@ -915,6 +925,7 @@ export function NewProjectDialog({
   const create = async () => {
     setBusy(true);
     setError('');
+    setOverLimit(null);
     try {
       let datasetId = '';
       let uploadedPrep: PrepProposal | null = null;
@@ -940,7 +951,15 @@ export function NewProjectDialog({
         } else {
           const token = getStytchBearerForTensrApi();
           if (!token) throw new Error('Sign in again to upload a file.');
-          const uploaded = await uploadDatasetFile(file, token, 'workspace', setProgress);
+          setProgress({ name: file.name, size: file.size, pct: 5 });
+          const uploaded = await uploadDatasetFile(file, token, 'workspace', (pct, info) =>
+            setProgress(prev => ({
+              name: file.name,
+              size: file.size,
+              pct: Math.max(prev?.pct ?? 0, pct),
+              resumedFraction: info?.resumedFraction ?? prev?.resumedFraction,
+            }))
+          );
           datasetId = uploaded.dataset_id;
           const note = importNoteFrom(uploaded.import_note);
           if (note) setImportNote({ fileName: file.name, note });
@@ -969,6 +988,7 @@ export function NewProjectDialog({
       }
       await onCreated();
       if (uploadedPrep && datasetId) {
+        setProgress(null);
         setProposal({ id: datasetId, prep: uploadedPrep });
         return;
       }
@@ -978,9 +998,15 @@ export function NewProjectDialog({
         choice === 'upload' && datasetId ? 'sources' : datasetId ? 'responses' : 'sources';
       router.push(`/flow/p/${id}/${land}`);
     } catch (err) {
-      setError(formatApiErrorMessage(err));
+      if (err instanceof UploadTooLargeError && file) {
+        setOverLimit({ name: file.name, message: err.message });
+        setProgress(null);
+      } else {
+        setError(formatApiErrorMessage(err));
+      }
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   };
 
@@ -1318,8 +1344,22 @@ export function NewProjectDialog({
                 ) : null}
               </div>
             )}
-            {progress !== null && busy ? (
-              <p className="flow-muted">Uploading… {progress}%</p>
+            {progress ? (
+              <UploadProgressCard
+                fileName={progress.name}
+                mark={fileMark(progress.name)}
+                size={progress.size}
+                pct={progress.pct}
+                resumedFraction={progress.resumedFraction}
+              />
+            ) : null}
+            {overLimit ? (
+              <UploadLimitCard
+                fileName={overLimit.name}
+                mark={fileMark(overLimit.name)}
+                message={overLimit.message}
+                onDismiss={() => setOverLimit(null)}
+              />
             ) : null}
             {error ? <p className="flow-error">{error}</p> : null}
           </div>
@@ -1366,7 +1406,9 @@ export function NewProjectDialog({
               >
                 {busy
                   ? choice === 'upload'
-                    ? `Uploading… ${progress ?? 0}%`
+                    ? progress && progress.pct >= 92
+                      ? 'Preparing…'
+                      : `Uploading… ${progress ? Math.round(((progress.pct - 5) / 85) * 100) : 0}%`
                     : 'Creating…'
                   : choice === 'skip'
                     ? 'Create project'
