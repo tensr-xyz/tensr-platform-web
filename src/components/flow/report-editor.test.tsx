@@ -2678,3 +2678,107 @@ describe('commentary linked to its table, and footer switches in the editor (TEN
     });
   });
 });
+
+describe('TEN-149 From lists tables on other pages', () => {
+  function multiPageDoc() {
+    return {
+      ok: true,
+      has_document: true,
+      document: {
+        pages: [
+          {
+            id: 'page-brief',
+            title: 'Board briefing',
+            layout_id: 'title_and_content',
+            objects: [
+              {
+                id: 'note',
+                kind: 'text',
+                frame: { x: 0.1, y: 0.2, w: 0.7, h: 0.2 },
+                text: 'Reach is up this wave.',
+                text_style: { font_size_pt: 16 },
+                z_index: 1,
+                binding: {
+                  kind: 'cell',
+                  row_key: 'Prompted awareness',
+                  col_key: 'Total',
+                  table_spec_id: 'spec-live',
+                },
+              },
+            ],
+          },
+          {
+            id: 'page-table',
+            title: 'Awareness by age',
+            layout_id: 'title_and_content',
+            objects: [
+              {
+                id: 'table-a',
+                kind: 'table',
+                table_spec_id: 'spec-live',
+                frame: { x: 0.08, y: 0.28, w: 0.84, h: 0.5 },
+                table_style: { preset: 'default' },
+                table_rules: [],
+                table_edits: {},
+                z_index: 2,
+              },
+            ],
+          },
+        ],
+        default_labels: { net: 'NET', total: 'Total' },
+      },
+    };
+  }
+
+  it.each([
+    'Board briefing',
+    'Implications-style page with no table',
+    'Summary without a local grid',
+  ])('From lists the table from another page when on %s', async title => {
+    const payload = multiPageDoc();
+    if (title !== 'Board briefing') {
+      payload.document.pages[0]!.title = title;
+    }
+    mockedFlowJson.mockImplementation(async (path: string, init?: { method?: string }) => {
+      if (String(path).includes('/report/document') && (!init?.method || init.method === 'GET')) {
+        return payload;
+      }
+      return defaultFlowJson(path, init);
+    });
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    fireEvent.click(await screen.findByText('Reach is up this wave.'));
+    const inspector = screen.getByLabelText('Object inspector');
+    const from = within(inspector).getByRole('combobox', { name: 'Source table' });
+    expect(from).toBeTruthy();
+    expect(within(inspector).queryByText('No table on this page')).toBeNull();
+    expect(within(inspector).queryByText('No table in this report')).toBeNull();
+    // Linked by tableSpecId to the table that lives on the other page.
+    expect(from.textContent || '').toMatch(/Awareness by age/);
+    expect(from.textContent || '').not.toMatch(/No table/);
+  });
+
+  it('Add text places the new box below the slide title', async () => {
+    const saved: Array<{ pages: Array<{ objects: Array<{ id: string; frame: { y: number } }> }> }> =
+      [];
+    mockedFlowJson.mockImplementation(
+      async (path: string, init?: { method?: string; body?: string }) => {
+        if (init?.method === 'PUT') {
+          const document = JSON.parse(String(init.body || '{}')).document;
+          saved.push(document);
+          return { ok: true, document, n_pages: document.pages.length };
+        }
+        return defaultFlowJson(path, init);
+      }
+    );
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    await screen.findByText('Awareness is up');
+    fireEvent.click(screen.getByRole('button', { name: 'Text' }));
+    await waitFor(() => expect(saved.length).toBeGreaterThan(0));
+    const page = saved[saved.length - 1]!.pages[0]!;
+    const title = page.objects.find(obj => obj.id === 'text-a');
+    const created = page.objects.find(obj => obj.id !== 'text-a' && obj.id !== 'text-b');
+    expect(title).toBeTruthy();
+    expect(created).toBeTruthy();
+    expect(created!.frame.y).toBeGreaterThan(title!.frame.y + 0.1);
+  });
+});

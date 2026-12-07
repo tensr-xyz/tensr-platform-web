@@ -53,11 +53,15 @@ import {
   setObjectLiveBinding,
   bookCellRecords,
   cellValueText,
+  listReportTables,
   liveTextSignature,
   liveTextSpecIds,
   liveValueFromLabel,
   liveValueReasonText,
   liveValueShowsLabel,
+  nextFreeTextFrame,
+  normalizeTextBinding,
+  reportTableOptionLabel,
   mergeTableRowsIntoNet,
   normalizePageFooter,
   sourceFingerprint,
@@ -2103,5 +2107,148 @@ describe('TEN-154: headline edit and linked table fill the layout slot', () => {
     const style = objectAsStyleTemplate(saved);
     expect(style.chartType).toBe(type);
     expect(style.chartPalette).toEqual(palette.map(c => c.toUpperCase()));
+  });
+});
+
+describe('TEN-149 inspector typing and cross-page sources', () => {
+  it.each([
+    ['US reach is XX today.', 'US reach is XX today.'],
+    ['United States (B)', 'United States (B)'],
+    ['one  two   three', 'one  two   three'],
+  ])('setObjectText keeps spaces in %j', (typed, expected) => {
+    let doc = normalizeReportDocument({ pages: [{ id: 'p1', title: 'Notes', objects: [] }] });
+    doc = insertTextBox(doc, 'p1', { text: '' });
+    const box = doc.pages[0]!.objects.find(obj => obj.kind === 'text')!;
+    // Simulate mid-phrase keystrokes: each commit must keep the trailing space.
+    const steps = [];
+    let built = '';
+    for (const ch of typed) {
+      built += ch;
+      steps.push(built);
+    }
+    for (const step of steps) {
+      doc = setObjectText(doc, 'p1', box.id, { text: step });
+      expect(doc.pages[0]!.objects.find(obj => obj.id === box.id)!.text).toBe(step);
+    }
+    expect(doc.pages[0]!.objects.find(obj => obj.id === box.id)!.text).toBe(expected);
+  });
+
+  it.each([
+    ['United States (B)', 'United States (B)'],
+    ['18–34 ', '18–34 '],
+    ['Total', 'Total'],
+  ])('live cell keys keep spaces while typing %j', (typed, expected) => {
+    const binding = normalizeTextBinding({
+      kind: 'cell',
+      row_key: 'Prompted awareness',
+      col_key: typed,
+      table_spec_id: 'spec-a',
+    });
+    expect(binding?.colKey).toBe(expected);
+  });
+
+  it('lists tables from every page for the From picker', () => {
+    let doc = normalizeReportDocument({
+      pages: [
+        { id: 'p1', title: 'Board briefing', objects: [] },
+        { id: 'p2', title: 'Awareness by age', objects: [] },
+      ],
+    });
+    doc = insertTable(doc, 'p2', { tableSpecId: 'spec-aware' });
+    const listed = listReportTables(doc);
+    expect(listed).toHaveLength(1);
+    expect(listed[0]!.pageTitle).toBe('Awareness by age');
+    expect(reportTableOptionLabel(listed[0]!)).toBe('T1 · Awareness by age');
+    expect(liveValueFromLabel(null, [], { document: doc })).toBe('');
+    const linked = normalizeTextBinding({
+      kind: 'cell',
+      row_key: 'Aware',
+      col_key: 'Total',
+      source_object_id: listed[0]!.table.id,
+      table_spec_id: 'spec-aware',
+    });
+    expect(liveValueFromLabel(linked, [], { document: doc })).toBe('T1 · Awareness by age');
+  });
+
+  it.each([
+    {
+      name: 'commentary page with no local table',
+      commentaryPage: 'Board briefing',
+      tablePage: 'Awareness',
+    },
+    {
+      name: 'implications page reading a later table',
+      commentaryPage: 'Implications',
+      tablePage: 'Reach by market',
+    },
+    {
+      name: 'summary reading an earlier crosstab',
+      commentaryPage: 'Summary',
+      tablePage: 'Brand funnel',
+    },
+  ])('bindCommentary links across pages: $name', ({ commentaryPage, tablePage }) => {
+    let doc = normalizeReportDocument({
+      pages: [
+        { id: 'p-note', title: commentaryPage, objects: [] },
+        { id: 'p-table', title: tablePage, objects: [] },
+      ],
+    });
+    doc = insertTextBox(doc, 'p-note', { text: 'Share is steady.' });
+    doc = insertTable(doc, 'p-table', { tableSpecId: 'spec-x' });
+    const note = doc.pages[0]!.objects.find(obj => obj.kind === 'text')!;
+    const table = doc.pages[1]!.objects.find(obj => obj.kind === 'table')!;
+    const linked = bindCommentary(doc, 'p-note', note.id, {
+      sourceObjectId: table.id,
+      auto: false,
+    });
+    const binding = linked.pages[0]!.objects.find(obj => obj.id === note.id)!.binding;
+    expect(binding?.kind).toBe('commentary');
+    expect(binding?.sourceObjectId).toBe(table.id);
+    expect(binding?.tableSpecId).toBe('spec-x');
+    expect(liveTextSpecIds(linked)).toEqual(['spec-x']);
+  });
+
+  it.each([
+    {
+      objects: [{ frame: { x: 0.1, y: 0.08, w: 0.7, h: 0.12 } }],
+      expectYAbove: 0.2,
+    },
+    {
+      objects: [
+        { frame: { x: 0.1, y: 0.06, w: 0.7, h: 0.1 } },
+        { frame: { x: 0.1, y: 0.2, w: 0.5, h: 0.1 } },
+      ],
+      expectYAbove: 0.28,
+    },
+    {
+      objects: [],
+      expectYAbove: 0.15,
+    },
+  ])('nextFreeTextFrame sits below existing top objects %#', ({ objects, expectYAbove }) => {
+    const page = normalizeReportDocument({
+      pages: [
+        {
+          id: 'p1',
+          title: 'Slide',
+          objects: objects.map((item, index) => ({
+            id: `t${index}`,
+            kind: 'text',
+            text: index === 0 ? 'Headline' : 'Body',
+            frame: item.frame,
+            z_index: index + 1,
+          })),
+        },
+      ],
+    }).pages[0]!;
+    const frame = nextFreeTextFrame(page);
+    expect(frame.y).toBeGreaterThanOrEqual(expectYAbove);
+    for (const obj of page.objects) {
+      const overlap =
+        obj.frame.x < frame.x + frame.w - 0.01 &&
+        frame.x < obj.frame.x + obj.frame.w - 0.01 &&
+        obj.frame.y < frame.y + frame.h - 0.01 &&
+        frame.y < obj.frame.y + obj.frame.h - 0.01;
+      expect(overlap).toBe(false);
+    }
   });
 });

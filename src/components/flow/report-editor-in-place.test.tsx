@@ -511,3 +511,119 @@ describe('the base line shows once under a table', () => {
     expect(screen.getAllByText(baseLine)).toHaveLength(2);
   });
 });
+
+describe('TEN-149 inspector fields keep spaces and insert live values', () => {
+  it.each([
+    {
+      label: 'Content',
+      start: 'Start',
+      typed: 'US reach is XX today.',
+    },
+    {
+      label: 'Content',
+      start: 'x',
+      typed: 'Share among young adults.',
+    },
+    {
+      label: 'Content',
+      start: 'Draft',
+      typed: 'one two three',
+    },
+  ])('types spaces into inspector $label: $typed', async ({ label, start, typed }) => {
+    const saved = useServer([textBox('text-a', start)]);
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    fireEvent.click(await screen.findByText(start));
+    const inspector = screen.getByLabelText('Object inspector');
+    const field = within(inspector).getByLabelText(label) as HTMLInputElement;
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: typed } });
+    expect(field.value).toBe(typed);
+    await waitFor(() => expect(saved.length).toBeGreaterThan(0), { timeout: 2000 });
+    const objects = (saved[saved.length - 1] as { pages: Array<{ objects: Obj[] }> }).pages[0]!
+      .objects;
+    expect(objects.find(item => item.id === 'text-a')?.text).toBe(typed);
+  });
+
+  it.each([{ col: 'United States (B)' }, { col: '18–34 cohort' }, { col: 'Total (A)' }])(
+    'types spaces into Column label: $col',
+    async ({ col }) => {
+      useServer([
+        textBox('text-a', '62%', {
+          binding: {
+            kind: 'cell',
+            row_key: 'Prompted awareness',
+            col_key: 'Total',
+            table_spec_id: 'spec-live',
+            source_object_id: 'table-a',
+          },
+        }),
+        tableObject(),
+      ]);
+      renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+      fireEvent.click(await screen.findByText(/62%/));
+      const inspector = screen.getByLabelText('Object inspector');
+      const field = within(inspector).getByLabelText('Column label') as HTMLInputElement;
+      fireEvent.focus(field);
+      fireEvent.change(field, { target: { value: col } });
+      expect(field.value).toBe(col);
+    }
+  );
+
+  it.each([
+    {
+      prose: 'US reach is XX today.',
+      select: [12, 14] as [number, number],
+      expectText: /US reach is 60% today/,
+    },
+    {
+      prose: 'Share among buyers is .',
+      select: [22, 22] as [number, number],
+      expectText: /Share among buyers is 60%/,
+    },
+    {
+      prose: 'Highest in the South at ##.',
+      select: [24, 26] as [number, number],
+      expectText: /Highest in the South at 60%/,
+    },
+  ])(
+    'inserts a live number from Content selection into "$prose"',
+    async ({ prose, select, expectText }) => {
+      useServer([textBox('text-a', prose), tableObject()]);
+      renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+      fireEvent.click(await screen.findByText(prose));
+      const inspector = screen.getByLabelText('Object inspector');
+      const field = within(inspector).getByLabelText('Content') as HTMLInputElement;
+      await act(async () => {
+        field.focus();
+        field.setSelectionRange(select[0], select[1]);
+        fireEvent.select(field);
+        fireEvent.keyUp(field, { key: 'Shift' });
+      });
+      expect(field.selectionStart).toBe(select[0]);
+      expect(field.selectionEnd).toBe(select[1]);
+      const live = screen.getByRole('button', { name: '+ Live value' });
+      fireEvent.mouseDown(live);
+      fireEvent.click(live);
+      await waitFor(() => {
+        const textBoxes = Array.from(
+          document.querySelectorAll('.report-editor-object[data-kind="text"]')
+        ).map(el => el.textContent);
+        expect(textBoxes.join('\n')).toMatch(expectText);
+      });
+      expect(document.querySelector('.report-editor-live-value')?.textContent).toMatch(/60%/);
+    }
+  );
+
+  it('Cmd+Z undoes an inspector Content edit', async () => {
+    useServer([textBox('text-a', 'Original words')]);
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    fireEvent.click(await screen.findByText('Original words'));
+    const field = within(screen.getByLabelText('Object inspector')).getByLabelText(
+      'Content'
+    ) as HTMLInputElement;
+    fireEvent.change(field, { target: { value: 'Changed words' } });
+    await waitFor(() => expect(screen.getByText('Changed words')).toBeTruthy());
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    await waitFor(() => expect(screen.getByText('Original words')).toBeTruthy());
+  });
+});

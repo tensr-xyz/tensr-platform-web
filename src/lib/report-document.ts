@@ -528,19 +528,22 @@ export function normalizeTextBinding(raw: unknown): TextBinding | null {
     .trim()
     .toLowerCase() as TextBindingKind;
   if (!TEXT_BINDING_KINDS.has(kind)) return null;
-  const rowKey =
-    String(source.row_key || source.rowKey || source.row_label || source.rowLabel || '').trim() ||
-    null;
-  const colKey =
-    String(
-      source.col_key ||
-        source.colKey ||
-        source.column_key ||
-        source.columnKey ||
-        source.col_label ||
-        source.colLabel ||
-        ''
-    ).trim() || null;
+  // Keep spaces the author is typing (trailing space after a word). Trim only
+  // when deciding the field is empty so cell match still uses cleanLabel.
+  const rowKeyRaw = String(
+    source.row_key || source.rowKey || source.row_label || source.rowLabel || ''
+  );
+  const colKeyRaw = String(
+    source.col_key ||
+      source.colKey ||
+      source.column_key ||
+      source.columnKey ||
+      source.col_label ||
+      source.colLabel ||
+      ''
+  );
+  const rowKey = rowKeyRaw.trim() ? rowKeyRaw : null;
+  const colKey = colKeyRaw.trim() ? colKeyRaw : null;
   if (kind === 'cell' && !rowKey && !colKey) return null;
   const templateRaw = String(source.template || '').trim() || null;
   const reasonRaw = String(source.reason || source.stale_reason || '')
@@ -3004,21 +3007,111 @@ export function liveValueShowsLabel(binding: TextBinding | null | undefined): st
   return `${row} · ${col}`;
 }
 
+/** Every table object in the report, with the page it sits on (page order). */
+export function listReportTables(document: ReportDocument | unknown): Array<{
+  table: ReportObject;
+  pageId: string;
+  pageTitle: string;
+  indexOnPage: number;
+}> {
+  const doc = normalizeReportDocument(document);
+  const out: Array<{
+    table: ReportObject;
+    pageId: string;
+    pageTitle: string;
+    indexOnPage: number;
+  }> = [];
+  for (const page of doc.pages) {
+    let indexOnPage = 0;
+    for (const obj of page.objects) {
+      if (obj.kind !== 'table' || obj.hidden) continue;
+      out.push({
+        table: obj,
+        pageId: page.id,
+        pageTitle: String(page.title || '').trim(),
+        indexOnPage,
+      });
+      indexOnPage += 1;
+    }
+  }
+  return out;
+}
+
+/** Label for a From / Written from option: "T1 · Awareness" with the page name. */
+export function reportTableOptionLabel(
+  entry: { indexOnPage: number; pageTitle: string },
+  fallbackIndex = 0
+): string {
+  const n = entry.indexOnPage + 1 || fallbackIndex + 1;
+  const title = String(entry.pageTitle || '').trim();
+  if (title) return `T${n} · ${title}`;
+  return `Table ${n}`;
+}
+
+/**
+ * Frame for a new text box that does not sit on top of the slide title (or other
+ * objects already near the top of the page).
+ */
+export function nextFreeTextFrame(
+  page: ReportPage | null | undefined,
+  size: { w: number; h: number } = { w: 0.55, h: 0.16 }
+): ReportFrame {
+  const w = Math.max(0.12, Math.min(0.9, size.w));
+  const h = Math.max(0.06, Math.min(0.5, size.h));
+  const x = 0.12;
+  let y = 0.22;
+  const objects = (page?.objects || []).filter(obj => !obj.hidden);
+  for (const obj of objects) {
+    const box = obj.frame;
+    // Anything in the upper band (title / subtitle) pushes the new box below it.
+    if (box.y < 0.35 && box.x < x + w && x < box.x + box.w) {
+      y = Math.max(y, box.y + box.h + 0.04);
+    }
+  }
+  // If still overlapping something, nudge down until clear or near the foot.
+  for (let guard = 0; guard < 12; guard++) {
+    const hits = objects.some(
+      obj =>
+        obj.frame.x < x + w - 0.01 &&
+        x < obj.frame.x + obj.frame.w - 0.01 &&
+        obj.frame.y < y + h - 0.01 &&
+        y < obj.frame.y + obj.frame.h - 0.01
+    );
+    if (!hits) break;
+    y = Math.min(0.78, y + 0.06);
+  }
+  return { x, y: Math.min(y, 0.78), w, h };
+}
+
 /** Plain-language "From" line for the live-value inspector. */
 export function liveValueFromLabel(
   binding: TextBinding | null | undefined,
   pageObjects: ReportObject[] = [],
-  options?: { pageTitle?: string | null }
+  options?: { pageTitle?: string | null; document?: ReportDocument | unknown }
 ): string {
   if (!binding) return '';
   if (binding.kind === 'page_number') return 'This report';
-  const tables = pageObjects.filter(obj => obj.kind === 'table');
+  const reportTables = options?.document != null ? listReportTables(options.document) : [];
+  const tables =
+    reportTables.length > 0
+      ? reportTables.map(entry => entry.table)
+      : pageObjects.filter(obj => obj.kind === 'table');
+  const linkedEntry =
+    reportTables.find(
+      entry =>
+        (binding.sourceObjectId && entry.table.id === binding.sourceObjectId) ||
+        (binding.runId && entry.table.runId === binding.runId) ||
+        (binding.pinId && entry.table.pinId === binding.pinId) ||
+        (binding.tableSpecId && entry.table.tableSpecId === binding.tableSpecId)
+    ) || null;
   const linked =
+    linkedEntry?.table ||
     (binding.sourceObjectId && tables.find(obj => obj.id === binding.sourceObjectId)) ||
     (binding.runId && tables.find(obj => obj.runId === binding.runId)) ||
     (binding.pinId && tables.find(obj => obj.pinId === binding.pinId)) ||
     (binding.tableSpecId && tables.find(obj => obj.tableSpecId === binding.tableSpecId)) ||
     null;
+  if (linkedEntry) return reportTableOptionLabel(linkedEntry);
   if (linked) {
     const index = tables.findIndex(obj => obj.id === linked.id);
     const pageTitle = String(options?.pageTitle || '').trim();
@@ -3026,10 +3119,11 @@ export function liveValueFromLabel(
     return `Table ${index + 1}`;
   }
   if (tables.length === 1) {
-    const pageTitle = String(options?.pageTitle || '').trim();
+    const pageTitle = String(reportTables[0]?.pageTitle || options?.pageTitle || '').trim();
     return pageTitle ? `T1 · ${pageTitle}` : 'Table 1';
   }
-  return tables.length ? 'Choose a table' : 'No table on this page';
+  if (tables.length) return 'Choose a table';
+  return 'No table in this report';
 }
 
 /** The reason a live text object is flagged, in plain words. */
@@ -3236,10 +3330,10 @@ export function ensureAutoBaseLines(document: ReportDocument | unknown): ReportD
 }
 
 /**
- * Tie a text object's commentary to a table on its page. The numbers it was written
- * against are remembered the first time the table loads, so a later change flags it.
- * With `auto` it rewrites itself when the table changes; otherwise the author rewrites
- * in one step. `sourceObjectId: null` unlinks it.
+ * Tie a text object's commentary to a table anywhere in the report. The numbers it
+ * was written against are remembered the first time the table loads, so a later
+ * change flags it. With `auto` it rewrites itself when the table changes; otherwise
+ * the author rewrites in one step. `sourceObjectId: null` unlinks it.
  */
 export function bindCommentary(
   document: ReportDocument | unknown,
@@ -3248,6 +3342,9 @@ export function bindCommentary(
   options: { sourceObjectId: string | null; auto?: boolean; source?: unknown }
 ): ReportDocument {
   const doc = normalizeReportDocument(document);
+  const table = options.sourceObjectId
+    ? listReportTables(doc).find(item => item.table.id === options.sourceObjectId)?.table || null
+    : null;
   return {
     ...doc,
     pages: doc.pages.map(page => {
@@ -3256,9 +3353,6 @@ export function bindCommentary(
         ...page,
         objects: page.objects.map(obj => {
           if (obj.id !== String(objectId) || obj.kind !== 'text') return obj;
-          const table = options.sourceObjectId
-            ? page.objects.find(item => item.id === options.sourceObjectId && item.kind === 'table')
-            : null;
           if (!table) return { ...obj, binding: null };
           return {
             ...obj,
@@ -3379,9 +3473,12 @@ function bindingSpecId(binding: TextBinding, pageObjects: ReportObject[]): strin
 /** Saved-table ids that any live text, or the table it reads, points at (unique, in page order). */
 export function liveTextSpecIds(document: ReportDocument | unknown): string[] {
   const doc = normalizeReportDocument(document);
+  const byId = new Map<string, ReportObject>();
+  for (const page of doc.pages) {
+    for (const obj of page.objects) byId.set(obj.id, obj);
+  }
   const out: string[] = [];
   for (const page of doc.pages) {
-    const byId = new Map(page.objects.map(obj => [obj.id, obj] as const));
     for (const obj of page.objects) {
       for (const binding of [obj.binding, ...obj.runs.map(run => run.binding)]) {
         if (!binding || binding.kind === 'page_number') continue;
@@ -3724,12 +3821,14 @@ export function setObjectText(
         let runs = options.runs !== undefined ? normalizeTextRuns(options.runs) : [...obj.runs];
         let text = obj.text;
         if (options.text !== undefined) {
-          text = String(options.text).trim();
+          // Do not trim on every keystroke — trailing spaces mid-phrase would be
+          // eaten and words would run together in the inspector Content field.
+          text = String(options.text);
           if (options.runs === undefined) runs = [];
         } else if (runs.length) {
-          text = textFromRuns(runs).trim();
+          text = textFromRuns(runs);
         }
-        if (runs.length && !text) text = textFromRuns(runs).trim();
+        if (runs.length && !text) text = textFromRuns(runs);
         // The title-slot box is what the author edits as the headline. Keep the
         // page name in the rail (and export fallback) in sync with it.
         if (String(obj.slotId || '').trim() === 'title') {
