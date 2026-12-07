@@ -1297,6 +1297,138 @@ describe('ReportChart families and styling', () => {
     }
   });
 
+  it.each([
+    {
+      name: 'satisfaction axes',
+      axes: ['Very dissatisfied', 'Dissatisfied', 'Neutral', 'Satisfied', 'Very satisfied'],
+      series: [
+        { name: 'London', values: [8, 12, 18, 32, 30] },
+        { name: 'North', values: [10, 14, 20, 28, 28] },
+      ],
+    },
+    {
+      name: 'brand attributes',
+      axes: ['Price', 'Quality', 'Service', 'Availability'],
+      series: [{ name: 'Brand A', values: [60, 75, 55, 40] }],
+    },
+    {
+      name: 'visit frequency',
+      axes: ['Daily', 'Weekly', 'Monthly', 'Rarely'],
+      series: [
+        { name: 'Wave 1', values: [40, 28, 20, 12] },
+        { name: 'Wave 2', values: [36, 30, 22, 12] },
+        { name: 'Wave 3', values: [32, 31, 24, 13] },
+      ],
+    },
+  ])('draws a radar polygon per series with every axis ($name)', ({ axes, series }) => {
+    const { container } = render(
+      <ReportChart chart={{ kind: 'radar', title: 'Radar', axes, series }} density="comfortable" />
+    );
+    const svg = container.querySelector('[data-chart-kind="radar"]');
+    expect(svg).toBeTruthy();
+    expect(svg?.getAttribute('data-radar-axes')).toBe(String(axes.length));
+    expect(svg?.getAttribute('data-radar-series')).toBe(String(series.length));
+    expect(container.querySelectorAll('[data-radar-axis]')).toHaveLength(axes.length);
+    expect(container.querySelectorAll('[data-radar-point]')).toHaveLength(
+      axes.length * series.length
+    );
+  });
+
+  it.each([
+    {
+      name: 'two regions',
+      pies: [
+        {
+          label: 'London',
+          categories: ['Dissatisfied', 'Neutral', 'Satisfied'],
+          values: [18, 24, 58],
+          counts: [36, 48, 116],
+        },
+        {
+          label: 'North',
+          categories: ['Dissatisfied', 'Neutral', 'Satisfied'],
+          values: [22, 20, 58],
+          counts: [44, 40, 116],
+        },
+      ],
+    },
+    {
+      name: 'three waves',
+      pies: [
+        { label: 'W1', categories: ['Yes', 'No'], values: [44, 56] },
+        { label: 'W2', categories: ['Yes', 'No'], values: [38, 62] },
+        { label: 'W3', categories: ['Yes', 'No'], values: [31, 69] },
+      ],
+    },
+    {
+      name: 'four brands',
+      pies: ['A', 'B', 'C', 'D'].map(label => ({
+        label,
+        categories: ['Aware', 'Not aware'],
+        values: [70, 30],
+        counts: [350, 150],
+      })),
+    },
+  ])('draws one clustered pie per banner column ($name)', ({ pies }) => {
+    const { container } = render(
+      <ReportChart
+        chart={{ kind: 'pie_clustered', title: 'Clustered', pies }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="pie_clustered"]');
+    expect(svg).toBeTruthy();
+    expect(svg?.getAttribute('data-clustered-pies')).toBe(String(pies.length));
+    expect(container.querySelectorAll('[data-clustered-pie]')).toHaveLength(pies.length);
+    for (const pie of pies) {
+      expect(container.querySelector(`[data-clustered-pie="${pie.label}"]`)).toBeTruthy();
+    }
+  });
+
+  it.each([
+    {
+      name: 'weighted bubbles',
+      points: [
+        { x: 40, y: 55, label: 'Brand A', weight: 200, always_label: true },
+        { x: 60, y: 48, label: 'Brand B', weight: 120, always_label: true },
+        { x: 30, y: 70, label: 'Brand C', weight: 80, always_label: true },
+      ],
+    },
+    {
+      name: 'region bubbles',
+      points: [
+        { x: 22, y: 61, label: 'London', weight: 410, always_label: true },
+        { x: 28, y: 54, label: 'North', weight: 280, always_label: true },
+      ],
+    },
+    {
+      name: 'single-column sized marks',
+      points: [
+        { x: 1, y: 71, label: 'Alpha', weight: 142, always_label: true },
+        { x: 2, y: 58, label: 'Beta', weight: 116, always_label: true },
+        { x: 3, y: 42, label: 'Gamma', weight: 84, always_label: true },
+      ],
+    },
+  ])('sizes bubble marks by weight ($name)', ({ points }) => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'scatter',
+          title: 'Bubble',
+          x_label: 'X',
+          y_label: 'Y',
+          points,
+          point_size: 'weight',
+          label_points: true,
+        }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="scatter"]');
+    expect(svg?.getAttribute('data-point-size')).toBe('weight');
+    expect(container.querySelectorAll('circle').length).toBeGreaterThanOrEqual(points.length);
+  });
+
   it('shows value labels on grouped bars, lines and stacked bars, and hides them when off', () => {
     const base = {
       title: 'T',

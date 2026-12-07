@@ -219,6 +219,25 @@ export type AnalysisReportChart =
       counts?: number[];
     } & ChartAxisHints)
   | ({
+      /** One pie per banner column (Displayr clustered pie). */
+      kind: 'pie_clustered';
+      title: string;
+      pies: {
+        label: string;
+        categories: string[];
+        values: number[];
+        letters?: string[];
+        counts?: number[];
+      }[];
+    } & ChartAxisHints)
+  | ({
+      /** Spider / radar: axes around a circle, one polygon per series. */
+      kind: 'radar';
+      title: string;
+      axes: string[];
+      series: { name: string; values: number[] }[];
+    } & ChartAxisHints)
+  | ({
       kind: 'heatmap';
       title: string;
       x_label: string;

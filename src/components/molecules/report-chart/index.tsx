@@ -36,6 +36,7 @@ import {
   resolveSeriesColors,
   type ChartStylePreset,
 } from '@/lib/chart-theme';
+import { renderClusteredPieChart, renderRadarChart } from './report-chart-special';
 import './report-chart.css';
 
 export type ReportChartProps = {
@@ -2815,6 +2816,14 @@ function ChartBody({
         })}
       </svg>
     );
+  }
+
+  if (chart.kind === 'radar') {
+    return renderRadarChart(chart, baseLayout, seriesFill);
+  }
+
+  if (chart.kind === 'pie_clustered') {
+    return renderClusteredPieChart(chart, baseLayout, seriesFill);
   }
 
   if (chart.kind === 'pie' || chart.kind === 'donut') {

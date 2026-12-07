@@ -1,5 +1,6 @@
 import type { AnalysisReportChart } from './analysis-report-types';
 import { applyBannerErrorBars, applyBannerTrendLine } from './chart-banner-overlays';
+import { specialChartFromBannerSeries } from './chart-banner-special';
 import { CHART_HIGHLIGHT_ACCENT, CHART_HIGHLIGHT_MUTED } from './chart-theme';
 import { cleanPersonLabel } from './flow-columns';
 import { assignLikertSides, signDivergingValues } from './likert-diverging';
@@ -631,7 +632,12 @@ export type BannerChartKind =
   | 'funnel'
   | 'heatmap'
   | 'word_cloud'
-  | 'diverging';
+  | 'diverging'
+  | 'bubble'
+  | 'radar'
+  | 'density'
+  | 'violin'
+  | 'clustered_pie';
 
 export const BANNER_CHART_KINDS: { value: BannerChartKind; label: string }[] = [
   { value: 'bar', label: 'Bar' },
@@ -645,10 +651,15 @@ export const BANNER_CHART_KINDS: { value: BannerChartKind; label: string }[] = [
   { value: 'area_stacked_100', label: '100% area' },
   { value: 'pie', label: 'Pie' },
   { value: 'donut', label: 'Donut' },
+  { value: 'clustered_pie', label: 'Clustered pie' },
   { value: 'funnel', label: 'Funnel' },
   { value: 'heatmap', label: 'Heatmap' },
   { value: 'word_cloud', label: 'Word cloud' },
   { value: 'diverging', label: 'Diverging' },
+  { value: 'bubble', label: 'Bubble' },
+  { value: 'radar', label: 'Radar' },
+  { value: 'density', label: 'Density' },
+  { value: 'violin', label: 'Violin' },
 ];
 
 /** Chart styling that applies to any kind (Displayr Chart tab: labels, legend, sort). */
@@ -696,7 +707,9 @@ function hasAxisTitles(chart: AnalysisReportChart): chart is AxisTitledChart {
     chart.kind === 'heatmap' ||
     chart.kind === 'pie' ||
     chart.kind === 'donut' ||
-    chart.kind === 'word_cloud'
+    chart.kind === 'pie_clustered' ||
+    chart.kind === 'word_cloud' ||
+    chart.kind === 'radar'
   )
     return false;
   return 'x_label' in chart && 'y_label' in chart && 'categories' in chart;
@@ -994,6 +1007,20 @@ export function chartFromBannerSeries(
       })),
       ...(significance_note ? { significance_note } : {}),
     };
+  }
+
+  if (
+    kind === 'bubble' ||
+    kind === 'radar' ||
+    kind === 'density' ||
+    kind === 'violin' ||
+    kind === 'clustered_pie'
+  ) {
+    return specialChartFromBannerSeries(series, kind, {
+      title,
+      significanceNote: significance_note,
+      axisLabel: opts?.axisLabel,
+    });
   }
 
   if (kind === 'diverging') {

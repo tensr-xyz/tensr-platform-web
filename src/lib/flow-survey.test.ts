@@ -1609,8 +1609,17 @@ describe('chart text styling', () => {
   });
 
   it.each(shapes)('has no axis titles on pies, funnels and heatmaps ($name)', ({ series }) => {
-    for (const kind of ['pie', 'donut', 'funnel', 'heatmap', 'word_cloud'] as const) {
+    for (const kind of [
+      'pie',
+      'donut',
+      'funnel',
+      'heatmap',
+      'word_cloud',
+      'radar',
+      'clustered_pie',
+    ] as const) {
       const base = chartFromBannerSeries(series, kind, { title: 'Original' });
+      if (!base) continue; // radar / clustered pie need enough answers and groups
       expect(chartAxisTitles(base)).toBeNull();
       const styled = styleBannerChart(base, { title: 'New', answersTitle: 'x', valuesTitle: 'y' });
       expect((styled as { title: string }).title).toBe('New');

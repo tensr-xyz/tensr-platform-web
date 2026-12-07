@@ -51,8 +51,19 @@ const KIND_PATH: Record<BannerChartKind, string> = {
   word_cloud: 'M2 4h4M7 3h5M3 7h3M8 8h4M2 11h5M9 11h3',
   pie: 'M7 2a5 5 0 1 1 0 10A5 5 0 0 1 7 2zm0 0v5l4 2',
   donut: 'M7 2a5 5 0 1 1 0 10A5 5 0 0 1 7 2zm0 2.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
+  // Two small pies side by side (clustered pie).
+  clustered_pie:
+    'M4 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zm6 2a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z',
   // Center line with bars left and right (Paper TEN-146 diverging Likert).
   diverging: 'M7 1v12M2 4h4M2 7h4M2 10h4M8 4h4M8 7h4M8 10h4',
+  // Sized circles for bubble.
+  bubble: 'M4 7a2.5 2.5 0 1 1 0.01 0M10 5a1.8 1.8 0 1 1 0.01 0M9 10a1.2 1.2 0 1 1 0.01 0',
+  // Spider web for radar.
+  radar: 'M7 2l4 3.2-1.5 4.8H4.5L3 5.2 7 2zm0 2v5M4.2 5.5l5.6 3.2M9.8 5.5L4.2 8.7',
+  // Smooth density curve.
+  density: 'M2 11c1-4 2-7 3.5-7S8 9 9 7s1.5-4 3-4 1.5 4 2 8',
+  // Violin outline.
+  violin: 'M7 2c2 2 3 4 3 5.5S9 10 7 12C5 10 4 9 4 7.5S5 4 7 2z',
 };
 
 const FILL_KINDS = new Set<BannerChartKind>([
@@ -60,9 +71,12 @@ const FILL_KINDS = new Set<BannerChartKind>([
   'area_stacked',
   'pie',
   'donut',
+  'clustered_pie',
   'stacked',
   'stacked_100',
   'heatmap',
+  'bubble',
+  'violin',
 ]);
 
 type PaletteMode = 'default' | 'colourblind' | 'custom';
