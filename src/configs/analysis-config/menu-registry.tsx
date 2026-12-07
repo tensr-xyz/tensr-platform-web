@@ -159,6 +159,8 @@ const DIALOG_MENU: Record<string, AnalysisComponent> = {
   'Bump Chart': chartMenuItem('Bump Chart'),
   Stream: chartMenuItem('Stream'),
   Venn: chartMenuItem('Venn'),
+  Palm: chartMenuItem('Palm'),
+  'Parallel Coordinates': chartMenuItem('Parallel Coordinates'),
   'Labelled Scatter': chartMenuItem('Labelled Scatter'),
   'Labelled Bubble': chartMenuItem('Labelled Bubble'),
 };

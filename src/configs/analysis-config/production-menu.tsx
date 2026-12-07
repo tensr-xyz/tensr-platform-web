@@ -178,6 +178,8 @@ export const PRODUCTION_MENU_ITEMS: MenuItems = {
         'Bump Chart',
         'Stream',
         'Venn',
+        'Palm',
+        'Parallel Coordinates',
         'Labelled Scatter',
         'Labelled Bubble',
       ],

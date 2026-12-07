@@ -28,6 +28,8 @@ export const PALETTE_CATALOG: PaletteCatalog = {
         'Bump Chart',
         'Stream',
         'Venn',
+        'Palm',
+        'Parallel Coordinates',
         'Labelled Scatter',
         'Labelled Bubble',
       ],

@@ -1,0 +1,25 @@
+.chart-builder-attributes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 160px;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--border, #e7e6e1);
+  border-radius: 8px;
+  background: var(--color-well, #f6f6f3);
+}
+
+.chart-builder-attributes__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--foreground, #1b1c1a);
+}
+
+.chart-builder-attributes__hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted-foreground, #6a6b66);
+}

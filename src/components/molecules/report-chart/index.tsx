@@ -37,6 +37,7 @@ import {
   type ChartStylePreset,
 } from '@/lib/chart-theme';
 import { renderMapChart } from './report-chart-map';
+import { renderPalmChart, renderParallelChart } from './report-chart-palm';
 import { renderClusteredPieChart, renderRadarChart } from './report-chart-special';
 import { renderGaugeChart, renderNumberTileChart } from './report-chart-tiles';
 import './report-chart.css';
@@ -2948,6 +2949,14 @@ function ChartBody({
 
   if (chart.kind === 'radar') {
     return renderRadarChart(chart, baseLayout, seriesFill);
+  }
+
+  if (chart.kind === 'palm') {
+    return renderPalmChart(chart, baseLayout, seriesFill);
+  }
+
+  if (chart.kind === 'parallel') {
+    return renderParallelChart(chart, baseLayout, seriesFill);
   }
 
   if (chart.kind === 'number_tile') {

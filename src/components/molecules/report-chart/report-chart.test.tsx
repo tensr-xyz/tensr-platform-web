@@ -259,6 +259,109 @@ describe('ReportChart palette kinds', () => {
       .forEach(path => expect(path.getAttribute('d')).not.toContain('NaN'));
   });
 
+  it.each([
+    {
+      name: 'three brands three attributes',
+      attributes: ['Price', 'Quality', 'Service'],
+      trees: [
+        { name: 'Octavia', stem: 7, values: [8, 7, 6] },
+        { name: 'Ovo', stem: 6, values: [4, 8, 6] },
+        { name: 'E.ON', stem: 5, values: [7, 3, 5] },
+      ],
+    },
+    {
+      name: 'two attributes only',
+      attributes: ['Fresh', 'Staff'],
+      trees: [
+        { name: 'North', stem: 5, values: [4, 6] },
+        { name: 'South', stem: 3, values: [2, 4] },
+      ],
+    },
+    {
+      name: 'single tall palm',
+      attributes: ['A', 'B', 'C', 'D'],
+      trees: [{ name: 'Solo', stem: 9, values: [9, 8, 7, 6] }],
+    },
+  ])('draws a palm chart with $name', ({ attributes, trees }) => {
+    const { container } = render(
+      <ReportChart
+        chart={{ kind: 'palm', title: 'Palms', attributes, trees }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="palm"]')!;
+    expect(svg).toBeTruthy();
+    expect(svg.getAttribute('data-palm-trees')).toBe(String(trees.length));
+    expect(svg.getAttribute('data-palm-attributes')).toBe(String(attributes.length));
+    expect(svg.querySelectorAll('[data-palm-tree]').length).toBe(trees.length);
+    expect(svg.querySelectorAll('[data-palm-frond]').length).toBe(trees.length * attributes.length);
+  });
+
+  it('draws a title only for an empty palm chart', () => {
+    const { container } = render(
+      <ReportChart
+        chart={{ kind: 'palm', title: 'No rows', attributes: ['A', 'B'], trees: [] }}
+        density="compact"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="palm"]')!;
+    expect(svg.querySelectorAll('[data-palm-tree]').length).toBe(0);
+  });
+
+  it.each([
+    {
+      name: 'three series',
+      attributes: ['Price', 'Quality', 'Service'],
+      series: [
+        { name: 'Octavia', values: [8, 7, 6] },
+        { name: 'Ovo', values: [4, 8, 6] },
+        { name: 'E.ON', values: [7, 3, 5] },
+      ],
+    },
+    {
+      name: 'two axes',
+      attributes: ['Fresh', 'Staff'],
+      series: [
+        { name: 'North', values: [4, 6] },
+        { name: 'South', values: [2, 4] },
+      ],
+    },
+    {
+      name: 'wide attributes',
+      attributes: ['A', 'B', 'C', 'D', 'E'],
+      series: [{ name: 'Solo', values: [1, 2, 3, 4, 5] }],
+    },
+  ])('draws a parallel chart with $name', ({ attributes, series }) => {
+    const axes = attributes.map((label, index) => ({
+      label,
+      min: 0,
+      max: Math.max(...series.map(item => item.values[index] ?? 0), 1),
+    }));
+    const { container } = render(
+      <ReportChart
+        chart={{ kind: 'parallel', title: 'Parallel', attributes, axes, series }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="parallel"]')!;
+    expect(svg).toBeTruthy();
+    expect(svg.getAttribute('data-parallel-series')).toBe(String(series.length));
+    expect(svg.getAttribute('data-parallel-axes')).toBe(String(attributes.length));
+    expect(svg.querySelectorAll('[data-parallel-series]').length).toBe(series.length);
+    expect(svg.querySelectorAll('[data-parallel-axis]').length).toBe(attributes.length);
+  });
+
+  it('draws a title only for an empty parallel chart', () => {
+    const { container } = render(
+      <ReportChart
+        chart={{ kind: 'parallel', title: 'No rows', attributes: ['A', 'B'], axes: [], series: [] }}
+        density="compact"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="parallel"]')!;
+    expect(svg.querySelectorAll('[data-parallel-series]').length).toBe(0);
+  });
+
   it('draws a title only for an empty stream chart', () => {
     const { container } = render(
       <ReportChart

@@ -214,6 +214,8 @@ describe('agent chart from dataset', () => {
       'bump',
       'stream',
       'venn',
+      'palm',
+      'parallel',
       'labelled_scatter',
       'labelled_bubble',
     ]);

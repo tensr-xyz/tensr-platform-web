@@ -12,10 +12,16 @@ describe('chart builder columns', () => {
     ['venn', 'First yes/no column', 'Second yes/no column'],
     ['bump', 'Period (time)', 'Item to rank'],
     ['stream', 'Period (time)', 'Item shown as a band'],
+    ['palm', 'Brand / case', 'First attribute'],
+    ['parallel', 'Brand / case', 'First attribute'],
     ['bar', 'X axis', 'Y axis'],
   ] as const)('names the %s columns by what they mean', (kind, x, y) => {
     expect(chartColumnRoles(kind)).toMatchObject({ x, y });
     expect(chartColumnRoles(kind).label).toBeUndefined();
+  });
+
+  it.each(['palm', 'parallel'] as const)('asks %s for more attribute columns', kind => {
+    expect(chartColumnRoles(kind).attributes).toBe('More attributes');
   });
 
   it.each(['labelled_scatter', 'labelled_bubble'] as const)('asks %s for a label column', kind => {
@@ -30,7 +36,14 @@ describe('chart builder columns', () => {
   });
 
   it('has no client copy of charts the server draws', () => {
-    for (const kind of ['bump', 'venn', 'labelled_scatter', 'labelled_bubble'] as const) {
+    for (const kind of [
+      'bump',
+      'venn',
+      'palm',
+      'parallel',
+      'labelled_scatter',
+      'labelled_bubble',
+    ] as const) {
       expect(isServerOnlyChartKind(kind)).toBe(true);
       expect(
         buildChartFromDataset('', [{ id: 'a', header: 'A' }], [{ a: 1 }], null, {
@@ -56,5 +69,19 @@ describe('chart builder columns', () => {
       label_column: 'brand',
     });
     expect(chartBuilderParameters(base)).not.toHaveProperty('label_column');
+  });
+
+  it('keeps attribute columns in the parameters for palm and parallel', () => {
+    expect(
+      chartBuilderParameters({
+        kind: 'palm',
+        x: 'brand',
+        y: 'price',
+        weightColumn: null,
+        errorBars: 'none',
+        attributeColumns: ['quality', 'service'],
+        filters: [],
+      })
+    ).toMatchObject({ attribute_columns: ['quality', 'service'] });
   });
 });

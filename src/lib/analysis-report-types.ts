@@ -377,6 +377,21 @@ export type AnalysisReportChart =
       sets: { label: string; value: number; cx: number; cy: number; r: number }[];
       regions: { only_a: number; both: number; only_b: number; neither: number };
     } & ChartAxisHints)
+  | ({
+      /** One palm per case: stem = mean of attributes, fronds = each attribute. */
+      kind: 'palm';
+      title: string;
+      attributes: string[];
+      trees: { name: string; stem: number; values: number[] }[];
+    } & ChartAxisHints)
+  | ({
+      /** One polyline per case across attribute axes. */
+      kind: 'parallel';
+      title: string;
+      attributes: string[];
+      axes: { label: string; min: number; max: number }[];
+      series: { name: string; values: number[] }[];
+    } & ChartAxisHints)
   | {
       kind: 'path_diagram';
       title: string;

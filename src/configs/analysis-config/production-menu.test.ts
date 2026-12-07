@@ -148,6 +148,8 @@ describe('production menu false-door sweep', () => {
     expect(names).toContain('Bump Chart');
     expect(names).toContain('Stream');
     expect(names).toContain('Venn');
+    expect(names).toContain('Palm');
+    expect(names).toContain('Parallel Coordinates');
     expect(names).toContain('Labelled Scatter');
     expect(names).toContain('Labelled Bubble');
     expect(names).not.toContain('Moses Test');
