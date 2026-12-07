@@ -10,6 +10,7 @@ import {
   standoutBaseHeading,
   standoutMetaLine,
   standoutRankedRows,
+  standoutUsesAverageNoun,
   formatStandoutIndexMultiple,
   formatStandoutShare,
 } from './standout-stats-panel';
@@ -20,6 +21,18 @@ describe('formatStandoutIndexPhrase', () => {
   it('formats Paper 14a multiples with ×', () => {
     expect(formatStandoutIndexPhrase(267)).toBe('2.7× the average');
     expect(formatStandoutIndexPhrase(200)).toBe('2× the average');
+  });
+
+  it('TEN-269 C3: names a comparison group; file/rest stay the average', () => {
+    expect(formatStandoutIndexPhrase(710, 'French adults')).toBe('7.1× French adults');
+    expect(formatStandoutIndexPhrase(200, 'German adults')).toBe('2× German adults');
+    expect(formatStandoutIndexPhrase(267, 'people in Chile')).toBe('2.7× people in Chile');
+    expect(formatStandoutIndexPhrase(710, 'everyone in the file')).toBe('7.1× the average');
+    expect(formatStandoutIndexPhrase(200, 'all respondents')).toBe('2× the average');
+    expect(formatStandoutIndexPhrase(267, 'rest of the sample')).toBe('2.7× the average');
+    expect(standoutUsesAverageNoun('French adults')).toBe(false);
+    expect(standoutUsesAverageNoun('everyone in the file')).toBe(true);
+    expect(standoutUsesAverageNoun('everyone else')).toBe(true);
   });
 });
 
