@@ -178,8 +178,10 @@ import {
   fitPageWidth,
   floatingToolbarPlacement,
   SAVED_TABLE_DRAG_TYPE,
+  PINNED_OUTPUT_DRAG_TYPE,
   filterSavedTables,
   frameAtDrop,
+  pinnedOutputOptions,
   movePage,
   normalizeImageAddress,
   nudgeDistance,
@@ -1683,7 +1685,12 @@ export function ReportEditor({
   const [actionMenu, setActionMenu] = useState<{ x: number; y: number } | null>(null);
   const [imageOpen, setImageOpen] = useState(false);
   const [tableQuery, setTableQuery] = useState('');
-  const [draggingTable, setDraggingTable] = useState<{ id: string; label: string } | null>(null);
+  const [pinQuery, setPinQuery] = useState('');
+  const [draggingTray, setDraggingTray] = useState<{
+    kind: 'saved_table' | 'pinned_output';
+    id: string;
+    label: string;
+  } | null>(null);
   const [dropOver, setDropOver] = useState(false);
   const [imageDraft, setImageDraft] = useState('');
   const [imageError, setImageError] = useState('');
@@ -2071,6 +2078,7 @@ export function ReportEditor({
   );
   const tableList = useDatasetTableList(datasetId, { acrossVersions: true });
   const sourceOptions = useMemo(() => savedTableOptions(tableList.data?.specs), [tableList.data]);
+  const pinOptions = useMemo(() => pinnedOutputOptions(pins), [pins]);
   const selectedLive = selected?.kind === 'text' ? objectBinding(selected) : null;
   const pageTables = useMemo(
     () => (page?.objects || []).filter(obj => obj.kind === 'table'),
@@ -2238,8 +2246,55 @@ export function ReportEditor({
     }
   };
 
+  /** Add a pinned analysis output (no saved table) to the page at a drop point. */
+  const addPinnedOutput = (
+    pin: { id: string; runId: string },
+    point?: { x: number; y: number }
+  ) => {
+    if (!page || !pin.runId) return;
+    const size = { w: 0.84, h: 0.52 };
+    const before = new Set(page.objects.map(obj => obj.id));
+    const next = insertTable(document, page.id, {
+      runId: pin.runId,
+      pinId: pin.id,
+      frame: point ? frameAtDrop(point, size) : { x: 0.08, y: 0.28, ...size },
+      tableStyle: { preset: 'default' },
+    });
+    const pageAfter = next.pages.find(item => item.id === page.id);
+    const created =
+      pageAfter?.objects.find(obj => !before.has(obj.id)) ||
+      pageAfter?.objects.find(
+        obj =>
+          (obj.kind === 'table' || obj.kind === 'chart') &&
+          String(obj.runId || '').trim() === String(pin.runId).trim()
+      );
+    commit(next);
+    if (created) {
+      setSelectedId(created.id);
+      setEditCells(false);
+      setSelectedRowIds([]);
+    }
+  };
+
   const draggedSpecId = (event: ReactDragEvent<HTMLElement>): string =>
-    event.dataTransfer?.getData(SAVED_TABLE_DRAG_TYPE) || draggingTable?.id || '';
+    event.dataTransfer?.getData(SAVED_TABLE_DRAG_TYPE) ||
+    (draggingTray?.kind === 'saved_table' ? draggingTray.id : '') ||
+    '';
+
+  const draggedPinnedOutput = (
+    event: ReactDragEvent<HTMLElement>
+  ): { id: string; runId: string } | null => {
+    const raw =
+      event.dataTransfer?.getData(PINNED_OUTPUT_DRAG_TYPE) ||
+      (draggingTray?.kind === 'pinned_output' ? draggingTray.id : '');
+    if (!raw) return null;
+    const pin = pinOptions.find(option => option.id === raw || option.runId === raw);
+    if (pin) return { id: pin.id, runId: pin.runId };
+    // Payload may be "pinId|runId" when the tray list has not refreshed yet.
+    const [id, runId] = String(raw).split('|');
+    if (runId) return { id: id || `pin-${runId}`, runId };
+    return null;
+  };
 
   const preferredTable = (): ReportObject | null => {
     if (selectedTable) return selectedTable;
@@ -3887,10 +3942,14 @@ export function ReportEditor({
                 aria-label={page?.title || 'Page'}
                 ref={pageRef}
                 data-snap={snapOn}
-                data-drop={dropOver && draggingTable ? 'true' : undefined}
+                data-drop={dropOver && draggingTray ? 'true' : undefined}
                 onDragOver={event => {
-                  if (!draggingTable && !event.dataTransfer?.types?.includes(SAVED_TABLE_DRAG_TYPE))
-                    return;
+                  const types = event.dataTransfer?.types || [];
+                  const fromTray =
+                    draggingTray ||
+                    types.includes(SAVED_TABLE_DRAG_TYPE) ||
+                    types.includes(PINNED_OUTPUT_DRAG_TYPE);
+                  if (!fromTray) return;
                   event.preventDefault();
                   event.dataTransfer.dropEffect = 'copy';
                   if (!dropOver) setDropOver(true);
@@ -3902,20 +3961,27 @@ export function ReportEditor({
                 }}
                 onDrop={event => {
                   const specId = draggedSpecId(event);
+                  const pin = draggedPinnedOutput(event);
                   setDropOver(false);
-                  setDraggingTable(null);
-                  if (!specId || !pageRef.current) return;
-                  event.preventDefault();
+                  setDraggingTray(null);
+                  if (!pageRef.current) return;
                   const rect = pageRef.current.getBoundingClientRect();
-                  addSavedTable(
-                    specId,
+                  const point =
                     rect.width && rect.height
                       ? {
                           x: (event.clientX - rect.left) / rect.width,
                           y: (event.clientY - rect.top) / rect.height,
                         }
-                      : undefined
-                  );
+                      : undefined;
+                  if (specId) {
+                    event.preventDefault();
+                    addSavedTable(specId, point);
+                    return;
+                  }
+                  if (pin) {
+                    event.preventDefault();
+                    addPinnedOutput(pin, point);
+                  }
                 }}
                 style={{
                   fontFamily: cssFontStack(document.theme.fontFamily),
@@ -4075,9 +4141,9 @@ export function ReportEditor({
                     </Button>
                   </div>
                 ) : null}
-                {dropOver && draggingTable ? (
+                {dropOver && draggingTray ? (
                   <span className="report-editor-drop-note" data-testid="report-editor-drop-note">
-                    Drop to add {draggingTable.label}
+                    Drop to add {draggingTray.label}
                   </span>
                 ) : null}
                 {guides.map(guide => (
@@ -5059,10 +5125,14 @@ export function ReportEditor({
                           event.dataTransfer.setData(SAVED_TABLE_DRAG_TYPE, option.value);
                           event.dataTransfer.setData('text/plain', option.label);
                           event.dataTransfer.effectAllowed = 'copy';
-                          setDraggingTable({ id: option.value, label: option.label });
+                          setDraggingTray({
+                            kind: 'saved_table',
+                            id: option.value,
+                            label: option.label,
+                          });
                         }}
                         onDragEnd={() => {
-                          setDraggingTable(null);
+                          setDraggingTray(null);
                           setDropOver(false);
                         }}
                       >
@@ -5086,6 +5156,66 @@ export function ReportEditor({
               ) : (
                 <p className="flow-muted">
                   No saved tables yet. Save one in Tables and it appears here.
+                </p>
+              )}
+              <div className="report-editor-divider" />
+              <h3>Pinned outputs</h3>
+              <p className="flow-muted">Drag a chat output onto the slide, or press Add.</p>
+              {pinOptions.length ? (
+                <>
+                  <Input
+                    value={pinQuery}
+                    aria-label="Find an output"
+                    placeholder="Find an output"
+                    onChange={event => setPinQuery(event.target.value)}
+                  />
+                  <div className="report-editor-tray" role="list" aria-label="Pinned outputs">
+                    {filterSavedTables(pinOptions, pinQuery).map(option => (
+                      <div
+                        key={option.id}
+                        role="listitem"
+                        className="report-editor-tray-item"
+                        draggable
+                        data-testid="pinned-output-item"
+                        data-run-id={option.runId}
+                        onDragStart={event => {
+                          event.dataTransfer.setData(
+                            PINNED_OUTPUT_DRAG_TYPE,
+                            `${option.id}|${option.runId}`
+                          );
+                          event.dataTransfer.setData('text/plain', option.label);
+                          event.dataTransfer.effectAllowed = 'copy';
+                          setDraggingTray({
+                            kind: 'pinned_output',
+                            id: option.id,
+                            label: option.label,
+                          });
+                        }}
+                        onDragEnd={() => {
+                          setDraggingTray(null);
+                          setDropOver(false);
+                        }}
+                      >
+                        <span className="report-editor-tray-name">⋮⋮ {option.label}</span>
+                        <Button
+                          type="button"
+                          className="report-editor-tray-add"
+                          aria-label={`Add ${option.label} to this slide`}
+                          disabled={!page}
+                          onClick={() => addPinnedOutput({ id: option.id, runId: option.runId })}
+                        >
+                          Add
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                  {!filterSavedTables(pinOptions, pinQuery).length ? (
+                    <p className="flow-muted">No pinned output matches that.</p>
+                  ) : null}
+                </>
+              ) : (
+                <p className="flow-muted">
+                  No pinned outputs yet. Add one from Outputs and it appears here.
                 </p>
               )}
               <div className="report-editor-divider" />

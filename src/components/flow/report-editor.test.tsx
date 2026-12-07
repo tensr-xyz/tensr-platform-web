@@ -1260,6 +1260,124 @@ describe('ReportEditor formatting', () => {
       if (!names.length) expect(screen.getByText(/No saved table matches/)).toBeTruthy();
     });
 
+    const pinFixtures = [
+      {
+        id: 'pin-aware',
+        runId: 'run-aware',
+        headline: 'Under-35s lead on awareness',
+      },
+      {
+        id: 'pin-brand',
+        runId: 'run-brand',
+        headline: 'Brand use by region',
+      },
+      {
+        id: 'pin-drivers',
+        runId: 'run-drivers',
+        title: 'Consideration drivers',
+      },
+      {
+        id: 'pin-table',
+        runId: 'table:spec-live',
+        headline: 'Already a saved table',
+      },
+    ];
+
+    async function readyWithPins() {
+      renderEditor(<ReportEditor datasetId="ds-1" pins={pinFixtures} />);
+      expect(await screen.findByRole('toolbar', { name: 'Report formatting' })).toBeTruthy();
+      return screen.getByLabelText('Finding') as HTMLElement;
+    }
+
+    it.each([
+      ['Under-35s lead on awareness', 0.25, 0.4],
+      ['Brand use by region', 0.7, 0.7],
+      ['Consideration drivers', 0.5, 0.5],
+    ])('drops pinned output %s onto the slide at the drop point', async (name, fx, fy) => {
+      const page = await readyWithPins();
+      stubPageBox(page);
+      const before = page.querySelectorAll('.report-editor-object').length;
+      const items = await screen.findAllByTestId('pinned-output-item');
+      const item = items.find(el => el.textContent?.includes(name)) as HTMLElement;
+      expect(item).toBeTruthy();
+      expect(screen.queryByText('Already a saved table')).toBeNull();
+      const dt = dataTransfer();
+      fireEvent.dragStart(item, { dataTransfer: dt });
+      fireEvent.dragOver(page, { dataTransfer: dt, clientX: fx * 1000, clientY: fy * 500 });
+      expect(screen.getByTestId('report-editor-drop-note').textContent).toContain(name);
+      const drop = createEvent.drop(page, { dataTransfer: dt });
+      Object.defineProperty(drop, 'clientX', { value: fx * 1000 });
+      Object.defineProperty(drop, 'clientY', { value: fy * 500 });
+      fireEvent(page, drop);
+      await waitFor(() =>
+        expect(page.querySelectorAll('.report-editor-object').length).toBe(before + 1)
+      );
+      const runId = item.getAttribute('data-run-id');
+      await waitFor(() => {
+        const put = mockedFlowJson.mock.calls.find(
+          call => String(call[0]).includes('/report/document') && call[1]?.method === 'PUT'
+        );
+        const body = JSON.parse(String(put?.[1]?.body || '{}'));
+        const objects = body.document?.pages?.[0]?.objects || [];
+        const placed = objects.find(
+          (obj: { run_id?: string; runId?: string; kind?: string; table_spec_id?: string }) =>
+            (obj.kind === 'table' || obj.kind === 'chart') &&
+            (obj.run_id === runId || obj.runId === runId)
+        );
+        expect(placed).toBeTruthy();
+        expect(placed.table_spec_id || null).toBeFalsy();
+      });
+    });
+
+    it.each([
+      ['Add Under-35s lead on awareness to this slide', 'run-aware'],
+      ['Add Brand use by region to this slide', 'run-brand'],
+      ['Add Consideration drivers to this slide', 'run-drivers'],
+    ])('adds a pinned output with its Add button: %s', async (label, runId) => {
+      const page = await readyWithPins();
+      const before = page.querySelectorAll('.report-editor-object').length;
+      fireEvent.click(await screen.findByRole('button', { name: label }));
+      await waitFor(() =>
+        expect(page.querySelectorAll('.report-editor-object').length).toBe(before + 1)
+      );
+      await waitFor(() => {
+        const put = mockedFlowJson.mock.calls.find(
+          call => String(call[0]).includes('/report/document') && call[1]?.method === 'PUT'
+        );
+        const body = JSON.parse(String(put?.[1]?.body || '{}'));
+        const objects = body.document?.pages?.[0]?.objects || [];
+        expect(
+          objects.some(
+            (obj: { run_id?: string; runId?: string }) =>
+              obj.run_id === runId || obj.runId === runId
+          )
+        ).toBe(true);
+      });
+    });
+
+    it.each([
+      ['lead', ['Under-35s lead on awareness']],
+      ['REGION brand', ['Brand use by region']],
+      ['drivers consideration', ['Consideration drivers']],
+      ['zzz', []],
+    ])('finds pinned outputs by "%s"', async (query, names) => {
+      await readyWithPins();
+      await screen.findAllByTestId('pinned-output-item');
+      fireEvent.change(screen.getByLabelText('Find an output'), { target: { value: query } });
+      const shown = screen.queryAllByTestId('pinned-output-item').map(el => el.textContent || '');
+      expect(shown.length).toBe(names.length);
+      names.forEach(name => expect(shown.some(text => text.includes(name))).toBe(true));
+      if (!names.length) expect(screen.getByText(/No pinned output matches/)).toBeTruthy();
+    });
+
+    it('says so when there are no pinned outputs yet', async () => {
+      await ready();
+      expect(
+        screen.getByText(/No pinned outputs yet. Add one from Outputs and it appears here./)
+      ).toBeTruthy();
+      expect(screen.queryByTestId('pinned-output-item')).toBeNull();
+    });
+
     it('zooms in steps, fits, toggles snap and full screen', async () => {
       const page = await ready();
       const zoomBar = screen.getByRole('group', { name: 'Zoom' });
