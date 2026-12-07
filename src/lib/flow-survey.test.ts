@@ -524,6 +524,124 @@ describe('flow survey grid', () => {
     });
   });
 
+  it.each([
+    {
+      name: 'satisfaction answers under Total',
+      banner_columns: [{ id: 'total', label: 'Total' }],
+      rows: [
+        {
+          id: 'sat',
+          label: 'Satisfied',
+          kind: 'value',
+          cells: [{ banner_id: 'total', percent: 45.2, unweighted_n: 91 }],
+        },
+        {
+          id: 'neu',
+          label: 'Neutral',
+          kind: 'value',
+          cells: [{ banner_id: 'total', percent: 30, unweighted_n: 60 }],
+        },
+        {
+          id: 'dis',
+          label: 'Dissatisfied',
+          kind: 'value',
+          cells: [{ banner_id: 'total', percent: 24.8, unweighted_n: 49 }],
+        },
+      ],
+      pieCategories: ['Satisfied', 'Neutral', 'Dissatisfied'],
+      pieValues: [45.2, 30, 24.8],
+      pieCounts: [91, 60, 49],
+      funnelStages: ['Satisfied', 'Neutral', 'Dissatisfied'],
+    },
+    {
+      name: 'visit frequency under a named column',
+      banner_columns: [{ id: 'aud', label: 'region=North' }],
+      rows: [
+        {
+          id: 'w',
+          label: 'Weekly',
+          kind: 'value',
+          cells: [{ banner_id: 'aud', percent: 12.5, unweighted_n: 25 }],
+        },
+        {
+          id: 'm',
+          label: 'Monthly',
+          kind: 'value',
+          cells: [{ banner_id: 'aud', percent: 37.5, weighted_n: 75.2 }],
+        },
+        {
+          id: 'r',
+          label: 'Rarely',
+          kind: 'value',
+          cells: [{ banner_id: 'aud', percent: 50, unweighted_n: 100 }],
+        },
+      ],
+      pieCategories: ['Weekly', 'Monthly', 'Rarely'],
+      pieValues: [12.5, 37.5, 50],
+      pieCounts: [25, 75.2, 100],
+      funnelStages: ['Weekly', 'Monthly', 'Rarely'],
+    },
+    {
+      name: 'single stub row pie of banner columns',
+      banner_columns: [
+        { id: 'east', label: 'region=East' },
+        { id: 'west', label: 'region=West' },
+      ],
+      rows: [
+        {
+          id: 'yes',
+          label: 'Yes',
+          kind: 'value',
+          cells: [
+            { banner_id: 'east', percent: 71.1, unweighted_n: 1422 },
+            { banner_id: 'west', percent: 18.9, unweighted_n: 378 },
+          ],
+        },
+      ],
+      pieCategories: ['East', 'West'],
+      pieValues: [71.1, 18.9],
+      pieCounts: [1422, 378],
+      funnelStages: ['East', 'West'],
+      singleRowPie: true,
+    },
+  ])(
+    'carries cell counts onto pie, donut and funnel charts ($name)',
+    ({ banner_columns, rows, pieCategories, pieValues, pieCounts, funnelStages, singleRowPie }) => {
+      const book = { banner_columns, rows };
+      const series = chartSeriesFromBook(book);
+      expect(series.flatMap(row => row.values.map(cell => cell.n))).toEqual(
+        expect.arrayContaining(pieCounts)
+      );
+
+      const pieSource = singleRowPie ? [series[0]!] : series;
+      for (const kind of ['pie', 'donut'] as const) {
+        const chart = chartFromBannerSeries(pieSource, kind);
+        expect(chart).toMatchObject({
+          kind,
+          categories: pieCategories,
+          values: pieValues,
+          counts: pieCounts,
+        });
+      }
+
+      const funnel = chartFromBannerSeries(pieSource, 'funnel');
+      expect(funnel).toMatchObject({
+        kind: 'funnel',
+        stages: funnelStages,
+        values: pieValues,
+        counts: pieCounts,
+      });
+
+      const sorted = styleBannerChart(chartFromBannerSeries(pieSource, 'pie'), { sort: 'desc' });
+      if (!sorted || sorted.kind !== 'pie') throw new Error('expected pie');
+      const order = [...pieValues]
+        .map((value, index) => ({ value, index }))
+        .sort((a, b) => b.value - a.value)
+        .map(item => item.index);
+      expect(sorted.counts).toEqual(order.map(index => pieCounts[index]));
+    }
+  );
+
   it('carries the same column letters onto bar, stacked, horizontal, line, area, pie and donut charts', () => {
     const book = {
       significance_display: 'letters',

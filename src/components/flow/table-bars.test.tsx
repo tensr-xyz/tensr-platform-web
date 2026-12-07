@@ -354,6 +354,9 @@ describe('TableBars hover text on slices, stages and long labels', () => {
       node => node.textContent || ''
     );
 
+  const withCounts = (rows: [string, number, number][], column = 'Total'): BannerChartSeries[] =>
+    rows.map(([label, value, n]) => ({ label, values: [{ name: column, value, n }] }));
+
   it.each([
     [
       'Pie',
@@ -385,6 +388,45 @@ describe('TableBars hover text on slices, stages and long labels', () => {
     const found = tips(container);
     for (const [label, value] of rows) {
       expect(found).toContain(`${label}: ${value}%`);
+    }
+  });
+
+  it.each([
+    [
+      'Pie',
+      [
+        ['Satisfied', 45.2, 91],
+        ['Neutral', 30, 60],
+        ['Dissatisfied', 24.8, 49],
+      ] as [string, number, number][],
+    ],
+    [
+      'Donut',
+      [
+        ['Weekly', 12.5, 25],
+        ['Monthly', 37.5, 75],
+        ['Rarely', 50, 100],
+      ] as [string, number, number][],
+    ],
+    [
+      'Pie',
+      [
+        ['Brand A', 71.1, 1422],
+        ['Brand B', 18.9, 378],
+      ] as [string, number, number][],
+      'Audience',
+    ],
+  ])('shows label, percent and n on every %s slice hover', (kind, rows, column = 'Total') => {
+    const { container } = render(<TableBars series={withCounts(rows, column)} />);
+    pick(kind);
+    const found = tips(container);
+    for (const [label, value, n] of rows) {
+      const pct =
+        Math.abs(value - Math.round(value)) < 0.05
+          ? `${Math.round(value)}%`
+          : `${value.toFixed(1)}%`;
+      const expected = `${label}: ${pct} · n ${n.toLocaleString('en-GB')}`;
+      expect(found).toContain(expected);
     }
   });
 
@@ -427,6 +469,44 @@ describe('TableBars hover text on slices, stages and long labels', () => {
       ).toBe(true);
     }
   );
+
+  it.each([
+    [
+      [
+        ['Aware', 80, 400],
+        ['Consider', 50, 250],
+        ['Buy', 20, 100],
+      ] as [string, number, number][],
+      ['Consider', '62.5%'],
+    ],
+    [
+      [
+        ['Opened', 100, 1000],
+        ['Clicked', 40, 400],
+      ] as [string, number, number][],
+      ['Clicked', '40%'],
+    ],
+    [
+      [
+        ['Stage A', 90, 9],
+        ['Stage B', 45, 4],
+        ['Stage C', 15, 1],
+        ['Stage D', 5, 0],
+      ] as [string, number, number][],
+      ['Stage C', '33.3%'],
+    ],
+  ])('shows label, percent and n on every funnel stage hover', (rows, [stage, rate]) => {
+    const { container } = render(<TableBars series={withCounts(rows)} />);
+    pick('Funnel');
+    const found = tips(container);
+    for (const [label, value, n] of rows) {
+      const expected = `${label}: ${value}% · n ${n.toLocaleString('en-GB')}`;
+      expect(found.some(text => text.startsWith(expected))).toBe(true);
+    }
+    expect(
+      found.some(text => text.startsWith(`${stage}:`) && text.includes(`${rate} of the step`))
+    ).toBe(true);
+  });
 
   it.each([
     ['A very long answer label that cannot fit on the axis of a small chart'],

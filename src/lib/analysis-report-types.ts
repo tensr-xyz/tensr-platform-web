@@ -206,6 +206,8 @@ export type AnalysisReportChart =
       values: number[];
       /** Per-slice column letters from the same test as the table. */
       letters?: string[];
+      /** Per-slice cell counts (n) for hover tips. */
+      counts?: number[];
     } & ChartAxisHints)
   | ({
       kind: 'heatmap';
@@ -228,6 +230,8 @@ export type AnalysisReportChart =
       stages: string[];
       values: number[];
       letters?: string[];
+      /** Per-stage cell counts (n) for hover tips. */
+      counts?: number[];
     } & ChartAxisHints)
   | ({
       kind: 'sankey';

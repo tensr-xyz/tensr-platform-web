@@ -514,8 +514,32 @@ export function bannerFootnote(
   return parts.join(' · ');
 }
 
-export type BannerChartValue = { name: string; value: number; letter?: string };
+export type BannerChartValue = {
+  name: string;
+  value: number;
+  letter?: string;
+  /** Unweighted (or weighted fallback) cell count for hover tips. */
+  n?: number;
+};
 export type BannerChartSeries = { label: string; values: BannerChartValue[] };
+
+/** Cell count shown as "n" on chart hover; prefer unweighted, else weighted. */
+function cellHoverCount(cell: BannerCell | undefined): number | undefined {
+  if (!cell) return undefined;
+  if (typeof cell.unweighted_n === 'number' && Number.isFinite(cell.unweighted_n)) {
+    return cell.unweighted_n;
+  }
+  if (typeof cell.weighted_n === 'number' && Number.isFinite(cell.weighted_n)) {
+    return cell.weighted_n;
+  }
+  return undefined;
+}
+
+/** Parallel counts for pie / donut / funnel when any slice has an n. */
+function seriesCounts(values: { n?: number }[]): number[] | undefined {
+  if (!values.some(item => typeof item.n === 'number' && Number.isFinite(item.n))) return undefined;
+  return values.map(item => (typeof item.n === 'number' && Number.isFinite(item.n) ? item.n : 0));
+}
 
 /** Footnote for charts that draw the same column letters as the table. */
 export function chartSignificanceNote(book: Record<string, unknown> | null): string | undefined {
@@ -556,10 +580,12 @@ export function chartSeriesFromBook(book: Record<string, unknown> | null): Banne
           paired && column.letter_slot
             ? bannerHeading({ ...column, letter_slot: undefined })
             : bannerHeading(column);
+        const n = cellHoverCount(found);
         return {
           name: heading,
           value: Number.isFinite(raw) ? raw : 0,
           ...(letter ? { letter } : {}),
+          ...(n !== undefined ? { n } : {}),
         };
       }),
     }))
@@ -715,7 +741,7 @@ export function rankedHighlightCategoryLabels(series: BannerChartSeries[]): stri
   return series.map(row => row.label);
 }
 
-type PivotRow = { label: string; value: number; letter: string };
+type PivotRow = { label: string; value: number; letter: string; n?: number };
 
 /**
  * One value per answer: a single stub row spreads its banner columns; several
@@ -733,6 +759,7 @@ function pivotBannerSeries(
         label: item.name,
         value: item.value,
         letter: item.letter?.trim() || '',
+        ...(typeof item.n === 'number' && Number.isFinite(item.n) ? { n: item.n } : {}),
       })),
     };
   }
@@ -747,7 +774,12 @@ function pivotBannerSeries(
     rows: series.map(row => {
       const cell = row.values.find(item => item.name === prefer) ??
         row.values[0] ?? { name: '', value: 0 };
-      return { label: row.label, value: cell.value, letter: cell.letter?.trim() || '' };
+      return {
+        label: row.label,
+        value: cell.value,
+        letter: cell.letter?.trim() || '',
+        ...(typeof cell.n === 'number' && Number.isFinite(cell.n) ? { n: cell.n } : {}),
+      };
     }),
   };
 }
@@ -786,12 +818,14 @@ export function chartFromBannerSeries(
     const seriesName = pivot.seriesName;
     if (kind === 'funnel') {
       const letters = rows.map(row => row.letter);
+      const counts = seriesCounts(rows);
       return {
         kind: 'funnel',
         title,
         stages: rows.map(row => row.label),
         values: rows.map(row => row.value),
         ...(letters.some(Boolean) ? { letters } : {}),
+        ...(counts ? { counts } : {}),
         data_labels: true,
         ...(significance_note ? { significance_note } : {}),
       };
@@ -830,28 +864,28 @@ export function chartFromBannerSeries(
         row.values,
         row.values.map(item => item.name)
       );
+      const counts = seriesCounts(row.values);
       return {
         kind: pieKind,
         title,
         categories: row.values.map(item => item.name),
         values: row.values.map(item => item.value),
         ...(letters ? { letters } : {}),
+        ...(counts ? { counts } : {}),
         ...(significance_note ? { significance_note } : {}),
       };
     }
     const column = series[0]?.values[0]?.name;
-    const letters = series.map(row => {
-      const cell = row.values.find(item => item.name === column) ?? row.values[0];
-      return cell?.letter?.trim() || '';
-    });
+    const cells = series.map(row => row.values.find(item => item.name === column) ?? row.values[0]);
+    const letters = cells.map(cell => cell?.letter?.trim() || '');
+    const counts = seriesCounts(cells.map(cell => ({ n: cell?.n })));
     return {
       kind: pieKind,
       title,
       categories: series.map(row => row.label),
-      values: series.map(
-        row => row.values.find(item => item.name === column)?.value ?? row.values[0]?.value ?? 0
-      ),
+      values: cells.map(cell => cell?.value ?? 0),
       ...(letters.some(Boolean) ? { letters } : {}),
+      ...(counts ? { counts } : {}),
       ...(significance_note ? { significance_note } : {}),
     };
   }
@@ -1038,6 +1072,7 @@ export function styleBannerChart(
           categories: reorder(next.categories, order) ?? [],
           values: reorder(next.values, order) ?? [],
           ...(next.letters ? { letters: reorder(next.letters, order) } : {}),
+          ...(next.counts ? { counts: reorder(next.counts, order) } : {}),
         };
       }
     } else if (next.kind === 'funnel') {
@@ -1048,6 +1083,7 @@ export function styleBannerChart(
           stages: reorder(next.stages, order) ?? [],
           values: reorder(next.values, order) ?? [],
           ...(next.letters ? { letters: reorder(next.letters, order) } : {}),
+          ...(next.counts ? { counts: reorder(next.counts, order) } : {}),
         };
       }
     } else if (next.kind === 'heatmap') {

@@ -268,15 +268,25 @@ function formatPercentLabel(value: number): string {
     : `${value.toFixed(1)}%`;
 }
 
+function formatCountLabel(count: number): string {
+  if (!Number.isFinite(count)) return '';
+  return Math.round(count).toLocaleString('en-GB');
+}
+
 /** Hover text for a bar, segment or point: the answer, the column when there are several, and the value. */
 function pointTip(
   category: string | undefined,
   seriesName: string | undefined,
   value: number,
-  showSeries: boolean
+  showSeries: boolean,
+  count?: number | null
 ): string {
   const name = showSeries && seriesName ? `${category ?? ''} · ${seriesName}` : (category ?? '');
-  return `${name}: ${formatPercentLabel(value)}`;
+  const tip = `${name}: ${formatPercentLabel(value)}`;
+  if (typeof count === 'number' && Number.isFinite(count)) {
+    return `${tip} · n ${formatCountLabel(count)}`;
+  }
+  return tip;
 }
 
 /**
@@ -1550,6 +1560,8 @@ function ChartBody({
           const letter = String(chart.letters?.[i] || '').trim();
           const prev = i > 0 ? Math.max(0, chart.values[i - 1] ?? 0) : 0;
           const step = i > 0 && prev > 0 ? (v / prev) * 100 : null;
+          const count = chart.counts?.[i];
+          const baseTip = pointTip(stage, undefined, v, false, count);
           return (
             <g key={`${stage}-${i}`}>
               <rect
@@ -1564,8 +1576,8 @@ function ChartBody({
               >
                 <title>
                   {step === null
-                    ? pointTip(stage, undefined, v, false)
-                    : `${pointTip(stage, undefined, v, false)} · ${formatPercentLabel(step)} of the step before`}
+                    ? baseTip
+                    : `${baseTip} · ${formatPercentLabel(step)} of the step before`}
                 </title>
               </rect>
               <text
@@ -2452,7 +2464,9 @@ function ChartBody({
         {slices.map((slice, i) =>
           slice.d ? (
             <path key={`${slice.label}-${i}`} d={slice.d} fill={slice.fill}>
-              <title>{pointTip(slice.label, undefined, chart.values[i] ?? 0, false)}</title>
+              <title>
+                {pointTip(slice.label, undefined, chart.values[i] ?? 0, false, chart.counts?.[i])}
+              </title>
             </path>
           ) : null
         )}
