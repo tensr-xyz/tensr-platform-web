@@ -203,6 +203,7 @@ import {
   pageHasBaseLineFor,
   tableColumnShares,
 } from '@/lib/report-table-fit';
+import { registerReportDocumentFlush } from '@/lib/report-document-flush';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/rest';
 import { Segmented } from '@/components/ui/segmented';
 import { chartFromBannerBook } from '@/lib/flow-result-charts';
@@ -1829,15 +1830,24 @@ export function ReportEditor({
   }, [document, phase, reportFilterParam, liveBooksKey]);
 
   // Leaving Slides inside the save delay must not lose the last edit.
-  useEffect(
-    () => () => {
-      if (!saveTimer.current) return;
+  // Download PPTX also flushes through registerReportDocumentFlush so a click
+  // inside the 400ms window does not export the previous save.
+  useEffect(() => {
+    const flushNow = () => {
+      if (!saveTimer.current) {
+        flushSave.current?.();
+        return;
+      }
       clearTimeout(saveTimer.current);
       saveTimer.current = null;
       flushSave.current?.();
-    },
-    []
-  );
+    };
+    const unregister = registerReportDocumentFlush(flushNow);
+    return () => {
+      unregister();
+      flushNow();
+    };
+  }, []);
 
   const pinKey = pins.map(pin => pin.id || pin.runId || '').join(',');
   useEffect(() => {

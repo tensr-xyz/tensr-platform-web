@@ -1836,3 +1836,60 @@ describe('links on part of a text box', () => {
     expect(replaceRunsText(linked, '')).toEqual([]);
   });
 });
+
+describe('TEN-154: headline edit and linked table fill the layout slot', () => {
+  it.each([
+    {
+      layout: 'title_only' as const,
+      headline: 'Two thirds of readers are men',
+    },
+    {
+      layout: 'title_and_content' as const,
+      headline: 'Awareness leads in the North',
+    },
+    {
+      layout: 'title_page' as const,
+      headline: 'Q3 brand tracker',
+    },
+  ])('title-slot edit updates the page name ($layout)', ({ layout, headline }) => {
+    const doc = addPage(normalizeReportDocument({ pages: [] }), {
+      title: 'Page 1',
+      layoutId: layout,
+    });
+    const page = doc.pages[0]!;
+    const titleBox = page.objects.find(obj => obj.slotId === 'title');
+    expect(titleBox).toBeTruthy();
+    const next = setObjectText(doc, page.id, titleBox!.id, { text: headline });
+    expect(next.pages[0]?.title).toBe(headline);
+    expect(next.pages[0]?.objects.find(obj => obj.slotId === 'title')?.text).toBe(headline);
+  });
+
+  it.each([
+    { layout: 'title_only' as const, spec: 'spec-gender' },
+    { layout: 'title_and_content' as const, spec: 'spec-age' },
+    { layout: 'two_content' as const, spec: 'spec-market' },
+  ])('linking a saved table fills the empty $layout content slot', ({ layout, spec }) => {
+    const doc = addPage(normalizeReportDocument({ pages: [] }), {
+      title: 'Page 1',
+      layoutId: layout,
+    });
+    const pageId = doc.pages[0]!.id;
+    const before = doc.pages[0]!.objects.filter(
+      obj => obj.kind === 'table' || obj.kind === 'chart'
+    ).length;
+    expect(before).toBeGreaterThan(0);
+    const next = insertTable(doc, pageId, { tableSpecId: spec });
+    const content = next.pages[0]!.objects.filter(
+      obj => obj.kind === 'table' || obj.kind === 'chart'
+    );
+    // Still one content object per filled slot — never an empty "Link a saved table" sibling.
+    expect(content.some(obj => obj.kind === 'table' && obj.tableSpecId === spec)).toBe(true);
+    expect(
+      content.every(obj => obj.tableSpecId || obj.runId || obj.pinId || obj.kind === 'chart')
+    ).toBe(true);
+    const emptyTables = content.filter(
+      obj => obj.kind === 'table' && !obj.tableSpecId && !obj.runId && !obj.pinId
+    );
+    expect(emptyTables).toHaveLength(0);
+  });
+});

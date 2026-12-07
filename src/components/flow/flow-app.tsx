@@ -6742,6 +6742,7 @@ function ReportScreen({
         ...(recipe.highlightAnswer ? { highlight_answer: recipe.highlightAnswer } : {}),
         ...(recipe.competitiveSet?.length ? { competitive_set: recipe.competitiveSet } : {}),
         ...(recipe.compareTo ? { compare_to: recipe.compareTo } : {}),
+        ...(recipe.profileThemes?.length ? { profile_themes: recipe.profileThemes } : {}),
       };
       const { exportOverviewDeckAndDownload } = await import('@/lib/office-deck-job');
       const stem =
@@ -6851,6 +6852,15 @@ function ReportScreen({
       return;
     }
 
+    // Flush any Slides edit still in the save debounce so Download sees it.
+    try {
+      const { flushPendingReportDocuments } = await import('@/lib/report-document-flush');
+      await flushPendingReportDocuments();
+      // Give the PUT a moment to land before we read the stored document.
+      await new Promise<void>(resolve => setTimeout(resolve, 50));
+    } catch {
+      /* Editor may not be mounted (Overview-only download). */
+    }
     let reportDocument = reportDocumentForApi(documentFromPins(reportPins));
     try {
       const stored = await flowJson<{
