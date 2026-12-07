@@ -392,7 +392,7 @@ export function SurveyAnalysisChat({
                   <span>
                     {running
                       ? 'This can take a few minutes on a large file. You can stay on this page.'
-                      : 'Builds the data check, tables, key findings and Report pages now, then hands the open ends to chat'}
+                      : 'Builds tables, charts and open-end codes, then a Report you can edit and export'}
                   </span>
                 </div>
               </>
