@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import {
   ANSWERS_FILE_ACCEPT,
   attachAnswersToDataset,
@@ -125,7 +126,7 @@ export function AttachAnswersDialog({
             <span className="attach-answers-ready-tag">Ready</span>
           </div>
         ) : (
-          <button
+          <Button
             type="button"
             className="attach-answers-drop"
             onClick={() => inputRef.current?.click()}
@@ -142,10 +143,10 @@ export function AttachAnswersDialog({
             <span className="flow-muted">
               .asc .dat .csv .tsv .txt · same stem as the .sss when you can
             </span>
-          </button>
+          </Button>
         )}
 
-        <input
+        <Input
           ref={inputRef}
           className="attach-answers-file-input"
           type="file"

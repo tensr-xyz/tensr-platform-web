@@ -270,7 +270,7 @@ function AlertsForm({
                 Source missing, answers recoded, or a chain that depends on one that broke
               </p>
             </div>
-            <button
+            <Button
               type="button"
               className="st-alerts-toggle"
               data-on={notifyBroken ? 'true' : undefined}
@@ -284,7 +284,7 @@ function AlertsForm({
               }}
             >
               <span className="st-alerts-toggle-knob" />
-            </button>
+            </Button>
           </div>
         </div>
       </section>
