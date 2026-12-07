@@ -64,6 +64,10 @@ const KIND_PATH: Record<BannerChartKind, string> = {
   density: 'M2 11c1-4 2-7 3.5-7S8 9 9 7s1.5-4 3-4 1.5 4 2 8',
   // Violin outline.
   violin: 'M7 2c2 2 3 4 3 5.5S9 10 7 12C5 10 4 9 4 7.5S5 4 7 2z',
+  // Big figure for a number tile.
+  number_tile: 'M3 9h8M5 5h4M4 12h6',
+  // Semicircle gauge.
+  gauge: 'M2 11a5 5 0 0 1 10 0M7 11V6',
 };
 
 const FILL_KINDS = new Set<BannerChartKind>([
@@ -77,6 +81,8 @@ const FILL_KINDS = new Set<BannerChartKind>([
   'heatmap',
   'bubble',
   'violin',
+  'number_tile',
+  'gauge',
 ]);
 
 type PaletteMode = 'default' | 'colourblind' | 'custom';

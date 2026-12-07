@@ -274,6 +274,36 @@ export type AnalysisReportChart =
       }[];
     } & ChartAxisHints)
   | ({
+      /** Big labelled figure(s) from a banner table (Displayr number tile). */
+      kind: 'number_tile';
+      title: string;
+      tiles: {
+        label: string;
+        value: number;
+        n?: number;
+        letter?: string;
+        /** Extra context under the label (e.g. metric row name). */
+        caption?: string;
+      }[];
+      /** percent = share; signed = score with +/−; plain = raw number. */
+      format?: 'percent' | 'signed' | 'plain';
+    } & ChartAxisHints)
+  | ({
+      /** Classic semicircle gauge for the same figures as number_tile. */
+      kind: 'gauge';
+      title: string;
+      tiles: {
+        label: string;
+        value: number;
+        n?: number;
+        letter?: string;
+        caption?: string;
+      }[];
+      format?: 'percent' | 'signed' | 'plain';
+      min: number;
+      max: number;
+    } & ChartAxisHints)
+  | ({
       kind: 'sankey';
       title: string;
       nodes: { id: string; name: string }[];

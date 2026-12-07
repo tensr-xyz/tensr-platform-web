@@ -1387,6 +1387,94 @@ describe('ReportChart families and styling', () => {
 
   it.each([
     {
+      name: 'signed scores by region',
+      tiles: [
+        { label: 'London', value: 42, n: 700, caption: 'Customer score' },
+        { label: 'North', value: 18, n: 640, caption: 'Customer score' },
+        { label: 'South', value: -6, n: 580, caption: 'Customer score' },
+      ],
+      format: 'signed' as const,
+    },
+    {
+      name: 'percent shares',
+      tiles: [
+        { label: 'Promoters', value: 48, n: 960 },
+        { label: 'Passives', value: 22, n: 440 },
+        { label: 'Detractors', value: 30, n: 600 },
+      ],
+      format: 'percent' as const,
+    },
+    {
+      name: 'single plain figure',
+      tiles: [{ label: 'Total', value: 240, n: 2118, caption: 'Visits' }],
+      format: 'plain' as const,
+    },
+  ])('draws one number tile per figure ($name)', ({ tiles, format }) => {
+    const { container } = render(
+      <ReportChart
+        chart={{ kind: 'number_tile', title: 'Tiles', tiles, format }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="number_tile"]');
+    expect(svg).toBeTruthy();
+    expect(svg?.getAttribute('data-tile-count')).toBe(String(tiles.length));
+    expect(container.querySelectorAll('[data-number-tile]')).toHaveLength(tiles.length);
+    for (const tile of tiles) {
+      const mark = container.querySelector(`[data-number-tile="${tile.label}"]`);
+      expect(mark).toBeTruthy();
+      expect(mark?.getAttribute('data-tile-value')).toBe(String(tile.value));
+      expect(mark?.textContent).toContain(tile.label);
+    }
+  });
+
+  it.each([
+    {
+      name: 'bipolar score gauge',
+      tiles: [
+        { label: 'London', value: 42 },
+        { label: 'North', value: -12 },
+      ],
+      min: -100,
+      max: 100,
+      format: 'signed' as const,
+    },
+    {
+      name: 'percent gauge',
+      tiles: [
+        { label: 'Yes', value: 44 },
+        { label: 'No', value: 56 },
+      ],
+      min: 0,
+      max: 100,
+      format: 'percent' as const,
+    },
+    {
+      name: 'single visits gauge',
+      tiles: [{ label: 'Total', value: 72 }],
+      min: 0,
+      max: 100,
+      format: 'percent' as const,
+    },
+  ])('draws a needle and arc on every gauge ($name)', ({ tiles, min, max, format }) => {
+    const { container } = render(
+      <ReportChart
+        chart={{ kind: 'gauge', title: 'Gauge', tiles, min, max, format }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="gauge"]');
+    expect(svg).toBeTruthy();
+    expect(svg?.getAttribute('data-gauge-count')).toBe(String(tiles.length));
+    expect(svg?.getAttribute('data-gauge-min')).toBe(String(min));
+    expect(svg?.getAttribute('data-gauge-max')).toBe(String(max));
+    expect(container.querySelectorAll('[data-gauge]')).toHaveLength(tiles.length);
+    expect(container.querySelectorAll('[data-gauge-needle]')).toHaveLength(tiles.length);
+    expect(container.querySelectorAll('[data-gauge-arc]').length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    {
       name: 'weighted bubbles',
       points: [
         { x: 40, y: 55, label: 'Brand A', weight: 200, always_label: true },

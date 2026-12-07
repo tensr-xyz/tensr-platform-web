@@ -37,6 +37,7 @@ import {
   type ChartStylePreset,
 } from '@/lib/chart-theme';
 import { renderClusteredPieChart, renderRadarChart } from './report-chart-special';
+import { renderGaugeChart, renderNumberTileChart } from './report-chart-tiles';
 import './report-chart.css';
 
 export type ReportChartProps = {
@@ -2820,6 +2821,14 @@ function ChartBody({
 
   if (chart.kind === 'radar') {
     return renderRadarChart(chart, baseLayout, seriesFill);
+  }
+
+  if (chart.kind === 'number_tile') {
+    return renderNumberTileChart(chart, baseLayout);
+  }
+
+  if (chart.kind === 'gauge') {
+    return renderGaugeChart(chart, baseLayout);
   }
 
   if (chart.kind === 'pie_clustered') {

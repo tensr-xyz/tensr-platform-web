@@ -659,6 +659,41 @@ describe('TableBars hover text on slices, stages and long labels', () => {
       unmount();
     }
   );
+
+  it.each([
+    {
+      name: 'score × region',
+      series: banner([['Customer score', [42, 18, -6]]], ['London', 'North', 'South']),
+      labels: ['London', 'North', 'South'],
+    },
+    {
+      name: 'index × wave',
+      series: banner([['Brand index', [12, -4, 28]]], ['Wave 1', 'Wave 2', 'Wave 3']),
+      labels: ['Wave 1', 'Wave 2', 'Wave 3'],
+    },
+    {
+      name: 'promoter shares',
+      series: single([
+        ['Promoters', 48],
+        ['Passives', 22],
+        ['Detractors', 30],
+      ]),
+      labels: ['Promoters', 'Passives', 'Detractors'],
+    },
+  ])('shows Number tile and Gauge for every figure ($name)', ({ series, labels }) => {
+    const { container, unmount } = render(<TableBars series={series} />);
+    pick('Number tile');
+    expect(container.querySelector('[data-chart-kind="number_tile"]')).toBeTruthy();
+    expect(container.querySelectorAll('[data-number-tile]')).toHaveLength(labels.length);
+    for (const label of labels) {
+      expect(container.querySelector(`[data-number-tile="${label}"]`)).toBeTruthy();
+    }
+    pick('Gauge');
+    expect(container.querySelector('[data-chart-kind="gauge"]')).toBeTruthy();
+    expect(container.querySelectorAll('[data-gauge]')).toHaveLength(labels.length);
+    expect(container.querySelectorAll('[data-gauge-needle]')).toHaveLength(labels.length);
+    unmount();
+  });
 });
 
 describe('TableBars small multiples', () => {

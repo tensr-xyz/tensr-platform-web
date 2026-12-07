@@ -1,6 +1,7 @@
 import type { AnalysisReportChart } from './analysis-report-types';
 import { applyBannerErrorBars, applyBannerTrendLine } from './chart-banner-overlays';
 import { specialChartFromBannerSeries } from './chart-banner-special';
+import { tileChartFromBannerSeries } from './chart-banner-tiles';
 import { CHART_HIGHLIGHT_ACCENT, CHART_HIGHLIGHT_MUTED } from './chart-theme';
 import { cleanPersonLabel } from './flow-columns';
 import { assignLikertSides, signDivergingValues } from './likert-diverging';
@@ -637,7 +638,9 @@ export type BannerChartKind =
   | 'radar'
   | 'density'
   | 'violin'
-  | 'clustered_pie';
+  | 'clustered_pie'
+  | 'number_tile'
+  | 'gauge';
 
 export const BANNER_CHART_KINDS: { value: BannerChartKind; label: string }[] = [
   { value: 'bar', label: 'Bar' },
@@ -660,6 +663,8 @@ export const BANNER_CHART_KINDS: { value: BannerChartKind; label: string }[] = [
   { value: 'radar', label: 'Radar' },
   { value: 'density', label: 'Density' },
   { value: 'violin', label: 'Violin' },
+  { value: 'number_tile', label: 'Number tile' },
+  { value: 'gauge', label: 'Gauge' },
 ];
 
 /** Chart styling that applies to any kind (Displayr Chart tab: labels, legend, sort). */
@@ -709,7 +714,9 @@ function hasAxisTitles(chart: AnalysisReportChart): chart is AxisTitledChart {
     chart.kind === 'donut' ||
     chart.kind === 'pie_clustered' ||
     chart.kind === 'word_cloud' ||
-    chart.kind === 'radar'
+    chart.kind === 'radar' ||
+    chart.kind === 'number_tile' ||
+    chart.kind === 'gauge'
   )
     return false;
   return 'x_label' in chart && 'y_label' in chart && 'categories' in chart;
@@ -1023,6 +1030,13 @@ export function chartFromBannerSeries(
     });
   }
 
+  if (kind === 'number_tile' || kind === 'gauge') {
+    return tileChartFromBannerSeries(series, kind, {
+      title,
+      significanceNote: significance_note,
+    });
+  }
+
   if (kind === 'diverging') {
     const categories = series[0]!.values.map(item => item.name);
     const answerLabels = series.map(row => row.label);
@@ -1258,6 +1272,17 @@ export function styleBannerChart(
         next = {
           ...next,
           words: reorder(next.words, order) ?? [],
+        };
+      }
+    } else if (next.kind === 'number_tile' || next.kind === 'gauge') {
+      if (sort !== 'table') {
+        const order = sortOrder(
+          next.tiles.map(tile => tile.value),
+          sort
+        );
+        next = {
+          ...next,
+          tiles: reorder(next.tiles, order) ?? [],
         };
       }
     }
