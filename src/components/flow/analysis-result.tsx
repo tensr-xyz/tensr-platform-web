@@ -41,6 +41,12 @@ import {
   vanWestendorpPanelFromTables,
 } from '@/components/flow/van-westendorp-panel';
 import {
+  GABOR_GRANGER_PANEL_CHART,
+  GABOR_GRANGER_PANEL_TABLES,
+  GaborGrangerPanel,
+  gaborGrangerPanelFromTables,
+} from '@/components/flow/gabor-granger-panel';
+import {
   StandoutStatsPanel,
   standoutMetaLine,
   type StandoutPanelData,
@@ -301,6 +307,10 @@ export function AnalysisResult({
     duplication || standout || held || turf || drivers || maxdiff
       ? null
       : vanWestendorpPanelFromTables(tables);
+  const gaborGranger =
+    duplication || standout || held || turf || drivers || maxdiff || vanWestendorp
+      ? null
+      : gaborGrangerPanelFromTables(tables);
   const shownTables =
     duplication || standout || held
       ? []
@@ -316,7 +326,11 @@ export function AnalysisResult({
               ? tables.filter(
                   table => !VAN_WESTENDORP_PANEL_TABLES.includes(String(table.title || '').trim())
                 )
-              : tables;
+              : gaborGranger
+                ? tables.filter(
+                    table => !GABOR_GRANGER_PANEL_TABLES.includes(String(table.title || '').trim())
+                  )
+                : tables;
   const shownCharts = held
     ? []
     : dedupeSameFigures(
@@ -336,7 +350,13 @@ export function AnalysisResult({
                     !('title' in chart) ||
                     String(chart.title || '').trim() !== VAN_WESTENDORP_PANEL_CHART
                 )
-              : charts
+              : gaborGranger
+                ? charts.filter(
+                    chart =>
+                      !('title' in chart) ||
+                      String(chart.title || '').trim() !== GABOR_GRANGER_PANEL_CHART
+                  )
+                : charts
       );
   const splitLead = leadText
     ? leadText
@@ -537,6 +557,7 @@ export function AnalysisResult({
       {drivers ? <DriversPanel panel={drivers} /> : null}
       {maxdiff ? <MaxDiffPanel panel={maxdiff} /> : null}
       {vanWestendorp ? <VanWestendorpPanel panel={vanWestendorp} /> : null}
+      {gaborGranger ? <GaborGrangerPanel panel={gaborGranger} /> : null}
       {shownCharts.length ? (
         <div className="analysis-charts">
           {shownCharts.map((chart, index) => (
