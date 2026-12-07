@@ -109,6 +109,12 @@ import {
   type SurveyCell,
 } from '@/lib/flow-survey';
 import { tableBaseCopy } from '@/components/flow/table-base';
+import { TableBaseMenu } from '@/components/flow/table-base-menu';
+import {
+  DEFAULT_TABLE_BASE_POPULATION,
+  tableBasePopulationFromBook,
+  type TableBasePopulation,
+} from '@/lib/table-base-population';
 import { codingVersionStatus, type CodingFile } from '@/components/flow/coding-versions';
 import { isTableSourceChanged } from '@/components/flow/stale-table';
 import type { SavedAudience } from '@/components/flow/audience-panel';
@@ -2361,6 +2367,10 @@ export function TablesBuilder({
   const [sigPanelOpen, setSigPanelOpen] = useState(false);
   const [nest, setNest] = useState(false);
   const [lowBase, setLowBase] = useState(true);
+  const [basePopulation, setBasePopulation] = useState<TableBasePopulation>(
+    DEFAULT_TABLE_BASE_POPULATION
+  );
+  const [baseMenuOpen, setBaseMenuOpen] = useState(false);
   const [top2, setTop2] = useState(false);
   const [bottom2, setBottom2] = useState(false);
   const [meanOn, setMeanOn] = useState(false);
@@ -2637,6 +2647,7 @@ export function TablesBuilder({
             label?: string;
           }[];
           weight?: { column?: string } | string | null;
+          base_population?: string;
         }
       | undefined;
     if (spec) {
@@ -2647,6 +2658,7 @@ export function TablesBuilder({
         })
       );
     }
+    setBasePopulation(tableBasePopulationFromBook(body));
     const stubColumn = spec?.stubs?.[0]?.column;
     if (stubColumn) setStub(String(stubColumn));
     const storedNets = spec?.stubs?.[0]?.nets || [];
@@ -2833,6 +2845,7 @@ export function TablesBuilder({
             nest_banners: Boolean(spec.nest_banners),
             low_base_threshold: lowBase ? 30 : 0,
             suppress_low_base: false,
+            base_population: basePopulation,
             decimals: spec.decimals || shownDecimals(statistics, digits, meanOn),
             weight: bodyWeight || 'none',
             ...(patch.summary_columns?.length || spec.summary_columns?.length
@@ -2910,6 +2923,7 @@ export function TablesBuilder({
         nest_banners: nest,
         low_base_threshold: lowBase ? 30 : 0,
         suppress_low_base: false,
+        base_population: basePopulation,
         decimals: shownDecimals(statistics, digits, meanOn),
         weight: weight || 'none',
         ...(summaryColumns.length ? { summary_columns: summaryColumns } : {}),
@@ -2958,6 +2972,7 @@ export function TablesBuilder({
     JSON.stringify(significanceRequestFields(significance)),
     nest,
     lowBase,
+    basePopulation,
     meanOn,
     JSON.stringify(customNets),
     JSON.stringify(tableFilter),
@@ -3767,6 +3782,20 @@ export function TablesBuilder({
                   >
                     Nest banners
                   </Button>
+                  <TableBaseMenu
+                    value={basePopulation}
+                    onChange={setBasePopulation}
+                    open={baseMenuOpen}
+                    onOpenChange={setBaseMenuOpen}
+                    currentN={
+                      typeof (book?.weight as { unweighted_n?: number } | undefined)
+                        ?.unweighted_n === 'number'
+                        ? Number((book?.weight as { unweighted_n?: number }).unweighted_n)
+                        : typeof book?.respondent_n === 'number'
+                          ? Number(book.respondent_n)
+                          : null
+                    }
+                  />
                   <Button
                     className="flow-btn"
                     type="button"
