@@ -4,7 +4,9 @@ import {
   localiseGrid,
   localiseLabel,
   localiseNote,
+  localiseStatNameList,
   normalizeOutputLanguage,
+  statisticLabel,
 } from './output-labels';
 import {
   normalizeReportDocument,
@@ -234,6 +236,102 @@ describe('canvas caption language (TEN-143 C3)', () => {
       expect(String(out.letter_test).toLowerCase()).not.toContain('column proportions test');
       expect(String((out.methods_notes as string[])[0])).not.toContain('Arrows use');
       expect(input.base_label).toBe('Base: Unweighted, n = 11');
+    }
+  });
+});
+
+describe('Figures shown statistic names (TEN-143 C5)', () => {
+  const tidy = (text: string) => text.replace(/\u00a0/g, ' ');
+
+  it.each([
+    ['column_proportion', 'en', 'Column %'],
+    ['column proportion', 'fr', '% colonne'],
+    ['column_mean', 'de', 'Mittelwert'],
+    ['row_proportion', 'es', '% fila'],
+    ['total_proportion', 'pt', '% total'],
+    ['count', 'it', 'Conteggio'],
+    ['index', 'fr', 'Indice'],
+    ['projected_thousands', 'nl', 'Geprojecteerde duizendtallen'],
+  ] as const)('statisticLabel maps %s → %s', (raw, language, expected) => {
+    expect(statisticLabel(raw, { language })).toBe(expected);
+  });
+
+  it.each([
+    [
+      'Figures shown: Column %, Mean.',
+      'fr',
+      ['Chiffres présentés', '% colonne', 'Moyenne'],
+      ['Figures shown', 'Column %', 'Mean'],
+    ],
+    [
+      'Figures shown: column proportion, count, median.',
+      'de',
+      ['Angezeigte Werte', 'Spalten-%', 'Anzahl', 'Median'],
+      ['Figures shown', 'column proportion', 'count'],
+    ],
+    [
+      'Figures shown: Row %, Total %, Index.',
+      'es',
+      ['Cifras mostradas', '% fila', '% total', 'Índice'],
+      ['Figures shown', 'Row %', 'Total %', 'Index'],
+    ],
+    [
+      'Figures shown: Projected thousands, Unweighted base.',
+      'it',
+      ['Figure mostrate', 'Migliaia proiettate', 'Base non ponderata'],
+      ['Figures shown', 'Projected thousands', 'Unweighted base'],
+    ],
+    [
+      'Figures shown: Standard deviation, Confidence interval.',
+      'nl',
+      ['Getoonde cijfers', 'Standaarddeviatie', 'Betrouwbaarheidsinterval'],
+      ['Figures shown', 'Standard deviation', 'Confidence interval'],
+    ],
+    [
+      'Figures shown: Column %, Mean. Letters mark a difference between columns.',
+      'pt',
+      ['Figuras apresentadas', '% coluna', 'Média', 'diferença entre colunas'],
+      ['Figures shown', 'Column %', 'Letters mark'],
+    ],
+  ] as const)(
+    'localiseNote translates Figures shown: %s',
+    (text, language, expectHas, expectMissing) => {
+      const out = tidy(localiseNote(text, { language }));
+      for (const part of expectHas) expect(out).toContain(part);
+      for (const part of expectMissing) expect(out).not.toContain(part);
+      expect(localiseNote(out, { language })).toBe(out);
+    }
+  );
+
+  it('localiseStatNameList and reading_notes on localiseBook follow the language', () => {
+    expect(localiseStatNameList('Column %, Mean, count', 'fr')).toBe(
+      '% colonne, Moyenne, Effectif'
+    );
+    expect(localiseStatNameList('column_proportion, row_proportion', 'de')).toBe(
+      'Spalten-%, Zeilen-%'
+    );
+    expect(localiseStatNameList('Projected thousands, Index', 'es')).toBe(
+      'Miles proyectados, Índice'
+    );
+
+    for (const [language, lead] of [
+      ['fr', 'Chiffres présentés'],
+      ['de', 'Angezeigte Werte'],
+      ['pt', 'Figuras apresentadas'],
+    ] as const) {
+      const out = localiseBook(
+        {
+          reading_notes:
+            'Figures shown: Column %, Count. Letters mark a difference between columns.',
+          banner_columns: [{ id: 't', label: 'Total' }],
+          rows: [{ id: 'r', label: 'Brand A', kind: 'category', cells: [] }],
+        },
+        { language }
+      );
+      const notes = String(out.reading_notes);
+      expect(notes).toContain(lead);
+      expect(notes).not.toContain('Figures shown');
+      expect(notes).not.toContain('Column %');
     }
   });
 });

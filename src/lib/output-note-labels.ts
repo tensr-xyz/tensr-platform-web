@@ -47,6 +47,18 @@ type NoteSentence = { pattern: string; flags: string; templates: NoteTemplates }
 
 const NOTE_SENTENCES: NoteSentence[] = [
   {
+    pattern: 'Figures shown: (?<names>[^.]+)\\.',
+    flags: 'g',
+    templates: {
+      fr: 'Chiffres présentés: {names}.',
+      de: 'Angezeigte Werte: {names}.',
+      es: 'Cifras mostradas: {names}.',
+      it: 'Figure mostrate: {names}.',
+      pt: 'Figuras apresentadas: {names}.',
+      nl: 'Getoonde cijfers: {names}.',
+    },
+  },
+  {
     pattern:
       'Effective n is the Kish estimate, \\(sum of weights\\)\\u00b2 / sum of squared weights; Displayr estimates it with a different design-effect method, so its figure differs\\.',
     flags: 'g',
@@ -326,6 +338,185 @@ const NOTE_MCC_WORDS: Record<string, NoteTemplates> = {
   },
 };
 
+/** English statistic labels (and code aliases) → language text. Mirrors output-labels. */
+const FIGURES_STAT_LABELS: Record<string, Record<string, string>> = {
+  'column %': {
+    en: 'Column %',
+    fr: '% colonne',
+    de: 'Spalten-%',
+    es: '% columna',
+    it: '% colonna',
+    pt: '% coluna',
+    nl: 'Kolom-%',
+  },
+  'row %': {
+    en: 'Row %',
+    fr: '% ligne',
+    de: 'Zeilen-%',
+    es: '% fila',
+    it: '% riga',
+    pt: '% linha',
+    nl: 'Rij-%',
+  },
+  'total %': {
+    en: 'Total %',
+    fr: '% total',
+    de: 'Gesamt-%',
+    es: '% total',
+    it: '% totale',
+    pt: '% total',
+    nl: 'Totaal-%',
+  },
+  mean: {
+    en: 'Mean',
+    fr: 'Moyenne',
+    de: 'Mittelwert',
+    es: 'Media',
+    it: 'Media',
+    pt: 'Média',
+    nl: 'Gemiddelde',
+  },
+  median: {
+    en: 'Median',
+    fr: 'Médiane',
+    de: 'Median',
+    es: 'Mediana',
+    it: 'Mediana',
+    pt: 'Mediana',
+    nl: 'Mediaan',
+  },
+  count: {
+    en: 'Count',
+    fr: 'Effectif',
+    de: 'Anzahl',
+    es: 'Recuento',
+    it: 'Conteggio',
+    pt: 'Contagem',
+    nl: 'Aantal',
+  },
+  'standard deviation': {
+    en: 'Standard deviation',
+    fr: 'Écart type',
+    de: 'Standardabweichung',
+    es: 'Desviación típica',
+    it: 'Deviazione standard',
+    pt: 'Desvio padrão',
+    nl: 'Standaarddeviatie',
+  },
+  index: {
+    en: 'Index',
+    fr: 'Indice',
+    de: 'Index',
+    es: 'Índice',
+    it: 'Indice',
+    pt: 'Índice',
+    nl: 'Index',
+  },
+  'projected thousands': {
+    en: 'Projected thousands',
+    fr: 'Milliers projetés',
+    de: 'Projizierte Tausender',
+    es: 'Miles proyectados',
+    it: 'Migliaia proiettate',
+    pt: 'Milhares projetados',
+    nl: 'Geprojecteerde duizendtallen',
+  },
+  'unweighted base': {
+    en: 'Unweighted base',
+    fr: 'Base non pondérée',
+    de: 'Ungewichtete Basis',
+    es: 'Base sin ponderar',
+    it: 'Base non ponderata',
+    pt: 'Base não ponderada',
+    nl: 'Ongewogen basis',
+  },
+  'effective base': {
+    en: 'Effective base',
+    fr: 'Base effective',
+    de: 'Effektive Basis',
+    es: 'Base efectiva',
+    it: 'Base effettiva',
+    pt: 'Base efetiva',
+    nl: 'Effectieve basis',
+  },
+  'weighted base': {
+    en: 'Weighted base',
+    fr: 'Base pondérée',
+    de: 'Gewichtete Basis',
+    es: 'Base ponderada',
+    it: 'Base ponderata',
+    pt: 'Base ponderada',
+    nl: 'Gewogen basis',
+  },
+  'standard error': {
+    en: 'Standard error',
+    fr: 'Erreur type',
+    de: 'Standardfehler',
+    es: 'Error estándar',
+    it: 'Errore standard',
+    pt: 'Erro padrão',
+    nl: 'Standaardfout',
+  },
+  'responses %': {
+    en: 'Responses %',
+    fr: '% réponses',
+    de: 'Antworten-%',
+    es: '% respuestas',
+    it: '% risposte',
+    pt: '% respostas',
+    nl: 'Antwoorden-%',
+  },
+  'confidence interval': {
+    en: 'Confidence interval',
+    fr: 'Intervalle de confiance',
+    de: 'Konfidenzintervall',
+    es: 'Intervalo de confianza',
+    it: 'Intervallo di confidenza',
+    pt: 'Intervalo de confiança',
+    nl: 'Betrouwbaarheidsinterval',
+  },
+};
+
+const FIGURES_STAT_ALIASES: Record<string, string> = {
+  'column percent': 'column %',
+  'column proportion': 'column %',
+  column_proportion: 'column %',
+  'row percent': 'row %',
+  'row proportion': 'row %',
+  row_proportion: 'row %',
+  'column mean': 'mean',
+  column_mean: 'mean',
+  'total percent': 'total %',
+  'total proportion': 'total %',
+  total_proportion: 'total %',
+  'std dev': 'standard deviation',
+  'std. dev.': 'standard deviation',
+  sd: 'standard deviation',
+  projected_thousands: 'projected thousands',
+  'projected 000s': 'projected thousands',
+  unweighted_base: 'unweighted base',
+  effective_base: 'effective base',
+  standard_error: 'standard error',
+  column_responses_percent: 'responses %',
+  confidence_interval: 'confidence interval',
+  counts: 'count',
+};
+
+function localiseFiguresStatName(name: string, language: NoteLang): string {
+  const folded = name.trim().toLowerCase();
+  const key = FIGURES_STAT_ALIASES[folded] || folded;
+  const entry = FIGURES_STAT_LABELS[key];
+  if (!entry) return name.trim();
+  return entry[language] || entry.en || name.trim();
+}
+
+function localiseFiguresStatNameList(names: string, language: NoteLang): string {
+  return names
+    .split(',')
+    .map(part => (part.trim() ? localiseFiguresStatName(part, language) : part.trim()))
+    .join(', ');
+}
+
 function capLike(source: string, text: string): string {
   return /^[A-Z]/.test(source) ? text.slice(0, 1).toUpperCase() + text.slice(1) : text;
 }
@@ -368,6 +559,7 @@ export function localiseNote(text: unknown, options?: { language?: string }): st
     out = out.replace(re, (...args: unknown[]) => {
       const filled = groupsFromReplaceArgs(args);
       if (filled.mcc) filled.mcc = NOTE_MCC_WORDS[filled.mcc]?.[language] || filled.mcc;
+      if (filled.names) filled.names = localiseFiguresStatNameList(filled.names, language);
       return fillTemplate(sentence.templates[language], filled);
     });
   }
