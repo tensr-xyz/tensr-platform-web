@@ -447,6 +447,13 @@ describe('ReportChart palette kinds', () => {
   it.each([
     [['Value-led convinced', 'Happy', 'Unconvinced unhappy']],
     [['Big spenders but unhappy', 'Loyal promoters']],
+    [
+      [
+        'Unconvinced on every rating given',
+        'Value-led and frequent visitors',
+        'Happy but light category buyers',
+      ],
+    ],
     [['Light category buyers', 'Heavy category buyers', 'Occasional switchers', 'Brand loyalists']],
   ])('shows every segment name whole in the legend (%j)', names => {
     const points = names.flatMap((group, index) => [
@@ -456,19 +463,21 @@ describe('ReportChart palette kinds', () => {
     const { container } = render(
       <ReportChart
         chart={{ kind: 'scatter', title: 'Segments', x_label: 'A', y_label: 'B', points }}
+        density="inline"
       />
     );
     const legend = container.querySelector('[data-chart-legend="groups"]')!;
     for (const name of names) {
       expect(legend.textContent).toContain(name);
-      expect(legend.textContent).not.toContain(`${name.slice(0, 12)}…`);
+      expect(legend.textContent).not.toContain('…');
     }
   });
 
-  it('keeps the legend sized to the longest name, up to a cap', () => {
+  it('keeps the legend sized to the longest name, up to the segment-name cap', () => {
     expect(scatterLegendChars(['Short', 'A much longer segment name'], 16)).toBe(26);
     expect(scatterLegendChars(['Tiny'], 16)).toBe(16);
-    expect(scatterLegendChars(['x'.repeat(80)], 16)).toBe(34);
+    expect(scatterLegendChars(['x'.repeat(80)], 16)).toBe(36);
+    expect(scatterLegendChars(['y'.repeat(36)], 16)).toBe(36);
   });
 
   describe('TEN-168: a perceptual map names every point as well as its legend', () => {
