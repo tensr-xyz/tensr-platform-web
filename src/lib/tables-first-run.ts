@@ -1,4 +1,5 @@
 import type { OutlineQuestion } from '@/lib/flow-columns';
+import { pickerLabelWithQuestionNumber } from '@/lib/picker-question-number';
 
 /** Show the Paper 5c first-run board: no saved tables and no stub picked yet. */
 export function isTablesFirstRun(args: {
@@ -7,6 +8,16 @@ export function isTablesFirstRun(args: {
   stub: string;
 }): boolean {
   return Boolean(args.railReady && args.savedCount === 0 && !String(args.stub || '').trim());
+}
+
+/** First-run / group picker label: "Q3. Label" when the file has a question number. */
+function firstRunPickerLabel(item: OutlineQuestion): string {
+  // Number from the question / set name only — not from item codes like r1 / t1.
+  const nameSources =
+    item.columns.length === 1
+      ? [item.stubValue, item.key, item.measureColumn, item.columns[0]]
+      : [item.stubValue, item.key];
+  return pickerLabelWithQuestionNumber(item.label, ...nameSources);
 }
 
 /** Plain-language question type for the first-run list. */
@@ -38,7 +49,7 @@ export function firstRunSuggestedQuestions(
     .filter(item => item.kind !== 'open')
     .map(item => ({
       value: String(item.stubValue || item.columns[0] || item.key),
-      label: item.label,
+      label: firstRunPickerLabel(item),
       typeLabel: firstRunQuestionTypeLabel(item.kind),
     }))
     .filter(item => item.value && item.label)
@@ -60,9 +71,10 @@ export function firstRunGroupChips(
       const value = String(item.stubValue || item.columns[0] || item.key);
       const measure = item.measureColumn || item.columns[0] || value;
       const n = Number(byName.get(measure)?.n_unique);
+      const label = firstRunPickerLabel(item);
       return {
         value,
-        label: item.label,
+        label,
         n: Number.isFinite(n) && n > 0 ? n : 99,
       };
     })
@@ -108,12 +120,19 @@ export function filterFirstRunQuestions(
     .filter(item => item.kind !== 'open')
     .map(item => ({
       value: String(item.stubValue || item.columns[0] || item.key),
-      label: item.label,
+      label: firstRunPickerLabel(item),
+      plain: item.label,
       typeLabel: firstRunQuestionTypeLabel(item.kind),
     }))
     .filter(item => item.value && item.label);
-  if (!needle) return rows;
-  return rows.filter(item => item.label.toLowerCase().includes(needle));
+  if (!needle) {
+    return rows.map(({ value, label, typeLabel }) => ({ value, label, typeLabel }));
+  }
+  return rows
+    .filter(
+      item => item.label.toLowerCase().includes(needle) || item.plain.toLowerCase().includes(needle)
+    )
+    .map(({ value, label, typeLabel }) => ({ value, label, typeLabel }));
 }
 
 /** One line after "Run all summary tables": how many were saved, and when the cap cut it short. */
