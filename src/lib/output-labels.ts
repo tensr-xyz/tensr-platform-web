@@ -4,6 +4,9 @@
  * Labels that come from the data (answers, question wording) are never touched.
  */
 
+export { localiseNote } from '@/lib/output-note-labels';
+import { localiseNote } from '@/lib/output-note-labels';
+
 export const DEFAULT_OUTPUT_LANGUAGE = 'en';
 
 export const OUTPUT_LANGUAGES: { code: string; label: string }[] = [
@@ -187,7 +190,15 @@ export function labelsAreDefault(language: unknown, renames: RenameLabels): bool
 
 type BookLike = Record<string, unknown>;
 
-/** Copy of a table book with every built-in row, column and stub label localised. */
+const NOTE_FIELDS = [
+  'base_label',
+  'base_text',
+  'letter_test',
+  'reading_notes',
+  'footnote',
+] as const;
+
+/** Copy of a table book with every built-in row, column, stub and note localised. */
 export function localiseBook<T extends BookLike>(
   book: T,
   options?: { language?: string; renames?: RenameLabels }
@@ -195,6 +206,20 @@ export function localiseBook<T extends BookLike>(
   if (!book || typeof book !== 'object') return book;
   if (labelsAreDefault(options?.language, options?.renames)) return book;
   const out = JSON.parse(JSON.stringify(book)) as BookLike;
+  const language = normalizeOutputLanguage(options?.language);
+  if (language !== DEFAULT_OUTPUT_LANGUAGE) {
+    out.output_language = language;
+    for (const field of NOTE_FIELDS) {
+      if (typeof out[field] === 'string' && out[field]) {
+        out[field] = localiseNote(out[field], { language });
+      }
+    }
+    if (Array.isArray(out.methods_notes)) {
+      out.methods_notes = out.methods_notes.map(note =>
+        typeof note === 'string' ? localiseNote(note, { language }) : note
+      );
+    }
+  }
   const fix = (item: unknown, field = 'label') => {
     if (item && typeof item === 'object') {
       const record = item as Record<string, unknown>;

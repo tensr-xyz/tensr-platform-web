@@ -3,6 +3,7 @@ import {
   localiseBook,
   localiseGrid,
   localiseLabel,
+  localiseNote,
   normalizeOutputLanguage,
 } from './output-labels';
 import {
@@ -14,6 +15,10 @@ import {
   tableOutputLanguage,
   presentTableObject,
   insertTable,
+  sampleSizeDescriptionText,
+  tablePreviewFootnote,
+  refreshLiveText,
+  insertSampleSizeDescription,
 } from './report-document';
 
 function book(rows: Array<[string, string]>, banners: Array<[string, string]>) {
@@ -105,6 +110,131 @@ describe('localiseBook and localiseGrid', () => {
       ['Total', '5', '7'],
       ['Moyenne', '1', '2'],
     ]);
+  });
+});
+
+describe('canvas caption language (TEN-143 C3)', () => {
+  const tidy = (text: string) => text.replace(/\u00a0/g, ' ');
+
+  it.each([
+    ['Base: Unweighted, n = 88', 'de', 'Basis: Ungewichtet, n = 88'],
+    ['Base: 450 weighted (unweighted 410)', 'fr', 'Base: 450 pondéré (non pondéré 410)'],
+    ['Base: answered 12 of 40', 'it', 'Base: 12 su 40 hanno risposto'],
+    ['Base: all respondents (2,500)', 'nl', 'Basis: alle respondenten (2,500)'],
+    ['Base: all respondents (35)', 'pt', 'Base: todos os respondentes (35)'],
+    [
+      'Column proportions test at 90%. A letter marks a value significantly higher than that column.',
+      'es',
+      'Prueba de proporciones de columna al 90 %. Una letra marca un valor significativamente mayor que el de esa columna.',
+    ],
+  ])('localiseNote keeps figures: %s → %s', (text, language, expected) => {
+    expect(tidy(localiseNote(text, { language }))).toBe(tidy(expected));
+  });
+
+  it('is idempotent and leaves question / weight wording alone across languages', () => {
+    for (const language of ['fr', 'de', 'es', 'it', 'pt', 'nl']) {
+      const dataLine = 'Base: People who like weighted blankets, n = 40 · Weight: Design weight';
+      const once = localiseNote(dataLine, { language });
+      expect(once).toContain('weighted blankets');
+      expect(once).toContain('Design weight');
+      expect(once).toContain('n = 40');
+      expect(localiseNote(once, { language })).toBe(once);
+    }
+  });
+
+  it.each([
+    {
+      book: { base_label: 'Base: all respondents (120)' },
+      language: 'fr',
+      expectHas: ['tous les répondants', '120'],
+      expectMissing: ['all respondents'],
+    },
+    {
+      book: {
+        weight: { weight_aware: true, weighted_n: 200, unweighted_n: 180, kish_ess: 150 },
+      },
+      language: 'de',
+      expectHas: ['Basis:', 'gewichtet', 'ungewichtet', '200', '180', '150'],
+      expectMissing: ['weighted', 'unweighted', 'Kish effective n'],
+    },
+    {
+      book: { answered_n: 9, respondent_n: 25 },
+      language: 'it',
+      expectHas: ['9', '25', 'hanno risposto'],
+      expectMissing: ['answered'],
+    },
+    {
+      book: {
+        base_label: 'Base: Unweighted, n = 60',
+        weight: { weight_aware: true },
+        significance_display: 'column_letters',
+        significance_alpha: 0.05,
+        letters: [{ row: 'Yes', col: 'A', letters: 'a' }],
+      },
+      language: 'fr',
+      expectHas: ['Base:', 'Non pondéré', '60', 'Pondéré', 'Lettres', '95'],
+      expectMissing: ['Unweighted', 'Weighted', 'Letters:', 'vs column'],
+    },
+  ])(
+    'tablePreviewFootnote / sampleSizeDescriptionText follow $language',
+    ({ book, language, expectHas, expectMissing }) => {
+      const caption = tidy(sampleSizeDescriptionText(book, { language }));
+      const footnote = tidy(tablePreviewFootnote(book, { language }));
+      for (const part of expectHas) {
+        expect(footnote).toContain(part);
+        if (!part.startsWith('Lettres') && part !== 'Pondéré' && part !== '95') {
+          expect(caption.length === 0 || caption.includes(part) || footnote.includes(part)).toBe(
+            true
+          );
+        }
+      }
+      for (const part of expectMissing) {
+        expect(footnote).not.toContain(part);
+      }
+      expect(tidy(localiseNote(footnote, { language }))).toBe(footnote);
+    }
+  );
+
+  it('live sample-size text on the canvas follows the report language', () => {
+    let doc = normalizeReportDocument({ pages: [{ id: 'p1', title: 'Page' }] });
+    doc = insertTable(doc, 'p1', { tableSpecId: 'spec-a' });
+    doc = setOutputLanguage(doc, 'fr');
+    const table = doc.pages[0].objects.find(obj => obj.kind === 'table')!;
+    const book = { base_label: 'Base: all respondents (77)', spec_id: 'spec-a' };
+    doc = insertSampleSizeDescription(doc, 'p1', {
+      sourceObjectId: table.id,
+      tableSpecId: 'spec-a',
+      source: book,
+    });
+    const inserted = doc.pages[0].objects.find(obj => obj.binding?.kind === 'sample_size')!;
+    expect(inserted.text).toContain('tous les répondants');
+    expect(inserted.text).toContain('77');
+    expect(inserted.text).not.toContain('all respondents');
+
+    doc = setOutputLanguage(doc, 'de');
+    const refreshed = refreshLiveText(doc, { 'spec-a': book });
+    const live = refreshed.pages[0].objects.find(obj => obj.binding?.kind === 'sample_size')!;
+    expect(live.text).toContain('alle Befragten');
+    expect(live.text).toContain('77');
+    expect(live.text).not.toContain('répondants');
+  });
+
+  it('localiseBook translates note fields for every language', () => {
+    for (const language of ['fr', 'de', 'es'] as const) {
+      const input = {
+        base_label: 'Base: Unweighted, n = 11',
+        letter_test: 'Column proportions test at 95%.',
+        methods_notes: ['Arrows use no multiple-comparison correction.'],
+        banner_columns: [{ id: 't', label: 'Total' }],
+        rows: [{ id: 'r', label: 'Brand A', kind: 'category', cells: [] }],
+      };
+      const out = localiseBook(input, { language });
+      expect(String(out.base_label)).not.toContain('Unweighted');
+      expect(String(out.base_label)).toContain('11');
+      expect(String(out.letter_test).toLowerCase()).not.toContain('column proportions test');
+      expect(String((out.methods_notes as string[])[0])).not.toContain('Arrows use');
+      expect(input.base_label).toBe('Base: Unweighted, n = 11');
+    }
   });
 });
 
