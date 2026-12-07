@@ -848,6 +848,81 @@ describe('banner chart families, styling and small multiples', () => {
   );
 
   it.each(shapes)(
+    'keeps every table cell on stacked bar, 100% stacked and stacked area ($name)',
+    ({ series }) => {
+      const expectedCats = series[0]!.values.map(item => item.name);
+      const expectedSeries = series.map(row => ({
+        name: row.label,
+        values: expectedCats.map(name => row.values.find(item => item.name === name)?.value ?? 0),
+      }));
+      for (const [kind, chartKind] of [
+        ['stacked', 'bar_stacked'],
+        ['stacked_100', 'bar_stacked_100'],
+        ['area_stacked', 'area_stacked'],
+      ] as const) {
+        const chart = chartFromBannerSeries(series, kind);
+        expect(chart).toMatchObject({
+          kind: chartKind,
+          categories: expectedCats,
+          series: expectedSeries,
+        });
+        if (kind === 'stacked_100') expect(chart).toMatchObject({ y_label: 'Percent' });
+      }
+    }
+  );
+
+  it.each([
+    {
+      name: 'agree / disagree words',
+      series: make(
+        ['Strongly disagree', 'Disagree', 'Neither', 'Agree', 'Strongly agree'],
+        ['North', 'South'],
+        (r, c) => [12, 18, 10, 30, 30][r]! + c * 2
+      ),
+      negNames: ['Strongly disagree', 'Disagree'],
+      posNames: ['Neither', 'Agree', 'Strongly agree'],
+    },
+    {
+      name: 'satisfaction words',
+      series: make(
+        ['Very dissatisfied', 'Dissatisfied', 'Neutral', 'Satisfied', 'Very satisfied'],
+        ['Under 35', '35-54', '55+'],
+        (r, c) => 8 + r * 5 + c * 3
+      ),
+      negNames: ['Very dissatisfied', 'Dissatisfied'],
+      posNames: ['Neutral', 'Satisfied', 'Very satisfied'],
+    },
+    {
+      name: 'ordered numeric codes',
+      series: make(['1', '2', '3', '4', '5'], ['Wave A', 'Wave B'], (r, c) => 10 + r * 4 + c),
+      negNames: ['1', '2'],
+      posNames: ['3', '4', '5'],
+    },
+  ])(
+    'builds a Likert diverging stack that keeps column totals at 100% ($name)',
+    ({ series, negNames, posNames }) => {
+      const chart = chartFromBannerSeries(series, 'diverging');
+      expect(chart?.kind).toBe('bar_diverging');
+      if (!chart || chart.kind !== 'bar_diverging') return;
+      expect(chart.categories).toEqual(series[0]!.values.map(item => item.name));
+      expect(chart.series.map(row => row.name)).toEqual(series.map(row => row.label));
+      chart.categories.forEach((_, gi) => {
+        const signed = chart.series.map(row => row.values[gi] ?? 0);
+        const absTotal = signed.reduce((sum, value) => sum + Math.abs(value), 0);
+        expect(absTotal).toBeCloseTo(100, 5);
+        for (const name of negNames) {
+          const row = chart.series.find(item => item.name === name)!;
+          expect(row.values[gi]!).toBeLessThanOrEqual(0);
+        }
+        for (const name of posNames) {
+          const row = chart.series.find(item => item.name === name)!;
+          expect(row.values[gi]!).toBeGreaterThanOrEqual(0);
+        }
+      });
+    }
+  );
+
+  it.each(shapes)(
     'builds a heatmap with one row per answer and one column per group ($name)',
     ({ series }) => {
       const chart = chartFromBannerSeries(series, 'heatmap');

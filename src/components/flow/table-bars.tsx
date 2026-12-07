@@ -35,6 +35,8 @@ const KIND_PATH: Record<BannerChartKind, string> = {
   heatmap: 'M2 2h4v4H2zM8 2h4v4H8zM2 8h4v4H2zM8 8h4v4H8z',
   pie: 'M7 2a5 5 0 1 1 0 10A5 5 0 0 1 7 2zm0 0v5l4 2',
   donut: 'M7 2a5 5 0 1 1 0 10A5 5 0 0 1 7 2zm0 2.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
+  // Center line with bars left and right (Paper TEN-146 diverging Likert).
+  diverging: 'M7 1v12M2 4h4M2 7h4M2 10h4M8 4h4M8 7h4M8 10h4',
 };
 
 const FILL_KINDS = new Set<BannerChartKind>([

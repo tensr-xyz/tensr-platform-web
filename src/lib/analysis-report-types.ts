@@ -148,7 +148,7 @@ export type AnalysisReportChart =
       }[];
     } & ChartAxisHints)
   | ({
-      kind: 'bar_grouped' | 'bar_stacked' | 'bar_stacked_100' | 'bar_horizontal';
+      kind: 'bar_grouped' | 'bar_stacked' | 'bar_stacked_100' | 'bar_horizontal' | 'bar_diverging';
       title: string;
       x_label: string;
       y_label: string;

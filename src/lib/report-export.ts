@@ -307,6 +307,7 @@ function chartToHtmlSnippet(chart: NonNullable<AnalysisReport['chart']>): string
     chart.kind === 'bar_stacked' ||
     chart.kind === 'bar_stacked_100' ||
     chart.kind === 'bar_horizontal' ||
+    chart.kind === 'bar_diverging' ||
     chart.kind === 'bar' ||
     chart.kind === 'line' ||
     chart.kind === 'area' ||

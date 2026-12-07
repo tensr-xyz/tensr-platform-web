@@ -1,6 +1,7 @@
 import type { AnalysisReportChart } from './analysis-report-types';
 import { CHART_HIGHLIGHT_ACCENT, CHART_HIGHLIGHT_MUTED } from './chart-theme';
 import { cleanPersonLabel } from './flow-columns';
+import { assignLikertSides, signDivergingValues } from './likert-diverging';
 import { significanceFootnoteLine, type TableSignificanceSettings } from './table-significance';
 
 export type BannerColumn = {
@@ -606,7 +607,8 @@ export type BannerChartKind =
   | 'pie'
   | 'donut'
   | 'funnel'
-  | 'heatmap';
+  | 'heatmap'
+  | 'diverging';
 
 export const BANNER_CHART_KINDS: { value: BannerChartKind; label: string }[] = [
   { value: 'bar', label: 'Bar' },
@@ -622,6 +624,7 @@ export const BANNER_CHART_KINDS: { value: BannerChartKind; label: string }[] = [
   { value: 'donut', label: 'Donut' },
   { value: 'funnel', label: 'Funnel' },
   { value: 'heatmap', label: 'Heatmap' },
+  { value: 'diverging', label: 'Diverging' },
 ];
 
 /** Chart styling that applies to any kind (Displayr Chart tab: labels, legend, sort). */
@@ -655,7 +658,7 @@ export function chartAxisTitles(
   chart: AnalysisReportChart | null
 ): { answers: string; values: string } | null {
   if (!chart || !hasAxisTitles(chart)) return null;
-  return chart.kind === 'bar_horizontal'
+  return chart.kind === 'bar_horizontal' || chart.kind === 'bar_diverging'
     ? { answers: chart.y_label || '', values: chart.x_label || '' }
     : { answers: chart.x_label || '', values: chart.y_label || '' };
 }
@@ -911,6 +914,46 @@ export function chartFromBannerSeries(
     };
   }
 
+  if (kind === 'diverging') {
+    const categories = series[0]!.values.map(item => item.name);
+    const answerLabels = series.map(row => row.label);
+    const sides = assignLikertSides(answerLabels);
+    if (!sides) return null;
+    const totals = categories.map(name =>
+      series.reduce(
+        (sum, row) => sum + Math.abs(row.values.find(item => item.name === name)?.value ?? 0),
+        0
+      )
+    );
+    const chartSeries = series.map(row => {
+      const scaled = categories.map((name, gi) => {
+        const raw = Math.abs(row.values.find(item => item.name === name)?.value ?? 0);
+        const total = totals[gi] || 0;
+        return total > 0 ? (raw / total) * 100 : 0;
+      });
+      const values = signDivergingValues(
+        categories.map(() => row.label),
+        scaled,
+        sides
+      );
+      const letters = seriesLetters(row.values, categories);
+      return {
+        name: row.label,
+        values,
+        ...(letters ? { letters } : {}),
+      };
+    });
+    return {
+      kind: 'bar_diverging',
+      title,
+      x_label: 'Percent',
+      y_label: opts?.axisLabel?.trim() || '',
+      categories,
+      series: chartSeries,
+      ...(significance_note ? { significance_note } : {}),
+    };
+  }
+
   // One banner column (e.g. only Total): the answers are the categories and
   // there is a single series, so bars share one colour and the axis names them.
   // Stacked kinds keep the answers as segments of one bar.
@@ -1048,7 +1091,7 @@ export function styleBannerChart(
       const mode: BannerChartSort = fills?.length && sort === 'table' ? 'desc' : sort;
       const columns = next.series as { values: number[] }[];
       const totals = next.categories.map((_, index) =>
-        columns.reduce((sum, ser) => sum + (ser.values[index] ?? 0), 0)
+        columns.reduce((sum, ser) => sum + Math.abs(ser.values[index] ?? 0), 0)
       );
       if (mode !== 'table') {
         const order = sortOrder(totals, mode);
@@ -1112,7 +1155,7 @@ export function styleBannerChart(
     const answers = style.answersTitle !== undefined ? style.answersTitle.trim() : current.answers;
     const values = style.valuesTitle !== undefined ? style.valuesTitle.trim() : current.values;
     next =
-      next.kind === 'bar_horizontal'
+      next.kind === 'bar_horizontal' || next.kind === 'bar_diverging'
         ? ({ ...next, x_label: values, y_label: answers } as typeof next)
         : ({ ...next, x_label: answers, y_label: values } as typeof next);
   }

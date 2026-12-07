@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { AnalysisReportChart, ChartAxisScale } from '@/lib/analysis-report-types';
 import { chartFootnoteLines, errorBarFootnoteLines } from '@/lib/chart-error-bars';
 import {
@@ -944,6 +944,245 @@ function ChartBody({
           yAxisLabel={chart.y_label}
           categoryLabels={{ labels, xs, plan }}
         />
+      </svg>
+    );
+  }
+
+  if (chart.kind === 'bar_diverging') {
+    const { categories, series } = chart;
+    const showDataLabels = Boolean(chart.data_labels);
+    const hasLetters = series.some(s => s.letters?.some(letter => String(letter || '').trim()));
+    const hideLegend = chart.show_legend === false || series.length < 2;
+    // Per category: negatives stack left of 0 (mild nearest centre), positives right.
+    const leftExtents = categories.map((_, gi) =>
+      series.reduce((sum, ser) => sum + Math.min(0, ser.values[gi] ?? 0), 0)
+    );
+    const rightExtents = categories.map((_, gi) =>
+      series.reduce((sum, ser) => sum + Math.max(0, ser.values[gi] ?? 0), 0)
+    );
+    const dataMin = leftExtents.length ? Math.min(0, ...leftExtents) : 0;
+    const dataMax = rightExtents.length ? Math.max(0, ...rightExtents) : 1;
+    const span = Math.max(Math.abs(dataMin), Math.abs(dataMax), 1);
+    const endPad = hasLetters || showDataLabels ? span * 0.08 : 0;
+    const minV = -span - endPad;
+    const maxV = span + endPad;
+    const legendMax = baseLayout.density === 'comfortable' ? 28 : 16;
+    const labelChars = baseLayout.density === 'comfortable' ? 28 : 18;
+    const labelPad = Math.min(
+      180,
+      Math.max(
+        72,
+        Math.round(
+          Math.max(...categories.map(c => Math.min(c.length, labelChars))) *
+            baseLayout.fontSize *
+            0.55 +
+            16
+        )
+      )
+    );
+    const legendGutter = hideLegend
+      ? Math.max(baseLayout.padR, showDataLabels ? 48 : 24)
+      : Math.min(160, Math.max(72, Math.round(legendMax * baseLayout.fontSize * 0.6 + 20)));
+    const layout = {
+      ...baseLayout,
+      padL: Math.max(baseLayout.padL, labelPad),
+      padR: Math.max(baseLayout.padR, legendGutter),
+      padB: Math.max(baseLayout.padB, chart.x_label ? 36 : 28),
+      plotW:
+        baseLayout.width -
+        Math.max(baseLayout.padL, labelPad) -
+        Math.max(baseLayout.padR, legendGutter),
+      plotH:
+        baseLayout.height - baseLayout.padT - Math.max(baseLayout.padB, chart.x_label ? 36 : 28),
+    };
+    const { padL, padT, plotW, plotH } = layout;
+    const sx = scaleLinear(minV, maxV, padL, padL + plotW);
+    const xZero = sx(0);
+    const ng = categories.length;
+    const groupH = plotH / Math.max(1, ng);
+    const barH = groupH * 0.62;
+    const gap = groupH * 0.19;
+    const xTicks = ticksInDomain(minV, maxV, layout.maxTicksX).map(v => ({
+      value: v,
+      x: sx(v),
+    }));
+    const footnoteLines = chartFootnoteLines(chart);
+    const footnoteLineH = layout.fontSize + 4;
+    const footnoteH = footnoteLines.length ? footnoteLines.length * footnoteLineH + 6 : 0;
+    const letterSize = Math.max(9, layout.fontSize - 1);
+    // Series with any negative cell sit on the left; the rest with positives on the right.
+    const negSeries = series
+      .map((ser, si) => ({ ser, si }))
+      .filter(({ ser }) => ser.values.some(v => v < 0));
+    const negIndexes = new Set(negSeries.map(row => row.si));
+    const rightDraw = series
+      .map((ser, si) => ({ ser, si }))
+      .filter(({ si, ser }) => !negIndexes.has(si) && ser.values.some(v => v > 0));
+
+    return (
+      <svg
+        data-chart-kind="bar_diverging"
+        data-significance={hasLetters ? 'on' : undefined}
+        data-data-labels={showDataLabels ? 'on' : undefined}
+        viewBox={`0 0 ${layout.width} ${layout.height + footnoteH}`}
+        className="h-auto w-full max-w-full"
+        aria-hidden
+      >
+        <ChartTitle layout={layout} title={chart.title} />
+        {categories.flatMap((cat, gi) => {
+          const y = padT + gi * groupH + gap;
+          const yMid = y + barH / 2;
+          const marks: ReactElement[] = [];
+          let leftCursor = 0;
+          for (const { ser, si } of [...negSeries].reverse()) {
+            const v = ser.values[gi] ?? 0;
+            if (!(v < 0)) continue;
+            const x1 = sx(leftCursor);
+            leftCursor += v;
+            const x0 = sx(leftCursor);
+            const letter = String(ser.letters?.[gi] || '').trim();
+            const segW = Math.abs(x1 - x0);
+            marks.push(
+              <g key={`L-${gi}-${si}`}>
+                <rect
+                  x={Math.min(x0, x1)}
+                  y={y}
+                  width={Math.max(0, segW)}
+                  height={Math.max(1, barH - 1)}
+                  fill={seriesFill[si % seriesFill.length]}
+                  rx={1}
+                >
+                  <title>{pointTip(cat, ser.name, Math.abs(v), true)}</title>
+                </rect>
+                {showDataLabels && segW >= letterSize * 2 ? (
+                  <text
+                    data-chart-data-label
+                    x={(x0 + x1) / 2}
+                    y={yMid + letterSize * 0.35}
+                    textAnchor="middle"
+                    fill="#18181b"
+                    style={{ fontSize: letterSize, fontWeight: 450 }}
+                  >
+                    {formatPercentLabel(Math.abs(v))}
+                  </text>
+                ) : null}
+                {letter && segW >= letterSize ? (
+                  <text
+                    data-chart-letter
+                    x={(x0 + x1) / 2}
+                    y={yMid + letterSize * 0.35 - (showDataLabels ? letterSize : 0)}
+                    textAnchor="middle"
+                    fill="#27272a"
+                    style={{ fontSize: letterSize, fontWeight: 600 }}
+                  >
+                    {letter}
+                  </text>
+                ) : null}
+              </g>
+            );
+          }
+          let rightCursor = 0;
+          for (const { ser, si } of rightDraw) {
+            const v = ser.values[gi] ?? 0;
+            if (!(v > 0)) continue;
+            const x0 = sx(rightCursor);
+            rightCursor += v;
+            const x1 = sx(rightCursor);
+            const letter = String(ser.letters?.[gi] || '').trim();
+            const segW = Math.abs(x1 - x0);
+            marks.push(
+              <g key={`R-${gi}-${si}`}>
+                <rect
+                  x={Math.min(x0, x1)}
+                  y={y}
+                  width={Math.max(0, segW)}
+                  height={Math.max(1, barH - 1)}
+                  fill={seriesFill[si % seriesFill.length]}
+                  rx={1}
+                >
+                  <title>{pointTip(cat, ser.name, Math.abs(v), true)}</title>
+                </rect>
+                {showDataLabels && segW >= letterSize * 2 ? (
+                  <text
+                    data-chart-data-label
+                    x={(x0 + x1) / 2}
+                    y={yMid + letterSize * 0.35}
+                    textAnchor="middle"
+                    fill="#18181b"
+                    style={{ fontSize: letterSize, fontWeight: 450 }}
+                  >
+                    {formatPercentLabel(Math.abs(v))}
+                  </text>
+                ) : null}
+                {letter && segW >= letterSize ? (
+                  <text
+                    data-chart-letter
+                    x={(x0 + x1) / 2}
+                    y={yMid + letterSize * 0.35 - (showDataLabels ? letterSize : 0)}
+                    textAnchor="middle"
+                    fill="#27272a"
+                    style={{ fontSize: letterSize, fontWeight: 600 }}
+                  >
+                    {letter}
+                  </text>
+                ) : null}
+              </g>
+            );
+          }
+          marks.push(
+            <text
+              key={`lab-${gi}`}
+              x={padL - 8}
+              y={padT + gi * groupH + groupH / 2 + layout.fontSize * 0.35}
+              textAnchor="end"
+              fill="#52525b"
+              style={{ fontSize: layout.fontSize, fontWeight: 450 }}
+            >
+              {clipped(cat, labelChars)}
+            </text>
+          );
+          return marks;
+        })}
+        <line
+          x1={xZero}
+          x2={xZero}
+          y1={padT}
+          y2={padT + plotH}
+          stroke="#A1A1AA"
+          strokeWidth={1.2}
+          data-chart-zero
+        />
+        <AxisFrame
+          layout={layout}
+          xTicks={xTicks}
+          xFormatter={v => formatNumberTick(Math.abs(v), [span])}
+          xAxisLabel={chart.x_label}
+          yAxisLabel={chart.y_label}
+        />
+        {hideLegend ? null : (
+          <g transform={`translate(${padL + plotW + 10} ${padT + 4})`} data-chart-legend="series">
+            {series.map((ser, si) => (
+              <g key={ser.name} transform={`translate(0 ${si * (layout.fontSize + 4)})`}>
+                <rect width={8} height={8} fill={seriesFill[si % seriesFill.length]} rx={1} />
+                <text x={12} y={7} fill="#52525b" style={{ fontSize: layout.fontSize }}>
+                  {clipped(ser.name, legendMax)}
+                </text>
+              </g>
+            ))}
+          </g>
+        )}
+        {footnoteLines.map((line, index) => (
+          <text
+            key={line}
+            data-chart-footnote
+            x={layout.padL}
+            y={layout.height + 2 + (index + 1) * footnoteLineH}
+            fill="#71717a"
+            style={{ fontSize: layout.fontSize }}
+          >
+            {line}
+          </text>
+        ))}
       </svg>
     );
   }

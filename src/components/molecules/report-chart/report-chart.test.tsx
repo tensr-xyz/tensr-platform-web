@@ -874,6 +874,55 @@ describe('ReportChart palette kinds', () => {
     ).toBe(true);
   });
 
+  it.each([
+    {
+      name: 'agree scale',
+      categories: ['North', 'South'],
+      series: [
+        { name: 'Disagree', values: [-25, -18] },
+        { name: 'Neutral', values: [15, 20] },
+        { name: 'Agree', values: [60, 62] },
+      ],
+    },
+    {
+      name: 'satisfaction scale',
+      categories: ['Under 35', '55+'],
+      series: [
+        { name: 'Dissatisfied', values: [-30, -12] },
+        { name: 'Neutral', values: [20, 18] },
+        { name: 'Satisfied', values: [50, 70] },
+      ],
+    },
+    {
+      name: 'likelihood scale',
+      categories: ['Wave 1'],
+      series: [
+        { name: 'Unlikely', values: [-40] },
+        { name: 'Neither', values: [10] },
+        { name: 'Likely', values: [50] },
+      ],
+    },
+  ])('draws a diverging stack with a centre line for $name', ({ categories, series }) => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'bar_diverging',
+          title: 'Scale',
+          x_label: 'Percent',
+          y_label: '',
+          categories,
+          series,
+        }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="bar_diverging"]');
+    expect(svg).toBeTruthy();
+    expect(svg?.querySelector('[data-chart-zero]')).toBeTruthy();
+    expect(container.textContent).toContain(categories[0]);
+    expect(container.querySelector('[data-chart-legend="series"]')).toBeTruthy();
+  });
+
   it('draws horizontal bars with category labels on the left', () => {
     const { container } = render(
       <ReportChart
