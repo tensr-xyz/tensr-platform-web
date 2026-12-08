@@ -160,6 +160,8 @@ export function useReportDocument(
     staleTime: PROJECT_STALE_MS.report,
     refetchOnMount: true,
     refetchInterval: options?.refetchInterval,
+    // One timeout must surface the Retry state, not spin on Loading pages… (TEN-287).
+    retry: false,
   });
 }
 
@@ -174,14 +176,20 @@ export function usePageTableBook(
     queryKey: [...projectQueryKeys.pageTable(datasetId || '', pageId, specId), reportFilter],
     queryFn: async ({ signal }) => {
       const { resolveTablePayload } = await import('@/lib/tables-async');
+      // Bound so a blocked API never leaves a slide on an endless skeleton (TEN-287).
+      const timeout = AbortSignal.timeout(30_000);
+      const combined =
+        typeof AbortSignal.any === 'function' ? AbortSignal.any([signal, timeout]) : timeout;
       const body = await flowJson<Record<string, unknown>>(
-        tableBookPath(datasetId || '', specId, reportFilter)
+        tableBookPath(datasetId || '', specId, reportFilter),
+        { signal: combined }
       );
-      return resolveTablePayload(body, { signal });
+      return resolveTablePayload(body, { signal: combined });
     },
     enabled: Boolean(datasetId && pageId && specId),
     staleTime: PROJECT_STALE_MS.page,
     refetchOnMount: true,
+    retry: false,
   });
 }
 

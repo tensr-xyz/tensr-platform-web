@@ -1,0 +1,45 @@
+/**
+ * Report document / table load and error states (TEN-287).
+ * Kept beside the editor so parallel lanes do not append to flow.css.
+ */
+
+.report-editor-load-error,
+.report-editor-table-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  min-height: 120px;
+}
+
+.report-editor-load-error {
+  align-items: center;
+  text-align: center;
+  width: 100%;
+  min-height: 240px;
+  background: var(--color-well, #f6f6f3);
+}
+
+.report-editor-load-error-title,
+.report-editor-table-error-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-ink, #1b1c1a);
+}
+
+.report-editor-load-error .flow-muted,
+.report-editor-table-error .flow-muted {
+  margin: 0;
+  max-width: 28rem;
+}
+
+.report-editor-table-error {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--color-well, #f6f6f3);
+  border: 1px dashed var(--color-line, #e7e6e1);
+  border-radius: 8px;
+}

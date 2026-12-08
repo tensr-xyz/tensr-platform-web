@@ -966,6 +966,62 @@ describe('ReportEditor formatting', () => {
     expect(screen.queryByText('Loading pages…')).toBeNull();
   });
 
+  it.each([
+    {
+      name: 'network timeout',
+      error: Object.assign(new Error('timeout'), { name: 'TimeoutError' }),
+    },
+    {
+      name: 'gateway 504',
+      error: Object.assign(new Error('Gateway Timeout'), { status: 504 }),
+    },
+    {
+      name: 'abort while slow',
+      error: Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }),
+    },
+  ])(
+    "shows Couldn't load + Retry instead of No pages yet when document GET fails ($name)",
+    async ({ error }) => {
+      mockedFlowJson.mockImplementation(async (path: string) => {
+        if (String(path).includes('/report/document')) {
+          throw error;
+        }
+        return { ok: true };
+      });
+      renderEditor(<ReportEditor datasetId="ds-load-fail" pins={[]} />);
+      expect(await screen.findByTestId('report-editor-load-error')).toBeTruthy();
+      expect(screen.getByText(/Couldn't load/i)).toBeTruthy();
+      expect(screen.getByRole('button', { name: /Retry/i })).toBeTruthy();
+      expect(screen.queryByText('No pages yet')).toBeNull();
+      expect(screen.queryByTestId('report-editor-empty')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Add page' })).toBeNull();
+    }
+  );
+
+  it.each([
+    { name: 'saved table 500', path: '/tables/spec-live', status: 500 },
+    { name: 'saved table 404', path: '/tables/spec-live', status: 404 },
+    { name: 'saved table timeout', path: '/tables/spec-live', status: 0 },
+  ])(
+    'shows table error with Retry instead of an endless skeleton ($name)',
+    async ({ path, status }) => {
+      mockedFlowJson.mockImplementation(async (url: string) => {
+        if (String(url).includes(path)) {
+          if (status === 0) {
+            throw Object.assign(new Error('timeout'), { name: 'TimeoutError' });
+          }
+          throw Object.assign(new Error('failed'), { status });
+        }
+        return defaultFlowJson(url);
+      });
+      renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+      const error = await screen.findByTestId('report-editor-table-error');
+      expect(within(error).getByText(/Couldn't load this table/i)).toBeTruthy();
+      expect(within(error).getByRole('button', { name: /Retry/i })).toBeTruthy();
+      expect(screen.queryByLabelText('Loading table')).toBeNull();
+    }
+  );
+
   it.each([{ layout: /Headline \+ chart/i }, { layout: /^Blank$/i }, { layout: /Title page/i }])(
     'saves the first page added to a report with no stored pages ($layout)',
     async ({ layout }) => {

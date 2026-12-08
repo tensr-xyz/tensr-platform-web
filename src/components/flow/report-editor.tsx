@@ -223,6 +223,7 @@ import {
   slidesChartPaletteMode,
 } from '@/lib/slides-chart-settings';
 import '@/components/flow/report-editor-chart-settings.css';
+import '@/components/flow/report-editor-load-states.css';
 import '@/components/flow/report-editor-table-fit.css';
 import {
   fitTableToFrame,
@@ -944,8 +945,16 @@ function AnalysisRunTablePreview({
       </div>
     );
   }
-  if (!page?.rows.length) {
-    return <p className="report-editor-table-empty">Could not load this table.</p>;
+  if (query.isError || !page?.rows.length) {
+    return (
+      <div className="report-editor-table-error" data-testid="report-editor-table-error">
+        <p className="report-editor-table-error-title">Couldn't load this table</p>
+        <p className="flow-muted">The slide is still here. Retry to fetch the numbers again.</p>
+        <Button type="button" className="flow-btn primary" onClick={() => void query.refetch()}>
+          Retry
+        </Button>
+      </div>
+    );
   }
   const rawCaption = hideBase
     ? footnoteWithoutBase((pinFooter || page.footer || '').trim())
@@ -1314,12 +1323,20 @@ function TableObjectPreview({
           <div className="report-editor-table-skeleton-bar" />
           <div className="report-editor-table-skeleton-bar" />
         </div>
+      ) : phase === 'error' ? (
+        <div className="report-editor-table-error" data-testid="report-editor-table-error">
+          <p className="report-editor-table-error-title">Couldn't load this table</p>
+          <p className="flow-muted">The slide is still here. Retry to fetch the numbers again.</p>
+          <Button
+            type="button"
+            className="flow-btn primary"
+            onClick={() => void tableQuery.refetch()}
+          >
+            Retry
+          </Button>
+        </div>
       ) : (
-        <p className="report-editor-table-empty">
-          {phase === 'error'
-            ? 'Could not load this table.'
-            : 'Link a saved table to preview numbers.'}
-        </p>
+        <p className="report-editor-table-empty">Link a saved table to preview numbers.</p>
       )}
       {footnote ? <span className="report-editor-table-meta">{footnote}</span> : null}
     </div>
@@ -1879,7 +1896,7 @@ export function ReportEditor({
   } | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
-  const [phase, setPhase] = useState<'loading' | 'ready'>(() =>
+  const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>(() =>
     storedDocument.data || !datasetId ? 'ready' : 'loading'
   );
   const [saveNote, setSaveNote] = useState('');
@@ -2133,11 +2150,19 @@ export function ReportEditor({
     skipSave.current = true;
     const stored = storedDocument.data;
     const waiting = Boolean(datasetId) && storedDocument.isPending && !stored;
+    // A failed / timed-out GET must never look like an empty report (TEN-287).
+    if (Boolean(datasetId) && storedDocument.isError && !stored) {
+      setPhase('error');
+      return () => {
+        if (fitRestTimer.current) clearTimeout(fitRestTimer.current);
+      };
+    }
     const settledEmpty =
       Boolean(datasetId) &&
       !waiting &&
-      (storedDocument.isError ||
-        (storedDocument.isFetched && !(stored?.has_document && stored.document)));
+      !storedDocument.isError &&
+      storedDocument.isFetched &&
+      !(stored?.has_document && stored.document);
 
     if (waiting) {
       // Warm cache: keep showing the last document. Cold start: stay on the skeleton.
@@ -3600,6 +3625,30 @@ export function ReportEditor({
     return (
       <div className="report-editor report-editor-loading" aria-busy="true">
         <p className="flow-muted">Loading pages…</p>
+      </div>
+    );
+  }
+
+  if (phase === 'error') {
+    return (
+      <div
+        className="report-editor report-editor-load-error"
+        data-testid="report-editor-load-error"
+      >
+        <p className="report-editor-load-error-title">Couldn't load this report</p>
+        <p className="flow-muted">
+          The saved pages are still there. Retry without editing so nothing is overwritten.
+        </p>
+        <Button
+          type="button"
+          className="flow-btn primary"
+          onClick={() => {
+            setPhase('loading');
+            void storedDocument.refetch();
+          }}
+        >
+          Retry
+        </Button>
       </div>
     );
   }
