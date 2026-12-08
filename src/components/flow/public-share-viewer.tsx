@@ -1,11 +1,15 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AnalysisReportView } from '@/components/organisms/analysis-report-view';
 import { Button } from '@/components/ui/button';
 import { Table } from '@/components/ui/table';
 import { PublicShareDrill } from '@/components/flow/public-share-drill';
+import {
+  PublicShareCalculator,
+  type PublicShareCalculatorDef,
+} from '@/components/flow/public-share-calculator';
 import { runDocument } from '@/components/flow/run-document';
 import { ShareViewerFilters } from '@/components/flow/share-viewer-filters';
 import {
@@ -175,6 +179,9 @@ export function PublicShareViewer({
   onFilterChange,
   onSaveView,
   onApplyView,
+  calculators = [],
+  onCalculate,
+  onPageTime,
 }: {
   token: string;
   /** Opened inside an iframe (`?embed=1`): no sign-in or print actions around the report. */
@@ -190,6 +197,12 @@ export function PublicShareViewer({
   onFilterChange: (next: Record<string, unknown>) => void;
   onSaveView: (name: string, values: Record<string, unknown>) => void;
   onApplyView: (view: SavedViewerView) => void;
+  calculators?: PublicShareCalculatorDef[];
+  onCalculate?: (
+    calculatorId: string,
+    values: Record<string, number>
+  ) => Promise<{ value: number; output_label?: string }>;
+  onPageTime?: (pageId: string, seconds: number) => void;
 }) {
   const workspace = payload.workspace?.name?.trim() || 'this workspace';
   const projectName = payload.project.name?.trim() || 'Shared report';
@@ -230,6 +243,18 @@ export function PublicShareViewer({
   const goToPage = (pageId: string) => {
     if (sharedPageIds.has(pageId)) setActivePageId(pageId);
   };
+
+  const pageStarted = useRef(Date.now());
+  const lastPageId = useRef(String(activePage?.id || 'report'));
+  useEffect(() => {
+    pageStarted.current = Date.now();
+    lastPageId.current = String(activePage?.id || 'report');
+    return () => {
+      if (!onPageTime) return;
+      const seconds = Math.round((Date.now() - pageStarted.current) / 1000);
+      if (seconds > 0) onPageTime(lastPageId.current, seconds);
+    };
+  }, [activePage?.id, onPageTime]);
 
   return (
     <div className="pv" data-embedded={embedded ? 'true' : 'false'}>
@@ -378,8 +403,26 @@ export function PublicShareViewer({
                   </nav>
                 ) : null}
                 <p className="pv-base">Click any number to see where it came from.</p>
+                {calculators.length && onCalculate
+                  ? calculators.map(calc => (
+                      <PublicShareCalculator
+                        key={calc.id}
+                        calculator={calc}
+                        onEvaluate={values => onCalculate(calc.id, values)}
+                      />
+                    ))
+                  : null}
               </>
             )}
+            {isOutput && calculators.length && onCalculate
+              ? calculators.map(calc => (
+                  <PublicShareCalculator
+                    key={calc.id}
+                    calculator={calc}
+                    onEvaluate={values => onCalculate(calc.id, values)}
+                  />
+                ))
+              : null}
           </article>
         </main>
       </div>

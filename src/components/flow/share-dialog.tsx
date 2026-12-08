@@ -37,6 +37,7 @@ type Invite = {
   email_error?: string | null;
 };
 type Share = {
+  embed_revision?: number;
   id: string;
   token: string;
   kind: 'project_link' | 'output';
@@ -108,10 +109,11 @@ export function ShareDialog({
     shares.find(share => share.id === settingsShareId) || projectShare || outputShare || null;
   const settingsLink = settingsShare ? shareUrl(settingsShare.token) : '';
   const embedSnippet = settingsShare
-    ? publicShareEmbedSnippet(
-        settingsShare.token,
-        settingsShare.title || projectName || 'Published report'
-      )
+    ? publicShareEmbedSnippet(settingsShare.token, {
+        title: settingsShare.title || projectName || 'Published report',
+        revision: settingsShare.embed_revision,
+        objectId: settingsShare.kind === 'output' ? settingsShare.run_id : null,
+      })
     : '';
   const filterLabels = viewerFilterLabels(settingsShare || undefined);
 
@@ -390,6 +392,21 @@ export function ShareDialog({
       })
       .catch(err => setError(err instanceof Error ? err.message : 'Could not update the password'))
       .finally(() => setPasswordBusy(false));
+  };
+
+  const updateAllEmbeds = () => {
+    if (!projectId) return;
+    setLinkBusy(true);
+    flowJson<{ shares?: Share[] }>(`/api/projects/${projectId}/shares/update-embeds`, {
+      method: 'POST',
+    })
+      .then(page => {
+        if (page.shares) setShares(page.shares);
+        else void loadShares();
+        setNote('Embeds updated. Copy the new snippet for each site.');
+      })
+      .catch(err => setError(err instanceof Error ? err.message : 'Could not update embeds'))
+      .finally(() => setLinkBusy(false));
   };
 
   const unpublish = (share: Share) => {
@@ -825,6 +842,14 @@ export function ShareDialog({
                         }
                       >
                         Copy embed
+                      </Button>
+                      <Button
+                        className="flow-btn"
+                        type="button"
+                        disabled={linkBusy || !settingsLink}
+                        onClick={updateAllEmbeds}
+                      >
+                        Update all embeds
                       </Button>
                     </div>
                   </div>

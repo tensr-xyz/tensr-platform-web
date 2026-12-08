@@ -33,6 +33,7 @@ const TYPE_CHOICES = [
   { value: 'buttons', label: 'Buttons' },
   { value: 'tabs', label: 'Tabs' },
   { value: 'slider', label: 'Slider' },
+  { value: 'visualization', label: 'Chart type' },
 ];
 
 /** Paper "TEN-152 · Share modal · Choose viewer filters". */

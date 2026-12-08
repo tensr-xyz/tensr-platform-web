@@ -7,9 +7,16 @@
 export type PickerOption = { value: string; label: string };
 
 /** How a viewer picks an answer. Buttons, tabs and slider take one answer at a time. */
-export type ChoiceStyle = 'dropdown' | 'listbox' | 'buttons' | 'tabs' | 'slider';
+export type ChoiceStyle = 'dropdown' | 'listbox' | 'buttons' | 'tabs' | 'slider' | 'visualization';
 
-const CHOICE_STYLES: readonly string[] = ['dropdown', 'listbox', 'buttons', 'tabs', 'slider'];
+const CHOICE_STYLES: readonly string[] = [
+  'dropdown',
+  'listbox',
+  'buttons',
+  'tabs',
+  'slider',
+  'visualization',
+];
 
 export function choiceStyleOf(kind: unknown): ChoiceStyle {
   const value = String(kind ?? '').trim();
