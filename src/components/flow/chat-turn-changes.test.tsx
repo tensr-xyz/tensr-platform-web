@@ -8,12 +8,17 @@ jest.mock('@/lib/dataset-version-undo', () => ({
   announceProjectVersionRestored: jest.fn(),
 }));
 
+jest.mock('@/lib/flow-api', () => ({
+  flowJson: jest.fn(() => Promise.resolve({ ok: true })),
+}));
+
 jest.mock('@/hooks/ui/use-toast', () => ({
   toast: jest.fn(),
 }));
 
 const restore = useDatasetVersion as jest.Mock;
 const announce = announceProjectVersionRestored as jest.Mock;
+const { flowJson } = jest.requireMock('@/lib/flow-api') as { flowJson: jest.Mock };
 
 describe('ChatTurnChangesPanel', () => {
   beforeEach(() => {
@@ -102,6 +107,32 @@ describe('ChatTurnChangesPanel', () => {
       expect(announce).toHaveBeenCalledWith('proj-9', changes[0]!.previousDatasetId);
     }
   );
+
+  it('restores a Report revision when the change is a table edit (TEN-174 C2)', async () => {
+    flowJson.mockClear();
+    const onRestored = jest.fn();
+    render(
+      <ChatTurnChangesPanel
+        projectId="proj"
+        changes={[
+          {
+            label: "Hid “Don't know”; Moved “Very satisfied” to the top",
+            operation: 'edit_table',
+            previousReportRevisionId: 'rev-9',
+            reportDatasetId: 'ds-coffee',
+          },
+        ]}
+        onRestored={onRestored}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(flowJson).toHaveBeenCalled());
+    expect(flowJson.mock.calls[0]![0]).toContain(
+      '/datasets/ds-coffee/report/revisions/rev-9/restore'
+    );
+    await waitFor(() => expect(onRestored).toHaveBeenCalledWith('ds-coffee'));
+    expect(restore).not.toHaveBeenCalled();
+  });
 
   it('does not announce a version when the restore fails', async () => {
     restore.mockImplementationOnce(() => Promise.reject(new Error('no')));

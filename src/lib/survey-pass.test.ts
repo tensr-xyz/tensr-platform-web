@@ -9,6 +9,7 @@ import {
   runSurveyPass,
   surveyFollowUps,
   surveyInclude,
+  surveyPassAskFromChat,
   surveyPassBody,
   surveyReportLanding,
   surveyStepRows,
@@ -33,6 +34,13 @@ describe('survey pass chat routing', () => {
     'Analyse this survey',
     'full survey analysis please',
     'What is the story of this survey?',
+    // QA bounce (7 Dec): "overall story" / "big picture" must not fall through to headline_findings.
+    "What's the overall story in this survey? Give me the big picture.",
+    'Paint me the big picture of this survey',
+    'Give me the overall story from this survey',
+    'What does this survey say overall?',
+    'Walk me through the big themes in the study',
+    'I need a high-level take on everything we asked',
   ])('opens the survey pass for an overall read: %s', message => {
     expect(asksOverallSurveyRead(message)).toBe(true);
   });
@@ -46,8 +54,23 @@ describe('survey pass chat routing', () => {
     'Key findings to take to the client',
     'Run descriptives on Age',
     'What should I look at first in the file?',
+    'Chart awareness by region',
+    'How many people completed the survey?',
   ])('leaves other asks alone: %s', message => {
     expect(asksOverallSurveyRead(message)).toBe(false);
+  });
+
+  it.each([
+    ["What's the overall story in this survey? Give me the big picture.", 'ds-1'],
+    ['Paint me the big picture of this survey', 'ds-2'],
+    ['I need a high-level take on everything we asked', 'proj-a'],
+  ])('surveyPassAskFromChat returns the ask when a file is open: %s', (message, datasetId) => {
+    expect(surveyPassAskFromChat(message, datasetId)).toBe(message);
+  });
+
+  it('surveyPassAskFromChat stays closed with no dataset', () => {
+    expect(surveyPassAskFromChat("What's the overall story in this survey?", null)).toBeNull();
+    expect(surveyPassAskFromChat('Summarise this survey', '')).toBeNull();
   });
 });
 

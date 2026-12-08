@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { SubscriptionGate } from '@/components/templates/subscription-gate';
 import { useAuth } from '@/hooks/api/use-auth';
 import { AgentThread, AgentThreadColumn, useAgentThread } from '@/components/flow/agent-thread';
+import { TemporaryStudyBanner } from '@/components/flow/temporary-study-banner';
 import {
   chatCheckNote,
   recentChatSessions,
@@ -54,7 +55,7 @@ import { namedProjectFileKey } from '@/lib/project-named-files';
 import { loadTablesSettled, type StaleTable } from '@/components/flow/stale-table';
 import { PaletteNoMatch } from '@/components/flow/palette-no-match';
 import { SurveyAnalysisChat, SurveyAnalysisDialog } from '@/components/flow/survey-analysis';
-import { asksOverallSurveyRead } from '@/lib/survey-pass';
+import { surveyPassAskFromChat } from '@/lib/survey-pass';
 import {
   isCodedColumnName,
   isCodedOpenEndColumn,
@@ -413,6 +414,8 @@ type DatasetRow = {
   origin_dataset_id?: string | null;
   lineage_label?: string | null;
   producing_operation?: string | null;
+  temporary_idle_minutes?: number | null;
+  temporary_last_used_at?: string | null;
 };
 
 function editedAgo(value?: string | null): string {
@@ -1080,6 +1083,20 @@ export function FlowApp({ slug }: { slug: string[] }) {
                   </Link>
                 ))}
               </nav>
+              <TemporaryStudyBanner
+                datasetId={openDatasetId}
+                idleMinutes={openDataset?.temporary_idle_minutes}
+                lastUsedAt={openDataset?.temporary_last_used_at}
+                onKept={id =>
+                  setDatasets(current =>
+                    current.map(row =>
+                      datasetRowId(row) === id
+                        ? { ...row, temporary_idle_minutes: null, temporary_last_used_at: null }
+                        : row
+                    )
+                  )
+                }
+              />
             </>
           ) : null}
           <div className="flow-body">
@@ -3370,9 +3387,9 @@ function ChatScreen({
   );
   const routeSend = useCallback(
     (text?: string): undefined => {
-      const message = (text ?? question).trim();
-      if (datasetId && asksOverallSurveyRead(message)) {
-        openSurveyPass(message);
+      const ask = surveyPassAskFromChat(text ?? question, datasetId);
+      if (ask) {
+        openSurveyPass(ask);
         return undefined;
       }
       return send(text);
@@ -6431,10 +6448,15 @@ function ReportScreen({
   const bannerReportDocument = useReportDocument(datasetId, { refetchInterval: liveRefetch });
   // The Banner book card counts what Download builds: every table the report
   // shows (saved, key findings, Report pages), one current copy of each title.
+  // While a survey pass is live, never flash 0 when a refetch briefly has no rows —
+  // that looked like the book was wiped (TEN-130 C3).
+  const savedTotalLiveRef = useRef(0);
   const savedTotal = useMemo(() => {
     const rows = overviewQuery.data?.tables;
-    if (!Array.isArray(rows)) return 0;
-    return bannerBookMembershipIds({
+    if (!Array.isArray(rows)) {
+      return surveyPassLive ? savedTotalLiveRef.current : 0;
+    }
+    const next = bannerBookMembershipIds({
       listRows: rows.map(row => ({
         spec_id: String(row.spec_id || ''),
         origin: (row as { origin?: string | null }).origin,
@@ -6446,7 +6468,12 @@ function ReportScreen({
         ? bannerReportDocument.data.document
         : null,
     }).length;
-  }, [overviewQuery.data, bannerReportDocument.data]);
+    if (surveyPassLive && next === 0 && savedTotalLiveRef.current > 0) {
+      return savedTotalLiveRef.current;
+    }
+    savedTotalLiveRef.current = next;
+    return next;
+  }, [overviewQuery.data, bannerReportDocument.data, surveyPassLive]);
 
   const writeFindings = useCallback(
     (nextTables: ReportTable[], nextSegment: string | null, nextCut: RowCut[] | null) => {

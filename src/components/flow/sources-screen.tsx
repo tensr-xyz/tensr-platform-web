@@ -82,6 +82,7 @@ export type SourceFile = {
   id?: string;
   original_filename?: string;
   n_rows?: number;
+  n_cols?: number;
   project_id?: string;
   parent_dataset_id?: string | null;
   lineage_label?: string | null;
@@ -167,6 +168,29 @@ export function filesInProject(rows: SourceFile[], projectId: string): SourceFil
     }
   }
   return chosen;
+}
+
+/**
+ * Root uploads on Sources (TEN-253): one row per dataset id, and the same
+ * filename + shape listed twice (e.g. after a refresh) collapses to the first.
+ */
+export function uniqueSourceUploads(rows: SourceFile[]): SourceFile[] {
+  const byId = new Set<string>();
+  const byShape = new Set<string>();
+  const out: SourceFile[] = [];
+  for (const row of rows) {
+    const id = datasetRowId(row);
+    if (id) {
+      if (byId.has(id)) continue;
+      byId.add(id);
+    }
+    const name = sourceFileName(row).trim().toLowerCase();
+    const shape = `${name}|${row.n_rows ?? ''}|${row.n_cols ?? ''}`;
+    if (name && byShape.has(shape)) continue;
+    if (name) byShape.add(shape);
+    out.push(row);
+  }
+  return out;
 }
 
 export type ContextDoc = {
@@ -581,7 +605,7 @@ export function SourcesScreen({
     );
   }
 
-  const uploads = files.filter(file => !isWorkingVersion(file));
+  const uploads = uniqueSourceUploads(files.filter(file => !isWorkingVersion(file)));
   const versions = files.filter(file => isWorkingVersion(file));
   const uploadNames = new Set(uploads.map(sourceFileName));
   const fusedNames = versions

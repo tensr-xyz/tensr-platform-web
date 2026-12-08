@@ -15,6 +15,8 @@ export type ResultView = {
   tables: RunTable[];
   charts: AnalysisReportChart[];
   script: string;
+  /** Python that reproduces the same figures (TEN-174 C9). */
+  pythonScript: string;
   checks: string[];
   weight: string;
   filter: string;
@@ -1931,6 +1933,7 @@ export function resultViewFromToolResults(results: unknown): ResultView {
     tables: [],
     charts: [],
     script: '',
+    pythonScript: '',
     checks: [],
     weight: '',
     filter: '',
@@ -2137,6 +2140,13 @@ export function resultViewFromToolResults(results: unknown): ResultView {
     if (!view.script && typeof record.r_syntax === 'string' && record.r_syntax.trim()) {
       view.script = record.r_syntax.trim();
     }
+    if (
+      !view.pythonScript &&
+      typeof record.python_syntax === 'string' &&
+      record.python_syntax.trim()
+    ) {
+      view.pythonScript = record.python_syntax.trim();
+    }
     for (const table of summaryTables(record.table, cell(record.title))) add(table, 'summary');
     // Frequencies show the grid only. Means of multi-select 0/1 flags are noise.
     const showDescribe =
@@ -2184,9 +2194,24 @@ export function resultViewFromToolResults(results: unknown): ResultView {
       add(marginTable((diagnostics as { margins?: unknown }).margins));
     }
     const repro = record.reproducibility;
-    if (repro && typeof repro === 'object' && !view.script) {
-      const script = (repro as { r_script?: unknown }).r_script;
-      if (typeof script === 'string' && script.trim()) view.script = script.trim();
+    if (repro && typeof repro === 'object') {
+      const pack = repro as {
+        r_script?: unknown;
+        python_script?: unknown;
+        python?: unknown;
+      };
+      if (!view.script && typeof pack.r_script === 'string' && pack.r_script.trim()) {
+        view.script = pack.r_script.trim();
+      }
+      if (
+        !view.pythonScript &&
+        typeof pack.python_script === 'string' &&
+        pack.python_script.trim()
+      ) {
+        view.pythonScript = pack.python_script.trim();
+      } else if (!view.pythonScript && typeof pack.python === 'string' && pack.python.trim()) {
+        view.pythonScript = pack.python.trim();
+      }
     }
     const assumptions = record.assumption_checks;
     if (assumptions && typeof assumptions === 'object') {

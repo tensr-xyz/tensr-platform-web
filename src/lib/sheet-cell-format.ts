@@ -49,28 +49,47 @@ export function sheetColumnHint(
   return '\u00a0';
 }
 
-/** Variable inspector line: "Single choice · ordinal · 5 codes" when labelled. */
+/**
+ * Responses inspector type (TEN-253): single choice / multiple / numeric / text.
+ * Never "scale" for a categorical — labelled codes are single choice.
+ */
 export function variablePanelKind(
   meta?: {
     type?: string | null;
     measure?: string | null;
     value_labels?: Record<string, string> | null;
+    role?: string | null;
+    multiple?: boolean | null;
   } | null,
   codeCount = 0
 ): string {
   const measure = String(meta?.measure || '').toLowerCase();
+  const type = String(meta?.type || '').toLowerCase();
+  const role = String(meta?.role || '').toLowerCase();
   const labels = meta?.value_labels || {};
   const labelled = Object.keys(labels).length >= 2;
-  const level =
-    measure === 'nominal' || measure === 'ordinal' || measure === 'scale'
-      ? measure
-      : String(meta?.type || '').trim();
   const bits: string[] = [];
-  if (labelled && (measure === 'nominal' || measure === 'ordinal')) {
+
+  if (meta?.multiple) {
+    bits.push('Multiple');
+  } else if (labelled && (measure === 'nominal' || measure === 'ordinal' || measure === 'scale')) {
+    // A labelled scale is a choice question, never "scale".
     bits.push('Single choice');
+  } else if (
+    measure === 'scale' ||
+    ['numeric', 'number', 'float', 'integer', 'double', 'int'].includes(type) ||
+    role === 'weight'
+  ) {
+    bits.push('Numeric');
+  } else if (['string', 'text', 'open', 'open_end'].includes(type) || measure === 'text') {
+    bits.push('Text');
+  } else if (measure === 'nominal' || measure === 'ordinal') {
+    bits.push('Single choice');
+  } else if (type) {
+    bits.push(type.charAt(0).toUpperCase() + type.slice(1));
   }
-  if (level) bits.push(level);
-  if (codeCount > 0) {
+
+  if (codeCount > 0 && bits[0] !== 'Numeric' && bits[0] !== 'Text') {
     bits.push(`${codeCount} code${codeCount === 1 ? '' : 's'}`);
   }
   return bits.join(' · ');

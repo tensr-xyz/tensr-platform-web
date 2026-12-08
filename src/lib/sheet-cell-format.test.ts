@@ -60,7 +60,7 @@ describe('sheetColumnHint', () => {
 });
 
 describe('variablePanelKind', () => {
-  it('labels a labelled ordinal as Single choice · ordinal · N codes', () => {
+  it('labels a labelled ordinal as Single choice · N codes', () => {
     expect(
       variablePanelKind(
         {
@@ -75,10 +75,36 @@ describe('variablePanelKind', () => {
         },
         5
       )
-    ).toBe('Single choice · ordinal · 5 codes');
+    ).toBe('Single choice · 5 codes');
   });
 
-  it('does not say Single choice for a plain scale', () => {
-    expect(variablePanelKind({ measure: 'scale', type: 'numeric' }, 0)).toBe('scale');
+  it('never says scale for a labelled categorical stored as scale', () => {
+    expect(
+      variablePanelKind(
+        {
+          measure: 'scale',
+          type: 'numeric',
+          value_labels: { '1': 'North', '2': 'South', '3': 'East' },
+        },
+        3
+      )
+    ).toBe('Single choice · 3 codes');
+  });
+
+  it('calls an unlabelled numeric column Numeric, never scale', () => {
+    expect(variablePanelKind({ measure: 'scale', type: 'numeric' }, 0)).toBe('Numeric');
+    expect(variablePanelKind({ measure: 'scale', type: 'numeric', role: 'weight' }, 0)).toBe(
+      'Numeric'
+    );
+  });
+
+  it('labels text and multiple response plainly', () => {
+    expect(variablePanelKind({ type: 'text', measure: 'nominal' }, 0)).toBe('Text');
+    expect(
+      variablePanelKind(
+        { measure: 'nominal', multiple: true, value_labels: { '0': 'No', '1': 'Yes' } },
+        2
+      )
+    ).toBe('Multiple · 2 codes');
   });
 });

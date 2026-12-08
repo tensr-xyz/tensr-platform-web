@@ -13,23 +13,43 @@ import {
   setProjectActiveDataset,
   useDatasetVersion,
 } from '@/lib/dataset-version-undo';
+import { flowJson } from '@/lib/flow-api';
 import { toast } from '@/hooks/ui/use-toast';
 
 function changeKey(change: ChatTurnChange, index: number): string {
   return [
     change.previousDatasetId || '',
     change.currentDatasetId || '',
+    change.previousReportRevisionId || '',
     change.operation || '',
     String(index),
   ].join('|');
 }
 
+type UndoTarget = {
+  previousDatasetId?: string;
+  currentDatasetId?: string;
+  previousReportRevisionId?: string;
+  reportDatasetId?: string;
+};
+
 async function restoreChange(opts: {
   projectId: string;
-  previousDatasetId: string;
+  previousDatasetId?: string;
   currentDatasetId?: string;
+  previousReportRevisionId?: string;
+  reportDatasetId?: string;
 }): Promise<string> {
-  const previous = opts.previousDatasetId.trim();
+  const revision = (opts.previousReportRevisionId || '').trim();
+  const reportDataset = (opts.reportDatasetId || '').trim();
+  if (revision && reportDataset) {
+    await flowJson(
+      `/datasets/${encodeURIComponent(reportDataset)}/report/revisions/${encodeURIComponent(revision)}/restore`,
+      { method: 'POST' }
+    );
+    return reportDataset;
+  }
+  const previous = (opts.previousDatasetId || '').trim();
   const current = (opts.currentDatasetId || '').trim();
   if (!opts.projectId || !previous) {
     throw new Error('Missing version to restore.');
@@ -46,6 +66,10 @@ async function restoreChange(opts: {
     }
   }
   return setProjectActiveDataset(opts.projectId, previous);
+}
+
+function canUndoChange(change: ChatTurnChange): boolean {
+  return Boolean(change.previousDatasetId || change.previousReportRevisionId);
 }
 
 /** Paper 9e change list under a chat reply: N changes, Undo all, per-row Undo. */
@@ -72,18 +96,18 @@ export function ChatTurnChangesPanel({
 
   const headline = formatChatTurnChangesHeadline(changes, { versionLabel });
   const allTarget = chatTurnUndoTarget(changes);
-  const canUndoAll = Boolean(allTarget?.previousDatasetId) && !disabled;
+  const canUndoAll =
+    Boolean(allTarget?.previousDatasetId || allTarget?.previousReportRevisionId) && !disabled;
 
-  const runUndo = (
-    key: string,
-    target: { previousDatasetId: string; currentDatasetId?: string }
-  ) => {
+  const runUndo = (key: string, target: UndoTarget) => {
     if (!projectId || busyKey) return;
     setBusyKey(key);
     void restoreChange({
       projectId,
       previousDatasetId: target.previousDatasetId,
       currentDatasetId: target.currentDatasetId,
+      previousReportRevisionId: target.previousReportRevisionId,
+      reportDatasetId: target.reportDatasetId,
     })
       .then(id => {
         setUndone(current => {
@@ -134,7 +158,7 @@ export function ChatTurnChangesPanel({
       {changes.map((change, index) => {
         const key = changeKey(change, index);
         const isUndone = undone.has(key);
-        const canUndo = Boolean(change.previousDatasetId) && !disabled && !isUndone;
+        const canUndo = canUndoChange(change) && !disabled && !isUndone;
         const showSee = Boolean(change.seeDropped) && !isUndone;
         const seeOpen = seeKey === key;
         return (
@@ -150,8 +174,10 @@ export function ChatTurnChangesPanel({
                       disabled={Boolean(busyKey)}
                       onClick={() =>
                         runUndo(key, {
-                          previousDatasetId: change.previousDatasetId!,
+                          previousDatasetId: change.previousDatasetId,
                           currentDatasetId: change.currentDatasetId,
+                          previousReportRevisionId: change.previousReportRevisionId,
+                          reportDatasetId: change.reportDatasetId,
                         })
                       }
                     >

@@ -22,6 +22,9 @@ export type ChatTurnChange = {
   currentDatasetId?: string;
   /** Paper 9e: offer "See them" for row-removal edits. */
   seeDropped?: boolean;
+  /** TEN-174 C2: undo restores this Report document revision. */
+  previousReportRevisionId?: string;
+  reportDatasetId?: string;
 };
 
 /** Generic fillers so a finished turn always offers three numbered next steps. */
@@ -286,6 +289,7 @@ const EDIT_PROCEDURES = new Set([
   'stack',
   'fuse_waves',
   'save_working_version',
+  'edit_table',
 ]);
 
 function entryProcedureName(entry: AgentLoopToolResult & Record<string, unknown>): string {
@@ -422,21 +426,36 @@ export function chatTurnChangesFromToolResults(
     const fromMarkdown = stripMarkdownBold(
       String(result.answer_markdown || summary?.line || entryRecord.answer_markdown || '').trim()
     );
+    const previousReportRevisionId = String(
+      result.previous_report_revision_id || entryRecord.previous_report_revision_id || ''
+    ).trim();
+    const reportDatasetId = String(
+      result.report_dataset_id || entryRecord.report_dataset_id || result.dataset_id || ''
+    ).trim();
     const versionSwitched = Boolean(
       currentDatasetId && previousDatasetId && currentDatasetId !== previousDatasetId
     );
     // Need something the person can undo or at least read.
-    if (!currentDatasetId && !previousDatasetId && !fromMarkdown && !operation && !weightLabel) {
+    if (
+      !currentDatasetId &&
+      !previousDatasetId &&
+      !previousReportRevisionId &&
+      !fromMarkdown &&
+      !operation &&
+      !weightLabel
+    ) {
       continue;
     }
     if (currentDatasetId && previousDatasetId && currentDatasetId === previousDatasetId) {
-      if (!fromMarkdown && !operation && !weightLabel) continue;
+      if (!fromMarkdown && !operation && !weightLabel && !previousReportRevisionId) continue;
     }
 
     const ids = {
       operation: operation || undefined,
       previousDatasetId: previousDatasetId || undefined,
       currentDatasetId: currentDatasetId || undefined,
+      previousReportRevisionId: previousReportRevisionId || undefined,
+      reportDatasetId: reportDatasetId || undefined,
     };
 
     // Weight + new file version: two readable rows (QA / Paper 9e pattern).
@@ -476,9 +495,20 @@ export function changeOffersSeeDropped(change: ChatTurnChange): boolean {
 }
 
 /** First previous → last current pair for a single undo of the turn. */
-export function chatTurnUndoTarget(
-  changes: ChatTurnChange[]
-): { previousDatasetId: string; currentDatasetId?: string } | null {
+export function chatTurnUndoTarget(changes: ChatTurnChange[]): {
+  previousDatasetId?: string;
+  currentDatasetId?: string;
+  previousReportRevisionId?: string;
+  reportDatasetId?: string;
+} | null {
+  const withReport = changes.filter(change => change.previousReportRevisionId);
+  if (withReport.length) {
+    const first = withReport[0]!;
+    return {
+      previousReportRevisionId: first.previousReportRevisionId,
+      reportDatasetId: first.reportDatasetId,
+    };
+  }
   const withPrevious = changes.filter(change => change.previousDatasetId);
   if (!withPrevious.length) return null;
   const first = withPrevious[0]!;

@@ -346,3 +346,27 @@ describe('an R check that printed different figures holds the figures back (TEN-
     expect(screen.getByText(/R mismatch/i)).toBeTruthy();
   });
 });
+
+describe('TEN-174 C9 script buttons', () => {
+  it('shows R script and Python side by side and opens each', () => {
+    render(
+      <AnalysisResult
+        tables={[
+          {
+            title: 'Satisfaction',
+            columns: ['Answer', 'Total'],
+            rows: [['Very satisfied', '40']],
+          },
+        ]}
+        script={'print("r")'}
+        pythonScript={'print("py")'}
+      />
+    );
+    expect(screen.getByRole('button', { name: 'R script' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Python' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Python' }));
+    expect(screen.getByText('print("py")')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'R script' }));
+    expect(screen.getByText('print("r")')).toBeTruthy();
+  });
+});
