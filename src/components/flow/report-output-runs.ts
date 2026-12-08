@@ -87,6 +87,29 @@ export function weightedBaseLabel(value: number): string {
   return `Weighted base ${value.toLocaleString('en-GB')}`;
 }
 
+/** Prefer the short stored title; fall back to report/result so Outputs never blanks. */
+function runListTitle(record: Record<string, unknown>, op: string): string {
+  const direct = String(record.title || '').trim();
+  if (direct) return direct;
+  const report =
+    record.report && typeof record.report === 'object'
+      ? (record.report as Record<string, unknown>)
+      : undefined;
+  const meta =
+    report?.meta && typeof report.meta === 'object'
+      ? (report.meta as Record<string, unknown>)
+      : undefined;
+  const fromMeta = String(meta?.title || '').trim();
+  if (fromMeta) return fromMeta;
+  const result =
+    record.result && typeof record.result === 'object'
+      ? (record.result as Record<string, unknown>)
+      : undefined;
+  const fromResult = String(result?.title || '').trim();
+  if (fromResult) return fromResult;
+  return analysisDisplayName(op);
+}
+
 export function outputRuns(rows: unknown[]): OutputRun[] {
   const runs: OutputRun[] = [];
   for (const row of rows) {
@@ -95,7 +118,7 @@ export function outputRuns(rows: unknown[]): OutputRun[] {
     const id = String(record.id || '');
     const op = String(record.op || '');
     if (!id || !op) continue;
-    const split = splitRunTitle(String(record.title || '').trim() || analysisDisplayName(op));
+    const split = splitRunTitle(runListTitle(record, op));
     const storedBase = typeof record.base_n === 'number' ? record.base_n : null;
     const weightedBase = typeof record.weighted_base === 'number' ? record.weighted_base : null;
     runs.push({
