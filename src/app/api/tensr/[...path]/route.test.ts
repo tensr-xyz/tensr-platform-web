@@ -3,7 +3,7 @@
  */
 import { NextRequest } from 'next/server';
 import { getPostHogClient } from '@/lib/posthog-server';
-import { GET, POST, forwardResponseHeaders, shouldDecodeBodyAsText } from './route';
+import { GET, POST, forwardResponseHeaders, maxDuration, shouldDecodeBodyAsText } from './route';
 
 jest.mock('@/lib/posthog-server', () => {
   const captureException = jest.fn();
@@ -352,6 +352,12 @@ describe('TEN-277: proxied body never claims to be gzipped after Node decompress
   beforeEach(() => {
     process.env.NEXT_PUBLIC_TENSR_API_URL = API;
     process.env.TENSR_ASSISTANT_STREAM_URL = FN_URL;
+  });
+
+  it('TEN-277 C1: proxy maxDuration covers the measured multi-hop worst case (300s)', () => {
+    // Measured live cuts at ~190–226s were multi-hop resumes after the old 60s proxy
+    // closed a quiet stream. Keep this at/above the stream Lambda (240s) + deadline (200s).
+    expect(maxDuration).toBe(300);
   });
 
   afterEach(() => {
