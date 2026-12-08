@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { flowJson } from '@/lib/flow-api';
@@ -150,10 +151,10 @@ export function CodingVerbatimsToolbar({
           options={VERBATIM_SEARCH_MODES.map(mode => ({ value: mode.id, label: mode.label }))}
         />
         <label className="cvt-group">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={groupSimilar}
-            onChange={event => setGroupSimilar(event.target.checked)}
+            onCheckedChange={checked => setGroupSimilar(checked === true)}
+            aria-label="Group similar"
           />
           Group similar
         </label>

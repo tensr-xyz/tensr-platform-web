@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { ChoiceSelect } from '@/components/ui/select';
 import { flowJson } from '@/lib/flow-api';
@@ -133,7 +134,7 @@ export function TextAdvancedDialog({
             {kind === 'word_tree' ? (
               <label className="text-extras-field">
                 <span>Seed word (optional)</span>
-                <input
+                <Input
                   className="flow-input"
                   aria-label="Seed word"
                   value={seed}

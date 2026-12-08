@@ -179,7 +179,7 @@ export function TextExtrasDialog({
                   aria-label="Items"
                   value={itemsText}
                   disabled={busy}
-                  placeholder={'Brew & Co\nDaily Grind\nBean There'}
+                  placeholder={'Brand A\nBrand B\nBrand C'}
                   onChange={event => setItemsText(event.target.value)}
                 />
               </label>
