@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 
+import { Button } from '@/components/ui/button';
 import { flowJson } from '@/lib/flow-api';
 
 import './temporary-study-banner.css';
@@ -66,7 +67,7 @@ export function TemporaryStudyBanner({ datasetId, idleMinutes, lastUsedAt, onKep
           {error ? <span className="temp-study-banner__error">{error}</span> : null}
         </div>
       </div>
-      <button
+      <Button
         type="button"
         className="temp-study-banner__keep"
         onClick={() => void keep()}
@@ -74,7 +75,7 @@ export function TemporaryStudyBanner({ datasetId, idleMinutes, lastUsedAt, onKep
         data-testid="temporary-study-keep"
       >
         {busy ? 'Keeping…' : 'Keep'}
-      </button>
+      </Button>
     </div>
   );
 }

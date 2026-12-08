@@ -42,7 +42,7 @@
 
 .temp-study-banner__text strong {
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 18px;
   color: var(--color-ink, #1b1c1a);
 }
@@ -69,7 +69,7 @@
   background: var(--color-ink, #1b1c1a);
   color: #fff;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 16px;
   cursor: pointer;
   flex-shrink: 0;
