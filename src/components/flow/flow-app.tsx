@@ -4196,8 +4196,14 @@ function fileChoices(
     value: datasetRowId(row),
     label: datasetFileLabel(row),
   }));
-  if (!selected || options.some(option => option.value === selected)) return options;
-  return [{ value: selected, label: rememberedFileName(selected) || 'Opening file' }, ...options];
+  // Keep the version in use first so the picker matches Sources / Chat.
+  if (selected) {
+    const rest = options.filter(option => option.value !== selected);
+    const active = options.find(option => option.value === selected);
+    if (active) return [active, ...rest];
+    return [{ value: selected, label: rememberedFileName(selected) || 'Opening file' }, ...rest];
+  }
+  return options;
 }
 
 function ResponsesScreen({
@@ -4215,7 +4221,12 @@ function ResponsesScreen({
   const queryClient = useQueryClient();
   const [chosenId, setChosenId] = useState<string | null>(null);
   const projectKey = project?.id || '';
-  const fallback = datasets.find(row => row.project_id === project?.id);
+  const projectFiles = datasets.filter(row => row.project_id === project?.id && datasetRowId(row));
+  // Prefer the project's active version; never an arbitrary older "Segment membership" row.
+  const fallback =
+    projectFiles.find(row => datasetRowId(row) === project?.active_dataset_id) ||
+    projectFiles.find(row => !row.parent_dataset_id) ||
+    projectFiles[0];
   const projectActiveId = project?.active_dataset_id || '';
   // The project's current version is the one source of truth. A pick made here lasts only until
   // the project's current version changes (a save, an Undo, or a change on Details).

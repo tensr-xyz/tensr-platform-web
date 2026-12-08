@@ -18,6 +18,12 @@ describe('formatSheetCellDisplay', () => {
     expect(formatSheetCellDisplay('East', 'Q3')).toBe('East');
   });
 
+  it('drops trailing .0 on whole-number id cells', () => {
+    expect(formatSheetCellDisplay('1001.0', 'resp_id')).toBe('1001');
+    expect(formatSheetCellDisplay(1002.0, 'respondent_id')).toBe('1002');
+    expect(formatSheetCellDisplay('10.0', 'id')).toBe('10');
+  });
+
   it('recognises weight column ids', () => {
     expect(isWeightColumnId('weight')).toBe(true);
     expect(isWeightColumnId('raked_weight')).toBe(true);
@@ -89,6 +95,25 @@ describe('variablePanelKind', () => {
         3
       )
     ).toBe('Single choice · 3 codes');
+  });
+
+  it('labels Region-style numeric storage with value labels as Single choice', () => {
+    expect(
+      variablePanelKind(
+        {
+          measure: '',
+          type: 'numeric',
+          value_labels: {
+            '1': 'North',
+            '2': 'Midlands',
+            '3': 'South',
+            '4': 'London',
+            '5': 'Scotland & Wales',
+          },
+        },
+        5
+      )
+    ).toBe('Single choice · 5 codes');
   });
 
   it('calls an unlabelled numeric column Numeric, never scale', () => {
