@@ -723,19 +723,78 @@ describe('TEN-149 inspector fields keep spaces and insert live values', () => {
       start: 'Draft',
       typed: 'one two three',
     },
+    {
+      label: 'Content',
+      start: '',
+      typed: 'Top two box is among readers',
+    },
   ])('types spaces into inspector $label: $typed', async ({ label, start, typed }) => {
-    const saved = useServer([textBox('text-a', start)]);
+    const saved = useServer([textBox('text-a', start || '·')]);
     renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
-    fireEvent.click(await screen.findByText(start));
+    fireEvent.click(await screen.findByText(start || '·'));
     const inspector = screen.getByLabelText('Object inspector');
     const field = within(inspector).getByLabelText(label) as HTMLInputElement;
     fireEvent.focus(field);
-    fireEvent.change(field, { target: { value: typed } });
+    // Type one character at a time from the live field value — the real bug was
+    // normalize trimming a trailing space so the next letter glued the words.
+    fireEvent.change(field, { target: { value: '' } });
+    for (const ch of typed) {
+      const next = `${field.value}${ch}`;
+      fireEvent.change(field, { target: { value: next } });
+      expect(field.value).toBe(next);
+    }
     expect(field.value).toBe(typed);
     await waitFor(() => expect(saved.length).toBeGreaterThan(0), { timeout: 2000 });
     const objects = (saved[saved.length - 1] as { pages: Array<{ objects: Obj[] }> }).pages[0]!
       .objects;
     expect(objects.find(item => item.id === 'text-a')?.text).toBe(typed);
+  });
+
+  it('pressing Space alone keeps a trailing space in Content', async () => {
+    useServer([textBox('text-a', 'Top')]);
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    fireEvent.click(await screen.findByText('Top'));
+    const field = within(screen.getByLabelText('Object inspector')).getByLabelText(
+      'Content'
+    ) as HTMLInputElement;
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: 'Top ' } });
+    expect(field.value).toBe('Top ');
+  });
+
+  it.each([
+    {
+      row: 'Prompted awareness',
+      col: 'Total',
+      tip: 'Source cell: Prompted awareness · Total',
+    },
+    {
+      row: 'Bought last 3 months',
+      col: '18–34',
+      tip: 'Source cell: Bought last 3 months · 18–34',
+    },
+    {
+      row: 'Considered',
+      col: 'North',
+      tip: 'Source cell: Considered · North',
+    },
+  ])('live value shows source-cell tooltip on hover: $tip', async ({ row, col, tip }) => {
+    useServer([
+      textBox('text-a', '62%', {
+        binding: {
+          kind: 'cell',
+          row_key: row,
+          col_key: col,
+          table_spec_id: 'spec-live',
+          source_object_id: 'table-a',
+        },
+      }),
+      tableObject(),
+    ]);
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    const live = await screen.findByText('62%');
+    const chip = live.closest('.report-editor-live-value') || live;
+    expect(chip).toHaveAttribute('title', tip);
   });
 
   it.each([{ col: 'United States (B)' }, { col: '18–34 cohort' }, { col: 'Total (A)' }])(

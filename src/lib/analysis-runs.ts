@@ -347,9 +347,20 @@ export async function recheckAnalysisRun(runId: string): Promise<RSyntaxVerifica
   }
 }
 
-export async function fetchAnalysisRun(runId: string): Promise<StoredAnalysisRun | null> {
+export async function fetchAnalysisRun(
+  runId: string,
+  options?: { reportFilter?: string | null }
+): Promise<StoredAnalysisRun | null> {
   try {
-    const row = await apiClient.datasets.analyze.get(runId);
+    const filter = String(options?.reportFilter || '').trim();
+    const path = filter
+      ? `/datasets/analysis-runs/${encodeURIComponent(runId)}?report_filter=${encodeURIComponent(filter)}`
+      : `/datasets/analysis-runs/${encodeURIComponent(runId)}`;
+    // flowJson keeps the report-filter query on the same path the canvas already uses.
+    const { flowJson } = await import('@/lib/flow-api');
+    const row = filter
+      ? await flowJson<unknown>(path)
+      : await apiClient.datasets.analyze.get(runId);
     return normalizeStoredAnalysisRun(row);
   } catch {
     return null;

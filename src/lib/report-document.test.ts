@@ -59,6 +59,7 @@ import {
   liveValueFromLabel,
   liveValueReasonText,
   liveValueShowsLabel,
+  liveValueSourceTooltip,
   nextFreeTextFrame,
   normalizeTextBinding,
   reportTableOptionLabel,
@@ -2115,6 +2116,7 @@ describe('TEN-149 inspector typing and cross-page sources', () => {
     ['US reach is XX today.', 'US reach is XX today.'],
     ['United States (B)', 'United States (B)'],
     ['one  two   three', 'one  two   three'],
+    ['Top two box is among readers', 'Top two box is among readers'],
   ])('setObjectText keeps spaces in %j', (typed, expected) => {
     let doc = normalizeReportDocument({ pages: [{ id: 'p1', title: 'Notes', objects: [] }] });
     doc = insertTextBox(doc, 'p1', { text: '' });
@@ -2128,9 +2130,39 @@ describe('TEN-149 inspector typing and cross-page sources', () => {
     }
     for (const step of steps) {
       doc = setObjectText(doc, 'p1', box.id, { text: step });
+      // The editor commits through normalizeReportDocument on every keystroke.
+      doc = normalizeReportDocument(doc);
       expect(doc.pages[0]!.objects.find(obj => obj.id === box.id)!.text).toBe(step);
     }
     expect(doc.pages[0]!.objects.find(obj => obj.id === box.id)!.text).toBe(expected);
+  });
+
+  it.each([
+    {
+      kind: 'cell' as const,
+      row: 'Prompted awareness',
+      col: 'Total',
+      tip: 'Source cell: Prompted awareness · Total',
+    },
+    {
+      kind: 'cell' as const,
+      row: 'Bought last 3 months',
+      col: '18–34',
+      tip: 'Source cell: Bought last 3 months · 18–34',
+    },
+    {
+      kind: 'sample_size' as const,
+      row: '',
+      col: '',
+      tip: 'Sample size (base)',
+    },
+  ])('liveValueSourceTooltip names the source for $tip', ({ kind, row, col, tip }) => {
+    const binding = normalizeTextBinding(
+      kind === 'cell'
+        ? { kind, row_key: row, col_key: col, table_spec_id: 'spec-a' }
+        : { kind, table_spec_id: 'spec-a' }
+    );
+    expect(liveValueSourceTooltip(binding)).toBe(tip);
   });
 
   it.each([

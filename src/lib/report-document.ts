@@ -1568,8 +1568,11 @@ function normalizeObject(raw: unknown, layoutId: string): ReportObject | null {
   const imageUrl =
     kind === 'image' ? String(source.image_url || source.imageUrl || '').trim() || null : null;
   const runs = normalizeTextRuns(source.runs || source.text_runs || source.textRuns);
-  let text = String(source.text || '').trim();
-  if (runs.length && !text) text = textFromRuns(runs).trim();
+  // Keep author spaces on every keystroke. Trim only when deciding the field is
+  // empty so a trailing space after a word is not eaten before the next letter
+  // (inspector Content would otherwise glue words: "Top two" → "Toptwo").
+  let text = String(source.text ?? '');
+  if (runs.length && !text.trim()) text = textFromRuns(runs);
   const tableStyle = normalizeTableStyle(source.table_style || source.tableStyle);
   const tableRules = normalizeTableRules(source.table_rules || source.tableRules || source.rules);
   const tableEdits = normalizeTableEdits(source.table_edits || source.tableEdits || source.edits);
@@ -3073,6 +3076,16 @@ export function liveValueShowsLabel(binding: TextBinding | null | undefined): st
   const row = String(binding.rowKey || '').trim() || 'Category';
   const col = String(binding.colKey || '').trim() || 'Total';
   return `${row} · ${col}`;
+}
+
+/** Hover title on a live number: the source cell (or base / page) in labels, never codes. */
+export function liveValueSourceTooltip(binding: TextBinding | null | undefined): string {
+  if (!binding) return '';
+  if (binding.kind === 'page_number') return 'Page number';
+  if (binding.kind === 'sample_size') return 'Sample size (base)';
+  if (binding.kind === 'commentary') return '';
+  const shown = liveValueShowsLabel(binding);
+  return shown ? `Source cell: ${shown}` : '';
 }
 
 /** Every table object in the report, with the page it sits on (page order). */
