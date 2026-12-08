@@ -18,10 +18,15 @@ export type MaxDiffCountRow = {
 export type MaxDiffPanelData = {
   shares: MaxDiffShareRow[];
   counts: MaxDiffCountRow[];
+  countsWeighted: boolean;
 };
 
 /** Tables the panel already shows; they stay in Excel and Add to Report. */
-export const MAXDIFF_PANEL_TABLES = ['Preference share', 'Best and worst counts'];
+export const MAXDIFF_PANEL_TABLES = [
+  'Preference share',
+  'Best and worst counts',
+  'Best and worst counts (weighted)',
+];
 
 /** Chart title the panel replaces with ranked share bars. */
 export const MAXDIFF_PANEL_CHART = 'Preference share';
@@ -33,6 +38,10 @@ function find(tables: RunTable[], title: string): RunTable | undefined {
         .trim()
         .toLowerCase() === title.toLowerCase()
   );
+}
+
+function findCounts(tables: RunTable[]): RunTable | undefined {
+  return find(tables, 'Best and worst counts (weighted)') || find(tables, 'Best and worst counts');
 }
 
 function parseShare(text: string): number | null {
@@ -80,7 +89,8 @@ export function maxdiffPanelFromTables(tables: RunTable[]): MaxDiffPanelData | n
   shares.sort((a, b) => b.share - a.share);
 
   const counts: MaxDiffCountRow[] = [];
-  const countTable = find(tables, 'Best and worst counts');
+  const countTable = findCounts(tables);
+  const countsWeighted = Boolean(countTable && /weighted/i.test(String(countTable.title || '')));
   if (countTable) {
     const labelCol = countTable.columns.findIndex(item => item.trim().toLowerCase() === 'item');
     const bestCol = countTable.columns.findIndex(item => item.trim().toLowerCase() === 'best');
@@ -106,7 +116,7 @@ export function maxdiffPanelFromTables(tables: RunTable[]): MaxDiffPanelData | n
     }
   }
 
-  return { shares, counts };
+  return { shares, counts, countsWeighted };
 }
 
 const clamp = (value: number) => Math.max(0, Math.min(100, value));
@@ -132,7 +142,9 @@ export function MaxDiffPanel({ panel }: { panel: MaxDiffPanelData }) {
       </section>
       {panel.counts.length ? (
         <section className="maxdiff-card">
-          <h3 className="maxdiff-card-title">Best and worst counts</h3>
+          <h3 className="maxdiff-card-title">
+            {panel.countsWeighted ? 'Best and worst counts (weighted)' : 'Best and worst counts'}
+          </h3>
           <ul className="maxdiff-counts">
             <li className="maxdiff-count-header" aria-hidden="true">
               <span className="maxdiff-count-item">Item</span>
@@ -147,6 +159,9 @@ export function MaxDiffPanel({ panel }: { panel: MaxDiffPanelData }) {
               </li>
             ))}
           </ul>
+          {panel.countsWeighted ? (
+            <p className="maxdiff-note">Counts are weighted respondent totals.</p>
+          ) : null}
         </section>
       ) : null}
     </div>

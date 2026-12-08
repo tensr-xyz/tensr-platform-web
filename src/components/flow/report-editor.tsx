@@ -603,11 +603,21 @@ export function labelledPageTableFromRunTables(
       if (number && label) keyMap.set(number, label);
     }
   }
+  // MaxDiff / preference-share runs: prefer the share table the criterion asks for
+  // on Add to Report, not Utilities or another matrix that happens to be first.
+  const preferredShare = tables.find(table => {
+    const title = String(table?.title || '')
+      .trim()
+      .toLowerCase();
+    return title === 'preference share';
+  });
   const primary =
+    preferredShare ||
     tables.find(table => {
       const title = String(table?.title || '').trim();
       return title && title !== 'Columns';
-    }) || tables[0];
+    }) ||
+    tables[0];
   if (!primary) return null;
   const resolve = (cell: unknown): string => {
     const text = cell == null ? '' : String(cell);

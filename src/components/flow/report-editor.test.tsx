@@ -351,6 +351,69 @@ describe('previewGridFromBannerBook', () => {
 
 describe('labelledPageTableFromRunTables', () => {
   it.each([
+    {
+      name: 'utilities before preference share',
+      tables: [
+        {
+          title: 'Utilities',
+          columns: ['Item', 'Utility'],
+          rows: [
+            ['Taste', '0.42'],
+            ['Price', '0.31'],
+          ],
+        },
+        {
+          title: 'Preference share',
+          columns: ['Item', 'Share'],
+          rows: [
+            ['Taste', '26.1%'],
+            ['Price', '24.3%'],
+          ],
+        },
+      ],
+    },
+    {
+      name: 'preference score then share',
+      tables: [
+        {
+          title: 'Preference score',
+          columns: ['Item', 'Score (0-100)'],
+          rows: [
+            ['Maps', '41'],
+            ['Music', '33'],
+          ],
+        },
+        {
+          title: 'Preference share',
+          columns: ['Item', 'Share'],
+          rows: [
+            ['Maps', '41.0%'],
+            ['Music', '33.0%'],
+          ],
+        },
+      ],
+    },
+    {
+      name: 'only preference share',
+      tables: [
+        {
+          title: 'Preference share',
+          columns: ['Item', 'Share'],
+          rows: [
+            ['Crisps', '41.5%'],
+            ['Fruit', '18.5%'],
+          ],
+        },
+      ],
+    },
+  ])('prefers Preference share for Add to Report: $name', ({ tables }) => {
+    const labelled = labelledPageTableFromRunTables(tables);
+    expect(labelled?.title).toBe('Preference share');
+    expect(labelled?.rows[0]?.[0]?.toLowerCase()).toBe('item');
+    expect(labelled?.rows[1]?.[1]).toMatch(/%/);
+  });
+
+  it.each([
     ['6.07651e+06', '6,076,510'],
     ['1.057e+08', '105,700,000'],
     ['2.5e+03', '2,500'],

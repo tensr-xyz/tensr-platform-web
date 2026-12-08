@@ -143,6 +143,57 @@ describe('maxdiffPanelFromTables', () => {
       ])
     ).toBeNull();
   });
+
+  it.each([
+    {
+      name: 'features, weighted thousands',
+      counts: [
+        ['Taste', '1,030.3', '900.0'],
+        ['Price', '1.0', '500.5'],
+        ['Brand', '1,006.0', '2.0'],
+      ] as Array<[string, string, string]>,
+    },
+    {
+      name: 'apps, weighted small decimals',
+      counts: [
+        ['Maps', '48.5', '12.0'],
+        ['Music', '31.0', '22.5'],
+        ['Games', '19.5', '40.0'],
+      ] as Array<[string, string, string]>,
+    },
+    {
+      name: 'snacks, weighted whole-looking decimals',
+      counts: [
+        ['Crisps', '55.0', '10.0'],
+        ['Chocolate', '40.0', '18.0'],
+        ['Fruit', '22.0', '30.0'],
+      ] as Array<[string, string, string]>,
+    },
+  ])('shows weighted best/worst title and note: $name', ({ counts }) => {
+    const shareRows = counts.map(
+      ([label], index) => [label, `${40 - index * 5}.0%`] as [string, string]
+    );
+    const runTables = tables({ shares: shareRows, counts }).map(table =>
+      table.title === 'Best and worst counts'
+        ? { ...table, title: 'Best and worst counts (weighted)' }
+        : table
+    );
+    const panel = maxdiffPanelFromTables(runTables);
+    expect(panel?.countsWeighted).toBe(true);
+    render(
+      <AnalysisResult
+        tables={runTables}
+        lead={`${counts[0][0]} leads with preference share ${shareRows[0][1]}.`}
+      />
+    );
+    const card = screen.getByTestId('maxdiff-panel');
+    expect(card).toHaveTextContent('Best and worst counts (weighted)');
+    expect(card).toHaveTextContent(/Counts are weighted/);
+    for (const [, best, worst] of counts) {
+      expect(card).toHaveTextContent(best);
+      expect(card).toHaveTextContent(worst);
+    }
+  });
 });
 
 describe('AnalysisResult with a MaxDiff run', () => {
