@@ -29,6 +29,8 @@ import {
   lockedThemeCounts,
   shouldAcceptColumnValuesPage,
 } from '@/lib/file-wide-column-shares';
+import { BackCodeDialog } from '@/components/flow/back-code-dialog';
+import { TranslateOpenEndDialog } from '@/components/flow/translate-open-end-dialog';
 
 type CodeRow = { id: string; label: string; count: number };
 
@@ -157,6 +159,8 @@ export function CodeFrameRail({
     parsed: CodeframeImportParsed;
   } | null>(null);
   const [importMode, setImportMode] = useState<CodeframeImportMode>('replace');
+  const [translateOpen, setTranslateOpen] = useState(false);
+  const [backCodeOpen, setBackCodeOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const signature = `${apiColumn}\n${values.join('\n')}`;
   useEffect(() => {
@@ -316,7 +320,18 @@ export function CodeFrameRail({
     setError('');
     setNote('');
     try {
-      const content = await file.text();
+      const lower = file.name.toLowerCase();
+      const isExcel = lower.endsWith('.xlsx') || lower.endsWith('.xlsm') || lower.endsWith('.xls');
+      let content: string;
+      if (isExcel) {
+        const buffer = await file.arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+        let binary = '';
+        for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]!);
+        content = btoa(binary);
+      } else {
+        content = await file.text();
+      }
       const parsed = await flowJson<CodeframeImportParsed>(
         `/datasets/${datasetId}/open-end/import-frame`,
         {
@@ -463,7 +478,7 @@ export function CodeFrameRail({
               ref={fileRef}
               className="sr-only"
               type="file"
-              accept=".json,.csv,.tsv,application/json,text/csv,text/tab-separated-values"
+              accept=".json,.csv,.tsv,.xlsx,.xlsm,application/json,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
               aria-label="Client codeframe file"
               onChange={event => void onPickFile(event.target.files?.[0] || null)}
             />
@@ -490,8 +505,8 @@ export function CodeFrameRail({
             ))}
           </div>
           <p className="code-frame-import-note">
-            CSV or JSON: code, label, net. Pre-coded answers (respondent, code) are kept as they
-            are.
+            Excel, CSV or JSON: code, label, net. Pre-coded answers (respondent, code) are kept as
+            they are. Apply the same frame to related open ends from Import.
           </p>
         </div>
       ) : null}
@@ -706,7 +721,38 @@ export function CodeFrameRail({
         <Button type="button" onClick={() => setNote('Recode another wave from Interviews.')}>
           Recode
         </Button>
+        <Button type="button" disabled={!datasetId || busy} onClick={() => setTranslateOpen(true)}>
+          Translate
+        </Button>
+        <Button type="button" disabled={!datasetId || busy} onClick={() => setBackCodeOpen(true)}>
+          Back-code Other answers
+        </Button>
       </div>
+      {translateOpen ? (
+        <TranslateOpenEndDialog
+          datasetId={datasetId}
+          textColumn={textColumn}
+          questionLabel={question || title}
+          open
+          onOpenChange={setTranslateOpen}
+          onApplied={nextId => {
+            setTranslateOpen(false);
+            onApplied?.(nextId);
+          }}
+        />
+      ) : null}
+      {backCodeOpen ? (
+        <BackCodeDialog
+          datasetId={datasetId}
+          column={apiColumn}
+          open
+          onOpenChange={setBackCodeOpen}
+          onApplied={nextId => {
+            setBackCodeOpen(false);
+            onApplied?.(nextId);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
