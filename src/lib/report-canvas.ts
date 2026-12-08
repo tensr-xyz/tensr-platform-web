@@ -431,6 +431,7 @@ export type LayoutActionId =
   | 'distribute_vertical'
   | 'insert_text'
   | 'insert_table'
+  | 'insert_chart'
   | 'insert_image'
   | 'insert_rectangle'
   | 'insert_ellipse'
@@ -539,6 +540,12 @@ export const LAYOUT_ACTIONS: LayoutAction[] = [
   },
   { id: 'insert_text', label: 'Insert text box', group: 'Insert' },
   { id: 'insert_table', label: 'Insert table', group: 'Insert' },
+  {
+    id: 'insert_chart',
+    label: 'Insert chart',
+    group: 'Insert',
+    keywords: 'pyramid data pyramid graph',
+  },
   { id: 'insert_image', label: 'Insert image…', group: 'Insert', keywords: 'picture photo logo' },
   { id: 'insert_rectangle', label: 'Insert rectangle', group: 'Insert', keywords: 'shape box' },
   { id: 'insert_ellipse', label: 'Insert ellipse', group: 'Insert', keywords: 'shape circle oval' },
@@ -665,9 +672,9 @@ export function nudgeDistance(big: boolean): number {
 /* ------------------------------------------------------------------ pages */
 
 /**
- * Move a page so it sits before `beforePageId` (or last when null). The page
- * joins the section of the page it lands next to, so a drag in the tree also
- * regroups.
+ * Move a page so it sits before `beforePageId` (or last when null).
+ * Section membership stays on the page: drag reorder never drops a page out of
+ * its section (use the page menu to change section).
  */
 export function movePage(
   document: ReportDocument | unknown,
@@ -681,8 +688,7 @@ export function movePage(
   const rest = doc.pages.filter(page => page.id !== moving.id);
   let index = beforePageId ? rest.findIndex(page => page.id === String(beforePageId)) : rest.length;
   if (index < 0) index = rest.length;
-  const neighbour = beforePageId ? rest[index] : rest[rest.length - 1];
-  const next: ReportPage = { ...moving, section: neighbour ? neighbour.section : moving.section };
+  const next: ReportPage = { ...moving };
   const pages = [...rest];
   pages.splice(index, 0, next);
   return { ...doc, pages };
