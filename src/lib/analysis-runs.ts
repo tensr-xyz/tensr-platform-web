@@ -353,14 +353,16 @@ export async function fetchAnalysisRun(
 ): Promise<StoredAnalysisRun | null> {
   try {
     const filter = String(options?.reportFilter || '').trim();
-    const path = filter
-      ? `/datasets/analysis-runs/${encodeURIComponent(runId)}?report_filter=${encodeURIComponent(filter)}`
-      : `/datasets/analysis-runs/${encodeURIComponent(runId)}`;
-    // flowJson keeps the report-filter query on the same path the canvas already uses.
-    const { flowJson } = await import('@/lib/flow-api');
-    const row = filter
-      ? await flowJson<unknown>(path)
-      : await apiClient.datasets.analyze.get(runId);
+    let row: unknown;
+    if (filter) {
+      // flowJson keeps the report-filter query on the same path the canvas already uses.
+      const { flowJson } = await import('@/lib/flow-api');
+      row = await flowJson<unknown>(
+        `/datasets/analysis-runs/${encodeURIComponent(runId)}?report_filter=${encodeURIComponent(filter)}`
+      );
+    } else {
+      row = await apiClient.datasets.analyze.get(runId);
+    }
     return normalizeStoredAnalysisRun(row);
   } catch {
     return null;
