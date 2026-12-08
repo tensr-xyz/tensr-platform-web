@@ -46,6 +46,7 @@ import { formatStat } from '@/lib/number-format';
 import { loadProjectTables, numberTables } from '@/components/flow/project-tables';
 import { unmatchedQuestionsNotice } from '@/lib/unmatched-questions-notice';
 import { isNonAnswerTheme } from '@/components/flow/coding-review-data';
+import { codingProposeBody } from '@/lib/coding-verbatims';
 import {
   isAdminField,
   isIdColumn,
@@ -1635,6 +1636,7 @@ export function CodeFramePanel({
   const [schemaOnly, setSchemaOnly] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [split, setSplit] = useState<{ id: string; left: string; right: string } | null>(null);
+  const [splitSentiment, setSplitSentiment] = useState(true);
 
   useEffect(() => {
     void flowJson<{
@@ -1665,11 +1667,14 @@ export function CodeFramePanel({
     const request = () =>
       flowJson<{ codes?: FrameCode[] }>(`/datasets/${datasetId}/open-end/propose`, {
         method: 'POST',
-        body: JSON.stringify({
-          text_column: textColumn,
-          use_model: useModel,
-          confirm_verbatims_sent: useModel,
-        }),
+        body: JSON.stringify(
+          codingProposeBody({
+            textColumn,
+            useModel,
+            confirm: useModel,
+            splitSentiment,
+          })
+        ),
       });
     const read = (result: { codes?: FrameCode[] }) =>
       Array.isArray(result?.codes) ? result.codes : [];
@@ -1756,6 +1761,17 @@ export function CodeFramePanel({
           Code themes
         </Button>
       </div>
+      <label className="flow-row" style={{ gap: 8, alignItems: 'center' }}>
+        <Checkbox
+          checked={splitSentiment}
+          onCheckedChange={value => setSplitSentiment(value === true)}
+          aria-label="Split positive and negative"
+        />
+        <span>Split positive and negative</span>
+        <span className="flow-muted">
+          Off merges praise and complaints into one theme. Merge selected themes below anytime.
+        </span>
+      </label>
       {schemaOnly ? (
         <p className="flow-muted">Schema-only studies keep the answers in this workspace.</p>
       ) : (
