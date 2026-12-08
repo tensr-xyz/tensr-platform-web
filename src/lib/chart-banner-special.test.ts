@@ -3,10 +3,12 @@ import {
   clusteredPieFromBannerSeries,
   densityFromBannerSeries,
   densityFromMass,
+  densityKindsBlockedReason,
   parseScaleValue,
   pieKindsBlockedReason,
   radarFromBannerSeries,
   seriesLooksHighCardinalityNumeric,
+  seriesLooksNumericScale,
   specialChartFromBannerSeries,
   violinFromBannerSeries,
 } from '@/lib/chart-banner-special';
@@ -181,6 +183,59 @@ describe('numeric stub scale and pie blocking', () => {
     }));
     expect(seriesLooksHighCardinalityNumeric(series)).toBe(false);
     expect(pieKindsBlockedReason(series)).toBeNull();
+  });
+});
+
+describe('density / violin suitability (numeric scale only)', () => {
+  it.each([
+    {
+      name: 'UK region frequency',
+      labels: ['North', 'Midlands', 'South', 'London', 'Scotland & Wales'],
+    },
+    {
+      name: 'Likert answers',
+      labels: ['Very dissatisfied', 'Dissatisfied', 'Neutral', 'Satisfied', 'Very satisfied'],
+    },
+    {
+      name: 'brand names',
+      labels: ['Brew & Co', 'Bean Street', 'Daily Grind', 'Corner Cup'],
+    },
+  ])('blocks density kinds for categorical $name', ({ labels }) => {
+    const series: BannerChartSeries[] = labels.map(label => ({
+      label,
+      values: [
+        { name: 'Male', value: 20 },
+        { name: 'Female', value: 22 },
+      ],
+    }));
+    expect(seriesLooksNumericScale(series)).toBe(false);
+    expect(densityKindsBlockedReason(series)).toMatch(/numeric|categorical/i);
+  });
+
+  it.each([
+    {
+      name: 'monthly spend pounds',
+      labels: ['0', '5', '12', '20', '40', '80'],
+    },
+    {
+      name: 'currency amounts',
+      labels: ['£0', '£8.50', '£15', '£30', '£60'],
+    },
+    {
+      name: 'age bands',
+      // Ranges parse as numeric midpoints; open-ended "55+" is the minority.
+      labels: ['18-24', '25-34', '35-44', '45-54', '55-64'],
+    },
+  ])('keeps density kinds for numeric $name', ({ labels }) => {
+    const series: BannerChartSeries[] = labels.map(label => ({
+      label,
+      values: [
+        { name: 'Wave 1', value: 10 },
+        { name: 'Wave 2', value: 12 },
+      ],
+    }));
+    expect(seriesLooksNumericScale(series)).toBe(true);
+    expect(densityKindsBlockedReason(series)).toBeNull();
   });
 });
 

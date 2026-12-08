@@ -31,7 +31,7 @@ import {
   chartSupportsSecondaryY,
 } from '@/lib/chart-banner-axis-settings';
 import { chartSupportsErrorBars, chartSupportsTrendLine } from '@/lib/chart-banner-overlays';
-import { pieKindsBlockedReason } from '@/lib/chart-banner-special';
+import { densityKindsBlockedReason, pieKindsBlockedReason } from '@/lib/chart-banner-special';
 import {
   CHART_LABEL_DECIMALS,
   CHART_LABEL_POSITIONS,
@@ -44,6 +44,7 @@ import { CHART_TEXT_SCALES, type ChartTextSize } from '@/utils/chart-axis';
 import './table-bars.css';
 
 const PIE_KINDS = new Set<BannerChartKind>(['pie', 'donut', 'clustered_pie']);
+const DENSITY_KINDS = new Set<BannerChartKind>(['density', 'violin']);
 
 const KIND_PATH: Record<BannerChartKind, string> = {
   bar: 'M3 12V7M7 12V3M11 12V5',
@@ -182,10 +183,14 @@ export function TableBars({
       ? [mapFocus, ...mapFocusLabels].find(label => label && mapFocusLabels.includes(label))
       : undefined;
   const pieBlocked = useMemo(() => pieKindsBlockedReason(series), [series]);
+  const densityBlocked = useMemo(() => densityKindsBlockedReason(series), [series]);
   const labelsOn = dataLabels ?? (kind === 'ranked' || kind === 'funnel' || kind === 'heatmap');
   useEffect(() => {
     if (pieBlocked && PIE_KINDS.has(kind)) setKind('bar');
   }, [pieBlocked, kind]);
+  useEffect(() => {
+    if (densityBlocked && DENSITY_KINDS.has(kind)) setKind('bar');
+  }, [densityBlocked, kind]);
   useEffect(() => {
     if (!settingsKey) {
       setHydrated(true);
@@ -368,7 +373,10 @@ export function TableBars({
       <div className="table-chart-head">
         <div className="chart-types" role="group" aria-label="Chart type">
           {BANNER_CHART_KINDS.map(option => {
-            const blocked = Boolean(pieBlocked && PIE_KINDS.has(option.value));
+            const pieOff = Boolean(pieBlocked && PIE_KINDS.has(option.value));
+            const densityOff = Boolean(densityBlocked && DENSITY_KINDS.has(option.value));
+            const blocked = pieOff || densityOff;
+            const blockedReason = pieOff ? pieBlocked : densityOff ? densityBlocked : null;
             return (
               <Button
                 key={option.value}
@@ -377,7 +385,7 @@ export function TableBars({
                 data-active={kind === option.value}
                 aria-pressed={kind === option.value}
                 disabled={blocked}
-                title={blocked ? pieBlocked || undefined : undefined}
+                title={blocked ? blockedReason || undefined : undefined}
                 onClick={() => {
                   if (blocked) return;
                   setKind(option.value);

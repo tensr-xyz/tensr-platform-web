@@ -59,9 +59,26 @@ export function renderMapChart(chart: MapChart, layout: ChartLayout) {
   const showLabels = chart.data_labels !== false;
   const rampId = `tensr-map-ramp-${Math.round(chart.min * 100)}-${Math.round(chart.max * 100)}-${chart.regions.length}`;
 
+  const shortName = (label: string) => {
+    const text = String(label || '').trim();
+    if (text.length <= 12) return text;
+    if (/scotland/i.test(text) && /wales/i.test(text)) return 'Scot. & Wales';
+    if (/yorkshire/i.test(text)) return 'Yorkshire';
+    if (/east of england/i.test(text)) return 'East';
+    if (/northern ireland/i.test(text)) return 'N. Ireland';
+    if (/south east/i.test(text)) return 'South East';
+    if (/south west/i.test(text)) return 'South West';
+    if (/north east/i.test(text)) return 'North East';
+    if (/north west/i.test(text)) return 'North West';
+    if (/east midlands/i.test(text)) return 'E. Midlands';
+    if (/west midlands/i.test(text)) return 'W. Midlands';
+    return `${text.slice(0, 11)}…`;
+  };
+
   return (
     <svg
       data-chart-kind="map"
+      data-map-geography={chart.geography || 'uk'}
       data-map-region-count={String(chart.regions.length)}
       viewBox={`0 0 ${layout.width} ${layout.height}`}
       width="100%"
@@ -79,6 +96,7 @@ export function renderMapChart(chart: MapChart, layout: ChartLayout) {
             stroke="#FFFFFF"
             strokeWidth={1.5}
             data-map-region={path.label}
+            data-map-region-id={path.id}
             data-map-matched={path.matched ? '1' : '0'}
             data-map-value={path.value !== undefined ? String(path.value) : undefined}
           >
@@ -86,32 +104,37 @@ export function renderMapChart(chart: MapChart, layout: ChartLayout) {
           </path>
         ))}
         {showLabels
-          ? chart.outline
-              .filter(path => path.matched && path.value !== undefined)
-              .map(path => {
-                // Approximate label at path centroid from the first move + average of later points.
-                const nums = path.d.match(/-?\d+(\.\d+)?/g)?.map(Number) || [];
-                const xs = nums.filter((_, i) => i % 2 === 0);
-                const ys = nums.filter((_, i) => i % 2 === 1);
-                if (!xs.length || !ys.length) return null;
-                const cx = xs.reduce((a, b) => a + b, 0) / xs.length;
-                const cy = ys.reduce((a, b) => a + b, 0) / ys.length;
-                return (
-                  <text
-                    key={`lbl-${path.id}`}
-                    x={cx}
-                    y={cy}
-                    textAnchor="middle"
-                    dominantBaseline="middle"
-                    fill="#18181b"
-                    style={{ fontSize: 8, fontWeight: 600 }}
-                    data-map-label={path.label}
-                  >
-                    {formatMapValue(path.value!, format, 0)}
-                    <title>{`${path.label}: ${formatMapValue(path.value!, format, 1)}`}</title>
-                  </text>
-                );
-              })
+          ? chart.outline.map(path => {
+              // Approximate label at path centroid from path numbers.
+              const nums = path.d.match(/-?\d+(\.\d+)?/g)?.map(Number) || [];
+              const xs = nums.filter((_, i) => i % 2 === 0);
+              const ys = nums.filter((_, i) => i % 2 === 1);
+              if (!xs.length || !ys.length) return null;
+              const cx = xs.reduce((a, b) => a + b, 0) / xs.length;
+              const cy = ys.reduce((a, b) => a + b, 0) / ys.length;
+              const valueText =
+                path.value !== undefined ? formatMapValue(path.value, format, 0) : '';
+              const name = shortName(path.label);
+              return (
+                <text
+                  key={`lbl-${path.id}`}
+                  x={cx}
+                  y={cy}
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                  fill={path.matched ? '#18181b' : '#6A6B66'}
+                  style={{ fontSize: 7.5, fontWeight: 600 }}
+                  data-map-label={path.label}
+                >
+                  {valueText ? `${name} · ${valueText}` : name}
+                  <title>
+                    {path.value !== undefined
+                      ? `${path.label}: ${formatMapValue(path.value, format, 1)}`
+                      : path.label}
+                  </title>
+                </text>
+              );
+            })
           : null}
       </g>
       {showLegend ? (
