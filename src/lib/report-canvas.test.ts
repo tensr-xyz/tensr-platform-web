@@ -324,20 +324,41 @@ describe('page order and sections', () => {
     expect(ids(movePage(doc, c, 'missing'))).toEqual(['A', 'B', 'D', 'C']);
   });
 
-  it('adopts the section of the neighbour it lands next to', () => {
-    const doc = docWithPages(['A', 'B', 'C'], ['One', 'One', 'Two']);
-    const [a, , c] = doc.pages.map(page => page.id) as [string, string, string];
-    const moved = movePage(doc, a, c);
-    expect(moved.pages.map(page => `${page.title}:${page.section}`)).toEqual([
-      'B:One',
-      'A:Two',
-      'C:Two',
+  it('keeps section membership when a page is dragged above another section', () => {
+    // QA: dragging Appendix page above page 1 must not drop the section.
+    const doc = docWithPages(
+      ['Cover', 'Methods', 'Appendix A', 'Appendix B'],
+      [null, 'Methods', 'Appendix', 'Appendix']
+    );
+    const [cover, , appendixA, appendixB] = doc.pages.map(page => page.id) as [
+      string,
+      string,
+      string,
+      string,
+    ];
+    const moved = movePage(doc, appendixA, cover);
+    expect(moved.pages.map(page => `${page.title}:${page.section || ''}`)).toEqual([
+      'Appendix A:Appendix',
+      'Cover:',
+      'Methods:Methods',
+      'Appendix B:Appendix',
     ]);
-    const toEnd = movePage(doc, a, null);
-    expect(toEnd.pages.map(page => `${page.title}:${page.section}`)).toEqual([
-      'B:One',
-      'C:Two',
-      'A:Two',
+    expect(
+      pageTreeRows(moved.pages).some(row => row.type === 'section' && row.section === 'Appendix')
+    ).toBe(true);
+    const toEnd = movePage(doc, appendixB, null);
+    expect(toEnd.pages.map(page => `${page.title}:${page.section || ''}`)).toEqual([
+      'Cover:',
+      'Methods:Methods',
+      'Appendix A:Appendix',
+      'Appendix B:Appendix',
+    ]);
+    const within = movePage(doc, appendixB, appendixA);
+    expect(within.pages.map(page => `${page.title}:${page.section || ''}`)).toEqual([
+      'Cover:',
+      'Methods:Methods',
+      'Appendix B:Appendix',
+      'Appendix A:Appendix',
     ]);
   });
 

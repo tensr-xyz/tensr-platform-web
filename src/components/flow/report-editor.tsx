@@ -82,6 +82,7 @@ import {
   insertLiveValueAtRange,
   insertPageNumber,
   insertSampleSizeDescription,
+  insertChart,
   insertShape,
   insertTable,
   insertTextBox,
@@ -95,8 +96,12 @@ import {
   liveValueReasonText,
   liveValueShowsLabel,
   mergeTableRowsIntoNet,
+  nextFreeFrame,
   nextFreeTextFrame,
+  PAGE_SIZE_OPTIONS,
+  pageAspectRatio,
   reportTableOptionLabel,
+  setDocumentPageSize,
   moveObject,
   normalizeReportDocument,
   hrefOfRange,
@@ -224,7 +229,10 @@ import {
 } from '@/lib/slides-chart-settings';
 import '@/components/flow/report-editor-chart-settings.css';
 import '@/components/flow/report-editor-load-states.css';
+import '@/components/flow/report-editor-page-size.css';
+import '@/components/flow/report-editor-pyramid.css';
 import '@/components/flow/report-editor-table-fit.css';
+import { pyramidSeriesFromBannerBook } from '@/lib/report-pyramid';
 import {
   fitTableToFrame,
   footnoteWithoutBase,
@@ -288,7 +296,6 @@ const VERTICAL_ALIGN_OPTIONS: { value: VerticalAlign; label: string }[] = [
   { value: 'bottom', label: 'Align bottom' },
 ];
 
-const PAGE_HEIGHT_RATIO = 7.5 / 13.333;
 const FLOATING_BAR_SIZE = { w: 372, h: 36 };
 const FLOATING_BAR_ACTIONS: LayoutActionId[] = [
   'duplicate',
@@ -1095,6 +1102,13 @@ function ChartObjectPreview({
     () => (tableQuery.data ? shareBarsFromBannerBook(tableQuery.data) : []),
     [tableQuery.data]
   );
+  const pyramid = useMemo(
+    () =>
+      obj.chartType === 'pyramid' && tableQuery.data
+        ? pyramidSeriesFromBannerBook(tableQuery.data as Record<string, unknown>)
+        : null,
+    [obj.chartType, tableQuery.data]
+  );
   // Under a report filter, never paint the pin's frozen bars — wait for the live book.
   const filterOn = Boolean(reportFilterParam);
   let bars = filterOn ? liveBars : pinBars.length ? pinBars : liveBars;
@@ -1118,6 +1132,46 @@ function ChartObjectPreview({
       ? tablePreviewFootnote(tableQuery.data as Record<string, unknown>, {})
       : '';
   const baseFooter = (filterOn ? liveFooter || pinFooter : pinFooter || liveFooter).trim();
+  if (pyramid && pyramid.bands.length) {
+    const leftFill = (palette && palette[0]) || 'var(--color-accent, #1E6B58)';
+    const rightFill = (palette && palette[1]) || 'var(--color-muted, #6A6B66)';
+    const maxValue = Math.max(1, ...pyramid.bands.flatMap(band => [band.left, band.right]));
+    return (
+      <div className="report-editor-pyramid" aria-label="Chart" data-chart-type="pyramid">
+        <div className="report-editor-pyramid-heads">
+          <span>{pyramid.leftLabel}</span>
+          <span aria-hidden="true" />
+          <span>{pyramid.rightLabel}</span>
+        </div>
+        {pyramid.bands.map(band => (
+          <div key={band.label} className="report-editor-pyramid-band">
+            <div className="report-editor-pyramid-side" data-side="left">
+              <div
+                className="report-editor-pyramid-bar"
+                style={{
+                  width: `${Math.max(0, Math.min(100, (band.left / maxValue) * 100))}%`,
+                  background: leftFill,
+                }}
+                title={`${band.left.toFixed(1)}%`}
+              />
+            </div>
+            <div className="report-editor-pyramid-label">{band.label}</div>
+            <div className="report-editor-pyramid-side" data-side="right">
+              <div
+                className="report-editor-pyramid-bar"
+                style={{
+                  width: `${Math.max(0, Math.min(100, (band.right / maxValue) * 100))}%`,
+                  background: rightFill,
+                }}
+                title={`${band.right.toFixed(1)}%`}
+              />
+            </div>
+          </div>
+        ))}
+        {baseFooter ? <p className="report-editor-chart-footer">{baseFooter}</p> : null}
+      </div>
+    );
+  }
   if (!bars.length) {
     if (specId && datasetId && tableQuery.isPending) {
       return (
@@ -1396,7 +1450,8 @@ function FitToFrame({
       rows,
       frame,
       pagePx: BASE_PAGE_PX,
-      pageHeightPx: BASE_PAGE_PX * PAGE_HEIGHT_RATIO,
+      // Fit estimates use the widescreen height; 4:3 pages keep the same height in inches.
+      pageHeightPx: BASE_PAGE_PX * (7.5 / 13.333),
       fontPx: (Math.max(8, fontSizePt - 1) * 4) / 3,
       title,
       caption,
@@ -2433,9 +2488,10 @@ export function ReportEditor({
 
   const addTable = () => {
     if (!page) return;
+    const size = { w: 0.84, h: 0.52 };
     const before = new Set(page.objects.map(obj => obj.id));
     const next = insertTable(document, page.id, {
-      frame: { x: 0.08, y: 0.28, w: 0.84, h: 0.52 },
+      frame: nextFreeFrame(page, size, { x: 0.08, y: 0.28 }),
       tableStyle: { preset: 'default' },
     });
     const created = next.pages
@@ -2449,6 +2505,16 @@ export function ReportEditor({
     }
   };
 
+  const addChart = (chartType: string | null = 'pyramid') => {
+    if (!page) return;
+    selectCreated(
+      insertChart(document, page.id, {
+        chartType,
+        frame: nextFreeFrame(page, { w: 0.72, h: 0.52 }, { x: 0.14, y: 0.24 }),
+      })
+    );
+  };
+
   /** Add a saved table to the page, centred on a drop point when there is one. */
   const addSavedTable = (specId: string, point?: { x: number; y: number }) => {
     if (!page || !specId) return;
@@ -2456,7 +2522,7 @@ export function ReportEditor({
     const before = new Set(page.objects.map(obj => obj.id));
     const next = insertTable(document, page.id, {
       tableSpecId: specId,
-      frame: point ? frameAtDrop(point, size) : { x: 0.08, y: 0.28, ...size },
+      frame: point ? frameAtDrop(point, size) : nextFreeFrame(page, size, { x: 0.08, y: 0.28 }),
       tableStyle: { preset: 'default' },
     });
     const pageAfter = next.pages.find(item => item.id === page.id);
@@ -2488,7 +2554,7 @@ export function ReportEditor({
     const next = insertTable(document, page.id, {
       runId: pin.runId,
       pinId: pin.id,
-      frame: point ? frameAtDrop(point, size) : { x: 0.08, y: 0.28, ...size },
+      frame: point ? frameAtDrop(point, size) : nextFreeFrame(page, size, { x: 0.08, y: 0.28 }),
       tableStyle: { preset: 'default' },
     });
     const pageAfter = next.pages.find(item => item.id === page.id);
@@ -3057,11 +3123,13 @@ export function ReportEditor({
   const actionContext = { selectionCount: activeIds.length, clipboardCount: clipboard.length };
   const hiddenObjects = (page?.objects || []).filter(obj => obj.hidden);
 
+  const pageHeightRatio = 1 / pageAspectRatio(document.aspect);
   const pageWidthPx =
     zoom === 'fit'
       ? stageSize.width > 0
         ? fitPageWidth(stageSize, {
             padding: 16,
+            aspect: pageAspectRatio(document.aspect),
             viewport:
               typeof window === 'undefined'
                 ? null
@@ -3076,7 +3144,7 @@ export function ReportEditor({
     floatingBox && !preview && !marquee && phase === 'ready'
       ? floatingToolbarPlacement(
           floatingBox,
-          { w: floatingPageW, h: floatingPageW * PAGE_HEIGHT_RATIO },
+          { w: floatingPageW, h: floatingPageW * pageHeightRatio },
           FLOATING_BAR_SIZE
         )
       : null;
@@ -3298,14 +3366,20 @@ export function ReportEditor({
   const addShape = (shapeType: ReportShapeType) => {
     if (!page) return;
     const lineLike = shapeType === 'line' || shapeType === 'arrow';
+    const size = lineLike
+      ? { w: 0.3, h: 0.06 }
+      : shapeType === 'callout'
+        ? { w: 0.34, h: 0.22 }
+        : { w: 0.3, h: 0.2 };
+    const preferred = lineLike
+      ? { x: 0.3, y: 0.45 }
+      : shapeType === 'callout'
+        ? { x: 0.3, y: 0.3 }
+        : { x: 0.35, y: 0.35 };
     selectCreated(
       insertShape(document, page.id, {
         shapeType,
-        frame: lineLike
-          ? { x: 0.3, y: 0.45, w: 0.3, h: 0.06 }
-          : shapeType === 'callout'
-            ? { x: 0.3, y: 0.3, w: 0.34, h: 0.22 }
-            : { x: 0.35, y: 0.35, w: 0.3, h: 0.2 },
+        frame: nextFreeFrame(page, size, preferred),
         text: shapeType === 'callout' ? 'Add a note' : '',
       })
     );
@@ -3318,7 +3392,12 @@ export function ReportEditor({
       setImageError('Enter a web address that starts with https://');
       return;
     }
-    selectCreated(insertImage(document, page.id, { imageUrl: url }));
+    selectCreated(
+      insertImage(document, page.id, {
+        imageUrl: url,
+        frame: nextFreeFrame(page, { w: 0.5, h: 0.4 }, { x: 0.25, y: 0.25 }),
+      })
+    );
     setImageDraft('');
     setImageError('');
     setImageOpen(false);
@@ -3341,10 +3420,11 @@ export function ReportEditor({
       setImageError('That picture could not be read or is too large. Try a smaller one.');
       return;
     }
+    const pictured = frameForPicture(stored.width, stored.height);
     selectCreated(
       insertImage(document, page.id, {
         imageUrl: stored.dataUrl,
-        frame: frameForPicture(stored.width, stored.height),
+        frame: nextFreeFrame(page, { w: pictured.w, h: pictured.h }, pictured),
       })
     );
     setImageDraft('');
@@ -3422,6 +3502,9 @@ export function ReportEditor({
         return;
       case 'insert_table':
         addTable();
+        return;
+      case 'insert_chart':
+        addChart('pyramid');
         return;
       case 'insert_image':
         setImageError('');
@@ -4291,6 +4374,7 @@ export function ReportEditor({
                 className="report-editor-page"
                 aria-label={page?.title || 'Page'}
                 ref={pageRef}
+                data-aspect={document.aspect}
                 data-snap={snapOn}
                 data-drop={dropOver && draggingTray ? 'true' : undefined}
                 onDragOver={event => {
@@ -4604,6 +4688,8 @@ export function ReportEditor({
           {inspectorTab === 'theme' ? (
             <ReportThemePanel
               theme={document.theme}
+              pageAspect={document.aspect}
+              onPageAspectChange={aspect => commit(setDocumentPageSize(document, aspect))}
               onChange={theme => commit(setDocumentTheme(document, theme))}
               onSaveTeamTheme={() => {
                 const named = {
@@ -5471,6 +5557,26 @@ export function ReportEditor({
                 <Button type="button" className="flow-btn" onClick={addTable}>
                   Add table
                 </Button>
+                <Button type="button" className="flow-btn" onClick={() => addChart('pyramid')}>
+                  Add chart
+                </Button>
+              </div>
+              <div className="report-editor-field">
+                <span>Page size</span>
+                <div className="report-editor-page-size" role="group" aria-label="Page size">
+                  {PAGE_SIZE_OPTIONS.map(option => (
+                    <Button
+                      key={option.id}
+                      type="button"
+                      className="report-editor-style-chip"
+                      data-active={document.aspect === option.id}
+                      aria-pressed={document.aspect === option.id}
+                      onClick={() => commit(setDocumentPageSize(document, option.id))}
+                    >
+                      {option.label}
+                    </Button>
+                  ))}
+                </div>
               </div>
               {page ? (
                 <p className="flow-muted">

@@ -11,6 +11,9 @@ describe('slides chart settings (TEN-154 C6)', () => {
     ['COLUMN', 'column'],
     ['ranked', 'sorted_bar'],
     ['stacked-bar', 'stacked_bar'],
+    ['pyramid', 'pyramid'],
+    ['data pyramid', 'pyramid'],
+    ['population-pyramid', 'pyramid'],
     ['auto', null],
     ['', null],
   ])('normalises chart type %s → %s', (raw, expected) => {

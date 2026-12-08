@@ -13,6 +13,7 @@ import {
   ReportEditor,
   shareBarsFromBannerBook,
 } from './report-editor';
+import { LAYOUT_ACTIONS } from '@/lib/report-canvas';
 import { tablePreviewTitle } from '@/lib/report-document';
 import { projectQueryKeys } from '@/lib/project-query-cache';
 import { DEFAULT_TABLE_STYLE, normalizeTableEdits } from '@/lib/table-presentation';
@@ -1390,6 +1391,78 @@ describe('ReportEditor formatting', () => {
       });
       expect(await screen.findByText(/too large/)).toBeTruthy();
       expect(page.querySelector('img.report-editor-image')).toBeNull();
+    });
+
+    it.each([
+      ['Widescreen (16:9)', '16:9'],
+      ['Standard (4:3)', '4:3'],
+    ])('sets page size to %s from the Page panel', async (label, aspect) => {
+      const page = await ready();
+      const inspector = screen.getByLabelText('Object inspector');
+      // Esc clears the selection so the empty-page Page panel (with Page size) shows.
+      fireEvent.keyDown(window, { key: 'Escape' });
+      const group = await within(inspector).findByRole('group', { name: 'Page size' });
+      fireEvent.click(within(group).getByRole('button', { name: label }));
+      await waitFor(() => expect(page.getAttribute('data-aspect')).toBe(aspect));
+    });
+
+    it('sets page size from the Report theme panel', async () => {
+      const page = await ready();
+      const inspector = screen.getByLabelText('Object inspector');
+      fireEvent.click(within(inspector).getByRole('button', { name: 'Report theme' }));
+      expect(await within(inspector).findByLabelText('Report theme')).toBeTruthy();
+      const group = within(inspector).getByRole('group', { name: 'Page size' });
+      fireEvent.click(within(group).getByRole('button', { name: 'Standard (4:3)' }));
+      await waitFor(() => expect(page.getAttribute('data-aspect')).toBe('4:3'));
+      fireEvent.click(within(group).getByRole('button', { name: 'Widescreen (16:9)' }));
+      await waitFor(() => expect(page.getAttribute('data-aspect')).toBe('16:9'));
+    });
+
+    it('Insert chart is on the Page panel and the right-click action list', async () => {
+      const page = await ready();
+      fireEvent.keyDown(window, { key: 'Escape' });
+      const before = page.querySelectorAll('.report-editor-object[data-kind="chart"]').length;
+      fireEvent.click(await screen.findByRole('button', { name: 'Add chart' }));
+      await waitFor(() =>
+        expect(page.querySelectorAll('.report-editor-object[data-kind="chart"]').length).toBe(
+          before + 1
+        )
+      );
+      fireEvent.contextMenu(page);
+      const menu = await screen.findByRole('menu', { name: 'Actions' });
+      fireEvent.change(within(menu).getByLabelText('Search actions'), {
+        target: { value: 'pyramid' },
+      });
+      expect(within(menu).getByRole('menuitem', { name: /Insert chart/ })).toBeTruthy();
+      // LAYOUT_ACTIONS also lists Insert chart for the toolbar Insert ▾ menu.
+      expect(LAYOUT_ACTIONS.some(action => action.id === 'insert_chart')).toBe(true);
+      expect(LAYOUT_ACTIONS.find(action => action.id === 'insert_chart')?.label).toBe(
+        'Insert chart'
+      );
+    });
+
+    it('three Adds of a saved table never stack on the same origin', async () => {
+      const page = await ready();
+      await screen.findAllByTestId('saved-table-item');
+      const button = await screen.findByRole('button', {
+        name: /Add .*Awareness by age to this slide/,
+      });
+      const origins: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const before = page.querySelectorAll('.report-editor-object[data-kind="table"]').length;
+        fireEvent.click(button);
+        await waitFor(() =>
+          expect(page.querySelectorAll('.report-editor-object[data-kind="table"]').length).toBe(
+            before + 1
+          )
+        );
+        const tables = [
+          ...page.querySelectorAll('.report-editor-object[data-kind="table"]'),
+        ] as HTMLElement[];
+        const newest = tables[tables.length - 1]!;
+        origins.push(`${newest.style.left}|${newest.style.top}`);
+      }
+      expect(new Set(origins).size).toBe(3);
     });
 
     function dataTransfer() {

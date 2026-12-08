@@ -10,6 +10,8 @@ import {
   reportThemeFromInspection,
   type ReportTheme,
 } from '@/lib/report-theme';
+import { PAGE_SIZE_OPTIONS, type PageAspectId } from '@/lib/report-page-size';
+import '@/components/flow/report-editor-page-size.css';
 
 const FONT_OPTIONS = ['Inter', 'System Sans-Serif', 'Times New Roman', 'Georgia', 'Arial'];
 
@@ -17,10 +19,14 @@ export function ReportThemePanel({
   theme,
   onChange,
   onSaveTeamTheme,
+  pageAspect,
+  onPageAspectChange,
 }: {
   theme: ReportTheme;
   onChange: (theme: ReportTheme) => void;
   onSaveTeamTheme: () => void;
+  pageAspect?: PageAspectId;
+  onPageAspectChange?: (aspect: PageAspectId) => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const palette = theme.chartPalette.slice(0, 6);
@@ -47,6 +53,26 @@ export function ReportThemePanel({
           </span>
         </div>
       </label>
+
+      {onPageAspectChange ? (
+        <div className="report-editor-field">
+          <span>Page size</span>
+          <div className="report-editor-page-size" role="group" aria-label="Page size">
+            {PAGE_SIZE_OPTIONS.map(option => (
+              <Button
+                key={option.id}
+                type="button"
+                className="report-editor-style-chip"
+                data-active={pageAspect === option.id}
+                aria-pressed={pageAspect === option.id}
+                onClick={() => onPageAspectChange(option.id)}
+              >
+                {option.label}
+              </Button>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       <div className="report-editor-field">
         <span>Fonts</span>
