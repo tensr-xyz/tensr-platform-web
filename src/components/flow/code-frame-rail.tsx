@@ -505,8 +505,9 @@ export function CodeFrameRail({
             ))}
           </div>
           <p className="code-frame-import-note">
-            Excel, CSV or JSON: code, label, net. Pre-coded answers (respondent, code) are kept as
-            they are. Apply the same frame to related open ends from Import.
+            Excel, CSV or JSON: code, label, net — or a CSV of respondent id + codes from an outside
+            coding service. Keep pre-coded answers applies those rows as they are. Apply the same
+            frame to related open ends from Import.
           </p>
         </div>
       ) : null}

@@ -20,6 +20,8 @@ import {
   type PreviewPage,
   type ReviewRow,
 } from './coding-review-data';
+import { CodingVerbatimsToolbar } from './coding-verbatims-toolbar';
+import type { VerbatimRow } from '@/lib/coding-verbatims';
 import './coding-review.css';
 
 type Segment = 'none' | 'low' | 'reviewed';
@@ -77,6 +79,9 @@ export function CodingReview({
   const [newLabel, setNewLabel] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [filterNote, setFilterNote] = useState('');
+  const [filteredRows, setFilteredRows] = useState<ReviewRow[] | null>(null);
+  const [filterColumns, setFilterColumns] = useState<{ name: string; label: string }[]>([]);
   const newInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -102,6 +107,18 @@ export function CodingReview({
         setRows(queue);
         setTotalUncoded(uncodedTotal(page, queue.length));
         setCurrentRow(queue[0]?.row ?? null);
+        const columns = Object.entries(meta.column_metadata || {}).map(([name, info]) => ({
+          name,
+          label: String((info as { label?: string } | null)?.label || name),
+        }));
+        setFilterColumns(
+          columns.filter(
+            column =>
+              column.name !== textColumn &&
+              column.name !== codeColumn &&
+              !column.name.endsWith('_coding')
+          )
+        );
         setPhase('ready');
       })
       .catch(err => {
@@ -115,11 +132,29 @@ export function CodingReview({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [datasetId, textColumn, codeColumn]);
 
-  const reviewed = useMemo(() => rows.filter(row => edits[row.row]), [rows, edits]);
-  const open = useMemo(() => rows.filter(row => !edits[row.row]), [rows, edits]);
+  const baseRows = filteredRows ?? rows;
+  const reviewed = useMemo(() => baseRows.filter(row => edits[row.row]), [baseRows, edits]);
+  const open = useMemo(() => baseRows.filter(row => !edits[row.row]), [baseRows, edits]);
   const low = useMemo(() => open.filter(isLowConfidence), [open]);
-  const hasLow = useMemo(() => rows.some(isLowConfidence), [rows]);
+  const hasLow = useMemo(() => baseRows.some(isLowConfidence), [baseRows]);
   const listed = segment === 'reviewed' ? reviewed : segment === 'low' ? low : open;
+
+  function onFilterRows(next: VerbatimRow[] | null, note: string) {
+    setFilterNote(note);
+    if (!next) {
+      setFilteredRows(null);
+      return;
+    }
+    const mapped: ReviewRow[] = next.map(row => ({
+      row: Number(row.row),
+      text: String(row.text || ''),
+      respondentId: row.respondent_id ? String(row.respondent_id) : null,
+      suggested: [],
+      confidence: null,
+    }));
+    setFilteredRows(mapped);
+    setCurrentRow(mapped[0]?.row ?? null);
+  }
   const left = Math.max(0, totalUncoded - reviewed.length);
   const current = rows.find(row => row.row === currentRow) || null;
   const labelFor = useCallback(
@@ -327,6 +362,15 @@ export function CodingReview({
       ) : (
         <div className="cr-body">
           <div className="cr-list">
+            <CodingVerbatimsToolbar
+              datasetId={datasetId}
+              textColumn={textColumn}
+              themeColumn={codeColumn}
+              themeOptions={codes.map(code => ({ id: code.id, label: code.label }))}
+              filterColumns={filterColumns}
+              onRows={onFilterRows}
+            />
+            {filterNote ? <p className="cr-muted cr-filter-note">{filterNote}</p> : null}
             <Segmented
               className="cr-tabs"
               aria-label="Which answers"
