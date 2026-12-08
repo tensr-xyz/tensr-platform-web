@@ -471,14 +471,32 @@ export function pageHref(pageId: string): string {
   return `${PAGE_HREF_PREFIX}${String(pageId || '').trim()}`;
 }
 
+/** In-report relative targets (next / previous page, or browser-style back). */
+export const PAGE_NAV_HREFS = {
+  next: `${PAGE_HREF_PREFIX}next`,
+  previous: `${PAGE_HREF_PREFIX}previous`,
+  back: `${PAGE_HREF_PREFIX}back`,
+} as const;
+
+export type PageNavKind = keyof typeof PAGE_NAV_HREFS;
+
 export function resolveTextHref(
   href: unknown
-): { kind: 'page'; pageId: string } | { kind: 'url'; url: string } | null {
+):
+  | { kind: 'page'; pageId: string }
+  | { kind: 'url'; url: string }
+  | { kind: 'nav'; nav: PageNavKind }
+  | null {
   const text = String(href || '').trim();
   if (!text) return null;
   if (text.toLowerCase().startsWith(PAGE_HREF_PREFIX)) {
     const pageId = text.slice(PAGE_HREF_PREFIX.length).trim();
-    return pageId ? { kind: 'page', pageId } : null;
+    if (!pageId) return null;
+    const nav = pageId.toLowerCase();
+    if (nav === 'next' || nav === 'previous' || nav === 'back') {
+      return { kind: 'nav', nav: nav as PageNavKind };
+    }
+    return { kind: 'page', pageId };
   }
   return { kind: 'url', url: text };
 }

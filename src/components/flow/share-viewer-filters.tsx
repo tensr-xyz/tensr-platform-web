@@ -249,7 +249,10 @@ export function ShareViewerFilters({
                     />
                   </div>
                 ) : null}
-                {control.type === 'dropdown' || control.type === 'listbox' ? (
+                {control.type === 'dropdown' ||
+                control.type === 'listbox' ||
+                control.type === 'weight' ||
+                control.type === 'variable' ? (
                   <>
                     <DropdownMenuItem
                       onSelect={() => update(control.id, ALL_VALUE)}

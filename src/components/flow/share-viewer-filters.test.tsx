@@ -74,6 +74,64 @@ describe('ShareViewerFilters', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it.each([
+    {
+      type: 'weight' as const,
+      id: 'wt',
+      label: 'Weighting',
+      options: [
+        { value: 'w1', label: 'Design weight' },
+        { value: 'none', label: 'Unweighted' },
+      ],
+      pick: 'w1',
+      expectText: 'Weighting: Design weight',
+    },
+    {
+      type: 'variable' as const,
+      id: 'swap',
+      label: 'Show',
+      options: [
+        { value: 'sat', label: 'Satisfaction' },
+        { value: 'nps', label: 'NPS' },
+      ],
+      pick: 'nps',
+      expectText: 'Show: NPS',
+    },
+    {
+      type: 'weight' as const,
+      id: 'wt2',
+      label: 'Weighting',
+      options: [
+        { value: 'pop', label: 'Population weight' },
+        { value: 'none', label: 'Unweighted' },
+      ],
+      pick: 'none',
+      expectText: 'Weighting: Unweighted',
+    },
+  ])('shows a labelled $type chip ($expectText)', row => {
+    render(
+      <ShareViewerFilters
+        controls={[
+          {
+            id: row.id,
+            type: row.type,
+            column: row.type === 'variable' ? 'sat' : '',
+            label: row.label,
+            allLabel: row.type === 'weight' ? '(Saved weighting)' : '(All)',
+            multi: false,
+            options: row.options,
+          },
+        ]}
+        values={{ [row.id]: row.pick }}
+        onChange={jest.fn()}
+        onSaveView={jest.fn()}
+      />
+    );
+    expect(screen.getByRole('button', { name: `${row.label} filter` })).toHaveTextContent(
+      row.expectText
+    );
+  });
+
   const inline = (type: 'buttons' | 'tabs' | 'slider'): PublicViewerControl => ({
     id: 'wave',
     type,
