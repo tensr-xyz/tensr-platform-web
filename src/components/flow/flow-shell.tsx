@@ -40,15 +40,20 @@ import {
   uploadRejectionMessage,
 } from '@/lib/accepted-upload-types';
 import { importNoteFrom, type ImportNote } from '@/lib/import-note';
+import { shouldSkipUploadPrepForNote, structureCanAttachAnswers } from '@/lib/attach-answers';
 import { ImportNoteCard } from '@/components/flow/import-note-card';
+import { AttachAnswersDialog } from '@/components/flow/attach-answers-dialog';
 import { flowJson, type FlowProject } from '@/lib/flow-api';
 import {
   applyUploadPrep,
   rememberedDatasetId,
   skipUploadPrep,
   uploadDatasetFile,
+  UploadTooLargeError,
   type RememberedUpload,
 } from '@/lib/upload-dataset';
+import { UploadLimitCard, UploadProgressCard } from '@/components/flow/upload-progress-card';
+import { fileMark } from '@/lib/upload-file-mark';
 import { formatApiErrorMessage } from '@/lib/api-error';
 import {
   BLANK_START_OPTION,
@@ -754,10 +759,21 @@ export function NewProjectDialog({
   const [file, setFile] = useState<File | null>(null);
   const [existing, setExisting] = useState('');
   const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState<number | null>(null);
+  const [progress, setProgress] = useState<{
+    name: string;
+    size: number;
+    pct: number;
+    resumedFraction?: number;
+  } | null>(null);
+  const [overLimit, setOverLimit] = useState<{ name: string; message: string } | null>(null);
   const [error, setError] = useState('');
   const [proposal, setProposal] = useState<{ id: string; prep: PrepProposal } | null>(null);
-  const [importNote, setImportNote] = useState<{ fileName: string; note: ImportNote } | null>(null);
+  const [importNote, setImportNote] = useState<{
+    fileName: string;
+    note: ImportNote;
+    datasetId: string;
+  } | null>(null);
+  const [attachAnswersOpen, setAttachAnswersOpen] = useState(false);
   const [qualtricsOpen, setQualtricsOpen] = useState(false);
   const [startKey, setStartKey] = useState('blank');
   const [startOptions, setStartOptions] = useState<ProjectStartOption[]>([BLANK_START_OPTION]);
@@ -830,8 +846,10 @@ export function NewProjectDialog({
     setExisting('');
     setError('');
     setProgress(null);
+    setOverLimit(null);
     setProposal(null);
     setImportNote(null);
+    setAttachAnswersOpen(false);
     setQualtricsOpen(false);
     setStartKey('blank');
     setCopySetupOpen(false);
@@ -915,9 +933,11 @@ export function NewProjectDialog({
   const create = async () => {
     setBusy(true);
     setError('');
+    setOverLimit(null);
     try {
       let datasetId = '';
       let uploadedPrep: PrepProposal | null = null;
+      let stayForStructure = false;
       if (choice === 'upload') {
         if (!file) throw new Error('Choose a file to upload, or skip for now.');
         if (!isAcceptedUploadExtension(file.name)) {
@@ -940,11 +960,30 @@ export function NewProjectDialog({
         } else {
           const token = getStytchBearerForTensrApi();
           if (!token) throw new Error('Sign in again to upload a file.');
-          const uploaded = await uploadDatasetFile(file, token, 'workspace', setProgress);
+          setProgress({ name: file.name, size: file.size, pct: 5 });
+          const uploaded = await uploadDatasetFile(file, token, 'workspace', (pct, info) =>
+            setProgress(prev => ({
+              name: file.name,
+              size: file.size,
+              pct: Math.max(prev?.pct ?? 0, pct),
+              resumedFraction: info?.resumedFraction ?? prev?.resumedFraction,
+            }))
+          );
           datasetId = uploaded.dataset_id;
           const note = importNoteFrom(uploaded.import_note);
-          if (note) setImportNote({ fileName: file.name, note });
-          if (uploaded.prep && typeof uploaded.prep === 'object') {
+          if (note) {
+            setImportNote({ fileName: file.name, note, datasetId: uploaded.dataset_id });
+            if (structureCanAttachAnswers(note)) {
+              setAttachAnswersOpen(true);
+              stayForStructure = true;
+            }
+          }
+          // Structure-only files (Triple-S .sss) are questions, not respondents — no tidy card.
+          if (
+            uploaded.prep &&
+            typeof uploaded.prep === 'object' &&
+            !shouldSkipUploadPrepForNote(note)
+          ) {
             uploadedPrep = uploaded.prep as PrepProposal;
           }
           uploadedDataset.current = {
@@ -969,7 +1008,12 @@ export function NewProjectDialog({
       }
       await onCreated();
       if (uploadedPrep && datasetId) {
+        setProgress(null);
         setProposal({ id: datasetId, prep: uploadedPrep });
+        return;
+      }
+      if (stayForStructure && datasetId) {
+        setProgress(null);
         return;
       }
       onOpenChange(false);
@@ -978,9 +1022,15 @@ export function NewProjectDialog({
         choice === 'upload' && datasetId ? 'sources' : datasetId ? 'responses' : 'sources';
       router.push(`/flow/p/${id}/${land}`);
     } catch (err) {
-      setError(formatApiErrorMessage(err));
+      if (err instanceof UploadTooLargeError && file) {
+        setOverLimit({ name: file.name, message: err.message });
+        setProgress(null);
+      } else {
+        setError(formatApiErrorMessage(err));
+      }
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   };
 
@@ -1210,6 +1260,11 @@ export function NewProjectDialog({
                     fileName={importNote.fileName}
                     note={importNote.note}
                     onDismiss={() => setImportNote(null)}
+                    onAttachAnswers={
+                      structureCanAttachAnswers(importNote.note)
+                        ? () => setAttachAnswersOpen(true)
+                        : undefined
+                    }
                   />
                 ) : null}
                 <UploadPrepCard
@@ -1253,6 +1308,30 @@ export function NewProjectDialog({
                   }}
                 />
               </>
+            ) : importNote && structureCanAttachAnswers(importNote.note) ? (
+              <div className="new-project-data">
+                <ImportNoteCard
+                  fileName={importNote.fileName}
+                  note={importNote.note}
+                  onDismiss={() => setImportNote(null)}
+                  onAttachAnswers={() => setAttachAnswersOpen(true)}
+                />
+                <p className="flow-muted">
+                  Or zip the .sss with its answers file and drop that on Add data next time.
+                </p>
+                <Button
+                  type="button"
+                  className="flow-btn primary"
+                  onClick={() => {
+                    const projectId = createdProjectId.current;
+                    onOpenChange(false);
+                    reset();
+                    if (projectId) router.push(`/flow/p/${projectId}/sources`);
+                  }}
+                >
+                  Continue to Sources
+                </Button>
+              </div>
             ) : (
               <div className="new-project-data">
                 {(
@@ -1318,8 +1397,22 @@ export function NewProjectDialog({
                 ) : null}
               </div>
             )}
-            {progress !== null && busy ? (
-              <p className="flow-muted">Uploading… {progress}%</p>
+            {progress ? (
+              <UploadProgressCard
+                fileName={progress.name}
+                mark={fileMark(progress.name)}
+                size={progress.size}
+                pct={progress.pct}
+                resumedFraction={progress.resumedFraction}
+              />
+            ) : null}
+            {overLimit ? (
+              <UploadLimitCard
+                fileName={overLimit.name}
+                mark={fileMark(overLimit.name)}
+                message={overLimit.message}
+                onDismiss={() => setOverLimit(null)}
+              />
             ) : null}
             {error ? <p className="flow-error">{error}</p> : null}
           </div>
@@ -1357,7 +1450,8 @@ export function NewProjectDialog({
                 </Button>
               </div>
             ) : null}
-            {proposal ? null : step === 2 ? (
+            {proposal ||
+            (importNote && structureCanAttachAnswers(importNote.note)) ? null : step === 2 ? (
               <Button
                 className="flow-btn primary"
                 type="button"
@@ -1366,7 +1460,9 @@ export function NewProjectDialog({
               >
                 {busy
                   ? choice === 'upload'
-                    ? `Uploading… ${progress ?? 0}%`
+                    ? progress && progress.pct >= 92
+                      ? 'Preparing…'
+                      : `Uploading… ${progress ? Math.round(((progress.pct - 5) / 85) * 100) : 0}%`
                     : 'Creating…'
                   : choice === 'skip'
                     ? 'Create project'
@@ -1376,6 +1472,46 @@ export function NewProjectDialog({
           </div>
         </DialogContent>
       </Dialog>
+      {importNote && structureCanAttachAnswers(importNote.note) ? (
+        <AttachAnswersDialog
+          open={attachAnswersOpen}
+          datasetId={importNote.datasetId}
+          structureFileName={importNote.fileName}
+          questionCount={
+            /^Read (\d[\d,]*) question/i.exec(importNote.note.headline)
+              ? Number(
+                  /^Read (\d[\d,]*) question/i.exec(importNote.note.headline)![1].replace(/,/g, '')
+                )
+              : null
+          }
+          onClose={() => setAttachAnswersOpen(false)}
+          onAttached={async result => {
+            setAttachAnswersOpen(false);
+            const projectId = createdProjectId.current;
+            const note = importNoteFrom(result.import_note);
+            if (note) {
+              setImportNote({
+                fileName: result.original_filename || importNote.fileName,
+                note,
+                datasetId: result.dataset_id,
+              });
+            } else {
+              setImportNote(null);
+            }
+            if (projectId && result.dataset_id) {
+              await moveDatasetToProject(projectId, result.dataset_id);
+              await flowJson(`/api/projects/${projectId}`, {
+                method: 'PATCH',
+                body: JSON.stringify({ active_dataset_id: result.dataset_id }),
+              });
+              await onCreated();
+              onOpenChange(false);
+              reset();
+              router.push(`/flow/p/${projectId}/sources`);
+            }
+          }}
+        />
+      ) : null}
       <SaveTemplateDialog
         open={saveTemplateOpen}
         onOpenChange={setSaveTemplateOpen}

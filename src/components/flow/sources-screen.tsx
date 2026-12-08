@@ -32,7 +32,11 @@ import {
   uploadRejectionMessage,
 } from '@/lib/accepted-upload-types';
 import { importNoteFrom, type ImportNote } from '@/lib/import-note';
-import { structureCanAttachAnswers } from '@/lib/attach-answers';
+import {
+  shouldSkipUploadPrepForNote,
+  structureCanAttachAnswers,
+  structureFileCanAttachAnswers,
+} from '@/lib/attach-answers';
 import { ImportNoteCard } from '@/components/flow/import-note-card';
 import { AttachAnswersDialog } from '@/components/flow/attach-answers-dialog';
 import {
@@ -51,7 +55,10 @@ import {
 } from '@/lib/upload-dataset';
 import { UploadPrepCard } from '@/components/flow/upload-prep-card';
 import { UploadLimitCard, UploadProgressCard } from '@/components/flow/upload-progress-card';
+import { fileMark } from '@/lib/upload-file-mark';
 import type { PrepProposal } from '@/components/flow/upload-prep';
+
+export { fileMark };
 import { ResponseQualityPanel } from '@/components/flow/response-quality-panel';
 import { TabSpecDialog } from '@/components/flow/tab-spec-dialog';
 import type { TabSpecBuildResult } from '@/lib/tab-spec-panel';
@@ -271,7 +278,13 @@ export function resolveStackedSource(
 }
 
 /** Platforms with a live pull, in the order the chips show them. */
-export const SURVEY_PLATFORM_CHIPS = ['qualtrics', 'surveymonkey', 'forsta', 'alchemer'] as const;
+export const SURVEY_PLATFORM_CHIPS = [
+  'qualtrics',
+  'surveymonkey',
+  'forsta',
+  'alchemer',
+  'unicom',
+] as const;
 
 /** Refresh builds on the newest version of an upload, so coding made since stays in the new one. */
 export function refreshTarget(files: SourceFile[], root: SourceFile): SourceFile {
@@ -287,7 +300,12 @@ export function sourceFileNote(file: SourceFile): string {
   const connector = file.survey_connector;
   if (connector?.label) return connector.label;
   if (file.linked_source?.label) return file.linked_source.label;
-  if (file.lineage_label && file.producing_operation === 'upload') return file.lineage_label;
+  if (
+    file.lineage_label &&
+    (file.producing_operation === 'upload' || file.producing_operation === 'entered_table')
+  ) {
+    return file.lineage_label;
+  }
   const fromOperation = SURVEY_PLATFORM_CHIPS.find(id => file.producing_operation === `${id}_pull`);
   const platform = connector?.platform || fromOperation;
   if (platform) {
@@ -301,17 +319,6 @@ export function sourceFileNote(file: SourceFile): string {
 
 export function sourceRowCount(file: SourceFile): string {
   return file.n_rows ? `${file.n_rows.toLocaleString('en-GB')} rows` : 'No rows';
-}
-
-export function fileMark(name: string): string {
-  const ext = name.split('.').pop()?.toLowerCase() || '';
-  if (ext === 'csv' || ext === 'tsv') return ext.toUpperCase();
-  if (ext === 'tab' || ext === 'txt' || ext === 'dat') return 'TXT';
-  if (ext === 'xlsx' || ext === 'xls') return 'XLS';
-  if (ext === 'parquet') return 'PQ';
-  if (ext === 'zsav') return 'SAV';
-  if (['sav', 'dta', 'sss', 'json'].includes(ext)) return ext.toUpperCase();
-  return 'FILE';
 }
 
 /** Kind badge for a Sources row. A raked copy keeps the parent's .sav mark, not FILE. */
@@ -489,7 +496,8 @@ export function SourcesScreen({
           if (structureCanAttachAnswers(note)) setAttachAnswersOpen(true);
         }
         const prep = result.prep;
-        if (prep && typeof prep === 'object') {
+        // Structure-only uploads are questions, not respondents — skip the tidy card.
+        if (prep && typeof prep === 'object' && !shouldSkipUploadPrepForNote(note)) {
           setProposal({ id: result.dataset_id, prep: prep as PrepProposal });
         }
         await moveDatasetToProject(projectId, result.dataset_id);
@@ -615,6 +623,26 @@ export function SourcesScreen({
         {inUse ? <span className="sources-in-use">In use</span> : null}
         {action}
         <DatasetMenu datasetId={id} name={sourceFileName(file)} inUse={inUse} onChanged={onChanged}>
+          {structureFileCanAttachAnswers(file.original_filename) ? (
+            <DropdownMenuItem
+              onSelect={() => {
+                setImportNote({
+                  fileName: sourceFileName(file),
+                  note: {
+                    kind: 'structure',
+                    format: 'triple_s',
+                    headline: 'Attach the answers file for this Triple-S structure.',
+                    cameAcross: [],
+                    notIncluded: [],
+                  },
+                  datasetId: id,
+                });
+                setAttachAnswersOpen(true);
+              }}
+            >
+              Attach the answers
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuItem
             onSelect={() => exportFile(file, () => exportDatasetSavAndSps(id, stem))}
           >

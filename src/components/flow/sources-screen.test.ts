@@ -1,3 +1,4 @@
+import { structureFileCanAttachAnswers } from '@/lib/attach-answers';
 import {
   contextMark,
   fileMark,
@@ -230,6 +231,7 @@ describe('sources screen', () => {
       ['surveymonkey_pull', 'SurveyMonkey'],
       ['forsta_pull', 'Forsta / Decipher'],
       ['alchemer_pull', 'Alchemer'],
+      ['unicom_pull', 'UNICOM Intelligence'],
     ] as const) {
       expect(sourceFileNote({ producing_operation: op })).toBe(name);
       expect(
@@ -280,5 +282,12 @@ describe('sources screen', () => {
     [{ n_built: 0 }, 'Nothing was built from your setup file.'],
   ])('says what a setup file brought in', (result, note) => {
     expect(setupBuiltNote(result)).toBe(note);
+  });
+
+  it('offers Attach the answers on the file menu for any Triple-S .sss', () => {
+    expect(structureFileCanAttachAnswers('brands.sss')).toBe(true);
+    expect(structureFileCanAttachAnswers('Wave Tracker.SSS')).toBe(true);
+    expect(structureFileCanAttachAnswers('brands.sav')).toBe(false);
+    expect(structureFileCanAttachAnswers('brands_triples.zip')).toBe(false);
   });
 });

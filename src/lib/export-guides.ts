@@ -43,16 +43,6 @@ export const EXPORT_GUIDES: ExportGuide[] = [
     ],
   },
   {
-    id: 'unicom',
-    label: 'UNICOM Intelligence',
-    best: 'SPSS (.sav)',
-    steps: [
-      'Export the survey data from your UNICOM project as an SPSS (.sav) file. The file carries the question text and answer labels.',
-      'If you can only export a flat file, export the data as Excel or CSV and keep the questionnaire handy to explain the codes.',
-      ADD_FILE,
-    ],
-  },
-  {
     id: 'dynata',
     label: 'Dynata',
     best: 'The detailed data set',

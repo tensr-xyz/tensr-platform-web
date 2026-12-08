@@ -104,6 +104,25 @@ export const FALLBACK_CONNECTORS: SurveyConnector[] = [
       { key: 'region', label: 'Region (US, EU or CA)', placeholder: 'US', optional: true },
     ],
   },
+  {
+    id: 'unicom',
+    label: 'UNICOM Intelligence',
+    status: 'available',
+    fields: [
+      {
+        key: 'base_url',
+        label: 'Base URL',
+        placeholder: 'https://cloud.unicomsi.com/SPSSMR/WebApi',
+        optional: true,
+      },
+      {
+        key: 'api_key',
+        label: 'API key',
+        secret: true,
+        placeholder: 'Paste your UNICOM API key',
+      },
+    ],
+  },
 ];
 
 /** The name a customer sees for a platform id. Falls back to the id with a capital. */

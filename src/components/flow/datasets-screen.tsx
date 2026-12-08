@@ -20,7 +20,7 @@ import {
   uploadRejectionMessage,
 } from '@/lib/accepted-upload-types';
 import { importNoteFrom, type ImportNote } from '@/lib/import-note';
-import { structureCanAttachAnswers } from '@/lib/attach-answers';
+import { structureCanAttachAnswers, structureFileCanAttachAnswers } from '@/lib/attach-answers';
 import { ImportNoteCard } from '@/components/flow/import-note-card';
 import { AttachAnswersDialog } from '@/components/flow/attach-answers-dialog';
 import {
@@ -32,7 +32,9 @@ import {
 } from '@/lib/dataset-data-export';
 import { flowJson, type FlowProject } from '@/lib/flow-api';
 import { datasetVersionsPath } from '@/lib/dataset-versions';
-import { uploadDatasetFile } from '@/lib/upload-dataset';
+import { uploadDatasetFile, UploadTooLargeError } from '@/lib/upload-dataset';
+import { UploadLimitCard, UploadProgressCard } from '@/components/flow/upload-progress-card';
+import { fileMark } from '@/lib/upload-file-mark';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
 
 export type DatasetGroup = {
@@ -197,6 +199,13 @@ export function DatasetsScreen({
   const [loadingVersions, setLoadingVersions] = useState<Record<string, boolean>>({});
   const [moving, setMoving] = useState<ShellDataset | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState<{
+    name: string;
+    size: number;
+    pct: number;
+    resumedFraction?: number;
+  } | null>(null);
+  const [overLimit, setOverLimit] = useState<{ name: string; message: string } | null>(null);
   const [error, setError] = useState('');
   const [importNote, setImportNote] = useState<{
     fileName: string;
@@ -354,8 +363,17 @@ export function DatasetsScreen({
     }
     setUploading(true);
     setError('');
+    setOverLimit(null);
     setImportNote(null);
-    void uploadDatasetFile(file, token, 'workspace')
+    setProgress({ name: file.name, size: file.size, pct: 5 });
+    void uploadDatasetFile(file, token, 'workspace', (pct, info) =>
+      setProgress(prev => ({
+        name: file.name,
+        size: file.size,
+        pct: Math.max(prev?.pct ?? 0, pct),
+        resumedFraction: info?.resumedFraction ?? prev?.resumedFraction,
+      }))
+    )
       .then(result => {
         const note = importNoteFrom(result.import_note);
         if (note) {
@@ -364,8 +382,17 @@ export function DatasetsScreen({
         }
         return onChanged();
       })
-      .catch(err => setError(err instanceof Error ? err.message : 'The file did not upload.'))
-      .finally(() => setUploading(false));
+      .catch(err => {
+        if (err instanceof UploadTooLargeError) {
+          setOverLimit({ name: file.name, message: err.message });
+          return;
+        }
+        setError(err instanceof Error ? err.message : 'The file did not upload.');
+      })
+      .finally(() => {
+        setUploading(false);
+        setProgress(null);
+      });
   };
 
   const menu = (row: ShellDataset) => {
@@ -390,6 +417,26 @@ export function DatasetsScreen({
         <DropdownMenuItem onSelect={() => downloadOriginal(row)}>
           Download original
         </DropdownMenuItem>
+        {structureFileCanAttachAnswers(row.original_filename) ? (
+          <DropdownMenuItem
+            onSelect={() => {
+              setImportNote({
+                fileName: row.original_filename || name,
+                note: {
+                  kind: 'structure',
+                  format: 'triple_s',
+                  headline: 'Attach the answers file for this Triple-S structure.',
+                  cameAcross: [],
+                  notIncluded: [],
+                },
+                datasetId: id,
+              });
+              setAttachAnswersOpen(true);
+            }}
+          >
+            Attach the answers
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem
           onSelect={() =>
             downloadAs(row, () =>
@@ -513,6 +560,24 @@ export function DatasetsScreen({
           />
         </div>
       </div>
+
+      {progress ? (
+        <UploadProgressCard
+          fileName={progress.name}
+          mark={fileMark(progress.name)}
+          size={progress.size}
+          pct={progress.pct}
+          resumedFraction={progress.resumedFraction}
+        />
+      ) : null}
+      {overLimit ? (
+        <UploadLimitCard
+          fileName={overLimit.name}
+          mark={fileMark(overLimit.name)}
+          message={overLimit.message}
+          onDismiss={() => setOverLimit(null)}
+        />
+      ) : null}
 
       <div className="ds-filters">
         <Segmented

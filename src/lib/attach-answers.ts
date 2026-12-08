@@ -14,6 +14,19 @@ export function structureCanAttachAnswers(note: { kind: string; format?: string 
   return note.kind === 'structure' && String(note.format || '').toLowerCase() === 'triple_s';
 }
 
+/** Structure-only imports describe questions, not respondents — skip the tidy card. */
+export function shouldSkipUploadPrepForNote(note: { kind: string } | null | undefined): boolean {
+  return Boolean(note && note.kind === 'structure');
+}
+
+/** A saved Triple-S .sss can take Attach the answers from the file ⋯ menu. */
+export function structureFileCanAttachAnswers(filename: string | null | undefined): boolean {
+  return String(filename || '')
+    .trim()
+    .toLowerCase()
+    .endsWith('.sss');
+}
+
 export type AttachAnswersResult = {
   dataset_id: string;
   parent_dataset_id: string;

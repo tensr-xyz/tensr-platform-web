@@ -4,8 +4,8 @@ import { PERSONAL_ACCOUNT_KEY } from '@/lib/active-organisation';
 import { ApiRequestError, formatApiErrorMessage } from '@/lib/api-error';
 import type { PlatformPullResult } from '@/lib/survey-connectors';
 
-/** The places a file can come from besides an upload or a survey platform (Paper 10c). */
-export type OtherPlaceId = 'drive' | 'url' | 'database' | 'paste';
+/** The places a file can come from besides an upload or a survey platform (Paper 10c / TEN-160). */
+export type OtherPlaceId = 'drive' | 'url' | 'database' | 'paste' | 'entered_table';
 
 export type OtherPlace = {
   id: OtherPlaceId;
@@ -19,6 +19,7 @@ export const OTHER_PLACES: OtherPlace[] = [
   { id: 'url', label: 'From a link (URL)', available: true },
   { id: 'database', label: 'Database / Snowflake', available: false },
   { id: 'paste', label: 'Paste or type data', available: true },
+  { id: 'entered_table', label: 'Paste or enter a table', available: true },
 ];
 
 /** Cloud drives named in a link, so the form can say what it recognised. */
@@ -156,6 +157,47 @@ export function importPastedData(
     name: input.name?.trim() || undefined,
     scope: input.scope,
   });
+}
+
+export type EnteredTableResult = PlatformPullResult & {
+  as_table?: boolean;
+  spec_id?: string;
+  table_number?: number;
+  title?: string;
+};
+
+/** Paste or Excel that is already a table of numbers (not respondent rows). */
+export function importEnteredTable(
+  token: string,
+  input: {
+    text?: string;
+    name?: string;
+    filename?: string;
+    contentBase64?: string;
+    scope: 'personal' | 'team';
+  }
+): Promise<EnteredTableResult> {
+  return send(token, '/datasets/import-entered-table', {
+    text: input.text,
+    name: input.name?.trim() || undefined,
+    filename: input.filename,
+    content_base64: input.contentBase64,
+    scope: input.scope,
+  }) as Promise<EnteredTableResult>;
+}
+
+/** Why an entered-table paste cannot be sent yet. Blank when it looks usable. */
+export function enteredTableProblem(text: string, hasFile: boolean): string {
+  if (hasFile) return '';
+  const shape = pastedShape(text);
+  if (!shape) {
+    return 'Paste a finished table, or choose an Excel file that already holds the numbers.';
+  }
+  if (shape.rows < 1) return 'Add at least one row under the column names.';
+  if (shape.columns < 2) {
+    return 'A finished table needs a column of row labels and at least one column of numbers.';
+  }
+  return '';
 }
 
 /** Fetch the link again into a new version. Coding and weights stay on the same rows. */

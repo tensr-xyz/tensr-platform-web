@@ -86,6 +86,23 @@ const CASES = [
       ] as Array<[string, string, string]>,
     },
   },
+  {
+    name: 'labels never look like item codes; shares stay one decimal',
+    input: {
+      shares: [
+        ['Taste', '26.1%'],
+        ['Price', '24.3%'],
+        ['Health', '28.4%'],
+        ['Convenience', '21.2%'],
+      ] as Array<[string, string]>,
+      counts: [
+        ['Taste', '92', '21'],
+        ['Price', '71', '38'],
+        ['Health', '54', '49'],
+        ['Convenience', '41', '58'],
+      ] as Array<[string, string, string]>,
+    },
+  },
 ];
 
 describe('maxdiffPanelFromTables', () => {
@@ -104,6 +121,9 @@ describe('maxdiffPanelFromTables', () => {
     for (const row of panel?.shares || []) {
       expect(row.shareText).toMatch(/%/);
       expect(row.label).not.toMatch(/^[a-z]+_[a-z0-9]+$/i);
+      expect(row.label).not.toMatch(/^\d+(\.\d+)?$/);
+      const decimals = row.shareText.replace('%', '').split('.')[1] || '';
+      expect(decimals.length).toBeLessThanOrEqual(1);
     }
     expect(panel?.counts.map(row => row.label)[0]).toBe(panel?.shares[0]?.label);
     const total = (panel?.shares || []).reduce((sum, row) => sum + row.share, 0);

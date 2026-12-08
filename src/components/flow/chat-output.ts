@@ -344,6 +344,25 @@ function questionFromBody(
   return isQuestion(shown) ? shown : '';
 }
 
+/** "Chi-square: outcome by grouping" from body labels — not Observed / Expected counts. */
+function chiSquareCardTitle(
+  items: ReturnType<typeof analysisItems>,
+  columns: QuestionLabel[]
+): string {
+  for (const item of items) {
+    if (procedureOf(item) !== 'chi_square') continue;
+    const body = bodyOf(item);
+    const left = first(body, ['column_a', 'row_column', 'stub_column']);
+    const right = first(body, ['column_b', 'banner_column', 'group_column']);
+    if (!left || !right) continue;
+    const outcome = titledWithQuestion(left, columns).trim();
+    const grouping = titledWithQuestion(right, columns).trim();
+    if (!outcome || !grouping) continue;
+    return cardTitleText(`Chi-square: ${outcome} by ${grouping}`);
+  }
+  return '';
+}
+
 /** Question labels on the frequency tables, in order. A variable code such as Q5 is not a question. */
 function frequencyQuestions(results: ToolResult[] | undefined): string[] {
   const found: string[] = [];
@@ -1117,6 +1136,12 @@ export function outputTitle(
   if (preferredProcedure(items) === 'turf') return 'TURF';
   // Share tables for skipped categoricals must not rename a descriptives card.
   if (preferredProcedure(items) === 'descriptives') return 'Descriptives';
+  // Association cards name the analysis and the two questions — never the
+  // Observed / Expected counts sub-table list (TEN-40).
+  if (preferredProcedure(items) === 'chi_square') {
+    const chiTitle = chiSquareCardTitle(items, columns);
+    if (chiTitle) return chiTitle;
+  }
   const questions = frequencyQuestions(results).map(question =>
     titledWithQuestion(question, columns)
   );

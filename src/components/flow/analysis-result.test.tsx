@@ -312,4 +312,37 @@ describe('an R check that printed different figures holds the figures back (TEN-
     expect(screen.queryByTestId('analysis-held')).toBeNull();
     expect(screen.getByRole('table')).toBeTruthy();
   });
+
+  it.each([
+    ['not_verified', 'r_execution_failed', 'The check did not match.'],
+    ['not_verified', 'verify_failed', 'The check did not match.'],
+    ['unknown', 'rscript_absent', 'R check unavailable.'],
+  ])('never labels %s (%s) as R mismatch', (kind, reason, statement) => {
+    render(
+      <AnalysisResult
+        lead="Alpha reaches 41.2%."
+        tables={[{ title: 'Reach', columns: ['Title', 'Total'], rows: [['Alpha', '41.2']] }]}
+        footnote="Weight: Population weight"
+        rCheck={kind}
+        rReason={reason}
+        rStatement={statement}
+      />
+    );
+    expect(screen.queryByText(/R mismatch/i)).toBeNull();
+    expect(screen.getByRole('table')).toBeTruthy();
+  });
+
+  it('labels figures_differ as R mismatch', () => {
+    render(
+      <AnalysisResult
+        lead="Alpha reaches 41.2%."
+        tables={[{ title: 'Reach', columns: ['Title', 'Total'], rows: [['Alpha', '41.2']] }]}
+        footnote="Weight: Population weight"
+        rCheck="not_verified"
+        rReason="figures_differ"
+        rStatement="Generated R does not reproduce F (max |Δ| = 0.12)."
+      />
+    );
+    expect(screen.getByText(/R mismatch/i)).toBeTruthy();
+  });
 });
