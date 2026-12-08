@@ -110,12 +110,10 @@ describe('ReportTemplateGallery', () => {
   });
 
   it('builds Comparison for three group sets', async () => {
-    flowJson
-      .mockResolvedValueOnce(catalog)
-      .mockResolvedValueOnce({
-        pages_added: 3,
-        section: 'Comparison · Alpha buyers / Beta buyers',
-      });
+    flowJson.mockResolvedValueOnce(catalog).mockResolvedValueOnce({
+      pages_added: 3,
+      section: 'Comparison · Alpha buyers / Beta buyers',
+    });
     const onBuilt = jest.fn();
     render(
       <ReportTemplateGallery
