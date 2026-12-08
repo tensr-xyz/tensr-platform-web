@@ -12,6 +12,7 @@ import {
   sourceFileName,
   setupBuiltNote,
   sourceVersionTitle,
+  uniqueSourceUploads,
   workingVersionSections,
 } from './sources-screen';
 
@@ -163,6 +164,62 @@ describe('sources screen', () => {
       'coffee'
     );
     expect(listed.map(file => file.dataset_id)).toEqual(['upload', 'raked']);
+  });
+
+  it('lists each upload once after a refresh duplicates the same file', () => {
+    const once = uniqueSourceUploads([
+      {
+        dataset_id: 'a',
+        original_filename: 'audience_check.sav',
+        n_rows: 400,
+        n_cols: 40,
+      },
+      {
+        dataset_id: 'a',
+        original_filename: 'audience_check.sav',
+        n_rows: 400,
+        n_cols: 40,
+      },
+    ]);
+    expect(once.map(file => file.dataset_id)).toEqual(['a']);
+
+    const sameShape = uniqueSourceUploads([
+      {
+        dataset_id: 'root-1',
+        original_filename: 'wave.sav',
+        n_rows: 200,
+        n_cols: 12,
+      },
+      {
+        dataset_id: 'root-2',
+        original_filename: 'Wave.sav',
+        n_rows: 200,
+        n_cols: 12,
+      },
+      {
+        dataset_id: 'other',
+        original_filename: 'wave_b.sav',
+        n_rows: 200,
+        n_cols: 12,
+      },
+    ]);
+    expect(sameShape.map(file => file.dataset_id)).toEqual(['root-1', 'other']);
+
+    const differentSize = uniqueSourceUploads([
+      {
+        dataset_id: 'v1',
+        original_filename: 'panel.sav',
+        n_rows: 100,
+        n_cols: 8,
+      },
+      {
+        dataset_id: 'v2',
+        original_filename: 'panel.sav',
+        n_rows: 150,
+        n_cols: 8,
+      },
+    ]);
+    expect(differentSize.map(file => file.dataset_id)).toEqual(['v1', 'v2']);
   });
 
   it('opens a stacked source when the file is in the library, else says why not', () => {
