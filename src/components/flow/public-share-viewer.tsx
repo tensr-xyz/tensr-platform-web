@@ -23,9 +23,11 @@ import { bannerBookFromPublicRun } from '@/lib/public-share-banner-book';
 import {
   evidencePageIdsFromPage,
   publicTextSegments,
+  resolvePublicNavTarget,
   type PublicPageLinkTarget,
   type PublicTextSegment,
 } from '@/lib/public-share-page-links';
+import type { PageNavKind } from '@/lib/report-document';
 import { publicShareReportForViewer } from '@/lib/public-share-report';
 import type { AnalysisReport } from '@/lib/analysis-report-types';
 import type { PublicViewerControl, SavedViewerView } from '@/lib/share-viewer-controls';
@@ -119,11 +121,13 @@ function LinkedSegments({
   className,
   as: Tag = 'p',
   onPageLink,
+  onNavLink,
 }: {
   segments: PublicTextSegment[];
   className?: string;
   as?: 'p' | 'h1';
   onPageLink: (pageId: string) => void;
+  onNavLink: (nav: PageNavKind) => void;
 }) {
   if (!segments.length) return null;
   return (
@@ -134,7 +138,7 @@ function LinkedSegments({
           return <span key={key}>{segment.text}</span>;
         }
         return (
-          <PageLink key={key} target={segment.target} onPageLink={onPageLink}>
+          <PageLink key={key} target={segment.target} onPageLink={onPageLink} onNavLink={onNavLink}>
             {segment.text}
           </PageLink>
         );
@@ -146,10 +150,12 @@ function LinkedSegments({
 function PageLink({
   target,
   onPageLink,
+  onNavLink,
   children,
 }: {
   target: PublicPageLinkTarget;
   onPageLink: (pageId: string) => void;
+  onNavLink: (nav: PageNavKind) => void;
   children: ReactNode;
 }) {
   if (target.kind === 'url') {
@@ -157,6 +163,13 @@ function PageLink({
       <a className="pv-page-link" href={target.url} target="_blank" rel="noreferrer">
         {children}
       </a>
+    );
+  }
+  if (target.kind === 'nav') {
+    return (
+      <Button type="button" className="pv-page-link" onClick={() => onNavLink(target.nav)}>
+        {children}
+      </Button>
     );
   }
   return (
@@ -216,6 +229,7 @@ export function PublicShareViewer({
     [pages]
   );
   const [activePageId, setActivePageId] = useState(pages[0]?.id || '');
+  const [pageHistory, setPageHistory] = useState<string[]>([]);
   const activePage = useMemo(() => {
     if (!pages.length) return undefined;
     return pages.find(page => page.id === activePageId) || pages[0];
@@ -239,9 +253,28 @@ export function PublicShareViewer({
   const evidencePages = evidenceIds
     .map(id => pages.find(page => page.id === id))
     .filter((page): page is PublicShareReportPage => Boolean(page));
+  const orderedPageIds = useMemo(
+    () => pages.map(page => String(page.id || '')).filter(Boolean),
+    [pages]
+  );
 
   const goToPage = (pageId: string) => {
-    if (sharedPageIds.has(pageId)) setActivePageId(pageId);
+    if (!sharedPageIds.has(pageId)) return;
+    setPageHistory(previous => {
+      const current = String(activePageId || '');
+      if (!current || current === pageId) return previous;
+      return [...previous, current].slice(-40);
+    });
+    setActivePageId(pageId);
+  };
+
+  const goNav = (nav: PageNavKind) => {
+    const nextId = resolvePublicNavTarget(nav, {
+      pageIds: orderedPageIds,
+      currentPageId: String(activePageId || ''),
+      history: pageHistory,
+    });
+    if (nextId) goToPage(nextId);
   };
 
   const pageStarted = useRef(Date.now());
@@ -356,6 +389,7 @@ export function PublicShareViewer({
                     className="pv-headline"
                     segments={headlineSegments}
                     onPageLink={goToPage}
+                    onNavLink={goNav}
                   />
                 ) : (
                   <h1 className="pv-headline">{headlineFallback}</h1>
@@ -366,6 +400,7 @@ export function PublicShareViewer({
                     className="pv-insight"
                     segments={segments}
                     onPageLink={goToPage}
+                    onNavLink={goNav}
                   />
                 ))}
                 {pageRuns.map(run => (

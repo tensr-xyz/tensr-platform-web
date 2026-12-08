@@ -109,6 +109,7 @@ import {
   normalizeReportDocument,
   hrefOfRange,
   pageHref,
+  PAGE_NAV_HREFS,
   pasteObjects,
   replaceRunsText,
   runsForText,
@@ -4043,6 +4044,41 @@ export function ReportEditor({
                 ]}
               />
             </label>
+            <div className="report-editor-row" data-testid="report-link-nav">
+              <Button
+                type="button"
+                className="flow-btn"
+                onClick={() => {
+                  setLinkDraft('');
+                  setLinkPageId('');
+                  applyLink(PAGE_NAV_HREFS.next);
+                }}
+              >
+                Next page
+              </Button>
+              <Button
+                type="button"
+                className="flow-btn"
+                onClick={() => {
+                  setLinkDraft('');
+                  setLinkPageId('');
+                  applyLink(PAGE_NAV_HREFS.previous);
+                }}
+              >
+                Previous page
+              </Button>
+              <Button
+                type="button"
+                className="flow-btn"
+                onClick={() => {
+                  setLinkDraft('');
+                  setLinkPageId('');
+                  applyLink(PAGE_NAV_HREFS.back);
+                }}
+              >
+                Back
+              </Button>
+            </div>
             <div className="report-editor-row">
               <Button
                 type="button"

@@ -40,12 +40,26 @@ export type PickerOptions = {
   weights: PickerWeight[];
 };
 
-export type FilterPick = { column: string; type: ChoiceStyle | 'date' };
+export type FilterPick = {
+  column: string;
+  type: ChoiceStyle | 'date';
+  /** Hidden in view mode (still on the share for explore / owner). */
+  hideFromViewers?: boolean;
+};
 
 export type PickerSelection = {
   /** Picked filters by column. */
   filters: Record<string, FilterPick>;
   weighting: boolean;
+  /** Explore mode: hide chosen columns from the public filter list. */
+  exploreMode: boolean;
+  /** Columns hidden when explore mode is on (labels resolved from options). */
+  exploreHiddenColumns: string[];
+  /**
+   * Column the viewer may swap (variable control). Empty = off.
+   * Alternatives are every other offered filter column.
+   */
+  variableSwapColumn: string;
 };
 
 /** Value stored on the share for "no weighting". The API labels it Unweighted. */
@@ -93,9 +107,28 @@ export function normalizePickerOptions(raw: unknown): PickerOptions {
   return { datasetId: text(body.dataset_id) || null, filters, weights };
 }
 
+export function emptyPickerSelection(): PickerSelection {
+  return {
+    filters: {},
+    weighting: false,
+    exploreMode: false,
+    exploreHiddenColumns: [],
+    variableSwapColumn: '',
+  };
+}
+
 /** The picks already on a share, read back from its saved controls. */
-export function selectionFromControls(controls: unknown): PickerSelection {
-  const selection: PickerSelection = { filters: {}, weighting: false };
+export function selectionFromControls(
+  controls: unknown,
+  config?: { exploreMode?: boolean; exploreHiddenColumns?: unknown }
+): PickerSelection {
+  const selection = emptyPickerSelection();
+  if (config?.exploreMode) selection.exploreMode = true;
+  if (Array.isArray(config?.exploreHiddenColumns)) {
+    selection.exploreHiddenColumns = config.exploreHiddenColumns
+      .map(column => text(column))
+      .filter(Boolean);
+  }
   if (!Array.isArray(controls)) return selection;
   for (const row of controls) {
     if (!row || typeof row !== 'object') continue;
@@ -105,12 +138,21 @@ export function selectionFromControls(controls: unknown): PickerSelection {
       selection.weighting = true;
       continue;
     }
+    if (type === 'variable' || type === 'variable_swap') {
+      selection.variableSwapColumn = text(item.column);
+      continue;
+    }
     const column = text(item.column);
     if (!column) continue;
+    const hideFromViewers = Boolean(item.hide_from_viewers || item.hideFromViewers);
     if (type === 'date') {
-      selection.filters[column] = { column, type };
+      selection.filters[column] = { column, type, hideFromViewers };
     } else if (CHOICE_STYLES.includes(type)) {
-      selection.filters[column] = { column, type: choiceStyleOf(type) };
+      selection.filters[column] = {
+        column,
+        type: choiceStyleOf(type),
+        hideFromViewers,
+      };
     }
   }
   return selection;
@@ -146,7 +188,13 @@ export function controlsFromSelection(
   for (const row of Array.isArray(existing) ? existing : []) {
     if (!row || typeof row !== 'object') continue;
     const item = row as Record<string, unknown>;
-    const key = text(item.type) === 'weight' ? '__weight__' : text(item.column);
+    const kind = text(item.type);
+    const key =
+      kind === 'weight'
+        ? '__weight__'
+        : kind === 'variable' || kind === 'variable_swap'
+          ? '__variable__'
+          : text(item.column);
     if (key) saved.set(key, item);
   }
   const out: Array<Record<string, unknown>> = [];
@@ -160,6 +208,7 @@ export function controlsFromSelection(
       type,
       column: filter.column,
       label: filter.label,
+      hide_from_viewers: Boolean(pick.hideFromViewers),
     };
     if (type !== 'date') {
       control.values = filter.options.map(option => option.value);
@@ -181,7 +230,44 @@ export function controlsFromSelection(
       ),
     });
   }
+  const swapColumn = text(selection.variableSwapColumn);
+  if (swapColumn) {
+    const base = options.filters.find(filter => filter.column === swapColumn);
+    const alternatives = options.filters.filter(
+      filter => filter.column !== swapColumn && filter.type !== 'date'
+    );
+    if (base && alternatives.length) {
+      const before = saved.get('__variable__');
+      const values = [swapColumn, ...alternatives.map(filter => filter.column)];
+      out.push({
+        ...(before && text(before.id) ? { id: text(before.id) } : {}),
+        type: 'variable',
+        column: swapColumn,
+        label: `Show · ${base.label}`,
+        values,
+        value_labels: Object.fromEntries(
+          values.map(column => {
+            const match = options.filters.find(filter => filter.column === column);
+            return [column, match?.label || column];
+          })
+        ),
+      });
+    }
+  }
   return out;
+}
+
+/** Explore fields to PATCH with the controls. */
+export function exploreConfigFromSelection(selection: PickerSelection): {
+  explore_mode: boolean;
+  explore_hidden_columns: string[];
+} {
+  return {
+    explore_mode: Boolean(selection.exploreMode),
+    explore_hidden_columns: selection.exploreMode
+      ? selection.exploreHiddenColumns.map(text).filter(Boolean)
+      : [],
+  };
 }
 
 /** "3 filters on the link" for the footer. Weighting counts as one. */
