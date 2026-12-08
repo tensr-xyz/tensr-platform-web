@@ -1,0 +1,12 @@
+/* TEN-174 C9: R script and Python side by side on a crosstab card. */
+.analysis-scripts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.analysis-scripts .analysis-script {
+  flex: 1 1 100%;
+  margin-top: 0.5rem;
+}

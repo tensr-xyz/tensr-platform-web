@@ -30,6 +30,8 @@ export type RunDocument = {
   tables: RunTable[];
   checks: string[];
   script: string;
+  /** Python that reproduces the same figures (TEN-174 C9). */
+  pythonScript?: string;
   /** The run's headline figures (label and value as printed), used to write the reported result. */
   metrics?: ReportedMetric[];
   /** The figures behind a written result (test, df, group M and SD, post hoc pairs). */
@@ -206,10 +208,17 @@ export function runDocument(run: Record<string, unknown>): RunDocument {
   const trust = report.trust as { notes?: unknown; warnings?: unknown } | undefined;
   for (const note of noteList(trust?.notes)) addCheck(note);
   for (const note of noteList(trust?.warnings)) addCheck(note);
-  const repro = report.reproducibility as { r_script?: unknown; python?: unknown } | undefined;
-  const script =
-    typeof repro?.r_script === 'string'
-      ? repro.r_script
+  const repro = report.reproducibility as
+    | {
+        r_script?: unknown;
+        python_script?: unknown;
+        python?: unknown;
+      }
+    | undefined;
+  const script = typeof repro?.r_script === 'string' ? repro.r_script : '';
+  const pythonScript =
+    typeof repro?.python_script === 'string'
+      ? repro.python_script
       : typeof repro?.python === 'string'
         ? repro.python
         : '';
@@ -244,6 +253,7 @@ export function runDocument(run: Record<string, unknown>): RunDocument {
     tables,
     checks,
     script,
+    pythonScript,
     metrics: reportMetrics(report.metrics),
     writeUp: parseWriteUp(report.write_up),
   };

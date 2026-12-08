@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import './analysis-result.css';
 import { Button } from '@/components/ui/button';
 import { Table } from '@/components/ui/table';
 import type { RunTable } from '@/components/flow/run-document';
@@ -84,6 +85,7 @@ export function AnalysisResult({
   footnote,
   checks,
   script,
+  pythonScript,
   rCheck,
   rStatement,
   rReason,
@@ -109,6 +111,8 @@ export function AnalysisResult({
   footnote?: string;
   checks?: string[];
   script?: string;
+  /** Python that reproduces the same figures (TEN-174 C9). */
+  pythonScript?: string;
   rCheck?: string;
   rStatement?: string;
   /** figures_differ: the independent R run printed different figures (TEN-192). */
@@ -204,7 +208,7 @@ export function AnalysisResult({
       )
       .finally(() => setExportBusy(''));
   };
-  const [scriptOpen, setScriptOpen] = useState(false);
+  const [scriptOpen, setScriptOpen] = useState<'r' | 'python' | null>(null);
   const [mark, setMark] = useState({
     kind: rCheck || '',
     statement: rStatement || '',
@@ -651,12 +655,30 @@ export function AnalysisResult({
           ) : null}
         </div>
       ) : null}
-      {script ? (
-        <div className="analysis-fold">
-          <Button type="button" className="flow-btn" onClick={() => setScriptOpen(open => !open)}>
-            {scriptOpen ? 'Hide R script' : 'R script'}
-          </Button>
-          {scriptOpen ? <pre className="analysis-script">{script}</pre> : null}
+      {script || pythonScript ? (
+        <div className="analysis-fold analysis-scripts">
+          {script ? (
+            <Button
+              type="button"
+              className="flow-btn"
+              onClick={() => setScriptOpen(open => (open === 'r' ? null : 'r'))}
+            >
+              {scriptOpen === 'r' ? 'Hide R script' : 'R script'}
+            </Button>
+          ) : null}
+          {pythonScript ? (
+            <Button
+              type="button"
+              className="flow-btn"
+              onClick={() => setScriptOpen(open => (open === 'python' ? null : 'python'))}
+            >
+              {scriptOpen === 'python' ? 'Hide Python' : 'Python'}
+            </Button>
+          ) : null}
+          {scriptOpen === 'r' && script ? <pre className="analysis-script">{script}</pre> : null}
+          {scriptOpen === 'python' && pythonScript ? (
+            <pre className="analysis-script">{pythonScript}</pre>
+          ) : null}
         </div>
       ) : null}
     </div>

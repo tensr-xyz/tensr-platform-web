@@ -2209,6 +2209,7 @@ export function AgentThreadColumn({
               footnote={thread.footnote}
               checks={thread.resultChecks}
               script={thread.resultView.script}
+              pythonScript={thread.resultView.pythonScript}
               rCheck={thread.resultView.rCheck}
               rStatement={thread.resultView.rStatement}
               rReason={thread.resultView.rReason}

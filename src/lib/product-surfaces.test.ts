@@ -83,4 +83,16 @@ describe('product guide surfaces', () => {
     expect(quoted(source!).has(label)).toBe(true);
     expect(editor).toContain(label);
   });
+
+  maybe.each(['R script', 'Python'])(
+    'result script button %s is on the analysis card and quoted by the guide',
+    label => {
+      expect(quoted(source!).has(label)).toBe(true);
+      const card = fs.readFileSync(
+        path.join(REPO_ROOT, 'src/components/flow/analysis-result.tsx'),
+        'utf8'
+      );
+      expect(card).toContain(label === 'Python' ? "'Python'" : "'R script'");
+    }
+  );
 });
