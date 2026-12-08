@@ -42,6 +42,18 @@ describe('classifierLabelsProblem', () => {
 });
 
 describe('classifierRequest', () => {
+  it('sends a context column when classify-by-variable is set', () => {
+    expect(
+      classifierRequest({
+        textColumn: 'why',
+        kind: 'custom',
+        labelsText: 'Yes\nNo',
+        name: 'Mentions price',
+        contextColumn: 'region',
+      }).context_column
+    ).toBe('region');
+  });
+
   it('sends labels and a name only for a custom set', () => {
     expect(
       classifierRequest({ textColumn: 'why', kind: 'emotion', name: 'x', labelsText: 'a\nb' })
