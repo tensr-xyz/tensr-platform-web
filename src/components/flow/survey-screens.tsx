@@ -1,6 +1,7 @@
 'use client';
 
 import { ScoreAnswersDialog } from '@/components/flow/score-answers-dialog';
+import { TextAdvancedDialog } from '@/components/flow/text-advanced-dialog';
 import { TextExtrasDialog } from '@/components/flow/text-extras-dialog';
 import { TableSourcePicker } from '@/components/flow/table-source-picker';
 import { findSourceColumn } from '@/components/flow/source-strip-logic';
@@ -931,6 +932,7 @@ export function ThemesPanel({
   const [columnsReady, setColumnsReady] = useState(false);
   const [scoring, setScoring] = useState(false);
   const [textExtras, setTextExtras] = useState(false);
+  const [textAdvanced, setTextAdvanced] = useState(false);
   const [savingMain, setSavingMain] = useState(false);
   useEffect(() => {
     if (!datasetId) {
@@ -1094,6 +1096,15 @@ export function ThemesPanel({
         <Button
           className="flow-btn"
           type="button"
+          disabled={!datasetId || openEnds.length === 0}
+          title="Word map, predictive tree, text PCA, term–document matrix, tidied text, text setup"
+          onClick={() => setTextAdvanced(true)}
+        >
+          Advanced text
+        </Button>
+        <Button
+          className="flow-btn"
+          type="button"
           disabled={!stubIsMulti || savingMain}
           title={
             stubIsMulti
@@ -1161,6 +1172,23 @@ export function ThemesPanel({
             });
             return waved.length ? waved : all;
           })()}
+          weightColumns={pickerColumns(columns).map(column => ({
+            value: column.name,
+            label: column.label,
+          }))}
+          initialColumn={stubColumn?.source_text_column || openEnds[0]}
+          onSaved={nextId => onUseNewer?.(nextId)}
+        />
+      ) : null}
+      {textAdvanced ? (
+        <TextAdvancedDialog
+          datasetId={datasetId}
+          open={textAdvanced}
+          onOpenChange={setTextAdvanced}
+          textColumns={openEnds.map(name => ({
+            value: name,
+            label: columns.find(column => column.name === name)?.label || name,
+          }))}
           weightColumns={pickerColumns(columns).map(column => ({
             value: column.name,
             label: column.label,
