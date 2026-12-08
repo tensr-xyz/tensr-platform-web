@@ -178,14 +178,14 @@ export function BackCodeDialog({
                       options={selectOptions}
                       onValueChange={value => setChoices(current => ({ ...current, [key]: value }))}
                     />
-                    <button
+                    <Button
                       type="button"
                       className="back-code-new"
                       disabled={busy}
                       onClick={() => setChoices(current => ({ ...current, [key]: NEW_ANSWER }))}
                     >
                       + New answer
-                    </button>
+                    </Button>
                   </div>
                 </div>
               );
