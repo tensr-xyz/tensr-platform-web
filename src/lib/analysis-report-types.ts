@@ -347,6 +347,8 @@ export type AnalysisReportChart =
       format?: 'percent' | 'signed' | 'plain';
       min: number;
       max: number;
+      /** Built-in geography the outline uses (UK regions today). */
+      geography?: 'uk';
       /** Stub answer the choropleth is shaded by (crosstab maps). */
       focus_label?: string;
     } & ChartAxisHints)

@@ -2513,3 +2513,336 @@ describe('ReportChart secondary Y, end labels and conditional colour', () => {
     unmount();
   });
 });
+
+describe('TEN-146 C9/C11 chart detail fixes', () => {
+  it.each([
+    {
+      name: 'region bubbles near the top',
+      points: [
+        { x: 20, y: 90, label: 'Midlands', weight: 200, always_label: true },
+        { x: 40, y: 70, label: 'North', weight: 160, always_label: true },
+        { x: 55, y: 55, label: 'London', weight: 120, always_label: true },
+      ],
+    },
+    {
+      name: 'brand bubbles',
+      points: [
+        { x: 10, y: 95, label: 'Alpha Peak', weight: 90, always_label: true },
+        { x: 50, y: 40, label: 'Beta', weight: 70, always_label: true },
+        { x: 80, y: 20, label: 'Gamma', weight: 50, always_label: true },
+      ],
+    },
+    {
+      name: 'wave bubbles',
+      points: [
+        { x: 1, y: 88, label: 'Wave A', weight: 110, always_label: true },
+        { x: 2, y: 72, label: 'Wave B', weight: 95, always_label: true },
+        { x: 3, y: 41, label: 'Wave C', weight: 60, always_label: true },
+      ],
+    },
+  ])('keeps every bubble label inside the SVG for $name', ({ points }) => {
+    const { container, unmount } = render(
+      <ReportChart
+        chart={{
+          kind: 'scatter',
+          title: 'Bubble',
+          x_label: 'X',
+          y_label: 'Y',
+          points,
+          point_size: 'weight',
+          label_points: true,
+        }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="scatter"]');
+    const vb = (svg?.getAttribute('viewBox') || '0 0 0 0').split(/\s+/).map(Number);
+    const height = vb[3] || 0;
+    for (const point of points) {
+      const label = container.querySelector(`[data-point-label="${point.label}"]`);
+      expect(label).toBeTruthy();
+      const y = Number(label?.getAttribute('y') || -1);
+      expect(y).toBeGreaterThanOrEqual(8);
+      expect(y).toBeLessThanOrEqual(height - 2);
+    }
+    unmount();
+  });
+
+  it.each([
+    {
+      name: 'five UK regions',
+      axes: ['North', 'Midlands', 'South', 'London', 'Scotland & Wales'],
+      series: [
+        { name: 'Male', values: [22, 18, 24, 20, 16] },
+        { name: 'Female', values: [20, 19, 23, 21, 17] },
+      ],
+    },
+    {
+      name: 'satisfaction spokes',
+      axes: ['Very dissatisfied', 'Dissatisfied', 'Neutral', 'Satisfied', 'Very satisfied'],
+      series: [{ name: 'Total', values: [8, 12, 20, 35, 25] }],
+    },
+    {
+      name: 'brand spokes',
+      axes: ['Price', 'Quality', 'Service', 'Availability'],
+      series: [
+        { name: 'Brew', values: [60, 75, 55, 40] },
+        { name: 'Bean', values: [50, 70, 65, 45] },
+      ],
+    },
+  ])('labels every radar spoke including the top one for $name', ({ axes, series }) => {
+    const { container, unmount } = render(
+      <ReportChart chart={{ kind: 'radar', title: 'Radar', axes, series }} density="comfortable" />
+    );
+    const svg = container.querySelector('[data-chart-kind="radar"]');
+    const vb = (svg?.getAttribute('viewBox') || '0 0 0 0').split(/\s+/).map(Number);
+    const height = vb[3] || 0;
+    expect(container.querySelectorAll('[data-radar-axis]').length).toBe(axes.length);
+    for (const axis of axes) {
+      const node = container.querySelector(`[data-radar-axis="${axis}"]`);
+      expect(node).toBeTruthy();
+      expect((node?.textContent || '').length).toBeGreaterThan(0);
+      const y = Number(node?.getAttribute('y') || -1);
+      expect(y).toBeGreaterThanOrEqual(8);
+      expect(y).toBeLessThanOrEqual(height - 2);
+    }
+    unmount();
+  });
+
+  it.each([
+    {
+      name: 'region × gender pies',
+      categories: ['North', 'Midlands', 'South', 'London'],
+      pies: [
+        {
+          label: 'Male',
+          categories: ['North', 'Midlands', 'South', 'London'],
+          values: [22, 18, 24, 20],
+        },
+        {
+          label: 'Female',
+          categories: ['North', 'Midlands', 'South', 'London'],
+          values: [20, 19, 23, 21],
+        },
+      ],
+    },
+    {
+      name: 'wave pies',
+      categories: ['Yes', 'No', 'Unsure'],
+      pies: [
+        { label: 'Wave 1', categories: ['Yes', 'No', 'Unsure'], values: [40, 35, 25] },
+        { label: 'Wave 2', categories: ['Yes', 'No', 'Unsure'], values: [42, 33, 25] },
+        { label: 'Wave 3', categories: ['Yes', 'No', 'Unsure'], values: [38, 37, 25] },
+      ],
+    },
+    {
+      name: 'brand pies',
+      categories: ['Aware', 'Consider', 'Prefer'],
+      pies: [
+        { label: 'Brew', categories: ['Aware', 'Consider', 'Prefer'], values: [70, 40, 20] },
+        { label: 'Bean', categories: ['Aware', 'Consider', 'Prefer'], values: [60, 35, 18] },
+      ],
+    },
+  ])('names clustered-pie slices in a legend for $name', ({ categories, pies }) => {
+    const { container, unmount } = render(
+      <ReportChart
+        chart={{ kind: 'pie_clustered', title: 'Clustered', pies }}
+        density="comfortable"
+      />
+    );
+    expect(container.querySelector('[data-chart-kind="pie_clustered"]')).toBeTruthy();
+    expect(container.querySelector('[data-chart-legend="categories"]')).toBeTruthy();
+    for (const label of categories) {
+      expect(container.querySelector(`[data-clustered-legend-item="${label}"]`)).toBeTruthy();
+    }
+    expect(container.querySelectorAll('[data-clustered-slice-label]').length).toBeGreaterThan(0);
+    unmount();
+  });
+
+  it.each([
+    {
+      name: 'sharp spend peak',
+      points: [
+        { x: 0, y: 0.02 },
+        { x: 10, y: 0.1 },
+        { x: 20, y: 0.9 },
+        { x: 30, y: 0.12 },
+        { x: 40, y: 0.03 },
+      ],
+    },
+    {
+      name: 'two age curves',
+      series: [
+        {
+          name: '18-34',
+          points: [
+            { x: 0, y: 0.05 },
+            { x: 20, y: 0.8 },
+            { x: 40, y: 0.1 },
+          ],
+        },
+        {
+          name: '35-54',
+          points: [
+            { x: 0, y: 0.08 },
+            { x: 20, y: 0.55 },
+            { x: 40, y: 0.2 },
+          ],
+        },
+      ],
+    },
+    {
+      name: 'score peak',
+      points: [
+        { x: 1, y: 0.1 },
+        { x: 5, y: 1.2 },
+        { x: 10, y: 0.15 },
+      ],
+    },
+  ])('keeps the density peak below the plot top for $name', ({ points, series }) => {
+    const curves = series || [{ name: 'Total', points: points! }];
+    const { container, unmount } = render(
+      <ReportChart
+        chart={{
+          kind: 'density',
+          title: 'Density',
+          x_label: 'Value',
+          y_label: 'Density',
+          series: curves,
+        }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="density"]');
+    const vb = (svg?.getAttribute('viewBox') || '0 0 0 0').split(/\s+/).map(Number);
+    const height = vb[3] || 0;
+    const poly = container.querySelector('[data-density-curve]');
+    const ys = (poly?.getAttribute('points') || '')
+      .trim()
+      .split(/\s+/)
+      .map(pair => Number(pair.split(',')[1]))
+      .filter(n => Number.isFinite(n));
+    expect(ys.length).toBeGreaterThan(2);
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(12);
+    expect(Math.max(...ys)).toBeLessThan(height - 4);
+    unmount();
+  });
+
+  it.each([
+    {
+      name: 'coarse UK markets',
+      regions: [
+        {
+          label: 'North',
+          value: 22,
+          fill: '#1E6B58',
+          region_id: 'north_east',
+          region_ids: ['north_east', 'north_west', 'yorkshire'],
+        },
+        {
+          label: 'Midlands',
+          value: 18,
+          fill: '#3F8A75',
+          region_id: 'east_midlands',
+          region_ids: ['east_midlands', 'west_midlands'],
+        },
+        {
+          label: 'London',
+          value: 28,
+          fill: '#0F4F40',
+          region_id: 'london',
+          region_ids: ['london'],
+        },
+      ],
+      outline: [
+        {
+          id: 'north_east',
+          label: 'North',
+          d: 'M138 58 L152 48 L160 62 L158 86 L146 98 L132 92 L128 74 Z',
+          fill: '#1E6B58',
+          value: 22,
+          matched: true,
+        },
+        {
+          id: 'london',
+          label: 'London',
+          d: 'M132 168 L148 164 L154 176 L144 186 L130 182 L128 172 Z',
+          fill: '#0F4F40',
+          value: 28,
+          matched: true,
+        },
+      ],
+    },
+    {
+      name: 'nations',
+      regions: [
+        { label: 'Scotland', value: 11, fill: '#C5DED4', region_id: 'scotland' },
+        { label: 'Wales', value: 8, fill: '#8FBFAD', region_id: 'wales' },
+      ],
+      outline: [
+        {
+          id: 'scotland',
+          label: 'Scotland',
+          d: 'M108 8 L128 6 L148 14 L158 28 L152 48 L138 58 L128 52 L118 62 L102 54 L96 36 L100 18 Z',
+          fill: '#C5DED4',
+          value: 11,
+          matched: true,
+        },
+        {
+          id: 'wales',
+          label: 'Wales',
+          d: 'M48 108 L72 118 L78 158 L62 168 L42 156 L36 128 Z',
+          fill: '#8FBFAD',
+          value: 8,
+          matched: true,
+        },
+      ],
+    },
+    {
+      name: 'south east only',
+      regions: [{ label: 'South East', value: 22, fill: '#6AA891', region_id: 'south_east' }],
+      outline: [
+        {
+          id: 'south_east',
+          label: 'South East',
+          d: 'M148 164 L158 168 L176 158 L184 178 L170 202 L148 198 L136 182 L144 186 L154 176 Z',
+          fill: '#6AA891',
+          value: 22,
+          matched: true,
+        },
+      ],
+    },
+  ])('names every mapped UK region on the choropleth for $name', ({ regions, outline }) => {
+    const { container, unmount } = render(
+      <ReportChart
+        chart={{
+          kind: 'map',
+          title: 'Region',
+          regions,
+          outline,
+          format: 'percent',
+          geography: 'uk',
+          min: 0,
+          max: 30,
+        }}
+        density="comfortable"
+      />
+    );
+    expect(
+      container.querySelector('[data-chart-kind="map"]')?.getAttribute('data-map-geography')
+    ).toBe('uk');
+    expect(container.querySelector('[data-map-outline="uk"]')).toBeTruthy();
+    for (const path of outline) {
+      const mark = container.querySelector(`[data-map-region="${path.label}"]`);
+      expect(mark).toBeTruthy();
+      expect(mark?.getAttribute('data-map-matched')).toBe('1');
+      const label = container.querySelector(`[data-map-label="${path.label}"]`);
+      expect(label).toBeTruthy();
+      expect(label?.textContent || '').toMatch(/%/);
+      expect(label?.textContent || '').toMatch(/[A-Za-z]/);
+    }
+    // No unmatched grey tiles left on a matched UK map.
+    expect(container.querySelector('[data-map-matched="0"]')).toBeNull();
+    unmount();
+  });
+});

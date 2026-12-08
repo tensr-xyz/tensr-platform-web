@@ -160,11 +160,14 @@ describe('map payloads', () => {
       expect(chart?.kind).toBe('map');
       if (!chart || chart.kind !== 'map') return;
       expect(chart.regions.map(region => region.label)).toEqual(places);
-      expect(chart.outline.length).toBeGreaterThanOrEqual(12);
+      expect(chart.geography).toBe('uk');
+      expect(chart.outline.length).toBeGreaterThan(0);
       expect(chart.regions.every(region => region.fill.startsWith('#'))).toBe(true);
       if (name.startsWith('UK') || name.includes('stub')) {
         expect(chart.regions.some(region => region.region_id)).toBe(true);
-        expect(chart.outline.some(path => path.matched)).toBe(true);
+        expect(chart.outline.every(path => path.matched)).toBe(true);
+        // No grey unmatched tiles once geography matched.
+        expect(chart.outline.every(path => path.fill !== '#F3F4F2')).toBe(true);
       }
       if (name.includes('Total')) {
         // Crosstab with geography on the banner → regions are places, shaded by first answer.
