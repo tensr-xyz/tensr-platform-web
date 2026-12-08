@@ -92,6 +92,7 @@ import {
   listReportTables,
   liveTextSignature,
   liveTextSpecIds,
+  liveValueSourceTooltip,
   liveValueFromLabel,
   liveValueReasonText,
   liveValueShowsLabel,
@@ -867,15 +868,17 @@ function LiveTableGrid({
 type RunTablePage = { title: string; rows: string[][]; footer: string };
 
 /** The table an analysis result gave, as the page shows it (labels, no codes). */
-function useRunTablePage(runId: string) {
+function useRunTablePage(runId: string, datasetId?: string | null) {
+  // A report filter re-runs the pinned analysis on the kept respondents (TEN-149 C3).
+  const reportFilter = useReportFilterParam(datasetId);
   return useQuery({
-    queryKey: ['report-run-table', runId],
+    queryKey: ['report-run-table', runId, reportFilter || ''],
     enabled: Boolean(runId),
     staleTime: 60_000,
     retry: false,
     queryFn: async (): Promise<RunTablePage | null> => {
       const { fetchAnalysisRun } = await import('@/lib/analysis-runs');
-      const run = await fetchAnalysisRun(runId);
+      const run = await fetchAnalysisRun(runId, { reportFilter });
       if (!run) return null;
       const { runDocument } = await import('@/components/flow/run-document');
       const document = runDocument({
@@ -904,6 +907,7 @@ function useRunTablePage(runId: string) {
 function AnalysisRunTablePreview({
   obj,
   runId,
+  datasetId,
   style,
   pinFooter,
   defaultLabels,
@@ -914,6 +918,7 @@ function AnalysisRunTablePreview({
 }: {
   obj: ReportObject;
   runId: string;
+  datasetId?: string | null;
   style: ReportObject['tableStyle'];
   pinFooter?: string;
   defaultLabels?: DefaultLabels;
@@ -923,7 +928,7 @@ function AnalysisRunTablePreview({
   /** The page has its own base line, so the table leaves its own out. */
   hideBase?: boolean;
 }) {
-  const query = useRunTablePage(runId);
+  const query = useRunTablePage(runId, datasetId);
   const page = query.data || null;
   const book = useMemo(() => bookFromRunTable(page?.rows), [page]);
   const grid = useMemo(
@@ -1189,6 +1194,7 @@ function ChartObjectPreview({
         <AnalysisRunTablePreview
           obj={obj}
           runId={runId}
+          datasetId={datasetId}
           style={obj.tableStyle}
           pinFooter={baseFooter}
         />
@@ -1340,6 +1346,7 @@ function TableObjectPreview({
       <AnalysisRunTablePreview
         obj={obj}
         runId={runId}
+        datasetId={datasetId}
         style={style}
         pinFooter={pinFooter}
         defaultLabels={defaultLabels}
@@ -1771,6 +1778,7 @@ function CanvasObjectView({
                   key={`${obj.id}-run-${index}`}
                   className="report-editor-live-value"
                   data-stale={run.binding.stale ? 'true' : undefined}
+                  title={liveValueSourceTooltip(run.binding) || undefined}
                 >
                   {shownRunText(run.text || '') || '—'}
                 </span>
@@ -1788,6 +1796,7 @@ function CanvasObjectView({
             <span
               className="report-editor-live-value"
               data-stale={binding.stale ? 'true' : undefined}
+              title={liveValueSourceTooltip(binding) || undefined}
             >
               {shownText}
             </span>
@@ -2322,7 +2331,7 @@ export function ReportEditor({
     selectedTable && !String(selectedTable.tableSpecId || '').trim()
       ? String(selectedTable.runId || '').trim()
       : '';
-  const selectedRunTable = useRunTablePage(selectedRunId);
+  const selectedRunTable = useRunTablePage(selectedRunId, datasetId);
   const selectedBook = useMemo(
     () =>
       selectedRunId
