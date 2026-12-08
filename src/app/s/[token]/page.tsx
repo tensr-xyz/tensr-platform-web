@@ -12,11 +12,13 @@ import { flowJson } from '@/lib/flow-api';
 import {
   fetchPublicShare,
   applyReportRefilter,
+  evaluatePublicShareCalculator,
   fetchPublicShareView,
   hiddenRunNotices,
   isEmbeddedOpen,
   recalledSharePassword,
   rememberSharePassword,
+  recordPublicSharePageTime,
   savePublicShareView,
   unlockPublicShare,
   type PublicSharePayload,
@@ -33,6 +35,11 @@ function viewerControls(payload: PublicSharePayload | null): PublicViewerControl
 function viewerSavedViews(payload: PublicSharePayload | null): SavedViewerView[] {
   const rows = payload?.viewer?.saved_views;
   return Array.isArray(rows) ? (rows as SavedViewerView[]) : [];
+}
+
+function viewerCalculators(payload: PublicSharePayload | null) {
+  const rows = payload?.viewer?.calculators;
+  return Array.isArray(rows) ? rows : [];
 }
 
 function shareIsLocked(payload: PublicSharePayload | null): boolean {
@@ -107,6 +114,7 @@ export default function PublicSharePage() {
   }, [token]);
 
   const controls = useMemo(() => viewerControls(payload), [payload]);
+  const calculators = useMemo(() => viewerCalculators(payload), [payload]);
   const shown = useMemo(() => {
     if (!payload?.report || !refilter) return { payload, hiddenRuns: {} };
     const { report } = applyReportRefilter(payload.report, refilter);
@@ -116,6 +124,13 @@ export default function PublicSharePage() {
     };
   }, [payload, refilter]);
   const savedViews = useMemo(() => viewerSavedViews(payload), [payload]);
+
+  const runCalculator = (calculatorId: string, values: Record<string, number>) =>
+    evaluatePublicShareCalculator(token, calculatorId, values, sharePassword || undefined);
+
+  const sendPageTime = (pageId: string, seconds: number) => {
+    void recordPublicSharePageTime(token, pageId, seconds, sharePassword || undefined);
+  };
 
   useEffect(() => {
     if (phase !== 'ready' || !payload || payload.share.kind !== 'project_link') return;
@@ -325,6 +340,9 @@ export default function PublicSharePage() {
         onFilterChange={applyFilters}
         onSaveView={saveView}
         onApplyView={view => applyFilters(view.values || {})}
+        calculators={calculators}
+        onCalculate={runCalculator}
+        onPageTime={sendPageTime}
       />
     );
   }
@@ -366,6 +384,9 @@ export default function PublicSharePage() {
       onFilterChange={applyFilters}
       onSaveView={saveView}
       onApplyView={view => applyFilters(view.values || {})}
+      calculators={calculators}
+      onCalculate={runCalculator}
+      onPageTime={sendPageTime}
     />
   );
 }
