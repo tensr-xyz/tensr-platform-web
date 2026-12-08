@@ -1,6 +1,7 @@
 'use client';
 
 import { ScoreAnswersDialog } from '@/components/flow/score-answers-dialog';
+import { TextExtrasDialog } from '@/components/flow/text-extras-dialog';
 import { TableSourcePicker } from '@/components/flow/table-source-picker';
 import { findSourceColumn } from '@/components/flow/source-strip-logic';
 import { useEffect, useRef, useState } from 'react';
@@ -929,6 +930,7 @@ export function ThemesPanel({
   const [savingReport, setSavingReport] = useState(false);
   const [columnsReady, setColumnsReady] = useState(false);
   const [scoring, setScoring] = useState(false);
+  const [textExtras, setTextExtras] = useState(false);
   const [savingMain, setSavingMain] = useState(false);
   useEffect(() => {
     if (!datasetId) {
@@ -1083,6 +1085,15 @@ export function ThemesPanel({
         <Button
           className="flow-btn"
           type="button"
+          disabled={!datasetId || (openEnds.length === 0 && themes.length === 0)}
+          title="List of items, entities, keywords, topic view, themes across waves"
+          onClick={() => setTextExtras(true)}
+        >
+          Text tools
+        </Button>
+        <Button
+          className="flow-btn"
+          type="button"
           disabled={!stubIsMulti || savingMain}
           title={
             stubIsMulti
@@ -1117,12 +1128,45 @@ export function ThemesPanel({
             value: name,
             label: columns.find(column => column.name === name)?.label || name,
           }))}
+          contextColumns={pickerColumns(columns).map(column => ({
+            value: column.name,
+            label: column.label,
+          }))}
           weightColumns={pickerColumns(columns).map(column => ({
             value: column.name,
             label: column.label,
           }))}
           initialColumn={stubColumn?.source_text_column || openEnds[0]}
           onScored={nextId => onUseNewer?.(nextId)}
+        />
+      ) : null}
+      {textExtras ? (
+        <TextExtrasDialog
+          datasetId={datasetId}
+          open={textExtras}
+          onOpenChange={setTextExtras}
+          textColumns={openEnds.map(name => ({
+            value: name,
+            label: columns.find(column => column.name === name)?.label || name,
+          }))}
+          themeColumns={themes}
+          waveColumns={(() => {
+            const all = pickerColumns(columns).map(column => ({
+              value: column.name,
+              label: column.label,
+            }));
+            const waved = all.filter(column => {
+              const label = `${column.value} ${column.label}`.toLowerCase();
+              return /wave|period|source/.test(label);
+            });
+            return waved.length ? waved : all;
+          })()}
+          weightColumns={pickerColumns(columns).map(column => ({
+            value: column.name,
+            label: column.label,
+          }))}
+          initialColumn={stubColumn?.source_text_column || openEnds[0]}
+          onSaved={nextId => onUseNewer?.(nextId)}
         />
       ) : null}
       <div className="themes-head">

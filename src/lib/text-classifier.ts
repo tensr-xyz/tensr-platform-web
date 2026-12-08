@@ -54,6 +54,7 @@ export type ClassifierRequest = {
   labels?: ClassifierLabel[];
   classifier_name?: string;
   weight_column?: string;
+  context_column?: string;
   job_id?: string;
 };
 
@@ -64,6 +65,7 @@ export function classifierRequest(input: {
   labelsText?: string;
   name?: string;
   weightColumn?: string;
+  contextColumn?: string;
   jobId?: string | null;
 }): ClassifierRequest {
   const body: ClassifierRequest = {
@@ -78,6 +80,7 @@ export function classifierRequest(input: {
     if (name) body.classifier_name = name;
   }
   if (input.weightColumn) body.weight_column = input.weightColumn;
+  if (input.contextColumn) body.context_column = input.contextColumn;
   if (input.jobId) body.job_id = input.jobId;
   return body;
 }
