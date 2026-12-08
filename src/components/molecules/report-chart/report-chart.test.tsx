@@ -158,6 +158,92 @@ describe('ReportChart palette kinds', () => {
     expect(screen.getByText('0.72')).toBeTruthy();
   });
 
+  it.each([
+    {
+      name: 'two isolates under a linked pair',
+      nodes: [
+        { id: 'a', x: 0.2, y: 0.2, label: 'Trust' },
+        { id: 'b', x: 0.8, y: 0.2, label: 'Value' },
+        { id: 'c', x: 0.25, y: 0.92, label: 'Recommend', isolated: true },
+        { id: 'd', x: 0.75, y: 0.92, label: 'Quality', isolated: true },
+      ],
+      edges: [{ from: 'a', to: 'b', weight: 0.7, label: '0.70' }],
+      note: 'not linked at r ≥ 0.30',
+    },
+    {
+      name: 'one isolate under a triangle',
+      nodes: [
+        { id: 'a', x: 0.2, y: 0.15, label: 'Satisfaction' },
+        { id: 'b', x: 0.8, y: 0.15, label: 'Trust' },
+        { id: 'c', x: 0.5, y: 0.45, label: 'Value for money' },
+        { id: 'd', x: 0.5, y: 0.92, label: 'Price fairness', isolated: true },
+      ],
+      edges: [
+        { from: 'a', to: 'b', weight: 0.5 },
+        { from: 'a', to: 'c', weight: 0.4 },
+        { from: 'b', to: 'c', weight: 0.6 },
+      ],
+      note: 'not linked at r ≥ 0.35',
+    },
+    {
+      name: 'wrapped short labels stay inside the frame',
+      nodes: [
+        {
+          id: 'a',
+          x: 0.15,
+          y: 0.3,
+          label: 'Likelihood to return',
+          full_label: 'How likely are you to return to this store next month?',
+        },
+        {
+          id: 'b',
+          x: 0.85,
+          y: 0.3,
+          label: 'Value for money',
+          full_label: 'Coffee shops near me are good value for money',
+        },
+        { id: 'c', x: 0.5, y: 0.7, label: 'Trust' },
+      ],
+      edges: [
+        { from: 'a', to: 'b', weight: 0.55 },
+        { from: 'b', to: 'c', weight: 0.62 },
+      ],
+      note: undefined,
+    },
+  ])('keeps network labels readable: $name', ({ nodes, edges, note }) => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'network',
+          title: 'Network of statements',
+          nodes,
+          edges,
+          note,
+        }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="network"]') as SVGSVGElement | null;
+    expect(svg).toBeTruthy();
+    expect(container.querySelectorAll('[data-chart-kind="network"] circle').length).toBe(
+      nodes.length
+    );
+    for (const node of nodes) {
+      // Wrapped lines still expose each word; never an ellipsis crop.
+      expect(container.textContent || '').not.toContain('…');
+      expect(container.textContent || '').toContain(node.label.split(/\s+/)[0]);
+    }
+    if (note) {
+      expect(container.querySelector('[data-network-note]')?.textContent).toBe(note);
+    }
+    const texts = Array.from(svg?.querySelectorAll('text') || []);
+    for (const text of texts) {
+      const x = Number(text.getAttribute('x') || 0);
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x).toBeLessThanOrEqual(880);
+    }
+  });
+
   it('draws a sankey with source and target nodes', () => {
     const { container } = render(
       <ReportChart

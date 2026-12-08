@@ -7,8 +7,16 @@ import { computeLayout } from '@/utils/chart-axis';
 export type NetworkChartData = {
   kind: 'network';
   title: string;
-  nodes: { id: string; x: number; y: number; label: string }[];
+  nodes: {
+    id: string;
+    x: number;
+    y: number;
+    label: string;
+    full_label?: string;
+    isolated?: boolean;
+  }[];
   edges: { from: string; to: string; weight?: number; label?: string }[];
+  note?: string;
 };
 
 type Props = {
@@ -17,26 +25,46 @@ type Props = {
   className?: string;
 };
 
-function clipped(text: string, max: number): string {
+function wrapLabel(text: string, maxChars: number, maxLines: number): string[] {
   const value = String(text || '').trim();
-  if (!value) return '';
-  if (value.length <= max) return value;
-  return `${value.slice(0, Math.max(1, max - 1)).trimEnd()}…`;
+  if (!value) return [];
+  if (value.length <= maxChars) return [value];
+  const words = value.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let current = '';
+  for (const word of words) {
+    const next = current ? `${current} ${word}` : word;
+    if (next.length <= maxChars) {
+      current = next;
+      continue;
+    }
+    if (current) lines.push(current);
+    current = word;
+    if (lines.length >= maxLines - 1) break;
+  }
+  if (lines.length < maxLines && current) lines.push(current);
+  // Never mid-word ellipsis: drop a leftover word rather than crop it.
+  return lines.slice(0, maxLines);
 }
 
 /** Undirected network: labelled nodes and weighted links (rating-battery / edge list). */
 export function NetworkChart({ chart, density = 'inline', className }: Props): ReactElement {
   const layout = computeLayout(density, density === 'comfortable' ? 880 : 420);
   const width = layout.width;
-  const height = Math.max(layout.height, density === 'comfortable' ? 340 : 260);
-  const padL = density === 'comfortable' ? 48 : 36;
+  const hasNote = Boolean(String(chart.note || '').trim());
+  const height = Math.max(
+    layout.height,
+    density === 'comfortable' ? (hasNote ? 380 : 340) : hasNote ? 300 : 260
+  );
+  const padL = density === 'comfortable' ? 56 : 44;
   const padR = padL;
   const padT = density === 'comfortable' ? 44 : 34;
-  const padB = density === 'comfortable' ? 36 : 28;
+  const padB = density === 'comfortable' ? (hasNote ? 52 : 36) : hasNote ? 44 : 28;
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
   const nodeR = density === 'comfortable' ? 7 : 6;
-  const labelChars = density === 'comfortable' ? 28 : 18;
+  const labelChars = density === 'comfortable' ? 18 : 14;
+  const maxLines = 2;
 
   const pos = new Map<string, { cx: number; cy: number }>();
   for (const node of chart.nodes) {
@@ -109,22 +137,51 @@ export function NetworkChart({ chart, density = 'inline', className }: Props): R
       {chart.nodes.map(node => {
         const point = pos.get(node.id);
         if (!point) return null;
-        const label = clipped(node.label || node.id, labelChars);
+        const lines = wrapLabel(node.label || node.id, labelChars, maxLines);
+        const tip = String(node.full_label || '').trim();
+        const tipDiffers =
+          Boolean(tip) &&
+          tip.toLowerCase() !==
+            String(node.label || '')
+              .trim()
+              .toLowerCase();
         return (
-          <g key={node.id}>
-            <circle cx={point.cx} cy={point.cy} r={nodeR} fill="#1E6B58" />
-            <text
-              x={point.cx}
-              y={point.cy - nodeR - 6}
-              textAnchor="middle"
-              fill="#1B1C1A"
-              style={{ fontSize: layout.fontSize, fontWeight: 500 }}
+          <g key={node.id} data-full-label={tipDiffers ? tip : undefined}>
+            <circle
+              cx={point.cx}
+              cy={point.cy}
+              r={nodeR}
+              fill="#1E6B58"
+              fillOpacity={node.isolated ? 0.55 : 1}
             >
-              {label}
-            </text>
+              {tipDiffers ? <title>{tip}</title> : null}
+            </circle>
+            {lines.map((line, index) => (
+              <text
+                key={`${node.id}-${index}`}
+                x={point.cx}
+                y={point.cy - nodeR - 6 - (lines.length - 1 - index) * (layout.fontSize + 2)}
+                textAnchor="middle"
+                fill="#1B1C1A"
+                style={{ fontSize: layout.fontSize, fontWeight: 500 }}
+              >
+                {line}
+              </text>
+            ))}
           </g>
         );
       })}
+      {hasNote ? (
+        <text
+          data-network-note
+          x={padL}
+          y={height - 14}
+          fill="#6A6B66"
+          style={{ fontSize: Math.max(11, layout.fontSize) }}
+        >
+          {chart.note}
+        </text>
+      ) : null}
     </svg>
   );
 }

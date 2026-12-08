@@ -1,0 +1,104 @@
+.report-template-gallery {
+  max-width: 720px;
+  width: min(720px, calc(100vw - 32px));
+}
+
+.report-template-gallery-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.report-template-gallery-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  width: 100%;
+  padding: 16px;
+  border: 1px solid var(--border, #e7e6e1);
+  border-radius: 10px;
+  background: var(--background, #fff);
+  text-align: left;
+  height: auto;
+  white-space: normal;
+}
+
+.report-template-gallery-card[data-active='true'] {
+  border-color: var(--primary, #1e6b58);
+  box-shadow: inset 0 0 0 1px var(--primary, #1e6b58);
+}
+
+.report-template-gallery-card[data-available='false'] {
+  background: var(--muted, #f6f6f3);
+  opacity: 0.72;
+  color: var(--muted-foreground, #6a6b66);
+}
+
+.report-template-gallery-thumb {
+  width: 64px;
+  height: 48px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  border: 1px solid var(--border, #e7e6e1);
+  background: var(--accent, #e8f1ed);
+}
+
+.report-template-gallery-thumb[data-kind='comparison'] {
+  background: var(--muted, #f6f6f3);
+}
+
+.report-template-gallery-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.report-template-gallery-name {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.report-template-gallery-desc {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted-foreground, #6a6b66);
+}
+
+.report-template-gallery-pick-label {
+  font-size: 13px;
+  font-weight: 500;
+  margin: 0 0 8px;
+}
+
+.report-template-gallery-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.report-template-gallery-chip {
+  height: auto;
+  padding: 8px 12px;
+  border: 1px solid var(--border, #e7e6e1);
+  border-radius: 999px;
+  background: var(--background, #fff);
+}
+
+.report-template-gallery-chip[data-active='true'] {
+  border-color: var(--primary, #1e6b58);
+  background: var(--accent, #e8f1ed);
+}
+
+.report-template-gallery-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.report-template-gallery-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}

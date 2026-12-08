@@ -413,8 +413,16 @@ export type AnalysisReportChart =
   | {
       kind: 'network';
       title: string;
-      nodes: { id: string; x: number; y: number; label: string }[];
+      nodes: {
+        id: string;
+        x: number;
+        y: number;
+        label: string;
+        full_label?: string;
+        isolated?: boolean;
+      }[];
       edges: { from: string; to: string; weight?: number; label?: string }[];
+      note?: string;
     };
 
 export type AnalysisReportBlock =

@@ -1,0 +1,152 @@
+/**
+ * @jest-environment jsdom
+ */
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+
+import { ReportTemplateGallery } from '@/components/flow/report-template-gallery';
+import { ReportTemplateEntry } from '@/components/flow/report-template-entry';
+
+const flowJson = jest.fn();
+
+jest.mock('@/lib/flow-api', () => ({
+  flowJson: (...args: unknown[]) => flowJson(...args),
+}));
+
+const catalog = {
+  templates: [
+    {
+      id: 'audience_profile',
+      name: 'Audience profile',
+      description: 'Pick a saved audience or a filter.',
+      available: true,
+      reason: '',
+      audiences: [
+        { name: 'alpha', label: 'Alpha buyers' },
+        { name: 'beta', label: 'Beta buyers' },
+        { name: 'gamma', label: 'Gamma buyers' },
+      ],
+    },
+    {
+      id: 'comparison',
+      name: 'Comparison',
+      description: 'Pick 2–4 groups side by side.',
+      available: true,
+      reason: '',
+      audiences: [
+        { name: 'alpha', label: 'Alpha buyers' },
+        { name: 'beta', label: 'Beta buyers' },
+        { name: 'gamma', label: 'Gamma buyers' },
+      ],
+      min_groups: 2,
+      max_groups: 4,
+    },
+  ],
+};
+
+describe('ReportTemplateGallery', () => {
+  beforeEach(() => {
+    flowJson.mockReset();
+  });
+
+  it('greys unavailable templates and keeps the reason visible', async () => {
+    flowJson.mockResolvedValueOnce({
+      templates: [
+        {
+          id: 'audience_profile',
+          name: 'Audience profile',
+          description: 'Pick a saved audience.',
+          available: false,
+          reason: 'Needs a saved audience or a filter.',
+          audiences: [],
+        },
+        {
+          id: 'comparison',
+          name: 'Comparison',
+          description: 'Pick 2–4 groups.',
+          available: false,
+          reason: 'This file has no profile questions.',
+          audiences: [],
+        },
+      ],
+    });
+    render(<ReportTemplateGallery open onOpenChange={() => undefined} datasetId="ds-1" />);
+    await screen.findByText('Needs a saved audience or a filter.');
+    expect(screen.getByText('This file has no profile questions.')).toBeTruthy();
+    const cards = screen.getAllByRole('listitem');
+    expect(cards).toHaveLength(2);
+    expect(cards.every(card => card.hasAttribute('disabled'))).toBe(true);
+  });
+
+  it.each([
+    { label: 'Alpha buyers', name: 'alpha' },
+    { label: 'Beta buyers', name: 'beta' },
+    { label: 'Gamma buyers', name: 'gamma' },
+  ])('builds Audience profile for $label', async ({ label, name }) => {
+    flowJson
+      .mockResolvedValueOnce(catalog)
+      .mockResolvedValueOnce({ pages_added: 2, section: `Audience profile · ${label}` });
+    const onBuilt = jest.fn();
+    render(
+      <ReportTemplateGallery
+        open
+        onOpenChange={() => undefined}
+        datasetId="ds-1"
+        onBuilt={onBuilt}
+      />
+    );
+    const cards = await screen.findAllByRole('listitem');
+    fireEvent.click(cards[0]!);
+    fireEvent.click(screen.getByRole('button', { name: /^Continue$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: label }));
+    fireEvent.click(screen.getByRole('button', { name: /Build pages/i }));
+    await waitFor(() => expect(onBuilt).toHaveBeenCalled());
+    expect(flowJson).toHaveBeenLastCalledWith(
+      '/datasets/ds-1/report/templates/audience-profile',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ audience: name }),
+      })
+    );
+  });
+
+  it('builds Comparison for three group sets', async () => {
+    flowJson.mockResolvedValueOnce(catalog).mockResolvedValueOnce({
+      pages_added: 3,
+      section: 'Comparison · Alpha buyers / Beta buyers',
+    });
+    const onBuilt = jest.fn();
+    render(
+      <ReportTemplateGallery
+        open
+        onOpenChange={() => undefined}
+        datasetId="ds-1"
+        onBuilt={onBuilt}
+      />
+    );
+    const cards = await screen.findAllByRole('listitem');
+    fireEvent.click(cards[1]!);
+    fireEvent.click(screen.getByRole('button', { name: /^Continue$/i }));
+    const dialog = await screen.findByTestId('report-template-gallery');
+    fireEvent.click(within(dialog).getByLabelText('Alpha buyers'));
+    fireEvent.click(within(dialog).getByLabelText('Beta buyers'));
+    fireEvent.click(screen.getByRole('button', { name: /Build pages/i }));
+    await waitFor(() => expect(onBuilt).toHaveBeenCalled());
+    expect(flowJson).toHaveBeenLastCalledWith(
+      '/datasets/ds-1/report/templates/comparison',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ audiences: ['alpha', 'beta'] }),
+      })
+    );
+  });
+});
+
+describe('ReportTemplateEntry', () => {
+  it('opens the gallery from New from template', async () => {
+    flowJson.mockResolvedValueOnce(catalog);
+    render(<ReportTemplateEntry datasetId="ds-1" />);
+    fireEvent.click(screen.getByTestId('report-new-from-template'));
+    expect(await screen.findByTestId('report-template-gallery')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'New from template' })).toBeTruthy();
+  });
+});

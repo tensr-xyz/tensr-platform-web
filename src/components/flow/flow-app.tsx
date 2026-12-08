@@ -37,6 +37,7 @@ import {
   type OverviewSlide,
   type WaveRefreshBuildRequest,
 } from '@/components/flow/overview-deck';
+import { ReportTemplateEntry } from '@/components/flow/report-template-entry';
 import { flowFetch, flowJson, type FlowProject } from '@/lib/flow-api';
 import { isAcceptedUploadExtension } from '@/lib/accepted-upload-types';
 import { uploadDatasetFile } from '@/lib/upload-dataset';
@@ -7293,6 +7294,14 @@ function ReportScreen({
           <ReportPaneSwitch pane={pane} onChange={setView} />
           <div className="report-toolbar-actions">
             {filterSegmentActions}
+            <ReportTemplateEntry
+              datasetId={exportFileId || ''}
+              onBuilt={() => {
+                setView('slides');
+                setNote('Template pages added to Slides.');
+                setDecksTick(value => value + 1);
+              }}
+            />
             <Button
               className="flow-btn primary"
               type="button"
@@ -7344,7 +7353,17 @@ function ReportScreen({
     <section className="report-page">
       <div className="report-toolbar">
         <ReportPaneSwitch pane={pane} onChange={setView} />
-        <div className="report-toolbar-actions">{filterSegmentActions}</div>
+        <div className="report-toolbar-actions">
+          {filterSegmentActions}
+          <ReportTemplateEntry
+            datasetId={exportFileId || ''}
+            onBuilt={() => {
+              setView('slides');
+              setNote('Template pages added to Slides.');
+              setDecksTick(value => value + 1);
+            }}
+          />
+        </div>
       </div>
       <ReportFilterBanner datasetId={exportFileId || null} />
       <div className="report-sheet">
