@@ -206,7 +206,9 @@ import {
   recipeOpsFromRuns,
   recipeRunMessage,
   recipeSentLabels,
+  starterKeyFromPickId,
 } from '@/lib/recipe-instructions';
+import { resolveComposerRecipePick } from '@/lib/composer-recipe-pick';
 import { ProjectPresenceAvatars, useProjectPresence } from '@/components/flow/project-presence';
 import {
   documentStyled,
@@ -3025,6 +3027,7 @@ function EmptyChat({
   datasetId,
   projectHref,
   recipes,
+  starters,
   recipePick,
   onRecipePick,
 }: {
@@ -3032,6 +3035,7 @@ function EmptyChat({
   file?: DatasetRow;
   ready: boolean;
   recipes?: FlowRecipe[] | null;
+  starters?: { key: string; name: string; description: string; when_to_use?: string }[];
   recipePick?: string | null;
   onRecipePick?: (recipeId: string | null) => void;
   datasetId?: string;
@@ -3124,7 +3128,7 @@ function EmptyChat({
               recipePicker={
                 onRecipePick
                   ? {
-                      recipes: composerRecipeOptions(recipes),
+                      recipes: composerRecipeOptions(recipes, starters),
                       selectedId: recipePick ?? null,
                       onChange: onRecipePick,
                     }
@@ -3547,6 +3551,30 @@ function ChatScreen({
     }
   };
 
+  const pickComposerRecipe = (pickId: string | null) => {
+    if (!pickId || !starterKeyFromPickId(pickId) || !project) {
+      setRecipePick(pickId);
+      return;
+    }
+    setRecipeBusy(pickId);
+    void resolveComposerRecipePick(pickId, {
+      projectId: project.id,
+      existingRecipes: recipes || [],
+    })
+      .then(resolved => {
+        if (resolved) setRecipePick(resolved);
+        loadRecipes();
+      })
+      .catch(err => {
+        setRecipeNote({
+          text: err instanceof Error ? err.message : 'Could not add that starter recipe.',
+          error: true,
+        });
+        setRecipePick(null);
+      })
+      .finally(() => setRecipeBusy(''));
+  };
+
   const saveRecipe = async (name: string, ids: string[]) => {
     if (!project) return;
     if (!ids.length) {
@@ -3814,6 +3842,8 @@ function ChatScreen({
               thread={surveyThread}
               projectHref={projectHref}
               recipes={recipes}
+              starters={starters}
+              onRecipePick={pickComposerRecipe}
               placeholder={
                 asker
                   ? 'Ask about reach, profiles or comparisons…'
@@ -4126,8 +4156,9 @@ function ChatScreen({
           }
           attachError={attachError}
           recipes={recipes}
+          starters={starters}
           recipePick={recipePick}
-          onRecipePick={setRecipePick}
+          onRecipePick={pickComposerRecipe}
         />
       )}
     </div>

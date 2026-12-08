@@ -792,6 +792,10 @@ export type ReportPin = {
   op?: string;
   /** Base caption under a slide chart or table (no DEFF on the client deck). */
   baseFooter?: string;
+  /** When set, the pin is a live recipe widget and re-runs on a wave swap. */
+  recipeId?: string;
+  recipeName?: string;
+  recipeVersion?: number;
 };
 
 const PIN_KEY = 'tensr-report-pins';
