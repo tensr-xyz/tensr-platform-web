@@ -66,7 +66,7 @@ export function currentExportDatasetId(
   return reportExportCandidates([currentId], ...fallbacks)[0] || '';
 }
 
-export type ReportFileFormat = 'pdf' | 'docx';
+export type ReportFileFormat = 'pdf' | 'docx' | 'md' | 'print_book' | 'narrative' | 'portrait';
 
 /** Word and PDF are built from the Report's own pages; only a project without a file falls back to pinned results. */
 export function reportFileSource(args: {
@@ -83,13 +83,29 @@ export function reportFileRequest(args: {
   format: ReportFileFormat;
   pageIds: string[];
   name: string;
+  /** Optional PDF edition: print_book / narrative / portrait (TEN-138 C5/C7). */
+  edition?: string;
+  paper?: string;
+  header?: string;
+  footer?: string;
+  logoLabel?: string;
 }): { path: string; init: { method: 'POST'; headers: Record<string, string>; body: string } } {
+  const format = args.format === 'md' ? 'md' : args.format;
+  const body: Record<string, unknown> = {
+    page_ids: args.pageIds,
+    name: args.name,
+  };
+  if (args.edition) body.edition = args.edition;
+  if (args.paper) body.paper = args.paper;
+  if (args.header) body.header = args.header;
+  if (args.footer) body.footer = args.footer;
+  if (args.logoLabel) body.logo_label = args.logoLabel;
   return {
-    path: `/datasets/${encodeURIComponent(args.datasetId)}/export/report?format=${args.format}`,
+    path: `/datasets/${encodeURIComponent(args.datasetId)}/export/report?format=${format}`,
     init: {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ page_ids: args.pageIds, name: args.name }),
+      body: JSON.stringify(body),
     },
   };
 }

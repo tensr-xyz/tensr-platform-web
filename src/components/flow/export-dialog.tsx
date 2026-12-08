@@ -122,31 +122,77 @@ function downloadText(filename: string, contents: string, type: string) {
   URL.revokeObjectURL(url);
 }
 
-function downloadSvg(svg: string, filename: string, scale: number) {
-  const image = new Image();
-  const blob = new Blob([svg], { type: 'image/svg+xml' });
-  const url = URL.createObjectURL(blob);
-  image.onload = () => {
-    const canvas = document.createElement('canvas');
-    canvas.width = image.width * scale || 640 * scale;
-    canvas.height = image.height * scale || 360 * scale;
-    const context = canvas.getContext('2d');
-    if (!context) return;
-    context.fillStyle = '#ffffff';
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    canvas.toBlob(file => {
-      if (!file) return;
-      const png = URL.createObjectURL(file);
-      const anchor = document.createElement('a');
-      anchor.href = png;
-      anchor.download = filename;
-      anchor.click();
-      URL.revokeObjectURL(png);
-    });
-    URL.revokeObjectURL(url);
+/** Rasterise SVG to a PNG blob for clipboard paste into Word / PowerPoint / Excel. */
+export function svgToPngBlob(svg: string, scale = 2): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+    image.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = image.width * scale || 640 * scale;
+        canvas.height = image.height * scale || 360 * scale;
+        const context = canvas.getContext('2d');
+        if (!context) {
+          reject(new Error('Could not draw the chart image.'));
+          return;
+        }
+        context.fillStyle = '#ffffff';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob(file => {
+          URL.revokeObjectURL(url);
+          if (!file) {
+            reject(new Error('Could not build a PNG for the clipboard.'));
+            return;
+          }
+          resolve(file);
+        }, 'image/png');
+      } catch (error) {
+        URL.revokeObjectURL(url);
+        reject(error);
+      }
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Could not read the chart SVG.'));
+    };
+    image.src = url;
+  });
+}
+
+/** Clipboard payload for Office paste: HTML table plus optional PNG image (TEN-138 C8). */
+export async function clipboardItemsForOfficePaste(args: {
+  html: string;
+  plain: string;
+  png?: Blob | null;
+}): Promise<ClipboardItem> {
+  const parts: Record<string, Blob> = {
+    'text/html': new Blob([args.html], { type: 'text/html' }),
+    'text/plain': new Blob([args.plain], { type: 'text/plain' }),
   };
-  image.src = url;
+  if (args.png) {
+    parts['image/png'] = args.png;
+  }
+  if (typeof ClipboardItem === 'undefined') {
+    // jsdom / older browsers: return a stand-in the caller can still inspect.
+    return {
+      types: Object.keys(parts),
+      getType: async (type: string) => parts[type],
+    } as unknown as ClipboardItem;
+  }
+  return new ClipboardItem(parts);
+}
+
+function downloadSvg(svg: string, filename: string, scale: number) {
+  void svgToPngBlob(svg, scale).then(file => {
+    const png = URL.createObjectURL(file);
+    const anchor = document.createElement('a');
+    anchor.href = png;
+    anchor.download = filename;
+    anchor.click();
+    URL.revokeObjectURL(png);
+  });
 }
 
 /** The open file as SPSS, plus the syntax that reads it. */
@@ -177,8 +223,18 @@ export function deckButtonLabel(counts: {
   }`;
 }
 
-/** Format cards on Report → Export (Paper 6i). */
-export type ReportExportFormatId = 'docx' | 'pptx' | 'xlsx' | 'pdf' | 'md' | 'csv' | 'sav';
+/** Format cards on Report → Export (Paper 6i + TEN-138 editions). */
+export type ReportExportFormatId =
+  | 'docx'
+  | 'pptx'
+  | 'xlsx'
+  | 'pdf'
+  | 'print_book'
+  | 'narrative'
+  | 'portrait'
+  | 'md'
+  | 'csv'
+  | 'sav';
 
 export function reportExportFormatMeta(): {
   id: ReportExportFormatId;
@@ -212,10 +268,28 @@ export function reportExportFormatMeta(): {
       note: 'Fixed layout, ready to send',
     },
     {
+      id: 'print_book',
+      ext: '.PDF',
+      label: 'Print table book',
+      note: 'Cover, headers and footers, A4 margins',
+    },
+    {
+      id: 'narrative',
+      ext: '.PDF',
+      label: 'Narrative PDF',
+      note: 'Cover, prose, figures with base and weight',
+    },
+    {
+      id: 'portrait',
+      ext: '.PDF',
+      label: 'Portrait reading',
+      note: 'Same findings, laid out to read',
+    },
+    {
       id: 'md',
       ext: '.MD',
       label: 'Markdown',
-      note: 'Plain text, figures as files',
+      note: 'Read as text',
     },
     {
       id: 'csv',
@@ -1310,24 +1384,46 @@ export function ExportDialog({
       soon?: boolean;
       run?: () => Promise<void> | void;
     }[] = reportExportFormatMeta().map(meta => {
-      if (meta.id === 'docx' || meta.id === 'pdf') {
+      if (
+        meta.id === 'docx' ||
+        meta.id === 'pdf' ||
+        meta.id === 'print_book' ||
+        meta.id === 'narrative' ||
+        meta.id === 'portrait'
+      ) {
         const source = reportFileSource({ datasetId, pinnedRunCount: chosenRuns.length });
-        const format: ReportFileFormat = meta.id === 'docx' ? 'docx' : 'pdf';
-        const ext = format === 'docx' ? 'Word' : 'PDF';
+        const format: ReportFileFormat =
+          meta.id === 'docx'
+            ? 'docx'
+            : meta.id === 'print_book' || meta.id === 'narrative' || meta.id === 'portrait'
+              ? meta.id
+              : 'pdf';
+        const ext = format === 'docx' ? 'Word' : format === 'pdf' ? 'PDF' : meta.label;
+        const fileExt = format === 'docx' ? 'docx' : 'pdf';
         return {
           ...meta,
           soon: source === 'none',
           note:
             source === 'none' ? `Open a file or pin a saved analysis to export ${ext}` : meta.note,
           run: () => {
-            if (source === 'pins') return serverFor(format, `${stem}.${format}`, chosenRuns);
+            if (source === 'pins') {
+              if (format !== 'docx' && format !== 'pdf') {
+                throw new Error(`Open a file to export ${meta.label}.`);
+              }
+              return serverFor(format, `${stem}.${fileExt}`, chosenRuns);
+            }
             const request = reportFileRequest({
               datasetId: datasetId || '',
               format,
               pageIds: totalPageCount > 0 ? selectedPageIds : [],
               name: title,
+              edition: format === 'pdf' ? undefined : format === 'docx' ? undefined : format,
+              paper: format === 'print_book' ? 'a4' : undefined,
+              header: format === 'print_book' ? title : undefined,
+              footer: format === 'print_book' ? 'Table book' : undefined,
+              logoLabel: format === 'print_book' ? 'Tensr' : undefined,
             });
-            return downloadExport(request.path, `${stem}.${format}`, request.init);
+            return downloadExport(request.path, `${stem}.${fileExt}`, request.init);
           },
         };
       }
@@ -2230,11 +2326,16 @@ export function ExportDialog({
             })
           : documentMarkdown(current);
         if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+          let png: Blob | null = null;
+          if (svg) {
+            try {
+              png = await svgToPngBlob(svg, 2);
+            } catch {
+              png = null;
+            }
+          }
           await navigator.clipboard.write([
-            new ClipboardItem({
-              'text/html': new Blob([tableHtml], { type: 'text/html' }),
-              'text/plain': new Blob([plain], { type: 'text/plain' }),
-            }),
+            await clipboardItemsForOfficePaste({ html: tableHtml, plain, png }),
           ]);
         } else {
           await copyText(plain);
@@ -2324,8 +2425,13 @@ export function ExportDialog({
       if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) {
         throw new Error('This browser cannot copy images. Download the PNG instead.');
       }
+      const png = await svgToPngBlob(svg, 2);
       await navigator.clipboard.write([
-        new ClipboardItem({ 'image/svg+xml': new Blob([svg], { type: 'image/svg+xml' }) }),
+        await clipboardItemsForOfficePaste({
+          html: tableHtml || `<img alt="${caption}" />`,
+          plain: caption || 'Chart',
+          png,
+        }),
       ]);
     };
   }
