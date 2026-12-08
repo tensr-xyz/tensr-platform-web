@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { SubscriptionGate } from '@/components/templates/subscription-gate';
 import { useAuth } from '@/hooks/api/use-auth';
 import { AgentThread, AgentThreadColumn, useAgentThread } from '@/components/flow/agent-thread';
+import { TemporaryStudyBanner } from '@/components/flow/temporary-study-banner';
 import {
   chatCheckNote,
   recentChatSessions,
@@ -413,6 +414,8 @@ type DatasetRow = {
   origin_dataset_id?: string | null;
   lineage_label?: string | null;
   producing_operation?: string | null;
+  temporary_idle_minutes?: number | null;
+  temporary_last_used_at?: string | null;
 };
 
 function editedAgo(value?: string | null): string {
@@ -1080,6 +1083,20 @@ export function FlowApp({ slug }: { slug: string[] }) {
                   </Link>
                 ))}
               </nav>
+              <TemporaryStudyBanner
+                datasetId={openDatasetId}
+                idleMinutes={openDataset?.temporary_idle_minutes}
+                lastUsedAt={openDataset?.temporary_last_used_at}
+                onKept={id =>
+                  setDatasets(current =>
+                    current.map(row =>
+                      datasetRowId(row) === id
+                        ? { ...row, temporary_idle_minutes: null, temporary_last_used_at: null }
+                        : row
+                    )
+                  )
+                }
+              />
             </>
           ) : null}
           <div className="flow-body">
