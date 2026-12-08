@@ -1,7 +1,53 @@
 /**
  * Report document / table load and error states (TEN-287).
  * Kept beside the editor so parallel lanes do not append to flow.css.
+ * Loading skeleton matches Paper "TEN-287 · Slides · document loading".
  */
+
+.report-editor-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 240px;
+  background: var(--color-well, #f6f6f3);
+}
+
+.report-editor-loading-skeleton {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.report-editor-loading-skeleton span {
+  display: block;
+  height: 10px;
+  border-radius: 4px;
+  background: var(--color-line, #e7e6e1);
+}
+
+.report-editor-loading-skeleton span:nth-child(1) {
+  width: 220px;
+}
+
+.report-editor-loading-skeleton span:nth-child(2) {
+  width: 160px;
+}
+
+.report-editor-loading-skeleton span:nth-child(3) {
+  width: 190px;
+}
+
+.report-editor-loading .flow-muted {
+  margin: 0;
+  margin-top: 8px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-muted, #6a6b66);
+}
 
 .report-editor-load-error,
 .report-editor-table-error {

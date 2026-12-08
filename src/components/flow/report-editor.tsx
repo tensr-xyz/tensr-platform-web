@@ -2256,20 +2256,29 @@ export function ReportEditor({
         if (fitRestTimer.current) clearTimeout(fitRestTimer.current);
       };
     }
+    // "No pages yet" only after a successful GET with zero pages — never while the
+    // request has not started, is in flight, or failed (TEN-287 C1).
     const settledEmpty =
-      Boolean(datasetId) &&
-      !waiting &&
-      !storedDocument.isError &&
-      storedDocument.isFetched &&
-      !(stored?.has_document && stored.document);
+      Boolean(datasetId) && storedDocument.isSuccess && !(stored?.has_document && stored.document);
 
     if (waiting) {
-      // Warm cache: keep showing the last document. Cold start: stay on the skeleton.
-      if (bootedFor.current) {
-        setPhase('ready');
-      } else {
-        setPhase('loading');
-      }
+      // Warm cache only when this dataset already painted real pages. An earlier empty
+      // shell (no file id yet, or a blank boot) must not look like "No pages yet" with
+      // Add page while the document GET is still in flight (TEN-287 C1).
+      const sameDatasetWarm =
+        Boolean(datasetId) &&
+        bootedFor.current.startsWith(`${datasetId}:`) &&
+        documentRef.current.pages.length > 0;
+      setPhase(sameDatasetWarm ? 'ready' : 'loading');
+      return () => {
+        if (fitRestTimer.current) clearTimeout(fitRestTimer.current);
+      };
+    }
+
+    // Dataset id is known but the query has not succeeded or failed yet (e.g. enabled
+    // just flipped). Stay on loading — do not invent an empty editable report.
+    if (Boolean(datasetId) && !stored && !storedDocument.isSuccess && !storedDocument.isError) {
+      setPhase('loading');
       return () => {
         if (fitRestTimer.current) clearTimeout(fitRestTimer.current);
       };
@@ -2328,6 +2337,7 @@ export function ReportEditor({
     storedDocument.data,
     storedDocument.isPending,
     storedDocument.isError,
+    storedDocument.isSuccess,
     storedDocument.isFetched,
   ]);
 
@@ -3750,7 +3760,16 @@ export function ReportEditor({
 
   if (phase === 'loading') {
     return (
-      <div className="report-editor report-editor-loading" aria-busy="true">
+      <div
+        className="report-editor report-editor-loading"
+        data-testid="report-editor-loading"
+        aria-busy="true"
+      >
+        <div className="report-editor-loading-skeleton" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </div>
         <p className="flow-muted">Loading pages…</p>
       </div>
     );

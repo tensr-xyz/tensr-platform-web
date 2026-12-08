@@ -1032,6 +1032,85 @@ describe('ReportEditor formatting', () => {
 
   it.each([
     {
+      name: 'hanging GET never settles',
+      wording: 'open Report while document is still in flight',
+    },
+    {
+      name: 'slow resolve after mount',
+      wording: 'document takes a long time after Slides mounts',
+    },
+    {
+      name: 'id arrives after empty mount',
+      wording: 'file id resolves after the editor already painted',
+    },
+  ])(
+    'keeps Loading pages… (not No pages yet / Add page) until document GET settles ($name)',
+    async ({ name }) => {
+      let finish: ((value: unknown) => void) | null = null;
+      const pending = new Promise(resolve => {
+        finish = resolve;
+      });
+      mockedFlowJson.mockImplementation((async (path: string, init?: { method?: string }) => {
+        if (String(path).includes('/report/document') && (!init?.method || init.method === 'GET')) {
+          return pending;
+        }
+        return { ok: true };
+      }) as typeof flowJson);
+
+      if (name === 'id arrives after empty mount') {
+        const client = new QueryClient({
+          defaultOptions: { queries: { retry: false } },
+        });
+        const { rerender } = render(
+          <QueryClientProvider client={client}>
+            <ReportEditor datasetId={null} pins={[]} />
+          </QueryClientProvider>
+        );
+        // Without a file id the shell can idle, but once an id arrives the unsettled
+        // document must never look like a blank report with Add page.
+        await act(async () => {
+          rerender(
+            <QueryClientProvider client={client}>
+              <ReportEditor datasetId="ds-late-id" pins={[]} />
+            </QueryClientProvider>
+          );
+        });
+      } else {
+        renderEditor(<ReportEditor datasetId="ds-slow-doc" pins={[]} />);
+      }
+
+      expect(await screen.findByTestId('report-editor-loading')).toBeTruthy();
+      expect(screen.getByText('Loading pages…')).toBeTruthy();
+      expect(screen.queryByText('No pages yet')).toBeNull();
+      expect(screen.queryByTestId('report-editor-empty')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Add page' })).toBeNull();
+
+      if (name === 'slow resolve after mount') {
+        await act(async () => {
+          finish?.(defaultDocument);
+        });
+        expect(await screen.findByText('Awareness is up')).toBeTruthy();
+        expect(screen.queryByText('Loading pages…')).toBeNull();
+        expect(screen.queryByText('No pages yet')).toBeNull();
+      } else if (name === 'id arrives after empty mount') {
+        await act(async () => {
+          finish?.({
+            ok: true,
+            has_document: false,
+            document: null,
+          });
+        });
+        expect(await screen.findByTestId('report-editor-empty')).toBeTruthy();
+        expect(screen.getByText('No pages yet')).toBeTruthy();
+      } else {
+        // hanging: leave the promise open; loading must still be showing
+        expect(screen.getByText('Loading pages…')).toBeTruthy();
+      }
+    }
+  );
+
+  it.each([
+    {
       name: 'network timeout',
       error: Object.assign(new Error('timeout'), { name: 'TimeoutError' }),
     },
