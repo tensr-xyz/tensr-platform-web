@@ -1,0 +1,38 @@
+.text-encoding-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--flow-line, #e7e6e1);
+  border-radius: 10px;
+  background: var(--flow-accent-soft, #e8f1ed);
+}
+
+.text-encoding-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.text-encoding-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--flow-line, #e7e6e1);
+  border-radius: 8px;
+  background: #fff;
+  text-align: left;
+}
+
+.text-encoding-option[data-active='true'] {
+  border-color: var(--flow-accent, #1e6b58);
+  box-shadow: inset 0 0 0 1px var(--flow-accent, #1e6b58);
+}
+
+.text-encoding-actions {
+  justify-content: flex-end;
+  gap: 8px;
+}

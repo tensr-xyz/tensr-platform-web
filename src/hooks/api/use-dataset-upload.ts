@@ -29,7 +29,7 @@ export function useDatasetUpload(
   const [workbook, setWorkbook] = useState<WorkbookSheets | null>(null);
 
   const uploadFile = useCallback(
-    async (file: File, sheet?: string): Promise<string | null> => {
+    async (file: File, sheet?: string, encoding?: string): Promise<string | null> => {
       setIsLoading(true);
       setError(null);
       setUploadProgress(0);
@@ -50,7 +50,14 @@ export function useDatasetUpload(
 
       const started = performance.now();
       try {
-        const result = await uploadDatasetFile(file, token, scope, setUploadProgress, sheet);
+        const result = await uploadDatasetFile(
+          file,
+          token,
+          scope,
+          setUploadProgress,
+          sheet,
+          encoding
+        );
         const sheets = Array.isArray(result.sheets)
           ? result.sheets.filter((name): name is string => typeof name === 'string')
           : [];

@@ -12,6 +12,7 @@ import {
   type PartUrl,
   type PutPart,
 } from '@/lib/multipart-upload';
+import { clientFileTooLargeMessage, uploadCapFromEntitlements } from '@/lib/data-sources';
 
 export type UploadScope = 'personal' | 'team' | 'workspace';
 
@@ -240,6 +241,8 @@ export type UploadProgressInfo = {
   resumedFraction?: number;
 };
 
+type UploadEntitlements = { max_upload_bytes?: number; plan_code?: string } | null;
+
 /** Presigned S3 upload when bucket is configured; direct POST for local dev only. */
 export async function uploadDatasetFile(
   file: File,
@@ -247,12 +250,49 @@ export async function uploadDatasetFile(
   requestedScope: UploadScope,
   onProgress?: (pct: number, info?: UploadProgressInfo) => void,
   sheet?: string,
-  putPart: PutPart = putPartWithXhr
+  /** Encoding name, or a putPart stub (tests pass putPart in this slot). */
+  encodingOrPut?: string | PutPart,
+  putPartOrEntitlements?: PutPart | UploadEntitlements,
+  maybeEntitlements?: UploadEntitlements
 ): Promise<DatasetUploadResult> {
+  let encoding: string | undefined;
+  let putPart: PutPart = putPartWithXhr;
+  let entitlements: UploadEntitlements = null;
+  if (typeof encodingOrPut === 'function') {
+    putPart = encodingOrPut;
+    if (putPartOrEntitlements && typeof putPartOrEntitlements === 'object') {
+      entitlements = putPartOrEntitlements;
+    }
+  } else {
+    encoding = encodingOrPut;
+    if (typeof putPartOrEntitlements === 'function') {
+      putPart = putPartOrEntitlements;
+      entitlements = maybeEntitlements ?? null;
+    } else {
+      entitlements = (putPartOrEntitlements as UploadEntitlements) ?? maybeEntitlements ?? null;
+    }
+  }
+
   const fileName = file.name;
   const contentType = contentTypeForDatasetUpload(file.type);
   const { scope, orgId } = resolveUploadTarget(requestedScope, activeOrgIdFromStorage());
   const orgHeader: Record<string, string> = orgId ? { 'X-Organization-Id': orgId } : {};
+
+  // Refuse before any byte leaves the browser (TEN-160 C8). Server upload-url also checks.
+  if (entitlements) {
+    const cap = uploadCapFromEntitlements(entitlements);
+    if (file.size > cap) {
+      throw new UploadTooLargeError(
+        clientFileTooLargeMessage({
+          filename: fileName,
+          nbytes: file.size,
+          cap,
+          planCode: entitlements.plan_code,
+        })
+      );
+    }
+  }
+
   onProgress?.(5);
 
   // A big upload that dropped picks up from the parts storage already holds.
@@ -356,8 +396,11 @@ export async function uploadDatasetFile(
 
     onProgress?.(92);
     const sheetQuery = sheet ? `&sheet=${encodeURIComponent(sheet)}` : '';
+    const encodingQuery = encoding ? `&encoding=${encodeURIComponent(encoding)}` : '';
     const completeRes = await fetch(
-      tensrApiUrl(`/datasets/${presign.dataset_id}/complete-upload?scope=${scope}${sheetQuery}`),
+      tensrApiUrl(
+        `/datasets/${presign.dataset_id}/complete-upload?scope=${scope}${sheetQuery}${encodingQuery}`
+      ),
       {
         method: 'POST',
         headers: {
@@ -437,7 +480,8 @@ export async function uploadDatasetFile(
       )
     );
     const sheetQuery = sheet ? `&sheet=${encodeURIComponent(sheet)}` : '';
-    xhr.open('POST', tensrApiUrl(`/datasets/upload?scope=${scope}${sheetQuery}`));
+    const encodingQuery = encoding ? `&encoding=${encodeURIComponent(encoding)}` : '';
+    xhr.open('POST', tensrApiUrl(`/datasets/upload?scope=${scope}${sheetQuery}${encodingQuery}`));
     xhr.setRequestHeader('Authorization', `Bearer ${token}`);
     if (orgId) xhr.setRequestHeader('X-Organization-Id', orgId);
     xhr.send(formData);

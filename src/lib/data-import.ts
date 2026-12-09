@@ -17,7 +17,7 @@ export type OtherPlace = {
 export const OTHER_PLACES: OtherPlace[] = [
   { id: 'drive', label: 'Google Drive / OneDrive / Dropbox / Box', available: true },
   { id: 'url', label: 'From a link (URL)', available: true },
-  { id: 'database', label: 'Database / Snowflake', available: false },
+  { id: 'database', label: 'Database / Snowflake', available: true },
   { id: 'paste', label: 'Paste or type data', available: true },
   { id: 'entered_table', label: 'Paste or enter a table', available: true },
 ];

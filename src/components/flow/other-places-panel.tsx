@@ -17,6 +17,7 @@ import {
   pastedSummary,
   type OtherPlaceId,
 } from '@/lib/data-import';
+import { DatabaseSourcePanel } from '@/components/flow/database-source-panel';
 import type { PlatformPullResult } from '@/lib/survey-connectors';
 import './other-places-panel.css';
 
@@ -39,7 +40,7 @@ export function OtherPlacesPanel({
   onImported,
   onCancel,
 }: {
-  place: Exclude<OtherPlaceId, 'database'>;
+  place: OtherPlaceId;
   onImported: (result: PlatformPullResult) => void | Promise<void>;
   onCancel: () => void;
 }) {
@@ -51,6 +52,10 @@ export function OtherPlacesPanel({
   const [excelName, setExcelName] = useState('');
   const [excelBase64, setExcelBase64] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
+
+  if (place === 'database') {
+    return <DatabaseSourcePanel onImported={onImported} onCancel={onCancel} />;
+  }
 
   const provider = place === 'paste' || place === 'entered_table' ? '' : driveProviderFor(link);
 

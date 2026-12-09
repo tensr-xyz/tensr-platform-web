@@ -76,7 +76,7 @@ describe('pasted data', () => {
 });
 
 describe('other places', () => {
-  it('lists drive, url, database, paste and paste-or-enter-a-table; only database is held back', () => {
+  it('lists drive, url, database, paste and paste-or-enter-a-table; all available', () => {
     expect(OTHER_PLACES.map(place => place.id)).toEqual([
       'drive',
       'url',
@@ -84,9 +84,7 @@ describe('other places', () => {
       'paste',
       'entered_table',
     ]);
-    expect(OTHER_PLACES.filter(place => !place.available).map(place => place.id)).toEqual([
-      'database',
-    ]);
+    expect(OTHER_PLACES.every(place => place.available)).toBe(true);
     expect(OTHER_PLACES.find(place => place.id === 'entered_table')?.label).toMatch(/table/i);
   });
 

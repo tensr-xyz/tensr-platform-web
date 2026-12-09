@@ -1,0 +1,22 @@
+.database-source-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.database-dialects {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.database-dialects .flow-btn[data-active='true'] {
+  border-color: var(--flow-ink, #1b1c1a);
+  background: var(--flow-accent-soft, #e8f1ed);
+}
+
+.database-host-row {
+  display: grid;
+  grid-template-columns: 1fr 88px;
+  gap: 8px;
+}

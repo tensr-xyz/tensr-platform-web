@@ -86,11 +86,51 @@ describe('survey connectors client', () => {
   it('sends a request for another connector', async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
-      json: async () => ({ ok: true, message: 'Thanks' }),
+      json: async () => ({ ok: true, message: 'Thanks', email_to: 'hello@tensr.xyz' }),
     }) as unknown as typeof fetch;
     const out = await requestSurveyConnector('tok', 'Dynata', 'Need detailed data sets');
     expect(out.message).toBe('Thanks');
+    expect(out.email_to).toBe('hello@tensr.xyz');
   });
+
+  it.each(['qualtrics', 'surveymonkey', 'forsta'])(
+    'saves and removes a %s login without echoing secrets',
+    async platform => {
+      const {
+        saveConnectorCredentials,
+        removeConnectorCredentials,
+        fetchSavedConnectorCredentials,
+      } = await import('./survey-connectors');
+      const fetchMock = jest
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            ok: true,
+            credential: { platform, label: platform, has_secrets: true },
+          }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ credentials: [{ platform, label: platform, has_secrets: true }] }),
+        })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ ok: true, removed: true }) });
+      global.fetch = fetchMock as unknown as typeof fetch;
+      const saved = await saveConnectorCredentials('tok', platform, {
+        api_token: 'never-echo-this',
+        access_token: 'never-echo-this',
+        api_key: 'never-echo-this',
+      });
+      expect(saved.platform).toBe(platform);
+      expect(String(JSON.stringify(saved))).not.toContain('never-echo-this');
+      const listed = await fetchSavedConnectorCredentials('tok');
+      expect(listed[0]?.platform).toBe(platform);
+      await removeConnectorCredentials('tok', platform);
+      expect(String(fetchMock.mock.calls[2][0])).toContain(
+        `/datasets/connectors/credentials/${platform}`
+      );
+    }
+  );
 });
 
 describe('connector form helpers', () => {
