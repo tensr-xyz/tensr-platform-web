@@ -365,8 +365,15 @@ export function renderClusteredPieChart(
               >
                 <rect width={8} height={8} fill={seriesFill[index % seriesFill.length]} rx={1} />
                 <text x={12} y={7} fill="#52525b" style={{ fontSize: layout.fontSize }}>
-                  {clipped(label, legendMax)}
-                  <title>{label}</title>
+                  {(() => {
+                    const fit = clipped(label, legendMax);
+                    return (
+                      <>
+                        {fit.truncated ? <title>{fit.full}</title> : null}
+                        {fit.shown}
+                      </>
+                    );
+                  })()}
                 </text>
               </g>
             );
