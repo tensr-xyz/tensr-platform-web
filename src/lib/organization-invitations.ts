@@ -1,5 +1,9 @@
 export type InviteEmailStatus = 'sent' | 'failed' | 'not_configured' | 'unknown';
 
+/** Plain copy when SES fails — never surface AWS exception text or ARNs. */
+export const INVITE_EMAIL_FAILED_USER_MESSAGE =
+  "We couldn't send the email. They can still join by signing in with this address.";
+
 export interface OrganizationInvitation {
   id: string;
   organizationId: string;
@@ -75,13 +79,22 @@ export function inviteCreatedToast(invitation: OrganizationInvitation): {
   if (invitation.emailStatus === 'sent') {
     return { title: 'Invitation emailed', description: `Sent to ${invitation.email}. ${joinHint}` };
   }
-  const reason =
-    invitation.emailStatus === 'failed' && invitation.emailError
-      ? ` (${invitation.emailError})`
-      : '';
+  if (invitation.emailStatus === 'failed') {
+    return {
+      title: 'Invitation saved, but not emailed',
+      description: INVITE_EMAIL_FAILED_USER_MESSAGE,
+      variant: 'destructive',
+    };
+  }
   return {
     title: 'Invitation saved, but not emailed',
-    description: `We couldn't email ${invitation.email}${reason}. ${joinHint} You can resend it from Pending invitations.`,
+    description: `We couldn't email ${invitation.email}. ${joinHint} You can resend it from Pending invitations.`,
     variant: 'destructive',
   };
+}
+
+/** Safe detail for Settings / Share when a send failed (API may still hold a legacy raw string). */
+export function inviteEmailFailureDetail(invitation: OrganizationInvitation): string | null {
+  if (invitation.emailStatus !== 'failed') return null;
+  return INVITE_EMAIL_FAILED_USER_MESSAGE;
 }

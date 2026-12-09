@@ -18,7 +18,11 @@ import { Skeleton, Switch } from '@/components/ui/rest';
 import { flowJson } from '@/lib/flow-api';
 import { ensureMe } from '@/hooks/api/use-project-data';
 import { projectQueryKeys } from '@/lib/project-query-cache';
-import { inviteCreatedToast, mapApiInvitation } from '@/lib/organization-invitations';
+import {
+  INVITE_EMAIL_FAILED_USER_MESSAGE,
+  inviteCreatedToast,
+  mapApiInvitation,
+} from '@/lib/organization-invitations';
 import { publicShareEmbedSnippet, shareUsageLabel, type ShareUsage } from '@/lib/public-share';
 import { outputKindLabel, outputRuns, type OutputRun } from '@/components/flow/report-output-runs';
 import { SharePagesDialog } from '@/components/flow/share-pages-dialog';
@@ -580,7 +584,7 @@ export function ShareDialog({
                             {inviteRow.email_status === 'not_configured'
                               ? 'Not emailed'
                               : inviteRow.email_status === 'failed'
-                                ? 'Email failed'
+                                ? INVITE_EMAIL_FAILED_USER_MESSAGE
                                 : 'No email on record'}
                           </span>
                         </>

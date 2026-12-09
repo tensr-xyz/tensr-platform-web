@@ -1,5 +1,7 @@
 import {
+  INVITE_EMAIL_FAILED_USER_MESSAGE,
   inviteCreatedToast,
+  inviteEmailFailureDetail,
   inviteEmailLabel,
   isInvitationExpired,
   mapApiInvitation,
@@ -61,16 +63,21 @@ describe('inviteCreatedToast', () => {
     expect(toast.variant).toBeUndefined();
   });
 
-  it('reports a failed send with the reason', () => {
+  it.each([
+    'Email address is not verified',
+    'An error occurred (AccessDeniedException) when calling the SendEmail operation: User: arn:aws:sts::970547354308:assumed-role/dev-AuthStack-AuthLambdaServiceRole/dev-tensr-auth is not authorized to perform: ses:SendEmail on resource: arn:aws:ses:us-east-1:970547354308:configuration-set/my-first-configuration-set',
+    'Throttling: Maximum sending rate exceeded.',
+  ])('reports a failed send with the plain user line, never raw provider text %#', rawError => {
     const toast = inviteCreatedToast(
       mapApiInvitation({
         ...apiInvitation,
         email_status: 'failed',
-        email_error: 'Email address is not verified',
+        email_error: rawError,
       })
     );
     expect(toast.title).toBe('Invitation saved, but not emailed');
-    expect(toast.description).toContain('Email address is not verified');
+    expect(toast.description).toBe(INVITE_EMAIL_FAILED_USER_MESSAGE);
+    expect(toast.description).not.toMatch(/arn:aws|AccessDenied|assumed-role|configuration-set/i);
     expect(toast.variant).toBe('destructive');
   });
 
@@ -79,6 +86,19 @@ describe('inviteCreatedToast', () => {
     expect(inviteCreatedToast(mapApiInvitation(legacy)).title).toBe(
       'Invitation saved, but not emailed'
     );
+  });
+});
+
+describe('inviteEmailFailureDetail', () => {
+  it('always returns the plain line for failed invites, even when the API stored AWS text', () => {
+    const inv = mapApiInvitation({
+      ...apiInvitation,
+      email_status: 'failed',
+      email_error:
+        'AccessDeniedException … arn:aws:ses:us-east-1:970547354308:configuration-set/my-first-configuration-set',
+    });
+    expect(inviteEmailFailureDetail(inv)).toBe(INVITE_EMAIL_FAILED_USER_MESSAGE);
+    expect(inviteEmailFailureDetail(mapApiInvitation(apiInvitation))).toBeNull();
   });
 });
 

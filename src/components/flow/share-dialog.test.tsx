@@ -226,6 +226,76 @@ describe('ShareDialog', () => {
     });
   });
 
+  it.each([
+    'An error occurred (AccessDeniedException) when calling the SendEmail operation: User: arn:aws:sts::970547354308:assumed-role/dev-AuthStack-AuthLambdaServiceRole/dev-tensr-auth is not authorized to perform: ses:SendEmail on resource: arn:aws:ses:us-east-1:970547354308:configuration-set/my-first-configuration-set',
+    'MessageRejected: Email address is not verified. Identity arn:aws:ses:eu-west-1:1:identity/x',
+    'Throttling: Maximum sending rate exceeded.',
+  ])('surfaces a plain invite-email failure and never raw AWS text %#', async rawError => {
+    const { flowJson } = jest.requireMock('@/lib/flow-api') as {
+      flowJson: jest.Mock;
+    };
+    flowJson.mockImplementation((path: string, init?: RequestInit) => {
+      if (path === '/api/me') {
+        return Promise.resolve({ active_organization: { id: 'org-1' } });
+      }
+      if (path.includes('/members') && path.includes('/projects/')) {
+        return Promise.resolve({ members: [] });
+      }
+      if (path.includes('/organizations/') && path.includes('/members')) {
+        return Promise.resolve({ members: [] });
+      }
+      if (path.includes('/invitations') && init?.method === 'POST') {
+        return Promise.resolve({
+          invitation: {
+            id: 'inv-fail',
+            email: 'fail@example.com',
+            status: 'PENDING',
+            token: 'tok-fail',
+            project_id: 'p1',
+            project_role: 'asker',
+            email_status: 'failed',
+            email_error: rawError,
+          },
+        });
+      }
+      if (path.includes('/invitations')) {
+        return Promise.resolve({
+          invitations: [
+            {
+              id: 'inv-fail',
+              email: 'fail@example.com',
+              status: 'PENDING',
+              token: 'tok-fail',
+              project_id: 'p1',
+              project_role: 'asker',
+              created_at: new Date().toISOString(),
+              email_status: 'failed',
+              email_error: rawError,
+            },
+          ],
+        });
+      }
+      if (path.includes('/shares')) {
+        return Promise.resolve({ shares: [] });
+      }
+      return Promise.resolve({});
+    });
+
+    renderShare(
+      <ShareDialog projectId="p1" projectName="Brand tracker" onClose={() => undefined} />
+    );
+    const email = await screen.findByLabelText('Email');
+    fireEvent.change(email, { target: { value: 'fail@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Invite' }));
+
+    expect(
+      await screen.findByText(
+        /We couldn't send the email\. They can still join by signing in with this address\./
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/arn:aws|AccessDeniedException|assumed-role/i)).toBeNull();
+  });
+
   it('shows published link settings when a project link exists', async () => {
     const { flowJson } = jest.requireMock('@/lib/flow-api') as {
       flowJson: jest.Mock;

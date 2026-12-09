@@ -59,7 +59,8 @@ describe('TeamMembers pending invitations', () => {
         token: 'b',
         email: 'failed@example.com',
         email_status: 'failed',
-        email_error: 'Email address is not verified',
+        email_error:
+          'AccessDeniedException … arn:aws:ses:us-east-1:970547354308:configuration-set/my-first-configuration-set',
       }),
       invitation({ id: 'c', token: 'c', email: 'legacy@example.com' }),
     ];
@@ -71,8 +72,11 @@ describe('TeamMembers pending invitations', () => {
     expect(within(row('sent@example.com')).getByText('Email sent')).toBeInTheDocument();
     expect(within(row('failed@example.com')).getByText('Email failed')).toBeInTheDocument();
     expect(
-      within(row('failed@example.com')).getByText('Email address is not verified')
+      within(row('failed@example.com')).getByText(
+        /We couldn't send the email\. They can still join by signing in with this address\./
+      )
     ).toBeInTheDocument();
+    expect(within(row('failed@example.com')).queryByText(/arn:aws|AccessDenied/i)).toBeNull();
     expect(within(row('legacy@example.com')).getByText('No email on record')).toBeInTheDocument();
   });
 
@@ -88,7 +92,10 @@ describe('TeamMembers pending invitations', () => {
   it('resends and reports a failed send as a failure', async () => {
     invitations = [invitation({ email_status: 'failed', email_error: 'Throttling' })];
     resendInvitation.mockResolvedValue(
-      invitation({ email_status: 'failed', email_error: 'Still throttled' })
+      invitation({
+        email_status: 'failed',
+        email_error: 'Still throttled · arn:aws:ses:us-east-1:1:configuration-set/x',
+      })
     );
     render(<TeamMembers />);
 
@@ -98,7 +105,8 @@ describe('TeamMembers pending invitations', () => {
     expect(toast).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'Email not sent',
-        description: 'Still throttled',
+        description:
+          "We couldn't send the email. They can still join by signing in with this address.",
         variant: 'destructive',
       })
     );
