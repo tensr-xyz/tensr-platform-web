@@ -331,7 +331,14 @@ const POLL_MAX_MS = 20 * 60 * 1000;
 /** Poll requests that may fail in a row (a dropped connection) before the run is given up. */
 const POLL_ERRORS = 5;
 
-const RUNNABLE = new Set(['run_data_quality_scan', 'banner_table', 'key_findings']);
+/** Steps the job can finish and report in ``partial`` (order matches the plan). */
+const RUNNABLE = new Set([
+  'run_data_quality_scan',
+  'banner_table',
+  'code_open_text',
+  'key_findings',
+  'export_deck',
+]);
 
 /** The steps the server will plan for these switches, in run order. */
 export function plannedSteps(include: SurveyPassInclude): SurveyPassStep[] {
@@ -364,17 +371,8 @@ export function liveStepRows(
   return planned.map((step, index) => {
     const label = surveyStepLabel(step.procedure);
     const key = `${step.procedure}-live-${index}`;
-    if (RUNNABLE.has(step.procedure) && used < partial.length) {
-      const result = partial[used];
-      used += 1;
-      const failed = result.ok === false;
-      return {
-        key,
-        label,
-        state: failed ? 'failed' : 'done',
-        detail: (failed ? result.message : result.summary?.line)?.split('\n')[0]?.trim() || '',
-      } as SurveyStepRow;
-    }
+    // The step that is working now shows the live message — even when an earlier
+    // coding/result of the same procedure is already in ``partial`` (TEN-130 C2).
     if (step.procedure === job?.current) {
       if (stopped) {
         return { key, label, state: 'failed', detail: 'Did not finish' } as SurveyStepRow;
@@ -384,6 +382,32 @@ export function liveStepRows(
         label,
         state: 'running',
         detail: runningDetail(job?.message),
+      } as SurveyStepRow;
+    }
+    // Skip orphan partials that belong to no remaining planned step (extra coding waves).
+    while (used < partial.length) {
+      const candidate = partial[used];
+      const procedure = String(candidate?.procedure || '');
+      const later = planned.slice(index).some(item => item.procedure === procedure);
+      if (procedure && !later) {
+        used += 1;
+        continue;
+      }
+      break;
+    }
+    if (
+      RUNNABLE.has(step.procedure) &&
+      used < partial.length &&
+      (!partial[used]?.procedure || partial[used].procedure === step.procedure)
+    ) {
+      const result = partial[used];
+      used += 1;
+      const failed = result.ok === false;
+      return {
+        key,
+        label,
+        state: failed ? 'failed' : 'done',
+        detail: (failed ? result.message : result.summary?.line)?.split('\n')[0]?.trim() || '',
       } as SurveyStepRow;
     }
     return { key, label, state: 'next', detail: '' } as SurveyStepRow;

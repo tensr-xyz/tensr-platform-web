@@ -410,4 +410,32 @@ describe('a run that stopped before it finished', () => {
       expect(rows.find(row => row.state === 'running')?.detail).toBe('Working on it');
     }
   );
+
+  it.each([
+    'Coding 700 of 800 answers for Likelihood groups',
+    'Coding answers for the open end',
+    'Proposing themes for Why did you choose that?',
+  ])('keeps the coding message on the Open-end coding row, not Key findings: %s', message => {
+    // Server may finish one coding wave and still be coding (extra partial of the same
+    // procedure). Key findings must not claim that partial or show the coding line.
+    const rows = liveStepRows(planned, {
+      partial: [
+        done('run_data_quality_scan'),
+        done('banner_table'),
+        {
+          ok: true,
+          procedure: 'code_open_text',
+          summary: { line: 'Coded one open end' },
+        },
+      ],
+      current: 'code_open_text',
+      message,
+    });
+    const coding = rows.find(row => row.label === 'Open-end coding');
+    const findings = rows.find(row => row.label.startsWith('Key findings'));
+    expect(coding?.state).toBe('running');
+    expect(coding?.detail).toBe(message);
+    expect(findings?.state).toBe('next');
+    expect(findings?.detail).toBe('');
+  });
 });
