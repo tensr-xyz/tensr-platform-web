@@ -247,6 +247,7 @@ export async function uploadDatasetFile(
   requestedScope: UploadScope,
   onProgress?: (pct: number, info?: UploadProgressInfo) => void,
   sheet?: string,
+  encoding?: string,
   putPart: PutPart = putPartWithXhr
 ): Promise<DatasetUploadResult> {
   const fileName = file.name;
@@ -356,8 +357,11 @@ export async function uploadDatasetFile(
 
     onProgress?.(92);
     const sheetQuery = sheet ? `&sheet=${encodeURIComponent(sheet)}` : '';
+    const encodingQuery = encoding ? `&encoding=${encodeURIComponent(encoding)}` : '';
     const completeRes = await fetch(
-      tensrApiUrl(`/datasets/${presign.dataset_id}/complete-upload?scope=${scope}${sheetQuery}`),
+      tensrApiUrl(
+        `/datasets/${presign.dataset_id}/complete-upload?scope=${scope}${sheetQuery}${encodingQuery}`
+      ),
       {
         method: 'POST',
         headers: {
@@ -437,7 +441,8 @@ export async function uploadDatasetFile(
       )
     );
     const sheetQuery = sheet ? `&sheet=${encodeURIComponent(sheet)}` : '';
-    xhr.open('POST', tensrApiUrl(`/datasets/upload?scope=${scope}${sheetQuery}`));
+    const encodingQuery = encoding ? `&encoding=${encodeURIComponent(encoding)}` : '';
+    xhr.open('POST', tensrApiUrl(`/datasets/upload?scope=${scope}${sheetQuery}${encodingQuery}`));
     xhr.setRequestHeader('Authorization', `Bearer ${token}`);
     if (orgId) xhr.setRequestHeader('X-Organization-Id', orgId);
     xhr.send(formData);

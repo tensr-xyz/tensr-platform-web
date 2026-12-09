@@ -55,7 +55,9 @@ import {
 } from '@/lib/upload-dataset';
 import { UploadPrepCard } from '@/components/flow/upload-prep-card';
 import { UploadLimitCard, UploadProgressCard } from '@/components/flow/upload-progress-card';
+import { TextEncodingPicker } from '@/components/flow/text-encoding-picker';
 import { fileMark } from '@/lib/upload-file-mark';
+import { detectTextEncoding, needsEncodingPicker, readFileHead } from '@/lib/text-encoding';
 import type { PrepProposal } from '@/components/flow/upload-prep';
 
 export { fileMark };
@@ -429,6 +431,11 @@ export function SourcesScreen({
   const [attachAnswersOpen, setAttachAnswersOpen] = useState(false);
   const [setupFile, setSetupFile] = useState<File | null>(null);
   const [setupNote, setSetupNote] = useState('');
+  const [encodingPick, setEncodingPick] = useState<{
+    file: File;
+    detected: string;
+    encoding: string;
+  } | null>(null);
   const [preparing, setPreparing] = useState(false);
   const [proposal, setProposal] = useState<{ id: string; prep: PrepProposal } | null>(null);
   const activeId = project?.active_dataset_id || '';
@@ -479,39 +486,31 @@ export function SourcesScreen({
       );
   };
 
-  const upload = (file: File) => {
-    // A WinCross job, Quantum axis or SPSS syntax holds tables, not responses: read it against the open file.
-    if (isSetupFileName(file.name)) {
-      if (!activeId) {
-        setError(setupFileNeedsDataMessage(file.name));
-        return;
-      }
-      setError(null);
-      setSetupNote('');
-      setSetupFile(file);
-      return;
-    }
-    if (!isAcceptedUploadExtension(file.name)) {
-      setError(uploadRejectionMessage(file.name));
-      return;
-    }
+  const runUpload = (file: File, encoding?: string) => {
     const token = getStytchBearerForTensrApi();
     if (!token) {
       setError('Sign in again to upload a file.');
       return;
     }
+    setEncodingPick(null);
     setUploading(true);
     setError(null);
     setOverLimit(null);
     setImportNote(null);
     setProgress({ name: file.name, size: file.size, pct: 5 });
-    void uploadDatasetFile(file, token, 'workspace', (pct, info) =>
-      setProgress(prev => ({
-        name: file.name,
-        size: file.size,
-        pct: Math.max(prev?.pct ?? 0, pct),
-        resumedFraction: info?.resumedFraction ?? prev?.resumedFraction,
-      }))
+    void uploadDatasetFile(
+      file,
+      token,
+      'workspace',
+      (pct, info) =>
+        setProgress(prev => ({
+          name: file.name,
+          size: file.size,
+          pct: Math.max(prev?.pct ?? 0, pct),
+          resumedFraction: info?.resumedFraction ?? prev?.resumedFraction,
+        })),
+      undefined,
+      encoding
     )
       .then(async result => {
         const note = importNoteFrom(result.import_note);
@@ -542,6 +541,38 @@ export function SourcesScreen({
         setUploading(false);
         setProgress(null);
       });
+  };
+
+  const upload = (file: File) => {
+    // A WinCross job, Quantum axis or SPSS syntax holds tables, not responses: read it against the open file.
+    if (isSetupFileName(file.name)) {
+      if (!activeId) {
+        setError(setupFileNeedsDataMessage(file.name));
+        return;
+      }
+      setError(null);
+      setSetupNote('');
+      setSetupFile(file);
+      return;
+    }
+    if (!isAcceptedUploadExtension(file.name)) {
+      setError(uploadRejectionMessage(file.name));
+      return;
+    }
+    void (async () => {
+      const head = await readFileHead(file);
+      if (needsEncodingPicker(file.name, head)) {
+        const detected = detectTextEncoding(head);
+        setEncodingPick({
+          file,
+          detected,
+          encoding: detected === 'utf-8-sig' ? 'utf-8' : detected,
+        });
+        setError(null);
+        return;
+      }
+      runUpload(file);
+    })();
   };
 
   const refreshLink = async (target: SourceFile) => {
@@ -793,6 +824,20 @@ export function SourcesScreen({
             </Button>
           </span>
         </div>
+        {encodingPick ? (
+          <TextEncodingPicker
+            fileName={encodingPick.file.name}
+            detected={encodingPick.detected}
+            value={encodingPick.encoding}
+            busy={uploading}
+            onChange={encoding =>
+              setEncodingPick(current => (current ? { ...current, encoding } : current))
+            }
+            onCancel={() => setEncodingPick(null)}
+            onConfirm={() => runUpload(encodingPick.file, encodingPick.encoding)}
+          />
+        ) : null}
+
         {proposal ? (
           <UploadPrepCard
             proposal={proposal.prep}

@@ -7,6 +7,7 @@ export const ACCEPTED_UPLOAD_EXTENSIONS = [
   'dat',
   'xlsx',
   'xls',
+  'xlsb',
   'sav',
   'zsav',
   'dta',
@@ -23,11 +24,11 @@ export const ACCEPTED_UPLOAD_DOT_EXTENSIONS = ACCEPTED_UPLOAD_EXTENSIONS.map(ext
 export const ACCEPTED_UPLOAD_ACCEPT = ACCEPTED_UPLOAD_DOT_EXTENSIONS.join(',');
 
 export const ACCEPTED_UPLOAD_HELP =
-  'CSV, TSV and other delimited text (.tab, .txt, .dat), Excel (.xlsx, .xls), JSON records, SPSS (.sav, .zsav), Stata (.dta), Triple-S (.sss), Dimensions (.mdd), a Q package (.qpack), Parquet, or a zip holding one data file. Excel tables can come in as tables from Add data → Paste or enter a table.';
+  'CSV, TSV and other delimited text (.tab, .txt, .dat), Excel (.xlsx, .xls, .xlsb), JSON records, SPSS (.sav, .zsav), Stata (.dta), Triple-S (.sss), Dimensions (.mdd), a Q package (.qpack), Parquet, or a zip holding one data file. Excel tables can come in as tables from Add data → Paste or enter a table.';
 
-/** Short list for drop zones and file menus (Paper 10c). */
+/** Short list for drop zones and file menus (Paper 10c / TEN-160). */
 export const ACCEPTED_UPLOAD_SHORT_LABEL =
-  '.sav .zsav .csv .tsv .xlsx .dta .sss .parquet .json · Excel tables can come in as tables';
+  '.sav .zsav .csv .tsv .xlsx .xlsb .dta .sss .parquet .json · Excel tables can come in as tables';
 
 /**
  * Setup files from other tools hold table definitions, not responses. They are not datasets,
