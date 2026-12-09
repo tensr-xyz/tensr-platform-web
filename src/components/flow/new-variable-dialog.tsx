@@ -45,6 +45,10 @@ const TOOL_HINT: Partial<Record<VariableTool, string>> = {
   count_selected: 'How many of the questions each respondent picked.',
   one_of: 'For questions where only one can be picked, the one that was.',
   combinations: 'One category for each combination of answers.',
+  combine_mentions:
+    'First mention plus other mentions into one set of yes/no columns, matched by answer labels.',
+  chaid_combine: 'Merge categories that look the same on a second question (CHAID by pattern).',
+  rebase_to_net: 'Copies where respondents who picked nothing become missing, so the NET is 100%.',
 };
 
 const NO_WEIGHTS: string[] = [];
@@ -108,17 +112,24 @@ export function NewVariableDialog({
     const allowed = new Set(questionsFor(next, questions).map(question => question.name));
     setPicked(current => {
       const kept = current.filter(name => allowed.has(name));
-      return isDateTool(next) && kept.length > 1 && next === 'date_contrast'
-        ? kept.slice(0, 1)
-        : kept;
+      if (
+        (isDateTool(next) && kept.length > 1 && next === 'date_contrast') ||
+        (next === 'chaid_combine' && kept.length > 1)
+      ) {
+        return kept.slice(0, 1);
+      }
+      return kept;
     });
+    if (next !== 'chaid_combine') {
+      setOptions(current => ({ ...current, basedOn: '' }));
+    }
   }
 
   function toggle(name: string) {
     setError('');
     setPicked(current => {
       if (current.includes(name)) return current.filter(item => item !== name);
-      return tool === 'date_contrast' ? [name] : [...current, name];
+      return tool === 'date_contrast' || tool === 'chaid_combine' ? [name] : [...current, name];
     });
   }
 
@@ -273,6 +284,36 @@ export function NewVariableDialog({
               onChange={event => patch({ k: event.target.value })}
             />
             <span>answers on each scale count as the box</span>
+          </div>
+        ) : null}
+
+        {tool === 'chaid_combine' ? (
+          <div className="new-variable-option" role="group" aria-label="Combine by pattern">
+            <span>Based on</span>
+            <ChoiceSelect
+              className="new-variable-select"
+              aria-label="Based on"
+              value={options.basedOn}
+              placeholder="Pick a question"
+              options={offered
+                .filter(question => question.name !== visiblePicked[0])
+                .map(question => ({
+                  value: question.name,
+                  label: optionLabels[question.name] || questionLabel(question),
+                }))}
+              onValueChange={value => patch({ basedOn: value })}
+            />
+            <span>Allow</span>
+            <ChoiceSelect
+              className="new-variable-select"
+              aria-label="Combine mode"
+              value={options.chaidMode}
+              options={[
+                { value: 'any', label: 'Any categories' },
+                { value: 'adjacent', label: 'Adjacent only' },
+              ]}
+              onValueChange={value => patch({ chaidMode: value as VariableOptions['chaidMode'] })}
+            />
           </div>
         ) : null}
 

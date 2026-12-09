@@ -36,7 +36,11 @@ export function buildComputeBody(args: {
 
   if (args.kind === 'formula') {
     const expr = (args.expr ?? '').trim();
-    if (!expr) return { error: 'Enter a formula using column names and + - * /' };
+    if (!expr) {
+      return {
+        error: 'Enter a formula using column names and Excel-style functions (IF, SUM, LOG, …)',
+      };
+    }
     return { transforms: [{ kind: 'formula', target, expr }] };
   }
 

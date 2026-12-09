@@ -103,6 +103,80 @@ describe('NewVariableDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add 1 variable' }));
     expect(await screen.findByText('Time zone not recognised.')).toBeInTheDocument();
   });
+
+  it('combines first mention with other mentions from Answers', async () => {
+    mockedFlowJson.mockResolvedValue({
+      dataset_id: 'ds-mentions',
+      created: [
+        { name: 'mentioned_alpha', label: 'Alpha' },
+        { name: 'mentioned_beta', label: 'Beta' },
+      ],
+    });
+    const { onApplied } = open();
+    fireEvent.click(screen.getByRole('button', { name: 'First with others' }));
+    expect(
+      screen.getByText(
+        'First mention plus other mentions into one set of yes/no columns, matched by answer labels.'
+      )
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Monthly spend'));
+    expect(screen.getByText('Pick two or more questions.')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Weekly visits'));
+    expect(screen.getByText('Mentions from Monthly spend, Weekly visits')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 variable' }));
+    await waitFor(() => expect(onApplied).toHaveBeenCalled());
+    expect(JSON.parse(mockedFlowJson.mock.calls[0][1]?.body as string)).toEqual({
+      operation: 'combine_mentions',
+      columns: ['v1', 'v2'],
+    });
+  });
+
+  it('asks for a second question before combining categories by pattern', () => {
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Combine by pattern' }));
+    expect(
+      screen.getByText(
+        'Merge categories that look the same on a second question (CHAID by pattern).'
+      )
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Monthly spend'));
+    expect(
+      screen.getByText('Pick a second question to base the combining on.')
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Based on')).toBeInTheDocument();
+    expect(screen.getByLabelText('Combine mode')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add 1 variable' })).toBeDisabled();
+  });
+
+  it('rebases a multi-response set to the NET from Answers', async () => {
+    mockedFlowJson.mockResolvedValue({
+      dataset_id: 'ds-4',
+      created: [
+        { name: 'v1_rebased', label: 'Monthly spend (rebased to NET)' },
+        { name: 'v2_rebased', label: 'Weekly visits (rebased to NET)' },
+      ],
+    });
+    const { onApplied } = open();
+    fireEvent.click(screen.getByRole('button', { name: 'Rebase to NET' }));
+    expect(
+      screen.getByText(
+        'Copies where respondents who picked nothing become missing, so the NET is 100%.'
+      )
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Monthly spend'));
+    expect(screen.getByRole('button', { name: 'Add 1 variable' })).toBeDisabled();
+    expect(screen.getByText('Pick two or more questions.')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Weekly visits'));
+    expect(screen.getByText('Monthly spend (rebased to NET)')).toBeInTheDocument();
+    expect(screen.getByText('Weekly visits (rebased to NET)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add 2 variables' }));
+    await waitFor(() => expect(onApplied).toHaveBeenCalled());
+    expect(JSON.parse(mockedFlowJson.mock.calls[0][1]?.body as string)).toEqual({
+      operation: 'rebase_to_net',
+      columns: ['v1', 'v2'],
+    });
+    expect(onApplied).toHaveBeenCalledWith('ds-4', 'Added 2 new variables.');
+  });
 });
 
 describe('weights in the From list', () => {
