@@ -18,6 +18,8 @@ export type VariableTool =
   | 'count_selected'
   | 'one_of'
   | 'combinations'
+  | 'combine_mentions'
+  | 'chaid_combine'
   | 'rebase_to_net'
   | 'date_period'
   | 'date_contrast'
@@ -59,6 +61,8 @@ export const VARIABLE_TOOL_GROUPS: VariableToolGroup[] = [
       { value: 'count_selected', label: 'Number picked' },
       { value: 'one_of', label: 'Which one' },
       { value: 'combinations', label: 'Combinations' },
+      { value: 'combine_mentions', label: 'First with others' },
+      { value: 'chaid_combine', label: 'Combine by pattern' },
       { value: 'rebase_to_net', label: 'Rebase to NET' },
     ],
   },
@@ -89,6 +93,9 @@ export type VariableOptions = {
   unit: 'days' | 'weeks' | 'months' | 'years';
   timezone: string;
   name: string;
+  /** Second question for CHAID category combining. */
+  basedOn: string;
+  chaidMode: 'any' | 'adjacent';
 };
 
 export const WEEK_STARTS = [
@@ -135,6 +142,8 @@ export function defaultOptions(): VariableOptions {
     unit: 'days',
     timezone: '',
     name: '',
+    basedOn: '',
+    chaidMode: 'any',
   };
 }
 
@@ -149,7 +158,14 @@ export type QuestionChoice = {
 
 /** One new variable from all the picked questions, or one for each picked question. */
 export function makesOneVariable(tool: VariableTool): boolean {
-  return ['first_value', 'last_value', 'count_selected', 'one_of', 'combinations'].includes(tool);
+  return [
+    'first_value',
+    'last_value',
+    'count_selected',
+    'one_of',
+    'combinations',
+    'chaid_combine',
+  ].includes(tool);
 }
 
 const SINGLE_DATE_TOOLS: VariableTool[] = ['date_period', 'date_contrast', 'date_shift'];
@@ -288,10 +304,20 @@ export function newVariableProblem(
       return 'How many answers needs a whole number.';
   }
   if (
-    (tool === 'one_of' || tool === 'combinations' || tool === 'rebase_to_net') &&
+    (tool === 'one_of' ||
+      tool === 'combinations' ||
+      tool === 'rebase_to_net' ||
+      tool === 'combine_mentions') &&
     picked.length < 2
   ) {
     return 'Pick two or more questions.';
+  }
+  if (tool === 'chaid_combine') {
+    if (picked.length !== 1) return 'Pick one question whose categories to combine.';
+    if (!options.basedOn.trim()) return 'Pick a second question to base the combining on.';
+    if (options.basedOn === picked[0]) {
+      return 'The second question must be different from the first.';
+    }
   }
   if (tool === 'date_contrast') {
     const used = options.ranges.filter(range => range.start || range.end);
@@ -368,6 +394,10 @@ export function newVariableRequest(
     body.unit = options.unit;
     if (options.timezone.trim()) body.to_timezone = options.timezone.trim();
   }
+  if (tool === 'chaid_combine') {
+    body.based_on = options.basedOn;
+    body.mode = options.chaidMode;
+  }
   const name = options.name.trim();
   if (name && (makesOneVariable(tool) || picked.length === 1)) body.label = name;
   return body;
@@ -398,6 +428,9 @@ export function previewLabels(
   if (!pickedLabels.length) return [];
   if (makesOneVariable(tool)) {
     if (name) return [name];
+    if (tool === 'chaid_combine') {
+      return [`${pickedLabels[0] || 'Categories'} (combined by pattern)`];
+    }
     const lead = {
       first_value: 'First answer across',
       last_value: 'Last answer across',
@@ -406,6 +439,9 @@ export function previewLabels(
       combinations: 'Combinations of',
     }[tool as 'first_value'];
     return [`${lead} ${list(pickedLabels)}`];
+  }
+  if (tool === 'combine_mentions') {
+    return [`Mentions from ${list(pickedLabels)}`];
   }
   return pickedLabels.map(label => {
     if (name && pickedLabels.length === 1) return name;

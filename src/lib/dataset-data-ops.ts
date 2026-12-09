@@ -308,6 +308,8 @@ export type CreateVariablesOperation =
   | 'count_selected'
   | 'one_of'
   | 'combinations'
+  | 'combine_mentions'
+  | 'chaid_combine'
   | 'rebase_to_net'
   | 'date_period'
   | 'date_contrast'

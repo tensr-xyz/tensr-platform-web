@@ -44,6 +44,8 @@ describe('tool list', () => {
         'count_selected',
         'one_of',
         'combinations',
+        'combine_mentions',
+        'chaid_combine',
         'rebase_to_net',
         'date_period',
         'date_contrast',
@@ -96,7 +98,17 @@ describe('newVariableProblem', () => {
     ['bottom_k', ['a'], { k: '2.5' }, 'How many answers needs a whole number.'],
     ['one_of', ['a'], {}, 'Pick two or more questions.'],
     ['combinations', ['a'], {}, 'Pick two or more questions.'],
+    ['combine_mentions', ['a'], {}, 'Pick two or more questions.'],
     ['rebase_to_net', ['a'], {}, 'Pick two or more questions.'],
+    ['chaid_combine', [], {}, 'Pick at least one question.'],
+    ['chaid_combine', ['a', 'b'], {}, 'Pick one question whose categories to combine.'],
+    ['chaid_combine', ['a'], {}, 'Pick a second question to base the combining on.'],
+    [
+      'chaid_combine',
+      ['a'],
+      { basedOn: 'a' },
+      'The second question must be different from the first.',
+    ],
     ['date_contrast', ['d'], {}, 'Give two date ranges to compare.'],
     [
       'date_contrast',
@@ -139,6 +151,8 @@ describe('newVariableProblem', () => {
     ['top_k', ['a', 'b'], { k: '3' }],
     ['count_selected', ['a'], {}],
     ['rebase_to_net', ['a', 'b'], {}],
+    ['combine_mentions', ['a', 'b'], {}],
+    ['chaid_combine', ['a'], { basedOn: 'b' }],
     ['date_shift', ['d'], { timezone: 'Europe/London' }],
     [
       'date_contrast',
@@ -181,6 +195,18 @@ describe('newVariableRequest', () => {
       operation: 'bottom_k',
       columns: ['a'],
       k: 3,
+    });
+    expect(
+      newVariableRequest('chaid_combine', ['age'], opts({ basedOn: 'sat', chaidMode: 'adjacent' }))
+    ).toEqual({
+      operation: 'chaid_combine',
+      columns: ['age'],
+      based_on: 'sat',
+      mode: 'adjacent',
+    });
+    expect(newVariableRequest('combine_mentions', ['first', 'other'], opts())).toEqual({
+      operation: 'combine_mentions',
+      columns: ['first', 'other'],
     });
   });
 
@@ -269,6 +295,12 @@ describe('previewLabels', () => {
     ]);
     expect(previewLabels('combinations', ['A', 'B', 'C', 'D'], opts())).toEqual([
       'Combinations of 4 questions',
+    ]);
+    expect(previewLabels('combine_mentions', ['First brand', 'Other brands'], opts())).toEqual([
+      'Mentions from First brand, Other brands',
+    ]);
+    expect(previewLabels('chaid_combine', ['Age band'], opts({ basedOn: 'sat' }))).toEqual([
+      'Age band (combined by pattern)',
     ]);
     expect(previewLabels('first_value', ['A', 'B'], opts({ name: 'First brand' }))).toEqual([
       'First brand',
