@@ -393,6 +393,26 @@ export function chatTurnChangesFromToolResults(
         ? entry.result
         : ({} as Record<string, unknown>);
     if (result.ok === false || result.refused === true) continue;
+    // A timed-out / failed step must never read as "N changes · saved as a new version"
+    // even when a partial payload still carries lineage ids (TEN-98 C1).
+    const failureText = [
+      result.error,
+      result.message,
+      result.answer_markdown,
+      entryRecord.answer_markdown,
+      entryRecord.error,
+    ]
+      .map(value => String(value || '').toLowerCase())
+      .join(' ');
+    if (
+      failureText.includes('ran out of time') ||
+      failureText.includes('timed out') ||
+      failureText.includes('task timed out') ||
+      failureText.includes('nothing was saved') ||
+      failureText.includes('weights were not saved')
+    ) {
+      continue;
+    }
     // Slim stream payloads put ids on the entry; full results keep them nested.
     const nested =
       result.derived && typeof result.derived === 'object'
