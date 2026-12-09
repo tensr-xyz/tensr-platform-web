@@ -668,7 +668,7 @@ export const DriversDialog = ({ children }: { children: ReactNode }) => (
         key: 'stacked_brands',
         label: 'Stacked brands (optional JSON)',
         json: true,
-        hint: '[{"brand":"Brew & Co","outcome":"sat_a","drivers":["trust_a","value_a"]}, …] — same driver order = same attribute',
+        hint: '[{"brand":"Brand A","outcome":"sat_a","drivers":["trust_a","value_a"]}, …] — same driver order = same attribute',
       },
     ]}
   >
