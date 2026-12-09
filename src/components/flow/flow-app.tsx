@@ -163,6 +163,8 @@ import { InterviewsScreen } from '@/components/flow/interviews-screen';
 import { FlowNotebook } from '@/components/flow/notebook-panel';
 import { AnovaModal } from '@/components/flow/anova-modal';
 import { MergeSmallAnswersDialog } from '@/components/flow/merge-small-answers-dialog';
+import { BackCodeDialog } from '@/components/flow/back-code-dialog';
+import { TranslateOpenEndDialog } from '@/components/flow/translate-open-end-dialog';
 import {
   columnOrderAfterDrag,
   hideQuestionsBody,
@@ -4283,6 +4285,11 @@ function ResponsesScreen({
     field: string;
     label: string;
   } | null>(null);
+  const [backCode, setBackCode] = useState<{ field: string } | null>(null);
+  const [translateOpenEnd, setTranslateOpenEnd] = useState<{
+    field: string;
+    label: string;
+  } | null>(null);
   const [dataChecksOpen, setDataChecksOpen] = useState(false);
   const [newVariableOpen, setNewVariableOpen] = useState(false);
   const [columnCounts, setColumnCounts] = useState<Record<string, FileWideColumnPage>>({});
@@ -5652,6 +5659,30 @@ function ResponsesScreen({
                   </Button>
                   <Button
                     type="button"
+                    data-testid="column-menu-back-code"
+                    onClick={() => {
+                      const field = colMenu.field;
+                      setColMenu(null);
+                      setBackCode({ field });
+                    }}
+                  >
+                    Back-code Other answers
+                  </Button>
+                  <Button
+                    type="button"
+                    data-testid="column-menu-translate"
+                    onClick={() => {
+                      const field = colMenu.field;
+                      const label =
+                        columnMeta(colMenu.name)?.label || columnMeta(field)?.label || colMenu.name;
+                      setColMenu(null);
+                      setTranslateOpenEnd({ field, label: String(label || field) });
+                    }}
+                  >
+                    Translate open ends
+                  </Button>
+                  <Button
+                    type="button"
                     onClick={() => {
                       const target = window.prompt('New column name') || '';
                       const expr = window.prompt('Expression, such as this column >= 1') || '';
@@ -6109,6 +6140,37 @@ function ResponsesScreen({
             const previousId = datasetId || '';
             setMergeSmall(null);
             adoptVersion(previousId, nextId, 'Merged small answers into a new version.');
+          }}
+        />
+      ) : null}
+      {backCode ? (
+        <BackCodeDialog
+          datasetId={datasetId}
+          column={backCode.field}
+          open
+          onOpenChange={open => {
+            if (!open) setBackCode(null);
+          }}
+          onApplied={nextId => {
+            const previousId = datasetId || '';
+            setBackCode(null);
+            adoptVersion(previousId, nextId, 'Back-coded Other answers into a new version.');
+          }}
+        />
+      ) : null}
+      {translateOpenEnd ? (
+        <TranslateOpenEndDialog
+          datasetId={datasetId}
+          textColumn={translateOpenEnd.field}
+          questionLabel={translateOpenEnd.label}
+          open
+          onOpenChange={open => {
+            if (!open) setTranslateOpenEnd(null);
+          }}
+          onApplied={nextId => {
+            const previousId = datasetId || '';
+            setTranslateOpenEnd(null);
+            adoptVersion(previousId, nextId, 'Translated open ends into a new version.');
           }}
         />
       ) : null}

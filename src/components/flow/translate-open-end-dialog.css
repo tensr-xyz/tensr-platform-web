@@ -1,0 +1,95 @@
+.translate-oe-dialog {
+  max-width: 560px;
+  gap: 14px;
+}
+
+.translate-oe-eyebrow {
+  margin: 0;
+  font-size: 12px;
+  color: var(--flow-muted, #6a6b66);
+}
+
+.translate-oe-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.translate-oe-question {
+  margin: 0;
+  color: var(--flow-muted, #6a6b66);
+  font-size: 13px;
+}
+
+.translate-oe-section {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--flow-muted, #6a6b66);
+}
+
+.translate-oe-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 360px;
+  overflow: auto;
+}
+
+.translate-oe-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #f6f6f3;
+}
+
+.translate-oe-original {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.translate-oe-translation {
+  margin: 0;
+  font-size: 13px;
+  color: #1b1c1a;
+}
+
+.translate-oe-lang {
+  margin: 0;
+  font-size: 12px;
+  color: var(--flow-muted, #6a6b66);
+}
+
+.translate-oe-note,
+.translate-oe-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--flow-muted, #6a6b66);
+}
+
+.translate-oe-error {
+  margin: 0;
+  color: #a15c12;
+  font-size: 13px;
+}
+
+.translate-oe-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.translate-oe-primary {
+  background: #1b1c1a;
+  color: #fff;
+}
+
+.translate-oe-primary:disabled {
+  opacity: 0.45;
+}

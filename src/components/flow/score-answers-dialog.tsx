@@ -35,6 +35,7 @@ export function ScoreAnswersDialog({
   datasetId,
   textColumns,
   weightColumns,
+  contextColumns,
   initialColumn,
   open,
   onOpenChange,
@@ -43,6 +44,7 @@ export function ScoreAnswersDialog({
   datasetId?: string;
   textColumns: { value: string; label: string }[];
   weightColumns: { value: string; label: string }[];
+  contextColumns?: { value: string; label: string }[];
   initialColumn?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -54,6 +56,7 @@ export function ScoreAnswersDialog({
   const [name, setName] = useState('');
   const [labelsText, setLabelsText] = useState('');
   const [weight, setWeight] = useState('');
+  const [context, setContext] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -81,6 +84,7 @@ export function ScoreAnswersDialog({
                 labelsText,
                 name,
                 weightColumn: weight,
+                contextColumn: context,
                 jobId,
               })
             ),
@@ -194,6 +198,18 @@ export function ScoreAnswersDialog({
                 </label>
               </>
             ) : null}
+            <label className="score-answers-field">
+              <span>Classify using another variable</span>
+              <ChoiceSelect
+                className="flow-input"
+                aria-label="Classify using another variable"
+                value={context}
+                disabled={busy}
+                onValueChange={setContext}
+                options={[{ value: '', label: 'None' }, ...(contextColumns || weightColumns)]}
+              />
+              <small>The model sees that variable&apos;s value with each answer.</small>
+            </label>
             <label className="score-answers-field">
               <span>Weight shares by</span>
               <ChoiceSelect
