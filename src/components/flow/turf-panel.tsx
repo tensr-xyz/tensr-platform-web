@@ -13,6 +13,12 @@ export type TurfStep = {
   addedText: string;
 };
 
+export type TurfUpsetRow = {
+  rank: string;
+  reachText: string;
+  membership: { label: string; present: boolean }[];
+};
+
 export type TurfPanelData = {
   items: string[];
   reachText: string;
@@ -23,10 +29,21 @@ export type TurfPanelData = {
   itemNoun: string;
   size: number;
   steps: TurfStep[];
+  /** Waterfall chart steps (same figures as Incremental / Waterfall tables). */
+  waterfall: TurfStep[];
+  /** Upset-style portfolio membership matrix. */
+  upset: TurfUpsetRow[];
+  upsetLabels: string[];
 };
 
 /** Tables the panel already shows; they stay in Excel and Add to Report. */
-export const TURF_PANEL_TABLES = ['Reach and frequency', 'Selected items', 'Incremental reach'];
+export const TURF_PANEL_TABLES = [
+  'Reach and frequency',
+  'Selected items',
+  'Incremental reach',
+  'Waterfall',
+  'Upset',
+];
 
 const ITEM_NOUNS = new Set(['brand', 'title', 'product', 'item']);
 
@@ -84,13 +101,13 @@ export function turfPanelFromTables(tables: RunTable[]): TurfPanelData | null {
   const size = Number.isFinite(sizeText) && sizeText > 0 ? sizeText : items.length;
 
   const steps: TurfStep[] = [];
-  const incremental = find(tables, 'Incremental reach');
-  if (incremental) {
-    const item = column(incremental, 'Item added');
-    const reach = column(incremental, 'Reach');
-    const added = column(incremental, 'Incremental');
+  const waterfallSource = find(tables, 'Waterfall') || find(tables, 'Incremental reach');
+  if (waterfallSource) {
+    const item = column(waterfallSource, 'Item added');
+    const reach = column(waterfallSource, 'Reach');
+    const added = column(waterfallSource, 'Incremental');
     if (item >= 0 && reach >= 0 && added >= 0) {
-      for (const row of incremental.rows) {
+      for (const row of waterfallSource.rows) {
         const reachValue = percentOf(row[reach]);
         const addedValue = percentOf(row[added]);
         if (reachValue === null || addedValue === null) continue;
@@ -104,7 +121,42 @@ export function turfPanelFromTables(tables: RunTable[]): TurfPanelData | null {
       }
     }
   }
-  return { items, reachText, frequencyText, frequencySentence, itemNoun, size, steps };
+  const upset: TurfUpsetRow[] = [];
+  const upsetLabels: string[] = [];
+  const upsetTable = find(tables, 'Upset');
+  if (upsetTable) {
+    const rankIdx = column(upsetTable, 'Rank');
+    const reachIdx = column(upsetTable, 'Reach');
+    const skip = new Set(
+      ['rank', 'reach', 'mean frequency', 'frequency', 'items'].map(s => s.toLowerCase())
+    );
+    const memberIdx = upsetTable.columns
+      .map((name, index) => ({ name, index }))
+      .filter(col => !skip.has(col.name.trim().toLowerCase()));
+    for (const col of memberIdx) upsetLabels.push(col.name);
+    for (const row of upsetTable.rows) {
+      upset.push({
+        rank: rankIdx >= 0 ? String(row[rankIdx] ?? '').trim() : '',
+        reachText: reachIdx >= 0 ? String(row[reachIdx] ?? '').trim() : '',
+        membership: memberIdx.map(col => ({
+          label: col.name,
+          present: String(row[col.index] ?? '').trim().length > 0,
+        })),
+      });
+    }
+  }
+  return {
+    items,
+    reachText,
+    frequencyText,
+    frequencySentence,
+    itemNoun,
+    size,
+    steps,
+    waterfall: steps,
+    upset,
+    upsetLabels,
+  };
 }
 
 const clamp = (value: number) => Math.max(0, Math.min(100, value));
@@ -142,11 +194,11 @@ export function TurfPanel({ panel }: { panel: TurfPanelData }) {
           </p>
         ) : null}
       </section>
-      {panel.steps.length ? (
-        <section className="turf-card turf-card-wide">
-          <h3 className="turf-card-title">Reach added by each {noun}</h3>
+      {panel.waterfall.length || panel.steps.length ? (
+        <section className="turf-card turf-card-wide" data-testid="turf-waterfall">
+          <h3 className="turf-card-title">Waterfall · reach added by each {noun}</h3>
           <ol className="turf-steps">
-            {panel.steps.map((step, index) => (
+            {(panel.waterfall.length ? panel.waterfall : panel.steps).map((step, index) => (
               <li key={`${step.label}-${index}`} className="turf-step">
                 <span className="turf-step-label">
                   {index + 1} · {step.label}
@@ -168,6 +220,35 @@ export function TurfPanel({ panel }: { panel: TurfPanelData }) {
           <p className="turf-note">
             Each bar is the reach after that {noun} is added, in the order the search picked them.
           </p>
+        </section>
+      ) : null}
+      {panel.upset.length ? (
+        <section className="turf-card turf-card-wide" data-testid="turf-upset">
+          <h3 className="turf-card-title">Upset · portfolios compared</h3>
+          <div className="turf-upset-scroll">
+            <table className="turf-upset-table">
+              <thead>
+                <tr>
+                  <th>Rank</th>
+                  <th>Reach</th>
+                  {panel.upsetLabels.map(label => (
+                    <th key={label}>{label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {panel.upset.map(row => (
+                  <tr key={`${row.rank}-${row.reachText}`}>
+                    <td>{row.rank}</td>
+                    <td>{row.reachText}</td>
+                    {row.membership.map(cell => (
+                      <td key={cell.label}>{cell.present ? '●' : ''}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
       ) : null}
     </div>

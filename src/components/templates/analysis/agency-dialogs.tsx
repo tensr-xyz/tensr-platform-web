@@ -587,9 +587,18 @@ export const TurfDialog = ({ children }: { children: ReactNode }) => (
     fields={[
       { key: 'items', label: 'Items', multi: true },
       { key: 'k', label: 'Portfolio size', numeric: true },
+      { key: 'k_min', label: 'Minimum portfolio size', numeric: true },
       { key: 'k_max', label: 'Maximum portfolio size', numeric: true },
       { key: 'forced_items', label: 'Must include', multi: true },
       { key: 'banned_items', label: 'Must exclude', multi: true },
+      {
+        key: 'method',
+        label: 'Search',
+        choices: [
+          { value: 'exhaustive', label: 'Exhaustive', hint: 'Try every combination' },
+          { value: 'greedy', label: 'Greedy', hint: 'Faster stepwise search' },
+        ],
+      },
     ]}
   >
     {children}
@@ -853,4 +862,40 @@ export function MaxDiffDialog({ children }: { children: ReactNode }) {
 
 export function ConjointDialog({ children }: { children: ReactNode }) {
   return <ChoiceModellingDialog mode="cbc">{children}</ChoiceModellingDialog>;
+}
+
+export function ConvertAlchemerChoiceDialog({ children }: { children: ReactNode }) {
+  const { datasetId } = useWorkspaceColumns();
+  const [csvText, setCsvText] = useState('');
+  return (
+    <AgencyDialog
+      title="Convert Alchemer choice data"
+      trigger={children}
+      onRun={async () => {
+        if (!datasetId) throw new Error(WORKSPACE_DATASET_REQUIRED);
+        const parameters = csvText.trim() ? { csv_text: csvText } : {};
+        const payload = await apiClient.datasets.analyze.run(
+          datasetId,
+          'convert_alchemer_choice',
+          parameters
+        );
+        return techniqueRun(payload, { op: 'convert_alchemer_choice', parameters });
+      }}
+    >
+      <div className="space-y-3 text-sm">
+        <p className="text-muted-foreground">
+          Uses the active dataset when it is an Alchemer MaxDiff or Conjoint export (Response ID
+          plus Combination/Best/Worst, or Set Number/Card Number/Score). You can also paste the CSV
+          below.
+        </p>
+        <Label>Paste Alchemer CSV (optional)</Label>
+        <Textarea
+          value={csvText}
+          onChange={e => setCsvText(e.target.value)}
+          placeholder="Response ID,Combination,Attribute 1,…"
+          className="min-h-28 font-mono text-xs"
+        />
+      </div>
+    </AgencyDialog>
+  );
 }

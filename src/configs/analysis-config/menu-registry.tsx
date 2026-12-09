@@ -76,6 +76,7 @@ import {
   OpenTextCodingDialog,
   ShareOfWalletDialog,
   TurfDialog,
+  ConvertAlchemerChoiceDialog,
   VanWestendorpDialog,
 } from '@/components/templates/analysis/agency-dialogs';
 import {
@@ -124,6 +125,7 @@ const DIALOG_MENU: Record<string, AnalysisComponent> = {
   MaxDiff: ({ children }) => (
     <ChoiceModellingDialog mode="maxdiff">{children}</ChoiceModellingDialog>
   ),
+  'Convert Alchemer choice data': ConvertAlchemerChoiceDialog,
   'Banner Book': BannerBookDialog,
   'Rake Weights': RakeWeightsDialog,
   'Cell weighting': CellWeightsDialog,

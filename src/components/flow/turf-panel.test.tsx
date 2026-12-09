@@ -125,6 +125,43 @@ describe('turfPanelFromTables', () => {
     expect(panel?.items).toEqual(input.steps.map(step => step[0]));
     expect(panel?.steps.map(step => step.label)).toEqual(input.steps.map(step => step[0]));
     expect(panel?.steps.map(step => step.reachText)).toEqual(input.steps.map(step => step[1]));
+    expect(panel?.waterfall.map(step => step.label)).toEqual(input.steps.map(step => step[0]));
+  });
+
+  it('prefers the Waterfall table and reads Upset membership', () => {
+    const base = tables({
+      reach: '80.0%',
+      frequency: '1.100',
+      size: 2,
+      itemNoun: 'brand',
+      steps: [
+        ['Alpha', '50.0%', '50.0%'],
+        ['Beta', '80.0%', '30.0%'],
+      ],
+    });
+    const withCharts: RunTable[] = [
+      ...base.filter(table => table.title !== 'Incremental reach'),
+      {
+        title: 'Waterfall',
+        columns: ['Step', 'Item added', 'Reach', 'Incremental'],
+        rows: [
+          ['1', 'Alpha', '50.0%', '50.0%'],
+          ['2', 'Beta', '80.0%', '30.0%'],
+        ],
+      },
+      {
+        title: 'Upset',
+        columns: ['Rank', 'Reach', 'Mean frequency', 'Alpha', 'Beta', 'Gamma'],
+        rows: [
+          ['1', '80.0%', '1.100', '●', '●', ''],
+          ['2', '70.0%', '0.900', '●', '', '●'],
+        ],
+      },
+    ];
+    const panel = turfPanelFromTables(withCharts);
+    expect(panel?.waterfall.map(s => s.label)).toEqual(['Alpha', 'Beta']);
+    expect(panel?.upsetLabels).toEqual(['Alpha', 'Beta', 'Gamma']);
+    expect(panel?.upset[0]?.membership.map(m => m.present)).toEqual([true, true, false]);
   });
 
   it('defaults the noun to item when the API omits it', () => {
@@ -186,7 +223,7 @@ describe('AnalysisResult with a TURF run', () => {
     render(<AnalysisResult tables={tables({ ...input, runners: true })} />);
     const panel = screen.getByTestId('turf-panel');
     expect(panel).toHaveTextContent(`Best ${input.size}-${input.itemNoun} portfolio`);
-    expect(panel).toHaveTextContent(`Reach added by each ${input.itemNoun}`);
+    expect(panel).toHaveTextContent(`Waterfall · reach added by each ${input.itemNoun}`);
     expect(panel).toHaveTextContent(input.reach);
     expect(panel).toHaveTextContent(input.frequencySentence!);
     // Hardcoded media "title" only when the noun really is title.

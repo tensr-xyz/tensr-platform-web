@@ -8,3 +8,28 @@
   line-height: 1.35;
   text-wrap: pretty;
 }
+
+/* TEN-167 C7: upset portfolio membership matrix. */
+.turf-upset-scroll {
+  overflow-x: auto;
+  margin-top: 0.5rem;
+}
+
+.turf-upset-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+
+.turf-upset-table th,
+.turf-upset-table td {
+  padding: 0.35rem 0.5rem;
+  text-align: left;
+  border-bottom: 1px solid var(--color-line, #e7e6e1);
+  white-space: nowrap;
+}
+
+.turf-upset-table th:nth-child(n + 3),
+.turf-upset-table td:nth-child(n + 3) {
+  text-align: center;
+}

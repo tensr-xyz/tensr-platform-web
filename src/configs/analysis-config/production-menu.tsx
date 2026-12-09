@@ -142,6 +142,7 @@ export const PRODUCTION_MENU_ITEMS: MenuItems = {
         'MaxDiff',
         'Conjoint',
         'Conjoint individual utilities',
+        'Convert Alchemer choice data',
       ],
       'Survey techniques': [
         'Full survey analysis',

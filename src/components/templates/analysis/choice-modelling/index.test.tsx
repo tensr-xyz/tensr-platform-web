@@ -109,6 +109,28 @@ describe('choice modelling dialog', () => {
     expect(body.weight_column).toBe('weight');
   });
 
+  it('offers every CBC design algorithm and partial-profile size on Design', () => {
+    const fs = require('node:fs') as typeof import('node:fs');
+    const path = require('node:path') as typeof import('node:path');
+    const source = fs.readFileSync(path.join(__dirname, 'index.tsx'), 'utf8');
+    expect(source).toContain('balanced_overlap');
+    expect(source).toContain('shortcut');
+    expect(source).toContain('orthogonal');
+    expect(source).toContain('random');
+    expect(source).toContain('attributes_per_task');
+    expect(source).toContain('Attributes per task (partial profile)');
+
+    render(
+      <ChoiceModellingDialog mode="cbc">
+        <button type="button">Open Conjoint</button>
+      </ChoiceModellingDialog>
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Open Conjoint' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Design$/ }));
+    expect(screen.getByText(/Attributes per task \(partial profile\)/i)).toBeInTheDocument();
+    expect(screen.getByText('Balanced overlap')).toBeInTheDocument();
+  });
+
   it.each(['maxdiff', 'cbc'] as const)(
     'keeps save as variables out of the %s dialog until individual utilities are chosen',
     mode => {

@@ -94,6 +94,7 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
   const [tasks, setTasks] = useState('8');
   const [alts, setAlts] = useState(mode === 'maxdiff' ? '4' : '3');
   const [versions, setVersions] = useState('1');
+  const [attrsPerTask, setAttrsPerTask] = useState('');
   const [noneOption, setNoneOption] = useState(false);
   const [designNote, setDesignNote] = useState('');
   const [csv, setCsv] = useState('');
@@ -138,21 +139,24 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
   const runDesign = async () => {
     if (!datasetId) throw new Error(WORKSPACE_DATASET_REQUIRED);
     if (mode === 'cbc') {
+      const attrList = attributes
+        .filter(item => item.name.trim())
+        .map(item => ({
+          name: item.name.trim(),
+          levels: item.levels
+            .split(',')
+            .map(level => level.trim())
+            .filter(Boolean),
+        }));
+      const perTask = Number(attrsPerTask);
       const payload = await apiClient.datasets.analyze.run(datasetId, 'cbc_design', {
-        attributes: attributes
-          .filter(item => item.name.trim())
-          .map(item => ({
-            name: item.name.trim(),
-            levels: item.levels
-              .split(',')
-              .map(level => level.trim())
-              .filter(Boolean),
-          })),
+        attributes: attrList,
         method,
         n_tasks: Number(tasks),
         n_alternatives: Number(alts),
         n_versions: Number(versions),
         none_option: noneOption,
+        ...(Number.isFinite(perTask) && perTask >= 1 ? { attributes_per_task: perTask } : {}),
         prohibited: prohibited
           .split('\n')
           .map(line => line.trim())
@@ -171,13 +175,24 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
         qualtrics_csv?: string;
         d_efficiency?: number;
         d_efficiency_note?: string;
+        method?: string;
+        attributes_per_task?: number;
+        partial_profile?: boolean;
       };
       setCsv(raw.csv || '');
       setQualtrics(raw.qualtrics_csv || '');
+      const methodNote = raw.method ? `Method ${String(raw.method).replace(/_/g, ' ')}. ` : '';
+      const partialNote =
+        raw.partial_profile && raw.attributes_per_task
+          ? `Partial profile: ${raw.attributes_per_task} attributes per task. `
+          : '';
       setDesignNote(
-        raw.d_efficiency == null
-          ? raw.d_efficiency_note || 'D-efficiency was not computed.'
-          : `D-efficiency ${raw.d_efficiency}. ${raw.d_efficiency_note || ''}`
+        `${methodNote}${partialNote}${
+          raw.d_efficiency == null
+            ? raw.d_efficiency_note ||
+              'Balances and overlaps, Numeric design, and Parameter standard errors are in the output.'
+            : `D-efficiency ${raw.d_efficiency}. ${raw.d_efficiency_note || ''}`
+        }`
       );
       openAnalysisResultTab({
         op: 'cbc_design',
@@ -524,9 +539,22 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="balanced_overlap">Balanced overlap</SelectItem>
+                    <SelectItem value="shortcut">Shortcut</SelectItem>
+                    <SelectItem value="orthogonal">Orthogonal</SelectItem>
                     <SelectItem value="random">Random</SelectItem>
                   </SelectContent>
                 </Select>
+                <Label>
+                  Attributes per task (partial profile)
+                  <Input
+                    className="mt-1"
+                    type="number"
+                    min={1}
+                    placeholder="Leave blank for full profile"
+                    value={attrsPerTask}
+                    onChange={event => setAttrsPerTask(event.target.value)}
+                  />
+                </Label>
                 <label className="flex items-center gap-2">
                   <Checkbox
                     checked={noneOption}
