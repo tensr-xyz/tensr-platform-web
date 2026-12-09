@@ -187,7 +187,7 @@ export async function requestSurveyConnector(
   token: string,
   platform: string,
   note = ''
-): Promise<{ message?: string }> {
+): Promise<{ message?: string; email_to?: string }> {
   const response = await fetch(tensrApiUrl('/datasets/connectors/request'), {
     method: 'POST',
     headers: orgHeaders(token),
@@ -195,7 +195,62 @@ export async function requestSurveyConnector(
   });
   if (handleUnauthorizedResponse(response)) throw new Error('Sign in again.');
   if (!response.ok) throw new Error(await readError(response));
-  return (await response.json()) as { message?: string };
+  return (await response.json()) as { message?: string; email_to?: string };
+}
+
+export type SavedConnectorCredential = {
+  platform: string;
+  label?: string;
+  has_secrets?: boolean;
+  saved_at?: string;
+  brand_host?: string;
+  host?: string;
+  region?: string;
+  base_url?: string;
+};
+
+export async function fetchSavedConnectorCredentials(
+  token: string
+): Promise<SavedConnectorCredential[]> {
+  const response = await fetch(tensrApiUrl('/datasets/connectors/credentials'), {
+    headers: orgHeaders(token),
+  });
+  if (handleUnauthorizedResponse(response)) throw new Error('Sign in again.');
+  if (!response.ok) throw new Error(await readError(response));
+  const body = (await response.json()) as { credentials?: SavedConnectorCredential[] };
+  return body.credentials || [];
+}
+
+export async function saveConnectorCredentials(
+  token: string,
+  platform: string,
+  credentials: Record<string, string>
+): Promise<SavedConnectorCredential> {
+  const response = await fetch(
+    tensrApiUrl(`/datasets/connectors/credentials/${encodeURIComponent(platform)}`),
+    {
+      method: 'PUT',
+      headers: orgHeaders(token),
+      body: JSON.stringify({ credentials: trimmed(credentials) }),
+    }
+  );
+  if (handleUnauthorizedResponse(response)) throw new Error('Sign in again.');
+  if (!response.ok) throw new Error(await readError(response));
+  const body = (await response.json()) as { credential?: SavedConnectorCredential };
+  if (!body.credential) throw new Error('The login was not saved.');
+  return body.credential;
+}
+
+export async function removeConnectorCredentials(token: string, platform: string): Promise<void> {
+  const response = await fetch(
+    tensrApiUrl(`/datasets/connectors/credentials/${encodeURIComponent(platform)}`),
+    {
+      method: 'DELETE',
+      headers: orgHeaders(token),
+    }
+  );
+  if (handleUnauthorizedResponse(response)) throw new Error('Sign in again.');
+  if (!response.ok) throw new Error(await readError(response));
 }
 
 function trimmed(values: Record<string, string>): Record<string, string> {

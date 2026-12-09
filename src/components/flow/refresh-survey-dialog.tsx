@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -13,8 +13,10 @@ import { Input } from '@/components/ui/input';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
 import {
   FALLBACK_CONNECTORS,
+  fetchSavedConnectorCredentials,
   missingConnectorFields,
   refreshConnectorDataset,
+  removeConnectorCredentials,
   type PlatformPullResult,
   type SurveyConnector,
 } from '@/lib/survey-connectors';
@@ -46,6 +48,24 @@ export function RefreshSurveyDialog({
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [hasSaved, setHasSaved] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const token = getStytchBearerForTensrApi();
+    if (!token) return;
+    let cancelled = false;
+    void fetchSavedConnectorCredentials(token)
+      .then(rows => {
+        if (!cancelled) setHasSaved(rows.some(row => row.platform === platformId));
+      })
+      .catch(() => {
+        if (!cancelled) setHasSaved(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, platformId]);
 
   const close = (next: boolean) => {
     onOpenChange(next);
@@ -62,10 +82,14 @@ export function RefreshSurveyDialog({
       setError('Sign in again to refresh this file.');
       return;
     }
-    const missing = missingConnectorFields(connector, values);
-    if (missing.length) {
-      setError(`Enter the ${missing.map(field => field.label.toLowerCase()).join(' and ')} first.`);
-      return;
+    if (!hasSaved) {
+      const missing = missingConnectorFields(connector, values);
+      if (missing.length) {
+        setError(
+          `Enter the ${missing.map(field => field.label.toLowerCase()).join(' and ')} first.`
+        );
+        return;
+      }
     }
     setBusy(true);
     setError('');
@@ -80,6 +104,24 @@ export function RefreshSurveyDialog({
     }
   };
 
+  const removeSaved = async () => {
+    const token = getStytchBearerForTensrApi();
+    if (!token) {
+      setError('Sign in again to remove a login.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      await removeConnectorCredentials(token, platformId);
+      setHasSaved(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The login was not removed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <Dialog open={open} onOpenChange={close}>
       <DialogContent className="sources-connect-dialog">
@@ -87,26 +129,46 @@ export function RefreshSurveyDialog({
           <DialogTitle>Refresh {surveyLabel}</DialogTitle>
           <DialogDescription>
             Pulls the latest responses into a new version. Your tables, coding and weights stay with
-            the same respondents. Tensr does not keep your login.
+            the same respondents.
+            {hasSaved
+              ? ' Using the encrypted login saved for this workspace.'
+              : ' Enter the login, or save one from Add data first.'}
           </DialogDescription>
         </DialogHeader>
         <div className="sources-connect-fields">
-          {(connector.fields || []).map(field => (
-            <label key={field.key} className="new-project-field">
-              <span>{field.label}</span>
-              <Input
-                type="password"
-                value={values[field.key] || ''}
-                onChange={event => {
-                  const next = event.target.value;
-                  setValues(current => ({ ...current, [field.key]: next }));
-                }}
-                aria-label={`${connector.label} ${field.label}`}
-                placeholder={field.placeholder}
-                autoComplete="off"
-              />
-            </label>
-          ))}
+          {hasSaved ? (
+            <div className="sources-surveys" aria-label="Saved login">
+              <strong>Login saved for this workspace</strong>
+              <span className="flow-muted">Tensr never shows the token again.</span>
+              <div className="flow-row sources-connect-actions">
+                <Button
+                  className="flow-btn"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void removeSaved()}
+                >
+                  Remove
+                </Button>
+              </div>
+            </div>
+          ) : (
+            (connector.fields || []).map(field => (
+              <label key={field.key} className="new-project-field">
+                <span>{field.label}</span>
+                <Input
+                  type="password"
+                  value={values[field.key] || ''}
+                  onChange={event => {
+                    const next = event.target.value;
+                    setValues(current => ({ ...current, [field.key]: next }));
+                  }}
+                  aria-label={`${connector.label} ${field.label}`}
+                  placeholder={field.placeholder}
+                  autoComplete="off"
+                />
+              </label>
+            ))
+          )}
           <div className="flow-row sources-connect-actions">
             <Button className="flow-btn" type="button" onClick={() => close(false)}>
               Cancel
@@ -120,8 +182,8 @@ export function RefreshSurveyDialog({
               {busy ? 'Refreshing…' : 'Refresh'}
             </Button>
           </div>
+          {error ? <p className="flow-error">{error}</p> : null}
         </div>
-        {error ? <p className="flow-error">{error}</p> : null}
       </DialogContent>
     </Dialog>
   );

@@ -66,6 +66,7 @@ import { TabSpecDialog } from '@/components/flow/tab-spec-dialog';
 import type { TabSpecBuildResult } from '@/lib/tab-spec-panel';
 import { ConnectSurveyDialog } from '@/components/flow/connect-survey-dialog';
 import { RefreshSurveyDialog } from '@/components/flow/refresh-survey-dialog';
+import { SavedConnectorLogins } from '@/components/flow/saved-connector-logins';
 import { TeamFilesPanel } from '@/components/flow/team-files-panel';
 import { connectorLabel } from '@/lib/survey-connectors';
 import { refreshLinkedDataset } from '@/lib/data-import';
@@ -307,14 +308,8 @@ export function resolveStackedSource(
   return { file: null, note: 'Used in a stacked file · not on this project' };
 }
 
-/** Platforms with a live pull, in the order the chips show them. */
-export const SURVEY_PLATFORM_CHIPS = [
-  'qualtrics',
-  'surveymonkey',
-  'forsta',
-  'alchemer',
-  'unicom',
-] as const;
+/** Platforms with a live pull, in the order the chips show them (Paper 10c). */
+export const SURVEY_PLATFORM_CHIPS = ['qualtrics', 'surveymonkey', 'forsta', 'alchemer'] as const;
 
 /** Refresh builds on the newest version of an upload, so coding made since stays in the new one. */
 export function refreshTarget(files: SourceFile[], root: SourceFile): SourceFile {
@@ -336,8 +331,16 @@ export function sourceFileNote(file: SourceFile): string {
   ) {
     return file.lineage_label;
   }
-  const fromOperation = SURVEY_PLATFORM_CHIPS.find(id => file.producing_operation === `${id}_pull`);
-  const platform = connector?.platform || fromOperation;
+  const producing = String(file.producing_operation || '');
+  const fromOperation = producing.endsWith('_pull') ? producing.slice(0, -5) : '';
+  const knownPull = SURVEY_PLATFORM_CHIPS.includes(
+    fromOperation as (typeof SURVEY_PLATFORM_CHIPS)[number]
+  )
+    ? fromOperation
+    : fromOperation === 'unicom'
+      ? fromOperation
+      : '';
+  const platform = connector?.platform || knownPull;
   if (platform) {
     const name = connectorLabel(platform);
     return (
@@ -420,6 +423,7 @@ export function SourcesScreen({
   const [connectOpen, setConnectOpen] = useState(false);
   const [connectMode, setConnectMode] = useState<'platform' | 'request'>('platform');
   const [connectPlatform, setConnectPlatform] = useState('qualtrics');
+  const [savedLoginsKey, setSavedLoginsKey] = useState(0);
   const [refreshing, setRefreshing] = useState<{
     id: string;
     platform: string;
@@ -1230,7 +1234,7 @@ export function SourcesScreen({
 
         {error ? <p className="flow-error">{error}</p> : null}
 
-        <div className="sources-soon-row">
+        <div className="sources-soon-row" aria-label="Survey platform connectors">
           {SURVEY_PLATFORM_CHIPS.map(id => (
             <Button
               key={id}
@@ -1245,12 +1249,6 @@ export function SourcesScreen({
               {connectorLabel(id)}
             </Button>
           ))}
-          <span className="flow-muted">Coming soon</span>
-          {['Prolific fielding', 'UNICOM Intelligence', 'Dynata'].map(label => (
-            <span key={label} className="sources-soon-chip" data-soon>
-              {label}
-            </span>
-          ))}
           <Button
             type="button"
             className="sources-soon-more"
@@ -1259,12 +1257,17 @@ export function SourcesScreen({
               setConnectOpen(true);
             }}
           >
-            Request another connector →
+            Ask for another connector →
           </Button>
           <Link className="sources-soon-more" href="/flow/plugins">
             More in Plugins →
           </Link>
         </div>
+
+        <SavedConnectorLogins
+          refreshKey={savedLoginsKey}
+          onChanged={() => setSavedLoginsKey(key => key + 1)}
+        />
       </div>
 
       <ConnectSurveyDialog
@@ -1280,6 +1283,7 @@ export function SourcesScreen({
             setProposal({ id: result.dataset_id, prep: result.prep as PrepProposal });
           }
           await moveDatasetToProject(projectId, result.dataset_id);
+          setSavedLoginsKey(key => key + 1);
           onChanged();
         }}
       />
