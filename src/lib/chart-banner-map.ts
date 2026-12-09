@@ -37,67 +37,70 @@ export type MapRegionPath = {
   d: string;
 };
 
-/** Stylised GB+NI outline — enough for choropleth, not a survey boundary file. */
+/**
+ * Recognisable UK choropleth regions (stylised NUTS1), not a hex / tile cartogram.
+ * Coordinates share one GB+NI viewBox so neighbouring edges meet.
+ */
 export const UK_REGION_PATHS: MapRegionPath[] = [
   {
     id: 'scotland',
     label: 'Scotland',
-    d: 'M118 18 L142 28 L148 48 L132 58 L118 52 L108 36 Z',
+    d: 'M108 8 L128 6 L148 14 L158 28 L152 48 L138 58 L128 52 L118 62 L102 54 L96 36 L100 18 Z',
   },
   {
     id: 'north_east',
     label: 'North East',
-    d: 'M132 58 L148 62 L152 82 L138 96 L124 88 L122 70 Z',
+    d: 'M138 58 L152 48 L160 62 L158 86 L146 98 L132 92 L128 74 Z',
   },
   {
     id: 'north_west',
     label: 'North West',
-    d: 'M98 52 L118 58 L128 78 L112 96 L92 88 L86 68 Z',
+    d: 'M102 54 L118 62 L128 74 L132 92 L118 108 L98 104 L86 88 L88 68 Z',
   },
   {
     id: 'yorkshire',
     label: 'Yorkshire and the Humber',
-    d: 'M118 78 L138 96 L142 118 L122 128 L108 116 L108 94 Z',
+    d: 'M128 74 L146 98 L152 118 L136 128 L118 120 L118 108 L132 92 Z',
   },
   {
     id: 'east_midlands',
     label: 'East Midlands',
-    d: 'M118 116 L138 118 L142 142 L124 154 L110 144 L108 124 Z',
+    d: 'M118 120 L136 128 L142 148 L128 162 L112 154 L108 134 Z',
   },
   {
     id: 'west_midlands',
     label: 'West Midlands',
-    d: 'M86 112 L112 116 L118 140 L98 154 L78 144 L74 122 Z',
+    d: 'M86 112 L108 118 L112 154 L98 168 L78 158 L72 132 Z',
   },
   {
     id: 'east',
     label: 'East of England',
-    d: 'M138 118 L162 112 L172 136 L158 156 L138 152 L132 132 Z',
+    d: 'M142 128 L162 118 L178 132 L176 158 L158 168 L142 162 L136 142 Z',
   },
   {
     id: 'london',
     label: 'London',
-    d: 'M132 156 L148 152 L154 168 L142 178 L128 172 L126 160 Z',
+    d: 'M132 168 L148 164 L154 176 L144 186 L130 182 L128 172 Z',
   },
   {
     id: 'south_east',
     label: 'South East',
-    d: 'M138 168 L162 156 L172 180 L158 204 L136 198 L128 176 Z',
+    d: 'M148 164 L158 168 L176 158 L184 178 L170 202 L148 198 L136 182 L144 186 L154 176 Z',
   },
   {
     id: 'south_west',
     label: 'South West',
-    d: 'M78 154 L110 158 L118 182 L98 204 L68 192 L64 168 Z',
+    d: 'M72 158 L98 168 L112 154 L128 162 L136 182 L118 204 L88 210 L58 192 L62 168 Z',
   },
   {
     id: 'wales',
     label: 'Wales',
-    d: 'M48 108 L74 118 L78 148 L58 162 L38 148 L36 122 Z',
+    d: 'M48 108 L72 118 L78 158 L62 168 L42 156 L36 128 Z',
   },
   {
     id: 'northern_ireland',
     label: 'Northern Ireland',
-    d: 'M28 58 L52 48 L64 72 L56 96 L34 98 L22 78 Z',
+    d: 'M18 52 L42 42 L56 58 L52 86 L30 94 L14 74 Z',
   },
 ];
 
@@ -316,7 +319,11 @@ export function mapFromBannerSeries(
     };
   });
 
-  // Outline every built-in path; unmatched places sit in the custom list.
+  const anyMatched = regions.some(
+    region => (region.region_ids?.length || 0) > 0 || Boolean(region.region_id)
+  );
+  // Outline every built-in path. When at least one place matched geography, drop
+  // unmatched grey tiles so the map reads as UK regions (not an empty tile grid).
   const outline = UK_REGION_PATHS.map(path => {
     const hit = regions.find(region => {
       const ids = region.region_ids?.length
@@ -336,7 +343,7 @@ export function mapFromBannerSeries(
       letter: hit?.letter,
       matched: Boolean(hit),
     };
-  });
+  }).filter(path => !anyMatched || path.matched);
 
   return {
     kind: 'map',
@@ -344,6 +351,7 @@ export function mapFromBannerSeries(
     regions,
     outline,
     format,
+    geography: 'uk',
     min: range.min,
     max: range.max,
     ...(metric ? { focus_label: metric } : {}),

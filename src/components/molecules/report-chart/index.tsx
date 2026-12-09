@@ -669,6 +669,19 @@ function ChartBody({
     }
     const xs = pts.map(p => p.x);
     const ys = pts.map(p => p.y);
+    const wantsPointLabels =
+      chart.kind === 'scatter' &&
+      (chart.label_points === true ||
+        pts.some(p => 'always_label' in p && p.always_label === true));
+    // Extra top pad so always-on bubble/scatter names stay inside the SVG (not under the title).
+    const labelHeadroom = wantsPointLabels ? (baseLayout.density === 'comfortable' ? 20 : 14) : 0;
+    const layout = labelHeadroom
+      ? {
+          ...baseLayout,
+          padT: baseLayout.padT + labelHeadroom,
+          plotH: Math.max(40, baseLayout.plotH - labelHeadroom),
+        }
+      : baseLayout;
     let x0 = Math.min(...xs);
     let x1 = Math.max(...xs);
     let y0 = Math.min(...ys);
@@ -680,7 +693,8 @@ function ChartBody({
       y1 = 1;
     } else {
       const padX = (x1 - x0) * 0.06 || 0.5;
-      const padY = (y1 - y0) * 0.06 || 0.5;
+      // More vertical room when every point is named so top labels are not clipped.
+      const padY = (y1 - y0) * (wantsPointLabels ? 0.16 : 0.06) || 0.5;
       x0 -= padX;
       x1 += padX;
       y0 -= padY;
@@ -690,7 +704,6 @@ function ChartBody({
     const yScale = resolveNumericScale(chart.y_scale, ys);
     const xDates = xs.map(parseAxisDate).filter((d): d is Date => d != null);
     const yDates = ys.map(parseAxisDate).filter((d): d is Date => d != null);
-    const layout = baseLayout;
     const { padL, padT, plotW, plotH } = layout;
     const sx = scaleLinear(x0, x1, padL, padL + plotW);
     const sy = scaleLinear(y0, y1, padT + plotH, padT);
@@ -3172,7 +3185,9 @@ function ChartBody({
     const ys = series.flatMap(item => item.points.map(point => point.y));
     const x0 = xs.length ? Math.min(...xs) : 0;
     const x1 = xs.length ? Math.max(...xs) : 1;
-    const y1 = ys.length ? Math.max(...ys) : 1;
+    const yPeak = ys.length ? Math.max(...ys) : 1;
+    // Headroom above the peak so the curve never kisses the title / plot edge.
+    const y1 = (yPeak || 1) * 1.12;
     const showLegend = chart.show_legend !== false && series.length > 1;
     const legendMax = baseLayout.density === 'comfortable' ? 22 : 14;
     const legendGutter = showLegend

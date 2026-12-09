@@ -26,6 +26,9 @@ describe('server report pins', () => {
         bars: [],
         baseFooter: '',
         op: '',
+        recipeId: '',
+        recipeName: '',
+        recipeVersion: undefined,
       },
     ]);
   });

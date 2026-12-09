@@ -11,6 +11,8 @@ import {
   reportThemeForApi,
   type ReportTheme,
 } from '@/lib/report-theme';
+import { nextFreeFrame } from '@/lib/report-free-frame';
+import { normalizePageSize, type PageAspectId } from '@/lib/report-page-size';
 import { normalizeSlidesChartPalette, normalizeSlidesChartType } from '@/lib/slides-chart-settings';
 import {
   applyTablePresentation,
@@ -28,10 +30,18 @@ import {
 
 export type { TableEdits, TableRule, TableStyle } from '@/lib/table-presentation';
 export { applyTablePresentation } from '@/lib/table-presentation';
+export {
+  normalizePageSize,
+  pageAspectRatio,
+  pageSizeLabel,
+  PAGE_SIZE_OPTIONS,
+  type PageAspectId,
+} from '@/lib/report-page-size';
+export { nextFreeFrame, framesStackExactly } from '@/lib/report-free-frame';
 
 export const PAGE_WIDTH_IN = 13.333;
 export const PAGE_HEIGHT_IN = 7.5;
-export const PAGE_ASPECT = '16:9' as const;
+export const PAGE_ASPECT: PageAspectId = '16:9';
 
 export type ReportObjectKind = 'text' | 'table' | 'chart' | 'image' | 'shape';
 export type ReportShapeType = 'rectangle' | 'ellipse' | 'line' | 'arrow' | 'callout';
@@ -159,7 +169,7 @@ export type PageFooter = {
 export type ReportDocument = {
   pageWidthIn: number;
   pageHeightIn: number;
-  aspect: typeof PAGE_ASPECT;
+  aspect: PageAspectId;
   defaultLabels: DefaultLabels;
   /** Language for every built-in label (NET, Total, Base, statistic names). */
   outputLanguage: string;
@@ -1527,8 +1537,11 @@ function normalizeObject(raw: unknown, layoutId: string): ReportObject | null {
   const imageUrl =
     kind === 'image' ? String(source.image_url || source.imageUrl || '').trim() || null : null;
   const runs = normalizeTextRuns(source.runs || source.text_runs || source.textRuns);
-  let text = String(source.text || '').trim();
-  if (runs.length && !text) text = textFromRuns(runs).trim();
+  // Keep author spaces on every keystroke. Trim only when deciding the field is
+  // empty so a trailing space after a word is not eaten before the next letter
+  // (inspector Content would otherwise glue words: "Top two" → "Toptwo").
+  let text = String(source.text ?? '');
+  if (runs.length && !text.trim()) text = textFromRuns(runs);
   const tableStyle = normalizeTableStyle(source.table_style || source.tableStyle);
   const tableRules = normalizeTableRules(source.table_rules || source.tableRules || source.rules);
   const tableEdits = normalizeTableEdits(source.table_edits || source.tableEdits || source.edits);
@@ -1641,16 +1654,43 @@ export function normalizeReportDocument(raw: unknown): ReportDocument {
   const pageTemplates = (Array.isArray(templatesRaw) ? templatesRaw : [])
     .map(normalizeSavedPageTemplate)
     .filter((item): item is SavedPageTemplate => Boolean(item));
+  const pageSize = normalizePageSize({
+    aspect: source.aspect ?? source.page_aspect ?? source.pageAspect,
+    page_width_in: source.page_width_in ?? source.pageWidthIn,
+    page_height_in: source.page_height_in ?? source.pageHeightIn,
+  });
   return {
-    pageWidthIn: PAGE_WIDTH_IN,
-    pageHeightIn: PAGE_HEIGHT_IN,
-    aspect: PAGE_ASPECT,
+    pageWidthIn: pageSize.pageWidthIn,
+    pageHeightIn: pageSize.pageHeightIn,
+    aspect: pageSize.aspect,
     defaultLabels: normalizeDefaultLabels(source.default_labels || source.defaultLabels),
     outputLanguage: normalizeOutputLanguage(source.output_language ?? source.outputLanguage),
     pageFooter: normalizePageFooter(source.page_footer ?? source.pageFooter),
     theme: normalizeReportTheme(source.theme ?? source.reportTheme ?? source.report_theme),
     pageTemplates,
     pages,
+  };
+}
+
+/** Switch the whole report between widescreen 16:9 and standard 4:3. */
+export function setDocumentPageSize(
+  document: ReportDocument | unknown,
+  aspect: PageAspectId | string
+): ReportDocument {
+  const doc = normalizeReportDocument(document);
+  const pageSize = normalizePageSize(aspect);
+  if (
+    doc.aspect === pageSize.aspect &&
+    doc.pageWidthIn === pageSize.pageWidthIn &&
+    doc.pageHeightIn === pageSize.pageHeightIn
+  ) {
+    return doc;
+  }
+  return {
+    ...doc,
+    aspect: pageSize.aspect,
+    pageWidthIn: pageSize.pageWidthIn,
+    pageHeightIn: pageSize.pageHeightIn,
   };
 }
 
@@ -3007,6 +3047,16 @@ export function liveValueShowsLabel(binding: TextBinding | null | undefined): st
   return `${row} · ${col}`;
 }
 
+/** Hover title on a live number: the source cell (or base / page) in labels, never codes. */
+export function liveValueSourceTooltip(binding: TextBinding | null | undefined): string {
+  if (!binding) return '';
+  if (binding.kind === 'page_number') return 'Page number';
+  if (binding.kind === 'sample_size') return 'Sample size (base)';
+  if (binding.kind === 'commentary') return '';
+  const shown = liveValueShowsLabel(binding);
+  return shown ? `Source cell: ${shown}` : '';
+}
+
 /** Every table object in the report, with the page it sits on (page order). */
 export function listReportTables(document: ReportDocument | unknown): Array<{
   table: ReportObject;
@@ -3056,31 +3106,34 @@ export function nextFreeTextFrame(
   page: ReportPage | null | undefined,
   size: { w: number; h: number } = { w: 0.55, h: 0.16 }
 ): ReportFrame {
-  const w = Math.max(0.12, Math.min(0.9, size.w));
-  const h = Math.max(0.06, Math.min(0.5, size.h));
-  const x = 0.12;
-  let y = 0.22;
-  const objects = (page?.objects || []).filter(obj => !obj.hidden);
-  for (const obj of objects) {
-    const box = obj.frame;
-    // Anything in the upper band (title / subtitle) pushes the new box below it.
-    if (box.y < 0.35 && box.x < x + w && x < box.x + box.w) {
-      y = Math.max(y, box.y + box.h + 0.04);
-    }
+  return nextFreeFrame(page, size, { x: 0.12, y: 0.22 });
+}
+
+/** Insert a chart object (optionally already typed as a data pyramid). */
+export function insertChart(
+  document: ReportDocument | unknown,
+  pageId: string,
+  options?: {
+    tableSpecId?: string | null;
+    runId?: string | null;
+    pinId?: string | null;
+    chartType?: string | null;
+    frame?: Partial<ReportFrame>;
   }
-  // If still overlapping something, nudge down until clear or near the foot.
-  for (let guard = 0; guard < 12; guard++) {
-    const hits = objects.some(
-      obj =>
-        obj.frame.x < x + w - 0.01 &&
-        x < obj.frame.x + obj.frame.w - 0.01 &&
-        obj.frame.y < y + h - 0.01 &&
-        y < obj.frame.y + obj.frame.h - 0.01
-    );
-    if (!hits) break;
-    y = Math.min(0.78, y + 0.06);
-  }
-  return { x, y: Math.min(y, 0.78), w, h };
+): ReportDocument {
+  const doc = normalizeReportDocument(document);
+  const page = doc.pages.find(item => item.id === String(pageId));
+  const size = { w: 0.72, h: 0.52 };
+  const frame =
+    options?.frame || nextFreeFrame(page, size, { x: 0.14, y: 0.24, w: size.w, h: size.h });
+  return insertObject(doc, pageId, {
+    kind: 'chart',
+    table_spec_id: options?.tableSpecId,
+    run_id: options?.runId,
+    pin_id: options?.pinId,
+    chart_type: options?.chartType ?? null,
+    frame,
+  });
 }
 
 /** Plain-language "From" line for the live-value inspector. */

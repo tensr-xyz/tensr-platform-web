@@ -214,7 +214,7 @@ export function recipesUsedLines(used: unknown): string[] {
     const row = item as Record<string, unknown>;
     const name = typeof row.name === 'string' ? row.name.trim() : '';
     if (!name) continue;
-    lines.push(row.role === 'house_style' ? `House style: ${name}` : `Recipe used: ${name}`);
+    lines.push(row.role === 'house_style' ? `House style: ${name}` : `Used recipe: ${name}`);
   }
   return lines;
 }
@@ -247,22 +247,57 @@ function recipeHasWork(recipe: PickableRecipe): boolean {
   );
 }
 
+export type ComposerStarter = {
+  key?: string;
+  name?: string;
+  description?: string;
+  when_to_use?: string;
+};
+
+/** Starter keys appear as ``starter:<key>`` until the team adds them as a saved recipe. */
+export const STARTER_PICK_PREFIX = 'starter:';
+
+export function starterPickId(key: string): string {
+  return `${STARTER_PICK_PREFIX}${key.trim()}`;
+}
+
+export function starterKeyFromPickId(id: string | null | undefined): string | null {
+  const raw = String(id || '').trim();
+  if (!raw.startsWith(STARTER_PICK_PREFIX)) return null;
+  const key = raw.slice(STARTER_PICK_PREFIX.length).trim();
+  return key || null;
+}
+
 /**
  * The recipes listed in the chat box menu. The house style is left out because it applies to
  * every message and is shown as its own pill. A recipe with nothing to follow is left out.
+ * Starters that are not yet saved still appear (id ``starter:<key>``) so the picker lists them.
  */
 export function composerRecipeOptions(
-  recipes: PickableRecipe[] | null | undefined
+  recipes: PickableRecipe[] | null | undefined,
+  starters?: ComposerStarter[] | null
 ): ComposerRecipe[] {
   const out: ComposerRecipe[] = [];
+  const names = new Set<string>();
   for (const recipe of recipes || []) {
     const id = recipe.recipe_id?.trim();
     const name = recipe.name?.trim();
     if (!id || !name || recipe.applies_as_house_style || !recipeHasWork(recipe)) continue;
+    names.add(name.toLowerCase());
     out.push({
       id,
       name,
       hint: recipe.when_to_use?.trim() || recipe.description?.trim() || '',
+    });
+  }
+  for (const starter of starters || []) {
+    const key = starter.key?.trim();
+    const name = starter.name?.trim();
+    if (!key || !name || names.has(name.toLowerCase())) continue;
+    out.push({
+      id: starterPickId(key),
+      name,
+      hint: starter.when_to_use?.trim() || starter.description?.trim() || '',
     });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));

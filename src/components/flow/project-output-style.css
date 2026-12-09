@@ -1,0 +1,31 @@
+/* TEN-251:C1 — Project Settings (Details) Style picker. Keep off flow.css (parallel lanes). */
+
+.project-output-style {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--flow-line, #e7e6e1);
+}
+
+.project-output-style-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.project-output-style-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--flow-ink, #1b1c1a);
+}
+
+.project-output-style-note {
+  font-size: 12px;
+  line-height: 17px;
+  margin: 0;
+}

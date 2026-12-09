@@ -113,7 +113,7 @@ describe('which recipe was used', () => {
         { recipe_id: 'c', name: '  ' },
         null,
       ])
-    ).toEqual(['House style: Agency voice', 'Recipe used: NPS by group']);
+    ).toEqual(['House style: Agency voice', 'Used recipe: NPS by group']);
   });
 
   it('asks the assistant to follow the recipe by its name', () => {
@@ -163,6 +163,36 @@ describe('recipe picker in the chat box', () => {
       { recipe_id: '3', name: 'C', instructions: 'x' },
     ]);
     expect([first.hint, second.hint, third.hint]).toEqual(['Any rating', 'Only a description', '']);
+  });
+
+  it('lists starters that are not yet saved, and skips ones already added by name', () => {
+    const starters = [
+      { key: 'nps', name: 'Net Promoter Score', when_to_use: 'Any 0 to 10 recommend question.' },
+      {
+        key: 'satisfaction_drivers',
+        name: 'Satisfaction drivers',
+        description: 'What moves overall satisfaction.',
+      },
+      { key: 'brand_funnel', name: 'Brand funnel and awareness', description: 'Funnel stages.' },
+    ];
+    const withStarter = composerRecipeOptions(
+      [{ recipe_id: 'saved', name: 'Net Promoter Score', instructions: 'Break by region.' }],
+      starters
+    );
+    expect(withStarter.map(item => item.name)).toEqual([
+      'Brand funnel and awareness',
+      'Net Promoter Score',
+      'Satisfaction drivers',
+    ]);
+    expect(withStarter.find(item => item.name === 'Net Promoter Score')?.id).toBe('saved');
+    expect(withStarter.find(item => item.name === 'Satisfaction drivers')?.id).toBe(
+      'starter:satisfaction_drivers'
+    );
+    expect(composerRecipeOptions([], starters).map(item => item.id)).toEqual([
+      'starter:brand_funnel',
+      'starter:nps',
+      'starter:satisfaction_drivers',
+    ]);
   });
 
   it('names the house style and the picked recipe as sent with the message', () => {

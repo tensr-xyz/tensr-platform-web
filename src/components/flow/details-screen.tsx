@@ -42,6 +42,7 @@ import {
 } from '@/lib/label-workbook';
 import { ProjectAiSettingsPanel } from '@/components/flow/project-ai-settings';
 import { ProjectHighlightPanel } from '@/components/flow/project-highlight';
+import { ProjectOutputStylePanel } from '@/components/flow/project-output-style';
 import { highlightAnswerChoices } from '@/lib/project-highlight';
 import { StudyBrief } from '@/components/flow/study-brief';
 import { isAiEnabled } from '@/lib/ai-controls';
@@ -947,6 +948,7 @@ export function DetailsScreen({
           </div>
         </div>
         <SidePanel id="details" defaultWidth={280} className="details-side">
+          {projectId ? <ProjectOutputStylePanel projectId={projectId} readOnly={asker} /> : null}
           {projectId ? (
             <ProjectHighlightPanel
               projectId={projectId}

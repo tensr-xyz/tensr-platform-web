@@ -52,6 +52,8 @@ import {
   type MentionNotice,
   type MentionPerson,
 } from '@/lib/comment-mentions';
+import { recipeStampFromRun } from '@/lib/live-recipe-pin';
+import './live-recipe-pin.css';
 
 function storedReport(run: Record<string, unknown>): AnalysisReport | null {
   const report = run.report;
@@ -768,9 +770,34 @@ function AddToReport({
   const [deck, setDeck] = useState(true);
   const [topline, setTopline] = useState(true);
   const [keepLive, setKeepLive] = useState(true);
+  const [liveRecipe, setLiveRecipe] = useState<{
+    recipeId: string;
+    recipeName: string;
+    recipeVersion?: number;
+  } | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    void import('@/lib/analysis-runs')
+      .then(({ fetchAnalysisRun }) => fetchAnalysisRun(runId))
+      .then(run => {
+        if (cancelled) return;
+        const stamp = recipeStampFromRun(run);
+        if (stamp) {
+          setLiveRecipe(stamp);
+          setKeepLive(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLiveRecipe(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [runId]);
 
   const save = () => {
     const pin: ReportPin = {
@@ -783,7 +810,10 @@ function AddToReport({
       afterId,
       deck,
       topline,
-      keepLive,
+      keepLive: liveRecipe ? true : keepLive,
+      recipeId: liveRecipe?.recipeId,
+      recipeName: liveRecipe?.recipeName,
+      recipeVersion: liveRecipe?.recipeVersion,
     };
     setSaving(true);
     setSaveError('');
@@ -792,6 +822,7 @@ function AddToReport({
       let next = pin;
       const run = await fetchAnalysisRun(runId);
       if (run) {
+        const stamp = recipeStampFromRun(run) || liveRecipe;
         const document = runDocument({
           op: run.op,
           title: run.report?.meta?.title,
@@ -805,6 +836,10 @@ function AddToReport({
           ...enriched,
           headline: pin.headline,
           support: pin.support || enriched.support,
+          recipeId: stamp?.recipeId || pin.recipeId,
+          recipeName: stamp?.recipeName || pin.recipeName,
+          recipeVersion: stamp?.recipeVersion || pin.recipeVersion,
+          keepLive: stamp ? true : pin.keepLive,
         };
       }
       await savePin(projectId, datasetId, next);
@@ -941,17 +976,33 @@ function AddToReport({
               <span className="pin-chip accent">{citation}</span>
             </div>
           </div>
+          {liveRecipe ? (
+            <div className="live-recipe-pin" data-testid="live-recipe-pin">
+              <strong>Live recipe · {liveRecipe.recipeName}</strong>
+              <span>
+                Re-runs on this file when you swap the wave or refresh live numbers. The figure on
+                the Report page updates.
+              </span>
+            </div>
+          ) : null}
           <label className="pin-live">
             <span>
-              <strong>Keep this finding</strong>
+              <strong>
+                {liveRecipe ? 'Keep live (required for a recipe pin)' : 'Keep this finding'}
+              </strong>
               <span>
-                Stays in key findings when they are regenerated. Your edits to the wording are kept.
+                {liveRecipe
+                  ? 'Figures update when the data changes. Your edits to the wording are kept.'
+                  : 'Stays in key findings when they are regenerated. Your edits to the wording are kept.'}
               </span>
             </span>
             <Switch
-              checked={keepLive}
+              checked={liveRecipe ? true : keepLive}
+              disabled={Boolean(liveRecipe)}
               onCheckedChange={setKeepLive}
-              aria-label="Keep this finding"
+              aria-label={
+                liveRecipe ? 'Keep live (required for a recipe pin)' : 'Keep this finding'
+              }
             />
           </label>
         </div>

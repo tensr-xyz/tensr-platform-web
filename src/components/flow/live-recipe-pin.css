@@ -1,0 +1,22 @@
+.live-recipe-pin {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 12px 0 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--flow-line, #e7e6e1);
+  border-radius: 10px;
+  background: var(--flow-well, #f6f6f3);
+}
+
+.live-recipe-pin strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--flow-ink, #1b1c1a);
+}
+
+.live-recipe-pin span {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--flow-muted, #6a6b66);
+}

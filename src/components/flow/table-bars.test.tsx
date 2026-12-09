@@ -632,33 +632,30 @@ describe('TableBars hover text on slices, stages and long labels', () => {
         ['Aware', 'Consider', 'Prefer']
       ),
     },
-  ])(
-    'shows bubble, radar, density, violin and clustered pie from a banner ($name)',
-    ({ series }) => {
-      const { container, unmount } = render(<TableBars series={series} />);
-      pick('Bubble');
-      expect(container.querySelector('[data-chart-kind="scatter"]')).toBeTruthy();
-      expect(
-        container.querySelector('[data-chart-kind="scatter"]')?.getAttribute('data-point-size')
-      ).toBe('weight');
-      pick('Radar');
-      expect(container.querySelector('[data-chart-kind="radar"]')).toBeTruthy();
-      expect(container.querySelectorAll('[data-radar-axis]').length).toBe(series.length);
-      pick('Density');
-      expect(container.querySelector('[data-chart-kind="density"]')).toBeTruthy();
-      pick('Violin');
-      expect(container.querySelector('[data-chart-kind="violin"]')).toBeTruthy();
-      pick('Clustered pie');
-      expect(container.querySelector('[data-chart-kind="pie_clustered"]')).toBeTruthy();
-      expect(container.querySelectorAll('[data-clustered-pie]').length).toBe(
-        series[0]!.values.length
-      );
-      // Pie still available beside clustered pie.
-      pick('Pie');
-      expect(container.querySelector('[data-chart-kind="pie"]')).toBeTruthy();
-      unmount();
-    }
-  );
+  ])('shows bubble, radar and clustered pie from a categorical banner ($name)', ({ series }) => {
+    const { container, unmount } = render(<TableBars series={series} />);
+    pick('Bubble');
+    expect(container.querySelector('[data-chart-kind="scatter"]')).toBeTruthy();
+    expect(
+      container.querySelector('[data-chart-kind="scatter"]')?.getAttribute('data-point-size')
+    ).toBe('weight');
+    pick('Radar');
+    expect(container.querySelector('[data-chart-kind="radar"]')).toBeTruthy();
+    expect(container.querySelectorAll('[data-radar-axis]').length).toBe(series.length);
+    // Density / violin need a numeric scale — blocked for categorical stubs.
+    expect(screen.getByRole('button', { name: 'Density' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Violin' })).toBeDisabled();
+    pick('Clustered pie');
+    expect(container.querySelector('[data-chart-kind="pie_clustered"]')).toBeTruthy();
+    expect(container.querySelectorAll('[data-clustered-pie]').length).toBe(
+      series[0]!.values.length
+    );
+    expect(container.querySelector('[data-chart-legend="categories"]')).toBeTruthy();
+    // Pie still available beside clustered pie.
+    pick('Pie');
+    expect(container.querySelector('[data-chart-kind="pie"]')).toBeTruthy();
+    unmount();
+  });
 
   it.each([
     {
@@ -1426,6 +1423,57 @@ describe('TableBars density legend, pie block and map shade-by', () => {
     }
     expect(screen.getByRole('button', { name: 'Density' })).not.toBeDisabled();
     expect(screen.getByRole('button', { name: 'Bar' })).not.toBeDisabled();
+    unmount();
+  });
+
+  it.each([
+    {
+      name: 'UK regions',
+      series: banner(
+        [
+          ['North', [22, 20]],
+          ['Midlands', [18, 19]],
+          ['South', [24, 23]],
+          ['London', [20, 21]],
+          ['Scotland & Wales', [16, 17]],
+        ],
+        ['Male', 'Female']
+      ),
+    },
+    {
+      name: 'satisfaction Likert',
+      series: banner(
+        [
+          ['Very dissatisfied', [4, 5]],
+          ['Dissatisfied', [10, 11]],
+          ['Neutral', [20, 18]],
+          ['Satisfied', [40, 38]],
+          ['Very satisfied', [26, 28]],
+        ],
+        ['North', 'South']
+      ),
+    },
+    {
+      name: 'brand consideration',
+      series: banner(
+        [
+          ['Brew & Co', [40, 35]],
+          ['Bean Street', [30, 28]],
+          ['Daily Grind', [20, 22]],
+          ['Other', [10, 15]],
+        ],
+        ['Aware', 'Prefer']
+      ),
+    },
+  ])('disables density and violin for categorical $name', ({ series }) => {
+    const { unmount } = render(<TableBars series={series} />);
+    for (const name of ['Density', 'Violin']) {
+      const button = screen.getByRole('button', { name });
+      expect(button).toBeDisabled();
+      expect(button.getAttribute('title') || '').toMatch(/numeric|categorical/i);
+    }
+    expect(screen.getByRole('button', { name: 'Bar' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Radar' })).not.toBeDisabled();
     unmount();
   });
 
