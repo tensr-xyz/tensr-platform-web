@@ -1,11 +1,15 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AnalysisReportView } from '@/components/organisms/analysis-report-view';
 import { Button } from '@/components/ui/button';
 import { Table } from '@/components/ui/table';
 import { PublicShareDrill } from '@/components/flow/public-share-drill';
+import {
+  PublicShareCalculator,
+  type PublicShareCalculatorDef,
+} from '@/components/flow/public-share-calculator';
 import { runDocument } from '@/components/flow/run-document';
 import { ShareViewerFilters } from '@/components/flow/share-viewer-filters';
 import {
@@ -19,9 +23,11 @@ import { bannerBookFromPublicRun } from '@/lib/public-share-banner-book';
 import {
   evidencePageIdsFromPage,
   publicTextSegments,
+  resolvePublicNavTarget,
   type PublicPageLinkTarget,
   type PublicTextSegment,
 } from '@/lib/public-share-page-links';
+import type { PageNavKind } from '@/lib/report-document';
 import { publicShareReportForViewer } from '@/lib/public-share-report';
 import type { AnalysisReport } from '@/lib/analysis-report-types';
 import type { PublicViewerControl, SavedViewerView } from '@/lib/share-viewer-controls';
@@ -115,11 +121,13 @@ function LinkedSegments({
   className,
   as: Tag = 'p',
   onPageLink,
+  onNavLink,
 }: {
   segments: PublicTextSegment[];
   className?: string;
   as?: 'p' | 'h1';
   onPageLink: (pageId: string) => void;
+  onNavLink: (nav: PageNavKind) => void;
 }) {
   if (!segments.length) return null;
   return (
@@ -130,7 +138,7 @@ function LinkedSegments({
           return <span key={key}>{segment.text}</span>;
         }
         return (
-          <PageLink key={key} target={segment.target} onPageLink={onPageLink}>
+          <PageLink key={key} target={segment.target} onPageLink={onPageLink} onNavLink={onNavLink}>
             {segment.text}
           </PageLink>
         );
@@ -142,10 +150,12 @@ function LinkedSegments({
 function PageLink({
   target,
   onPageLink,
+  onNavLink,
   children,
 }: {
   target: PublicPageLinkTarget;
   onPageLink: (pageId: string) => void;
+  onNavLink: (nav: PageNavKind) => void;
   children: ReactNode;
 }) {
   if (target.kind === 'url') {
@@ -153,6 +163,13 @@ function PageLink({
       <a className="pv-page-link" href={target.url} target="_blank" rel="noreferrer">
         {children}
       </a>
+    );
+  }
+  if (target.kind === 'nav') {
+    return (
+      <Button type="button" className="pv-page-link" onClick={() => onNavLink(target.nav)}>
+        {children}
+      </Button>
     );
   }
   return (
@@ -175,6 +192,9 @@ export function PublicShareViewer({
   onFilterChange,
   onSaveView,
   onApplyView,
+  calculators = [],
+  onCalculate,
+  onPageTime,
 }: {
   token: string;
   /** Opened inside an iframe (`?embed=1`): no sign-in or print actions around the report. */
@@ -190,6 +210,12 @@ export function PublicShareViewer({
   onFilterChange: (next: Record<string, unknown>) => void;
   onSaveView: (name: string, values: Record<string, unknown>) => void;
   onApplyView: (view: SavedViewerView) => void;
+  calculators?: PublicShareCalculatorDef[];
+  onCalculate?: (
+    calculatorId: string,
+    values: Record<string, number>
+  ) => Promise<{ value: number; output_label?: string }>;
+  onPageTime?: (pageId: string, seconds: number) => void;
 }) {
   const workspace = payload.workspace?.name?.trim() || 'this workspace';
   const projectName = payload.project.name?.trim() || 'Shared report';
@@ -203,6 +229,7 @@ export function PublicShareViewer({
     [pages]
   );
   const [activePageId, setActivePageId] = useState(pages[0]?.id || '');
+  const [pageHistory, setPageHistory] = useState<string[]>([]);
   const activePage = useMemo(() => {
     if (!pages.length) return undefined;
     return pages.find(page => page.id === activePageId) || pages[0];
@@ -226,10 +253,41 @@ export function PublicShareViewer({
   const evidencePages = evidenceIds
     .map(id => pages.find(page => page.id === id))
     .filter((page): page is PublicShareReportPage => Boolean(page));
+  const orderedPageIds = useMemo(
+    () => pages.map(page => String(page.id || '')).filter(Boolean),
+    [pages]
+  );
 
   const goToPage = (pageId: string) => {
-    if (sharedPageIds.has(pageId)) setActivePageId(pageId);
+    if (!sharedPageIds.has(pageId)) return;
+    setPageHistory(previous => {
+      const current = String(activePageId || '');
+      if (!current || current === pageId) return previous;
+      return [...previous, current].slice(-40);
+    });
+    setActivePageId(pageId);
   };
+
+  const goNav = (nav: PageNavKind) => {
+    const nextId = resolvePublicNavTarget(nav, {
+      pageIds: orderedPageIds,
+      currentPageId: String(activePageId || ''),
+      history: pageHistory,
+    });
+    if (nextId) goToPage(nextId);
+  };
+
+  const pageStarted = useRef(Date.now());
+  const lastPageId = useRef(String(activePage?.id || 'report'));
+  useEffect(() => {
+    pageStarted.current = Date.now();
+    lastPageId.current = String(activePage?.id || 'report');
+    return () => {
+      if (!onPageTime) return;
+      const seconds = Math.round((Date.now() - pageStarted.current) / 1000);
+      if (seconds > 0) onPageTime(lastPageId.current, seconds);
+    };
+  }, [activePage?.id, onPageTime]);
 
   return (
     <div className="pv" data-embedded={embedded ? 'true' : 'false'}>
@@ -331,6 +389,7 @@ export function PublicShareViewer({
                     className="pv-headline"
                     segments={headlineSegments}
                     onPageLink={goToPage}
+                    onNavLink={goNav}
                   />
                 ) : (
                   <h1 className="pv-headline">{headlineFallback}</h1>
@@ -341,6 +400,7 @@ export function PublicShareViewer({
                     className="pv-insight"
                     segments={segments}
                     onPageLink={goToPage}
+                    onNavLink={goNav}
                   />
                 ))}
                 {pageRuns.map(run => (
@@ -378,8 +438,26 @@ export function PublicShareViewer({
                   </nav>
                 ) : null}
                 <p className="pv-base">Click any number to see where it came from.</p>
+                {calculators.length && onCalculate
+                  ? calculators.map(calc => (
+                      <PublicShareCalculator
+                        key={calc.id}
+                        calculator={calc}
+                        onEvaluate={values => onCalculate(calc.id, values)}
+                      />
+                    ))
+                  : null}
               </>
             )}
+            {isOutput && calculators.length && onCalculate
+              ? calculators.map(calc => (
+                  <PublicShareCalculator
+                    key={calc.id}
+                    calculator={calc}
+                    onEvaluate={values => onCalculate(calc.id, values)}
+                  />
+                ))
+              : null}
           </article>
         </main>
       </div>

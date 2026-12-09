@@ -93,6 +93,25 @@ describe('reportFileRequest', () => {
       expect(JSON.parse(request.init.body)).toEqual({ page_ids: pageIds, name });
     }
   );
+
+  it.each([
+    ['print_book', { paper: 'a4', header: 'Book', footer: 'Table book', logoLabel: 'Tensr' }],
+    ['narrative', {}],
+    ['portrait', {}],
+  ] as const)('sends %s edition fields for TEN-138 PDF variants', (format, extra) => {
+    const request = reportFileRequest({
+      datasetId: 'ds-1',
+      format,
+      pageIds: ['p1', 'p2', 'p3'],
+      name: 'IGI',
+      edition: format,
+      ...extra,
+    });
+    expect(request.path).toContain(`format=${format}`);
+    const body = JSON.parse(request.init.body);
+    expect(body.page_ids).toEqual(['p1', 'p2', 'p3']);
+    expect(body.edition).toBe(format);
+  });
 });
 
 describe('reportPagesPlan', () => {
