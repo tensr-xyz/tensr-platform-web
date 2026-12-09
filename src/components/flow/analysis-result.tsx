@@ -322,9 +322,12 @@ export function AnalysisResult({
         : drivers
           ? tables.filter(table => !DRIVERS_PANEL_TABLES.includes(String(table.title || '').trim()))
           : maxdiff
-            ? tables.filter(
-                table => !MAXDIFF_PANEL_TABLES.includes(String(table.title || '').trim())
-              )
+            ? tables.filter(table => {
+                const title = String(table.title || '').trim();
+                return (
+                  !MAXDIFF_PANEL_TABLES.includes(title) && !/^best and worst counts/i.test(title)
+                );
+              })
             : vanWestendorp
               ? tables.filter(
                   table => !VAN_WESTENDORP_PANEL_TABLES.includes(String(table.title || '').trim())

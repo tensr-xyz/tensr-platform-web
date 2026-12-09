@@ -15,8 +15,9 @@ const ROLE_HINTS: { role: ChoiceRole; pattern: RegExp }[] = [
   { role: 'task', pattern: /task|set_id|profile_id|question/i },
   { role: 'alternative', pattern: /alternative|alt$|concept/i },
   { role: 'chosen', pattern: /chosen|choice|selected/i },
-  { role: 'best', pattern: /^best$|best_item/i },
-  { role: 'worst', pattern: /^worst$|worst_item/i },
+  // Wide MaxDiff tasks (md_t1_best) and plain best/worst columns for Analyses → MaxDiff.
+  { role: 'best', pattern: /(^|_)best(_item)?$/i },
+  { role: 'worst', pattern: /(^|_)worst(_item)?$/i },
   { role: 'price', pattern: /^price$|price_attribute/i },
   { role: 'segment', pattern: /^segment$|_segment$/i },
 ];

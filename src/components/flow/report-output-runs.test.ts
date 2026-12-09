@@ -134,3 +134,40 @@ describe('shortOutputTitle', () => {
     ).toBe('Read or visited in last 30 days: Global Ledger');
   });
 });
+
+describe('TEN-242: Outputs list titles', () => {
+  it('reads a short title from report.meta when the list row has no title', () => {
+    const [run] = outputRuns([
+      {
+        id: 'r-meta',
+        op: 'banner_table',
+        created_at: '2026-12-08T12:00:00Z',
+        report: { meta: { title: 'Reach among US C-suite' } },
+      },
+    ]);
+    expect(run.title).toBe('Reach among US C-suite');
+    expect(run.title).not.toMatch(/Financial Times.*,.*Economist/i);
+  });
+
+  it('reads result.title and shortens joined brand lists', () => {
+    const [run] = outputRuns([
+      {
+        id: 'r-result',
+        op: 'banner_table',
+        created_at: '2026-12-08T12:00:00Z',
+        result: {
+          title:
+            'Read or visited in last 30 days: Global Ledger, Read or visited in last 30 days: Capital Daily, Read or visited in last 30 days: Business Weekly',
+        },
+      },
+    ]);
+    expect(run.title).toBe('Read or visited in last 30 days: Global Ledger');
+  });
+
+  it('falls back to the analysis name when nothing stored a title', () => {
+    const [run] = outputRuns([
+      { id: 'r-bare', op: 'banner_table', created_at: '2026-12-08T12:00:00Z' },
+    ]);
+    expect(run.title.toLowerCase()).toMatch(/banner|table|custom/);
+  });
+});

@@ -198,6 +198,7 @@ import {
   ExportDialog,
   type TableDefinition,
 } from '@/components/flow/export-dialog';
+import { ProjectImportDialog } from '@/components/flow/project-import-dialog';
 import { FindReplaceDialog } from '@/components/flow/find-replace-dialog';
 import { VersionHistoryDialog } from '@/components/flow/version-history-dialog';
 import { RecipeEditorDialog } from '@/components/flow/recipe-editor-dialog';
@@ -547,6 +548,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
   const [account, setAccount] = useState('');
   const [orgName, setOrgName] = useState('');
   const [shareOpen, setShareOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [findReplaceOpen, setFindReplaceOpen] = useState(false);
   const [findReplaceTick, setFindReplaceTick] = useState(0);
@@ -1049,6 +1051,13 @@ export function FlowApp({ slug }: { slug: string[] }) {
                         Share
                       </Button>
                       <Button
+                        className="flow-btn"
+                        type="button"
+                        onClick={() => setImportOpen(true)}
+                      >
+                        Import
+                      </Button>
+                      <Button
                         className="flow-btn primary"
                         type="button"
                         onClick={() => setExportOpen(true)}
@@ -1317,6 +1326,26 @@ export function FlowApp({ slug }: { slug: string[] }) {
             projectName={project?.name || 'Project'}
             datasetId={openDatasetId || undefined}
             onClose={() => setShareOpen(false)}
+          />
+        ) : null}
+        {importOpen && projectId ? (
+          <ProjectImportDialog
+            open={importOpen}
+            onOpenChange={setImportOpen}
+            datasetId={openDatasetId || undefined}
+            onImported={async result => {
+              setImportOpen(false);
+              if (result?.dataset_id) {
+                setDetailTick(tick => tick + 1);
+                void reload();
+              }
+            }}
+            onChooseFile={() => {
+              // Drop onto Sources — same Add data path as the Sources upload control.
+              if (typeof window !== 'undefined' && projectId) {
+                window.location.assign(`/flow/p/${projectId}/sources`);
+              }
+            }}
           />
         ) : null}
         {shouldMountExportDialog(exportOpen, projectId) ? (

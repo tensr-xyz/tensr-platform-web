@@ -1,0 +1,42 @@
+.project-import-dialog {
+  max-width: 640px;
+}
+
+.project-import-syntax {
+  width: 100%;
+  min-height: 220px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.project-import-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.project-import-error {
+  color: #a15c12;
+  font-size: 13px;
+  margin-top: 8px;
+}
+
+.project-import-note {
+  color: #1e6b58;
+  font-size: 13px;
+  margin-top: 8px;
+}
+
+.project-import-switch {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.project-import-hint {
+  color: var(--color-muted, #6a6b66);
+  font-size: 12px;
+  margin-top: 8px;
+}

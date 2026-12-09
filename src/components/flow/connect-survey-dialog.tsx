@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -44,6 +44,7 @@ export function ConnectSurveyDialog({
   initialMode = 'platform',
   initialPlatform = 'qualtrics',
   onChooseFile,
+  footerSlot,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -53,6 +54,8 @@ export function ConnectSurveyDialog({
   initialPlatform?: string;
   /** Opens the file picker on the screen behind the dialog (the export steps end with a file). */
   onChooseFile?: () => void;
+  /** Extra actions under the dialog (e.g. Paste SPSS syntax from project Import). */
+  footerSlot?: ReactNode;
 }) {
   const [mode, setMode] = useState<ConnectMode>(initialMode);
   const [place, setPlace] = useState<OtherPlaceId | null>(null);
@@ -568,6 +571,7 @@ export function ConnectSurveyDialog({
         )}
         {message ? <p className="flow-muted">{message}</p> : null}
         {error ? <p className="flow-error">{error}</p> : null}
+        {footerSlot ? <div className="sources-connect-footer-slot">{footerSlot}</div> : null}
       </DialogContent>
     </Dialog>
   );
