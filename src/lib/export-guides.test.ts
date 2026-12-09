@@ -26,10 +26,11 @@ describe('export guides for tools without a live connection', () => {
   );
 
   it('points to a format that keeps labels wherever the tool offers one', () => {
-    for (const id of ['questionpro', 'alida', 'dynata']) {
+    for (const id of ['questionpro', 'alida']) {
       expect(exportGuideFor(id)?.steps.join(' ')).toMatch(/SPSS \(\.sav\)/);
     }
     expect(exportGuideFor('google_forms')?.steps.join(' ')).toMatch(/question text/);
+    expect(exportGuideFor('dynata')).toBeNull();
     expect(exportGuideFor('unicom')).toBeNull();
   });
 

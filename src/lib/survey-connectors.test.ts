@@ -148,8 +148,23 @@ describe('connector form helpers', () => {
       'SurveyMonkey',
       'Forsta / Decipher',
       'Alchemer',
-      'UNICOM Intelligence',
     ]);
+    expect(
+      pullableConnectors([
+        {
+          id: 'unicom',
+          label: 'UNICOM Intelligence',
+          status: 'available',
+          fields: [{ key: 'api_key', label: 'Key' }],
+        },
+        {
+          id: 'qualtrics',
+          label: 'Qualtrics',
+          status: 'available',
+          fields: [{ key: 'api_token', label: 'Token' }],
+        },
+      ]).map(row => row.id)
+    ).toEqual(['qualtrics']);
   });
 
   it('asks for every required field and never for optional ones', () => {

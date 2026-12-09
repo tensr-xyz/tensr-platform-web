@@ -1393,11 +1393,24 @@ export function NewProjectDialog({
                       ref={fileInput}
                       className="sources-file-input"
                       type="file"
-                      accept={ACCEPTED_UPLOAD_ACCEPT}
+                      multiple
+                      accept={`${ACCEPTED_UPLOAD_ACCEPT},.asc,.sss,.mdd,.ddf,.dzf`}
                       aria-label="Upload file"
                       onChange={event => {
-                        setFile(event.target.files?.[0] || null);
+                        const list = event.target.files;
                         event.target.value = '';
+                        void (async () => {
+                          const { resolveUploadSelection } =
+                            await import('@/lib/pair-structure-upload');
+                          const resolved = await resolveUploadSelection(list);
+                          if (resolved.kind === 'paired' || resolved.kind === 'single') {
+                            setFile(resolved.file);
+                            return;
+                          }
+                          if (resolved.kind === 'many' && resolved.files[0]) {
+                            setFile(resolved.files[0]);
+                          }
+                        })();
                       }}
                     />
                   </div>

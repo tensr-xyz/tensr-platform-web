@@ -254,19 +254,21 @@ export function prepParts(proposal: PrepProposal | null | undefined): PrepPart[]
     );
   }
   const nps = proposal.nps?.label || proposal.nps?.column;
-  parts.push(
-    nps
-      ? row(
-          'nps',
-          `NPS groups for ${nps}`,
-          'Score as NPS',
-          'Found one 0–10 scale',
-          nps,
-          '→ NPS · promoters 9–10, passives 7–8, detractors 0–6',
-          ['Not an NPS question? Skip it']
-        )
-      : row('nps', 'No NPS scale found', 'No NPS scale found', 'Nothing to score', '', '')
-  );
+  // Only show NPS / quality rows when there is something to keep or skip — empty
+  // "Nothing to score" rows clutter the card (TEN-158 C1).
+  if (nps) {
+    parts.push(
+      row(
+        'nps',
+        `NPS groups for ${nps}`,
+        'Score as NPS',
+        'Found one 0–10 scale',
+        nps,
+        '→ NPS · promoters 9–10, passives 7–8, detractors 0–6',
+        ['Not an NPS question? Skip it']
+      )
+    );
+  }
   const flagged = proposal.quality?.flagged;
   const remove = proposal.quality?.would_remove;
   const hasFlags =
@@ -284,8 +286,6 @@ export function prepParts(proposal: PrepProposal | null | undefined): PrepPart[]
         qualityAfter(proposal.quality)
       )
     );
-  } else {
-    parts.push(row('flags', 'No quality flags', 'No quality flags', 'Nothing to flag', '', ''));
   }
   return parts;
 }

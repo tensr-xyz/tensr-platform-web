@@ -32,6 +32,10 @@ export const ACCEPTED_UPLOAD_HELP =
 export const ACCEPTED_UPLOAD_SHORT_LABEL =
   '.sav .zsav .csv .tsv .xlsx .xlsb .dta .sss .parquet .json · Excel tables can come in as tables';
 
+/** Project header → Import drop zone (Paper TEN-158 · Import). */
+export const IMPORT_UPLOAD_SHORT_LABEL =
+  '.sav .sss+.asc .job .sps .mdd+.dzf .qpack .xlsx · or paste SPSS syntax';
+
 /**
  * Setup files from other tools hold table definitions, not responses. They are not datasets,
  * so they are not in the upload allowlist. Sources reads them against the open file instead.

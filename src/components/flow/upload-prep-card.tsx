@@ -27,7 +27,6 @@ export function UploadPrepCard({
   const parts = prepParts(proposal);
   const [kept, setKept] = useState(() => parts.filter(part => part.after).map(part => part.id));
   const [open, setOpen] = useState<string | null>(null);
-  if (!parts.length) return null;
   const keptCount = parts.filter(part => kept.includes(part.id) && part.after).length;
   const changeCount = parts.filter(part => part.after).length;
   const respondents = proposal.quality?.respondents;
@@ -44,8 +43,8 @@ export function UploadPrepCard({
     .join(' · ');
   const copyName = preparedCopyLabel(fileName);
 
-  // Nothing to suggest: say the file is ready. No rows, no "Apply 0 changes" footer.
-  if (changeCount === 0) {
+  // Nothing to suggest: say the file is ready. Empty NPS/flags rows are omitted from parts.
+  if (!parts.length || changeCount === 0) {
     return (
       <section className="prep-card" aria-label="Prepare this file">
         <div className="prep-card-head">

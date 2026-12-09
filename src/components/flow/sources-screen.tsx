@@ -46,6 +46,12 @@ import {
   structureCanAttachAnswers,
   structureFileCanAttachAnswers,
 } from '@/lib/attach-answers';
+import {
+  STRUCTURE_PAIR_ACCEPT,
+  canUploadAlone,
+  isCaseDataFileName,
+  resolveUploadSelection,
+} from '@/lib/pair-structure-upload';
 import { ImportNoteCard } from '@/components/flow/import-note-card';
 import { AttachAnswersDialog } from '@/components/flow/attach-answers-dialog';
 import {
@@ -65,11 +71,11 @@ import {
 import { UploadPrepCard } from '@/components/flow/upload-prep-card';
 import { UploadLimitCard, UploadProgressCard } from '@/components/flow/upload-progress-card';
 import { TextEncodingPicker } from '@/components/flow/text-encoding-picker';
-import { fileMark } from '@/lib/upload-file-mark';
+import { fileMark, fileMarkFromSources } from '@/lib/upload-file-mark';
 import { detectTextEncoding, needsEncodingPicker, readFileHead } from '@/lib/text-encoding';
 import type { PrepProposal } from '@/components/flow/upload-prep';
 
-export { fileMark };
+export { fileMark, fileMarkFromSources };
 import { ResponseQualityPanel } from '@/components/flow/response-quality-panel';
 import { TabSpecDialog } from '@/components/flow/tab-spec-dialog';
 import type { TabSpecBuildResult } from '@/lib/tab-spec-panel';
@@ -399,21 +405,17 @@ export function weightVersionSummaryNote(file: SourceFile): string {
 
 /** Kind badge for a Sources row. A raked copy keeps the parent's .sav mark, not FILE. */
 export function sourceFileMark(file: SourceFile, datasets: SourceFile[] = []): string {
-  for (const name of [file.original_filename, ...(file.source_filenames || [])]) {
-    const text = String(name || '').trim();
-    if (!text) continue;
-    const mark = fileMark(text);
-    if (mark !== 'FILE') return mark;
-  }
+  const own = fileMarkFromSources(String(file.original_filename || ''), [
+    ...(file.source_filenames || []),
+    file.original_filename,
+  ]);
+  if (own !== 'FILE') return own;
   const parent = datasets.find(row => datasetRowId(row) === file.parent_dataset_id);
   if (parent) {
-    for (const name of [parent.original_filename, ...(parent.source_filenames || [])]) {
-      const text = String(name || '').trim();
-      if (!text) continue;
-      const mark = fileMark(text);
-      if (mark !== 'FILE') return mark;
-    }
-    const fromParent = fileMark(sourceFileName(parent));
+    const fromParent = fileMarkFromSources(sourceFileName(parent), [
+      ...(parent.source_filenames || []),
+      parent.original_filename,
+    ]);
     if (fromParent !== 'FILE') return fromParent;
   }
   return fileMark(sourceFileName(file));
@@ -672,7 +674,11 @@ export function SourcesScreen({
       return;
     }
     if (!isAcceptedUploadExtension(file.name)) {
-      setError(uploadRejectionMessage(file.name));
+      setError(
+        isCaseDataFileName(file.name)
+          ? 'Pick the matching .sss or .mdd with this answers file in one go, or zip them first.'
+          : uploadRejectionMessage(file.name)
+      );
       return;
     }
     void (async () => {
@@ -688,6 +694,33 @@ export function SourcesScreen({
         return;
       }
       runUpload(file);
+    })();
+  };
+
+  /** Multi-file picks pair .sss/.mdd with answers by stem into a zip (TEN-158 C1). */
+  const pickUploadFiles = (list: FileList | null) => {
+    void (async () => {
+      const resolved = await resolveUploadSelection(list);
+      if (resolved.kind === 'empty') return;
+      if (resolved.kind === 'paired' || resolved.kind === 'single') {
+        upload(resolved.file);
+        return;
+      }
+      const uploadable = resolved.files.filter(
+        file => canUploadAlone(file) || file.name.toLowerCase().endsWith('.zip')
+      );
+      if (!uploadable.length) {
+        setError(
+          'Pick a structure file (.sss or .mdd) together with its answers (.asc / .dat / .ddf), or one data file.'
+        );
+        return;
+      }
+      if (uploadable.length < resolved.files.length) {
+        setError(
+          'Some files need a matching structure or answers file. Uploading the ones that can go in alone.'
+        );
+      }
+      upload(uploadable[0]);
     })();
   };
 
@@ -917,12 +950,13 @@ export function SourcesScreen({
             ref={fileInput}
             className="sources-file-input"
             type="file"
-            accept={`${ACCEPTED_UPLOAD_ACCEPT},${SETUP_FILE_ACCEPT}`}
+            multiple
+            accept={`${ACCEPTED_UPLOAD_ACCEPT},${SETUP_FILE_ACCEPT},${STRUCTURE_PAIR_ACCEPT}`}
             aria-label="Upload file"
             onChange={event => {
-              const file = event.target.files?.[0];
+              const list = event.target.files;
               event.target.value = '';
-              if (file) upload(file);
+              pickUploadFiles(list);
             }}
           />
         </div>
@@ -1171,12 +1205,13 @@ export function SourcesScreen({
             ref={fileInput}
             className="sources-file-input"
             type="file"
-            accept={`${ACCEPTED_UPLOAD_ACCEPT},${SETUP_FILE_ACCEPT}`}
+            multiple
+            accept={`${ACCEPTED_UPLOAD_ACCEPT},${SETUP_FILE_ACCEPT},${STRUCTURE_PAIR_ACCEPT}`}
             aria-label="Upload file"
             onChange={event => {
-              const file = event.target.files?.[0];
+              const list = event.target.files;
               event.target.value = '';
-              if (file) upload(file);
+              pickUploadFiles(list);
             }}
           />
         </div>
@@ -1611,6 +1646,9 @@ export function SourcesScreen({
           onClose={() => setAttachAnswersOpen(false)}
           onAttached={async result => {
             setAttachAnswersOpen(false);
+            // Drop any stale prep card from the structure-only upload (QA: header stayed on
+            // "brands.sss is in · 4 respondents").
+            setProposal(null);
             const note = importNoteFrom(result.import_note);
             if (note) {
               setImportNote({
