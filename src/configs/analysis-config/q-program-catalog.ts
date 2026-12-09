@@ -88,7 +88,7 @@ export const Q_PROCEDURES: readonly QProcedure[] = [
     chatPhrases: ['brand funnel'],
   },
   {
-    menuLabel: 'MaxDiff (counting / MNL)',
+    menuLabel: 'MaxDiff',
     analysisType: 'maxdiff_count',
     chatPhrases: ['maxdiff', 'max diff', 'best worst'],
   },

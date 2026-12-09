@@ -56,6 +56,8 @@ const ROLES: ChoiceRole[] = [
   'chosen',
   'best',
   'worst',
+  'shown',
+  'weight',
   'attribute',
   'price',
   'segment',
@@ -246,18 +248,34 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
       const raw = (payload.result || {}) as {
         method_note?: string;
         hb_note?: string;
+        lead?: string;
+        summary?: string;
         rank?: string[];
+        item_labels?: Record<string, string>;
+        preference_shares?: number[];
       };
+      const labels = raw.item_labels || {};
+      const ranked = (raw.rank || []).map(code => labels[String(code)] || String(code));
+      const topShare =
+        Array.isArray(raw.preference_shares) && raw.preference_shares.length && ranked[0]
+          ? `${ranked[0]} leads with preference share ${(Number(raw.preference_shares[0]) * 100).toFixed(1)}%`
+          : '';
       setSummary(
-        raw.hb_note || raw.method_note || `Ranked ${(raw.rank || []).slice(0, 5).join(', ')}`
+        raw.lead ||
+          raw.summary ||
+          raw.hb_note ||
+          raw.method_note ||
+          topShare ||
+          (ranked.length ? `Ranked ${ranked.slice(0, 5).join(', ')}` : 'MaxDiff finished')
       );
+      // Same MaxDiff card as chat: focus the result tab (QA: not only the dialog line).
       openAnalysisResultTab({
         op,
         envelope: payload,
         parameters,
         sourceDatasetId: datasetId,
         sourceTabName: tabName,
-        activate: false,
+        activate: true,
       });
       return;
     }

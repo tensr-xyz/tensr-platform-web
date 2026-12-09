@@ -45,6 +45,9 @@ describe('choice column roles', () => {
       ],
       best: 'md_t1_best',
       worst: 'md_t1_worst',
+      allBest: ['md_t1_best', 'md_t2_best'],
+      allWorst: ['md_t1_worst', 'md_t2_worst'],
+      shown: ['md_t1_shown1', 'md_t1_shown2', 'md_t2_shown1'],
     },
     {
       name: 'feature_tN_best apps grid',
@@ -57,28 +60,38 @@ describe('choice column roles', () => {
       ],
       best: 'feature_t1_best',
       worst: 'feature_t1_worst',
+      allBest: ['feature_t1_best', 'feature_t2_best'],
+      allWorst: ['feature_t1_worst', 'feature_t2_worst'],
+      shown: [] as string[],
     },
     {
       name: 'plain best_item / worst_item',
       columns: ['respondent', 'best_item', 'worst_item', 'set_1', 'set_2'],
       best: 'best_item',
       worst: 'worst_item',
+      allBest: ['best_item'],
+      allWorst: ['worst_item'],
+      shown: [] as string[],
     },
-  ])('Analyses MaxDiff suggests best/worst on $name', ({ columns, best, worst }) => {
-    const roles = suggestChoiceRoles(columns);
-    expect(roles[best]).toBe('best');
-    expect(roles[worst]).toBe('worst');
-    const run = maxdiffAnalyzeBody({
-      roles,
-      columns,
-      items: '',
-      individual: false,
-      savedOp: 'maxdiff_count',
-    });
-    expect(run.op).toBe('maxdiff_count');
-    expect(run.body.best_column).toBe(best);
-    expect(run.body.worst_column).toBe(worst);
-  });
+  ])(
+    'Analyses MaxDiff suggests best/worst on $name',
+    ({ columns, best, worst, allBest, allWorst, shown }) => {
+      const roles = suggestChoiceRoles(columns);
+      for (const column of allBest) expect(roles[column]).toBe('best');
+      for (const column of allWorst) expect(roles[column]).toBe('worst');
+      for (const column of shown) expect(roles[column]).toBe('shown');
+      const run = maxdiffAnalyzeBody({
+        roles,
+        columns,
+        items: '',
+        individual: false,
+        savedOp: 'maxdiff_count',
+      });
+      expect(run.op).toBe('maxdiff_count');
+      expect(run.body.best_column).toBe(best);
+      expect(run.body.worst_column).toBe(worst);
+    }
+  );
 
   it('maps a long CBC file and leaves set columns as attributes for MaxDiff', () => {
     const roles = suggestChoiceRoles([
@@ -118,7 +131,11 @@ describe('choice column roles', () => {
       savedSetColumns: counted.setColumns,
     });
     expect(countRun.op).toBe('maxdiff_count');
-    expect(countRun.body).toEqual({ best_column: 'best', worst_column: 'worst' });
+    expect(countRun.body).toEqual({
+      best_column: 'best',
+      worst_column: 'worst',
+      set_columns: ['set_1', 'set_2'],
+    });
 
     const logit = rolesFromSavedChoiceBody({
       __op: 'maxdiff_mnl',
