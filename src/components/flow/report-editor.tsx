@@ -96,6 +96,8 @@ import {
   liveValueShowsLabel,
   mergeTableRowsIntoNet,
   nextFreeTextFrame,
+  PAGE_HEIGHT_IN,
+  PAGE_WIDTH_IN,
   reportTableOptionLabel,
   moveObject,
   normalizeReportDocument,
@@ -150,6 +152,7 @@ import {
   type TextBoxStyle,
   type VerticalAlign,
 } from '@/lib/report-document';
+import { fitText, frameToPt } from '@/lib/text-fit';
 import {
   HOUSE_STYLE_OPTIONS,
   TABLE_RULE_CATALOG,
@@ -1658,6 +1661,26 @@ function CanvasObjectView({
       : text;
   const shownText = isText ? localiseNote(displayText, { language: outputLanguage }) : text;
   const shownRunText = (runText: string) => localiseNote(runText, { language: outputLanguage });
+  // TEN-294: plain text boxes use the shared fit routine (tooltip = overflow).
+  const plainFit =
+    isText && !binding && !hasRunBindings && !hasRunLinks
+      ? (() => {
+          const { widthPt, heightPt } = frameToPt(box, {
+            pageWidthIn: PAGE_WIDTH_IN,
+            pageHeightIn: PAGE_HEIGHT_IN,
+          });
+          return fitText(shownText, {
+            widthPt,
+            heightPt,
+            maxFontPt: style.fontSizePt,
+            minFontPt: Math.min(8, style.fontSizePt),
+            lineSpacing: style.lineSpacing,
+            bold: style.bold,
+          });
+        })()
+      : null;
+  const paintText = plainFit ? plainFit.text : shownText;
+  const paintSizePt = plainFit ? plainFit.fontSizePt : style.fontSizePt;
   return (
     <Button
       type="button"
@@ -1668,6 +1691,8 @@ function CanvasObjectView({
       data-live={binding ? binding.kind : undefined}
       data-linked={linked || partlyLinked ? 'true' : undefined}
       data-stale={binding?.stale ? 'true' : undefined}
+      data-text-fit={plainFit ? (plainFit.truncated ? 'truncated' : 'fit') : undefined}
+      title={plainFit?.overflow || undefined}
       style={{
         left: `${box.x * 100}%`,
         top: `${box.y * 100}%`,
@@ -1675,7 +1700,7 @@ function CanvasObjectView({
         height: `${box.h * 100}%`,
         zIndex: obj.zIndex,
         fontFamily: isText ? cssFontStack(style.fontFamily) : undefined,
-        fontSize: isText ? `${style.fontSizePt * scale}pt` : undefined,
+        fontSize: isText ? `${paintSizePt * scale}pt` : undefined,
         color: isText && !binding ? style.color : undefined,
         fontWeight: isText ? (style.bold ? 700 : 400) : undefined,
         fontStyle: isText ? (style.italic ? 'italic' : 'normal') : undefined,
@@ -1737,7 +1762,7 @@ function CanvasObjectView({
               {shownText}
             </span>
           ) : (
-            shownText
+            paintText
           )}
         </span>
       ) : obj.kind === 'table' ? (

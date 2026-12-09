@@ -12,6 +12,7 @@ import {
   type ReportTheme,
 } from '@/lib/report-theme';
 import { normalizeSlidesChartPalette, normalizeSlidesChartType } from '@/lib/slides-chart-settings';
+import { fitText, frameToPt } from '@/lib/text-fit';
 import {
   applyTablePresentation,
   normalizeTableEdits,
@@ -741,6 +742,31 @@ function estimateTextHeightFraction(obj: ReportObject): number {
   return Math.min(0.85, Math.max(obj.frame.h, heightIn / PAGE_HEIGHT_IN));
 }
 
+/**
+ * TEN-294: after the frame has grown as far as the page allows, shrink the font
+ * (then the caller paints truncated text with a tooltip when still too tall).
+ */
+function shrinkTextStyleToFrame(obj: ReportObject): void {
+  const text = objectPlainTextForFit(obj);
+  if (!text) return;
+  const { widthPt, heightPt } = frameToPt(obj.frame, {
+    pageWidthIn: PAGE_WIDTH_IN,
+    pageHeightIn: PAGE_HEIGHT_IN,
+  });
+  const maxPt = Math.max(8, Number(obj.textStyle.fontSizePt) || DEFAULT_TEXT_STYLE.fontSizePt);
+  const fitted = fitText(text, {
+    widthPt,
+    heightPt,
+    maxFontPt: maxPt,
+    minFontPt: Math.min(8, maxPt),
+    lineSpacing: Number(obj.textStyle.lineSpacing) || DEFAULT_TEXT_STYLE.lineSpacing,
+    bold: Boolean(obj.textStyle.bold),
+  });
+  if (fitted.fontSizePt < maxPt - 0.01) {
+    obj.textStyle = { ...obj.textStyle, fontSizePt: fitted.fontSizePt };
+  }
+}
+
 function objectPlainTextForFit(obj: ReportObject): string {
   if (obj.runs.length) return obj.runs.map(run => run.text).join('');
   return obj.text;
@@ -861,6 +887,11 @@ function fitPageObjects(page: ReportDocument['pages'][number]): ReportDocument['
       // Always keep a gap under text so wrapped lines never sit on the next frame.
       pushObjectsBelow(objects, obj, obj.frame.y + obj.frame.h + TEXT_STACK_GAP);
     }
+  }
+  // TEN-294: when the page still cannot hold the copy, shrink (then truncate at paint).
+  for (const obj of objects) {
+    if (obj.kind !== 'text' || obj.hidden) continue;
+    shrinkTextStyleToFrame(obj);
   }
   const fitted = { ...page, layoutId, objects };
   if (!isOpeningBrief) return fitted;
