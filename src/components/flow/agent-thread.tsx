@@ -1850,6 +1850,8 @@ export function AgentThreadColumn({
   emptyDescription = 'Questions here stay in the same chat as Chat and Tables.',
   emptySuggestions = [],
   recipes,
+  starters,
+  onRecipePick,
 }: {
   thread: AgentThreadState;
   placeholder: string;
@@ -1860,6 +1862,10 @@ export function AgentThreadColumn({
   emptySuggestions?: string[];
   /** The team's saved recipes: they fill the recipe menu in the chat box. */
   recipes?: Parameters<typeof composerRecipeOptions>[0];
+  /** Instruction-only starters that are not yet saved (shown until Add). */
+  starters?: Parameters<typeof composerRecipeOptions>[1];
+  /** Optional pick handler (adds a starter before selecting it). */
+  onRecipePick?: (recipeId: string | null) => void;
 }) {
   const router = useRouter();
   const [stepsOpen, setStepsOpen] = useState(true);
@@ -2558,9 +2564,9 @@ export function AgentThreadColumn({
           ...recipeSentLabels(recipes, thread.recipePick),
         ]}
         recipePicker={{
-          recipes: composerRecipeOptions(recipes),
+          recipes: composerRecipeOptions(recipes, starters),
           selectedId: thread.recipePick,
-          onChange: thread.setRecipePick,
+          onChange: onRecipePick || thread.setRecipePick,
         }}
         modelChoice={
           hasModelChoice(thread.modelChoices)

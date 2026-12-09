@@ -47,28 +47,47 @@ export function parseScaleValue(label: string, index: number): number {
   return index + 1;
 }
 
+/** True when a stub label is a number, currency amount, or numeric range. */
+export function labelLooksNumericScale(label: string): boolean {
+  const raw = String(label || '').trim();
+  const cleaned = raw
+    .replace(/^[£$€]/, '')
+    .replace(/%$/, '')
+    .replace(/,/g, '')
+    .trim();
+  if (!cleaned) return false;
+  if (/^-?\d+(?:\.\d+)?$/.test(cleaned)) return true;
+  if (/^-?\d+(?:\.\d+)?\s*[-–—to]+\s*-?\d+(?:\.\d+)?$/i.test(cleaned)) return true;
+  return false;
+}
+
+/** True when most stub labels read as a numeric scale (spend, scores, ages). */
+export function seriesLooksNumericScale(series: BannerChartSeries[]): boolean {
+  if (series.length < 2) return false;
+  const numeric = series.filter(row => labelLooksNumericScale(row.label)).length;
+  return numeric >= Math.ceil(series.length * 0.6);
+}
+
 /** True when most stub labels are numeric and there are too many for a pie. */
 export function seriesLooksHighCardinalityNumeric(series: BannerChartSeries[]): boolean {
   if (series.length < 12) return false;
-  const parsedStrict = series.filter(row => {
-    const raw = String(row.label || '').trim();
-    const cleaned = raw
-      .replace(/^[£$€]/, '')
-      .replace(/%$/, '')
-      .replace(/,/g, '')
-      .trim();
-    if (!cleaned) return false;
-    if (/^-?\d+(?:\.\d+)?$/.test(cleaned)) return true;
-    if (/^-?\d+(?:\.\d+)?\s*[-–—to]+\s*-?\d+(?:\.\d+)?$/i.test(cleaned)) return true;
-    return false;
-  }).length;
-  return parsedStrict >= Math.ceil(series.length * 0.6);
+  return seriesLooksNumericScale(series);
 }
 
 /** Why pie / donut / clustered pie should be disabled for this table shape. */
 export function pieKindsBlockedReason(series: BannerChartSeries[]): string | null {
   if (!seriesLooksHighCardinalityNumeric(series)) return null;
   return 'Pie charts need a few categories. This stub looks numeric with many distinct values — use a bar, density or violin instead.';
+}
+
+/**
+ * Why density / violin should be disabled for this table shape.
+ * Nominal / ordinal wording (region, brand, Likert) is not a continuous scale —
+ * drawing a KDE over answer codes 1…n is meaningless.
+ */
+export function densityKindsBlockedReason(series: BannerChartSeries[]): string | null {
+  if (seriesLooksNumericScale(series)) return null;
+  return 'Density and violin need a numeric scale (spend, score, age). This stub looks categorical — use a bar, pie or radar instead.';
 }
 
 /**

@@ -247,7 +247,9 @@ export function FlowComposer({
             {layout === 'hero' ? (
               <span className="chat-composer-hint">Attach a file or mention a column with @</span>
             ) : null}
-            {recipePicker?.recipes.length ? <ComposerRecipeMenu {...recipePicker} /> : null}
+            {recipePicker && recipePicker.recipes.length > 0 ? (
+              <ComposerRecipeMenu {...recipePicker} />
+            ) : null}
             {modelChoice ? <ComposerModelMenu {...modelChoice} /> : null}
             {showModes ? modes : null}
             <Button

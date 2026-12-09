@@ -631,6 +631,7 @@
   font-size: 13px;
 }
 
+/* Readers on a phone (≤390 and up to tablet): one column, pages as a strip. */
 @media (max-width: 800px) {
   .pv {
     min-height: 100dvh;
@@ -638,6 +639,14 @@
 
   .pv-body {
     flex-direction: column;
+  }
+
+  .pv-switcher {
+    width: 100%;
+  }
+
+  .pv-slide {
+    width: 100%;
   }
 
   .pv-pages {

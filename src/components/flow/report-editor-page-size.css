@@ -1,0 +1,17 @@
+/* TEN-144 C3: page size (16:9 / 4:3) on the Page and Report theme panels. */
+
+.report-editor-page[data-aspect='4:3'] {
+  aspect-ratio: 4 / 3;
+}
+
+.report-editor-page-size {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.report-editor-page-size .report-editor-style-chip {
+  flex: 1 1 120px;
+  min-width: 120px;
+}

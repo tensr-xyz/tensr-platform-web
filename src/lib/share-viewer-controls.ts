@@ -9,7 +9,8 @@ export type ViewerControlType =
   | 'date'
   | 'text'
   | 'weight'
-  | 'variable';
+  | 'variable'
+  | 'visualization';
 
 /** Controls where a viewer picks one answer (or All). They differ only in how they look. */
 export const PICK_ONE_TYPES: readonly ViewerControlType[] = [
@@ -20,7 +21,12 @@ export const PICK_ONE_TYPES: readonly ViewerControlType[] = [
 ];
 
 /** Pick-one controls shown in the page instead of a chip menu. */
-export const INLINE_PICK_TYPES: readonly ViewerControlType[] = ['buttons', 'tabs', 'slider'];
+export const INLINE_PICK_TYPES: readonly ViewerControlType[] = [
+  'buttons',
+  'tabs',
+  'slider',
+  'visualization',
+];
 
 export function isInlinePickControl(type: string): boolean {
   return (INLINE_PICK_TYPES as readonly string[]).includes(type);
@@ -82,6 +88,7 @@ const CONTROL_TYPES = new Set<ViewerControlType>([
   'text',
   'weight',
   'variable',
+  'visualization',
 ]);
 
 function cleanText(value: unknown, limit = 200): string {
@@ -136,14 +143,27 @@ export function normalizeControl(raw: unknown): ViewerControl | null {
   else if (['weighting', 'weight_switch', 'weight_picker'].includes(kind)) kind = 'weight';
   else if (['variable_swap', 'swap', 'variable_picker', 'variable_switch'].includes(kind))
     kind = 'variable';
+  else if (
+    [
+      'visualization',
+      'visualisation',
+      'viz',
+      'chart_type',
+      'chart_selector',
+      'visualization_selector',
+      'visualisation_selector',
+    ].includes(kind)
+  )
+    kind = 'visualization';
   if (!CONTROL_TYPES.has(kind as ViewerControlType)) return null;
   let column = cleanText(source.column || source.variable || source.field, 120);
   const choices = asStringList(source.values || source.options);
-  if (!column && kind !== 'weight') return null;
+  if (!column && kind !== 'weight' && kind !== 'visualization') return null;
   // A swap or weighting switch is only useful with the choices a viewer may pick.
   if ((kind === 'variable' || kind === 'weight') && choices.length === 0) return null;
-  if (kind === 'weight') column = '';
-  const defaultLabel = kind === 'weight' ? 'Weighting' : column;
+  if (kind === 'weight' || kind === 'visualization') column = '';
+  const defaultLabel =
+    kind === 'weight' ? 'Weighting' : kind === 'visualization' ? 'Chart' : column;
   const label = cleanText(source.label || source.title || defaultLabel, 120) || defaultLabel;
   const allLabel =
     cleanText(source.all_label || source.allLabel, 80) ||

@@ -9,6 +9,7 @@ export const SLIDES_CHART_TYPES = [
   { id: 'column', label: 'Column' },
   { id: 'sorted_bar', label: 'Ranked' },
   { id: 'stacked_bar', label: 'Stacked' },
+  { id: 'pyramid', label: 'Pyramid' },
 ] as const;
 
 export type SlidesChartTypeId = (typeof SLIDES_CHART_TYPES)[number]['id'];
@@ -27,6 +28,10 @@ const CHART_TYPE_ALIASES: Record<string, string> = {
   stacked: 'stacked_bar',
   mean_bar: 'mean_bar',
   mean: 'mean_bar',
+  pyramid: 'pyramid',
+  data_pyramid: 'pyramid',
+  population_pyramid: 'pyramid',
+  age_pyramid: 'pyramid',
 };
 
 export type SlidesChartPaletteMode = 'theme' | 'colourblind' | 'custom';

@@ -71,9 +71,23 @@ export function renderRadarChart(
       </svg>
     );
   }
+  const showLegend = chart.show_legend !== false && series.length > 1;
+  const legendMax = layout.density === 'comfortable' ? 22 : 14;
+  const footnoteLines = chartFootnoteLines(chart);
+  const footnoteLineH = layout.fontSize + 4;
+  const footnoteH = footnoteLines.length ? footnoteLines.length * footnoteLineH + 6 : 0;
+  const legendH = showLegend ? layout.fontSize + 14 : 0;
+  const titleClearance = chart.title ? Math.max(18, layout.padT * 0.7) : 8;
   const cx = layout.padL + layout.plotW / 2;
-  const cy = layout.padT + layout.plotH / 2;
-  const radius = Math.max(12, Math.min(layout.plotW, layout.plotH) / 2 - 18);
+  // Leave room for the top spoke label and the series legend under the plot.
+  const cy = titleClearance + (layout.height - titleClearance - legendH - footnoteH) / 2;
+  const labelGap = Math.max(14, layout.fontSize + 2);
+  const maxRadius = Math.min(
+    layout.plotW / 2 - labelGap - 4,
+    cy - titleClearance - labelGap,
+    layout.height - legendH - footnoteH - cy - labelGap
+  );
+  const radius = Math.max(12, maxRadius);
   const maxValue = Math.max(
     1,
     ...series.flatMap(item => item.values.map(value => Math.abs(value)))
@@ -85,11 +99,6 @@ export function renderRadarChart(
     return { x: cx + r * Math.cos(angle), y: cy + r * Math.sin(angle) };
   };
   const rings = [0.33, 0.66, 1];
-  const showLegend = chart.show_legend !== false && series.length > 1;
-  const legendMax = layout.density === 'comfortable' ? 22 : 14;
-  const footnoteLines = chartFootnoteLines(chart);
-  const footnoteLineH = layout.fontSize + 4;
-  const footnoteH = footnoteLines.length ? footnoteLines.length * footnoteLineH + 6 : 0;
   return (
     <svg
       data-chart-kind="radar"
@@ -118,18 +127,24 @@ export function renderRadarChart(
       ))}
       {axes.map((label, index) => {
         const tip = pointAt(index, maxValue);
-        const labelR = radius + 14;
+        const labelR = radius + labelGap * 0.85;
         const angle = angleAt(index);
         const lx = cx + labelR * Math.cos(angle);
-        const ly = cy + labelR * Math.sin(angle);
+        // Keep every spoke label (especially the top one) inside the viewBox.
+        const ly = Math.min(
+          layout.height - legendH - 4,
+          Math.max(layout.fontSize + 2, cy + labelR * Math.sin(angle))
+        );
+        const anchor =
+          Math.abs(Math.cos(angle)) < 0.25 ? 'middle' : Math.cos(angle) > 0 ? 'start' : 'end';
         return (
-          <g key={label}>
+          <g key={`${label}-${index}`}>
             <line x1={cx} y1={cy} x2={tip.x} y2={tip.y} stroke="#e4e4e7" strokeWidth={1} />
             <text
-              data-radar-axis
+              data-radar-axis={label}
               x={lx}
               y={ly}
-              textAnchor="middle"
+              textAnchor={anchor}
               dominantBaseline="middle"
               fill="#52525b"
               style={{ fontSize: Math.max(9, layout.fontSize - 1) }}
@@ -180,7 +195,7 @@ export function renderRadarChart(
       })}
       {showLegend ? (
         <g
-          transform={`translate(${layout.padL} ${layout.padT + layout.plotH + 4})`}
+          transform={`translate(${layout.padL} ${layout.height - legendH + 2})`}
           data-chart-legend="series"
         >
           {series.map((item, index) => (
@@ -223,11 +238,17 @@ export function renderClusteredPieChart(
   seriesFill: string[]
 ) {
   const pies = chart.pies || [];
+  const categories = pies[0]?.categories || [];
+  const showLegend = chart.show_legend !== false && categories.length > 0;
+  const showSliceLabels = chart.data_labels !== false;
+  const legendMax = layout.density === 'comfortable' ? 18 : 12;
+  const legendRows = showLegend ? Math.ceil(categories.length / 3) : 0;
+  const legendH = showLegend ? legendRows * (layout.fontSize + 6) + 8 : 0;
   const cols = Math.max(1, Math.min(pies.length, layout.density === 'comfortable' ? 4 : 3));
   const rows = Math.max(1, Math.ceil(pies.length / cols));
   const cellW = layout.plotW / cols;
-  const cellH = layout.plotH / rows;
-  const r = Math.max(10, Math.min(cellW, cellH) / 2 - 18);
+  const cellH = Math.max(48, (layout.plotH - legendH) / rows);
+  const r = Math.max(10, Math.min(cellW, cellH) / 2 - 20);
   const footnoteLines = chartFootnoteLines(chart);
   const footnoteLineH = layout.fontSize + 4;
   const footnoteH = footnoteLines.length ? footnoteLines.length * footnoteLineH + 6 : 0;
@@ -244,7 +265,7 @@ export function renderClusteredPieChart(
         const col = pieIndex % cols;
         const row = Math.floor(pieIndex / cols);
         const cx = layout.padL + col * cellW + cellW / 2;
-        const cy = layout.padT + row * cellH + cellH / 2 - 6;
+        const cy = layout.padT + row * cellH + cellH / 2 - 8;
         const total = pie.values.reduce((sum, value) => sum + Math.max(0, value), 0);
         let angle = -Math.PI / 2;
         const slices = pie.categories.map((label, i) => {
@@ -252,6 +273,7 @@ export function renderClusteredPieChart(
           const sweep = total > 0 ? (value / total) * Math.PI * 2 : 0;
           const start = angle;
           angle += sweep;
+          const mid = start + sweep / 2;
           const large = sweep > Math.PI ? 1 : 0;
           const x1 = cx + r * Math.cos(start);
           const y1 = cy + r * Math.sin(start);
@@ -263,7 +285,15 @@ export function renderClusteredPieChart(
               : sweep >= Math.PI * 2 - 0.0001
                 ? `M ${cx} ${cy - r} A ${r} ${r} 0 1 1 ${cx - 0.01} ${cy - r} Z`
                 : `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${large} 1 ${x2} ${y2} Z`;
-          return { d, label, value, fill: seriesFill[i % seriesFill.length]! };
+          const share = total > 0 ? value / total : 0;
+          return {
+            d,
+            label,
+            value,
+            share,
+            mid,
+            fill: seriesFill[i % seriesFill.length]!,
+          };
         });
         return (
           <g key={pie.label} data-clustered-pie={pie.label}>
@@ -276,6 +306,29 @@ export function renderClusteredPieChart(
                 </path>
               ) : null
             )}
+            {showSliceLabels
+              ? slices
+                  .filter(slice => slice.d && slice.share >= 0.08)
+                  .map(slice => {
+                    const lx = cx + r * 0.62 * Math.cos(slice.mid);
+                    const ly = cy + r * 0.62 * Math.sin(slice.mid);
+                    return (
+                      <text
+                        key={`lbl-${pie.label}-${slice.label}`}
+                        data-clustered-slice-label={slice.label}
+                        x={lx}
+                        y={ly}
+                        textAnchor="middle"
+                        dominantBaseline="middle"
+                        fill="#18181b"
+                        style={{ fontSize: Math.max(8, layout.fontSize - 2), fontWeight: 600 }}
+                      >
+                        {formatChartPercent(slice.value, 0)}
+                        <title>{`${slice.label}: ${formatChartPercent(slice.value, 1)}`}</title>
+                      </text>
+                    );
+                  })
+              : null}
             <text
               x={cx}
               y={cy + r + 14}
@@ -296,6 +349,37 @@ export function renderClusteredPieChart(
           </g>
         );
       })}
+      {showLegend ? (
+        <g
+          transform={`translate(${layout.padL} ${layout.padT + rows * cellH + 2})`}
+          data-chart-legend="categories"
+        >
+          {categories.map((label, index) => {
+            const col = index % 3;
+            const row = Math.floor(index / 3);
+            return (
+              <g
+                key={label}
+                transform={`translate(${col * Math.min(140, layout.plotW / 3)} ${row * (layout.fontSize + 6)})`}
+                data-clustered-legend-item={label}
+              >
+                <rect width={8} height={8} fill={seriesFill[index % seriesFill.length]} rx={1} />
+                <text x={12} y={7} fill="#52525b" style={{ fontSize: layout.fontSize }}>
+                  {(() => {
+                    const fit = clipped(label, legendMax);
+                    return (
+                      <>
+                        {fit.truncated ? <title>{fit.full}</title> : null}
+                        {fit.shown}
+                      </>
+                    );
+                  })()}
+                </text>
+              </g>
+            );
+          })}
+        </g>
+      ) : null}
       {footnoteLines.map((line, index) => (
         <text
           key={line}

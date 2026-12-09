@@ -163,6 +163,8 @@ import { InterviewsScreen } from '@/components/flow/interviews-screen';
 import { FlowNotebook } from '@/components/flow/notebook-panel';
 import { AnovaModal } from '@/components/flow/anova-modal';
 import { MergeSmallAnswersDialog } from '@/components/flow/merge-small-answers-dialog';
+import { BackCodeDialog } from '@/components/flow/back-code-dialog';
+import { TranslateOpenEndDialog } from '@/components/flow/translate-open-end-dialog';
 import {
   columnOrderAfterDrag,
   hideQuestionsBody,
@@ -207,7 +209,9 @@ import {
   recipeOpsFromRuns,
   recipeRunMessage,
   recipeSentLabels,
+  starterKeyFromPickId,
 } from '@/lib/recipe-instructions';
+import { resolveComposerRecipePick } from '@/lib/composer-recipe-pick';
 import { ProjectPresenceAvatars, useProjectPresence } from '@/components/flow/project-presence';
 import {
   documentStyled,
@@ -3054,6 +3058,7 @@ function EmptyChat({
   datasetId,
   projectHref,
   recipes,
+  starters,
   recipePick,
   onRecipePick,
 }: {
@@ -3061,6 +3066,7 @@ function EmptyChat({
   file?: DatasetRow;
   ready: boolean;
   recipes?: FlowRecipe[] | null;
+  starters?: { key: string; name: string; description: string; when_to_use?: string }[];
   recipePick?: string | null;
   onRecipePick?: (recipeId: string | null) => void;
   datasetId?: string;
@@ -3153,7 +3159,7 @@ function EmptyChat({
               recipePicker={
                 onRecipePick
                   ? {
-                      recipes: composerRecipeOptions(recipes),
+                      recipes: composerRecipeOptions(recipes, starters),
                       selectedId: recipePick ?? null,
                       onChange: onRecipePick,
                     }
@@ -3576,6 +3582,30 @@ function ChatScreen({
     }
   };
 
+  const pickComposerRecipe = (pickId: string | null) => {
+    if (!pickId || !starterKeyFromPickId(pickId) || !project) {
+      setRecipePick(pickId);
+      return;
+    }
+    setRecipeBusy(pickId);
+    void resolveComposerRecipePick(pickId, {
+      projectId: project.id,
+      existingRecipes: recipes || [],
+    })
+      .then(resolved => {
+        if (resolved) setRecipePick(resolved);
+        loadRecipes();
+      })
+      .catch(err => {
+        setRecipeNote({
+          text: err instanceof Error ? err.message : 'Could not add that starter recipe.',
+          error: true,
+        });
+        setRecipePick(null);
+      })
+      .finally(() => setRecipeBusy(''));
+  };
+
   const saveRecipe = async (name: string, ids: string[]) => {
     if (!project) return;
     if (!ids.length) {
@@ -3843,6 +3873,8 @@ function ChatScreen({
               thread={surveyThread}
               projectHref={projectHref}
               recipes={recipes}
+              starters={starters}
+              onRecipePick={pickComposerRecipe}
               placeholder={
                 asker
                   ? 'Ask about reach, profiles or comparisons…'
@@ -4155,8 +4187,9 @@ function ChatScreen({
           }
           attachError={attachError}
           recipes={recipes}
+          starters={starters}
           recipePick={recipePick}
-          onRecipePick={setRecipePick}
+          onRecipePick={pickComposerRecipe}
         />
       )}
     </div>
@@ -4225,8 +4258,14 @@ function fileChoices(
     value: datasetRowId(row),
     label: datasetFileLabel(row),
   }));
-  if (!selected || options.some(option => option.value === selected)) return options;
-  return [{ value: selected, label: rememberedFileName(selected) || 'Opening file' }, ...options];
+  // Keep the version in use first so the picker matches Sources / Chat.
+  if (selected) {
+    const rest = options.filter(option => option.value !== selected);
+    const active = options.find(option => option.value === selected);
+    if (active) return [active, ...rest];
+    return [{ value: selected, label: rememberedFileName(selected) || 'Opening file' }, ...rest];
+  }
+  return options;
 }
 
 function ResponsesScreen({
@@ -4244,7 +4283,12 @@ function ResponsesScreen({
   const queryClient = useQueryClient();
   const [chosenId, setChosenId] = useState<string | null>(null);
   const projectKey = project?.id || '';
-  const fallback = datasets.find(row => row.project_id === project?.id);
+  const projectFiles = datasets.filter(row => row.project_id === project?.id && datasetRowId(row));
+  // Prefer the project's active version; never an arbitrary older "Segment membership" row.
+  const fallback =
+    projectFiles.find(row => datasetRowId(row) === project?.active_dataset_id) ||
+    projectFiles.find(row => !row.parent_dataset_id) ||
+    projectFiles[0];
   const projectActiveId = project?.active_dataset_id || '';
   // The project's current version is the one source of truth. A pick made here lasts only until
   // the project's current version changes (a save, an Undo, or a change on Details).
@@ -4309,6 +4353,11 @@ function ResponsesScreen({
   const [sheetWeight, setSheetWeight] = useState('');
   const [weightColumns, setWeightColumns] = useState<string[]>([]);
   const [mergeSmall, setMergeSmall] = useState<{
+    field: string;
+    label: string;
+  } | null>(null);
+  const [backCode, setBackCode] = useState<{ field: string } | null>(null);
+  const [translateOpenEnd, setTranslateOpenEnd] = useState<{
     field: string;
     label: string;
   } | null>(null);
@@ -5681,6 +5730,30 @@ function ResponsesScreen({
                   </Button>
                   <Button
                     type="button"
+                    data-testid="column-menu-back-code"
+                    onClick={() => {
+                      const field = colMenu.field;
+                      setColMenu(null);
+                      setBackCode({ field });
+                    }}
+                  >
+                    Back-code Other answers
+                  </Button>
+                  <Button
+                    type="button"
+                    data-testid="column-menu-translate"
+                    onClick={() => {
+                      const field = colMenu.field;
+                      const label =
+                        columnMeta(colMenu.name)?.label || columnMeta(field)?.label || colMenu.name;
+                      setColMenu(null);
+                      setTranslateOpenEnd({ field, label: String(label || field) });
+                    }}
+                  >
+                    Translate open ends
+                  </Button>
+                  <Button
+                    type="button"
                     onClick={() => {
                       const target = window.prompt('New column name') || '';
                       const expr = window.prompt('Expression, such as this column >= 1') || '';
@@ -6138,6 +6211,37 @@ function ResponsesScreen({
             const previousId = datasetId || '';
             setMergeSmall(null);
             adoptVersion(previousId, nextId, 'Merged small answers into a new version.');
+          }}
+        />
+      ) : null}
+      {backCode ? (
+        <BackCodeDialog
+          datasetId={datasetId}
+          column={backCode.field}
+          open
+          onOpenChange={open => {
+            if (!open) setBackCode(null);
+          }}
+          onApplied={nextId => {
+            const previousId = datasetId || '';
+            setBackCode(null);
+            adoptVersion(previousId, nextId, 'Back-coded Other answers into a new version.');
+          }}
+        />
+      ) : null}
+      {translateOpenEnd ? (
+        <TranslateOpenEndDialog
+          datasetId={datasetId}
+          textColumn={translateOpenEnd.field}
+          questionLabel={translateOpenEnd.label}
+          open
+          onOpenChange={open => {
+            if (!open) setTranslateOpenEnd(null);
+          }}
+          onApplied={nextId => {
+            const previousId = datasetId || '';
+            setTranslateOpenEnd(null);
+            adoptVersion(previousId, nextId, 'Translated open ends into a new version.');
           }}
         />
       ) : null}

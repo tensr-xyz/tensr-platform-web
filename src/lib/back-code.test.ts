@@ -1,0 +1,38 @@
+import {
+  backCodeConfirmLabel,
+  backCodeOptionLabel,
+  backCodeRowHint,
+  pickBackCodePair,
+} from './back-code';
+
+describe('back-code helpers', () => {
+  const options = [
+    { code: '1', label: 'Waitrose' },
+    { code: '2', label: 'Tesco' },
+  ];
+
+  it('labels options and confirm copy for varied counts', () => {
+    expect(backCodeOptionLabel(options, '1')).toBe('Waitrose');
+    expect(backCodeOptionLabel(options, '9')).toBe('9');
+    expect(backCodeConfirmLabel(0)).toBe('Back-code answers');
+    expect(backCodeConfirmLabel(1)).toBe('Back-code 1 answer');
+    expect(backCodeConfirmLabel(2)).toBe('Back-code 2 answers');
+  });
+
+  it('hints show suggested label or no match', () => {
+    expect(
+      backCodeRowHint({ row: 0, respondent_id: '204', text: 'x', suggested: ['1'] }, options)
+    ).toContain('suggested Waitrose');
+    expect(backCodeRowHint({ row: 3, text: 'y' }, options)).toContain('no match yet');
+  });
+
+  it('picks the pair for the column the menu was opened on', () => {
+    const pairs = [
+      { parent_column: 'brand', text_column: 'brand_other', parent_label: 'Brand used' },
+      { parent_column: 'shop', text_column: 'shop_oe', parent_label: 'Main supermarket' },
+    ];
+    expect(pickBackCodePair(pairs, 'brand_other')?.parent_column).toBe('brand');
+    expect(pickBackCodePair(pairs, 'Brand used')?.parent_column).toBe('brand');
+    expect(pickBackCodePair(pairs, 'shop')?.text_column).toBe('shop_oe');
+  });
+});

@@ -77,8 +77,16 @@ export type PublicSharePayload = {
   viewer?: {
     explore_mode?: boolean;
     min_base?: number;
+    small_base_message?: string;
     controls?: PublicViewerControl[];
     saved_views?: SavedViewerView[];
+    calculators?: {
+      id: string;
+      label?: string;
+      output_label?: string;
+      formula: string;
+      inputs: { name: string; label: string; default?: number }[];
+    }[];
   };
 };
 
@@ -100,6 +108,27 @@ export function isEmbeddedOpen(search?: string): boolean {
 function sessionHeaders(): HeadersInit {
   const token = getStytchBearerForTensrApi();
   return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+const VIEWER_KEY_STORAGE = 'tensr.share.viewerKey';
+
+/** Stable anonymous id for unique-viewer counting (TEN-171 C7). */
+export function publicShareViewerKey(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    const existing = window.localStorage.getItem(VIEWER_KEY_STORAGE);
+    if (existing && existing.length >= 8) return existing;
+    const next = `v-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+    window.localStorage.setItem(VIEWER_KEY_STORAGE, next);
+    return next;
+  } catch {
+    return '';
+  }
+}
+
+function viewerKeyHeaders(): HeadersInit {
+  const key = publicShareViewerKey();
+  return key ? { 'X-Share-Viewer-Key': key } : {};
 }
 
 function passwordHeaders(password?: string): HeadersInit {
@@ -127,10 +156,69 @@ export async function fetchPublicShare(
     tensrApiUrl(`/api/public/shares/${encodeURIComponent(token)}${embedQuery(options?.embedded)}`),
     {
       method: 'GET',
-      headers: { Accept: 'application/json', ...sessionHeaders(), ...passwordHeaders(password) },
+      headers: {
+        Accept: 'application/json',
+        ...sessionHeaders(),
+        ...passwordHeaders(password),
+        ...viewerKeyHeaders(),
+      },
     }
   );
   return readShareResponse(response);
+}
+
+/** Evaluate a viewer calculator on a published link. */
+export async function evaluatePublicShareCalculator(
+  token: string,
+  calculatorId: string,
+  values: Record<string, number>,
+  password?: string
+): Promise<{ value: number; output_label?: string }> {
+  const response = await fetch(
+    tensrApiUrl(`/api/public/shares/${encodeURIComponent(token)}/calculate`),
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        ...passwordHeaders(password),
+      },
+      body: JSON.stringify({ calculator_id: calculatorId, values }),
+    }
+  );
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(readableApiError(text, response.statusText));
+  }
+  const body = (await response.json()) as {
+    result?: { value?: number; output_label?: string };
+  };
+  const value = Number(body.result?.value);
+  if (!Number.isFinite(value)) throw new Error('Could not calculate that');
+  return { value, output_label: body.result?.output_label };
+}
+
+/** Record time spent on one published page (best effort). */
+export async function recordPublicSharePageTime(
+  token: string,
+  pageId: string,
+  seconds: number,
+  password?: string
+): Promise<void> {
+  try {
+    await fetch(tensrApiUrl(`/api/public/shares/${encodeURIComponent(token)}/page-time`), {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        ...passwordHeaders(password),
+      },
+      body: JSON.stringify({ page_id: pageId, seconds }),
+      keepalive: true,
+    });
+  } catch {
+    // Analytics never break the viewer.
+  }
 }
 
 /** Unlock a password-protected published link. */
@@ -236,11 +324,35 @@ export function publicShareUrl(token: string): string {
   return `${window.location.origin}${publicSharePath(token)}`;
 }
 
-/** iframe snippet for embedding a published report in another page. */
-export function publicShareEmbedSnippet(token: string, title?: string): string {
+export type PublicShareEmbedOptions = {
+  title?: string;
+  /** Bumped by “Update all embeds” so cached iframes reload the latest publish. */
+  revision?: number | null;
+  /** Narrow the public page to one report object (per-object embed). */
+  objectId?: string | null;
+};
+
+/** iframe snippet for embedding a published report (or one object) in another page. */
+export function publicShareEmbedSnippet(
+  token: string,
+  titleOrOptions?: string | PublicShareEmbedOptions
+): string {
+  const options: PublicShareEmbedOptions =
+    typeof titleOrOptions === 'string' || titleOrOptions == null
+      ? { title: titleOrOptions || undefined }
+      : titleOrOptions;
   const base = typeof window === 'undefined' ? publicSharePath(token) : publicShareUrl(token);
-  const src = `${base}?embed=1`;
-  const label = (title || 'Published report').replace(/"/g, '&quot;');
+  const params = new URLSearchParams();
+  params.set('embed', '1');
+  const revision = Number(options.revision);
+  if (Number.isFinite(revision) && revision > 0) params.set('v', String(Math.floor(revision)));
+  const objectId = String(options.objectId || '').trim();
+  if (objectId) params.set('object', objectId);
+  const src = `${base}?${params.toString()}`;
+  const label = (options.title || (objectId ? 'Published output' : 'Published report')).replace(
+    /"/g,
+    '&quot;'
+  );
   return `<iframe src="${src}" title="${label}" width="100%" height="800" style="border:0;border-radius:8px;" loading="lazy" allowfullscreen></iframe>`;
 }
 
@@ -320,6 +432,9 @@ export type ShareUsage = {
   opens?: number;
   embedded_opens?: number;
   last_opened_at?: string | null;
+  unique_viewers?: number;
+  page_seconds_total?: number;
+  page_seconds?: Record<string, number>;
 };
 
 /** "2 hours ago", "yesterday", "3 days ago". Empty when the time cannot be read. */
@@ -344,8 +459,15 @@ export function shareUsageLabel(usage?: ShareUsage | null, now: number = Date.no
   const opens = Math.max(0, Math.floor(Number(usage?.opens) || 0));
   if (!opens) return 'Not opened yet';
   const embedded = Math.min(opens, Math.max(0, Math.floor(Number(usage?.embedded_opens) || 0)));
+  const unique = Math.max(0, Math.floor(Number(usage?.unique_viewers) || 0));
+  const pageSeconds = Math.max(0, Math.floor(Number(usage?.page_seconds_total) || 0));
   const parts = [`Opened ${opens === 1 ? 'once' : `${opens} times`}`];
+  if (unique) parts.push(`${unique === 1 ? '1 unique viewer' : `${unique} unique viewers`}`);
   if (embedded) parts.push(`${embedded} embedded`);
+  if (pageSeconds) {
+    const minutes = Math.round(pageSeconds / 60);
+    parts.push(minutes < 1 ? `${pageSeconds}s on pages` : `${minutes} min on pages`);
+  }
   const last = relativeTimeLabel(usage?.last_opened_at, now);
   if (last) parts.push(`last ${last}`);
   return parts.join(' · ');

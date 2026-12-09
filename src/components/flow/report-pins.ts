@@ -17,6 +17,9 @@ type ServerPin = {
   bars?: { label?: string; percent?: number }[];
   base_footer?: string;
   op?: string;
+  recipe_id?: string;
+  recipe_name?: string;
+  recipe_version?: number;
 };
 
 export type RunSummary = {
@@ -94,6 +97,9 @@ export function pinsFromRuns(runs: RunSummary[]): ReportPin[] {
           : [],
         baseFooter: typeof pin.base_footer === 'string' ? pin.base_footer : '',
         op: typeof pin.op === 'string' ? pin.op : '',
+        recipeId: typeof pin.recipe_id === 'string' ? pin.recipe_id : '',
+        recipeName: typeof pin.recipe_name === 'string' ? pin.recipe_name : '',
+        recipeVersion: typeof pin.recipe_version === 'number' ? pin.recipe_version : undefined,
       };
     });
 }
@@ -211,6 +217,9 @@ function serverBody(pin: ReportPin): ServerPin {
     bars: (pin.bars || []).map(bar => ({ label: bar.label, percent: bar.percent })),
     base_footer: pin.baseFooter || '',
     op: pin.op || '',
+    recipe_id: pin.recipeId || '',
+    recipe_name: pin.recipeName || '',
+    recipe_version: pin.recipeVersion,
   };
 }
 

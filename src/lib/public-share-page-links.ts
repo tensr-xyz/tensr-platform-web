@@ -1,9 +1,12 @@
-import { resolveTextHref } from '@/lib/report-document';
+import { resolveTextHref, type PageNavKind } from '@/lib/report-document';
 import type { PublicSharePageObject, PublicShareReportPage } from '@/lib/public-share';
 
-export type PublicPageLinkTarget = { kind: 'page'; pageId: string } | { kind: 'url'; url: string };
+export type PublicPageLinkTarget =
+  | { kind: 'page'; pageId: string }
+  | { kind: 'url'; url: string }
+  | { kind: 'nav'; nav: PageNavKind };
 
-/** Resolve a stored href to an in-report page (when shared) or an external URL. */
+/** Resolve a stored href to an in-report page (when shared), relative nav, or an external URL. */
 export function resolvePublicPageHref(
   href: unknown,
   sharedPageIds: ReadonlySet<string>
@@ -11,8 +14,38 @@ export function resolvePublicPageHref(
   const resolved = resolveTextHref(href);
   if (!resolved) return null;
   if (resolved.kind === 'url') return { kind: 'url', url: resolved.url };
+  if (resolved.kind === 'nav') return { kind: 'nav', nav: resolved.nav };
   if (!sharedPageIds.has(resolved.pageId)) return null;
   return { kind: 'page', pageId: resolved.pageId };
+}
+
+/**
+ * Turn a relative page: link into a concrete shared page id.
+ * `back` uses the viewer's page history (most recent prior id that is still shared).
+ */
+export function resolvePublicNavTarget(
+  nav: PageNavKind,
+  args: {
+    pageIds: readonly string[];
+    currentPageId: string;
+    history: readonly string[];
+  }
+): string | null {
+  const { pageIds, currentPageId, history } = args;
+  const ids = pageIds.filter(Boolean);
+  if (!ids.length) return null;
+  if (nav === 'back') {
+    for (let i = history.length - 1; i >= 0; i -= 1) {
+      const prior = history[i];
+      if (prior && prior !== currentPageId && ids.includes(prior)) return prior;
+    }
+    return null;
+  }
+  const at = ids.indexOf(currentPageId);
+  const index = at < 0 ? 0 : at;
+  if (nav === 'next') return ids[index + 1] || null;
+  if (nav === 'previous') return index > 0 ? ids[index - 1] : null;
+  return null;
 }
 
 export type PublicTextSegment = {

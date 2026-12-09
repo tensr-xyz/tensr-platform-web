@@ -2,6 +2,7 @@ import {
   bannerBookFileStem,
   bannerBookFromTables,
   bannerBookMembershipIds,
+  clipboardItemsForOfficePaste,
   DEFAULT_EXCEL_OPTIONS,
   EXCEL_LAYOUT_CHOICES,
   EXCEL_TABLE_STYLE_CHOICES,
@@ -45,19 +46,26 @@ jest.mock('@/components/flow/survey-screens', () => ({
 }));
 
 describe('reportExportFormatMeta', () => {
-  it('lists Word, PowerPoint, Excel, PDF, Markdown, CSV and SPSS data (Paper 6i, TEN-247)', () => {
+  it('lists Word, PowerPoint, Excel, PDF editions, Markdown, CSV and SPSS data (Paper 6i, TEN-138)', () => {
     const formats = reportExportFormatMeta();
     expect(formats.map(item => item.id)).toEqual([
       'docx',
       'pptx',
       'xlsx',
       'pdf',
+      'print_book',
+      'narrative',
+      'portrait',
       'md',
       'csv',
       'sav',
     ]);
     expect(formats.find(item => item.id === 'pdf')?.note).toMatch(/Fixed layout/i);
+    expect(formats.find(item => item.id === 'print_book')?.label).toMatch(/Print table book/i);
+    expect(formats.find(item => item.id === 'narrative')?.label).toMatch(/Narrative PDF/i);
+    expect(formats.find(item => item.id === 'portrait')?.label).toMatch(/Portrait reading/i);
     expect(formats.find(item => item.id === 'md')?.label).toBe('Markdown');
+    expect(formats.find(item => item.id === 'md')?.note).toMatch(/Read as text/i);
     expect(formats.find(item => item.id === 'csv')?.ext).toBe('.CSV');
     expect(formats.find(item => item.id === 'sav')?.ext).toBe('.SAV + .SPS');
     expect(formats.find(item => item.id === 'sav')?.label).toBe('Data for SPSS');
@@ -1224,6 +1232,43 @@ describe('deckButtonLabel', () => {
     expect(deckButtonLabel({ ...base, loading: true, chosenTables: 3, totalTables: 3 })).toBe(
       'Export .pptx'
     );
+  });
+});
+
+describe('clipboardItemsForOfficePaste (TEN-138 C8)', () => {
+  it.each([
+    {
+      label: 'table with image',
+      html: '<table><tr><td>12%</td></tr></table>',
+      plain: '12%',
+      png: true,
+    },
+    {
+      label: 'chart caption only',
+      html: '<p>Reach by market</p>',
+      plain: 'Reach by market',
+      png: true,
+    },
+    {
+      label: 'html without image',
+      html: '<table><tr><th>Total</th></tr></table>',
+      plain: 'Total',
+      png: false,
+    },
+  ])('puts HTML and optional PNG on the clipboard item: $label', async ({ html, plain, png }) => {
+    const item = await clipboardItemsForOfficePaste({
+      html,
+      plain,
+      png: png ? new Blob(['png'], { type: 'image/png' }) : null,
+    });
+    const types = item.types as string[];
+    expect(types).toEqual(
+      expect.arrayContaining(
+        png ? ['text/html', 'text/plain', 'image/png'] : ['text/html', 'text/plain']
+      )
+    );
+    if (png) expect(types).toContain('image/png');
+    else expect(types).not.toContain('image/png');
   });
 });
 

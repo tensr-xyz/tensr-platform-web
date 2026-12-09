@@ -1,6 +1,8 @@
 'use client';
 
 import { ScoreAnswersDialog } from '@/components/flow/score-answers-dialog';
+import { TextAdvancedDialog } from '@/components/flow/text-advanced-dialog';
+import { TextExtrasDialog } from '@/components/flow/text-extras-dialog';
 import { TableSourcePicker } from '@/components/flow/table-source-picker';
 import { findSourceColumn } from '@/components/flow/source-strip-logic';
 import { useEffect, useRef, useState } from 'react';
@@ -44,6 +46,7 @@ import { formatStat } from '@/lib/number-format';
 import { loadProjectTables, numberTables } from '@/components/flow/project-tables';
 import { unmatchedQuestionsNotice } from '@/lib/unmatched-questions-notice';
 import { isNonAnswerTheme } from '@/components/flow/coding-review-data';
+import { codingProposeBody } from '@/lib/coding-verbatims';
 import {
   isAdminField,
   isIdColumn,
@@ -929,6 +932,8 @@ export function ThemesPanel({
   const [savingReport, setSavingReport] = useState(false);
   const [columnsReady, setColumnsReady] = useState(false);
   const [scoring, setScoring] = useState(false);
+  const [textExtras, setTextExtras] = useState(false);
+  const [textAdvanced, setTextAdvanced] = useState(false);
   const [savingMain, setSavingMain] = useState(false);
   useEffect(() => {
     if (!datasetId) {
@@ -1083,6 +1088,24 @@ export function ThemesPanel({
         <Button
           className="flow-btn"
           type="button"
+          disabled={!datasetId || (openEnds.length === 0 && themes.length === 0)}
+          title="List of items, entities, keywords, topic view, themes across waves"
+          onClick={() => setTextExtras(true)}
+        >
+          Text tools
+        </Button>
+        <Button
+          className="flow-btn"
+          type="button"
+          disabled={!datasetId || openEnds.length === 0}
+          title="Word map, predictive tree, text PCA, term–document matrix, tidied text, text setup"
+          onClick={() => setTextAdvanced(true)}
+        >
+          Advanced text
+        </Button>
+        <Button
+          className="flow-btn"
+          type="button"
           disabled={!stubIsMulti || savingMain}
           title={
             stubIsMulti
@@ -1117,12 +1140,62 @@ export function ThemesPanel({
             value: name,
             label: columns.find(column => column.name === name)?.label || name,
           }))}
+          contextColumns={pickerColumns(columns).map(column => ({
+            value: column.name,
+            label: column.label,
+          }))}
           weightColumns={pickerColumns(columns).map(column => ({
             value: column.name,
             label: column.label,
           }))}
           initialColumn={stubColumn?.source_text_column || openEnds[0]}
           onScored={nextId => onUseNewer?.(nextId)}
+        />
+      ) : null}
+      {textExtras ? (
+        <TextExtrasDialog
+          datasetId={datasetId}
+          open={textExtras}
+          onOpenChange={setTextExtras}
+          textColumns={openEnds.map(name => ({
+            value: name,
+            label: columns.find(column => column.name === name)?.label || name,
+          }))}
+          themeColumns={themes}
+          waveColumns={(() => {
+            const all = pickerColumns(columns).map(column => ({
+              value: column.name,
+              label: column.label,
+            }));
+            const waved = all.filter(column => {
+              const label = `${column.value} ${column.label}`.toLowerCase();
+              return /wave|period|source/.test(label);
+            });
+            return waved.length ? waved : all;
+          })()}
+          weightColumns={pickerColumns(columns).map(column => ({
+            value: column.name,
+            label: column.label,
+          }))}
+          initialColumn={stubColumn?.source_text_column || openEnds[0]}
+          onSaved={nextId => onUseNewer?.(nextId)}
+        />
+      ) : null}
+      {textAdvanced ? (
+        <TextAdvancedDialog
+          datasetId={datasetId}
+          open={textAdvanced}
+          onOpenChange={setTextAdvanced}
+          textColumns={openEnds.map(name => ({
+            value: name,
+            label: columns.find(column => column.name === name)?.label || name,
+          }))}
+          weightColumns={pickerColumns(columns).map(column => ({
+            value: column.name,
+            label: column.label,
+          }))}
+          initialColumn={stubColumn?.source_text_column || openEnds[0]}
+          onSaved={nextId => onUseNewer?.(nextId)}
         />
       ) : null}
       <div className="themes-head">
@@ -1563,6 +1636,7 @@ export function CodeFramePanel({
   const [schemaOnly, setSchemaOnly] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [split, setSplit] = useState<{ id: string; left: string; right: string } | null>(null);
+  const [splitSentiment, setSplitSentiment] = useState(true);
 
   useEffect(() => {
     void flowJson<{
@@ -1593,11 +1667,14 @@ export function CodeFramePanel({
     const request = () =>
       flowJson<{ codes?: FrameCode[] }>(`/datasets/${datasetId}/open-end/propose`, {
         method: 'POST',
-        body: JSON.stringify({
-          text_column: textColumn,
-          use_model: useModel,
-          confirm_verbatims_sent: useModel,
-        }),
+        body: JSON.stringify(
+          codingProposeBody({
+            textColumn,
+            useModel,
+            confirm: useModel,
+            splitSentiment,
+          })
+        ),
       });
     const read = (result: { codes?: FrameCode[] }) =>
       Array.isArray(result?.codes) ? result.codes : [];
@@ -1684,6 +1761,17 @@ export function CodeFramePanel({
           Code themes
         </Button>
       </div>
+      <label className="flow-row" style={{ gap: 8, alignItems: 'center' }}>
+        <Checkbox
+          checked={splitSentiment}
+          onCheckedChange={value => setSplitSentiment(value === true)}
+          aria-label="Split positive and negative"
+        />
+        <span>Split positive and negative</span>
+        <span className="flow-muted">
+          Off merges praise and complaints into one theme. Merge selected themes below anytime.
+        </span>
+      </label>
       {schemaOnly ? (
         <p className="flow-muted">Schema-only studies keep the answers in this workspace.</p>
       ) : (

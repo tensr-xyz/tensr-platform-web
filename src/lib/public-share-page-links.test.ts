@@ -1,6 +1,7 @@
 import {
   evidencePageIdsFromPage,
   publicTextSegments,
+  resolvePublicNavTarget,
   resolvePublicPageHref,
 } from './public-share-page-links';
 
@@ -23,6 +24,53 @@ describe('resolvePublicPageHref', () => {
       kind: 'url',
       url: 'https://example.com/r',
     });
+  });
+
+  it.each(['next', 'previous', 'back'] as const)('keeps relative page:%s nav', nav => {
+    expect(resolvePublicPageHref(`page:${nav}`, shared)).toEqual({ kind: 'nav', nav });
+  });
+});
+
+describe('resolvePublicNavTarget', () => {
+  const pages = ['a', 'b', 'c'];
+
+  it('moves next and previous along the shared order', () => {
+    expect(
+      resolvePublicNavTarget('next', { pageIds: pages, currentPageId: 'a', history: [] })
+    ).toBe('b');
+    expect(
+      resolvePublicNavTarget('previous', { pageIds: pages, currentPageId: 'c', history: [] })
+    ).toBe('b');
+    expect(
+      resolvePublicNavTarget('previous', { pageIds: pages, currentPageId: 'a', history: [] })
+    ).toBeNull();
+  });
+
+  it('back uses history, skipping the current page', () => {
+    expect(
+      resolvePublicNavTarget('back', {
+        pageIds: pages,
+        currentPageId: 'c',
+        history: ['a', 'b'],
+      })
+    ).toBe('b');
+    expect(
+      resolvePublicNavTarget('back', {
+        pageIds: pages,
+        currentPageId: 'a',
+        history: [],
+      })
+    ).toBeNull();
+  });
+
+  it('ignores history entries that are not shared', () => {
+    expect(
+      resolvePublicNavTarget('back', {
+        pageIds: pages,
+        currentPageId: 'b',
+        history: ['gone', 'a'],
+      })
+    ).toBe('a');
   });
 });
 

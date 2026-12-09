@@ -10,10 +10,18 @@ export function isWeightColumnId(columnId?: string | null): boolean {
 
 export function formatSheetCellDisplay(value: unknown, columnId?: string): string {
   if (value === null || value === undefined) return '';
-  if (!isWeightColumnId(columnId)) return String(value);
-  const number = typeof value === 'number' ? value : Number(String(value).trim());
-  if (!Number.isFinite(number)) return String(value);
-  return number.toFixed(WEIGHT_DECIMALS);
+  if (isWeightColumnId(columnId)) {
+    const number = typeof value === 'number' ? value : Number(String(value).trim());
+    if (!Number.isFinite(number)) return String(value);
+    return number.toFixed(WEIGHT_DECIMALS);
+  }
+  // Whole-number ids stored as "1001.0" / 1001.0 read without the trailing .0.
+  if (typeof value === 'number' && Number.isFinite(value) && Number.isInteger(value)) {
+    return String(value);
+  }
+  const text = String(value).trim();
+  if (/^-?\d+\.0$/.test(text)) return text.slice(0, -2);
+  return String(value);
 }
 
 /**
@@ -72,8 +80,13 @@ export function variablePanelKind(
 
   if (meta?.multiple) {
     bits.push('Multiple');
-  } else if (labelled && (measure === 'nominal' || measure === 'ordinal' || measure === 'scale')) {
-    // A labelled scale is a choice question, never "scale".
+  } else if (labelled) {
+    // Labelled codes are a choice question whatever the stored measure/type says
+    // (SPSS often stores Region as numeric/scale).
+    bits.push('Single choice');
+  } else if (['string', 'text', 'open', 'open_end'].includes(type) || measure === 'text') {
+    bits.push('Text');
+  } else if (measure === 'nominal' || measure === 'ordinal') {
     bits.push('Single choice');
   } else if (
     measure === 'scale' ||
@@ -81,10 +94,6 @@ export function variablePanelKind(
     role === 'weight'
   ) {
     bits.push('Numeric');
-  } else if (['string', 'text', 'open', 'open_end'].includes(type) || measure === 'text') {
-    bits.push('Text');
-  } else if (measure === 'nominal' || measure === 'ordinal') {
-    bits.push('Single choice');
   } else if (type) {
     bits.push(type.charAt(0).toUpperCase() + type.slice(1));
   }
