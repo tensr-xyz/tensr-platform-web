@@ -173,6 +173,9 @@ describe('AnalysisResult with a Van Westendorp run', () => {
     expect(panel).toHaveTextContent('Too expensive');
     expect(panel).toHaveTextContent('Acceptable range');
     expect(panel).toHaveTextContent('Optimal');
+    // TEN-292: never render acceptance-criterion / developer copy on the card.
+    expect(panel).not.toHaveTextContent('never column');
+    expect(panel).not.toHaveTextContent('Four curves are labelled');
     for (const title of VAN_WESTENDORP_PANEL_TABLES) {
       expect(
         screen.queryByRole('heading', {

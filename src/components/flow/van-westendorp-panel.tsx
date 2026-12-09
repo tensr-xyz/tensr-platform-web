@@ -284,10 +284,6 @@ export function VanWestendorpPanel({ panel }: { panel: VanWestendorpPanelData })
             </li>
           ))}
         </ul>
-        <p className="vw-note">
-          Four curves are labelled Too cheap, Cheap, Expensive and Too expensive — never column
-          codes.
-        </p>
       </section>
     </div>
   );
