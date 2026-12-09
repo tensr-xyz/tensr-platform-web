@@ -235,6 +235,72 @@ describe('flow result charts', () => {
     expect(charts[0]?.categories).not.toContain('aware_a');
   });
 
+  it('charts index values in ranked order when the book was ranked by index (TEN-192 C1)', () => {
+    // Reach order (Delta > Beta > Alpha) differs from index order (Alpha > Gamma > Beta).
+    const book = {
+      title: 'Titles by index',
+      ranked_by: { statistic: 'index', direction: 'desc', column_id: 'aud' },
+      column_metadata: {
+        read_alpha: { label: 'Aurora Herald' },
+        read_beta: { label: 'Beacon Wire' },
+        read_gamma: { label: 'Cedar Tribune' },
+        read_delta: { label: 'Delta Journal' },
+      },
+      banner_columns: [
+        { id: 'total', label: 'Northland' },
+        { id: 'aud', label: 'Northland, US$10m+' },
+      ],
+      rows: [
+        {
+          column: 'read_delta',
+          label: '1',
+          kind: 'value',
+          cells: [
+            { banner_id: 'total', percent: 40, index: 100 },
+            { banner_id: 'aud', percent: 55, index: 140 },
+          ],
+        },
+        {
+          column: 'read_beta',
+          label: '1',
+          kind: 'value',
+          cells: [
+            { banner_id: 'total', percent: 35, index: 100 },
+            { banner_id: 'aud', percent: 48, index: 180 },
+          ],
+        },
+        {
+          column: 'read_alpha',
+          label: '1',
+          kind: 'value',
+          cells: [
+            { banner_id: 'total', percent: 12, index: 100 },
+            { banner_id: 'aud', percent: 42, index: 350 },
+          ],
+        },
+        {
+          column: 'read_gamma',
+          label: '1',
+          kind: 'value',
+          cells: [
+            { banner_id: 'total', percent: 20, index: 100 },
+            { banner_id: 'aud', percent: 44, index: 220 },
+          ],
+        },
+      ],
+    };
+    const chart = chartFromBannerBook(book, 'weighted');
+    expect(chart).toMatchObject({
+      kind: 'bar_grouped',
+      y_label: 'Index',
+      categories: ['Aurora Herald', 'Cedar Tribune', 'Beacon Wire', 'Delta Journal'],
+      series: [{ name: 'Index', values: [350, 220, 180, 140] }],
+      weighting: 'weighted',
+    });
+    // Must not follow reach order (Delta first).
+    expect(chart?.categories?.[0]).not.toBe('Delta Journal');
+  });
+
   it('derives grouped bars by demographic host for a brand-grid banner', () => {
     const book = {
       title: 'Brand awareness by gender',
