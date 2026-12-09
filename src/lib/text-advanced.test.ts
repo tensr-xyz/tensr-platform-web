@@ -63,6 +63,27 @@ describe('textAdvancedRequest', () => {
     expect(req.body).not.toHaveProperty('seed');
     expect((req.body.setup as { stemming: boolean }).stemming).toBe(false);
   });
+
+  it.each(['sat_overall', 'recommend', 'nps_group'])(
+    'sends outcome_column %s for the predictive tree',
+    outcome => {
+      const req = textAdvancedRequest({
+        kind: 'word_tree',
+        textColumn: 'notes',
+        outcomeColumn: outcome,
+      });
+      expect(req.body.outcome_column).toBe(outcome);
+    }
+  );
+
+  it('asks text PCA to save scores and the matrix to include counts', () => {
+    expect(textAdvancedRequest({ kind: 'text_pca', textColumn: 'open' }).body.save_scores).toBe(
+      true
+    );
+    expect(
+      textAdvancedRequest({ kind: 'term_document', textColumn: 'open' }).body.include_counts
+    ).toBe(true);
+  });
 });
 
 describe('textAdvancedSummary', () => {

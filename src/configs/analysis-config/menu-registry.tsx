@@ -83,6 +83,14 @@ import {
   ClassifierScoreAnswersMenuDialog,
   SentimentScoreAnswersMenuDialog,
 } from '@/components/flow/score-answers-menu-dialog';
+import {
+  MapTextAdvancedMenuDialog,
+  PredictiveTreeTextAdvancedMenuDialog,
+  SetupTextAnalysisMenuDialog,
+  TermDocumentTextAdvancedMenuDialog,
+  TextPcaTextAdvancedMenuDialog,
+  TidiedTextTextAdvancedMenuDialog,
+} from '@/components/flow/text-advanced-menu-dialog';
 
 const chartMenuItem = (name: string): AnalysisComponent => {
   const ChartMenuItem = ({ children }: { children: ReactNode }) => (
@@ -137,6 +145,12 @@ const DIALOG_MENU: Record<string, AnalysisComponent> = {
   'Open-text coding': OpenTextCodingDialog,
   Sentiment: SentimentScoreAnswersMenuDialog,
   Classifier: ClassifierScoreAnswersMenuDialog,
+  Map: MapTextAdvancedMenuDialog,
+  'Predictive Tree': PredictiveTreeTextAdvancedMenuDialog,
+  'Text PCA': TextPcaTextAdvancedMenuDialog,
+  'Term Document Matrix': TermDocumentTextAdvancedMenuDialog,
+  'Tidied Text': TidiedTextTextAdvancedMenuDialog,
+  'Setup Text Analysis': SetupTextAnalysisMenuDialog,
   TURF: TurfDialog,
   'Driver Analysis': DriversDialog,
   'Correspondence Analysis': CorrespondenceDialog,

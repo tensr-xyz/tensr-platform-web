@@ -1310,6 +1310,10 @@ export function ThemesPanel({
             value: column.name,
             label: column.label,
           }))}
+          outcomeColumns={pickerColumns(columns).map(column => ({
+            value: column.name,
+            label: column.label,
+          }))}
           initialColumn={stubColumn?.source_text_column || openEnds[0]}
           onSaved={nextId => onUseNewer?.(nextId)}
         />

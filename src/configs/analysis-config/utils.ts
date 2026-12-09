@@ -209,7 +209,19 @@ export function getAllAnalysisItems(): AnalysisItem[] {
                                 ? 'text analysis sentiment score answers positive neutral negative emotion'
                                 : menuName === 'Classifier'
                                   ? 'text analysis classifier custom labels score answers emotion intent mentions'
-                                  : undefined,
+                                  : menuName === 'Map'
+                                    ? 'text analysis advanced map co-occurrence word map linked words'
+                                    : menuName === 'Predictive Tree'
+                                      ? 'text analysis advanced predictive tree word tree outcome'
+                                      : menuName === 'Text PCA'
+                                        ? 'text analysis advanced text pca principal components'
+                                        : menuName === 'Term Document Matrix'
+                                          ? 'text analysis advanced term document matrix tdm'
+                                          : menuName === 'Tidied Text'
+                                            ? 'text analysis advanced tidied text stemmed stop words'
+                                            : menuName === 'Setup Text Analysis'
+                                              ? 'text analysis advanced setup stemming spelling stop words'
+                                              : undefined,
           hint: PALETTE_HINTS[menuName],
         });
       }

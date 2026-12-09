@@ -30,6 +30,7 @@ export function textAdvancedRequest(input: {
   kind: TextAdvancedKind;
   textColumn: string;
   seed?: string;
+  outcomeColumn?: string;
   stemming?: boolean;
   extraStopWords?: string;
   weightColumn?: string;
@@ -53,13 +54,24 @@ export function textAdvancedRequest(input: {
   }
   if (input.kind === 'word_tree') {
     const seed = (input.seed || '').trim();
-    return { path: 'word-tree', body: { ...base, ...(seed ? { seed } : {}) } };
+    const outcome = (input.outcomeColumn || '').trim();
+    return {
+      path: 'word-tree',
+      body: {
+        ...base,
+        ...(seed ? { seed } : {}),
+        ...(outcome ? { outcome_column: outcome } : {}),
+      },
+    };
   }
   if (input.kind === 'text_pca') {
-    return { path: 'text-pca', body: { ...base, n_components: 3 } };
+    return { path: 'text-pca', body: { ...base, n_components: 3, save_scores: true } };
   }
   if (input.kind === 'term_document') {
-    return { path: 'term-document-matrix', body: { ...base, top_terms: 40, save_columns: true } };
+    return {
+      path: 'term-document-matrix',
+      body: { ...base, top_terms: 40, save_columns: true, include_counts: true },
+    };
   }
   if (input.kind === 'tidied_text') {
     return { path: 'tidied-text', body: base };
