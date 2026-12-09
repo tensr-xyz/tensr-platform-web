@@ -18,6 +18,7 @@ export type VariableTool =
   | 'count_selected'
   | 'one_of'
   | 'combinations'
+  | 'rebase_to_net'
   | 'date_period'
   | 'date_contrast'
   | 'date_shift';
@@ -58,6 +59,7 @@ export const VARIABLE_TOOL_GROUPS: VariableToolGroup[] = [
       { value: 'count_selected', label: 'Number picked' },
       { value: 'one_of', label: 'Which one' },
       { value: 'combinations', label: 'Combinations' },
+      { value: 'rebase_to_net', label: 'Rebase to NET' },
     ],
   },
   {
@@ -285,7 +287,10 @@ export function newVariableProblem(
     if (k === null || !Number.isInteger(k) || k < 1)
       return 'How many answers needs a whole number.';
   }
-  if ((tool === 'one_of' || tool === 'combinations') && picked.length < 2) {
+  if (
+    (tool === 'one_of' || tool === 'combinations' || tool === 'rebase_to_net') &&
+    picked.length < 2
+  ) {
     return 'Pick two or more questions.';
   }
   if (tool === 'date_contrast') {
@@ -419,6 +424,7 @@ export function previewLabels(
     if (tool === 'set_missing') return `${label} (outliers removed)`;
     if (tool === 'cap') return `${label} (capped)`;
     if (tool === 'midpoints') return `${label} (midpoints)`;
+    if (tool === 'rebase_to_net') return `${label} (rebased to NET)`;
     if (tool === 'top_k' || tool === 'bottom_k') {
       const k = parseNumber(options.k) ?? 2;
       const word = tool === 'top_k' ? 'top' : 'bottom';

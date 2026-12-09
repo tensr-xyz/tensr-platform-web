@@ -45,6 +45,7 @@ const TOOL_HINT: Partial<Record<VariableTool, string>> = {
   count_selected: 'How many of the questions each respondent picked.',
   one_of: 'For questions where only one can be picked, the one that was.',
   combinations: 'One category for each combination of answers.',
+  rebase_to_net: 'Copies where respondents who picked nothing become missing, so the NET is 100%.',
 };
 
 const NO_WEIGHTS: string[] = [];

@@ -103,6 +103,36 @@ describe('NewVariableDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add 1 variable' }));
     expect(await screen.findByText('Time zone not recognised.')).toBeInTheDocument();
   });
+
+  it('rebases a multi-response set to the NET from Answers', async () => {
+    mockedFlowJson.mockResolvedValue({
+      dataset_id: 'ds-4',
+      created: [
+        { name: 'v1_rebased', label: 'Monthly spend (rebased to NET)' },
+        { name: 'v2_rebased', label: 'Weekly visits (rebased to NET)' },
+      ],
+    });
+    const { onApplied } = open();
+    fireEvent.click(screen.getByRole('button', { name: 'Rebase to NET' }));
+    expect(
+      screen.getByText(
+        'Copies where respondents who picked nothing become missing, so the NET is 100%.'
+      )
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Monthly spend'));
+    expect(screen.getByRole('button', { name: 'Add 1 variable' })).toBeDisabled();
+    expect(screen.getByText('Pick two or more questions.')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Weekly visits'));
+    expect(screen.getByText('Monthly spend (rebased to NET)')).toBeInTheDocument();
+    expect(screen.getByText('Weekly visits (rebased to NET)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add 2 variables' }));
+    await waitFor(() => expect(onApplied).toHaveBeenCalled());
+    expect(JSON.parse(mockedFlowJson.mock.calls[0][1]?.body as string)).toEqual({
+      operation: 'rebase_to_net',
+      columns: ['v1', 'v2'],
+    });
+    expect(onApplied).toHaveBeenCalledWith('ds-4', 'Added 2 new variables.');
+  });
 });
 
 describe('weights in the From list', () => {

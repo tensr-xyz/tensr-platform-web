@@ -44,6 +44,7 @@ describe('tool list', () => {
         'count_selected',
         'one_of',
         'combinations',
+        'rebase_to_net',
         'date_period',
         'date_contrast',
         'date_shift',
@@ -95,6 +96,7 @@ describe('newVariableProblem', () => {
     ['bottom_k', ['a'], { k: '2.5' }, 'How many answers needs a whole number.'],
     ['one_of', ['a'], {}, 'Pick two or more questions.'],
     ['combinations', ['a'], {}, 'Pick two or more questions.'],
+    ['rebase_to_net', ['a'], {}, 'Pick two or more questions.'],
     ['date_contrast', ['d'], {}, 'Give two date ranges to compare.'],
     [
       'date_contrast',
@@ -136,6 +138,7 @@ describe('newVariableProblem', () => {
     ['cap', ['a'], { high: '99' }],
     ['top_k', ['a', 'b'], { k: '3' }],
     ['count_selected', ['a'], {}],
+    ['rebase_to_net', ['a', 'b'], {}],
     ['date_shift', ['d'], { timezone: 'Europe/London' }],
     [
       'date_contrast',
@@ -248,6 +251,10 @@ describe('previewLabels', () => {
     expect(previewLabels('standardize', ['A', 'B'], opts({ scope: 'case' }))).toEqual([
       'A (z-score, within respondent)',
       'B (z-score, within respondent)',
+    ]);
+    expect(previewLabels('rebase_to_net', ['Brew & Co', 'Daily Grind'], opts())).toEqual([
+      'Brew & Co (rebased to NET)',
+      'Daily Grind (rebased to NET)',
     ]);
     expect(previewLabels('date_period', ['Joined'], opts({ period: 'quarter' }))).toEqual([
       'Joined (quarter start)',

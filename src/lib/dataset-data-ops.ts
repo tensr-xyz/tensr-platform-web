@@ -308,6 +308,7 @@ export type CreateVariablesOperation =
   | 'count_selected'
   | 'one_of'
   | 'combinations'
+  | 'rebase_to_net'
   | 'date_period'
   | 'date_contrast'
   | 'date_shift';
