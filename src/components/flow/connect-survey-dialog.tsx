@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
   DialogContent,
@@ -466,15 +467,12 @@ export function ConnectSurveyDialog({
                       </label>
                     ))}
                     <label className="new-project-field sources-save-login">
-                      <span>
-                        <input
-                          type="checkbox"
-                          checked={saveLogin}
-                          onChange={event => setSaveLogin(event.target.checked)}
-                          aria-label="Save login for this workspace"
-                        />{' '}
-                        Save login for this workspace (encrypted)
-                      </span>
+                      <Checkbox
+                        checked={saveLogin}
+                        onCheckedChange={checked => setSaveLogin(checked === true)}
+                        aria-label="Save login for this workspace"
+                      />
+                      <span>Save login for this workspace (encrypted)</span>
                     </label>
                   </>
                 )}
