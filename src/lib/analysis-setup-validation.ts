@@ -263,10 +263,17 @@ function appendRequiredFieldErrors(
       require(WIZARD_FIELD.pairedVar2, !!form.pairedAfterCol?.trim(), 'Select variable Y.');
       break;
     case 'pca':
+    case 'tsne':
+    case 'distance_matrix':
+    case 'scatterplot_matrix':
     case 'bartlett_sphericity':
     case 'efa':
       require(WIZARD_FIELD.columns, form.selectedCols.filter(c => numericNames.includes(c))
         .length >= 2, 'Select at least two numeric variables.');
+      break;
+    case 'mca':
+      require(WIZARD_FIELD.columns, form.selectedCols.length >=
+        2, 'Select at least two categorical questions.');
       break;
     case 'cluster_analysis':
       require(WIZARD_FIELD.columns, form.selectedCols.filter(c => numericNames.includes(c))
@@ -989,6 +996,10 @@ export function computeWizardFieldErrors(
       }
       break;
     case 'pca':
+    case 'mca':
+    case 'tsne':
+    case 'distance_matrix':
+    case 'scatterplot_matrix':
       break;
     case 'bartlett_sphericity':
       break;
@@ -1196,7 +1207,12 @@ export function analysisRequiredFieldsSatisfied(
         form.pairedBeforeCol !== form.pairedAfterCol
       );
     case 'pca':
+    case 'tsne':
+    case 'distance_matrix':
+    case 'scatterplot_matrix':
       return form.selectedCols.filter(c => numericNames.includes(c)).length >= 2;
+    case 'mca':
+      return form.selectedCols.length >= 2;
     case 'bartlett_sphericity':
       return form.selectedCols.filter(c => numericNames.includes(c)).length >= 2;
     case 'efa':

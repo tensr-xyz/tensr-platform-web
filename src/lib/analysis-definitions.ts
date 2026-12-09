@@ -49,6 +49,10 @@ export type AnalysisKey =
   | 'moses_test'
   | 'cochrans_q'
   | 'canonical_correlation'
+  | 'distance_matrix'
+  | 'scatterplot_matrix'
+  | 'mca'
+  | 'tsne'
   | 'multidimensional_scaling'
   | 'hotelling_t2'
   | 'lilliefors_ks'
@@ -119,6 +123,10 @@ export const ANALYSIS_LABELS: Record<AnalysisKey, string> = {
   reliability_cronbach: 'Reliability Analysis',
   partial_correlation: 'Partial Correlation',
   pca: 'Principal Component Analysis',
+  mca: 'Multiple Correspondence Analysis',
+  tsne: 't-SNE',
+  distance_matrix: 'Distance Matrix',
+  scatterplot_matrix: 'Scatterplot Matrix',
   bartlett_sphericity: 'Bartlett Test of Sphericity',
   anova_twoway: 'Two-Way ANOVA',
   anova_repeated: 'Repeated Measures ANOVA',
@@ -213,6 +221,10 @@ export const SPSS_MENU_PATHS: Record<AnalysisKey, string> = {
   reliability_cronbach: 'Analyze → Scale → Reliability Analysis',
   partial_correlation: 'Analyze → Correlate → Partial',
   pca: 'Analyze → Dimension Reduction → PCA',
+  mca: 'Analyze → Dimension Reduction → Multiple Correspondence Analysis',
+  tsne: 'Analyze → Dimension Reduction → t-SNE',
+  distance_matrix: 'Analyze → Correlate → Distance Matrix',
+  scatterplot_matrix: 'Analyze → Correlate → Scatterplot Matrix',
   bartlett_sphericity: 'Analyze → Dimension Reduction → Bartlett Test of Sphericity',
   anova_twoway: 'Analyze → General Linear Model → Univariate',
   anova_repeated: 'Analyze → General Linear Model → Repeated Measures',
@@ -323,7 +335,11 @@ export const ANALYSIS_PALETTE_CATEGORY: Record<AnalysisKey, PaletteCategoryId> =
   kolmogorov_smirnov: 'compare',
   reliability_cronbach: 'describe',
   partial_correlation: 'relationships',
+  distance_matrix: 'relationships',
+  scatterplot_matrix: 'relationships',
   pca: 'describe',
+  mca: 'describe',
+  tsne: 'describe',
   bartlett_sphericity: 'describe',
   anova_twoway: 'compare',
   anova_repeated: 'compare',
@@ -562,6 +578,10 @@ export function applyBodyToForm(
     op === 'friedman' ||
     op === 'reliability_cronbach' ||
     op === 'pca' ||
+    op === 'mca' ||
+    op === 'tsne' ||
+    op === 'distance_matrix' ||
+    op === 'scatterplot_matrix' ||
     op === 'bartlett_sphericity' ||
     op === 'efa' ||
     op === 'anova_repeated' ||
@@ -1032,8 +1052,41 @@ export function buildBodyFromForm(form: AnalysisFormState): Record<string, unkno
     return {
       columns: selectedCols,
       n_components: n && !Number.isNaN(n) ? n : undefined,
+      save_scores: form.saveScores !== false,
+      ...(form.scoresName?.trim() ? { scores_name: form.scoresName.trim() } : {}),
       ...mapDimensionsPayload(form),
     };
+  }
+  if (analysis === 'mca') {
+    if (selectedCols.length < 2) throw new Error('Select at least two variables');
+    const n = pcaNComponents.trim() ? Number(pcaNComponents) : 2;
+    return {
+      columns: selectedCols,
+      n_components: n && !Number.isNaN(n) ? n : 2,
+      save_scores: form.saveScores !== false,
+      ...(form.scoresName?.trim() ? { scores_name: form.scoresName.trim() } : {}),
+    };
+  }
+  if (analysis === 'tsne') {
+    if (selectedCols.length < 2) throw new Error('Select at least two variables');
+    const perp = Number(form.tsnePerplexity || '30');
+    return {
+      columns: selectedCols,
+      perplexity: Number.isFinite(perp) && perp > 1 ? perp : 30,
+      save_scores: form.saveScores !== false,
+      ...(form.scoresName?.trim() ? { scores_name: form.scoresName.trim() } : {}),
+    };
+  }
+  if (analysis === 'distance_matrix') {
+    if (selectedCols.length < 2) throw new Error('Select at least two variables');
+    return {
+      columns: selectedCols,
+      metric: form.distanceMetric || 'euclidean',
+    };
+  }
+  if (analysis === 'scatterplot_matrix') {
+    if (selectedCols.length < 2) throw new Error('Select at least two variables');
+    return { columns: selectedCols };
   }
   if (analysis === 'bartlett_sphericity') {
     if (selectedCols.length < 2) throw new Error('Select at least two variables');
@@ -1881,6 +1934,10 @@ export function defaultFormFieldsFromSchema(
     mapUp: '',
     saveMembership: true,
     membershipName: '',
+    saveScores: true,
+    scoresName: '',
+    distanceMetric: 'euclidean' as const,
+    tsnePerplexity: '30',
     nClusters: '3',
     anovaInteraction: true,
     covariateCol: num[1] ?? usable[Math.min(1, Math.max(0, usable.length - 1))] ?? '',
@@ -1999,6 +2056,11 @@ export type AnalysisFormState = {
   /** Save as variables on cluster, DBSCAN and latent class. */
   saveMembership: boolean;
   membershipName: string;
+  /** Save PCA / MCA / t-SNE scores as variables in Responses. */
+  saveScores: boolean;
+  scoresName: string;
+  distanceMetric: 'euclidean' | 'manhattan' | 'maximum' | 'correlation';
+  tsnePerplexity: string;
   nClusters: string;
   anovaInteraction: boolean;
   covariateCol: string;
@@ -2192,6 +2254,21 @@ export function formStateFromBody(
   }
   if (op === 'pca' && body.n_components != null) {
     state.pcaNComponents = String(body.n_components);
+  }
+  if ((op === 'pca' || op === 'mca' || op === 'tsne') && body.save_scores === false) {
+    state.saveScores = false;
+  }
+  if ((op === 'pca' || op === 'mca' || op === 'tsne') && typeof body.scores_name === 'string') {
+    state.scoresName = body.scores_name;
+  }
+  if (op === 'mca' && body.n_components != null) {
+    state.pcaNComponents = String(body.n_components);
+  }
+  if (op === 'tsne' && body.perplexity != null) {
+    state.tsnePerplexity = String(body.perplexity);
+  }
+  if (op === 'distance_matrix' && typeof body.metric === 'string') {
+    state.distanceMetric = body.metric as AnalysisFormState['distanceMetric'];
   }
   if (op === 'pca' || op === 'multidimensional_scaling') {
     if (body.plot_x != null) state.mapAcross = String(body.plot_x);
@@ -2398,6 +2475,19 @@ export const ANALYSIS_WIZARD_META: Record<AnalysisKey, AnalysisWizardMeta> = {
   },
   pca: {
     summary: 'Reduce many numeric variables to orthogonal components that explain variance.',
+  },
+  mca: {
+    summary: 'Map categories from two or more questions with multiple correspondence analysis.',
+  },
+  tsne: {
+    summary: 'Embed respondents from numeric questions into a two-dimensional t-SNE map.',
+  },
+  distance_matrix: {
+    summary:
+      'Pairwise distances between numeric questions (Euclidean, Manhattan, maximum, or 1−|r|).',
+  },
+  scatterplot_matrix: {
+    summary: 'Every pairwise scatter of the chosen numeric questions.',
   },
   bartlett_sphericity: {
     summary:

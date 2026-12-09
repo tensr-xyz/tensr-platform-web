@@ -64,6 +64,10 @@ const FORM_DRIVEN: AnalysisKey[] = [
   'quasi_poisson_regression',
   'multinomial_logit',
   'bartlett_sphericity',
+  'distance_matrix',
+  'scatterplot_matrix',
+  'mca',
+  'tsne',
 ];
 
 describe('analysisRequiredFieldsSatisfied for analyses without a dedicated rule', () => {

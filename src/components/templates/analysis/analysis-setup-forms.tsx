@@ -39,6 +39,13 @@ import {
 } from '@/components/molecules/analysis-dialog';
 import { isWeightColumn } from '@/lib/analysis-column-types';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/molecules/tabs';
+import {
+  DistanceMatrixForm,
+  McaForm,
+  PcaSaveScoresAddon,
+  ScatterplotMatrixForm,
+  TsneForm,
+} from './analysis-setup-forms.mapping';
 
 const CONFIDENCE_OPTIONS: { value: ConfidenceLevelKey; label: string }[] = [
   { value: '0.9', label: '90%' },
@@ -1556,6 +1563,7 @@ export function PcaForm({ form, setForm, schema, notices, errors }: FormSlicePro
         setForm={setForm}
         noun={form.analysis === 'multidimensional_scaling' ? 'dimension' : 'component'}
       />
+      <PcaSaveScoresAddon form={form} setForm={setForm} />
     </section>
   );
 }
@@ -2638,8 +2646,16 @@ export function renderAnalysisForm(analysis: AnalysisKey, props: FormSliceProps)
       return <ReliabilityForm {...props} />;
     case 'partial_correlation':
       return <PartialCorrelationForm {...props} />;
+    case 'distance_matrix':
+      return <DistanceMatrixForm {...props} />;
+    case 'scatterplot_matrix':
+      return <ScatterplotMatrixForm {...props} />;
     case 'pca':
       return <PcaForm {...props} />;
+    case 'mca':
+      return <McaForm {...props} />;
+    case 'tsne':
+      return <TsneForm {...props} />;
     case 'bartlett_sphericity':
       return <BartlettSphericityForm {...props} />;
     case 'anova_twoway':
