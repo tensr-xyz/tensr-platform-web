@@ -35,6 +35,14 @@ jest.mock('@/lib/upload-dataset', () => {
   };
 });
 
+// TEN-160 encoding sniff runs before the upload cards. Keep this suite on the
+// progress / resume / limit path (jsdom File heads are unreliable when size is stubbed).
+jest.mock('@/lib/text-encoding', () => ({
+  readFileHead: jest.fn(async () => new Uint8Array([0x61, 0x2c, 0x62, 0x0a])),
+  needsEncodingPicker: jest.fn(() => false),
+  detectTextEncoding: jest.fn(() => 'utf-8'),
+}));
+
 const MB = 1024 * 1024;
 
 function renderSources() {
