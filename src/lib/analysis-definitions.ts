@@ -919,6 +919,7 @@ export function buildBodyFromForm(form: AnalysisFormState): Record<string, unkno
     regressionMethod,
     regressionIncludeConstant,
     regressionMissingValues,
+    removeOutliers,
     regressionResidualPlots,
     regressionRobustSe,
     saveModelVariables,
@@ -1209,6 +1210,7 @@ export function buildBodyFromForm(form: AnalysisFormState): Record<string, unkno
       missing_values: regressionMissingValues,
       residual_plots: regressionResidualPlots,
       collinearity_diagnostics: regressionCollinearity,
+      ...(removeOutliers ? { remove_outliers: true } : {}),
       ...(clusterByCol.trim() ? { cluster_by: clusterByCol } : {}),
       ...(regressionRobustSe && !clusterByCol.trim() ? { robust_se: 'HC3' } : {}),
       ...savedVariablesPayload(saveModelVariables, ['fitted', 'predicted', 'residuals']),
@@ -1977,6 +1979,7 @@ export function defaultFormFieldsFromSchema(
     regressionMethod: 'enter',
     regressionIncludeConstant: true,
     regressionMissingValues: 'listwise',
+    removeOutliers: false,
     regressionResidualPlots: 'none',
     regressionRobustSe: false,
     saveModelVariables: [] as SaveModelVariableKey[],
@@ -2099,7 +2102,8 @@ export type AnalysisFormState = {
   kruskalPostHoc: boolean;
   regressionMethod: RegressionMethodKey;
   regressionIncludeConstant: boolean;
-  regressionMissingValues: 'listwise' | 'pairwise';
+  regressionMissingValues: 'listwise' | 'pairwise' | 'multiple_imputation' | 'dummy_adjustment';
+  removeOutliers: boolean;
   regressionResidualPlots: RegressionResidualPlotsKey;
   regressionRobustSe: boolean;
   saveModelVariables: SaveModelVariableKey[];

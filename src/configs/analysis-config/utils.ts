@@ -40,15 +40,17 @@ export const PALETTE_TAB_LABELS: Record<string, string> = {
   analyze: 'Analyze',
   transform: 'Transform',
   visualization: 'Charts',
+  ml_ai: 'Machine Learning',
   multivariate: 'Multivariate & SEM',
 };
 
-/** Shipped palette tabs. Time series and machine-learning families stay in code, off this bar. */
+/** Shipped palette tabs. Time series stays in code, off this bar (TEN-166 C6 enables ML). */
 export const ACTIVE_PALETTE_TABS = [
   DATA_TAB_VALUE,
   'analyze',
   'transform',
   'visualization',
+  'ml_ai',
   'multivariate',
 ] as const;
 

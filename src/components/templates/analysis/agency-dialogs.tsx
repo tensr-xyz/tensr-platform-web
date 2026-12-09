@@ -617,6 +617,21 @@ export const DriversDialog = ({ children }: { children: ReactNode }) => (
     fields={[
       { key: 'outcome', label: 'Outcome' },
       { key: 'drivers', label: 'Drivers', multi: true },
+      {
+        key: 'method',
+        label: 'Method',
+        choices: [
+          { value: 'johnson', label: 'Johnson', hint: 'Relative weights (default)' },
+          { value: 'shapley', label: 'Shapley', hint: 'Exact Shapley value regression' },
+          { value: 'pls', label: 'PLS', hint: 'Partial least squares' },
+          { value: 'ridge', label: 'Ridge', hint: 'Ridge coefficients as importance' },
+          {
+            value: 'random_forest',
+            label: 'Random forest',
+            hint: 'Tree importance shares',
+          },
+        ],
+      },
     ]}
   >
     {children}

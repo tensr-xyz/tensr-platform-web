@@ -919,8 +919,12 @@ export function AnalysisReportView({
         {(reportTrust(report).warnings.length > 0 || reportTrust(report).notes.length > 0) && (
           <div
             id="report-section-warnings"
+            data-testid="model-warnings-panel"
             className="scroll-mt-24 space-y-2 border-b border-border/60 px-[22px] py-3"
           >
+            <p className="px-0.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              Model warnings
+            </p>
             {reportTrust(report).warnings.map((w, i) => (
               <div
                 key={`w-${i}`}

@@ -781,8 +781,8 @@ function RegressionOptionsTab({
       />
       {!logistic && !countLike ? (
         <>
-          <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-muted-foreground">Missing values</Label>
+          <div className="flex flex-col gap-1.5" data-testid="regression-missing-values">
+            <Label className="text-xs text-muted-foreground">Missing predictors</Label>
             <PillToggle
               value={form.regressionMissingValues}
               onChange={regressionMissingValues =>
@@ -791,10 +791,22 @@ function RegressionOptionsTab({
               options={[
                 { value: 'listwise' as const, label: 'Exclude listwise' },
                 { value: 'pairwise' as const, label: 'Exclude pairwise' },
+                { value: 'multiple_imputation' as const, label: 'Multiple imputation' },
+                { value: 'dummy_adjustment' as const, label: 'Dummy adjustment' },
               ]}
-              aria-label="Missing values"
+              aria-label="Missing predictors"
             />
+            <p className="text-[11px] text-muted-foreground">
+              Multiple imputation fills missing predictors before the fit. Dummy adjustment
+              mean-fills each predictor and adds a missingness indicator.
+            </p>
           </div>
+          <CheckboxRow
+            id="reg-remove-outliers"
+            label="Automatic outlier removal (high Cook's distance)"
+            checked={form.removeOutliers}
+            onCheckedChange={removeOutliers => setForm(f => ({ ...f, removeOutliers }))}
+          />
           <div className="flex flex-col gap-1.5">
             <Label className="text-xs text-muted-foreground">Residual plots</Label>
             <PillToggle
