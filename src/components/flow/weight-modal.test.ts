@@ -23,8 +23,69 @@ import {
   targetPercents,
   targetSum,
 } from './weight-targets';
+import { recoverSavedWeightVersion } from './weight-modal';
 
 describe('weight modal', () => {
+  it.each([
+    [
+      'parent-a',
+      [
+        { dataset_id: 'old', parent_dataset_id: 'parent-a', updated_at: '2026-12-01T10:00:00Z' },
+        {
+          dataset_id: 'new',
+          parent_dataset_id: 'parent-a',
+          original_filename: 'Raked weight',
+          updated_at: '2026-12-09T18:23:26Z',
+        },
+        { dataset_id: 'other', parent_dataset_id: 'elsewhere', updated_at: '2026-12-10T10:00:00Z' },
+      ],
+      'new',
+    ],
+    [
+      'tip-1',
+      [
+        {
+          id: 'child-1',
+          parent_dataset_id: 'tip-1',
+          created_at: '2026-12-08T12:00:00Z',
+          original_filename: 'Combined',
+        },
+      ],
+      'child-1',
+    ],
+    [
+      'wave-x',
+      [
+        {
+          dataset_id: 'later',
+          parent_dataset_id: 'wave-x',
+          updated_at: '2026-12-09T20:00:00Z',
+        },
+        {
+          dataset_id: 'earlier',
+          parent_dataset_id: 'wave-x',
+          updated_at: '2026-12-09T19:00:00Z',
+        },
+      ],
+      'later',
+    ],
+  ] as const)(
+    'recovers the newest child when a weight save times out after commit: %s',
+    async (parent, rows, expectedId) => {
+      const recovered = await recoverSavedWeightVersion(parent, async () => [...rows]);
+      expect(recovered?.derived_dataset_id || recovered?.dataset_id).toBe(expectedId);
+      expect(recovered?.parent_dataset_id).toBe(parent);
+    }
+  );
+
+  it('returns null when no child version landed', async () => {
+    expect(await recoverSavedWeightVersion('missing', async () => [])).toBeNull();
+    expect(
+      await recoverSavedWeightVersion('p', async () => [
+        { dataset_id: 'x', parent_dataset_id: 'other' },
+      ])
+    ).toBeNull();
+  });
   it('sends the typed percents, the same encoding the agent uses', () => {
     expect(
       targetPercents([

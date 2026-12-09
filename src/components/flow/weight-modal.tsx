@@ -232,7 +232,50 @@ type ConstructedWeightPayload = {
   dataset_id?: string;
   derived_dataset_id?: string;
   original_filename?: string;
+  parent_dataset_id?: string;
+  weight_summary?: {
+    efficiency?: number;
+    effective_base?: number;
+    min?: number;
+    max?: number;
+  };
 };
+
+/** When a weight save times out after the version committed, find that child on Sources. */
+export async function recoverSavedWeightVersion(
+  parentId: string,
+  listVersions: () => Promise<
+    Array<{
+      dataset_id?: string;
+      id?: string;
+      parent_dataset_id?: string | null;
+      original_filename?: string;
+      updated_at?: string | null;
+      created_at?: string | null;
+    }>
+  >
+): Promise<ConstructedWeightPayload | null> {
+  const parent = String(parentId || '').trim();
+  if (!parent) return null;
+  const rows = await listVersions();
+  const children = rows
+    .filter(row => String(row.parent_dataset_id || '') === parent)
+    .sort((left, right) =>
+      String(right.updated_at || right.created_at || '').localeCompare(
+        String(left.updated_at || left.created_at || '')
+      )
+    );
+  const newest = children[0];
+  if (!newest) return null;
+  const id = String(newest.dataset_id || newest.id || '');
+  if (!id) return null;
+  return {
+    dataset_id: id,
+    derived_dataset_id: id,
+    original_filename: newest.original_filename,
+    parent_dataset_id: parent,
+  };
+}
 
 function rowId(row: WeightDataset): string {
   return row.dataset_id || row.id || '';
@@ -589,6 +632,18 @@ export function WeightPanel({
     }
   };
 
+  const listProjectVersions = () =>
+    flowJson<
+      Array<{
+        dataset_id?: string;
+        id?: string;
+        parent_dataset_id?: string | null;
+        original_filename?: string;
+        updated_at?: string | null;
+        created_at?: string | null;
+      }>
+    >('/datasets?include=versions');
+
   const saveRake = () => {
     if (!datasetId) return;
     if (totalMode !== 'sample' && weightedTotal == null) {
@@ -614,7 +669,17 @@ export function WeightPanel({
         setDiagnostics(payload.diagnostics || null);
         markSaved(payload);
       })
-      .catch(err => setError(err instanceof Error ? err.message : 'Raking did not finish'))
+      .catch(async err => {
+        // Gateway timeout after the version committed: treat the landed child as success.
+        const recovered = await recoverSavedWeightVersion(datasetId, listProjectVersions).catch(
+          () => null
+        );
+        if (recovered) {
+          markSaved(recovered);
+          return;
+        }
+        setError(err instanceof Error ? err.message : 'Raking did not finish');
+      })
       .finally(() => setBusy(false));
   };
 
@@ -642,9 +707,16 @@ export function WeightPanel({
       body: JSON.stringify(body),
     })
       .then(markSaved)
-      .catch(err =>
-        setError(err instanceof Error ? err.message : 'Could not combine those weights')
-      )
+      .catch(async err => {
+        const recovered = await recoverSavedWeightVersion(datasetId, listProjectVersions).catch(
+          () => null
+        );
+        if (recovered) {
+          markSaved(recovered);
+          return;
+        }
+        setError(err instanceof Error ? err.message : 'Could not combine those weights');
+      })
       .finally(() => setBusy(false));
   };
 
@@ -768,7 +840,16 @@ export function WeightPanel({
       body: JSON.stringify(request.body),
     })
       .then(markSaved)
-      .catch(err => setError(err instanceof Error ? err.message : 'Could not build that weight'))
+      .catch(async err => {
+        const recovered = await recoverSavedWeightVersion(datasetId, listProjectVersions).catch(
+          () => null
+        );
+        if (recovered) {
+          markSaved(recovered);
+          return;
+        }
+        setError(err instanceof Error ? err.message : 'Could not build that weight');
+      })
       .finally(() => setBusy(false));
   };
 
