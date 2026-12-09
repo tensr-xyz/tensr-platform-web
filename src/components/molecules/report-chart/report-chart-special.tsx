@@ -3,25 +3,40 @@
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import { chartFootnoteLines } from '@/lib/chart-error-bars';
 import { formatChartPercent } from '@/lib/chart-data-labels';
+import { fitLabel } from '@/lib/text-fit';
 import type { ChartLayout } from '@/utils/chart-axis';
 
-function clipped(label: string, maxChars: number): string {
+function clipped(
+  label: string,
+  maxChars: number
+): { shown: string; full: string; truncated: boolean } {
   const text = String(label || '');
-  if (text.length <= maxChars) return text;
-  return `${text.slice(0, Math.max(1, maxChars - 1))}…`;
+  const fitted = fitLabel(text, {
+    widthPt: Math.max(2, maxChars) * 12 * 0.58,
+    fontPt: 12,
+    minFontPt: 12,
+  });
+  return { shown: fitted.text, full: text, truncated: fitted.truncated };
 }
 
 function ChartTitle({ layout, title }: { layout: ChartLayout; title: string }) {
   if (!title) return null;
+  const fitted = fitLabel(title, {
+    widthPt: Math.max(24, layout.width - layout.padL - layout.padR),
+    fontPt: layout.fontSize + 1,
+    minFontPt: Math.max(8, layout.fontSize * 0.7),
+    bold: true,
+  });
   return (
     <text
       x={layout.width / 2}
       y={Math.max(14, layout.padT * 0.55)}
       textAnchor="middle"
       fill="#18181b"
-      style={{ fontSize: layout.fontSize + 1, fontWeight: 600 }}
+      style={{ fontSize: fitted.fontSizePt, fontWeight: 600 }}
     >
-      {title}
+      {fitted.truncated ? <title>{title}</title> : null}
+      {fitted.text}
     </text>
   );
 }
@@ -119,8 +134,15 @@ export function renderRadarChart(
               fill="#52525b"
               style={{ fontSize: Math.max(9, layout.fontSize - 1) }}
             >
-              {clipped(label, legendMax)}
-              <title>{label}</title>
+              {(() => {
+                const fit = clipped(label, legendMax);
+                return (
+                  <>
+                    {fit.truncated ? <title>{fit.full}</title> : null}
+                    {fit.shown}
+                  </>
+                );
+              })()}
             </text>
           </g>
         );
@@ -165,7 +187,15 @@ export function renderRadarChart(
             <g key={item.name} transform={`translate(${index * 88} 0)`}>
               <rect width={8} height={8} fill={seriesFill[index % seriesFill.length]} rx={1} />
               <text x={12} y={7} fill="#52525b" style={{ fontSize: layout.fontSize }}>
-                {clipped(item.name, 12)}
+                {(() => {
+                  const fit = clipped(item.name, 12);
+                  return (
+                    <>
+                      {fit.truncated ? <title>{fit.full}</title> : null}
+                      {fit.shown}
+                    </>
+                  );
+                })()}
               </text>
             </g>
           ))}
@@ -253,8 +283,15 @@ export function renderClusteredPieChart(
               fill="#27272a"
               style={{ fontSize: layout.fontSize, fontWeight: 500 }}
             >
-              {clipped(pie.label, 16)}
-              <title>{pie.label}</title>
+              {(() => {
+                const fit = clipped(pie.label, 16);
+                return (
+                  <>
+                    {fit.truncated ? <title>{fit.full}</title> : null}
+                    {fit.shown}
+                  </>
+                );
+              })()}
             </text>
           </g>
         );

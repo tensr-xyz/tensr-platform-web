@@ -3,6 +3,8 @@
  * and size-aware category label plans.
  */
 
+import { fitLabel } from '@/lib/text-fit';
+
 export type ChartDensity = 'inline' | 'comfortable';
 
 export type DateResolution = 'year' | 'month' | 'day' | 'hour' | 'minute';
@@ -125,8 +127,9 @@ export function truncateLabel(label: string, maxChars: number): string {
   const s = String(label ?? '');
   if (maxChars <= 0) return '';
   if (s.length <= maxChars) return s;
-  if (maxChars === 1) return '…';
-  return `${s.slice(0, maxChars - 1)}…`;
+  // Shared TEN-294 fit: measure → truncate (char budget ≈ width at 12pt).
+  const widthPt = Math.max(2, maxChars) * 12 * 0.58;
+  return fitLabel(s, { widthPt, fontPt: 12, minFontPt: 12 }).text;
 }
 
 /** Max characters that fit in `pxWidth` at `fontSize` (approx sans metrics). */

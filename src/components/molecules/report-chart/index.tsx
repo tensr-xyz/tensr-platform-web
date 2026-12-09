@@ -16,6 +16,7 @@ import {
   type ChartDataLabelPosition,
 } from '@/lib/chart-data-labels';
 import { layoutWordCloud } from '@/lib/word-cloud-layout';
+import { fitLabel } from '@/lib/text-fit';
 import {
   type ChartDensity,
   type ChartLayout,
@@ -477,20 +478,23 @@ function clipped(label: string, maxChars: number) {
 }
 
 function ChartTitle({ layout, title }: { layout: ChartLayout; title: string }) {
-  const maxChars = Math.max(
-    24,
-    Math.floor((layout.width - layout.padL - layout.padR) / (layout.titleSize * 0.55))
-  );
-  const shown = truncateLabel(title, maxChars);
+  // TEN-294: shared fitLabel (measure → shrink → truncate + tooltip).
+  const widthPt = Math.max(24, layout.width - layout.padL - layout.padR);
+  const fitted = fitLabel(title, {
+    widthPt,
+    fontPt: layout.titleSize,
+    minFontPt: Math.max(8, layout.titleSize * 0.7),
+    bold: true,
+  });
   return (
     <text
       x={layout.padL}
-      y={layout.titleSize + 2}
+      y={fitted.fontSizePt + 2}
       fill="#3f3f46"
-      style={{ fontSize: layout.titleSize, fontWeight: 500 }}
+      style={{ fontSize: fitted.fontSizePt, fontWeight: 500 }}
     >
-      {shown !== title ? <title>{title}</title> : null}
-      {shown}
+      {fitted.truncated ? <title>{title}</title> : null}
+      {fitted.text}
     </text>
   );
 }

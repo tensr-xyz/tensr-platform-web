@@ -2280,7 +2280,18 @@ describe('typing on the canvas replaces the selected words (TEN-154)', () => {
     fireEvent.change(field, { target: { value: typed } });
     fireEvent.keyDown(field, { key: 'Enter', metaKey: true });
     await waitFor(() => expect(screen.queryByLabelText('Edit text')).toBeNull());
-    expect(screen.getAllByText((_, node) => node?.textContent === typed).length).toBeGreaterThan(0);
+    // TEN-294 may wrap the painted label; the saved body still holds the typed string.
+    const flat = (value: string) => value.replace(/\n/g, ' ').replace(/\s+/g, ' ').trim();
+    expect(
+      screen.getAllByText((_, node) => {
+        const content = node?.textContent ?? '';
+        return (
+          content === typed ||
+          flat(content) === flat(typed) ||
+          content.replace(/\n/g, '') === typed.replace(/\n/g, '')
+        );
+      }).length
+    ).toBeGreaterThan(0);
     await waitFor(() => {
       const puts = mockedFlowJson.mock.calls.filter(([, init]) => init?.method === 'PUT');
       expect(puts.length).toBeGreaterThan(0);
