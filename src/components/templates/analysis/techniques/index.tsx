@@ -96,6 +96,19 @@ export const TECHNIQUE_CONFIGS: Record<string, TechniqueConfig> = {
         label: "Columns (one question, or a set's options)",
       },
       {
+        kind: 'column',
+        key: 'wave_column',
+        label: 'Wave (trend arrows between waves)',
+        optional: true,
+      },
+      {
+        kind: 'number',
+        key: 'n_components',
+        label: 'Dimensions (2 or 3+)',
+        default: 2,
+        optional: true,
+      },
+      {
         kind: 'text',
         key: 'supplementary_rows',
         label: 'Rows to plot without fitting',

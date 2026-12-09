@@ -489,7 +489,12 @@ function TechniqueColumnDialog({
             continue;
           }
           if (field.choices) {
-            body[field.key] = values[field.key] || field.choices[0].value;
+            const picked = values[field.key] || field.choices[0].value;
+            if (picked === 'true' || picked === 'false') {
+              body[field.key] = picked === 'true';
+            } else {
+              body[field.key] = picked;
+            }
             continue;
           }
           if (field.text || field.list) {
@@ -626,6 +631,24 @@ export const CorrespondenceDialog = ({ children }: { children: ReactNode }) => (
       // One question, or several option columns of a multi-select set (each option becomes a point).
       { key: 'row_column', label: 'Rows', multi: true },
       { key: 'column_column', label: 'Columns', multi: true },
+      {
+        key: 'wave_column',
+        label: 'Wave (optional — trend arrows between waves)',
+      },
+      {
+        key: 'n_components',
+        label: 'Dimensions (2 or 3+)',
+        numeric: true,
+        hint: 'Use 3 for 3D pairwise maps',
+      },
+      {
+        key: 'include_moonplot',
+        label: 'Moonplot',
+        choices: [
+          { value: 'true', label: 'Include', hint: 'Brands as points, attributes as moons' },
+          { value: 'false', label: 'Skip', hint: 'Map only' },
+        ],
+      },
       {
         key: 'supplementary_rows',
         label: 'Rows to plot without fitting (optional)',
