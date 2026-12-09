@@ -3454,7 +3454,7 @@ function ChatScreen({
       // TEN-130 C7: put this run in the Chats list so leaving the page is not a dead end.
       if (chatProjectId) {
         void flowJson<{ session_id?: string; title?: string }>(
-          `/projects/${encodeURIComponent(chatProjectId)}/sessions`,
+          `/api/projects/${encodeURIComponent(chatProjectId)}/sessions`,
           {
             method: 'POST',
             body: JSON.stringify({
@@ -3503,7 +3503,7 @@ function ChatScreen({
       if (!chatProjectId) return;
       // Re-open a survey-pass chat onto the setup / progress card (TEN-130 C7).
       void flowJson<{ survey_pass?: { ask?: string }; title?: string; turns?: unknown }>(
-        `/projects/${encodeURIComponent(chatProjectId)}/sessions/${encodeURIComponent(sessionId)}`
+        `/api/projects/${encodeURIComponent(chatProjectId)}/sessions/${encodeURIComponent(sessionId)}`
       )
         .then(saved => {
           const ask = String(
