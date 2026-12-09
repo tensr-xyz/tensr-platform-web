@@ -114,6 +114,13 @@ import {
   type TableSignificanceSettings,
 } from '@/lib/table-significance';
 import {
+  digitsFromTableSettings,
+  normalizeProjectTableSettings,
+  significanceFromTableSettings,
+  tableSettingsPatchFromDigits,
+  tableSettingsPatchFromSignificance,
+} from '@/lib/project-table-settings';
+import {
   numberTraceFromCell,
   provenanceInspectorFromCell,
   type ProvenanceInspector,
@@ -2462,6 +2469,7 @@ export function TablesBuilder({
   datasetId,
   projectId,
   projectHighlight,
+  projectTableSettings,
   files = [],
   datasets = [],
   onFile,
@@ -2474,6 +2482,8 @@ export function TablesBuilder({
   projectId?: string;
   /** The project's highlighted answer (TEN-206): charts default to it. */
   projectHighlight?: string;
+  /** TEN-196 C1: house testing / decimals from a template or Details. */
+  projectTableSettings?: Record<string, unknown> | null;
   ready?: boolean;
   files?: { id: string; name: string; inUse?: boolean }[];
   datasets?: {
@@ -2524,10 +2534,7 @@ export function TablesBuilder({
       // A filter handed over from Responses is optional.
     }
   }, [datasetId]);
-  useEffect(() => {
-    const saved = loadProjectSignificance(projectId);
-    if (saved) setSignificance(saved);
-  }, [projectId]);
+  const houseSettings = normalizeProjectTableSettings(projectTableSettings);
   useEffect(() => {
     if (!datasetId) {
       setConfirmedLoops([]);
@@ -2560,14 +2567,6 @@ export function TablesBuilder({
     };
   }, [datasetId]);
 
-  function applySignificance(next: TableSignificanceSettings) {
-    setSignificance(next);
-    if (next.asProjectDefault && projectId) {
-      saveProjectSignificance(projectId, next);
-      return;
-    }
-    if (!next.asProjectDefault && projectId) clearProjectSignificance(projectId);
-  }
   const [columns, setColumns] = useState<TableColumn[]>([]);
   const sourceColumn = findSourceColumn(columns);
   const [confirmedLoops, setConfirmedLoops] = useState<LoopDefinition[]>([]);
@@ -2590,8 +2589,10 @@ export function TablesBuilder({
   const [cellStatsOpen, setCellStatsOpen] = useState(false);
   const [selectedSpecIds, setSelectedSpecIds] = useState<string[]>([]);
   const [batchBusy, setBatchBusy] = useState(false);
-  const [digits, setDigits] = useState(0);
+  const [digits, setDigits] = useState(() => digitsFromTableSettings(houseSettings, 0));
   const [significance, setSignificance] = useState<TableSignificanceSettings>(() => {
+    const fromProject = significanceFromTableSettings(houseSettings);
+    if (fromProject) return fromProject;
     const saved = loadProjectSignificance(projectId);
     return saved || { ...DEFAULT_TABLE_SIGNIFICANCE };
   });
@@ -2603,6 +2604,36 @@ export function TablesBuilder({
   } | null>(null);
   const [cellCommentAnchor, setCellCommentAnchor] = useState('');
   const [commentedCellKeys, setCommentedCellKeys] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    // Project settings (from a template) win over a browser-local cache so a new
+    // Coffee project started from an FT template shows the same decimals and testing.
+    const fromProject = significanceFromTableSettings(
+      normalizeProjectTableSettings(projectTableSettings)
+    );
+    const saved = loadProjectSignificance(projectId);
+    if (fromProject) setSignificance(fromProject);
+    else if (saved) setSignificance(saved);
+    const places = digitsFromTableSettings(
+      normalizeProjectTableSettings(projectTableSettings),
+      Number.NaN
+    );
+    if (Number.isFinite(places)) setDigits(places);
+  }, [projectId, projectTableSettings]);
+
+  function applySignificance(next: TableSignificanceSettings) {
+    setSignificance(next);
+    if (next.asProjectDefault && projectId) {
+      saveProjectSignificance(projectId, next);
+      void flowJson(`/api/projects/${projectId}`, {
+        method: 'PATCH',
+        body: JSON.stringify(tableSettingsPatchFromSignificance(next)),
+      }).catch(() => undefined);
+      return;
+    }
+    if (!next.asProjectDefault && projectId) clearProjectSignificance(projectId);
+  }
+
   const [nest, setNest] = useState(false);
   const [lowBase, setLowBase] = useState(true);
   const [basePopulation, setBasePopulation] = useState<TableBasePopulation>(
@@ -4155,6 +4186,12 @@ export function TablesBuilder({
                       setDigits(current => {
                         const next = (current + 1) % 7;
                         saveOutputPreferences({ ...loadOutputPreferences(), decimalPlaces: next });
+                        if (projectId) {
+                          void flowJson(`/api/projects/${projectId}`, {
+                            method: 'PATCH',
+                            body: JSON.stringify(tableSettingsPatchFromDigits(next)),
+                          }).catch(() => undefined);
+                        }
                         return next;
                       })
                     }

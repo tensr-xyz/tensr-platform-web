@@ -6528,6 +6528,7 @@ function TablesScreen({
       datasetId={datasetId}
       projectId={project?.id}
       projectHighlight={projectHighlight || undefined}
+      projectTableSettings={project?.table_settings}
       initialStub={initialStub}
       initialBanner={initialBanner}
       ready={ready}
