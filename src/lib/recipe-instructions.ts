@@ -257,6 +257,37 @@ export type ComposerStarter = {
 /** Starter keys appear as ``starter:<key>`` until the team adds them as a saved recipe. */
 export const STARTER_PICK_PREFIX = 'starter:';
 
+/**
+ * Built-in starters always offered in the composer, even before the /starters fetch
+ * returns and even when none have been Added in the Recipes rail (TEN-139 C4).
+ */
+export const COMPOSER_STARTER_FALLBACKS: ComposerStarter[] = [
+  {
+    key: 'brand_funnel',
+    name: 'Brand funnel and awareness',
+    description: 'Awareness, consideration and preference for each brand.',
+    when_to_use: 'Brand funnel, brand awareness, consideration or preference questions.',
+  },
+  {
+    key: 'nps',
+    name: 'Net Promoter Score',
+    description: 'NPS overall and by the groups that matter.',
+    when_to_use: 'Net Promoter Score (NPS) asks, or any 0 to 10 recommend question.',
+  },
+  {
+    key: 'satisfaction_drivers',
+    name: 'Satisfaction drivers',
+    description: 'What moves overall satisfaction.',
+    when_to_use: 'Satisfaction drivers, what drives satisfaction or loyalty.',
+  },
+  {
+    key: 'tracker_wave_update',
+    name: 'Tracker wave update',
+    description: 'Refresh a tracker with the newest wave.',
+    when_to_use: 'Tracker wave update: a new wave for a study that already has earlier waves.',
+  },
+];
+
 export function starterPickId(key: string): string {
   return `${STARTER_PICK_PREFIX}${key.trim()}`;
 }
@@ -266,6 +297,21 @@ export function starterKeyFromPickId(id: string | null | undefined): string | nu
   if (!raw.startsWith(STARTER_PICK_PREFIX)) return null;
   const key = raw.slice(STARTER_PICK_PREFIX.length).trim();
   return key || null;
+}
+
+/** API starters win on the same key; fallbacks fill any gap so the picker never omits them. */
+export function mergeComposerStarters(starters?: ComposerStarter[] | null): ComposerStarter[] {
+  const byKey = new Map<string, ComposerStarter>();
+  for (const row of COMPOSER_STARTER_FALLBACKS) {
+    const key = row.key?.trim();
+    if (key) byKey.set(key, row);
+  }
+  for (const row of starters || []) {
+    const key = row.key?.trim();
+    if (!key) continue;
+    byKey.set(key, { ...byKey.get(key), ...row, key });
+  }
+  return [...byKey.values()];
 }
 
 /**
@@ -290,7 +336,7 @@ export function composerRecipeOptions(
       hint: recipe.when_to_use?.trim() || recipe.description?.trim() || '',
     });
   }
-  for (const starter of starters || []) {
+  for (const starter of mergeComposerStarters(starters)) {
     const key = starter.key?.trim();
     const name = starter.name?.trim();
     if (!key || !name || names.has(name.toLowerCase())) continue;
@@ -306,14 +352,15 @@ export function composerRecipeOptions(
 /** The "Sent with this message" pills a recipe adds: the house style, then the picked recipe. */
 export function recipeSentLabels(
   recipes: PickableRecipe[] | null | undefined,
-  pickedId: string | null | undefined
+  pickedId: string | null | undefined,
+  starters?: ComposerStarter[] | null
 ): string[] {
   const labels: string[] = [];
   const house = (recipes || []).find(
     recipe => recipe.applies_as_house_style && recipe.name?.trim() && recipeHasWork(recipe)
   );
   if (house?.name) labels.push(`House style · ${house.name.trim()}`);
-  const picked = composerRecipeOptions(recipes).find(option => option.id === pickedId);
+  const picked = composerRecipeOptions(recipes, starters).find(option => option.id === pickedId);
   if (picked) labels.push(`Recipe · ${picked.name}`);
   return labels;
 }

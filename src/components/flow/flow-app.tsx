@@ -79,6 +79,7 @@ import { runAgentLoop, type AgentLoopAttachment } from '@/lib/run-agent-loop';
 import { FlowComposer } from '@/components/flow/chat-composer';
 import { SidePanel as FlowSidePanel } from '@/components/flow/side-panel';
 import { datasetFileLabel } from '@/components/flow/survey-screens';
+import { chatLead } from '@/lib/chat-file-lead';
 import {
   analysisReportHref,
   analysisSlideHref,
@@ -3027,16 +3028,6 @@ function chatFile(
   if (!project) return undefined;
   const files = projectFiles(project.id, datasets);
   return files.find(row => datasetRowId(row) === project.active_dataset_id) || files[0];
-}
-
-function chatLead(file?: DatasetRow): string {
-  if (!file) return 'This project has no file yet. Add one on Sources, then ask about it.';
-  const name = file.original_filename || 'this file';
-  const parts = [
-    file.n_rows ? `${file.n_rows.toLocaleString('en-GB')} rows` : '',
-    file.n_cols ? `${file.n_cols.toLocaleString('en-GB')} variables` : '',
-  ].filter(Boolean);
-  return parts.length ? `I've read ${name}: ${parts.join(', ')}.` : `I've read ${name}.`;
 }
 
 const STARTER_ICONS = [
