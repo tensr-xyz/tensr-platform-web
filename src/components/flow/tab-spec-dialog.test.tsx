@@ -289,6 +289,63 @@ describe('TabSpecDialog', () => {
     }
   );
 
+  it('accepts a whole banner as multiline columns code', async () => {
+    const restore = stubFileReader();
+    const typed = 'Total\nMale: Gender = Male\nFemale: Gender = Female\nUK: Region = North';
+    mockedFlowJson.mockImplementation(async (path: string) => {
+      if (path.endsWith('/tab-spec/saved')) return { saved_plan: null };
+      if (path.endsWith('/tab-spec/code')) {
+        return { ok: true, readable: 'Total, Male, Female, UK' };
+      }
+      if (path.endsWith('/tab-spec/build')) return { n_built: 1 };
+      return {
+        filename: 'plan.xlsx',
+        n_tables: 1,
+        n_matched: 0,
+        n_needs_you: 1,
+        nothing_to_build: true,
+        tables: [
+          {
+            index: 1,
+            title: 'Spend',
+            banner_label: '—',
+            status: 'needs_question',
+            refusal: { code: 'banner_empty', reason: 'This table has no banner (columns).' },
+            refusals: [{ code: 'banner_empty', reason: 'This table has no banner (columns).' }],
+            stub_matches: [{ text: 'Spend', column: 'spend', confidence: 1 }],
+            banner_matches: [],
+          },
+        ],
+      };
+    });
+    render(<TabSpecDialog datasetId="ds-1" open onOpenChange={() => undefined} />);
+    chooseFile();
+    const field = await screen.findByLabelText('Columns as code');
+    expect(field.tagName).toBe('TEXTAREA');
+    fireEvent.change(field, { target: { value: typed } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check code' }));
+    expect(await screen.findByText('Reads as: Total, Male, Female, UK')).toBeInTheDocument();
+    const checkCall = mockedFlowJson.mock.calls.find(([path]) =>
+      String(path).endsWith('/tab-spec/code')
+    );
+    expect(JSON.parse(String((checkCall?.[1] as RequestInit).body))).toEqual({
+      code: typed,
+      kind: 'columns',
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Build 1 table' }));
+    await waitFor(() =>
+      expect(
+        mockedFlowJson.mock.calls.some(([path]) => String(path).endsWith('/tab-spec/build'))
+      ).toBe(true)
+    );
+    const buildCall = mockedFlowJson.mock.calls.find(([path]) =>
+      String(path).endsWith('/tab-spec/build')
+    );
+    const sent = JSON.parse(String((buildCall?.[1] as RequestInit).body));
+    expect(sent.choices['1'].banner_text).toBe(typed);
+    restore();
+  });
+
   it('keeps a row waiting when the typed code does not read', async () => {
     const restore = stubFileReader();
     mockedFlowJson.mockImplementation(async (path: string) => {

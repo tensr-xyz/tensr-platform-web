@@ -7,6 +7,8 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/rest';
+import { Textarea } from '@/components/ui/textarea';
+import './tab-spec-dialog.css';
 import { SETUP_FILE_ACCEPT } from '@/lib/accepted-upload-types';
 import { flowJson } from '@/lib/flow-api';
 import {
@@ -162,25 +164,37 @@ function TabSpecCodeField({
     }
   }
 
+  const multiline = kind === 'columns';
+  function onFieldChange(next: string) {
+    setText(next);
+    setResult(null);
+    if (value) onChange('');
+  }
   return (
-    <div className="tab-spec-pick tab-spec-code">
+    <div className={`tab-spec-pick tab-spec-code${multiline ? ' tab-spec-code-banner' : ''}`}>
       <span>{label}</span>
-      <Input
-        aria-label={label}
-        value={text}
-        placeholder="Region(1,2) OR Age >= 35"
-        onChange={event => {
-          setText(event.target.value);
-          setResult(null);
-          if (value) onChange('');
-        }}
-        onKeyDown={event => {
-          if (event.key === 'Enter') {
-            event.preventDefault();
-            void check();
-          }
-        }}
-      />
+      {multiline ? (
+        <Textarea
+          aria-label={label}
+          value={text}
+          rows={4}
+          placeholder={'Total\nMale: Gender = Male\nFemale: Gender = Female\nUK: Region = North'}
+          onChange={event => onFieldChange(event.target.value)}
+        />
+      ) : (
+        <Input
+          aria-label={label}
+          value={text}
+          placeholder="Region(1,2) OR Age >= 35"
+          onChange={event => onFieldChange(event.target.value)}
+          onKeyDown={event => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              void check();
+            }
+          }}
+        />
+      )}
       <Button
         type="button"
         className="tab-spec-choose"
