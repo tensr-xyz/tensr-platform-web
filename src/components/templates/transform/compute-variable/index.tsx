@@ -103,8 +103,9 @@ export function ComputeVariablesDialog({ children }: { children: ReactNode }) {
           <DialogTitle>Compute Variable</DialogTitle>
         </DialogHeader>
         <p className="text-sm text-muted-foreground">
-          Creates a new column on a derived dataset. Formulas may use column names, numbers, and + −
-          × ÷.
+          Creates a new column on a derived dataset. Formulas may use column names (or a unique
+          label word), numbers, + − × ÷, and Excel-style functions: IF, AND, OR, NOT, SUM, MEAN,
+          MIN, MAX, COUNT, ROUND, ABS, LOG, SQRT, ISMISSING, YEAR, MONTH, DATEDIFF.
         </p>
         <div className="space-y-3">
           <div className="space-y-1">
@@ -123,7 +124,7 @@ export function ComputeVariablesDialog({ children }: { children: ReactNode }) {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="formula">Formula (+ − × ÷)</SelectItem>
+                <SelectItem value="formula">Formula (Excel-style)</SelectItem>
                 <SelectItem value="row_mean">Row mean</SelectItem>
                 <SelectItem value="reverse_score">Reverse score</SelectItem>
               </SelectContent>
@@ -137,7 +138,7 @@ export function ComputeVariablesDialog({ children }: { children: ReactNode }) {
                 id="compute-expr"
                 value={expr}
                 onChange={e => setExpr(e.target.value)}
-                placeholder="age + score"
+                placeholder="IF(Spend>20,1,0)"
               />
               <div className="flex flex-wrap gap-1">
                 {columns.map(col => (

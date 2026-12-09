@@ -35,7 +35,15 @@ describe('buildComputeBody', () => {
       error: 'Enter a name for the new variable',
     });
     expect(buildComputeBody({ target: 'x', kind: 'formula', expr: '  ' })).toEqual({
-      error: 'Enter a formula using column names and + - * /',
+      error: 'Enter a formula using column names and Excel-style functions (IF, SUM, LOG, …)',
+    });
+  });
+
+  it('accepts an Excel-style IF formula body', () => {
+    expect(
+      buildComputeBody({ target: 'high_spend', kind: 'formula', expr: 'IF(Spend>20,1,0)' })
+    ).toEqual({
+      transforms: [{ kind: 'formula', target: 'high_spend', expr: 'IF(Spend>20,1,0)' }],
     });
   });
 
