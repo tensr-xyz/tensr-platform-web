@@ -465,6 +465,8 @@ function TechniqueColumnDialog({
     text?: boolean;
     /** Comma-separated free text sent as a list. */
     list?: boolean;
+    /** Free text parsed as JSON (array or object). */
+    json?: boolean;
     /** One of a few named options; the first is the default. */
     choices?: { value: string; label: string; hint: string }[];
     hint?: string;
@@ -494,6 +496,16 @@ function TechniqueColumnDialog({
               body[field.key] = picked === 'true';
             } else {
               body[field.key] = picked;
+            }
+            continue;
+          }
+          if (field.json) {
+            const raw = (values[field.key] || '').trim();
+            if (!raw) continue;
+            try {
+              body[field.key] = JSON.parse(raw);
+            } catch {
+              throw new Error(`${field.label} must be valid JSON`);
             }
             continue;
           }
@@ -547,12 +559,22 @@ function TechniqueColumnDialog({
                   );
                 })}
               </div>
-            ) : field.text || field.list ? (
-              <Input
-                value={values[field.key] || ''}
-                placeholder={field.hint}
-                onChange={e => setValues(v => ({ ...v, [field.key]: e.target.value }))}
-              />
+            ) : field.text || field.list || field.json ? (
+              field.json ? (
+                <Textarea
+                  value={values[field.key] || ''}
+                  placeholder={field.hint}
+                  rows={4}
+                  className="text-sm font-mono"
+                  onChange={e => setValues(v => ({ ...v, [field.key]: e.target.value }))}
+                />
+              ) : (
+                <Input
+                  value={values[field.key] || ''}
+                  placeholder={field.hint}
+                  onChange={e => setValues(v => ({ ...v, [field.key]: e.target.value }))}
+                />
+              )
             ) : field.multi ? (
               <MultiColumnPicker
                 value={values[field.key] || ''}
@@ -630,7 +652,23 @@ export const DriversDialog = ({ children }: { children: ReactNode }) => (
             label: 'Random forest',
             hint: 'Tree importance shares',
           },
+          {
+            value: 'jaccard',
+            label: 'Jaccard',
+            hint: 'Binary themes / flags vs a dichotomised outcome',
+          },
+          {
+            value: 'hb',
+            label: 'Hierarchical Bayes',
+            hint: 'Bayesian shrinkage importance shares',
+          },
         ],
+      },
+      {
+        key: 'stacked_brands',
+        label: 'Stacked brands (optional JSON)',
+        json: true,
+        hint: '[{"brand":"Brew & Co","outcome":"sat_a","drivers":["trust_a","value_a"]}, …] — same driver order = same attribute',
       },
     ]}
   >
