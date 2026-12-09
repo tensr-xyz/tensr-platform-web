@@ -38,7 +38,13 @@ import {
 } from '@/hooks/api/use-project-data';
 import { invalidateDatasetColumnReads, invalidateDatasetTables } from '@/lib/project-query-cache';
 import { resolveTablePayload } from '@/lib/tables-async';
+import {
+  bannerBookRailLabel,
+  tableLabelForBannerBook,
+  uniqueBannerBookName,
+} from '@/lib/tables-banner-books';
 import { titledWithQuestions } from '@/lib/flow-report';
+import '@/components/flow/tables-banner-books.css';
 import { loadOutputPreferences, saveOutputPreferences } from '@/lib/output-preferences';
 import { AgentThread } from '@/components/flow/agent-thread';
 import { SidePanel } from '@/components/flow/side-panel';
@@ -3100,7 +3106,9 @@ export function TablesBuilder({
       })
       .catch(err => {
         if (token !== tableRequest.current) return;
-        setError(err instanceof Error ? err.message : 'Could not save the table');
+        // Preview and save share this path: surface size / network failures instead of
+        // leaving "Building the preview." forever (TEN-273 C7).
+        setError(err instanceof Error ? err.message : 'Could not build the table');
       });
   }
 
@@ -3194,6 +3202,19 @@ export function TablesBuilder({
     return spec && typeof spec === 'object' ? (spec as Record<string, unknown>) : null;
   }
 
+  function nextBannerBookName() {
+    const stubMeta = ((book?.stubs as { label?: string; column?: string }[]) || [])[0];
+    const preferred = tableLabelForBannerBook({
+      title: String(book?.title || ''),
+      stubLabel: stubHeaderLabel(stubMeta, columns) || labelFor(stub),
+      bannerLabels: banners.map(ref => bannerRefLabel(ref, labelFor)),
+    });
+    return uniqueBannerBookName(
+      preferred,
+      books.map(item => String(item.name || ''))
+    );
+  }
+
   function addToBook() {
     const spec = currentSpec();
     if (!datasetId || !spec) {
@@ -3201,13 +3222,14 @@ export function TablesBuilder({
       return;
     }
     setError('');
+    const name = nextBannerBookName();
     void flowJson<{ book?: SavedBook }>(`/datasets/${datasetId}/banner-books`, {
       method: 'POST',
-      body: JSON.stringify({ name: 'Banner book', specs: [spec] }),
+      body: JSON.stringify({ name, specs: [spec] }),
     })
       .then(saved => {
         if (saved.book?.id) setBooks(current => [saved.book as SavedBook, ...current]);
-        setNote('Added to a banner book.');
+        setNote(`Added to ${name}.`);
       })
       .catch(err =>
         setError(err instanceof Error ? err.message : 'Could not save the banner book')
@@ -3221,9 +3243,10 @@ export function TablesBuilder({
       return;
     }
     setError('');
+    const name = nextBannerBookName();
     void flowJson<{ book?: { id?: string } }>(`/datasets/${datasetId}/banner-books`, {
       method: 'POST',
-      body: JSON.stringify({ name: 'Banner book', specs: [spec] }),
+      body: JSON.stringify({ name, specs: [spec] }),
     })
       .then(saved => {
         const bookId = saved.book?.id;
@@ -3239,9 +3262,33 @@ export function TablesBuilder({
       })
       .then(result => {
         const count = result?.tables?.length ?? 0;
-        setNote(`Banner book ran on this file. ${count} table${count === 1 ? '' : 's'}.`);
+        setNote(`${name} ran on this file. ${count} table${count === 1 ? '' : 's'}.`);
       })
       .catch(err => setError(err instanceof Error ? err.message : 'The banner book did not run'));
+  }
+
+  /** Paper 5 · Tables rail: click a named book to download its Excel. */
+  function openBannerBook(item: SavedBook) {
+    const bookId = String(item.id || '').trim();
+    if (!datasetId || !bookId) return;
+    setError('');
+    setNote('Preparing the banner book');
+    void (async () => {
+      const { exportBannerBookAndDownload, bannerBookReadyLine } =
+        await import('@/lib/banner-book-job');
+      const { bannerBookFileStem } = await import('@/components/flow/export-dialog');
+      const stem = bannerBookFileStem(item.name);
+      const ready = await exportBannerBookAndDownload(
+        datasetId,
+        bookId,
+        stem,
+        { target_dataset_id: datasetId, mapping: {} },
+        { onProgress: message => setNote(message) }
+      );
+      setNote(bannerBookReadyLine(ready.filename));
+    })().catch(err =>
+      setError(err instanceof Error ? err.message : 'Could not download that banner book')
+    );
   }
 
   const specId = String((book?.spec as { id?: string } | undefined)?.id || '');
@@ -3542,10 +3589,17 @@ export function TablesBuilder({
         </div>
         {!railReady ? null : books.length ? (
           books.map(item => (
-            <p key={item.id} className="tables-book">
-              {item.name || 'Banner book'}
-              {item.n_specs != null ? ` · ${item.n_specs}` : ''}
-            </p>
+            <button
+              key={item.id}
+              type="button"
+              className="tables-book"
+              onClick={() => openBannerBook(item)}
+            >
+              <span className="tables-book-icon" aria-hidden />
+              <span className="tables-book-copy">
+                {bannerBookRailLabel(item.name, item.n_specs)}
+              </span>
+            </button>
           ))
         ) : (
           <p className="flow-muted">{firstRun ? 'None yet' : 'No banner books yet'}</p>
@@ -4313,11 +4367,13 @@ export function TablesBuilder({
                       </>
                     ) : (
                       <p className="flow-muted">
-                        {stub && banners.length
-                          ? 'Building the preview.'
-                          : stub
-                            ? 'Choose a banner to preview the table.'
-                            : 'Choose a stub to preview the table.'}
+                        {error
+                          ? error
+                          : stub && banners.length
+                            ? 'Building the preview.'
+                            : stub
+                              ? 'Choose a banner to preview the table.'
+                              : 'Choose a stub to preview the table.'}
                       </p>
                     )}
                   </div>
