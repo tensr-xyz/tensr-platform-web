@@ -74,7 +74,7 @@ describe('regression extras in the setup form', () => {
   });
 
   it('keeps only the variables each model can save, in a stable order', () => {
-    const chosen: SaveModelVariableKey[] = ['residuals', 'probability', 'fitted'];
+    const chosen: SaveModelVariableKey[] = ['residuals', 'probability', 'fitted', 'predicted'];
     expect(
       buildBodyFromForm(
         regressionForm('linear_regression', NUMERIC, {
@@ -83,7 +83,7 @@ describe('regression extras in the setup form', () => {
           saveModelVariables: chosen,
         })
       ).save_variables
-    ).toEqual(['fitted', 'residuals']);
+    ).toEqual(['fitted', 'predicted', 'residuals']);
     expect(
       buildBodyFromForm(
         regressionForm('logistic_regression', BINARY, {

@@ -192,6 +192,11 @@ function appendRequiredFieldErrors(
     case 'linear_regression':
     case 'logistic_regression':
     case 'multinomial_logit':
+    case 'generalized_linear_model':
+    case 'compare_models':
+    case 'ensemble_models':
+    case 'model_simulator':
+    case 'propensity_weights':
     case 'stepwise_regression':
     case 'poisson_regression':
     case 'quasi_poisson_regression':
@@ -1194,6 +1199,11 @@ export function analysisRequiredFieldsSatisfied(
     case 'linear_regression':
     case 'logistic_regression':
     case 'multinomial_logit':
+    case 'generalized_linear_model':
+    case 'compare_models':
+    case 'ensemble_models':
+    case 'model_simulator':
+    case 'propensity_weights':
       return !!(form.depCol?.trim() && form.independentCols.length > 0);
     case 'banner_table':
       return !!(form.chiA?.trim() && form.chiB?.trim() && form.chiA !== form.chiB);

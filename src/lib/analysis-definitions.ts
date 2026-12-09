@@ -26,6 +26,11 @@ export type AnalysisKey =
   | 'poisson_regression'
   | 'quasi_poisson_regression'
   | 'multinomial_logit'
+  | 'generalized_linear_model'
+  | 'compare_models'
+  | 'ensemble_models'
+  | 'model_simulator'
+  | 'propensity_weights'
   | 'cohens_kappa'
   | 'efa'
   | 'discriminant_analysis'
@@ -134,6 +139,11 @@ export const ANALYSIS_LABELS: Record<AnalysisKey, string> = {
   poisson_regression: 'Poisson Regression',
   quasi_poisson_regression: 'Quasi-Poisson Regression',
   multinomial_logit: 'Multinomial Logit',
+  generalized_linear_model: 'Generalized Linear Model',
+  compare_models: 'Compare Models',
+  ensemble_models: 'Ensemble of Models',
+  model_simulator: 'Model Simulator',
+  propensity_weights: 'Propensity Weights',
   cohens_kappa: "Cohen's Kappa",
   efa: 'Exploratory Factor Analysis',
   discriminant_analysis: 'Discriminant Analysis',
@@ -232,6 +242,11 @@ export const SPSS_MENU_PATHS: Record<AnalysisKey, string> = {
   poisson_regression: 'Analyze → Regression → Poisson',
   quasi_poisson_regression: 'Analyze → Regression → Quasi-Poisson',
   multinomial_logit: 'Analyze → Regression → Multinomial Logistic',
+  generalized_linear_model: 'Analyze → Regression → Generalized Linear Model',
+  compare_models: 'Analyze → Machine Learning → Compare Models',
+  ensemble_models: 'Analyze → Machine Learning → Ensemble of Models',
+  model_simulator: 'Analyze → Machine Learning → Model Simulator',
+  propensity_weights: 'Analyze → Machine Learning → Propensity Weights',
   cohens_kappa: 'Analyze → Descriptive Statistics → Crosstabs → Kappa',
   efa: 'Analyze → Dimension Reduction → Factor',
   discriminant_analysis: 'Analyze → Classify → Discriminant',
@@ -347,6 +362,11 @@ export const ANALYSIS_PALETTE_CATEGORY: Record<AnalysisKey, PaletteCategoryId> =
   poisson_regression: 'prediction',
   quasi_poisson_regression: 'prediction',
   multinomial_logit: 'prediction',
+  generalized_linear_model: 'prediction',
+  compare_models: 'prediction',
+  ensemble_models: 'prediction',
+  model_simulator: 'prediction',
+  propensity_weights: 'prediction',
   cohens_kappa: 'frequencies',
   efa: 'describe',
   discriminant_analysis: 'compare',
@@ -1191,7 +1211,7 @@ export function buildBodyFromForm(form: AnalysisFormState): Record<string, unkno
       collinearity_diagnostics: regressionCollinearity,
       ...(clusterByCol.trim() ? { cluster_by: clusterByCol } : {}),
       ...(regressionRobustSe && !clusterByCol.trim() ? { robust_se: 'HC3' } : {}),
-      ...savedVariablesPayload(saveModelVariables, ['fitted', 'residuals']),
+      ...savedVariablesPayload(saveModelVariables, ['fitted', 'predicted', 'residuals']),
       weight: form.weightCol.trim() || 'none',
     };
   }
@@ -1228,6 +1248,47 @@ export function buildBodyFromForm(form: AnalysisFormState): Record<string, unkno
       ...savedVariablesPayload(saveModelVariables, ['probability', 'predicted_class', 'residuals']),
       ...deriveBinaryPayload(form),
       ...requestedWeight(form.weightCol),
+    };
+  }
+  if (analysis === 'generalized_linear_model') {
+    if (!independentCols.length) throw new Error('Add at least one predictor');
+    return {
+      dependent: depCol,
+      independents: independentCols,
+      family: form.glmFamily || 'gaussian',
+      confidence_level: confidenceLevelNumber(confidenceLevel),
+      include_constant: regressionIncludeConstant,
+      ...(regressionRobustSe ? { robust_se: 'HC3' } : {}),
+    };
+  }
+  if (analysis === 'compare_models' || analysis === 'ensemble_models') {
+    if (!independentCols.length) throw new Error('Add at least one predictor');
+    return {
+      dependent: depCol,
+      independents: independentCols,
+      models: ['linear_regression', 'random_forest_regression'],
+    };
+  }
+  if (analysis === 'model_simulator') {
+    if (!independentCols.length) throw new Error('Add at least one predictor');
+    const scenario: Record<string, number> = {};
+    independentCols.forEach((col, index) => {
+      const raw = index === 0 ? form.simulatorValueA : form.simulatorValueB;
+      scenario[col] = Number(raw) || 0;
+    });
+    return {
+      dependent: depCol,
+      independents: independentCols,
+      analysis_type: 'linear_regression',
+      scenarios: [scenario],
+    };
+  }
+  if (analysis === 'propensity_weights') {
+    if (!independentCols.length) throw new Error('Add at least one covariate');
+    return {
+      treatment: depCol,
+      covariates: independentCols,
+      save_variables: ['propensity_weight'],
     };
   }
   if (analysis === 'banner_table') {
@@ -1919,6 +1980,9 @@ export function defaultFormFieldsFromSchema(
     regressionResidualPlots: 'none',
     regressionRobustSe: false,
     saveModelVariables: [] as SaveModelVariableKey[],
+    glmFamily: 'gaussian' as GlmFamilyKey,
+    simulatorValueA: '0',
+    simulatorValueB: '0',
     regressionCollinearity: false,
     logisticCutoff: '0.5',
     logisticMaxIterations: '20',
@@ -2039,6 +2103,9 @@ export type AnalysisFormState = {
   regressionResidualPlots: RegressionResidualPlotsKey;
   regressionRobustSe: boolean;
   saveModelVariables: SaveModelVariableKey[];
+  glmFamily: GlmFamilyKey;
+  simulatorValueA: string;
+  simulatorValueB: string;
   regressionCollinearity: boolean;
   logisticCutoff: string;
   logisticMaxIterations: string;
@@ -2512,6 +2579,22 @@ export const ANALYSIS_WIZARD_META: Record<AnalysisKey, AnalysisWizardMeta> = {
   multinomial_logit: {
     summary: 'Model a categorical outcome with three or more levels using multinomial logit.',
   },
+  generalized_linear_model: {
+    summary:
+      'One GLM dialog with a family picker (gaussian, binomial, poisson, quasi-poisson, gamma, multinomial) and robust SEs.',
+  },
+  compare_models: {
+    summary: 'Compare linear regression and random forest on the same outcome.',
+  },
+  ensemble_models: {
+    summary: 'Average predictions from several regression models.',
+  },
+  model_simulator: {
+    summary: 'Predict an outcome for predictor values you enter.',
+  },
+  propensity_weights: {
+    summary: 'Save inverse-probability weights from a binary classification model.',
+  },
   cohens_kappa: {
     summary: 'Agreement between two categorical raters beyond chance.',
   },
@@ -2763,5 +2846,20 @@ export type AnovaOutputChartKey = 'boxplot' | 'means_plot' | 'none';
 export type RegressionMethodKey = 'enter' | 'stepwise' | 'backward' | 'forward';
 export type RegressionResidualPlotsKey = 'none' | 'residuals_fitted' | 'qq' | 'both' | 'all';
 /** Variables a regression can save on a copy of the file. */
-export type SaveModelVariableKey = 'fitted' | 'probability' | 'predicted_class' | 'residuals';
+export type SaveModelVariableKey =
+  | 'fitted'
+  | 'predicted'
+  | 'probability'
+  | 'predicted_class'
+  | 'residuals'
+  | 'discriminant'
+  | 'propensity_weight';
+
+export type GlmFamilyKey =
+  | 'gaussian'
+  | 'binomial'
+  | 'poisson'
+  | 'quasipoisson'
+  | 'gamma'
+  | 'multinomial';
 export type CorrelationSignificanceKey = 'two_tailed' | 'one_tailed';
