@@ -50,7 +50,7 @@ export function ConnectSurveyDialog({
   onChooseFile?: () => void;
 }) {
   const [mode, setMode] = useState<ConnectMode>(initialMode);
-  const [place, setPlace] = useState<Exclude<OtherPlaceId, 'database'> | null>(null);
+  const [place, setPlace] = useState<OtherPlaceId | null>(null);
   const [guideId, setGuideId] = useState('');
   const [catalog, setCatalog] = useState<SurveyConnector[]>(() => pullableConnectors(null));
   const [platformId, setPlatformId] = useState(initialPlatform);
@@ -290,7 +290,7 @@ export function ConnectSurveyDialog({
                   aria-pressed={place === row.id}
                   disabled={!row.available}
                   onClick={() => {
-                    if (row.id === 'database') return;
+                    if (!row.available) return;
                     setGuideId('');
                     setPlace(row.id);
                     setError('');

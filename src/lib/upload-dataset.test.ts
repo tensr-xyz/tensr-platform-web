@@ -360,6 +360,23 @@ describe('uploadDatasetFile in parts', () => {
     expect(put).not.toHaveBeenCalled();
   });
 
+  it('refuses a 150 MB file on the free plan before upload-url is called', async () => {
+    const fetchMock = jest.fn();
+    global.fetch = fetchMock as typeof fetch;
+    await expect(
+      uploadDatasetFile(
+        bigFile('wave.sav', 150 * MB),
+        'tok',
+        'personal',
+        undefined,
+        undefined,
+        undefined,
+        { plan_code: 'trial', max_upload_bytes: 100 * MB }
+      )
+    ).rejects.toThrow(/150 MB.*100 MB/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['/upload-url', 'free plan'],
     ['/complete-upload', 'your plan'],

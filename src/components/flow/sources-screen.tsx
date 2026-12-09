@@ -66,9 +66,13 @@ import { TabSpecDialog } from '@/components/flow/tab-spec-dialog';
 import type { TabSpecBuildResult } from '@/lib/tab-spec-panel';
 import { ConnectSurveyDialog } from '@/components/flow/connect-survey-dialog';
 import { RefreshSurveyDialog } from '@/components/flow/refresh-survey-dialog';
+import { TeamFilesPanel } from '@/components/flow/team-files-panel';
 import { connectorLabel } from '@/lib/survey-connectors';
 import { refreshLinkedDataset } from '@/lib/data-import';
+import { markTeamFile } from '@/lib/data-sources';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
+import { useAuthStore } from '@/stores/auth-store';
+import { PERSONAL_ACCOUNT_KEY } from '@/lib/active-organisation';
 import { showDatasetVersionUndoToast, useDatasetVersion } from '@/lib/dataset-version-undo';
 import {
   sourceVersionTitle as sharedSourceVersionTitle,
@@ -486,6 +490,8 @@ export function SourcesScreen({
       );
   };
 
+  const entitlements = useAuthStore(state => state.entitlements);
+
   const runUpload = (file: File, encoding?: string) => {
     const token = getStytchBearerForTensrApi();
     if (!token) {
@@ -510,7 +516,8 @@ export function SourcesScreen({
           resumedFraction: info?.resumedFraction ?? prev?.resumedFraction,
         })),
       undefined,
-      encoding
+      encoding,
+      entitlements
     )
       .then(async result => {
         const note = importNoteFrom(result.import_note);
@@ -524,6 +531,12 @@ export function SourcesScreen({
           setProposal({ id: result.dataset_id, prep: prep as PrepProposal });
         }
         await moveDatasetToProject(projectId, result.dataset_id);
+        // Org uploads also join Team files so another project can reuse them (TEN-160 C7).
+        const orgId =
+          typeof window !== 'undefined' ? localStorage.getItem('activeOrganizationId') : null;
+        if (orgId && orgId !== PERSONAL_ACCOUNT_KEY) {
+          await markTeamFile(token, result.dataset_id).catch(() => undefined);
+        }
         await flowJson(`/api/projects/${projectId}`, {
           method: 'PATCH',
           body: JSON.stringify({ active_dataset_id: result.dataset_id }),
@@ -1188,6 +1201,8 @@ export function SourcesScreen({
             </p>
           )}
         </div>
+
+        <TeamFilesPanel projectId={projectId} onUsed={() => onChanged()} />
 
         <div className="sources-block">
           <div className="sources-block-head">
