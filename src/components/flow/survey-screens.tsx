@@ -1,6 +1,7 @@
 'use client';
 
 import { ScoreAnswersDialog } from '@/components/flow/score-answers-dialog';
+import { CodeThemesDialog } from '@/components/flow/code-themes-dialog';
 import { TextAdvancedDialog } from '@/components/flow/text-advanced-dialog';
 import { TextExtrasDialog } from '@/components/flow/text-extras-dialog';
 import { TableSourcePicker } from '@/components/flow/table-source-picker';
@@ -933,6 +934,7 @@ export function ThemesPanel({
   const [savingReport, setSavingReport] = useState(false);
   const [columnsReady, setColumnsReady] = useState(false);
   const [scoring, setScoring] = useState(false);
+  const [codingOpen, setCodingOpen] = useState(false);
   const [textExtras, setTextExtras] = useState(false);
   const [textAdvanced, setTextAdvanced] = useState(false);
   const [savingMain, setSavingMain] = useState(false);
@@ -1078,6 +1080,19 @@ export function ThemesPanel({
           Edit code frame
         </Button>
         <Button
+          className="flow-btn primary"
+          type="button"
+          disabled={!datasetId || openEnds.length === 0}
+          title={
+            openEnds.length === 0
+              ? 'No open-end answers in this file'
+              : 'Propose themes and code the open end'
+          }
+          onClick={() => setCodingOpen(true)}
+        >
+          Code themes
+        </Button>
+        <Button
           className="flow-btn"
           type="button"
           disabled={!datasetId || openEnds.length === 0}
@@ -1153,6 +1168,20 @@ export function ThemesPanel({
           onScored={nextId => onUseNewer?.(nextId)}
         />
       ) : null}
+      <CodeThemesDialog
+        open={codingOpen}
+        onOpenChange={setCodingOpen}
+        datasetId={datasetId}
+        textColumns={openEnds.map(name => ({
+          name,
+          label: columns.find(column => column.name === name)?.label || name,
+        }))}
+        initialColumn={String(stubColumn?.source_text_column || '').trim() || openEnds[0] || ''}
+        onApplied={(nextId, codeColumn) => {
+          onUseNewer?.(nextId);
+          if (codeColumn) setStub(codeColumn);
+        }}
+      />
       {textExtras ? (
         <TextExtrasDialog
           datasetId={datasetId}

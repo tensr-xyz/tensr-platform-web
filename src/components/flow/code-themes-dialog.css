@@ -1,0 +1,41 @@
+.code-themes-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 520px;
+}
+
+.code-themes-eyebrow {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted-foreground, #6a6b66);
+}
+
+.code-themes-split {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--accent-soft, #e8f1ed);
+}
+
+.code-themes-split span {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.code-themes-split strong {
+  font-weight: 600;
+}
+
+.code-themes-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

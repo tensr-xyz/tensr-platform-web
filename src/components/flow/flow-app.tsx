@@ -4343,6 +4343,7 @@ function ResponsesScreen({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [filters, setFilters] = useState<FlowFilter[]>([]);
   const [reviewing, setReviewing] = useState<string | null>(null);
+  const [reviewTheme, setReviewTheme] = useState('');
   // The theme last reviewed reopens with its new counts once the coded version is in use.
   const [reopenTheme, setReopenTheme] = useState('');
   const filtersKey = JSON.stringify(filters);
@@ -4628,7 +4629,17 @@ function ResponsesScreen({
       if (valueFilter != null) {
         const cell = row[activeIndex];
         const text = cell == null || cell === 'null' ? '' : String(cell);
-        if (text !== valueFilter) return false;
+        // Multi-coded cells are pipe-joined; a theme filter matches any part.
+        const parts = text
+          .split('|')
+          .map(part => part.trim())
+          .filter(Boolean);
+        const needle = String(valueFilter);
+        if (needle === '') {
+          if (text !== '') return false;
+        } else if (!(parts.includes(needle) || text === needle)) {
+          return false;
+        }
       }
       if (!needle || headerHits.length > 0) return true;
       return row.some(cell =>
@@ -5192,7 +5203,7 @@ function ResponsesScreen({
           <div className="sheet-toolbar">
             <span className="flow-muted">
               {valueFilter != null
-                ? `${activeName} is ${valueFilter || 'blank'} on this page`
+                ? `${activeName} is ${valueFilter || 'blank'} (whole file in Review)`
                 : needle
                   ? 'Search matches column names, or rows on this page when no column matches.'
                   : 'Search the rail, or click a code in the variable panel.'}
@@ -5234,9 +5245,11 @@ function ResponsesScreen({
                     )
                   : reviewing
               }
+              initialTheme={reviewTheme}
               onDone={result => {
                 setReopenTheme(result?.codeColumn || reviewing);
                 setReviewing(null);
+                setReviewTheme('');
                 if (result?.datasetId) {
                   const files = projectDatasets.map(row => ({
                     id: datasetRowId(row),
@@ -6092,8 +6105,14 @@ function ResponsesScreen({
                 textColumn={codedSourceName || undefined}
                 values={columnValues(codedColumn)}
                 texts={columnValues(codedSourceColumn)}
-                onFilter={value => {
-                  setValueFilter(value);
+                onFilter={theme => {
+                  // Whole-file theme filter via Review (not the preview page alone).
+                  const codedName =
+                    resolveDatasetColumnName(codedColumn.name || '', columns) || codedColumn.name;
+                  setReviewTheme(theme.id || theme.label);
+                  setReviewing(codedName);
+                  setTab('themes');
+                  setValueFilter(theme.label || theme.id);
                   setShowFilters(true);
                 }}
                 onUseAsBanner={() => {

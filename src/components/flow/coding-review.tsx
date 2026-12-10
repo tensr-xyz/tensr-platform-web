@@ -58,11 +58,14 @@ export function CodingReview({
   datasetId,
   textColumn,
   codeColumn,
+  initialTheme = '',
   onDone,
 }: {
   datasetId: string;
   textColumn: string;
   codeColumn: string;
+  /** Variable rail → See all: filter the whole file by this theme id/label. */
+  initialTheme?: string;
   onDone: (result?: CodingReviewResult) => void;
 }) {
   const queryClient = useOptionalQueryClient();
@@ -354,7 +357,7 @@ export function CodingReview({
         <div className="cr-empty">
           <p className="cr-error">{loadError}</p>
         </div>
-      ) : !rows.length ? (
+      ) : !rows.length && !initialTheme && !filteredRows ? (
         <div className="cr-empty">
           <p className="cr-empty-title">Every answer has a theme</p>
           <p className="cr-muted">There is nothing left to review in {textColumn}.</p>
@@ -368,6 +371,7 @@ export function CodingReview({
               themeColumn={codeColumn}
               themeOptions={codes.map(code => ({ id: code.id, label: code.label }))}
               filterColumns={filterColumns}
+              initialTheme={initialTheme}
               onRows={onFilterRows}
             />
             {filterNote ? <p className="cr-muted cr-filter-note">{filterNote}</p> : null}
