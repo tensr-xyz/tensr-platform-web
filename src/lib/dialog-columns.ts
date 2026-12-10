@@ -8,6 +8,8 @@ export type SchemaColumn = {
   label?: string | null;
   type?: string | null;
   measure?: string | null;
+  value_labels?: Record<string, string> | null;
+  multi_response?: boolean | null;
 };
 
 export type DialogColumnKind = 'any' | 'volume';

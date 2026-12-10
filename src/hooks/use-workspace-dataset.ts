@@ -77,5 +77,13 @@ export function useWorkspaceDataset() {
   );
   const options = useMemo(() => columnOptions(columns, fetchedSchema), [columns, fetchedSchema]);
   const loadingColumns = Boolean(datasetId) && fetchedSchema === null;
-  return { datasetId, columns, options, loadingColumns, tab, tabName: tab?.name };
+  return {
+    datasetId,
+    columns,
+    options,
+    schema: fetchedSchema,
+    loadingColumns,
+    tab,
+    tabName: tab?.name,
+  };
 }

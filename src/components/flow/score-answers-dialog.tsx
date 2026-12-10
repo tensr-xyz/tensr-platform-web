@@ -28,6 +28,7 @@ type ScoreProgress = {
   shares?: ClassifierShare[];
   derived_dataset_id?: string;
   classifier?: string;
+  status?: string;
 };
 
 /** Paper TEN-169 · Responses → Themes → Score answers. Sentiment, emotion, intent or your own labels. */
@@ -231,7 +232,11 @@ export function ScoreAnswersDialog({
               />
               Answers are sent to the model. Blank and “n/a” answers are left out.
             </label>
-            {busy && progress?.total ? (
+            {busy && progress?.status === 'saving' ? (
+              <p className="score-answers-note" aria-live="polite">
+                Saving the scored variable…
+              </p>
+            ) : busy && progress?.total ? (
               <p className="score-answers-note" aria-live="polite">
                 Scored {(progress.processed || 0).toLocaleString('en-US')} of{' '}
                 {progress.total.toLocaleString('en-US')}…
