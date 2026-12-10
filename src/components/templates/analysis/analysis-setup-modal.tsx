@@ -24,7 +24,9 @@ import {
 import { formatApiErrorMessage } from '@/lib/api-error';
 import {
   analyzeRunBody,
+  decimalPlaceOptions,
   loadOutputPreferences,
+  projectIdFromLocation,
   saveOutputPreferences,
   type OutputPreferences,
 } from '@/lib/output-preferences';
@@ -32,7 +34,6 @@ import { AnalysisDialogShell } from '@/components/molecules/analysis-dialog';
 import { Checkbox } from '@/components/atoms/checkbox';
 import { ChoiceSelect } from '@/components/ui/select';
 import { useOutputStyle } from '@/hooks/use-output-style';
-import { projectIdFromLocation } from '@/lib/output-preferences';
 import {
   OUTPUT_STYLES,
   OUTPUT_STYLE_ORDER,
@@ -85,20 +86,7 @@ export function setupFormKind(
   return status === 'ready' && hasSpec ? 'spec' : 'legacy';
 }
 
-/** Decimal places in Report output: style default first, then 0–4 overrides. */
-export function decimalPlaceOptions(styleId: OutputStyleId): { value: string; label: string }[] {
-  const style = OUTPUT_STYLES[styleId];
-  return [
-    {
-      value: '',
-      label: `${style.label} default (${style.defaultDecimals})`,
-    },
-    ...[0, 1, 2, 3, 4].map(places => ({
-      value: String(places),
-      label: String(places),
-    })),
-  ];
-}
+export { decimalPlaceOptions } from '@/lib/output-preferences';
 
 const DEFAULTS_LINE: Partial<Record<AnalysisKey, string>> = {
   descriptives: 'Mean, standard deviation, minimum, and maximum. Weight uses the active weight.',

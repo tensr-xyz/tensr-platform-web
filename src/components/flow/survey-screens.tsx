@@ -1,6 +1,7 @@
 'use client';
 
 import { ScoreAnswersDialog } from '@/components/flow/score-answers-dialog';
+import { CodeThemesDialog } from '@/components/flow/code-themes-dialog';
 import { TextAdvancedDialog } from '@/components/flow/text-advanced-dialog';
 import { TextExtrasDialog } from '@/components/flow/text-extras-dialog';
 import { TableSourcePicker } from '@/components/flow/table-source-picker';
@@ -44,6 +45,15 @@ import { SidePanel } from '@/components/flow/side-panel';
 import { sourceVersionTitle } from '@/components/flow/version-title';
 import { formatStat } from '@/lib/number-format';
 import { loadProjectTables, numberTables } from '@/components/flow/project-tables';
+import {
+  generationIsCurrent,
+  nextGeneration,
+  previewMatchesOpenShape,
+  resolveOpenSpecId,
+  shouldClearBookOnShapeChange,
+  stampOpenSpecOnBook,
+  tableShapeKey,
+} from '@/components/flow/tables-open-session';
 import { unmatchedQuestionsNotice } from '@/lib/unmatched-questions-notice';
 import { isNonAnswerTheme } from '@/components/flow/coding-review-data';
 import { codingProposeBody } from '@/lib/coding-verbatims';
@@ -933,6 +943,7 @@ export function ThemesPanel({
   const [savingReport, setSavingReport] = useState(false);
   const [columnsReady, setColumnsReady] = useState(false);
   const [scoring, setScoring] = useState(false);
+  const [codingOpen, setCodingOpen] = useState(false);
   const [textExtras, setTextExtras] = useState(false);
   const [textAdvanced, setTextAdvanced] = useState(false);
   const [savingMain, setSavingMain] = useState(false);
@@ -1078,6 +1089,19 @@ export function ThemesPanel({
           Edit code frame
         </Button>
         <Button
+          className="flow-btn primary"
+          type="button"
+          disabled={!datasetId || openEnds.length === 0}
+          title={
+            openEnds.length === 0
+              ? 'No open-end answers in this file'
+              : 'Propose themes and code the open end'
+          }
+          onClick={() => setCodingOpen(true)}
+        >
+          Code themes
+        </Button>
+        <Button
           className="flow-btn"
           type="button"
           disabled={!datasetId || openEnds.length === 0}
@@ -1153,6 +1177,20 @@ export function ThemesPanel({
           onScored={nextId => onUseNewer?.(nextId)}
         />
       ) : null}
+      <CodeThemesDialog
+        open={codingOpen}
+        onOpenChange={setCodingOpen}
+        datasetId={datasetId}
+        textColumns={openEnds.map(name => ({
+          name,
+          label: columns.find(column => column.name === name)?.label || name,
+        }))}
+        initialColumn={String(stubColumn?.source_text_column || '').trim() || openEnds[0] || ''}
+        onApplied={(nextId, codeColumn) => {
+          onUseNewer?.(nextId);
+          if (codeColumn) setStub(codeColumn);
+        }}
+      />
       {textExtras ? (
         <TextExtrasDialog
           datasetId={datasetId}
@@ -2475,6 +2513,12 @@ export function TablesBuilder({
   const loadingSaved = useRef(false);
   const weightFromTable = useRef(false);
   const bookRef = useRef<Record<string, unknown> | null>(null);
+  /** Survives setBook(null) / preview races so Save updates the open table (TEN-253 C11). */
+  const openSpecIdRef = useRef('');
+  /** Drops late fetchTableBook / remember from an older rail click. */
+  const openGeneration = useRef(0);
+  const lastOptions = useRef('');
+  const lastShape = useRef('');
   const fileIdsRef = useRef<string[]>([]);
   fileIdsRef.current = (files || []).map(file => file.id);
 
@@ -2756,7 +2800,12 @@ export function TablesBuilder({
     setTop2(storedNets.some(net => /^top 2 box$/i.test(String(net.label || ''))));
     setBottom2(storedNets.some(net => /^bottom 2 box$/i.test(String(net.label || ''))));
     const refs = bannerRefsFromSpec(spec);
-    if (refs.length) setBanners(refs);
+    // Always replace chips — keeping the previous table's banners made Save mint a new id.
+    setBanners(refs);
+    // Sync draft keys to the opened table so the next effect pass does not mark dirty / rebuild.
+    lastShape.current = tableShapeKey(String(stubColumn || ''), tableBannerKeys(refs));
+    openSpecIdRef.current = String(spec?.id || '');
+    setDirty(false);
     setNest(Boolean(spec?.nest_banners));
     const savedStats = Array.isArray(spec?.statistics)
       ? spec.statistics.map(String).filter(kind => kind && kind !== 'column_mean')
@@ -2978,7 +3027,6 @@ export function TablesBuilder({
       const values = await netCodes('top');
       if (token !== tableRequest.current) return;
       if (values.length < 2) {
-        setBook(null);
         setError('That column has no numbered scale for a top 2 box.');
         return;
       }
@@ -2988,7 +3036,6 @@ export function TablesBuilder({
       const values = await netCodes('bottom');
       if (token !== tableRequest.current) return;
       if (values.length < 2) {
-        setBook(null);
         setError('That column has no numbered scale for a bottom 2 box.');
         return;
       }
@@ -3002,7 +3049,11 @@ export function TablesBuilder({
       Boolean(weight),
       bookIsProjection(book)
     );
-    const openId = String((book?.spec as { id?: string } | undefined)?.id || '');
+    const openId = resolveOpenSpecId(
+      (book?.spec as { id?: string } | undefined)?.id,
+      openSpecIdRef.current
+    );
+    const bannerKeys = tableBannerKeys(banners);
     void flowJson<Record<string, unknown>>(`/datasets/${datasetId}/tables`, {
       method: 'POST',
       body: JSON.stringify({
@@ -3026,10 +3077,13 @@ export function TablesBuilder({
       .then(body => {
         if (token !== tableRequest.current) return;
         if (!save) {
-          setBook(body);
+          if (!previewMatchesOpenShape(body, stub, bannerKeys)) return;
+          const stamped = stampOpenSpecOnBook(body, openId);
+          bookRef.current = stamped;
+          setBook(stamped);
           // Keep the left list label in sync when the stub changes on a preview.
-          const previewId = String((body.spec as { id?: string } | undefined)?.id || '');
-          const stubMeta = ((body.stubs as { label?: string; column?: string }[]) || [])[0];
+          const previewId = String((stamped.spec as { id?: string } | undefined)?.id || '');
+          const stubMeta = ((stamped.stubs as { label?: string; column?: string }[]) || [])[0];
           const listed = stubHeaderLabel(stubMeta, columns);
           if (previewId && listed) {
             setSpecs(current =>
@@ -3067,12 +3121,14 @@ export function TablesBuilder({
     JSON.stringify(customNets),
     JSON.stringify(tableFilter),
   ].join('|');
-  const lastOptions = useRef(optionsKey);
   useEffect(() => {
     if (lastOptions.current === optionsKey) return;
+    // Options copied from a saved table describe that table; sync the key without a draft rebuild.
+    if (loadingSaved.current) {
+      lastOptions.current = optionsKey;
+      return;
+    }
     lastOptions.current = optionsKey;
-    // Options copied from a saved table describe that table; they do not rebuild it as a draft.
-    if (loadingSaved.current) return;
     if (!stub || !book) return;
     setDirty(true);
     void runTable(false);
@@ -3080,18 +3136,22 @@ export function TablesBuilder({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [optionsKey]);
   // Runs after the options effect in the same commit, so the flag covers exactly one update.
-  const shapeKey = `${stub}|${tableBannerKeys(banners).join(',')}`;
-  const lastShape = useRef(shapeKey);
+  const shapeKey = tableShapeKey(stub, tableBannerKeys(banners));
   useEffect(() => {
     if (lastShape.current === shapeKey) return;
+    // Opening a saved table changes stub/banners; adopt the key so we do not mark dirty.
+    if (loadingSaved.current) {
+      lastShape.current = shapeKey;
+      return;
+    }
     lastShape.current = shapeKey;
-    if (loadingSaved.current) return;
-    if (!stub) {
+    if (shouldClearBookOnShapeChange(stub)) {
       setBook(null);
+      openSpecIdRef.current = '';
       setDirty(false);
       return;
     }
-    setBook(null);
+    // Keep the previous book on screen while the rebuild runs (TEN-253 C11).
     setDirty(true);
     void runTable(false);
     // A saved table sets the stub itself. Only a later change rebuilds the body.
@@ -3280,12 +3340,20 @@ export function TablesBuilder({
       return;
     }
     if (!datasetId) return;
+    // Cancel in-flight previews and ignore a slower open of another table (TEN-253 C11).
+    tableRequest.current = nextGeneration(tableRequest.current);
+    const token = nextGeneration(openGeneration.current);
+    openGeneration.current = token;
+    openSpecIdRef.current = id;
     setOpening(true);
+    setError('');
     void fetchTableBook(queryClient, datasetId, id)
       .then(body => {
+        if (!generationIsCurrent(token, openGeneration.current)) return;
         remember(body);
       })
       .catch(err => {
+        if (!generationIsCurrent(token, openGeneration.current)) return;
         if (isTableSourceChanged(err)) {
           // Spec fingerprint drifted: rebuild on this file instead of asking the user.
           void rebuildSavedTable(id);
@@ -3293,7 +3361,9 @@ export function TablesBuilder({
         }
         setError(err instanceof Error ? err.message : 'Could not open that table');
       })
-      .finally(() => setOpening(false));
+      .finally(() => {
+        if (generationIsCurrent(token, openGeneration.current)) setOpening(false);
+      });
   }
   const title = book
     ? `${selectedNumber ? `T${selectedNumber} · ` : ''}${labelFor(stub)}${

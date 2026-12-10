@@ -119,13 +119,13 @@ describe('localiseBook and localiseGrid', () => {
 });
 
 describe('canvas caption language (TEN-143 C3)', () => {
-  const tidy = (text: string) => text.replace(/\u00a0/g, ' ');
+  const tidy = (text: string) => text.replace(/\u00a0/g, ' ').replace(/\u202f/g, ' ');
 
   it.each([
     ['Base: Unweighted, n = 88', 'de', 'Basis: Ungewichtet, n = 88'],
     ['Base: 450 weighted (unweighted 410)', 'fr', 'Base: 450 pondéré (non pondéré 410)'],
     ['Base: answered 12 of 40', 'it', 'Base: 12 su 40 hanno risposto'],
-    ['Base: all respondents (2,500)', 'nl', 'Basis: alle respondenten (2,500)'],
+    ['Base: all respondents (2,500)', 'nl', 'Basis: alle respondenten (2 500)'],
     ['Base: all respondents (35)', 'pt', 'Base: todos os respondentes (35)'],
     [
       'Column proportions test at 90%. A letter marks a value significantly higher than that column.',
@@ -248,7 +248,7 @@ describe('canvas caption language (TEN-143 C3)', () => {
     {
       title: 'Reach — Base: answered · 6,522,467 weighted (unweighted 4,875)',
       language: 'fr',
-      has: ['Reach', 'répondants', '6,522,467', 'pondéré', '4,875'],
+      has: ['Reach', 'répondants', '6 522 467', 'pondéré', '4 875'],
       missing: ['answered', 'weighted (unweighted'],
     },
     {
@@ -431,13 +431,13 @@ describe('Figures shown statistic names (TEN-143 C5)', () => {
 });
 
 describe('engine base / methods wording in titles and notes (TEN-143 C2)', () => {
-  const tidy = (text: string) => text.replace(/\u00a0/g, ' ');
+  const tidy = (text: string) => text.replace(/\u00a0/g, ' ').replace(/\u202f/g, ' ');
 
   it.each([
     [
       'Base: answered · 6,522,467 weighted (unweighted 4,875)',
       'fr',
-      ['répondants', '6,522,467', 'pondéré', '4,875'],
+      ['répondants', 'pondéré', '6 522 467', '4 875'],
       ['answered', 'weighted (unweighted'],
     ],
     [
@@ -467,7 +467,7 @@ describe('engine base / methods wording in titles and notes (TEN-143 C2)', () =>
     [
       'Banner crosstab of Coffee by Age with column percentages and significance letters (weighted base 6,522).',
       'fr',
-      ['Tableau croisé', 'Coffee', 'Age', 'Base pondérée', '6,522'],
+      ['Tableau croisé', 'Coffee', 'Age', 'Base pondérée', '6 522'],
       ['Banner crosstab', 'weighted base'],
     ],
     [
@@ -479,7 +479,7 @@ describe('engine base / methods wording in titles and notes (TEN-143 C2)', () =>
     [
       "Banner crosstab of Brand by Region with column percentages and significance letters. Each brand's base is the people who answered, not all 4,875 respondents.",
       'es',
-      ['Tabla cruzada', 'Brand', '4,875'],
+      ['Tabla cruzada', 'Brand', '4.875'],
       ['Banner crosstab', 'people who answered', 'respondents'],
     ],
   ] as const)('banner crosstab methods notes: %s', (text, language, expectHas, expectMissing) => {

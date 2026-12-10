@@ -9,11 +9,15 @@ import { FlowMarkdown } from '@/components/flow/flow-markdown';
 import { formatDecimalText } from '@/components/flow/result-tables';
 import { guardUserText } from '@/components/flow/chat-output';
 import { fetchAnalysisRun, R_CHECK_POLL_MS, rCheckPhase } from '@/lib/analysis-runs';
+import { ChoiceSelect } from '@/components/ui/select';
 import {
   loadOutputPreferences,
+  loadResultDecimals,
   OUTPUT_PREFERENCES_EVENT,
   resolvedDecimalPlaces,
+  saveResultDecimals,
 } from '@/lib/output-preferences';
+import { decimalPlaceOptions } from '@/lib/output-preferences';
 import { exportTableAsImage } from '@/utils/table-export';
 import { appendResultToDeck, exportResultAsPptx } from '@/lib/output-pptx';
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
@@ -139,11 +143,17 @@ export function AnalysisResult({
 }) {
   const [projectStyle] = useOutputStyle(projectId);
   const style = getOutputStyle(outputStyle ?? projectStyle);
-  const [places, setPlaces] = useState(() =>
-    typeof window === 'undefined'
-      ? style.defaultDecimals
-      : resolvedDecimalPlaces(loadOutputPreferences(), outputStyle ?? projectStyle)
-  );
+  const styleId = (outputStyle ?? projectStyle) as OutputStyleId;
+  const [decimalOverride, setDecimalOverride] = useState<number | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const saved = loadResultDecimals(runId);
+    if (saved !== undefined) return saved;
+    return loadOutputPreferences().decimalPlaces;
+  });
+  const places =
+    typeof decimalOverride === 'number'
+      ? decimalOverride
+      : resolvedDecimalPlaces({ decimalPlaces: null }, styleId);
   const [checksOpen, setChecksOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportNote, setExportNote] = useState('');
@@ -219,12 +229,22 @@ export function AnalysisResult({
     setMark({ kind: rCheck || '', statement: rStatement || '', reason: rReason || '' });
   }, [rCheck, rStatement, rReason]);
   useEffect(() => {
-    const apply = () =>
-      setPlaces(resolvedDecimalPlaces(loadOutputPreferences(), outputStyle ?? projectStyle));
+    const apply = () => {
+      const saved = loadResultDecimals(runId);
+      if (saved !== undefined) {
+        setDecimalOverride(saved);
+        return;
+      }
+      setDecimalOverride(loadOutputPreferences().decimalPlaces);
+    };
     apply();
     window.addEventListener(OUTPUT_PREFERENCES_EVENT, apply);
     return () => window.removeEventListener(OUTPUT_PREFERENCES_EVENT, apply);
-  }, [outputStyle, projectStyle]);
+  }, [outputStyle, projectStyle, runId]);
+  const setCardDecimals = (value: number | null) => {
+    setDecimalOverride(value);
+    saveResultDecimals(runId, value);
+  };
   useEffect(() => {
     if ((rCheck || '') !== 'pending') return;
     if (!runId) {
@@ -376,7 +396,7 @@ export function AnalysisResult({
   const headline = duplication && splitLead.length > 1 ? splitLead[0] : '';
   const bodyLead = duplication && splitLead.length > 1 ? splitLead.slice(1).join('\n\n') : leadText;
   const reported = shownTables.length
-    ? reportedWriteUp(style, { metrics, writeUp }, { markup: 'html' })
+    ? reportedWriteUp(style, { metrics, writeUp }, { markup: 'html', decimals: places })
     : '';
   // The write-up carries the statistic and the means, so the lead keeps only what it says in words.
   const shownLead = withoutDanglingTail(
@@ -558,6 +578,18 @@ export function AnalysisResult({
           />
           <p className="analysis-reported-note">Reported in {style.label}</p>
         </div>
+      ) : null}
+      {shownTables.length ? (
+        <label className="analysis-decimals">
+          <span className="analysis-decimals-label">Decimals</span>
+          <ChoiceSelect
+            aria-label="Decimal places"
+            className="flow-input analysis-decimals-select"
+            value={decimalOverride === null ? '' : String(decimalOverride)}
+            onValueChange={value => setCardDecimals(value === '' ? null : Number(value))}
+            options={decimalPlaceOptions(styleId)}
+          />
+        </label>
       ) : null}
       {turf ? <TurfPanel panel={turf} /> : null}
       {drivers ? <DriversPanel panel={drivers} /> : null}

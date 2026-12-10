@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -26,6 +26,7 @@ export function CodingVerbatimsToolbar({
   themeColumn,
   themeOptions,
   filterColumns,
+  initialTheme = '',
   onRows,
 }: {
   datasetId: string;
@@ -33,9 +34,11 @@ export function CodingVerbatimsToolbar({
   themeColumn?: string;
   themeOptions: { id: string; label: string }[];
   filterColumns: ColumnOption[];
+  /** Pre-select a theme (e.g. Variable rail → See all) and fetch the whole file. */
+  initialTheme?: string;
   onRows: (rows: VerbatimRow[] | null, note: string) => void;
 }) {
-  const [theme, setTheme] = useState('');
+  const [theme, setTheme] = useState(initialTheme);
   const [filterColumn, setFilterColumn] = useState('');
   const [filterValue, setFilterValue] = useState('');
   const [search, setSearch] = useState('');
@@ -43,6 +46,7 @@ export function CodingVerbatimsToolbar({
   const [groupSimilar, setGroupSimilar] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const autoRan = useRef('');
 
   const filterChoices = useMemo(
     () => [
@@ -55,14 +59,14 @@ export function CodingVerbatimsToolbar({
     [filterColumns]
   );
 
-  async function run() {
+  async function run(nextTheme = theme) {
     setBusy(true);
     setError('');
     try {
       const body = verbatimQueryBody({
         textColumn,
         themeColumn,
-        theme: theme || undefined,
+        theme: nextTheme || undefined,
         rowFilters:
           filterColumn && filterValue.trim()
             ? [{ column: filterColumn, op: '=', value: filterValue.trim() }]
@@ -83,6 +87,10 @@ export function CodingVerbatimsToolbar({
       const rows = Array.isArray(result.rows) ? result.rows : [];
       const matched = Number(result.n_matched || rows.length);
       let note = `${matched.toLocaleString()} answers`;
+      if (nextTheme) {
+        const label = themeOptions.find(option => option.id === nextTheme)?.label || nextTheme;
+        note += ` · theme ${label}`;
+      }
       if (groupSimilar && Array.isArray(result.groups) && result.groups.length) {
         note += ` · ${result.groups.length} similar groups`;
       }
@@ -94,6 +102,15 @@ export function CodingVerbatimsToolbar({
       setBusy(false);
     }
   }
+
+  useEffect(() => {
+    if (!initialTheme || autoRan.current === initialTheme) return;
+    autoRan.current = initialTheme;
+    setTheme(initialTheme);
+    void run(initialTheme);
+    // Run once when See all opens review with a theme.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialTheme, datasetId, textColumn, themeColumn]);
 
   function clear() {
     setTheme('');

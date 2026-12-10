@@ -72,16 +72,26 @@ export function rowsFromFileCounts(
   valueLabels: Record<string, string> = {},
   missing = 0
 ): { codes: CodeRow[]; blank: number } {
-  const merged = new Map<string, number>();
-  for (const [code, count] of Object.entries(counts)) {
-    const label = valueLabels[code] || code;
-    if (!label || label === '—') continue;
-    merged.set(label, (merged.get(label) || 0) + Number(count || 0));
-  }
-  const codes = [...merged.entries()]
-    .map(([label, count]) => ({ id: label, label, count }))
+  // Keep the stored code id as `id` so Merge / Lock / See all hit the cells and frame API.
+  const codes = Object.entries(counts)
+    .map(([code, count]) => {
+      const label = valueLabels[code] || code;
+      return { id: code, label, count: Number(count || 0) };
+    })
+    .filter(row => row.label && row.label !== '—')
     .sort((a, b) => b.count - a.count);
   return { codes, blank: missing };
+}
+
+/** A multi-coded cell matches a theme by stored id or by its display label. */
+export function cellHasTheme(cell: string, theme: { id: string; label: string }): boolean {
+  const parts = String(cell || '')
+    .split('|')
+    .map(part => part.trim())
+    .filter(Boolean);
+  const id = String(theme.id || '').trim();
+  const label = String(theme.label || '').trim();
+  return parts.some(part => part === id || (label !== '' && part === label));
 }
 
 async function pollApply(
@@ -133,7 +143,8 @@ export function CodeFrameRail({
   textColumn?: string;
   values: string[];
   texts?: string[];
-  onFilter?: (value: string) => void;
+  /** Whole-file theme filter (See all). Prefer theme id; label is for the chip copy. */
+  onFilter?: (theme: { id: string; label: string }) => void;
   onUseAsBanner?: () => void;
   onApplied?: (datasetId: string) => void;
 }) {
@@ -553,14 +564,7 @@ export function CodeFrameRail({
                   </div>
                   {values
                     .map((value, index) => ({ value, text: texts[index] || '' }))
-                    .filter(
-                      item =>
-                        item.text.trim() &&
-                        item.value
-                          .split('|')
-                          .map(part => part.trim())
-                          .includes(code.label)
-                    )
+                    .filter(item => item.text.trim() && cellHasTheme(item.value, code))
                     .filter(
                       (item, index, list) =>
                         list.findIndex(other => other.text.trim() === item.text.trim()) === index
@@ -572,7 +576,10 @@ export function CodeFrameRail({
                       </p>
                     ))}
                   <div className="code-frame-actions">
-                    <Button type="button" onClick={() => onFilter?.(code.label)}>
+                    <Button
+                      type="button"
+                      onClick={() => onFilter?.({ id: code.id, label: code.label })}
+                    >
                       See all {code.count}
                     </Button>
                     <Button type="button" onClick={() => setRename(code.label)}>

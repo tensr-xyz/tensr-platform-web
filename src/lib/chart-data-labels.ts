@@ -32,6 +32,22 @@ export function formatChartPercent(
     : `${value.toFixed(1)}%`;
 }
 
+/** Mark label for percent shares or plain means / scores (TEN-146 C15). */
+export function formatChartValue(
+  value: number,
+  decimals?: ChartDataLabelDecimals | number | null,
+  format: 'percent' | 'plain' = 'percent'
+): string {
+  if (!Number.isFinite(value)) return '';
+  if (format === 'plain') {
+    if (decimals === 0 || decimals === 1 || decimals === 2) return value.toFixed(decimals);
+    return Math.abs(value - Math.round(value)) < 0.05
+      ? String(Math.round(value))
+      : value.toFixed(1);
+  }
+  return formatChartPercent(value, decimals);
+}
+
 /**
  * Vertical bar / column label y. Outside sits above the end; inside near the
  * end but inside the fill; centre is the midpoint of the bar.

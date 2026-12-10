@@ -1,8 +1,11 @@
 import {
+  formatKeywordLines,
   parseItemList,
   textExtrasBlocker,
   textExtrasRequest,
   textExtrasSummary,
+  waveChartPolylines,
+  waveTrendTable,
 } from './text-extras';
 
 describe('parseItemList', () => {
@@ -47,6 +50,17 @@ describe('textExtrasBlocker', () => {
       },
       'wave column',
     ],
+    [
+      {
+        kind: 'wave_trends' as const,
+        textColumn: '',
+        itemsText: '',
+        stubColumn: 'themes',
+        waveColumn: '',
+        waveColumnCount: 0,
+      },
+      'Stack files',
+    ],
   ])('blocks %#', (input, needle) => {
     expect(textExtrasBlocker(input)).toContain(needle);
   });
@@ -90,6 +104,9 @@ describe('textExtrasRequest', () => {
       expect(req.body.text_column).toBe('open');
     }
     expect(req.body.weight_column).toBe('wt');
+    if (kind === 'keywords') {
+      expect(req.body.save_as_variables).toBe(true);
+    }
   });
 
   it('sends entities and optional sentiment column for sentiment by entity', () => {
@@ -127,18 +144,130 @@ describe('textExtrasSummary', () => {
     ],
     [
       'topics' as const,
-      { topics: [{ label: 'Price', terms: ['price', 'cost'] }] },
-      'Price: price, cost',
+      { topics: [{ label: 'Price', terms: ['price', 'cost'], n: 12 }] },
+      'Price (12): price, cost',
+    ],
+    [
+      'keywords' as const,
+      {
+        keywords: [{ term: 'staff', n: 9 }],
+        phrases: [
+          { term: 'oat milk', n: 11 },
+          { term: 'loyalty app', n: 7 },
+        ],
+      },
+      'oat milk (11)',
     ],
     [
       'wave_trends' as const,
       {
         waves: ['Wave 1', 'Wave 2'],
-        rows: [{ label: 'Staff', cells: [{ wave: 'Wave 1', percent: 20 }] }],
+        rows: [
+          {
+            label: 'Staff',
+            cells: [
+              { wave: 'Wave 1', percent: 20, sig: '' },
+              { wave: 'Wave 2', percent: 35, sig: '↑' },
+            ],
+          },
+        ],
       },
       'Staff',
     ],
   ])('summarises %s', (kind, result, needle) => {
     expect(textExtrasSummary(kind, result)).toContain(needle);
+  });
+
+  it('keyword summary includes counts and phrases, not a bare word list', () => {
+    const summary = textExtrasSummary('keywords', {
+      keywords: [
+        { term: 'staff', n: 4 },
+        { term: 'app', n: 3 },
+      ],
+      phrases: [{ term: 'loyalty app', n: 5 }],
+    });
+    expect(summary).toContain('loyalty app (5)');
+    expect(summary).toContain('staff (4)');
+    expect(
+      formatKeywordLines({
+        keywords: [{ term: 'staff', n: 4 }],
+        phrases: [{ term: 'oat milk', n: 2 }],
+      })
+    ).toEqual(['oat milk (2)', 'staff (4)']);
+  });
+});
+
+describe('waveTrendTable and chart', () => {
+  const result = {
+    waves: ['North', 'South'],
+    rows: [
+      {
+        label: 'Loyalty app',
+        cells: [
+          { wave: 'North', percent: 22.5, sig: '' },
+          { wave: 'South', percent: 31, sig: '↑' },
+        ],
+      },
+      {
+        label: 'Staff',
+        cells: [
+          { wave: 'North', percent: 18, sig: '' },
+          { wave: 'South', percent: 12, sig: '↓' },
+        ],
+      },
+    ],
+    chart: {
+      kind: 'line',
+      series: [
+        {
+          label: 'Loyalty app',
+          points: [
+            { wave: 'North', percent: 22.5 },
+            { wave: 'South', percent: 31 },
+          ],
+        },
+      ],
+    },
+  };
+
+  it('builds a labelled table with significance arrows', () => {
+    const table = waveTrendTable(result);
+    expect(table.waves).toEqual(['North', 'South']);
+    expect(table.rows[0]?.label).toBe('Loyalty app');
+    expect(table.rows[0]?.cells[1]?.sig).toBe('↑');
+    expect(table.rows[0]?.cells[1]?.percent).toBe(31);
+  });
+
+  it('builds chart polylines for the line chart', () => {
+    const lines = waveChartPolylines(result);
+    expect(lines[0]?.label).toBe('Loyalty app');
+    expect(lines[0]?.points.split(' ')).toHaveLength(2);
+  });
+
+  it.each([
+    {
+      waves: ['Wave A', 'Wave B'],
+      rows: [{ label: 'Price', cells: [{ wave: 'Wave A', percent: 10, sig: '' }] }],
+    },
+    {
+      waves: ['Spring', 'Autumn'],
+      rows: [
+        {
+          label: 'Quality',
+          cells: [
+            { wave: 'Spring', percent: 40, sig: '' },
+            { wave: 'Autumn', percent: 55, sig: '↑' },
+          ],
+        },
+      ],
+    },
+    {
+      waves: ['One'],
+      rows: [{ label: 'Only', cells: [{ wave: 'One', percent: 100, sig: '' }] }],
+    },
+  ])('keeps readable wave and theme labels %#', sample => {
+    const table = waveTrendTable(sample);
+    expect(table.rows.every(row => Boolean(row.label) && !row.label.includes('_'))).toBe(true);
+    expect(table.waves.every(wave => Boolean(wave) && !String(wave).endsWith('.0'))).toBe(true);
   });
 });

@@ -31,7 +31,12 @@ import {
   chartSupportsSecondaryY,
 } from '@/lib/chart-banner-axis-settings';
 import { chartSupportsErrorBars, chartSupportsTrendLine } from '@/lib/chart-banner-overlays';
-import { densityKindsBlockedReason, pieKindsBlockedReason } from '@/lib/chart-banner-special';
+import { distributionKindsBlockedReason } from '@/lib/chart-banner-distribution';
+import {
+  densityKindsBlockedReason,
+  pieKindsBlockedReason,
+  shareKindsBlockedReason,
+} from '@/lib/chart-banner-special';
 import {
   CHART_LABEL_DECIMALS,
   CHART_LABEL_POSITIONS,
@@ -44,7 +49,9 @@ import { CHART_TEXT_SCALES, type ChartTextSize } from '@/utils/chart-axis';
 import './table-bars.css';
 
 const PIE_KINDS = new Set<BannerChartKind>(['pie', 'donut', 'clustered_pie']);
+const SHARE_KINDS = new Set<BannerChartKind>(['funnel', 'word_cloud']);
 const DENSITY_KINDS = new Set<BannerChartKind>(['density', 'violin']);
+const DISTRIBUTION_KINDS = new Set<BannerChartKind>(['histogram', 'box']);
 
 const KIND_PATH: Record<BannerChartKind, string> = {
   bar: 'M3 12V7M7 12V3M11 12V5',
@@ -75,6 +82,17 @@ const KIND_PATH: Record<BannerChartKind, string> = {
   density: 'M2 11c1-4 2-7 3.5-7S8 9 9 7s1.5-4 3-4 1.5 4 2 8',
   // Violin outline.
   violin: 'M7 2c2 2 3 4 3 5.5S9 10 7 12C5 10 4 9 4 7.5S5 4 7 2z',
+  // Histogram bars.
+  histogram: 'M2 11V7h2v4H2zm3 0V4h2v7H5zm3 0V6h2v5H8zm3 0V3h2v8h-2z',
+  // Box plot.
+  box: 'M7 2v2M7 12v-2M4 4h6v6H4zM4 7h6',
+  // Pictograph person.
+  pictograph: 'M7 3.5a1.5 1.5 0 1 1 0.01 0M4 12c0-2 1.5-3.5 3-3.5s3 1.5 3 3.5',
+  // Dot plot.
+  dot: 'M3 4h8M3 7h8M3 10h8M10 4a1 1 0 1 1 0.01 0M7 7a1 1 0 1 1 0.01 0M5 10a1 1 0 1 1 0.01 0',
+  // Snake / dumbbell.
+  snake:
+    'M3 4h8M3 8h8M3 12h8M4 4a1 1 0 1 1 0.01 0M10 4a1 1 0 1 1 0.01 0M4 8a1 1 0 1 1 0.01 0M9 8a1 1 0 1 1 0.01 0',
   // Big figure for a number tile.
   number_tile: 'M3 9h8M5 5h4M4 12h6',
   // Semicircle gauge.
@@ -183,14 +201,22 @@ export function TableBars({
       ? [mapFocus, ...mapFocusLabels].find(label => label && mapFocusLabels.includes(label))
       : undefined;
   const pieBlocked = useMemo(() => pieKindsBlockedReason(series), [series]);
+  const shareBlocked = useMemo(() => shareKindsBlockedReason(series), [series]);
   const densityBlocked = useMemo(() => densityKindsBlockedReason(series), [series]);
+  const distributionBlocked = useMemo(() => distributionKindsBlockedReason(series), [series]);
   const labelsOn = dataLabels ?? (kind === 'ranked' || kind === 'funnel' || kind === 'heatmap');
   useEffect(() => {
     if (pieBlocked && PIE_KINDS.has(kind)) setKind('bar');
   }, [pieBlocked, kind]);
   useEffect(() => {
+    if (shareBlocked && SHARE_KINDS.has(kind)) setKind('bar');
+  }, [shareBlocked, kind]);
+  useEffect(() => {
     if (densityBlocked && DENSITY_KINDS.has(kind)) setKind('bar');
   }, [densityBlocked, kind]);
+  useEffect(() => {
+    if (distributionBlocked && DISTRIBUTION_KINDS.has(kind)) setKind('bar');
+  }, [distributionBlocked, kind]);
   useEffect(() => {
     if (!settingsKey) {
       setHydrated(true);
@@ -374,9 +400,21 @@ export function TableBars({
         <div className="chart-types" role="group" aria-label="Chart type">
           {BANNER_CHART_KINDS.map(option => {
             const pieOff = Boolean(pieBlocked && PIE_KINDS.has(option.value));
+            const shareOff = Boolean(shareBlocked && SHARE_KINDS.has(option.value));
             const densityOff = Boolean(densityBlocked && DENSITY_KINDS.has(option.value));
-            const blocked = pieOff || densityOff;
-            const blockedReason = pieOff ? pieBlocked : densityOff ? densityBlocked : null;
+            const distributionOff = Boolean(
+              distributionBlocked && DISTRIBUTION_KINDS.has(option.value)
+            );
+            const blocked = pieOff || shareOff || densityOff || distributionOff;
+            const blockedReason = pieOff
+              ? pieBlocked
+              : shareOff
+                ? shareBlocked
+                : densityOff
+                  ? densityBlocked
+                  : distributionOff
+                    ? distributionBlocked
+                    : null;
             return (
               <Button
                 key={option.value}

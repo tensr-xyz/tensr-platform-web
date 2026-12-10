@@ -2615,7 +2615,7 @@ describe('on-canvas titles follow report language (TEN-143 C3)', () => {
       baseLabel: 'Base: answered · 6,522,467 weighted (unweighted 4,875)',
       weighted: 6522467,
       unweighted: 4875,
-      expectTitleHas: ['Favourable', 'répondants', '6,522,467', 'pondéré'],
+      expectTitleHas: ['Favourable', 'répondants', 'pondéré', '4 875'],
       expectSlideHas: ['Slide', 'répondants', 'pondéré'],
       expectMissing: ['answered', 'weighted (unweighted'],
     },
@@ -2675,7 +2675,9 @@ describe('on-canvas titles follow report language (TEN-143 C3)', () => {
       );
       renderEditor(<ReportEditor datasetId="ds-c3" pins={[]} />);
       await screen.findByText(/69/);
-      const canvas = document.body.textContent || '';
+      const canvas = (document.body.textContent || '')
+        .replace(/\u00a0/g, ' ')
+        .replace(/\u202f/g, ' ');
       for (const part of expectTitleHas) expect(canvas).toContain(part);
       for (const part of expectSlideHas) expect(canvas).toContain(part);
       for (const part of expectMissing) expect(canvas).not.toContain(part);

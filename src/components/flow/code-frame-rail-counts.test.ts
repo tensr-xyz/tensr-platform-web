@@ -13,9 +13,12 @@ describe('code-frame rail file-wide counts', () => {
     expect(codes[0].count).toBe(240);
   });
 
-  it('merges duplicate labels from code and label keys', () => {
+  it('keeps stored code ids when labels collide so Merge hits cells', () => {
     const { codes } = rowsFromFileCounts({ Price: 10, price: 5 }, { price: 'Price' });
-    expect(codes).toEqual([{ id: 'Price', label: 'Price', count: 15 }]);
+    expect(codes).toEqual([
+      { id: 'Price', label: 'Price', count: 10 },
+      { id: 'price', label: 'Price', count: 5 },
+    ]);
   });
 
   it('accepts empty-code whole-file pages so base N is still file-wide', () => {

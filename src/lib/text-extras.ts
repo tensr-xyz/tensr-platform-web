@@ -20,7 +20,7 @@ export const TEXT_EXTRAS_OPTIONS: {
     label: 'Sentiment by entity',
     hint: 'Positive / neutral / negative for each named brand',
   },
-  { kind: 'keywords', label: 'Keywords', hint: 'Words and short phrases' },
+  { kind: 'keywords', label: 'Keywords', hint: 'Words and short phrases with counts' },
   { kind: 'topics', label: 'Topic view', hint: 'Co-occurring themes' },
   { kind: 'wave_trends', label: 'Across waves', hint: 'Themes or sentiment by wave' },
 ];
@@ -47,8 +47,12 @@ export function textExtrasBlocker(input: {
   stubColumn: string;
   waveColumn: string;
   sentimentColumn?: string;
+  waveColumnCount?: number;
 }): string {
   if (input.kind === 'wave_trends') {
+    if ((input.waveColumnCount ?? 1) < 1) {
+      return 'No wave column in this file. Stack wave files first (Data tools → Stack files), then come back.';
+    }
     if (!input.stubColumn) return 'Choose the theme or sentiment column.';
     if (!input.waveColumn) return 'Choose the wave column.';
     return '';
@@ -72,6 +76,7 @@ export function textExtrasRequest(input: {
   weightColumn?: string;
   nTopics?: number;
   sentimentColumn?: string;
+  saveKeywords?: boolean;
 }): { path: string; body: Record<string, unknown> } {
   const weight = (input.weightColumn || '').trim();
   if (input.kind === 'list_items') {
@@ -113,6 +118,7 @@ export function textExtrasRequest(input: {
       path: 'keywords',
       body: {
         text_column: input.textColumn,
+        save_as_variables: input.saveKeywords !== false,
         ...(weight ? { weight_column: weight } : {}),
       },
     };
@@ -135,6 +141,77 @@ export function textExtrasRequest(input: {
       ...(weight ? { weight_column: weight } : {}),
     },
   };
+}
+
+export type KeywordTerm = { term?: string; n?: number; kind?: string };
+export type WaveTrendCell = {
+  wave?: string;
+  percent?: number;
+  n?: number;
+  sig?: string;
+};
+export type WaveTrendRow = { label?: string; cells?: WaveTrendCell[] };
+export type WaveChartSeries = {
+  label?: string;
+  points?: { wave?: string; percent?: number }[];
+};
+
+/** Keywords summary: terms with counts, phrases first when present. */
+export function formatKeywordLines(result: Record<string, unknown>): string[] {
+  const phrases = (result.phrases as KeywordTerm[]) || [];
+  const words = (result.keywords as KeywordTerm[]) || [];
+  const lines: string[] = [];
+  for (const row of [...phrases, ...words]) {
+    const term = String(row.term || '').trim();
+    if (!term) continue;
+    const n = Number(row.n);
+    lines.push(Number.isFinite(n) ? `${term} (${n})` : term);
+    if (lines.length >= 12) break;
+  }
+  return lines;
+}
+
+/** Wave table rows for the result panel (labels + % + sig arrow). */
+export function waveTrendTable(result: Record<string, unknown>): {
+  waves: string[];
+  rows: { label: string; cells: { percent: number; sig: string }[] }[];
+} {
+  const waves = ((result.waves as string[]) || []).map(String);
+  const rows = ((result.rows as WaveTrendRow[]) || []).map(row => ({
+    label: String(row.label || ''),
+    cells: waves.map(wave => {
+      const cell = (row.cells || []).find(item => String(item.wave || '') === wave);
+      return {
+        percent: Math.round(Number(cell?.percent || 0) * 10) / 10,
+        sig: String(cell?.sig || ''),
+      };
+    }),
+  }));
+  return { waves, rows: rows.filter(row => row.label) };
+}
+
+/** Simple polyline points (0–100%) for a sparkline chart of one series. */
+export function waveChartPolylines(
+  result: Record<string, unknown>,
+  width = 280,
+  height = 80
+): { label: string; points: string }[] {
+  const series = ((result.chart as { series?: WaveChartSeries[] } | undefined)?.series || []).slice(
+    0,
+    4
+  );
+  const waves = ((result.waves as string[]) || []).map(String);
+  if (!waves.length || !series.length) return [];
+  return series.map(item => {
+    const pts = waves.map((wave, index) => {
+      const hit = (item.points || []).find(p => String(p.wave || '') === wave);
+      const pct = Math.max(0, Math.min(100, Number(hit?.percent || 0)));
+      const x = waves.length === 1 ? width / 2 : (index / (waves.length - 1)) * width;
+      const y = height - (pct / 100) * height;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    });
+    return { label: String(item.label || ''), points: pts.join(' ') };
+  });
 }
 
 export function textExtrasSummary(kind: TextExtrasKind, result: Record<string, unknown>): string {
@@ -163,31 +240,32 @@ export function textExtrasSummary(kind: TextExtrasKind, result: Record<string, u
       .join(' · ');
   }
   if (kind === 'keywords') {
-    const words = (result.keywords as { term?: string }[]) || [];
-    const phrases = (result.phrases as { term?: string }[]) || [];
-    const terms = [...words, ...phrases]
-      .map(row => row.term)
-      .filter(Boolean)
-      .slice(0, 8);
-    return terms.length ? terms.join(' · ') : 'No keywords found.';
+    const lines = formatKeywordLines(result);
+    return lines.length ? lines.join(' · ') : 'No keywords found.';
   }
   if (kind === 'topics') {
-    const topics = (result.topics as { label?: string; terms?: string[] }[]) || [];
+    const topics = (result.topics as { label?: string; terms?: string[]; n?: number }[]) || [];
     return topics
-      .map(topic => `${topic.label}: ${(topic.terms || []).slice(0, 4).join(', ')}`)
+      .map(topic => {
+        const n = Number(topic.n);
+        const head = Number.isFinite(n) ? `${topic.label} (${n})` : topic.label;
+        return `${head}: ${(topic.terms || []).slice(0, 4).join(', ')}`;
+      })
       .join(' · ');
   }
-  const rows =
-    (result.rows as { label?: string; cells?: { wave?: string; percent?: number }[] }[]) || [];
-  const waves = (result.waves as string[]) || [];
-  if (!rows.length) return 'No theme shares by wave.';
-  const head = rows.slice(0, 4);
-  return head
+  const table = waveTrendTable(result);
+  if (!table.rows.length) return 'No theme shares by wave.';
+  return table.rows
+    .slice(0, 4)
     .map(row => {
-      const cells = (row.cells || [])
-        .map(cell => `${cell.wave} ${Math.round(Number(cell.percent || 0) * 10) / 10}%`)
+      const cells = row.cells
+        .map((cell, index) => {
+          const wave = table.waves[index] || '';
+          const arrow = cell.sig ? ` ${cell.sig}` : '';
+          return `${wave} ${cell.percent}%${arrow}`;
+        })
         .join(', ');
-      return `${row.label} (${cells || waves.join('/')})`;
+      return `${row.label} (${cells})`;
     })
     .join(' · ');
 }

@@ -134,6 +134,7 @@ import {
   setObjectLiveBinding,
   setObjectText,
   setObjectTextStyle,
+  setObjectParagraphList,
   setPageHidden,
   setPageLayout,
   setChartPalette,
@@ -233,6 +234,7 @@ import {
   slidesChartPaletteMode,
 } from '@/lib/slides-chart-settings';
 import '@/components/flow/report-editor-chart-settings.css';
+import '@/components/flow/report-editor-live-value.css';
 import '@/components/flow/report-editor-load-states.css';
 import '@/components/flow/report-editor-page-size.css';
 import '@/components/flow/report-editor-pyramid.css';
@@ -1653,6 +1655,8 @@ function CanvasObjectView({
   datasetId,
   pageId,
   pins,
+  document: reportDocument,
+  pageObjects = [],
   defaultLabels,
   outputLanguage,
   themePalette,
@@ -1666,6 +1670,7 @@ function CanvasObjectView({
   pageTitle = '',
   figuresShownSources,
   onSelect,
+  onFollowPageLink,
   onDoubleClick,
   onPointerDown,
   onContextMenu,
@@ -1676,6 +1681,8 @@ function CanvasObjectView({
   datasetId: string | null;
   pageId: string;
   pins: PinLike[];
+  document?: ReportDocument | null;
+  pageObjects?: ReportObject[];
   defaultLabels?: DefaultLabels;
   outputLanguage?: string;
   themePalette?: string[];
@@ -1695,6 +1702,8 @@ function CanvasObjectView({
   /** Table books / statistic codes used to build the Figures shown clause. */
   figuresShownSources?: unknown[];
   onSelect: () => void;
+  /** Cmd/Ctrl-click a page: link jumps to that page (TEN-143 C7). */
+  onFollowPageLink?: (pageId: string) => void;
   onDoubleClick?: () => void;
   onPointerDown?: (event: ReactPointerEvent<HTMLElement>) => void;
   onContextMenu?: (event: ReactMouseEvent<HTMLElement>) => void;
@@ -1703,9 +1712,15 @@ function CanvasObjectView({
   const style = obj.textStyle;
   const text = objectPlainText(obj) || 'Text';
   const binding = objectBinding(obj);
-  const listPrefix =
-    style.listStyle === 'bullet' ? '• ' : style.listStyle === 'number' ? '1. ' : '';
-  const indent = Math.max(0, style.listIndent) * 16;
+  const paragraphs =
+    obj.paragraphs && obj.paragraphs.length
+      ? obj.paragraphs
+      : text.split('\n').map(line => ({
+          text: line,
+          listStyle: style.listStyle,
+          listIndent: style.listIndent,
+        }));
+  const hasList = paragraphs.some(p => p.listStyle !== 'none');
   const linked =
     obj.kind === 'text' &&
     obj.runs.length > 0 &&
@@ -1787,12 +1802,21 @@ function CanvasObjectView({
               ? 'flex-end'
               : 'flex-start'
           : 'flex-start',
-        paddingLeft: isText ? indent * scale : undefined,
       }}
       onPointerDown={onPointerDown}
       onContextMenu={onContextMenu}
       onClick={event => {
         event.stopPropagation();
+        if ((event.metaKey || event.ctrlKey) && onFollowPageLink) {
+          const href =
+            obj.runs.find(run => run.href)?.href || (obj as { href?: string | null }).href || '';
+          const resolved = resolveTextHref(href);
+          if (resolved?.kind === 'page' && resolved.pageId) {
+            event.preventDefault();
+            onFollowPageLink(resolved.pageId);
+            return;
+          }
+        }
         onSelect();
       }}
       onDoubleClick={
@@ -1805,37 +1829,95 @@ function CanvasObjectView({
       }
     >
       {obj.kind === 'text' && editing ? null : obj.kind === 'text' ? (
-        <span>
-          {listPrefix}
+        <span
+          className="report-editor-text-paras"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            width: '100%',
+            lineHeight: style.lineSpacing,
+          }}
+        >
           {hasRunBindings || hasRunLinks ? (
-            obj.runs.map((run, index) =>
-              run.binding ? (
-                <span
-                  key={`${obj.id}-run-${index}`}
-                  className="report-editor-live-value"
-                  data-stale={run.binding.stale ? 'true' : undefined}
-                  title={liveValueSourceTooltip(run.binding) || undefined}
-                >
-                  {shownRunText(run.text || '') || '—'}
-                </span>
-              ) : (
-                <span
-                  key={`${obj.id}-run-${index}`}
-                  data-link={run.href ? 'true' : undefined}
-                  style={run.href ? { textDecoration: 'underline' } : undefined}
-                >
-                  {shownRunText(run.text)}
-                </span>
-              )
-            )
+            <span>
+              {obj.runs.map((run, index) =>
+                run.binding ? (
+                  <span
+                    key={`${obj.id}-run-${index}`}
+                    className="report-editor-live-value"
+                    data-stale={run.binding.stale ? 'true' : undefined}
+                    data-source-tip={
+                      liveValueSourceTooltip(run.binding, {
+                        document: reportDocument,
+                        pageObjects,
+                        pageTitle,
+                      }) || undefined
+                    }
+                  >
+                    {shownRunText(run.text || '') || '—'}
+                  </span>
+                ) : (
+                  <span
+                    key={`${obj.id}-run-${index}`}
+                    data-link={run.href ? 'true' : undefined}
+                    style={run.href ? { textDecoration: 'underline' } : undefined}
+                    onClick={
+                      run.href && onFollowPageLink
+                        ? event => {
+                            if (!(event.metaKey || event.ctrlKey)) return;
+                            const resolved = resolveTextHref(run.href);
+                            if (resolved?.kind === 'page' && resolved.pageId) {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              onFollowPageLink(resolved.pageId);
+                            }
+                          }
+                        : undefined
+                    }
+                  >
+                    {shownRunText(run.text)}
+                  </span>
+                )
+              )}
+            </span>
           ) : binding ? (
             <span
               className="report-editor-live-value"
               data-stale={binding.stale ? 'true' : undefined}
-              title={liveValueSourceTooltip(binding) || undefined}
+              data-source-tip={
+                liveValueSourceTooltip(binding, {
+                  document: reportDocument,
+                  pageObjects,
+                  pageTitle,
+                }) || undefined
+              }
             >
               {shownText}
             </span>
+          ) : hasList ? (
+            paragraphs.map((para, index) => {
+              const line = shownRunText(para.text);
+              const marker =
+                para.listStyle === 'bullet'
+                  ? ['•', '–', '○'][Math.min(2, para.listIndent)]
+                  : para.listStyle === 'number'
+                    ? `${index + 1}.`
+                    : '';
+              return (
+                <span
+                  key={`${obj.id}-para-${index}`}
+                  className="report-editor-text-para"
+                  data-list={para.listStyle}
+                  style={{
+                    display: 'block',
+                    paddingLeft: para.listIndent * 16 * scale || undefined,
+                  }}
+                >
+                  {marker ? <span aria-hidden="true">{marker} </span> : null}
+                  {line || '\u00a0'}
+                </span>
+              );
+            })
           ) : (
             paintText
           )}
@@ -2153,8 +2235,10 @@ export function ReportEditor({
   }, [liveBooksKey, document, phase, liveSpecIds, reportFilterParam]);
 
   // With the report-wide base line on, a table added later gets its base line too.
+  // Under a report filter the on-screen document may hold filtered live numbers for
+  // looking at only — never commit those into the save (TEN-149 C3/C8).
   useEffect(() => {
-    if (phase !== 'ready' || !document.pageFooter.baseLine) return;
+    if (phase !== 'ready' || !document.pageFooter.baseLine || reportFilterParam) return;
     const ensured = ensureAutoBaseLines(document);
     if (
       ensured.pages.some(
@@ -2164,7 +2248,7 @@ export function ReportEditor({
       commit(ensured, { recordHistory: false });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the document only
-  }, [document, phase]);
+  }, [document, phase, reportFilterParam]);
 
   // Commentary set to follow its table rewrites itself once its numbers change. Under a
   // report filter the numbers shown are for looking at only, so nothing is rewritten.
@@ -2362,6 +2446,25 @@ export function ReportEditor({
   const patchStyle = (patch: Partial<TextBoxStyle>) => {
     if (!page || !selected) return;
     commit(setObjectTextStyle(document, page.id, selected.id, patch));
+  };
+
+  /** List / indent on the caret line when editing, else the whole box (TEN-143 C10). */
+  const patchListOnLine = (patch: { listStyle?: ListStyle; listIndent?: number }) => {
+    if (!page || !selected || selected.kind !== 'text') return;
+    const caret =
+      editing?.id === selected.id ? (liveCaretRef.current?.start ?? 0) : (textRange?.start ?? 0);
+    const lineIndex =
+      String(selected.text || '')
+        .slice(0, Math.max(0, caret))
+        .split('\n').length - 1;
+    if (editing?.id === selected.id || textRange) {
+      commit(setObjectParagraphList(document, page.id, selected.id, lineIndex, patch));
+      return;
+    }
+    patchStyle({
+      ...(patch.listStyle !== undefined ? { listStyle: patch.listStyle } : {}),
+      ...(patch.listIndent !== undefined ? { listIndent: patch.listIndent } : {}),
+    });
   };
 
   const selectedTable = selected?.kind === 'table' ? selected : null;
@@ -3916,21 +4019,25 @@ export function ReportEditor({
             ).map(option => (
               <DropdownMenuItem
                 key={option.value}
-                onSelect={() => patchStyle({ listStyle: option.value })}
+                onSelect={() => patchListOnLine({ listStyle: option.value })}
               >
                 {option.label}
               </DropdownMenuItem>
             ))}
             <DropdownMenuItem
               onSelect={() =>
-                patchStyle({ listIndent: Math.min(8, (selected?.textStyle.listIndent || 0) + 1) })
+                patchListOnLine({
+                  listIndent: Math.min(8, (selected?.textStyle.listIndent || 0) + 1),
+                })
               }
             >
               Increase indent
             </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={() =>
-                patchStyle({ listIndent: Math.max(0, (selected?.textStyle.listIndent || 0) - 1) })
+                patchListOnLine({
+                  listIndent: Math.max(0, (selected?.textStyle.listIndent || 0) - 1),
+                })
               }
             >
               Decrease indent
@@ -4544,6 +4651,8 @@ export function ReportEditor({
                       datasetId={datasetId}
                       pageId={page?.id || ''}
                       pins={pins}
+                      document={document}
+                      pageObjects={page?.objects || []}
                       defaultLabels={document.defaultLabels}
                       outputLanguage={tableOutputLanguage(document, obj)}
                       themePalette={document.theme.chartPalette}
@@ -4557,6 +4666,7 @@ export function ReportEditor({
                       editing={editing?.id === obj.id}
                       howToReadPage={isHowToReadReportPage(page)}
                       pageTitle={page?.title || ''}
+                      onFollowPageLink={nextId => setPageId(nextId)}
                       onDoubleClick={
                         canEditTextInPlace(obj) ? () => startEditing(obj.id, null) : undefined
                       }

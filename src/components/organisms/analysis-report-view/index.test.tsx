@@ -21,6 +21,32 @@ function sampleReport(overrides: Partial<AnalysisReport> = {}): AnalysisReport {
   };
 }
 
+describe('AnalysisReportView follows the academic style on the Open page (TEN-251:C3)', () => {
+  it.each([
+    ['apa7', /p = \.086/],
+    ['harvard', /p = 0\.086/],
+    ['spss', /Sig\. \(2-tailed\) = \.086/],
+  ] as const)('%s restyles the summary sentence', (style, expected) => {
+    render(
+      <AnalysisReportView
+        outputStyle={style}
+        report={sampleReport({
+          summary: 'An independent-samples t-test found t(599.9) = 1.721, p = 0.086, d = 0.128.',
+          metrics: [{ label: 'p-value', value: '0.086' }],
+        })}
+      />
+    );
+    expect(screen.getByText(expected)).toBeTruthy();
+    const body = document.body.textContent || '';
+    if (style === 'harvard') {
+      expect(body).toMatch(/p-value:\s*0\.086/i);
+    } else {
+      expect(body).toMatch(/p-value:\s*\.086/i);
+      expect(body).not.toMatch(/p-value:\s*0\.086/i);
+    }
+  });
+});
+
 describe('AnalysisReportView provenance banner', () => {
   it('prints the Stage 3 unknown sentence when provenance is missing', () => {
     render(<AnalysisReportView report={sampleReport()} />);

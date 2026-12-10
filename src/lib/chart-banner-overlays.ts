@@ -192,11 +192,37 @@ export function trendOverlayValues(values: number[], mode: 'linear' | 'ma'): num
 
 type CategoryChart = Extract<
   AnalysisReportChart,
-  { categories: string[]; series: AnalysisReportCategorySeries[] }
+  {
+    kind:
+      | 'bar_grouped'
+      | 'bar'
+      | 'bar_horizontal'
+      | 'line'
+      | 'area'
+      | 'area_stacked'
+      | 'area_stacked_100'
+      | 'bar_stacked'
+      | 'bar_stacked_100';
+    categories: string[];
+    series: AnalysisReportCategorySeries[];
+  }
 >;
+
+const OVERLAY_CATEGORY_KINDS = new Set([
+  'bar_grouped',
+  'bar',
+  'bar_horizontal',
+  'line',
+  'area',
+  'area_stacked',
+  'area_stacked_100',
+  'bar_stacked',
+  'bar_stacked_100',
+]);
 
 function isCategoryChart(chart: AnalysisReportChart): chart is CategoryChart {
   return (
+    OVERLAY_CATEGORY_KINDS.has(chart.kind) &&
     'categories' in chart &&
     Array.isArray(chart.categories) &&
     'series' in chart &&
@@ -304,7 +330,7 @@ export function applyBannerTrendLine(
       series: chart.series.map(stripSeriesTrend),
     } as AnalysisReportChart;
   }
-  return {
+  const withTrend = {
     ...chart,
     series: chart.series.map(ser => ({
       ...ser,
@@ -312,4 +338,43 @@ export function applyBannerTrendLine(
       trend_kind: mode,
     })),
   } as AnalysisReportChart;
+  // TEN-146 C14: when a linear trend is drawn, name the test in the footnote so
+  // readers see the same slope language Displayr puts under time-series charts.
+  if (mode === 'linear' && chart.kind === 'line') {
+    const primary = chart.series[0]?.values || [];
+    const slope = linearSlope(primary);
+    const note =
+      slope == null
+        ? 'Linear trend test on the series values.'
+        : `Linear trend · ${slope >= 0 ? '+' : ''}${slope.toFixed(1)} pts per step · linear trend on the series.`;
+    const existing =
+      'significance_note' in withTrend && typeof withTrend.significance_note === 'string'
+        ? withTrend.significance_note.trim()
+        : '';
+    return {
+      ...withTrend,
+      significance_note: existing ? `${existing} · ${note}` : note,
+      trend_test: true,
+    } as AnalysisReportChart;
+  }
+  return withTrend;
+}
+
+/** Ordinary least-squares slope for equally spaced categories (pts per step). */
+function linearSlope(values: number[]): number | null {
+  const pts = values
+    .map((value, index) => ({ x: index, y: value }))
+    .filter(item => Number.isFinite(item.y));
+  if (pts.length < 2) return null;
+  const n = pts.length;
+  const meanX = pts.reduce((sum, item) => sum + item.x, 0) / n;
+  const meanY = pts.reduce((sum, item) => sum + item.y, 0) / n;
+  let num = 0;
+  let den = 0;
+  for (const item of pts) {
+    num += (item.x - meanX) * (item.y - meanY);
+    den += (item.x - meanX) ** 2;
+  }
+  if (!(den > 0)) return null;
+  return num / den;
 }

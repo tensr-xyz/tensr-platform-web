@@ -27,8 +27,14 @@ import {
   OUTPUT_STYLES,
   OUTPUT_STYLE_ORDER,
   resolveOutputStyleId,
+  restyleProseP,
   type OutputStyleId,
 } from '@/lib/output-styles';
+import {
+  decimalPlaceOptions,
+  loadResultDecimals,
+  saveResultDecimals,
+} from '@/lib/output-preferences';
 import {
   documentStyled,
   enrichPinFromRunDocument,
@@ -160,6 +166,10 @@ export function OutputPage({
   const [projectStyle] = useOutputStyle(projectId);
   const [resultStyle, setResultStyle] = useState<OutputStyleId | null>(null);
   const style = resultStyle ?? projectStyle;
+  const [resultDecimals, setResultDecimals] = useState<number | null>(() => {
+    const saved = loadResultDecimals(runId);
+    return saved === undefined ? null : saved;
+  });
   const [rerunNote, setRerunNote] = useState('');
   const [panel, setPanel] = useState<'info' | 'comments'>('info');
   const [cellAnchor, setCellAnchor] = useState('');
@@ -330,7 +340,8 @@ export function OutputPage({
         chi_square: 'Chi-square',
       } as Record<string, string>
     )[document.op] || analysisDisplayName(document.op);
-  const [answer, ...rest] = document.summary.split(/(?<=[.!?])\s+/);
+  const styledSummary = document.summary ? restyleProseP(document.summary, style) : '';
+  const [answer, ...rest] = styledSummary.split(/(?<=[.!?])\s+/);
   const when = document.createdAt
     ? new Date(document.createdAt).toLocaleString('en-GB', {
         day: 'numeric',
@@ -378,10 +389,27 @@ export function OutputPage({
             onValueChange={value => setResultStyle(resolveOutputStyleId(value))}
             options={OUTPUT_STYLE_ORDER.map(id => ({ value: id, label: OUTPUT_STYLES[id].label }))}
           />
+          <ChoiceSelect
+            aria-label="Decimal places"
+            className="flow-input output-style-select"
+            value={resultDecimals === null ? '' : String(resultDecimals)}
+            onValueChange={value => {
+              const next = value === '' ? null : Number(value);
+              setResultDecimals(next);
+              saveResultDecimals(runId, next);
+            }}
+            options={decimalPlaceOptions(style)}
+          />
           <Button
             className="flow-btn"
             type="button"
-            onClick={() => void copyText(documentStyled(document, style))}
+            onClick={() =>
+              void copyText(
+                documentStyled(document, style, {
+                  decimals: resultDecimals ?? undefined,
+                })
+              )
+            }
           >
             Copy {OUTPUT_STYLES[style].label}
           </Button>
@@ -417,6 +445,7 @@ export function OutputPage({
           {fullReport ? (
             <AnalysisReportView
               report={fullReport}
+              outputStyle={style}
               rawResult={
                 run.result && typeof run.result === 'object'
                   ? (run.result as Record<string, unknown>)

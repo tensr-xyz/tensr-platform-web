@@ -766,17 +766,17 @@ describe('TEN-149 inspector fields keep spaces and insert live values', () => {
     {
       row: 'Prompted awareness',
       col: 'Total',
-      tip: 'Source cell: Prompted awareness · Total',
+      tip: 'Source cell: T1 · Prompted awareness · Total',
     },
     {
       row: 'Bought last 3 months',
       col: '18–34',
-      tip: 'Source cell: Bought last 3 months · 18–34',
+      tip: 'Source cell: T1 · Bought last 3 months · 18–34',
     },
     {
-      row: 'Considered',
-      col: 'North',
-      tip: 'Source cell: Considered · North',
+      row: 'Financial Times',
+      col: 'Total',
+      tip: 'Source cell: T1 · Financial Times · Total',
     },
   ])('live value shows source-cell tooltip on hover: $tip', async ({ row, col, tip }) => {
     useServer([
@@ -794,7 +794,9 @@ describe('TEN-149 inspector fields keep spaces and insert live values', () => {
     renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
     const live = await screen.findByText('62%');
     const chip = live.closest('.report-editor-live-value') || live;
-    expect(chip).toHaveAttribute('title', tip);
+    // Styled tip (Paper TEN-149 artboard), not the slow native title attribute.
+    expect(chip).toHaveAttribute('data-source-tip', tip);
+    expect(chip).not.toHaveAttribute('title');
   });
 
   it.each([{ col: 'United States (B)' }, { col: '18–34 cohort' }, { col: 'Total (A)' }])(

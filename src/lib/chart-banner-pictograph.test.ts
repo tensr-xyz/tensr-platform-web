@@ -1,0 +1,95 @@
+import { chartFromBannerSeries, type BannerChartSeries } from './flow-survey';
+import {
+  dotFromBannerSeries,
+  pictographFromBannerSeries,
+  snakeFromBannerSeries,
+} from './chart-banner-pictograph';
+import { distributionFromBannerSeries } from './chart-banner-distribution';
+
+const CASES: { name: string; series: BannerChartSeries[] }[] = [
+  {
+    name: 'awareness attributes',
+    series: [
+      {
+        label: 'Coffee quality',
+        values: [
+          { name: 'Women', value: 62, letter: 'A' },
+          { name: 'Men', value: 48 },
+        ],
+      },
+      {
+        label: 'Friendly staff',
+        values: [
+          { name: 'Women', value: 55 },
+          { name: 'Men', value: 51 },
+        ],
+      },
+      {
+        label: 'Value for money',
+        values: [
+          { name: 'Women', value: 41, letter: 'A' },
+          { name: 'Men', value: 33 },
+        ],
+      },
+    ],
+  },
+  {
+    name: 'single-column shares',
+    series: [
+      { label: 'London', values: [{ name: 'Total', value: 62, n: 90 }] },
+      { label: 'North', values: [{ name: 'Total', value: 41, n: 70 }] },
+      { label: 'South', values: [{ name: 'Total', value: 38, n: 65 }] },
+    ],
+  },
+  {
+    name: 'means spend',
+    series: [
+      {
+        label: 'Spend',
+        valueKind: 'mean',
+        values: [
+          { name: 'North', value: 33.7, sd: 12, n: 154 },
+          { name: 'London', value: 40.2, sd: 14, n: 249 },
+          { name: 'Midlands', value: 31.6, sd: 11, n: 131 },
+        ],
+      },
+    ],
+  },
+];
+
+describe('TEN-146 C14 pictograph / dot / snake', () => {
+  it.each(CASES)('builds a pictograph for $name', ({ series }) => {
+    const chart = pictographFromBannerSeries(series, { title: 'Icons' });
+    expect(chart?.kind).toBe('pictograph');
+    expect(chart && 'rows' in chart ? chart.rows.length : 0).toBeGreaterThanOrEqual(2);
+    expect(chart && 'rows' in chart ? chart.rows.every(row => row.total === 10) : false).toBe(true);
+  });
+
+  it.each(CASES.filter(item => item.series.some(row => row.values.length >= 2)))(
+    'builds dot and snake with letters for $name',
+    ({ series }) => {
+      const dot = dotFromBannerSeries(series, { title: 'Dots' });
+      const snake = snakeFromBannerSeries(series, { title: 'Snake' });
+      expect(dot?.kind).toBe('dot');
+      expect(snake?.kind).toBe('snake');
+      expect(dot && 'series' in dot ? dot.series.length : 0).toBeGreaterThanOrEqual(2);
+      expect(chartFromBannerSeries(series, 'dot')?.kind).toBe('dot');
+      expect(chartFromBannerSeries(series, 'snake')?.kind).toBe('snake');
+      expect(chartFromBannerSeries(series, 'pictograph')?.kind).toBe('pictograph');
+    }
+  );
+});
+
+describe('TEN-146 C13/C14 histogram and box', () => {
+  it.each(CASES.filter(item => item.series[0]?.valueKind === 'mean'))(
+    'builds histogram and box from means for $name',
+    ({ series }) => {
+      const hist = distributionFromBannerSeries(series, 'histogram', { title: 'Hist' });
+      const box = distributionFromBannerSeries(series, 'box', { title: 'Box' });
+      expect(hist?.kind).toBe('histogram');
+      expect(box?.kind).toBe('boxplot');
+      expect(chartFromBannerSeries(series, 'histogram')?.kind).toBe('histogram');
+      expect(chartFromBannerSeries(series, 'box')?.kind).toBe('boxplot');
+    }
+  );
+});

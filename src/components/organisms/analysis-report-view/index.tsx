@@ -40,7 +40,12 @@ import {
   sourceRowsUsedLabel,
 } from '@/lib/analysis-runs';
 import { copyTableRich } from '@/utils/apa-clipboard';
-import { OUTPUT_STYLES } from '@/lib/output-styles';
+import {
+  formatPValue,
+  OUTPUT_STYLES,
+  restyleProseP,
+  type OutputStyleId,
+} from '@/lib/output-styles';
 import { ReportChartCard } from '@/components/molecules/report-chart-card';
 import { Button } from '@/components/atoms/button';
 import { ReportExportMenu } from '@/components/organisms/analysis-report-view/export-menu';
@@ -122,10 +127,9 @@ function parsePValue(cell: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-function formatP(p: number | null): string {
+function formatP(p: number | null, styleId?: OutputStyleId | string | null): string {
   if (p === null) return '—';
-  if (p < 0.001) return '< 0.001';
-  return p.toFixed(3);
+  return formatPValue(p, styleId);
 }
 
 function isConsumedRowsMetric(label: string): boolean {
@@ -158,7 +162,15 @@ function MetaChip({ label, value, mono }: { label: string; value: string; mono?:
   );
 }
 
-function PValueCell({ value, alpha = 0.05 }: { value: string; alpha?: number }) {
+function PValueCell({
+  value,
+  alpha = 0.05,
+  outputStyle,
+}: {
+  value: string;
+  alpha?: number;
+  outputStyle?: OutputStyleId | string | null;
+}) {
   const p = parsePValue(value);
   const sig = p !== null && p < alpha;
   return (
@@ -169,7 +181,7 @@ function PValueCell({ value, alpha = 0.05 }: { value: string; alpha?: number }) 
           sig ? 'font-semibold text-foreground' : 'font-normal text-muted-foreground'
         )}
       >
-        {p !== null ? formatP(p) : value}
+        {p !== null ? formatP(p, outputStyle) : value}
       </span>
       {sig ? (
         <span className="rounded-sm bg-primary/10 px-1 py-px text-[9px] font-semibold uppercase tracking-wide text-primary">
@@ -246,11 +258,13 @@ function ReportTable({
   onCopy,
   emphasized = false,
   pageTitle = '',
+  outputStyle,
 }: {
   table: AnalysisReportTable;
   onCopy: () => void;
   emphasized?: boolean;
   pageTitle?: string;
+  outputStyle?: OutputStyleId | string | null;
 }) {
   const [showCounts, setShowCounts] = React.useState(false);
   const rows = showCounts && table.count_rows?.length ? table.count_rows : table.rows;
@@ -336,7 +350,7 @@ function ReportTable({
                       )}
                     >
                       {isPValueColumn(header) ? (
-                        <PValueCell value={cell} />
+                        <PValueCell value={cell} outputStyle={outputStyle} />
                       ) : (
                         <span
                           className={cn(
@@ -398,6 +412,7 @@ function BlockRenderer({
   onRevealConsumedRows,
   pageTitle = '',
   primaryTable = false,
+  outputStyle,
 }: {
   block: AnalysisReportBlock;
   blockIndex: number;
@@ -408,11 +423,14 @@ function BlockRenderer({
   onRevealConsumedRows?: (group?: string) => void;
   pageTitle?: string;
   primaryTable?: boolean;
+  outputStyle?: OutputStyleId | string | null;
 }) {
   if (block.type === 'interpretation') {
     return (
       <ReportSection sectionId={`interpretation-${blockIndex}`} label="Interpretation">
-        <p className="text-[13px] leading-relaxed text-foreground">{block.content}</p>
+        <p className="text-[13px] leading-relaxed text-foreground">
+          {restyleProseP(block.content, outputStyle)}
+        </p>
       </ReportSection>
     );
   }
@@ -422,17 +440,25 @@ function BlockRenderer({
         <div className="flex flex-wrap gap-2">
           {block.metrics.map((m, i) => {
             const clickable = onRevealConsumedRows && isConsumedRowsMetric(m.label);
+            const shownValue = /\bp\b|sig/i.test(m.label)
+              ? (() => {
+                  const p = parsePValue(m.value);
+                  return p === null
+                    ? restyleProseP(m.value, outputStyle)
+                    : formatPValue(p, outputStyle);
+                })()
+              : m.value;
             const inner = (
               <>
                 <span className="text-muted-foreground">{m.label}: </span>
                 <span
                   className={
-                    /^-?\d/.test(m.value.trim())
+                    /^-?\d|\./.test(shownValue.trim())
                       ? 'font-mono tabular-nums text-foreground'
                       : 'text-foreground'
                   }
                 >
-                  {m.value}
+                  {shownValue}
                 </span>
               </>
             );
@@ -475,10 +501,13 @@ function BlockRenderer({
           table={t}
           emphasized={emphasized}
           pageTitle={pageTitle}
+          outputStyle={outputStyle}
           onCopy={() => onCopyTable(t)}
         />
         {t.interpretation ? (
-          <p className="mt-3 text-[13px] leading-relaxed text-foreground">{t.interpretation}</p>
+          <p className="mt-3 text-[13px] leading-relaxed text-foreground">
+            {restyleProseP(t.interpretation, outputStyle)}
+          </p>
         ) : null}
         {t.notes?.length ? (
           <p className="mt-2 text-[11px] italic text-muted-foreground">{t.notes.join(' ')}</p>
@@ -515,6 +544,8 @@ type Props = {
   onRevealConsumedRows?: (group?: string) => void;
   datasetId?: string;
   analysisRunId?: string;
+  /** Academic style for p cells and the results sentence on the Open page (TEN-251 C3). */
+  outputStyle?: OutputStyleId | string | null;
 };
 
 export function AnalysisReportView({
@@ -526,18 +557,28 @@ export function AnalysisReportView({
   onRevealConsumedRows,
   datasetId,
   analysisRunId,
+  outputStyle,
 }: Props) {
-  const [places, setPlaces] = React.useState(3);
+  const styleId =
+    (outputStyle as OutputStyleId | null | undefined) ?? loadOutputStyle(projectIdFromLocation());
+  const [places, setPlaces] = React.useState(() =>
+    resolvedDecimalPlaces(loadOutputPreferences(), styleId)
+  );
   React.useLayoutEffect(() => {
-    const apply = () =>
-      setPlaces(
-        resolvedDecimalPlaces(loadOutputPreferences(), loadOutputStyle(projectIdFromLocation()))
-      );
+    const apply = () => setPlaces(resolvedDecimalPlaces(loadOutputPreferences(), styleId));
     apply();
     window.addEventListener(OUTPUT_PREFERENCES_EVENT, apply);
     return () => window.removeEventListener(OUTPUT_PREFERENCES_EVENT, apply);
-  }, [report]);
+  }, [report, styleId]);
   const shown = React.useMemo(() => presentStoredReport(report, places), [report, places]);
+  const styledSummary = shown.summary ? restyleProseP(shown.summary, styleId) : shown.summary;
+  const styledAnswer = shown.answer ? restyleProseP(shown.answer, styleId) : shown.answer;
+  const styledMetrics = (shown.metrics || []).map(metric => {
+    if (!/\bp\b|sig/i.test(metric.label)) return metric;
+    const p = parsePValue(metric.value);
+    if (p === null) return { ...metric, value: restyleProseP(metric.value, styleId) };
+    return { ...metric, value: formatPValue(p, styleId) };
+  });
   const [copyState, setCopyState] = React.useState<string | null>(null);
   const [rVerification, setRVerification] = React.useState(report.r_syntax_verification);
   const [rPhase, setRPhase] = React.useState<'checking' | 'still' | 'unavailable'>('checking');
@@ -914,35 +955,36 @@ export function AnalysisReportView({
               pageTitle={pageTitle}
               primaryTable={i === blocks.findIndex(item => item.type === 'table')}
               onRevealConsumedRows={canReveal ? onRevealConsumedRows : undefined}
+              outputStyle={styleId}
             />
           ))
         ) : (
           <>
-            {shown.answer ? (
+            {styledAnswer ? (
               <div id="report-section-answer" className="scroll-mt-24">
                 <InterpretationBlock>
-                  <p>{shown.answer}</p>
+                  <p>{styledAnswer}</p>
                 </InterpretationBlock>
               </div>
             ) : null}
-            {shown.summary ? (
+            {styledSummary ? (
               isBannerTable ? (
                 <ReportSection sectionId="interpretation" label="Summary">
-                  <p className="text-[13px] leading-relaxed text-foreground">{shown.summary}</p>
+                  <p className="text-[13px] leading-relaxed text-foreground">{styledSummary}</p>
                 </ReportSection>
               ) : (
                 <div id="report-section-interpretation" className="scroll-mt-24">
                   <InterpretationBlock>
-                    <p>{shown.summary}</p>
+                    <p>{styledSummary}</p>
                   </InterpretationBlock>
                 </div>
               )
             ) : null}
 
-            {shown.metrics.length > 0 ? (
+            {styledMetrics.length > 0 ? (
               <ReportSection sectionId="metrics" label="Key metrics" dense>
                 <div className="grid gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-2 lg:grid-cols-3">
-                  {shown.metrics.map((m, i) => {
+                  {styledMetrics.map((m, i) => {
                     const clickable = canReveal && isConsumedRowsMetric(m.label);
                     if (clickable) {
                       return (
@@ -1040,6 +1082,7 @@ export function AnalysisReportView({
                   table={{ ...t, apa_style: true }}
                   emphasized={i === 0}
                   pageTitle={pageTitle}
+                  outputStyle={styleId}
                   onCopy={() => onCopyTable(t)}
                 />
                 {t.notes?.length ? (
@@ -1071,11 +1114,12 @@ export function AnalysisReportView({
                     table={t}
                     emphasized={i === 0 && !report.spss_blocks?.length}
                     pageTitle={pageTitle}
+                    outputStyle={styleId}
                     onCopy={() => onCopyTable(t)}
                   />
                   {t.interpretation ? (
                     <p className="mt-3 text-[13px] leading-relaxed text-foreground">
-                      {t.interpretation}
+                      {restyleProseP(t.interpretation, styleId)}
                     </p>
                   ) : null}
                 </ReportSection>

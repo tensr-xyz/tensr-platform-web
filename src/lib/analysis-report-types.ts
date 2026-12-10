@@ -76,6 +76,10 @@ type ChartAxisHints = {
   data_label_decimals?: 0 | 1 | 2;
   /** Free-text note drawn with the chart (survives reload with chart settings). */
   annotation?: string;
+  /** How to print mark values: percent shares vs plain means / scores (TEN-146 C15). */
+  value_format?: 'percent' | 'plain';
+  /** Linear trend test footnote attached with a trend line (TEN-146 C14). */
+  trend_test?: boolean;
   /** Set false to hide the legend (default shows it when there is more than one series). */
   show_legend?: boolean;
   /** Plot series after the first against a right-hand Y scale (line charts). */
@@ -166,6 +170,7 @@ export type AnalysisReportChart =
         median: number;
         q3: number;
         max: number;
+        outliers?: number[];
       }[];
     } & ChartAxisHints)
   | ({
@@ -283,6 +288,33 @@ export type AnalysisReportChart =
         /** Cell count (n) for hover tips when the table carries it. */
         n?: number;
         letter?: string;
+      }[];
+    } & ChartAxisHints)
+  | ({
+      /** Icon row / pictograph bar (TEN-146 C14). */
+      kind: 'pictograph';
+      title: string;
+      icon?: 'person' | 'cup' | 'store';
+      /** Value each filled icon represents (for the legend). */
+      icon_value?: number;
+      rows: {
+        label: string;
+        value: number;
+        filled: number;
+        total: number;
+        letter?: string;
+        n?: number;
+      }[];
+    } & ChartAxisHints)
+  | ({
+      /** Dot or snake plot with column letters (TEN-146 C14). */
+      kind: 'dot' | 'snake';
+      title: string;
+      categories: string[];
+      series: {
+        name: string;
+        values: number[];
+        letters?: string[];
       }[];
     } & ChartAxisHints)
   | ({

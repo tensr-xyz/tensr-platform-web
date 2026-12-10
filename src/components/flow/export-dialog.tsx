@@ -15,7 +15,12 @@ import {
 } from '@/components/ui/dialog';
 import { ChoiceSelect } from '@/components/ui/select';
 import { tableToStyledHtml } from '@/utils/apa-clipboard';
-import { loadOutputStyle, saveProjectOutputStyle } from '@/lib/output-preferences';
+import {
+  loadOutputStyle,
+  loadResultDecimals,
+  saveProjectOutputStyle,
+  saveResultDecimals,
+} from '@/lib/output-preferences';
 import {
   OUTPUT_STYLES,
   OUTPUT_STYLE_ORDER,
@@ -88,14 +93,20 @@ export function pipelineExportPayload(args: {
   includeMethods?: boolean;
   liveLink?: string;
   projectId?: string;
+  /** Measure-cell override; omit or null to follow the style default (matches the Decimals control). */
+  decimals?: number | null;
 }): string {
-  return JSON.stringify({
+  const body: Record<string, unknown> = {
     run_ids: args.runIds,
     style: args.style || 'apa7',
     include_methods: args.includeMethods !== false,
     live_link: args.liveLink || '',
     project_id: args.projectId || '',
-  });
+  };
+  if (typeof args.decimals === 'number' && Number.isFinite(args.decimals)) {
+    body.decimals = Math.max(0, Math.min(6, Math.round(args.decimals)));
+  }
+  return JSON.stringify(body);
 }
 
 /** The style picker's options: the five academic styles, then the house templates. */
@@ -1101,8 +1112,15 @@ export function ExportDialog({
     loadOutputStyle(styleProjectId ?? projectId)
   );
   const [template, setTemplate] = useState<'apa' | 'client' | 'plain'>('apa');
-  const [decimals, setDecimals] = useState<number | null>(null);
+  const [decimals, setDecimals] = useState<number | null>(() => {
+    const saved = loadResultDecimals(runIds[0]);
+    return saved === undefined ? null : saved;
+  });
   const [grayscale, setGrayscale] = useState(false);
+  const setResultDecimals = (value: number | null) => {
+    setDecimals(value);
+    for (const id of runIds) saveResultDecimals(id, value);
+  };
   // The style the file is written in: an academic style, or the client or plain house template.
   const style: string = template === 'apa' ? academic : template;
   const st = template === 'apa' ? getOutputStyle(academic) : null;
@@ -1348,6 +1366,7 @@ export function ExportDialog({
       includeMethods: methodsOn,
       liveLink: link,
       projectId,
+      decimals,
     });
   };
 
@@ -2553,7 +2572,7 @@ export function ExportDialog({
                   aria-label="Decimals"
                   className="flow-input"
                   value={decimals === null ? '' : String(decimals)}
-                  onValueChange={value => setDecimals(value === '' ? null : Number(value))}
+                  onValueChange={value => setResultDecimals(value === '' ? null : Number(value))}
                   options={[
                     {
                       value: '',
