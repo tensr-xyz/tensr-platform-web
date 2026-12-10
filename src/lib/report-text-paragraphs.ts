@@ -129,3 +129,46 @@ export function lineIndexAtCaret(text: string, caret: number): number {
   const before = String(text || '').slice(0, Math.max(0, caret));
   return before.split('\n').length - 1;
 }
+
+/**
+ * Every paragraph index covered by a selection (Cmd-A → all lines).
+ * A collapsed caret returns that one line.
+ */
+export function lineIndexesInRange(text: string, start: number, end: number): number[] {
+  const a = lineIndexAtCaret(text, Math.min(start, end));
+  const b = lineIndexAtCaret(text, Math.max(start, end));
+  const lo = Math.min(a, b);
+  const hi = Math.max(a, b);
+  const out: number[] = [];
+  for (let i = lo; i <= hi; i++) out.push(i);
+  return out.length ? out : [0];
+}
+
+/** Apply list style / indent (absolute or delta) to every selected line. */
+export function patchParagraphsInRange(
+  paragraphs: TextParagraph[],
+  lineIndexes: number[],
+  patch: {
+    listStyle?: ListStyle;
+    listIndent?: number;
+    listIndentDelta?: number;
+  }
+): TextParagraph[] {
+  const targets = new Set(
+    lineIndexes.map(i => Math.max(0, Math.min(Math.max(paragraphs.length - 1, 0), i)))
+  );
+  return paragraphs.map((para, index) => {
+    if (!targets.has(index)) return para;
+    let listIndent = para.listIndent;
+    if (patch.listIndentDelta !== undefined) {
+      listIndent = Math.max(0, Math.min(MAX_LIST_INDENT, para.listIndent + patch.listIndentDelta));
+    } else if (patch.listIndent !== undefined) {
+      listIndent = Math.max(0, Math.min(MAX_LIST_INDENT, patch.listIndent));
+    }
+    return {
+      ...para,
+      listStyle: patch.listStyle ?? para.listStyle,
+      listIndent,
+    };
+  });
+}

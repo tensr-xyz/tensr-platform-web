@@ -816,28 +816,37 @@ export function looksLikeDeckRequestBrief(text: string): boolean {
   return /\b(10|fifteen|15)\s+to\s+(15|20)\b/i.test(brief) && /\bslide/i.test(brief);
 }
 
+/** Grow a text frame so every paragraph stays inside (TEN-143 C10 / C11). */
+export function frameTallEnoughForParagraphs(
+  frame: ReportFrame,
+  text: string,
+  textStyle: TextBoxStyle,
+  options?: { minFraction?: number }
+): ReportFrame {
+  const sizePt = Math.max(8, Number(textStyle.fontSizePt) || DEFAULT_TEXT_STYLE.fontSizePt);
+  const lineSpacing = Math.max(1, Number(textStyle.lineSpacing) || DEFAULT_TEXT_STYLE.lineSpacing);
+  const widthIn = Math.max(0.4, frame.w * PAGE_WIDTH_IN - 0.12);
+  const emWidth = textStyle.bold || sizePt >= 18 ? 0.78 : 0.7;
+  const charsPerLine = Math.max(14, Math.floor((widthIn * 72) / (sizePt * emWidth)));
+  let lines = 0;
+  const source = String(text || '');
+  for (const paragraph of source.split(/\n/) || [source]) {
+    lines += Math.max(1, Math.ceil(Math.max(1, paragraph.length) / charsPerLine));
+  }
+  // List markers need a little extra room so the last line is not clipped.
+  const listBoost = textStyle.listStyle !== 'none' || textStyle.listIndent > 0 ? 0.02 : 0;
+  const heightIn = ((lines + 0.35) * sizePt * lineSpacing) / 72 + 0.2 + listBoost;
+  const needed = Math.min(
+    0.85,
+    Math.max(options?.minFraction ?? 0, frame.h, heightIn / PAGE_HEIGHT_IN)
+  );
+  return needed > frame.h + 0.001 ? { ...frame, h: needed } : frame;
+}
+
 function estimateTextHeightFraction(obj: ReportObject): number {
   const text = objectPlainTextForFit(obj);
   if (!text) return obj.frame.h;
-  const sizePt = Math.max(8, Number(obj.textStyle.fontSizePt) || DEFAULT_TEXT_STYLE.fontSizePt);
-  const lineSpacing = Math.max(
-    1,
-    Number(obj.textStyle.lineSpacing) || DEFAULT_TEXT_STYLE.lineSpacing
-  );
-  // Canvas objects pad 4px; subtract so wrap estimate matches what the browser paints.
-  const widthIn = Math.max(0.4, obj.frame.w * PAGE_WIDTH_IN - 0.12);
-  // Bold / display sizes wrap sooner; keep the estimate conservative so frames
-  // reserve room rather than painting over the object below.
-  const emWidth = obj.textStyle.bold || sizePt >= 18 ? 0.78 : 0.7;
-  const charsPerLine = Math.max(14, Math.floor((widthIn * 72) / (sizePt * emWidth)));
-  let lines = 0;
-  for (const paragraph of text.split(/\n/) || [text]) {
-    lines += Math.max(1, Math.ceil(Math.max(1, paragraph.length) / charsPerLine));
-  }
-  // Object padding + selection border + one spare line so the last glyph never
-  // sits on the table question title below.
-  const heightIn = ((lines + 0.35) * sizePt * lineSpacing) / 72 + 0.2;
-  return Math.min(0.85, Math.max(obj.frame.h, heightIn / PAGE_HEIGHT_IN));
+  return frameTallEnoughForParagraphs(obj.frame, text, obj.textStyle).h;
 }
 
 /**
@@ -4177,7 +4186,9 @@ export function setObjectText(
               : para;
           }
         );
-        return { ...obj, text, runs, paragraphs };
+        // Grow with multi-line copy so line 3 is not hidden under the frame (TEN-143 C10).
+        const frame = frameTallEnoughForParagraphs(obj.frame, text, obj.textStyle);
+        return { ...obj, text, runs, paragraphs, frame };
       });
       return titleFromSlot ? { ...page, title: titleFromSlot, objects } : { ...page, objects };
     }),
@@ -4224,18 +4235,15 @@ export function setObjectTextStyle(
             }));
           }
           let frame = obj.frame;
-          if ('lineSpacing' in patch || 'line_spacing' in patch || 'fontSizePt' in patch) {
-            // Grow the box with line spacing so spacing 2 does not clip (TEN-143 C11).
-            const lineCount = Math.max(1, String(obj.text || '').split('\n').length);
-            const heightIn =
-              ((lineCount + 0.35) * textStyle.fontSizePt * textStyle.lineSpacing) /
-                72 /
-                PAGE_HEIGHT_IN +
-              0.02;
-            frame = {
-              ...frame,
-              h: Math.min(1, Math.max(frame.h, heightIn)),
-            };
+          if (
+            'lineSpacing' in patch ||
+            'line_spacing' in patch ||
+            'fontSizePt' in patch ||
+            'listStyle' in patch ||
+            'list_style' in patch
+          ) {
+            // Grow the box with spacing / list so lines are not clipped (TEN-143 C10/C11).
+            frame = frameTallEnoughForParagraphs(frame, obj.text, textStyle);
           }
           return {
             ...obj,
@@ -4249,15 +4257,19 @@ export function setObjectTextStyle(
   };
 }
 
-/** Set list style / indent on one paragraph line (cursor line), not the whole box. */
+/**
+ * Set list style / indent on one or more paragraph lines (selection), not only the
+ * caret line. Pass every index covered by Cmd-A / a multi-line selection (TEN-143 C10).
+ */
 export function setObjectParagraphList(
   document: ReportDocument | unknown,
   pageId: string,
   objectId: string,
-  lineIndex: number,
-  patch: { listStyle?: ListStyle; listIndent?: number }
+  lineIndex: number | number[],
+  patch: { listStyle?: ListStyle; listIndent?: number; listIndentDelta?: number }
 ): ReportDocument {
   const doc = normalizeReportDocument(document);
+  const indexes = Array.isArray(lineIndex) ? lineIndex : [lineIndex];
   return {
     ...doc,
     pages: doc.pages.map(page => {
@@ -4266,32 +4278,42 @@ export function setObjectParagraphList(
         ...page,
         objects: page.objects.map(obj => {
           if (obj.id !== String(objectId) || obj.kind !== 'text') return obj;
-          const paragraphs = normalizeTextParagraphsLocal(
-            obj.paragraphs,
-            obj.text,
-            obj.textStyle
-          ).map((para, index) => {
-            if (index !== lineIndex) return para;
+          // Derive lines from text when paragraphs are empty, then patch the selection.
+          const base = normalizeTextParagraphsLocal(obj.paragraphs, obj.text, obj.textStyle);
+          const targetSet = new Set(
+            (indexes.length ? indexes : [0]).map(i => Math.max(0, Math.min(base.length - 1, i)))
+          );
+          const paragraphs = base.map((para, index) => {
+            if (!targetSet.has(index)) return para;
+            let listIndent = para.listIndent;
+            if (patch.listIndentDelta !== undefined) {
+              listIndent = Math.max(
+                0,
+                Math.min(MAX_LIST_INDENT, para.listIndent + patch.listIndentDelta)
+              );
+            } else if (patch.listIndent !== undefined) {
+              listIndent = Math.max(0, Math.min(MAX_LIST_INDENT, patch.listIndent));
+            }
             return {
               ...para,
               listStyle: patch.listStyle ?? para.listStyle,
-              listIndent:
-                patch.listIndent !== undefined
-                  ? Math.max(0, Math.min(MAX_LIST_INDENT, patch.listIndent))
-                  : para.listIndent,
+              listIndent,
             };
           });
+          const text = paragraphs.map(p => p.text).join('\n');
           const boxList = paragraphs[0]?.listStyle || 'none';
           const boxIndent = paragraphs[0]?.listIndent || 0;
+          const textStyle = normalizeTextStyle({
+            ...obj.textStyle,
+            listStyle: boxList,
+            listIndent: boxIndent,
+          });
           return {
             ...obj,
             paragraphs,
-            text: paragraphs.map(p => p.text).join('\n'),
-            textStyle: normalizeTextStyle({
-              ...obj.textStyle,
-              listStyle: boxList,
-              listIndent: boxIndent,
-            }),
+            text,
+            textStyle,
+            frame: frameTallEnoughForParagraphs(obj.frame, text, textStyle),
           };
         }),
       };

@@ -650,8 +650,12 @@ describe('ReportEditor formatting', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Format painter' }));
-    fireEvent.click(screen.getByText('Second box'));
-    fireEvent.click(screen.getByText('Second box'));
+    // Content field also shows the selected box text; prefer the canvas object.
+    const secondBox = () =>
+      screen.getAllByText('Second box').find(node => node.closest('[data-kind="text"]')) ||
+      screen.getAllByText('Second box')[0]!;
+    fireEvent.click(secondBox());
+    fireEvent.click(secondBox());
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'I' }).getAttribute('aria-pressed')).toBe('true')
     );
@@ -2523,7 +2527,9 @@ describe('typing on the canvas replaces the selected words (TEN-154)', () => {
     fireEvent.change(field, { target: { value: 'Discarded' } });
     fireEvent.keyDown(field, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByLabelText('Edit text')).toBeNull());
-    expect(screen.getByText('Second box')).toBeTruthy();
+    expect(screen.getAllByText('Second box').some(node => node.closest('[data-kind="text"]'))).toBe(
+      true
+    );
     expect(screen.queryByText('Discarded')).toBeNull();
   });
 });
@@ -2563,6 +2569,96 @@ describe('a link on selected words in a text box (TEN-143)', () => {
         runs.filter((run: { href?: string }) => run.href).map((run: { text: string }) => run.text)
       ).toEqual([words]);
       expect(runs.length).toBeGreaterThan(1);
+    });
+  });
+});
+
+describe('list bullets apply to every selected paragraph (TEN-143 C10)', () => {
+  // Failed before the fix: Cmd-A + List → Bullets only tagged line 1 (QA 10 Dec).
+  it.each([
+    {
+      name: 'three market lines',
+      text: 'Depth on markets\nStrongest in Germany\nMostly decision makers',
+    },
+    {
+      name: 'short alpha lines',
+      text: 'Alpha lead\nBeta follow\nGamma close',
+    },
+    {
+      name: 'numbered-looking plain lines',
+      text: 'First point\nSecond point\nThird point',
+    },
+  ])('List → Bullets with full selection bullets every line ($name)', async ({ text }) => {
+    mockedFlowJson.mockImplementation(async (path, init) => {
+      if (String(path).includes('/report/document') && (!init?.method || init.method === 'GET')) {
+        return {
+          ok: true,
+          has_document: true,
+          document: {
+            pages: [
+              {
+                id: 'page-list',
+                title: 'List page',
+                layout_id: 'title_only',
+                objects: [
+                  {
+                    id: 'text-list',
+                    kind: 'text',
+                    frame: { x: 0.1, y: 0.15, w: 0.55, h: 0.08 },
+                    text,
+                    text_style: { font_size_pt: 18, list_style: 'none' },
+                    z_index: 1,
+                  },
+                ],
+              },
+            ],
+            default_labels: { net: 'NET', total: 'Total' },
+          },
+        };
+      }
+      return defaultFlowJson(path, init);
+    });
+
+    renderEditor(<ReportEditor datasetId="ds-list" pins={[]} />);
+    const firstLine = text.split('\n')[0]!;
+    // Select the box, then Cmd-A the Content field (same selection span as canvas Cmd-A).
+    fireEvent.click(await screen.findByText(firstLine, { exact: false }));
+    const panel = await screen.findByTestId('report-list-panel');
+    const content = (await screen.findByLabelText('Content')) as HTMLTextAreaElement;
+    expect(content.value).toBe(text);
+    content.focus();
+    content.setSelectionRange(0, text.length);
+    fireEvent.select(content);
+
+    fireEvent.click(within(panel).getByRole('button', { name: '• Bullets' }));
+
+    await waitFor(() => {
+      const puts = mockedFlowJson.mock.calls.filter(([, init]) => init?.method === 'PUT');
+      expect(puts.length).toBeGreaterThan(0);
+      const body = JSON.parse(String(puts[puts.length - 1]?.[1]?.body));
+      const pages = body.document?.pages ?? body.pages;
+      const obj = pages
+        .flatMap((page: { objects: Record<string, unknown>[] }) => page.objects)
+        .find((item: { id?: string }) => item.id === 'text-list');
+      const paragraphs = (obj?.paragraphs || obj?.text_paragraphs || []) as {
+        list_style?: string;
+        listStyle?: string;
+      }[];
+      expect(paragraphs.length).toBe(3);
+      expect(paragraphs.every(p => (p.list_style || p.listStyle) === 'bullet')).toBe(true);
+    });
+
+    // Indent controls (Paper: List · this line) bump selected lines only.
+    fireEvent.click(within(panel).getByRole('button', { name: 'Increase indent' }));
+    await waitFor(() => {
+      const puts = mockedFlowJson.mock.calls.filter(([, init]) => init?.method === 'PUT');
+      const body = JSON.parse(String(puts[puts.length - 1]?.[1]?.body));
+      const pages = body.document?.pages ?? body.pages;
+      const obj = pages
+        .flatMap((page: { objects: Record<string, unknown>[] }) => page.objects)
+        .find((item: { id?: string }) => item.id === 'text-list');
+      const paragraphs = (obj?.paragraphs || []) as { list_indent?: number; listIndent?: number }[];
+      expect(paragraphs.every(p => (p.list_indent ?? p.listIndent ?? 0) >= 1)).toBe(true);
     });
   });
 });
