@@ -1,5 +1,6 @@
 /**
  * TEN-301 C4: Interviews tab Age band filter (check line).
+ * TEN-301 C96: K1 empty / bad-file / no-survey-match edge states.
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { InterviewsScreen, interviewsAgeBandOptions, passageCodes } from './interviews-screen';
@@ -10,6 +11,11 @@ const flowFetch = jest.fn();
 jest.mock('@/lib/flow-api', () => ({
   flowJson: (...args: unknown[]) => flowJson(...args),
   flowFetch: (...args: unknown[]) => flowFetch(...args),
+}));
+
+jest.mock('@/components/flow/add-interviews-dialog', () => ({
+  AddInterviewsDialog: ({ open }: { open: boolean }) =>
+    open ? <div data-testid="add-interviews-open">Add interviews</div> : null,
 }));
 
 jest.mock('next/link', () => ({
@@ -216,6 +222,82 @@ describe('InterviewsScreen Age band filter (TEN-301 C4)', () => {
       await screen.findByRole('heading', { name: 'Participants and segments' })
     ).toBeInTheDocument();
     expect(await screen.findByText('Ava')).toBeInTheDocument();
+  });
+});
+
+describe('InterviewsScreen edge states (TEN-301 C96)', () => {
+  beforeEach(() => {
+    flowJson.mockReset();
+    flowFetch.mockReset();
+  });
+
+  it('shows the K1 empty Interviews tab when there are no interviews', async () => {
+    flowJson.mockResolvedValue({
+      interviews: [],
+      themes: [],
+      count_label: '0 of 0 interviews',
+      segment_values: { 'Age band': [] },
+      empty_edge: {
+        kind: 'empty_interviews',
+        eyebrow: 'Interviews tab · no interviews yet',
+        title: 'Add interviews to sit next to your survey',
+        body: 'Upload transcripts or recordings.',
+        cards: [
+          { id: 'upload', title: 'Upload', body: '.docx .txt', enabled: true },
+          { id: 'record', title: 'Record calls', body: 'Zoom', enabled: false },
+          { id: 'import', title: 'Import', body: 'Later', enabled: false },
+        ],
+        hint: 'No guide yet? Add one in Details so answers follow your questions',
+      },
+      edge_failures: [],
+    });
+
+    render(<InterviewsScreen projectId="proj-empty" />);
+    expect(await screen.findByTestId('interview-edge-empty')).toBeTruthy();
+    expect(screen.getByText(/sit next to your survey/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Upload/i }));
+    expect(await screen.findByTestId('add-interviews-open')).toBeTruthy();
+  });
+
+  it('shows the K1 no-survey-match failure from the interviews list', async () => {
+    flowJson.mockImplementation(async (path: string) => {
+      if (String(path).includes('/passages/')) {
+        return { passage: { passage_id: 'p1', speaker: 'Ava', text: 'Hi', start: '0:01' } };
+      }
+      return {
+        interviews: [
+          {
+            id: 'iv-1',
+            filename: 'solo.txt',
+            passage_count: 1,
+            passages_index: [{ passage_id: 'p1', speaker: 'Ava', start: '0:01' }],
+            speakers: [{ id: 'v1', name: 'Ava', role: 'participant' }],
+          },
+        ],
+        themes: [],
+        count_label: '1 of 1 interviews',
+        segment_values: { 'Age band': [] },
+        edge_failures: [
+          {
+            kind: 'no_survey_match',
+            tone: 'warn',
+            title: 'No survey respondents matched these 4 people',
+            body: 'No IDs or emails in the files. Link them by hand, or upload a sheet of name → respondent ID.',
+            unmatched_count: 4,
+            actions: [
+              { id: 'link_by_hand', label: 'Link by hand' },
+              { id: 'upload_sheet', label: 'Upload sheet' },
+              { id: 'leave_unlinked', label: 'Leave unlinked' },
+            ],
+          },
+        ],
+      };
+    });
+
+    render(<InterviewsScreen projectId="proj-unmatched" />);
+    expect(await screen.findByTestId('interview-edge-failures')).toBeTruthy();
+    expect(screen.getByText(/matched these 4 people/i)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Link by hand' })).toBeTruthy();
   });
 });
 

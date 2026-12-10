@@ -14,6 +14,14 @@ import {
   SpeakerCheckDialog,
   type SpeakerCheckInterview,
 } from '@/components/flow/speaker-check-dialog';
+import {
+  InterviewEdgeFailures,
+  noSurveyMatchEdge,
+  parseInterviewUploadError,
+  unmatchedParticipantCount,
+  unsupportedFileEdge,
+  type InterviewEdgeFailure,
+} from '@/components/flow/interview-edge-states';
 import './add-interviews-dialog.css';
 
 export type InterviewUploadRow = {
@@ -125,6 +133,8 @@ export function AddInterviewsDialog({
   const [conversationPreview, setConversationPreview] = useState<ConversationPreview | null>(null);
   const [conversationFile, setConversationFile] = useState<File | null>(null);
   const [selectedSheets, setSelectedSheets] = useState<Set<string>>(new Set());
+  const [edgeFailures, setEdgeFailures] = useState<InterviewEdgeFailure[]>([]);
+  const [dismissMatchWarn, setDismissMatchWarn] = useState(false);
 
   const reset = () => {
     setRows([]);
@@ -133,6 +143,17 @@ export function AddInterviewsDialog({
     setConversationPreview(null);
     setConversationFile(null);
     setSelectedSheets(new Set());
+    setEdgeFailures([]);
+    setDismissMatchWarn(false);
+  };
+
+  const pushEdgeFailure = (failure: InterviewEdgeFailure) => {
+    setEdgeFailures(current => {
+      const without = current.filter(
+        row => !(row.kind === failure.kind && row.title === failure.title)
+      );
+      return [...without, failure];
+    });
   };
 
   const close = (next: boolean) => {
@@ -243,11 +264,12 @@ export function AddInterviewsDialog({
     const nextRows: InterviewUploadRow[] = [];
     for (const file of list) {
       if (!isInterviewUploadName(file.name)) {
+        const edge = unsupportedFileEdge(file.name);
+        pushEdgeFailure(edge);
         nextRows.push({
           id: `err-${file.name}`,
           filename: file.name,
-          error:
-            'Use .docx, .txt, .vtt, .srt, conversation .xlsx/.csv, or common audio/video (audio ≤5 GB, video ≤8 GB).',
+          error: edge.title,
         });
         continue;
       }
@@ -271,7 +293,18 @@ export function AddInterviewsDialog({
           body,
         });
         if (!response.ok) {
-          throw new Error((await response.text()) || 'Upload failed');
+          const text = await response.text();
+          const edge = parseInterviewUploadError(response.status, text, file.name);
+          if (edge) {
+            pushEdgeFailure(edge);
+            nextRows.push({
+              id: `err-${file.name}-${nextRows.length}`,
+              filename: file.name,
+              error: edge.title,
+            });
+            continue;
+          }
+          throw new Error(text || 'Upload failed');
         }
         const payload = (await response.json()) as {
           interview?: InterviewUploadRow;
@@ -299,6 +332,14 @@ export function AddInterviewsDialog({
   };
 
   const readyCount = rows.filter(row => !row.error).length;
+  const unmatched = rows
+    .filter(row => !row.error)
+    .reduce((sum, row) => sum + unmatchedParticipantCount(row.speakers || []), 0);
+  const matchEdge = dismissMatchWarn ? null : noSurveyMatchEdge(unmatched);
+  const shownFailures = [
+    ...edgeFailures.filter(row => row.kind !== 'no_survey_match'),
+    ...(matchEdge ? [matchEdge] : []),
+  ];
 
   return (
     <>
@@ -362,6 +403,40 @@ export function AddInterviewsDialog({
                 void importConversation();
               }}
             />
+          ) : null}
+
+          {shownFailures.length ? (
+            <div className="add-interviews-edge-wrap">
+              <InterviewEdgeFailures
+                failures={shownFailures}
+                onAction={(failure, actionId) => {
+                  if (actionId === 'leave_unlinked') {
+                    if (failure.kind === 'no_survey_match') setDismissMatchWarn(true);
+                    else {
+                      setEdgeFailures(current => current.filter(row => row.kind !== failure.kind));
+                    }
+                    return;
+                  }
+                  if (actionId === 'link_by_hand' || actionId === 'upload_sheet') {
+                    const first = rows.find(row => !row.error);
+                    if (first) {
+                      setSpeakerCheck({
+                        id: first.id,
+                        filename: first.filename,
+                        speakers: first.speakers,
+                        speakers_found: first.speakers_found,
+                        status: first.status,
+                        status_label: first.status_label,
+                        language: first.language,
+                        passage_count: first.passage_count,
+                        survey_summary: first.survey_summary,
+                        segments_summary: first.segments_summary,
+                      });
+                    }
+                  }
+                }}
+              />
+            </div>
           ) : null}
 
           {rows.length ? (

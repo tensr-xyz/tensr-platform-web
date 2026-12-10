@@ -314,4 +314,46 @@ describe('AddInterviewsDialog (TEN-301 C2 Q1 table)', () => {
       expect.objectContaining({ method: 'POST' })
     );
   });
+
+  it('shows the K1 unsupported-file failure for a bad extension (TEN-301 C96)', async () => {
+    render(<AddInterviewsDialog projectId="proj-1" open onOpenChange={() => undefined} />);
+    fireEvent.change(screen.getByLabelText('Choose interview files'), {
+      target: {
+        files: [new File(['x'], 'Notes.pages', { type: 'application/octet-stream' })],
+      },
+    });
+    expect(await screen.findByTestId('interview-edge-failures')).toBeTruthy();
+    expect(screen.getByText(/Notes\.pages isn't a supported file/i)).toBeTruthy();
+    expect(screen.getByText(/Export it as \.docx or \.txt/i)).toBeTruthy();
+  });
+
+  it('shows the K1 no-survey-match warn when participants have no respondent id', async () => {
+    flowFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        interview: {
+          id: 'iv-u',
+          filename: 'solo.txt',
+          speakers_found: 'Interviewer · Pat',
+          status: 'ready',
+          status_label: 'Ready',
+          speakers: [
+            { name: 'Moderator', role: 'interviewer' },
+            { name: 'Pat', role: 'participant' },
+            { name: 'Quinn', role: 'participant' },
+          ],
+          passage_count: 3,
+          survey_summary: 'Not matched',
+        },
+      }),
+    });
+
+    render(<AddInterviewsDialog projectId="proj-1" open onOpenChange={() => undefined} />);
+    fireEvent.change(screen.getByLabelText('Choose interview files'), {
+      target: { files: [new File(['x'], 'solo.txt', { type: 'text/plain' })] },
+    });
+
+    expect(await screen.findByText(/matched these 2 people/i)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Link by hand' })).toBeTruthy();
+  });
 });

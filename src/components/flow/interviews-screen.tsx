@@ -17,6 +17,15 @@ import { InterviewExportDialog } from '@/components/flow/interview-export-dialog
 import { ParticipantsSegmentsScreen } from '@/components/flow/participants-segments-screen';
 import { ImportFormatsPanel } from '@/components/flow/import-formats-panel';
 import { TranscriptToolsPanel } from '@/components/flow/transcript-tools-panel';
+import { AddInterviewsDialog } from '@/components/flow/add-interviews-dialog';
+import {
+  EmptyInterviewsState,
+  InterviewEdgeFailures,
+  parseInterviewUploadError,
+  unsupportedFileEdge,
+  type EmptyInterviewsEdge,
+  type InterviewEdgeFailure,
+} from '@/components/flow/interview-edge-states';
 import './interviews-coding-audit.css';
 
 type PassageIndex = {
@@ -105,6 +114,11 @@ export function InterviewsScreen({
   const [citing, setCiting] = useState(false);
   const [view, setView] = useState<'interviews' | 'participants'>('interviews');
   const [showTools, setShowTools] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [emptyEdge, setEmptyEdge] = useState<EmptyInterviewsEdge | null>(null);
+  const [edgeFailures, setEdgeFailures] = useState<InterviewEdgeFailure[]>([]);
+  const [localFailures, setLocalFailures] = useState<InterviewEdgeFailure[]>([]);
+  const [dismissedKinds, setDismissedKinds] = useState<Set<string>>(() => new Set());
 
   const load = (nextTheme = theme, nextAge = ageBand) => {
     const params = new URLSearchParams();
@@ -121,6 +135,8 @@ export function InterviewsScreen({
       interview_count?: number;
       y?: number;
       segment_values?: { 'Age band'?: string[] };
+      edge_failures?: InterviewEdgeFailure[];
+      empty_edge?: EmptyInterviewsEdge;
     }>(`/api/projects/${projectId}/interviews${search}`)
       .then(page => {
         const interviews = page.interviews || [];
@@ -134,6 +150,8 @@ export function InterviewsScreen({
               ? page.interview_count
               : interviews.length
         );
+        setEdgeFailures(page.edge_failures || []);
+        setEmptyEdge(page.empty_edge || null);
         const ages = page.segment_values?.['Age band'] || [];
         if (ages.length) setAgeBandOptions(ages);
         setSelectedId(current =>
@@ -142,6 +160,8 @@ export function InterviewsScreen({
       })
       .catch(err => {
         setRows([]);
+        setEdgeFailures([]);
+        setEmptyEdge(null);
         setError(err instanceof Error ? err.message : 'Could not load interviews');
       });
   };
@@ -210,6 +230,20 @@ export function InterviewsScreen({
       .finally(() => setCiting(false));
   };
 
+  const pushLocalFailure = (failure: InterviewEdgeFailure) => {
+    setLocalFailures(current => {
+      const without = current.filter(
+        row => !(row.kind === failure.kind && row.title === failure.title)
+      );
+      return [...without, failure];
+    });
+    setDismissedKinds(current => {
+      const next = new Set(current);
+      next.delete(failure.kind);
+      return next;
+    });
+  };
+
   const upload = (file: File) => {
     const name = file.name.toLowerCase();
     const transcript =
@@ -219,9 +253,8 @@ export function InterviewsScreen({
       name.endsWith('.docx');
     const media = /\.(mp3|wav|m4a|aac|flac|ogg|mp4|mov|webm|mkv|avi|m4v)$/i.test(name);
     if (!transcript && !media) {
-      setError(
-        'Upload a .txt, .vtt, .srt, or .docx transcript, or common audio/video (audio up to 5 GB, video up to 8 GB).'
-      );
+      pushLocalFailure(unsupportedFileEdge(file.name));
+      setError(null);
       return;
     }
     const body = new FormData();
@@ -230,7 +263,15 @@ export function InterviewsScreen({
     setError(null);
     void flowFetch(`/api/projects/${projectId}/interviews`, { method: 'POST', body })
       .then(async response => {
-        if (!response.ok) throw new Error(await response.text());
+        if (!response.ok) {
+          const text = await response.text();
+          const edge = parseInterviewUploadError(response.status, text, file.name);
+          if (edge) {
+            pushLocalFailure(edge);
+            return;
+          }
+          throw new Error(text || 'Upload failed');
+        }
         const bodyJson = (await response.json().catch(() => null)) as {
           y?: number;
           interview_count?: number;
@@ -246,6 +287,10 @@ export function InterviewsScreen({
       .catch(err => setError(err instanceof Error ? err.message : 'The transcript did not upload.'))
       .finally(() => setUploading(false));
   };
+
+  const visibleFailures = [...edgeFailures, ...localFailures].filter(
+    failure => !dismissedKinds.has(failure.kind)
+  );
 
   const saveCode = () => {
     if (!selected || !active || !code.trim()) return;
@@ -279,6 +324,36 @@ export function InterviewsScreen({
         <Skeleton className="h-full w-60" />
         <Skeleton className="h-full flex-1" />
         <Skeleton className="h-full w-80" />
+      </section>
+    );
+  }
+
+  if (!rows.length) {
+    return (
+      <section className="interviews-page interviews-page-empty">
+        <div className="interviews-edge-layout">
+          <EmptyInterviewsState edge={emptyEdge} onUpload={() => setAddOpen(true)} />
+          {visibleFailures.length ? (
+            <InterviewEdgeFailures
+              failures={visibleFailures}
+              onAction={(failure, actionId) => {
+                if (actionId === 'leave_unlinked') {
+                  setDismissedKinds(current => new Set(current).add(failure.kind));
+                  return;
+                }
+                if (actionId === 'link_by_hand' || actionId === 'upload_sheet') {
+                  setView('participants');
+                }
+              }}
+            />
+          ) : null}
+        </div>
+        <AddInterviewsDialog
+          projectId={projectId}
+          open={addOpen}
+          onOpenChange={setAddOpen}
+          onAdded={() => load()}
+        />
       </section>
     );
   }
@@ -559,6 +634,22 @@ export function InterviewsScreen({
         ) : (
           <p className="flow-muted interviews-empty">Upload a transcript to read it here.</p>
         )}
+        {visibleFailures.length ? (
+          <div className="interviews-edge-inline">
+            <InterviewEdgeFailures
+              failures={visibleFailures}
+              onAction={(failure, actionId) => {
+                if (actionId === 'leave_unlinked') {
+                  setDismissedKinds(current => new Set(current).add(failure.kind));
+                  return;
+                }
+                if (actionId === 'link_by_hand' || actionId === 'upload_sheet') {
+                  setView('participants');
+                }
+              }}
+            />
+          </div>
+        ) : null}
         {mainView !== 'grids' && mainView !== 'content-report' ? (
           <div className="interviews-foot">
             <span data-testid="interview-grid-y">
@@ -678,6 +769,12 @@ export function InterviewsScreen({
         onOpenChange={setExportOpen}
         projectId={projectId}
         interviewCount={rows.length}
+      />
+      <AddInterviewsDialog
+        projectId={projectId}
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        onAdded={() => load()}
       />
     </section>
   );

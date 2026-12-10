@@ -1,0 +1,98 @@
+/**
+ * TEN-301 C96: K1 edge states — empty Interviews tab, bad file, no survey match.
+ * check: each shows its K1 state on localhost (Interviews tab / Add interviews).
+ */
+import { fireEvent, render, screen } from '@testing-library/react';
+import {
+  EmptyInterviewsState,
+  InterviewEdgeFailures,
+  noSurveyMatchEdge,
+  parseInterviewUploadError,
+  unmatchedParticipantCount,
+  unsupportedFileEdge,
+} from './interview-edge-states';
+
+describe('interview edge helpers (TEN-301 C96)', () => {
+  it.each([
+    ['Notes.pages', "Notes.pages isn't a supported file"],
+    ['brief.pdf', "brief.pdf isn't a supported file"],
+    ['slides.key', "slides.key isn't a supported file"],
+  ])('unsupportedFileEdge titles %s', (name, title) => {
+    expect(unsupportedFileEdge(name).title).toBe(title);
+    expect(unsupportedFileEdge(name).body.toLowerCase()).toMatch(/docx|txt/);
+  });
+
+  it.each([
+    [1, 'these 1 person'],
+    [4, 'these 4 people'],
+    [9, 'these 9 people'],
+  ])('noSurveyMatchEdge scales for %s unmatched', (count, bit) => {
+    const edge = noSurveyMatchEdge(count);
+    expect(edge?.title).toContain(bit);
+    expect(edge?.actions?.map(a => a.label)).toEqual([
+      'Link by hand',
+      'Upload sheet',
+      'Leave unlinked',
+    ]);
+  });
+
+  it('unmatchedParticipantCount ignores interviewers and matched voices', () => {
+    expect(
+      unmatchedParticipantCount([
+        { role: 'interviewer', name: 'Mod' } as { role?: string },
+        { role: 'participant', match_method: 'email', respondent_id: '9' },
+        { role: 'participant' },
+        { role: 'participant', match_method: 'hand', respondent_id: '11' },
+      ])
+    ).toBe(1);
+  });
+
+  it('parseInterviewUploadError reads structured API detail', () => {
+    const edge = parseInterviewUploadError(
+      400,
+      JSON.stringify({
+        detail: {
+          edge: unsupportedFileEdge('Agenda.rtf'),
+          message: "Agenda.rtf isn't a supported file",
+        },
+      }),
+      'Agenda.rtf'
+    );
+    expect(edge?.kind).toBe('unsupported_file');
+    expect(edge?.title).toContain('Agenda.rtf');
+  });
+});
+
+describe('EmptyInterviewsState (K1)', () => {
+  it('shows the empty tab copy and Upload opens Add interviews', () => {
+    const onUpload = jest.fn();
+    render(<EmptyInterviewsState onUpload={onUpload} />);
+    expect(screen.getByTestId('interview-edge-empty')).toBeTruthy();
+    expect(screen.getByText(/no interviews yet/i)).toBeTruthy();
+    expect(screen.getByText(/sit next to your survey/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Upload/i }));
+    expect(onUpload).toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /Record calls/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Import/i })).toBeDisabled();
+  });
+});
+
+describe('InterviewEdgeFailures (K1)', () => {
+  it('renders bad-file and no-survey-match cards with actions', () => {
+    const onAction = jest.fn();
+    render(
+      <InterviewEdgeFailures
+        failures={[unsupportedFileEdge('Notes.pages'), noSurveyMatchEdge(4)!]}
+        onAction={onAction}
+      />
+    );
+    expect(screen.getByTestId('interview-edge-failures')).toBeTruthy();
+    expect(screen.getByText(/Notes\.pages isn't a supported file/i)).toBeTruthy();
+    expect(screen.getByText(/matched these 4 people/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Link by hand' }));
+    expect(onAction).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'no_survey_match' }),
+      'link_by_hand'
+    );
+  });
+});
