@@ -210,7 +210,7 @@ export function sourceTextColumnFor(
   return name;
 }
 
-/** Text open ends only. Numeric and already-coded columns stay out of the code frame. */
+/** Text open ends only. Numeric, labelled categories, and multi-response stay out of the code frame. */
 export function isOpenEndColumn(column: FlowColumn): boolean {
   const name = column.name.trim();
   if (!name || isCodedColumnName(name) || isCodedOpenEndColumn(column)) return false;
@@ -220,10 +220,16 @@ export function isOpenEndColumn(column: FlowColumn): boolean {
     type === 'number' ||
     type === 'float' ||
     type === 'double' ||
-    type === 'id'
+    type === 'id' ||
+    type === 'categorical' ||
+    type === 'likert'
   ) {
     return false;
   }
+  // Closed codes (Yes/No, Selected/Not) and multi-response copies are not open ends.
+  if (column.multi_response) return false;
+  const labels = column.value_labels || {};
+  if (Object.keys(labels).length > 0) return false;
   const measure = String(column.measure || '').toLowerCase();
   if (measure === 'scale' || measure === 'ordinal') return false;
   return type === 'string' || type === 'text' || type === '' || measure === 'nominal';
