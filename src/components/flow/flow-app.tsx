@@ -3247,6 +3247,7 @@ function ChatScreen({
     pendingAsk,
     onAsked,
     onReportUpdated,
+    askOnly: asker,
     onFinished: result => {
       // Coding saves a themes version; put it in use so Tables/Details can see it.
       const codedId = codingDerivedDatasetIdFromToolResults(result.tool_results);

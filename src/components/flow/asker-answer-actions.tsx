@@ -130,7 +130,7 @@ export function AskerAnswerActions({
         >
           Ask owner to check
         </Button>
-        {flagged ? <span className="flow-muted">Not checked yet</span> : null}
+        {flagged ? <span className="flow-muted">Sent to the owner</span> : null}
       </div>
       {workedOutOpen ? (
         <div className="asker-chips" aria-label="How this answer was worked out">

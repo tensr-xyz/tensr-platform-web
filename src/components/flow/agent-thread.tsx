@@ -234,6 +234,8 @@ export type AgentThreadOptions = {
   onFinished?: (result: AgentLoopResponse) => void;
   /** Report pages/tables changed mid-deck — bump Report reload. */
   onReportUpdated?: () => void;
+  /** TEN-205: Can ask is locked to Ask mode (no Plan/Agent, no write Approve). */
+  askOnly?: boolean;
 };
 
 /** A list key. The same step name can run twice, so the index keeps the rows apart. */
@@ -380,6 +382,7 @@ export function useAgentThread({
   onSession,
   onFinished,
   onReportUpdated,
+  askOnly = false,
 }: AgentThreadOptions) {
   const [question, setQuestion] = useState('');
   const [sent, setSent] = useState('');
@@ -391,7 +394,9 @@ export function useAgentThread({
   const sentContextRef = useRef(sentContext);
   sentContextRef.current = sentContext;
   const [past, setPast] = useState<ChatExchange[]>([]);
-  const [mode, setMode] = useState<Mode>('agent');
+  const [mode, setMode] = useState<Mode>(askOnly ? 'ask' : 'agent');
+  const askOnlyRef = useRef(askOnly);
+  askOnlyRef.current = askOnly;
   const [answer, setAnswer] = useState('');
   const [status, setStatus] = useState<string | null>(null);
   /** Composer lock for the whole send/approve flight (status alone clears on first token). */
@@ -658,6 +663,7 @@ export function useAgentThread({
       const resolved = resolveNumberedNextStep(rawText, nextStepsRef.current);
       const text = resolved || rawText;
       if (!text.trim() || sendingRef.current || approvingRef.current) return false;
+      if (askOnlyRef.current) nextMode = 'ask';
       // TEN-241: a finished turn that left running=true (early return / stream race)
       // made next-step chips and typing "1" silently no-op. Clear a stale idle run
       // so Board / numbered follow-ups can start.
@@ -1875,6 +1881,10 @@ export function AgentThreadColumn({
   const userId = meQuery.data?.user_id || meQuery.data?.user?.id || '';
   const myRole = (membersQuery.data || []).find(member => member.user_id === userId)?.role;
   const asker = myRole === 'asker';
+  // TEN-205 C3: Can ask stays in Ask — no Plan/Agent switch and no Approve write card.
+  useEffect(() => {
+    if (asker && thread.mode !== 'ask') thread.setMode('ask');
+  }, [asker, thread.mode, thread.setMode]);
   // Load saved audiences for asker chips and for Paper 14a standout compare labels.
   const audiencesQuery = useDatasetAudiences(thread.datasetId || null);
   const audiences = (audiencesQuery.data?.audiences || [])
@@ -2129,7 +2139,7 @@ export function AgentThreadColumn({
             ) : null}
           </div>
         ) : null}
-        {thread.plan ? (
+        {thread.plan && !asker ? (
           <div className="chat-plan">
             <strong>{thread.approving ? 'Approved · Plan' : 'Waiting for approval · Plan'}</strong>
             <FlowMarkdown>
@@ -2548,8 +2558,9 @@ export function AgentThreadColumn({
         onChange={thread.setQuestion}
         onSend={thread.send}
         placeholder={placeholder}
-        mode={thread.mode}
+        mode={asker ? 'ask' : thread.mode}
         onMode={thread.setMode}
+        showModes={!asker}
         busy={thread.runBusy || thread.status === 'Thinking…' || thread.approving}
         columns={thread.columnNames}
         attachments={thread.attachments}
@@ -2563,13 +2574,17 @@ export function AgentThreadColumn({
           ...(thread.openOutputTitle ? [thread.openOutputTitle] : []),
           ...recipeSentLabels(recipes, thread.recipePick),
         ]}
-        recipePicker={{
-          recipes: composerRecipeOptions(recipes, starters),
-          selectedId: thread.recipePick,
-          onChange: onRecipePick || thread.setRecipePick,
-        }}
+        recipePicker={
+          asker
+            ? null
+            : {
+                recipes: composerRecipeOptions(recipes, starters),
+                selectedId: thread.recipePick,
+                onChange: onRecipePick || thread.setRecipePick,
+              }
+        }
         modelChoice={
-          hasModelChoice(thread.modelChoices)
+          !asker && hasModelChoice(thread.modelChoices)
             ? {
                 choices: thread.modelChoices,
                 model: thread.modelPick.model,
