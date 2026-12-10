@@ -8,8 +8,11 @@ import { flowJson } from '@/lib/flow-api';
 import {
   backCodeConfirmLabel,
   backCodeRowHint,
+  columnChoiceOptions,
+  guessWriteInColumn,
   pickBackCodePair,
   type BackCodeAnswer,
+  type BackCodeColumnChoice,
   type BackCodeOption,
   type BackCodePair,
   type BackCodePreview,
@@ -33,10 +36,48 @@ export function BackCodeDialog({
   onApplied?: (datasetId: string) => void;
 }) {
   const [pair, setPair] = useState<BackCodePair | null>(null);
+  const [columns, setColumns] = useState<BackCodeColumnChoice[]>([]);
+  const [manualParent, setManualParent] = useState('');
+  const [manualText, setManualText] = useState('');
+  const [needsManual, setNeedsManual] = useState(false);
   const [preview, setPreview] = useState<BackCodePreview | null>(null);
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  async function loadPreview(next: BackCodePair) {
+    if (!datasetId) return;
+    setBusy(true);
+    setError('');
+    setPair(next);
+    try {
+      const previewBody = await flowJson<BackCodePreview>(
+        `/datasets/${datasetId}/open-end/back-code/preview`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            parent_column: next.parent_column,
+            text_column: next.text_column,
+          }),
+        }
+      );
+      setPreview(previewBody);
+      const initial: Record<string, string> = {};
+      for (const answer of previewBody.answers || []) {
+        const key = String(answer.row);
+        const suggested = (answer.suggested || [])[0];
+        if (suggested) initial[key] = suggested;
+      }
+      setChoices(initial);
+      setNeedsManual(false);
+    } catch (err) {
+      setPreview(null);
+      setChoices({});
+      setError(err instanceof Error ? err.message : 'Could not load Other / specify answers');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (!open || !datasetId) return;
@@ -45,45 +86,39 @@ export function BackCodeDialog({
     setError('');
     setPreview(null);
     setChoices({});
-    void flowJson<{ pairs?: BackCodePair[] }>(`/datasets/${datasetId}/open-end/back-code-pairs`)
+    setNeedsManual(false);
+    setPair(null);
+    void flowJson<{ pairs?: BackCodePair[]; columns?: BackCodeColumnChoice[] }>(
+      `/datasets/${datasetId}/open-end/back-code-pairs`
+    )
       .then(async result => {
         if (!live) return;
+        const available = result.columns || [];
+        setColumns(available);
         const next = pickBackCodePair(result.pairs || [], column);
-        setPair(next);
-        if (!next) {
-          setError('No Other / specify write-in is linked to a closed question on this file.');
+        if (next) {
+          await loadPreview(next);
           return;
         }
-        const previewBody = await flowJson<BackCodePreview>(
-          `/datasets/${datasetId}/open-end/back-code/preview`,
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              parent_column: next.parent_column,
-              text_column: next.text_column,
-            }),
-          }
-        );
-        if (!live) return;
-        setPreview(previewBody);
-        const initial: Record<string, string> = {};
-        for (const answer of previewBody.answers || []) {
-          const key = String(answer.row);
-          const suggested = (answer.suggested || [])[0];
-          if (suggested) initial[key] = suggested;
-        }
-        setChoices(initial);
+        // Auto-link found nothing: let the user pick the write-in (and parent if needed).
+        const names = new Set(available.map(col => col.column));
+        const parentGuess = names.has(column) ? column : '';
+        const textGuess = guessWriteInColumn(available, parentGuess || column);
+        setManualParent(parentGuess || column);
+        setManualText(textGuess);
+        setNeedsManual(true);
+        setBusy(false);
       })
       .catch(err => {
         if (!live) return;
         setError(err instanceof Error ? err.message : 'Could not load Other / specify answers');
-      })
-      .finally(() => {
-        if (live) setBusy(false);
+        setBusy(false);
       });
     return () => {
       live = false;
     };
+    // loadPreview closes over datasetId; re-run when the dialog opens on a column.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, datasetId, column]);
 
   const options = preview?.parent_options || [];
@@ -147,6 +182,14 @@ export function BackCodeDialog({
       label: option.label,
     })),
   ];
+  const parentChoices = [
+    { value: '', label: 'Choose closed question…' },
+    ...columnChoiceOptions(columns),
+  ];
+  const textChoices = [
+    { value: '', label: 'Choose write-in column…' },
+    ...columnChoiceOptions(columns, manualParent),
+  ];
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -154,11 +197,61 @@ export function BackCodeDialog({
         <p className="back-code-eyebrow">Responses → column menu → Back-code Other answers</p>
         <DialogTitle className="back-code-title">Back-code Other / specify</DialogTitle>
         <DialogDescription id="back-code-copy" className="back-code-question">
-          Closed question: {preview?.parent_label || pair?.parent_label || column}
+          Closed question: {preview?.parent_label || pair?.parent_label || manualParent || column}
           {preview?.n_other_with_text != null
             ? ` · ${preview.n_other_with_text} write-in${preview.n_other_with_text === 1 ? '' : 's'} on Other`
             : ''}
         </DialogDescription>
+
+        {needsManual ? (
+          <div className="back-code-manual" data-testid="back-code-manual-pick">
+            <p className="back-code-section">Link a write-in column</p>
+            <p className="back-code-hint">
+              No Other / specify write-in was linked automatically. Pick the closed question and its
+              write-in column.
+            </p>
+            <label className="back-code-manual-field">
+              <span>Closed question</span>
+              <ChoiceSelect
+                className="back-code-select"
+                aria-label="Closed question"
+                value={manualParent}
+                disabled={busy}
+                options={parentChoices}
+                onValueChange={value => {
+                  setManualParent(value);
+                  if (!manualText) setManualText(guessWriteInColumn(columns, value));
+                }}
+              />
+            </label>
+            <label className="back-code-manual-field">
+              <span>Write-in column</span>
+              <ChoiceSelect
+                className="back-code-select"
+                aria-label="Write-in column"
+                value={manualText}
+                disabled={busy}
+                options={textChoices}
+                onValueChange={setManualText}
+              />
+            </label>
+            <Button
+              type="button"
+              className="back-code-primary"
+              disabled={busy || !manualParent || !manualText || manualParent === manualText}
+              onClick={() =>
+                void loadPreview({
+                  parent_column: manualParent,
+                  text_column: manualText,
+                  parent_label: columns.find(col => col.column === manualParent)?.label,
+                  text_label: columns.find(col => col.column === manualText)?.label,
+                })
+              }
+            >
+              Load write-ins
+            </Button>
+          </div>
+        ) : null}
 
         <p className="back-code-section">Write-ins on Other</p>
         <div className="back-code-rows" aria-busy={busy}>
@@ -192,7 +285,11 @@ export function BackCodeDialog({
             })
           ) : (
             <p className="back-code-empty">
-              {busy ? '…' : error || 'No Other write-ins to back-code on this question.'}
+              {busy
+                ? '…'
+                : needsManual
+                  ? 'Pick the write-in column above, then load write-ins.'
+                  : error || 'No Other write-ins to back-code on this question.'}
             </p>
           )}
         </div>

@@ -2,6 +2,8 @@ import {
   backCodeConfirmLabel,
   backCodeOptionLabel,
   backCodeRowHint,
+  columnChoiceOptions,
+  guessWriteInColumn,
   pickBackCodePair,
 } from './back-code';
 
@@ -34,5 +36,34 @@ describe('back-code helpers', () => {
     expect(pickBackCodePair(pairs, 'brand_other')?.parent_column).toBe('brand');
     expect(pickBackCodePair(pairs, 'Brand used')?.parent_column).toBe('brand');
     expect(pickBackCodePair(pairs, 'shop')?.text_column).toBe('shop_oe');
+  });
+
+  it.each([
+    ['brand_used', 'brand_used_other'],
+    ['q12', 'q12_specify'],
+    ['fav_shop', 'fav_shop_oth'],
+  ])('guesses write-in %s → %s from name suffixes', (parent, writeIn) => {
+    expect(
+      guessWriteInColumn(
+        [
+          { column: parent, label: parent },
+          { column: writeIn, label: writeIn, kind: 'write_in' },
+          { column: 'noise', label: 'Noise' },
+        ],
+        parent
+      )
+    ).toBe(writeIn);
+  });
+
+  it('lists column choices excluding the parent', () => {
+    const optionsList = columnChoiceOptions(
+      [
+        { column: 'brand_used', label: 'Brand used' },
+        { column: 'brand_used_other', label: 'Other specify' },
+      ],
+      'brand_used'
+    );
+    expect(optionsList.map(row => row.value)).toEqual(['brand_used_other']);
+    expect(optionsList[0].label).toContain('Other specify');
   });
 });
