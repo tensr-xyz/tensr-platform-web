@@ -1,0 +1,97 @@
+/**
+ * TEN-253 C11: fetchTableBook must poll HTTP 202 / pending opens (real resolveTablePayload).
+ * @jest-environment node
+ */
+import { QueryClient } from '@tanstack/react-query';
+import { fetchTableBook } from '@/hooks/api/use-project-data';
+import { flowFetch } from '@/lib/flow-api';
+import { waitForAnalysisRun } from '@/lib/analysis-runs';
+
+jest.mock('@/lib/flow-api', () => ({
+  flowFetch: jest.fn(),
+  flowJson: jest.fn(),
+  readableApiError: (text: string, statusText = '', status = 0) =>
+    text.trim() || statusText.trim() || `HTTP ${status}`,
+}));
+
+jest.mock('@/lib/analysis-runs', () => ({
+  waitForAnalysisRun: jest.fn(),
+}));
+
+const mockFetch = flowFetch as jest.Mock;
+const mockWait = waitForAnalysisRun as jest.Mock;
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+const RICH = {
+  ok: true,
+  spec: {
+    id: 'spec-wide',
+    stubs: [{ column: 'spend' }],
+    banners: [{ column: 'region' }, { column: 'gender' }, { column: 'age' }],
+  },
+  banner_columns: [
+    { id: 'region', label: 'Region' },
+    { id: 'gender', label: 'Gender' },
+    { id: 'age', label: 'Age band' },
+  ],
+  rows: [{ id: 'r1', label: 'Row', cells: [{ banner_id: 'region', percent: 22 }] }],
+};
+
+describe('fetchTableBook pending open (TEN-253 C11)', () => {
+  beforeEach(() => {
+    mockFetch.mockReset();
+    mockWait.mockReset();
+  });
+
+  it.each([
+    {
+      name: 'pending status body',
+      status: 202,
+      body: { status: 'pending', run_id: 'run-1', dataset_id: 'd' },
+    },
+    {
+      name: '202 with only run_id',
+      status: 202,
+      body: { run_id: 'run-2', dataset_id: 'd' },
+    },
+    {
+      name: 'queued alias',
+      status: 202,
+      body: { status: 'queued', run_id: 'run-3' },
+    },
+  ])('polls the analysis run for $name then returns the worker book', async ({ status, body }) => {
+    mockFetch.mockResolvedValueOnce(jsonResponse(body, status));
+    mockWait.mockResolvedValue({
+      id: String(body.run_id),
+      status: 'complete',
+      result: RICH,
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const book = await fetchTableBook(client, 'd', 'spec-wide');
+    expect(mockWait).toHaveBeenCalledWith(String(body.run_id), expect.any(Object));
+    expect(book.banner_columns).toHaveLength(3);
+    expect((book.spec as { stubs?: { column?: string }[] }).stubs?.[0]?.column).toBe('spend');
+  });
+
+  it('re-GETs when the completed run result is an empty shell, then returns the cached book', async () => {
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse({ status: 'pending', run_id: 'run-thin' }, 202))
+      .mockResolvedValueOnce(jsonResponse(RICH, 200));
+    mockWait.mockResolvedValue({
+      id: 'run-thin',
+      status: 'complete',
+      result: { ok: true, rows: [], banner_columns: [] },
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const book = await fetchTableBook(client, 'd', 'spec-wide');
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(book.banner_columns).toHaveLength(3);
+    expect((book.spec as { id?: string }).id).toBe('spec-wide');
+  });
+});

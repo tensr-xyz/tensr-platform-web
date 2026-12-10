@@ -2,9 +2,11 @@
  * @jest-environment node
  */
 import {
+  asPendingTablePayload,
   fetchExternalTableBook,
   isExternalTablePayload,
   isPendingTablePayload,
+  isUsableTableBook,
   resolveTablePayload,
 } from '@/lib/tables-async';
 
@@ -25,12 +27,67 @@ describe('tables-async (TEN-274 / TEN-154 C5)', () => {
   it.each([
     [{ status: 'pending', run_id: 'r1' }, true],
     [{ status: 'Pending', run_id: 'abc' }, true],
+    [{ status: 'queued', run_id: 'q1' }, true],
+    [{ status: 'running', id: 'run-from-id' }, true],
     [{ ok: true, rows: [] }, false],
     [{ status: 'pending' }, false],
     [{ status: 'complete', run_id: 'r1' }, false],
     [null, false],
   ])('isPendingTablePayload(%j) → %s', (body, expected) => {
     expect(isPendingTablePayload(body as never)).toBe(expected);
+  });
+
+  it.each([
+    {
+      name: '202 with only run_id',
+      body: { run_id: 'run-thin' },
+      httpStatus: 202,
+      want: 'run-thin',
+    },
+    {
+      name: 'pending status',
+      body: { status: 'pending', run_id: 'run-p' },
+      httpStatus: 200,
+      want: 'run-p',
+    },
+    {
+      name: 'queued alias',
+      body: { status: 'Queued', run_id: 'run-q' },
+      want: 'run-q',
+    },
+  ])('asPendingTablePayload: $name', ({ body, httpStatus, want }) => {
+    const pending = asPendingTablePayload(body, httpStatus);
+    expect(pending?.run_id).toBe(want);
+    expect(pending?.status).toBe('pending');
+  });
+
+  it.each([
+    {
+      name: 'stub + banners',
+      body: {
+        spec: { stubs: [{ column: 'spend' }], banners: [{ column: 'age' }] },
+        banner_columns: [{ id: 'age' }],
+        rows: [{ id: 'r1', cells: [] }],
+      },
+      ok: true,
+    },
+    {
+      name: 'pending envelope',
+      body: { status: 'pending', run_id: 'r1' },
+      ok: false,
+    },
+    {
+      name: 'offload stub',
+      body: { result_offloaded: true, run_id: 'r1' },
+      ok: false,
+    },
+    {
+      name: 'empty shell',
+      body: { ok: true, rows: [], banner_columns: [] },
+      ok: false,
+    },
+  ])('isUsableTableBook: $name → $ok', ({ body, ok }) => {
+    expect(isUsableTableBook(body)).toBe(ok);
   });
 
   it.each([
@@ -73,6 +130,46 @@ describe('tables-async (TEN-274 / TEN-154 C5)', () => {
     await expect(resolveTablePayload({ status: 'pending', run_id: 'run-9' })).rejects.toThrow(
       /still building/i
     );
+  });
+
+  it.each([
+    {
+      name: 'offload stub with no rows',
+      result: { result_offloaded: true, run_id: 'run-thin' },
+    },
+    {
+      name: 'empty ok shell',
+      result: { ok: true, rows: [], banner_columns: [] },
+    },
+    {
+      name: 'missing result object',
+      result: null,
+    },
+  ])('rejects a completed run that is not a usable table ($name)', async ({ result }) => {
+    wait.mockResolvedValue({
+      id: 'run-9',
+      status: 'complete',
+      result: result as never,
+    });
+    await expect(
+      resolveTablePayload({ status: 'pending', run_id: 'run-9' }, { httpStatus: 202 })
+    ).rejects.toThrow(/could not open/i);
+  });
+
+  it('polls when HTTP 202 only carries run_id (no status field)', async () => {
+    wait.mockResolvedValue({
+      id: 'run-202',
+      status: 'complete',
+      result: {
+        ok: true,
+        spec: { id: 'spec-t1', stubs: [{ column: 'spend' }], banners: [{ column: 'age' }] },
+        banner_columns: [{ id: 'age', label: 'Age' }],
+        rows: [{ id: 'r1', label: 'Row', cells: [{ banner_id: 'age', percent: 10 }] }],
+      },
+    });
+    const out = await resolveTablePayload({ run_id: 'run-202' }, { httpStatus: 202 });
+    expect(wait).toHaveBeenCalledWith('run-202', expect.any(Object));
+    expect(isUsableTableBook(out)).toBe(true);
   });
 
   it.each([

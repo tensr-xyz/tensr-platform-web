@@ -24,9 +24,13 @@ jest.mock('@/lib/flow-api', () => ({
   flowFetch: jest.fn(),
 }));
 
-jest.mock('@/lib/tables-async', () => ({
-  resolveTablePayload: (...args: unknown[]) => resolveTablePayload(...args),
-}));
+jest.mock('@/lib/tables-async', () => {
+  const actual = jest.requireActual('@/lib/tables-async') as Record<string, unknown>;
+  return {
+    ...actual,
+    resolveTablePayload: (...args: unknown[]) => resolveTablePayload(...args),
+  };
+});
 
 jest.mock('@/components/flow/project-tables', () => {
   const actual = jest.requireActual('@/components/flow/project-tables');
@@ -280,5 +284,135 @@ describe('TablesBuilder C11 rail open and banner rebuild', () => {
       ).toBeTruthy();
     });
     expect(screen.getByText(/T6 ·/)).toBeTruthy();
+  });
+
+  it.each([
+    {
+      from: 'spec-t6',
+      to: 'spec-t8',
+      fromNum: 'T6',
+      toNum: 'T8',
+      fromLabel: /T6 ·/,
+      toLabel: /T8 ·/,
+    },
+    {
+      from: 'spec-t8',
+      to: 'spec-t1',
+      fromNum: 'T8',
+      toNum: 'T1',
+      fromLabel: /T8 ·/,
+      toLabel: /T1 ·/,
+    },
+    {
+      from: 'spec-t6',
+      to: 'spec-t1',
+      fromNum: 'T6',
+      toNum: 'T1',
+      fromLabel: /T6 ·/,
+      toLabel: /T1 ·/,
+    },
+  ])(
+    'rail open $toNum replaces the previous table after a slow open',
+    async ({ from, to, fromNum, toNum, fromLabel, toLabel }) => {
+      const books: Record<string, ReturnType<typeof book>> = {
+        'spec-t1': book('spec-t1', 'spend', ['region', 'gender', 'age'], 'Monthly spend', 1),
+        'spec-t6': book('spec-t6', 'spend', ['age', 'gender', 'region'], 'Monthly spend', 6),
+        'spec-t8': book('spec-t8', 'sat_reason', ['age'], 'Satisfaction reason', 8),
+      };
+      loadProjectTables.mockResolvedValue([
+        {
+          id: 'spec-t1',
+          label: 'Monthly spend',
+          datasetId: 'ds-coffee',
+          filename: 'coffee.sav',
+          number: 1,
+        },
+        {
+          id: 'spec-t6',
+          label: 'Monthly spend',
+          datasetId: 'ds-coffee',
+          filename: 'coffee.sav',
+          number: 6,
+        },
+        {
+          id: 'spec-t8',
+          label: 'Satisfaction reason',
+          datasetId: 'ds-coffee',
+          filename: 'coffee.sav',
+          number: 8,
+        },
+      ]);
+
+      let releaseTo: (value: unknown) => void = () => undefined;
+      fetchTableBook.mockImplementation((_qc: unknown, _ds: string, id: string) => {
+        if (id === to) {
+          return new Promise(resolve => {
+            releaseTo = resolve;
+          });
+        }
+        return Promise.resolve(books[id] || books[from]);
+      });
+      flowJson.mockResolvedValue({});
+
+      renderBuilder();
+      await waitFor(() => expect(screen.getByText(fromNum)).toBeTruthy());
+      fireEvent.click(screen.getByText(fromNum).closest('button') || screen.getByText(fromNum));
+      await waitFor(() => expect(screen.getByText(fromLabel)).toBeTruthy());
+
+      fireEvent.click(screen.getByText(toNum).closest('button') || screen.getByText(toNum));
+      await waitFor(() => expect(screen.getByTestId('tables-opening')).toBeTruthy());
+      expect(screen.queryByText(fromLabel)).toBeNull();
+      // Header must not keep the previous table title while the next open is in flight.
+      expect(screen.queryByRole('heading', { level: 2, name: fromLabel })).toBeNull();
+
+      await act(async () => {
+        releaseTo(books[to]);
+      });
+      await waitFor(() => expect(screen.getByText(toLabel)).toBeTruthy());
+      expect(screen.queryByTestId('tables-opening')).toBeNull();
+    }
+  );
+
+  it('ignores a late auto-open of T1 after the user opened T8', async () => {
+    const t1 = book('spec-t1', 'spend', ['region', 'gender', 'age'], 'Monthly spend', 1);
+    const t8 = book('spec-t8', 'sat_reason', ['age'], 'Satisfaction reason', 8);
+    let releaseT1: (value: unknown) => void = () => undefined;
+
+    loadProjectTables.mockResolvedValue([
+      {
+        id: 'spec-t1',
+        label: 'Monthly spend',
+        datasetId: 'ds-coffee',
+        filename: 'coffee.sav',
+        number: 1,
+      },
+      {
+        id: 'spec-t8',
+        label: 'Satisfaction reason',
+        datasetId: 'ds-coffee',
+        filename: 'coffee.sav',
+        number: 8,
+      },
+    ]);
+    fetchTableBook.mockImplementation((_qc: unknown, _ds: string, id: string) => {
+      if (id === 'spec-t1') {
+        return new Promise(resolve => {
+          releaseT1 = resolve;
+        });
+      }
+      return Promise.resolve(t8);
+    });
+    flowJson.mockResolvedValue({});
+
+    renderBuilder();
+    await waitFor(() => expect(screen.getByText('T8')).toBeTruthy());
+    fireEvent.click(screen.getByText('T8').closest('button') || screen.getByText('T8'));
+    await waitFor(() => expect(screen.getByText(/T8 ·/)).toBeTruthy());
+
+    await act(async () => {
+      releaseT1(t1);
+    });
+    await waitFor(() => expect(screen.getByText(/T8 ·/)).toBeTruthy());
+    expect(screen.queryByText(/T1 ·/)).toBeNull();
   });
 });

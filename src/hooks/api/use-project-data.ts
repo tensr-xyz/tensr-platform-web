@@ -361,12 +361,66 @@ export function fetchTableBook(
   return client.fetchQuery({
     queryKey: projectQueryKeys.tableBook(datasetId, specId),
     queryFn: async () => {
-      const { resolveTablePayload } = await import('@/lib/tables-async');
-      const body = await flowJson<Record<string, unknown>>(
-        `/datasets/${datasetId}/tables/${encodeURIComponent(specId)}`,
-        options.timeoutMs ? { signal: AbortSignal.timeout(options.timeoutMs) } : undefined
-      );
-      return resolveTablePayload(body);
+      const { asPendingTablePayload, isUsableTableBook, resolveTablePayload } =
+        await import('@/lib/tables-async');
+      const { flowFetch, readableApiError } = await import('@/lib/flow-api');
+      const path = `/datasets/${datasetId}/tables/${encodeURIComponent(specId)}`;
+      const init = options.timeoutMs
+        ? { signal: AbortSignal.timeout(options.timeoutMs) }
+        : undefined;
+
+      const loadOnce = async (): Promise<Record<string, unknown>> => {
+        const response = await flowFetch(path, init);
+        const text = await response.text();
+        let body: Record<string, unknown> = {};
+        if (text.trim()) {
+          try {
+            body = JSON.parse(text) as Record<string, unknown>;
+          } catch {
+            const err = new Error(readableApiError(text, response.statusText, response.status));
+            (err as Error & { status?: number }).status = response.status;
+            throw err;
+          }
+        }
+        // 202 Accepted is success for the queue; never treat it as a hard failure (TEN-253 C11).
+        if (!response.ok && response.status !== 202) {
+          const err = new Error(readableApiError(text, response.statusText, response.status));
+          (err as Error & { status?: number }).status = response.status;
+          throw err;
+        }
+        // A usable book on 202 is rare; prefer it over polling a run_id on the same payload.
+        if (isUsableTableBook(body)) {
+          return body;
+        }
+        const pending = asPendingTablePayload(body, response.status);
+        if (pending) {
+          return resolveTablePayload(pending, { httpStatus: response.status });
+        }
+        return resolveTablePayload(body, { httpStatus: response.status });
+      };
+
+      // Worker may finish into the table-book cache while the analysis-run result stays thin.
+      // Retry the GET once so a warm cache hit opens the table (TEN-253 C11 / QA T1 empty).
+      let book: Record<string, unknown>;
+      try {
+        book = await loadOnce();
+      } catch (err) {
+        const status = (err as Error & { status?: number })?.status;
+        if (status === 202 || status === 500) {
+          book = await loadOnce();
+        } else {
+          throw err;
+        }
+      }
+      if (!isUsableTableBook(book)) {
+        book = await loadOnce();
+      }
+      if (!isUsableTableBook(book)) {
+        const err = new Error('Tensr could not open that saved table. Try again in a moment.');
+        (err as Error & { status?: number }).status = 202;
+        throw err;
+      }
+      return book;
     },
     staleTime: PROJECT_STALE_MS.tables,
     retry: false,

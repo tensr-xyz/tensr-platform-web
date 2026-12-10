@@ -27,15 +27,41 @@ import {
   seedProjectOutputs,
   shouldRetryProjectQuery,
 } from './use-project-data';
-import { flowJson } from '@/lib/flow-api';
+import { flowFetch, flowJson } from '@/lib/flow-api';
 import { fetchMeProfile } from '@/lib/business-api';
 import { cachedReportRuns } from '@/components/flow/report-pins';
 
 jest.mock('@/lib/flow-api', () => ({
   flowJson: jest.fn(),
+  flowFetch: jest.fn(),
+  readableApiError: (text: string, statusText = '', status = 0) =>
+    text.trim() || statusText.trim() || `HTTP ${status}`,
 }));
 
 const mockFlowJson = flowJson as jest.MockedFunction<typeof flowJson>;
+const mockFlowFetch = flowFetch as jest.MockedFunction<typeof flowFetch>;
+
+function jsonResponse(body: unknown, status = 200): Response {
+  // jsdom may lack Response; the WHATWG polyfill from undici/node is enough for text().
+  const payload = JSON.stringify(body);
+  if (typeof Response !== 'undefined') {
+    return new Response(payload, {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    statusText: status === 202 ? 'Accepted' : 'OK',
+    async text() {
+      return payload;
+    },
+    async json() {
+      return body;
+    },
+  } as Response;
+}
 
 describe('shouldRetryProjectQuery', () => {
   it('retries a 5xx once, then stops', () => {
@@ -334,13 +360,21 @@ describe('Outputs list shared cache', () => {
   });
 });
 
-jest.mock('@/lib/tables-async', () => ({
-  resolveTablePayload: async (body: unknown) => body,
-}));
+jest.mock('@/lib/tables-async', () => {
+  const actual = jest.requireActual('@/lib/tables-async') as Record<string, unknown>;
+  return {
+    ...actual,
+    // Identity so shared-cache tests stay about fetchQuery, not the worker poller.
+    resolveTablePayload: async (body: unknown) => body,
+  };
+});
 
 describe('Tables and Report shared reads', () => {
   const makeClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  beforeEach(() => mockFlowJson.mockReset());
+  beforeEach(() => {
+    mockFlowJson.mockReset();
+    mockFlowFetch.mockReset();
+  });
 
   it.each([
     ['one file, three callers', 'd1', 3],
@@ -387,24 +421,82 @@ describe('Tables and Report shared reads', () => {
   });
 
   it('opens a saved table once, then again only after the table was written', async () => {
-    mockFlowJson.mockResolvedValueOnce({ spec: { id: 's' }, v: 1 });
-    mockFlowJson.mockResolvedValueOnce({ spec: { id: 's' }, v: 2 });
+    mockFlowFetch
+      .mockResolvedValueOnce(
+        jsonResponse({
+          ok: true,
+          spec: { id: 's', stubs: [{ column: 'spend' }], banners: [{ column: 'age' }] },
+          banner_columns: [{ id: 'age' }],
+          rows: [{ id: 'r1' }],
+          v: 1,
+        })
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          ok: true,
+          spec: { id: 's', stubs: [{ column: 'spend' }], banners: [{ column: 'age' }] },
+          banner_columns: [{ id: 'age' }],
+          rows: [{ id: 'r1' }],
+          v: 2,
+        })
+      );
     const client = makeClient();
     expect((await fetchTableBook(client, 'd', 's')).v).toBe(1);
     expect((await fetchTableBook(client, 'd', 's')).v).toBe(1);
-    expect(mockFlowJson).toHaveBeenCalledTimes(1);
+    expect(mockFlowFetch).toHaveBeenCalledTimes(1);
     await invalidateDatasetTables(client, 'd', { specId: 's' });
     expect((await fetchTableBook(client, 'd', 's')).v).toBe(2);
-    expect(mockFlowJson).toHaveBeenCalledTimes(2);
+    expect(mockFlowFetch).toHaveBeenCalledTimes(2);
   });
 
   it('does not cache a failed table open and keeps the original error', async () => {
-    const boom = Object.assign(new Error('Source changed'), { status: 409 });
-    mockFlowJson.mockRejectedValueOnce(boom);
-    mockFlowJson.mockResolvedValueOnce({ ok: true });
+    mockFlowFetch
+      .mockResolvedValueOnce(jsonResponse({ detail: 'Source changed' }, 409))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          ok: true,
+          spec: { id: 's', stubs: [{ column: 'spend' }] },
+          rows: [{ id: 'r1' }],
+        })
+      );
     const client = makeClient();
-    await expect(fetchTableBook(client, 'd', 's')).rejects.toBe(boom);
-    await expect(fetchTableBook(client, 'd', 's')).resolves.toEqual({ ok: true });
+    await expect(fetchTableBook(client, 'd', 's')).rejects.toMatchObject({ status: 409 });
+    await expect(fetchTableBook(client, 'd', 's')).resolves.toMatchObject({ ok: true });
+  });
+
+  it.each([
+    {
+      name: 'pending JSON',
+      first: { status: 202, body: { status: 'pending', run_id: 'run-a' } },
+    },
+    {
+      name: '202 with only run_id',
+      first: { status: 202, body: { run_id: 'run-b' } },
+    },
+    {
+      name: 'queued alias',
+      first: { status: 202, body: { status: 'queued', run_id: 'run-c' } },
+    },
+  ])('follows HTTP 202 and retries when the run book is thin ($name)', async ({ first }) => {
+    const rich = {
+      ok: true,
+      spec: {
+        id: 'spec-t1',
+        stubs: [{ column: 'spend' }],
+        banners: [{ column: 'region' }, { column: 'gender' }, { column: 'age' }],
+      },
+      banner_columns: [{ id: 'region' }, { id: 'gender' }, { id: 'age' }],
+      rows: [{ id: 'r1', label: 'Row', cells: [{ percent: 12 }] }],
+    };
+    // resolveTablePayload is identity in this file — first return is unusable, second GET is rich.
+    mockFlowFetch
+      .mockResolvedValueOnce(jsonResponse(first.body, first.status))
+      .mockResolvedValueOnce(jsonResponse(rich, 200));
+    const client = makeClient();
+    const book = await fetchTableBook(client, 'd', 'spec-t1');
+    expect(book.spec).toEqual(rich.spec);
+    expect(mockFlowFetch).toHaveBeenCalledTimes(2);
+    expect(String(mockFlowFetch.mock.calls[0]?.[0] || '')).toContain('/tables/spec-t1');
   });
 
   it.each([
@@ -452,7 +544,10 @@ describe('Tables and Report shared reads', () => {
 
 describe('prefetchReportTableBooks', () => {
   const makeClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  beforeEach(() => mockFlowJson.mockReset());
+  beforeEach(() => {
+    mockFlowJson.mockReset();
+    mockFlowFetch.mockReset();
+  });
 
   const overview = (n: number, stale = 0) => ({
     ok: true,
@@ -463,6 +558,17 @@ describe('prefetchReportTableBooks', () => {
     })),
   });
 
+  function bookForPath(path: string) {
+    const match = String(path).match(/\/tables\/([^/?]+)$/);
+    const id = match?.[1] || 'unknown';
+    return {
+      id,
+      spec: { id, stubs: [{ column: 'spend' }], banners: [{ column: 'age' }] },
+      banner_columns: [{ id: 'age' }],
+      rows: [{ id: 'r1', cells: [{ percent: 1 }] }],
+    };
+  }
+
   it.each([
     [3, 0, 3],
     [5, 2, 3],
@@ -472,46 +578,42 @@ describe('prefetchReportTableBooks', () => {
     async (n, stale, sent) => {
       const client = makeClient();
       client.setQueryData(projectQueryKeys.overview('p', 'dA'), overview(n, stale));
-      mockFlowJson.mockImplementation((async (path: string) => {
-        const match = String(path).match(/\/tables\/([^/?]+)$/);
-        return { id: match?.[1] || 'unknown' };
-      }) as never);
+      mockFlowFetch.mockImplementation((async (path: string) =>
+        jsonResponse(bookForPath(path))) as never);
       await prefetchReportTableBooks(client, 'p', 'dA', 'dA');
-      const openCalls = mockFlowJson.mock.calls.filter(call =>
+      const openCalls = mockFlowFetch.mock.calls.filter(call =>
         String(call[0]).includes('/tables/open')
       );
       expect(openCalls).toHaveLength(0);
-      const bookCalls = mockFlowJson.mock.calls.filter(call =>
+      const bookCalls = mockFlowFetch.mock.calls.filter(call =>
         /\/datasets\/[^/]+\/tables\/[^/?]+$/.test(String(call[0]))
       );
       expect(bookCalls).toHaveLength(sent);
-      expect(client.getQueryData(projectQueryKeys.tableBook('dA', `s${stale}`))).toEqual({
-        id: `s${stale}`,
-      });
+      expect(client.getQueryData(projectQueryKeys.tableBook('dA', `s${stale}`))).toEqual(
+        bookForPath(`/datasets/dA/tables/s${stale}`)
+      );
       // a second hover only fetches what the first pass left uncached
-      mockFlowJson.mockClear();
+      mockFlowFetch.mockClear();
       await prefetchReportTableBooks(client, 'p', 'dA', 'dA');
       const remaining = Math.max(0, n - stale - sent);
-      expect(mockFlowJson).toHaveBeenCalledTimes(Math.min(12, remaining));
+      expect(mockFlowFetch).toHaveBeenCalledTimes(Math.min(12, remaining));
     }
   );
 
   it('does nothing before the overview is cached', async () => {
     await prefetchReportTableBooks(makeClient(), 'p', 'dA', 'dA');
-    expect(mockFlowJson).not.toHaveBeenCalled();
+    expect(mockFlowFetch).not.toHaveBeenCalled();
   });
 
   it('caps a large live set (40+) at the prefetch limit without tables/open', async () => {
     const client = makeClient();
     client.setQueryData(projectQueryKeys.overview('p', 'dA,dB,dC'), overview(48, 0));
-    mockFlowJson.mockImplementation((async (path: string) => {
-      const match = String(path).match(/\/tables\/([^/?]+)$/);
-      return { id: match?.[1] || 'unknown', rows: 10_000 };
-    }) as never);
+    mockFlowFetch.mockImplementation((async (path: string) =>
+      jsonResponse({ ...bookForPath(path), row_count: 10_000 })) as never);
     await prefetchReportTableBooks(client, 'p', 'dA,dB,dC', 'dA');
-    expect(mockFlowJson.mock.calls.some(call => String(call[0]).includes('/tables/open'))).toBe(
+    expect(mockFlowFetch.mock.calls.some(call => String(call[0]).includes('/tables/open'))).toBe(
       false
     );
-    expect(mockFlowJson).toHaveBeenCalledTimes(12);
+    expect(mockFlowFetch).toHaveBeenCalledTimes(12);
   });
 });
