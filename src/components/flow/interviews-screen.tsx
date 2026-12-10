@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { SidePanel } from '@/components/flow/side-panel';
 import { Input } from '@/components/ui/input';
@@ -27,12 +26,22 @@ import {
   type InterviewEdgeFailure,
 } from '@/components/flow/interview-edge-states';
 import './interviews-coding-audit.css';
+import {
+  LanguageToggle,
+  SideBySidePassages,
+  TranscriptionProgressBar,
+  isMediaFilename,
+  isTranscriptFilename,
+  type TranscriptViewMode,
+  type TranscriptionProgress,
+} from '@/components/flow/interviews-transcribe';
 
 type PassageIndex = {
   passage_id: string;
   speaker?: string;
   start?: string | null;
   end?: string | null;
+  has_translation?: boolean;
 };
 
 type InterviewCode = { passage_id?: string; code?: string };
@@ -59,14 +68,18 @@ export type InterviewRow = {
   read_status?: string;
   read_status_tone?: string;
   counts_unreliable?: boolean;
+  language?: string;
   media_kind?: string;
+  status?: string;
+  transcription_job_id?: string;
+  speakers_found?: number;
 };
 
 export function interviewsAgeBandOptions(values: string[]): { value: string; label: string }[] {
   return [{ value: '', label: 'Age band' }, ...values.map(value => ({ value, label: value }))];
 }
 
-type Passage = PassageIndex & { text?: string };
+type Passage = PassageIndex & { text?: string; text_en?: string | null };
 
 export function passageCodes(codes: InterviewCode[] | undefined, passageId: string): string[] {
   return (codes || [])
@@ -119,6 +132,8 @@ export function InterviewsScreen({
   const [edgeFailures, setEdgeFailures] = useState<InterviewEdgeFailure[]>([]);
   const [localFailures, setLocalFailures] = useState<InterviewEdgeFailure[]>([]);
   const [dismissedKinds, setDismissedKinds] = useState<Set<string>>(() => new Set());
+  const [viewMode, setViewMode] = useState<TranscriptViewMode>('side_by_side');
+  const [txProgress, setTxProgress] = useState<TranscriptionProgress | null>(null);
 
   const load = (nextTheme = theme, nextAge = ageBand) => {
     const params = new URLSearchParams();
@@ -202,6 +217,49 @@ export function InterviewsScreen({
     };
   }, [projectId, selected]);
 
+  useEffect(() => {
+    if (!selected?.id) {
+      setTxProgress(null);
+      return;
+    }
+    const needsPoll =
+      selected.status === 'transcribing' ||
+      selected.status === 'needs_transcription' ||
+      Boolean(selected.transcription_job_id);
+    if (!needsPoll && selected.status === 'ready') {
+      setTxProgress(current =>
+        current && current.status !== 'complete'
+          ? { ...current, status: 'complete', progress_pct: 100, phase: 'complete' }
+          : current
+      );
+      return;
+    }
+    if (!needsPoll) return;
+    let cancelled = false;
+    const poll = () => {
+      void flowJson<TranscriptionProgress>(
+        `/api/projects/${projectId}/interviews/${selected.id}/transcription`
+      )
+        .then(page => {
+          if (cancelled) return;
+          setTxProgress(page);
+          if (page.status === 'complete' || page.status === 'failed') {
+            load();
+          }
+        })
+        .catch(() => {
+          /* keep last progress */
+        });
+    };
+    poll();
+    const timer = window.setInterval(poll, 1200);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, selected?.id, selected?.status, selected?.transcription_job_id]);
+
   const speakers = Array.from(
     new Set((passages || []).map(item => item.speaker).filter((item): item is string => !!item))
   );
@@ -211,6 +269,8 @@ export function InterviewsScreen({
   const filtered = (rows || []).filter(row =>
     interviewListLabel(row).toLowerCase().includes(query.trim().toLowerCase())
   );
+  const hasTranslation = (passages || []).some(item => Boolean(item.text_en));
+  const showDual = hasTranslation || Boolean(selected?.language && selected.language !== 'en');
 
   const citeInReport = () => {
     if (!selected || !active || !datasetId) {
@@ -245,14 +305,12 @@ export function InterviewsScreen({
   };
 
   const upload = (file: File) => {
-    const name = file.name.toLowerCase();
-    const transcript =
-      name.endsWith('.txt') ||
-      name.endsWith('.vtt') ||
-      name.endsWith('.srt') ||
-      name.endsWith('.docx');
-    const media = /\.(mp3|wav|m4a|aac|flac|ogg|mp4|mov|webm|mkv|avi|m4v)$/i.test(name);
-    if (!transcript && !media) {
+    const name = file.name;
+    if (
+      !isTranscriptFilename(name) &&
+      !/\.srt$/i.test(name) &&
+      !isMediaFilename(name)
+    ) {
       pushLocalFailure(unsupportedFileEdge(file.name));
       setError(null);
       return;
@@ -272,14 +330,18 @@ export function InterviewsScreen({
           }
           throw new Error(text || 'Upload failed');
         }
-        const bodyJson = (await response.json().catch(() => null)) as {
+        const payload = (await response.json().catch(() => null)) as {
+          interview?: InterviewRow;
+          transcription?: TranscriptionProgress;
           y?: number;
           interview_count?: number;
         } | null;
-        if (bodyJson && typeof bodyJson.y === 'number') setGridY(bodyJson.y);
-        else if (bodyJson && typeof bodyJson.interview_count === 'number') {
-          setGridY(bodyJson.interview_count);
+        if (payload && typeof payload.y === 'number') setGridY(payload.y);
+        else if (payload && typeof payload.interview_count === 'number') {
+          setGridY(payload.interview_count);
         }
+        if (payload?.transcription) setTxProgress(payload.transcription);
+        if (payload?.interview?.id) setSelectedId(payload.interview.id);
         setFrameTick(tick => tick + 1);
         setAuditTick(tick => tick + 1);
         load();
@@ -445,7 +507,7 @@ export function InterviewsScreen({
             className="sources-file-input"
             type="file"
             accept=".txt,.vtt,.srt,.docx,.mp3,.wav,.m4a,.mp4,.mov,.webm"
-            aria-label="Upload transcript"
+            aria-label="Upload transcript or media"
             onChange={event => {
               const file = event.target.files?.[0];
               event.target.value = '';
@@ -569,7 +631,8 @@ export function InterviewsScreen({
             <p className="interviews-eyebrow">
               Depth interview {twoDigits(selectedIndex + 1)} of {twoDigits(rows.length)}
               {uploaded(selected.updated_at) ? ` · ${uploaded(selected.updated_at)}` : ''} ·
-              transcript
+              {selected.media_kind || 'transcript'}
+              {selected.language ? ` · ${selected.language}` : ''}
             </p>
             <h1 className="interviews-title">
               {(selected.filename || 'Transcript').replace(/\.[^.]+$/, '')}
@@ -580,9 +643,32 @@ export function InterviewsScreen({
                 {(selected.passage_count || 0) === 1 ? 'passage' : 'passages'}
               </span>
               <span>Counts only, not a survey share</span>
+              {selected.speakers_found ? (
+                <span>{selected.speakers_found} speakers</span>
+              ) : speakers.length ? (
+                <span>{speakers.length} speakers</span>
+              ) : null}
+              {showDual ? (
+                <LanguageToggle
+                  language={selected.language}
+                  mode={viewMode}
+                  onChange={setViewMode}
+                />
+              ) : null}
             </div>
+            {txProgress && txProgress.status !== 'failed' ? (
+              <TranscriptionProgressBar progress={txProgress} />
+            ) : null}
             {passages === null ? (
               <Skeleton className="h-40 w-full" />
+            ) : showDual ? (
+              <SideBySidePassages
+                passages={shown}
+                language={selected.language}
+                mode={viewMode}
+                activeId={active?.passage_id}
+                onSelect={setPassageId}
+              />
             ) : (
               shown.map(item => {
                 const codes = passageCodes(selected.codes, item.passage_id);
@@ -632,7 +718,9 @@ export function InterviewsScreen({
             ) : null}
           </div>
         ) : (
-          <p className="flow-muted interviews-empty">Upload a transcript to read it here.</p>
+          <p className="flow-muted interviews-empty">
+            Upload a transcript or recording to read it here.
+          </p>
         )}
         {visibleFailures.length ? (
           <div className="interviews-edge-inline">

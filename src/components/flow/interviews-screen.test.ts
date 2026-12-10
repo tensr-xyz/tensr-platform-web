@@ -1,4 +1,5 @@
 import { interviewListLabel, passageCodes } from './interviews-screen';
+import { isMediaFilename, isTranscriptFilename } from './interviews-transcribe';
 
 describe('interviews', () => {
   it('prefers pseudonym display labels over filenames', () => {
@@ -38,5 +39,10 @@ describe('interviews', () => {
         'p1'
       )
     ).toEqual(['Value / price', 'Trust / freshness']);
+  });
+
+  it('accepts audio and video uploads for transcription (C5)', () => {
+    expect(isMediaFilename('pair_session.mp4')).toBe(true);
+    expect(isTranscriptFilename('p11_amelie_fr.docx')).toBe(true);
   });
 });
