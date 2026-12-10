@@ -203,7 +203,11 @@ export function getAllAnalysisItems(): AnalysisItem[] {
                             ? 'recipes run on this dataset export r script'
                             : menuName === 'Merge Datasets'
                               ? 'merge datasets stack append add cases add rows join'
-                              : undefined,
+                              : menuName === 'Sentiment'
+                                ? 'text analysis sentiment score answers positive neutral negative emotion'
+                                : menuName === 'Classifier'
+                                  ? 'text analysis classifier custom labels score answers emotion intent mentions'
+                                  : undefined,
           hint: PALETTE_HINTS[menuName],
         });
       }

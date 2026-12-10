@@ -158,6 +158,7 @@ export const PRODUCTION_MENU_ITEMS: MenuItems = {
         'Open-text coding',
         'MaxDiff (counting / MNL)',
       ],
+      'Text analysis': ['Sentiment', 'Classifier'],
       Techniques: ['Choice Simulator'],
     },
   },

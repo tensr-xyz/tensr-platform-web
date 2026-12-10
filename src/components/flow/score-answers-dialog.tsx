@@ -37,6 +37,7 @@ export function ScoreAnswersDialog({
   weightColumns,
   contextColumns,
   initialColumn,
+  initialKind = 'sentiment',
   open,
   onOpenChange,
   onScored,
@@ -46,13 +47,14 @@ export function ScoreAnswersDialog({
   weightColumns: { value: string; label: string }[];
   contextColumns?: { value: string; label: string }[];
   initialColumn?: string;
+  initialKind?: ClassifierKind;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The scored file's id, when the person chooses to use it. Scoring itself changes nothing in view. */
   onScored?: (datasetId: string) => void;
 }) {
   const [column, setColumn] = useState(initialColumn || textColumns[0]?.value || '');
-  const [kind, setKind] = useState<ClassifierKind>('sentiment');
+  const [kind, setKind] = useState<ClassifierKind>(initialKind);
   const [name, setName] = useState('');
   const [labelsText, setLabelsText] = useState('');
   const [weight, setWeight] = useState('');
@@ -131,8 +133,8 @@ export function ScoreAnswersDialog({
             {reviewCount > 0 ? (
               <p className="score-answers-note">
                 {reviewCount} answer{reviewCount === 1 ? '' : 's'} the model was not sure about
-                {reviewCount === 1 ? ' is' : ' are'} marked Not yet scored. They are not counted as
-                a label.
+                {reviewCount === 1 ? ' is' : ' are'} marked Needs review. They are not counted as a
+                label.
               </p>
             ) : null}
           </div>

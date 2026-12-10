@@ -41,6 +41,7 @@ export function TextExtrasDialog({
   const [column, setColumn] = useState(initialColumn || textColumns[0]?.value || '');
   const [stub, setStub] = useState(themeColumns[0]?.value || '');
   const [wave, setWave] = useState(waveColumns[0]?.value || '');
+  const [sentimentCol, setSentimentCol] = useState(themeColumns[0]?.value || '');
   const [itemsText, setItemsText] = useState('');
   const [weight, setWeight] = useState('');
   const [busy, setBusy] = useState(false);
@@ -53,6 +54,7 @@ export function TextExtrasDialog({
     itemsText,
     stubColumn: stub,
     waveColumn: wave,
+    sentimentColumn: sentimentCol,
   });
 
   async function run() {
@@ -68,6 +70,7 @@ export function TextExtrasDialog({
         stubColumn: stub,
         waveColumn: wave,
         weightColumn: weight,
+        sentimentColumn: sentimentCol,
       });
       const next = await flowJson<Record<string, unknown>>(
         `/datasets/${datasetId}/open-end/${path}`,
@@ -92,8 +95,8 @@ export function TextExtrasDialog({
           <p className="text-extras-eyebrow">Text analysis</p>
           <DialogTitle className="text-extras-title">Text tools</DialogTitle>
           <DialogDescription id="text-extras-copy" className="text-extras-copy">
-            Code brands into a multi-response set, extract entities or keywords, open a topic view,
-            or track themes and sentiment across waves.
+            Code brands into a multi-response set, extract entities or keywords, score sentiment by
+            entity, open a topic view, or track themes and sentiment across waves.
           </DialogDescription>
         </div>
 
@@ -167,12 +170,14 @@ export function TextExtrasDialog({
                 />
               </label>
             )}
-            {kind === 'list_items' || kind === 'entities' ? (
+            {kind === 'list_items' || kind === 'entities' || kind === 'sentiment_by_entity' ? (
               <label className="text-extras-field">
                 <span>
                   {kind === 'list_items'
                     ? 'Items · one per line'
-                    : 'Known brands (optional) · one per line'}
+                    : kind === 'sentiment_by_entity'
+                      ? 'Entities · one per line'
+                      : 'Known brands (optional) · one per line'}
                 </span>
                 <Textarea
                   className="flow-input text-extras-labels"
@@ -181,6 +186,19 @@ export function TextExtrasDialog({
                   disabled={busy}
                   placeholder={'Brand A\nBrand B\nBrand C'}
                   onChange={event => setItemsText(event.target.value)}
+                />
+              </label>
+            ) : null}
+            {kind === 'sentiment_by_entity' ? (
+              <label className="text-extras-field">
+                <span>Sentiment variable (optional)</span>
+                <ChoiceSelect
+                  className="flow-input"
+                  aria-label="Sentiment variable"
+                  value={sentimentCol}
+                  disabled={busy}
+                  onValueChange={setSentimentCol}
+                  options={[{ value: '', label: 'Score from the answers' }, ...themeColumns]}
                 />
               </label>
             ) : null}

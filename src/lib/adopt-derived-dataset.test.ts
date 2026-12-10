@@ -244,6 +244,36 @@ describe('codingDerivedDatasetIdFromToolResults', () => {
       ])
     ).toBeNull();
   });
+
+  it.each([
+    {
+      name: 'score_sentiment',
+      procedure: 'score_sentiment',
+      derived_dataset_id: 'sentiment-file',
+      code_frequency: [{ label: 'Positive', n: 10, percent: 70 }],
+      sentiment_column: 'open_sentiment',
+    },
+    {
+      name: 'score_sentiment',
+      procedure: 'score_sentiment',
+      result: {
+        derived_dataset_id: 'classifier-file',
+        code_frequency: [{ label: 'Mentions staff', n: 3, percent: 12.5 }],
+        classified_column: 'open_mentions_staff',
+      },
+    },
+    {
+      name: 'run_analysis',
+      procedure: 'score_sentiment',
+      result: {
+        ok: true,
+        derived_dataset_id: 'emotion-file',
+        sentiment_column: 'why_emotion',
+      },
+    },
+  ])('adopts a scored sentiment/classifier file %#', entry => {
+    expect(codingDerivedDatasetIdFromToolResults([entry])).toMatch(/-file$/);
+  });
 });
 
 describe('weightingDerivedDatasetIdFromToolResults', () => {

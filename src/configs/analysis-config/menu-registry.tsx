@@ -74,6 +74,10 @@ import {
   TurfDialog,
   VanWestendorpDialog,
 } from '@/components/templates/analysis/agency-dialogs';
+import {
+  ClassifierScoreAnswersMenuDialog,
+  SentimentScoreAnswersMenuDialog,
+} from '@/components/flow/score-answers-menu-dialog';
 
 const chartMenuItem = (name: string): AnalysisComponent => {
   const ChartMenuItem = ({ children }: { children: ReactNode }) => (
@@ -125,6 +129,8 @@ const DIALOG_MENU: Record<string, AnalysisComponent> = {
   'Batch Tables': BatchTablesDialog,
   'Full survey analysis': FullSurveyAnalysisMenuDialog,
   'Open-text coding': OpenTextCodingDialog,
+  Sentiment: SentimentScoreAnswersMenuDialog,
+  Classifier: ClassifierScoreAnswersMenuDialog,
   TURF: TurfDialog,
   'Driver Analysis': DriversDialog,
   'Correspondence Analysis': CorrespondenceDialog,

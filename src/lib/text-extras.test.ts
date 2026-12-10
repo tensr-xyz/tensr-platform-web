@@ -71,6 +71,7 @@ describe('textExtrasRequest', () => {
     ['keywords' as const, 'keywords'],
     ['topics' as const, 'topics'],
     ['wave_trends' as const, 'wave-trends'],
+    ['sentiment_by_entity' as const, 'sentiment-by-entity'],
   ])('%s posts to %s', (kind, path) => {
     const req = textExtrasRequest({
       kind,
@@ -79,6 +80,7 @@ describe('textExtrasRequest', () => {
       stubColumn: 'themes',
       waveColumn: 'wave',
       weightColumn: 'wt',
+      sentimentColumn: 'open_sentiment',
     });
     expect(req.path).toBe(path);
     if (kind === 'wave_trends') {
@@ -88,6 +90,26 @@ describe('textExtrasRequest', () => {
       expect(req.body.text_column).toBe('open');
     }
     expect(req.body.weight_column).toBe('wt');
+  });
+
+  it('sends entities and optional sentiment column for sentiment by entity', () => {
+    expect(
+      textExtrasRequest({
+        kind: 'sentiment_by_entity',
+        textColumn: 'reason',
+        itemsText: 'Brew & Co\nDaily Grind',
+        stubColumn: '',
+        waveColumn: '',
+        sentimentColumn: 'reason_sentiment',
+      })
+    ).toEqual({
+      path: 'sentiment-by-entity',
+      body: {
+        text_column: 'reason',
+        entities: ['Brew & Co', 'Daily Grind'],
+        sentiment_column: 'reason_sentiment',
+      },
+    });
   });
 });
 

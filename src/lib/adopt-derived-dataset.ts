@@ -74,16 +74,29 @@ function entryLooksLikeCoding(
   ]
     .map(value => String(value || '').toLowerCase())
     .join(' ');
+  const result = entry.result && typeof entry.result === 'object' ? entry.result : null;
+  const hasShareList =
+    Array.isArray(entry.code_frequency) ||
+    (result !== null && Array.isArray(result.code_frequency));
+  const hasScoredColumn =
+    Boolean(entry.sentiment_column || entry.classified_column) ||
+    (result !== null &&
+      Boolean(
+        result.sentiment_column ||
+        result.classified_column ||
+        result.out_column ||
+        result.saved_label
+      ));
   return (
     tokens.includes('code_open') ||
     tokens.includes('open_end') ||
     tokens.includes('keyword_lexicon') ||
     tokens.includes('coded themes') ||
-    Boolean(
-      entry.result &&
-      typeof entry.result === 'object' &&
-      (entry.result.out_column || entry.result.saved_label || entry.result.code_frequency)
-    )
+    tokens.includes('score_sentiment') ||
+    tokens.includes('sentiment_coding') ||
+    tokens.includes('text_classification') ||
+    hasShareList ||
+    hasScoredColumn
   );
 }
 
