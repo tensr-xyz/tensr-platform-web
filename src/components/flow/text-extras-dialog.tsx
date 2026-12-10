@@ -8,9 +8,12 @@ import { ChoiceSelect } from '@/components/ui/select';
 import { flowJson } from '@/lib/flow-api';
 import {
   TEXT_EXTRAS_OPTIONS,
+  formatKeywordLines,
   textExtrasBlocker,
   textExtrasRequest,
   textExtrasSummary,
+  waveChartPolylines,
+  waveTrendTable,
   type TextExtrasKind,
 } from '@/lib/text-extras';
 import './text-extras-dialog.css';
@@ -55,6 +58,7 @@ export function TextExtrasDialog({
     stubColumn: stub,
     waveColumn: wave,
     sentimentColumn: sentimentCol,
+    waveColumnCount: waveColumns.length,
   });
 
   async function run() {
@@ -71,6 +75,7 @@ export function TextExtrasDialog({
         waveColumn: wave,
         weightColumn: weight,
         sentimentColumn: sentimentCol,
+        saveKeywords: true,
       });
       const next = await flowJson<Record<string, unknown>>(
         `/datasets/${datasetId}/open-end/${path}`,
@@ -87,6 +92,9 @@ export function TextExtrasDialog({
   }
 
   const finished = Boolean(result);
+  const waveTable = kind === 'wave_trends' && result ? waveTrendTable(result) : null;
+  const waveLines = kind === 'wave_trends' && result ? waveChartPolylines(result, 320, 96) : [];
+  const keywordLines = kind === 'keywords' && result ? formatKeywordLines(result) : [];
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -105,9 +113,73 @@ export function TextExtrasDialog({
             <p className="text-extras-eyebrow">
               {TEXT_EXTRAS_OPTIONS.find(item => item.kind === kind)?.label || 'Result'}
             </p>
-            <p className="text-extras-result">{textExtrasSummary(kind, result || {})}</p>
+            {kind === 'keywords' && keywordLines.length ? (
+              <ul className="text-extras-term-list" aria-label="Keywords and phrases">
+                {keywordLines.map(line => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            ) : null}
+            {kind === 'wave_trends' && waveTable && waveTable.rows.length ? (
+              <>
+                {waveLines.length ? (
+                  <svg
+                    className="text-extras-wave-chart"
+                    viewBox="0 0 320 96"
+                    role="img"
+                    aria-label="Theme shares across waves"
+                  >
+                    {waveLines.map((line, index) => (
+                      <polyline
+                        key={line.label || index}
+                        fill="none"
+                        stroke={['#1E6B58', '#A15C12', '#1B1C1A', '#6A6B66'][index % 4]}
+                        strokeWidth="2"
+                        points={line.points}
+                      />
+                    ))}
+                  </svg>
+                ) : null}
+                <div className="text-extras-wave-table-wrap">
+                  <table className="text-extras-wave-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Theme</th>
+                        {waveTable.waves.map(name => (
+                          <th key={name} scope="col">
+                            {name}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {waveTable.rows.slice(0, 12).map(row => (
+                        <tr key={row.label}>
+                          <th scope="row">{row.label}</th>
+                          {row.cells.map((cell, index) => (
+                            <td key={`${row.label}-${waveTable.waves[index] || index}`}>
+                              {cell.percent}%
+                              {cell.sig ? (
+                                <span className="text-extras-sig" aria-label="Significant change">
+                                  {cell.sig}
+                                </span>
+                              ) : null}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            ) : (
+              <p className="text-extras-result">{textExtrasSummary(kind, result || {})}</p>
+            )}
             {result?.set_label ? (
               <p className="text-extras-note">Saved as {String(result.set_label)}.</p>
+            ) : null}
+            {kind === 'wave_trends' && result?.stack_hint ? (
+              <p className="text-extras-note">{String(result.stack_hint)}</p>
             ) : null}
           </div>
         ) : (
@@ -134,13 +206,19 @@ export function TextExtrasDialog({
             </div>
             {kind === 'wave_trends' ? (
               <>
+                {waveColumns.length < 1 ? (
+                  <p className="text-extras-note" role="status">
+                    No wave column in this file. Stack separate wave files first (Data tools → Stack
+                    files) with a wave column, then open Text tools → Across waves.
+                  </p>
+                ) : null}
                 <label className="text-extras-field">
                   <span>Theme or sentiment</span>
                   <ChoiceSelect
                     className="flow-input"
                     aria-label="Theme or sentiment"
                     value={stub}
-                    disabled={busy}
+                    disabled={busy || themeColumns.length < 1}
                     onValueChange={setStub}
                     options={themeColumns}
                   />
@@ -151,7 +229,7 @@ export function TextExtrasDialog({
                     className="flow-input"
                     aria-label="Wave"
                     value={wave}
-                    disabled={busy}
+                    disabled={busy || waveColumns.length < 1}
                     onValueChange={setWave}
                     options={waveColumns}
                   />

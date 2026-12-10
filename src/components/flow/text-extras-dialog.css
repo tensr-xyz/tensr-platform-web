@@ -104,3 +104,56 @@
   gap: 8px;
   padding-top: 4px;
 }
+
+.text-extras-term-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  color: var(--ink, #1b1c1a);
+  font-size: 14px;
+}
+
+.text-extras-term-list li {
+  margin: 0;
+}
+
+.text-extras-wave-chart {
+  width: 100%;
+  max-width: 320px;
+  height: 96px;
+  display: block;
+}
+
+.text-extras-wave-table-wrap {
+  overflow: auto;
+  max-width: 100%;
+}
+
+.text-extras-wave-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  color: var(--ink, #1b1c1a);
+}
+
+.text-extras-wave-table th,
+.text-extras-wave-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line, #e7e6e1);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.text-extras-wave-table thead th {
+  color: var(--muted, #6a6b66);
+  font-weight: 550;
+}
+
+.text-extras-sig {
+  margin-left: 4px;
+  color: var(--accent, #1e6b58);
+  font-weight: 650;
+}
