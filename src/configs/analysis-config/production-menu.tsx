@@ -138,9 +138,8 @@ export const PRODUCTION_MENU_ITEMS: MenuItems = {
       'Normality & related': ['Shapiro–Wilk Test', 'Lilliefors (K-S)'],
       'Descriptive Statistics (tables)': ["Fisher's Exact Test", 'Odds Ratio', 'Relative Risk'],
       'Choice modelling': [
+        // One MaxDiff entry: counting / MNL / individual utilities live on the dialog Method field.
         'MaxDiff',
-        'MaxDiff (MNL)',
-        'MaxDiff (individual utilities)',
         'Conjoint',
         'Conjoint individual utilities',
       ],
@@ -156,7 +155,6 @@ export const PRODUCTION_MENU_ITEMS: MenuItems = {
         'Share of wallet',
         'Brand Funnel',
         'Open-text coding',
-        'MaxDiff (counting / MNL)',
       ],
       'Text analysis': ['Sentiment', 'Classifier'],
       Techniques: ['Choice Simulator'],

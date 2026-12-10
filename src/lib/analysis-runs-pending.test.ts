@@ -97,6 +97,36 @@ describe('waitForAnalysisRun', () => {
     expect(get).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    {
+      name: '413 response_too_large',
+      error: Object.assign(
+        new Error(
+          'API Error: 413 - {"detail":"That result is too large to send in one piece.","code":"response_too_large"}'
+        ),
+        {
+          status: 413,
+        }
+      ),
+    },
+    {
+      name: 'plain too-large message',
+      error: Object.assign(new Error('That result is too large to send in one piece.'), {
+        status: 413,
+      }),
+    },
+    {
+      name: '403 access',
+      error: Object.assign(new Error('API Error: 403 - Dataset not accessible'), { status: 403 }),
+    },
+  ])('stops polling and throws on $name (TEN-273 C7)', async ({ error }) => {
+    get.mockRejectedValue(error);
+    await expect(waitForAnalysisRun('run-1', { intervalMs: 0, attempts: 10 })).rejects.toThrow(
+      /too large|accessible|access/i
+    );
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
   it('uses exponential backoff between pending polls', async () => {
     jest.useFakeTimers();
     get

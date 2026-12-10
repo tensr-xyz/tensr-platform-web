@@ -92,6 +92,14 @@ import { useProjectContextDocs } from '@/hooks/api/use-project-data';
 import { projectQueryKeys } from '@/lib/project-query-cache';
 import { useQueryClient } from '@tanstack/react-query';
 import { isWorkingVersion, mergeLineage } from '@/components/flow/merge-lineage';
+import { efficiencyPercent } from '@/lib/flow-survey';
+
+export type WeightVersionSummary = {
+  efficiency?: number | null;
+  effective_base?: number | null;
+  min?: number | null;
+  max?: number | null;
+};
 
 export type SourceFile = {
   dataset_id?: string;
@@ -108,6 +116,8 @@ export type SourceFile = {
   offer_switch_back?: boolean;
   created_at?: string | null;
   updated_at?: string | null;
+  /** Efficiency / ESS / min–max for a weight version (Sources row). */
+  weight_summary?: WeightVersionSummary | null;
   survey_connector?: {
     platform?: string;
     label?: string;
@@ -361,6 +371,25 @@ export function sourceFileNote(file: SourceFile): string {
 
 export function sourceRowCount(file: SourceFile): string {
   return file.n_rows ? `${file.n_rows.toLocaleString('en-GB')} rows` : 'No rows';
+}
+
+/** Efficiency · effective base · min–max for a weight version on Sources. */
+export function weightVersionSummaryNote(file: SourceFile): string {
+  const summary = file.weight_summary;
+  if (!summary || typeof summary !== 'object') return '';
+  const parts: string[] = [];
+  const efficiency = efficiencyPercent(summary.efficiency);
+  if (efficiency) parts.push(`efficiency ${efficiency}`);
+  const ess = Number(summary.effective_base);
+  if (Number.isFinite(ess)) {
+    parts.push(`effective base ${Math.round(ess).toLocaleString('en-GB')}`);
+  }
+  const minimum = Number(summary.min);
+  const maximum = Number(summary.max);
+  if (Number.isFinite(minimum) && Number.isFinite(maximum)) {
+    parts.push(`${minimum.toFixed(2)}–${maximum.toFixed(2)}`);
+  }
+  return parts.join(' · ');
 }
 
 /** Kind badge for a Sources row. A raked copy keeps the parent's .sav mark, not FILE. */
@@ -713,9 +742,14 @@ export function SourcesScreen({
       label.replace(/\s·\s+\d{1,2}\s+\w{3}\s+\d{2}:\d{2}(?::\d{2})?\s*$/, '').trim() || label;
     const made = plain.charAt(0).toUpperCase() + plain.slice(1);
     const sources = (file.source_filenames || []).map(name => name.trim()).filter(Boolean);
-    if (sources.length) return `${made} from ${sources.join(', ')}`;
-    const parent = datasets.find(row => datasetRowId(row) === file.parent_dataset_id);
-    return parent ? `${made} from ${sourceFileName(parent)}` : made;
+    const base = sources.length
+      ? `${made} from ${sources.join(', ')}`
+      : (() => {
+          const parent = datasets.find(row => datasetRowId(row) === file.parent_dataset_id);
+          return parent ? `${made} from ${sourceFileName(parent)}` : made;
+        })();
+    const weightNote = weightVersionSummaryNote(file);
+    return weightNote ? `${base} · ${weightNote}` : base;
   };
   const exportFile = (file: SourceFile, action: () => Promise<void>) => {
     setError('');
@@ -740,6 +774,23 @@ export function SourcesScreen({
         {action}
         <DatasetMenu datasetId={id} name={sourceFileName(file)} inUse={inUse} onChanged={onChanged}>
           <SourcesWaveUpdateMenuItem onSelect={() => startWaveUpdate(file)} />
+          {file.parent_dataset_id && projectId ? (
+            <DropdownMenuItem
+              onSelect={() => {
+                const previous = String(file.parent_dataset_id || '');
+                if (!previous) return;
+                void useDatasetVersion({
+                  projectId,
+                  tipDatasetId: id,
+                  versionId: previous,
+                })
+                  .then(() => onChanged())
+                  .catch(() => setError('Could not undo. The previous version was not restored.'));
+              }}
+            >
+              Undo
+            </DropdownMenuItem>
+          ) : null}
           {structureFileCanAttachAnswers(file.original_filename) ? (
             <DropdownMenuItem
               onSelect={() => {

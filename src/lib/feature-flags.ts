@@ -11,6 +11,7 @@ NEXT_PUBLIC_CHOICE_MODELLING_ENABLED=false hides it. That value is fixed at buil
 export const CHOICE_MODELLING_MENU_NAMES: ReadonlySet<string> = new Set([
   'Conjoint',
   'MaxDiff',
+  // Legacy labels kept so an older flag-off still hides them if they reappear.
   'MaxDiff (counting / MNL)',
   'MaxDiff (Count)',
   'MaxDiff (MNL)',

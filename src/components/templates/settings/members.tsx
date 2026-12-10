@@ -40,6 +40,7 @@ import { Mail, UserPlus, Trash, Settings, Send, Users, X } from 'lucide-react';
 import posthog from 'posthog-js';
 import {
   inviteCreatedToast,
+  inviteEmailFailureDetail,
   inviteEmailLabel,
   isInvitationExpired,
   type OrganizationInvitation,
@@ -102,7 +103,8 @@ export default function TeamMembers() {
           ? { title: 'Invitation emailed', description: `Sent to ${updated.email}.` }
           : {
               title: 'Email not sent',
-              description: updated.emailError || `We couldn't email ${updated.email}.`,
+              description:
+                inviteEmailFailureDetail(updated) || `We couldn't email ${updated.email}.`,
               variant: 'destructive',
             }
       );
@@ -397,6 +399,7 @@ export default function TeamMembers() {
               {pendingInvitations.map(invitation => {
                 const expired = isInvitationExpired(invitation);
                 const busy = busyInviteToken === invitation.token;
+                const emailFailure = inviteEmailFailureDetail(invitation);
                 return (
                   <TableRow key={invitation.id}>
                     <TableCell className="pl-6 font-medium">{invitation.email}</TableCell>
@@ -413,14 +416,14 @@ export default function TeamMembers() {
                       >
                         {inviteEmailLabel(invitation)}
                       </span>
-                      {invitation.emailStatus === 'failed' && invitation.emailError && (
+                      {emailFailure ? (
                         <div
-                          className="mt-1 max-w-xs truncate text-xs text-muted-foreground"
-                          title={invitation.emailError}
+                          className="mt-1 max-w-xs text-xs text-muted-foreground"
+                          title={emailFailure}
                         >
-                          {invitation.emailError}
+                          {emailFailure}
                         </div>
-                      )}
+                      ) : null}
                     </TableCell>
                     <TableCell className="text-muted-foreground">
                       {expired ? 'Expired' : new Date(invitation.expiresAt).toLocaleDateString()}

@@ -24,6 +24,7 @@ import {
 import { Textarea } from '@/components/atoms/text-area';
 import { ChoiceModellingDialog } from '@/components/templates/analysis/choice-modelling';
 import { apiClient } from '@/lib/api-client';
+import { formatApiErrorMessage } from '@/lib/api-error';
 import {
   buildCalibration,
   parseCalibrationRows,
@@ -140,7 +141,7 @@ function AgencyDialog({
                 }
                 setResult(JSON.stringify(out, null, 2));
               } catch (err) {
-                setError(err instanceof Error ? err.message : String(err));
+                setError(formatApiErrorMessage(err));
               } finally {
                 setBusy(false);
               }
@@ -804,7 +805,7 @@ export function CalibratedPurchaseIntentDialog({ children }: { children: ReactNo
             </div>
             <p className="text-xs text-muted-foreground">
               {rows.some(row => row.factor !== null)
-                ? 'Suggested from the answer wording: top box 75, second box 25, the rest 0. Change them to match how your category converts.'
+                ? 'Suggested from the answer wording: 75 / 25 / 10 / 5 / 0 from the top box down. Change them to match how your category converts.'
                 : 'Say how much each answer counts. Leave all blank if the question is already a score.'}
             </p>
           </div>

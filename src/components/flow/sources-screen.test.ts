@@ -13,6 +13,7 @@ import {
   setupBuiltNote,
   sourceVersionTitle,
   uniqueSourceUploads,
+  weightVersionSummaryNote,
   workingVersionSections,
 } from './sources-screen';
 
@@ -34,6 +35,25 @@ describe('sources screen', () => {
     ).toBe('Qualtrics · Wave 1 brand check');
     expect(sourceRowCount({ n_rows: 2406 })).toBe('2,406 rows');
     expect(sourceRowCount({})).toBe('No rows');
+  });
+
+  it.each([
+    [
+      { efficiency: 0.919, effective_base: 736.2, min: 0.64, max: 1.55 },
+      'efficiency 91.9% · effective base 736 · 0.64–1.55',
+    ],
+    [
+      { efficiency: 0.5, effective_base: 100, min: 0.1, max: 3 },
+      'efficiency 50.0% · effective base 100 · 0.10–3.00',
+    ],
+    [
+      { efficiency: 1, effective_base: 800, min: 1, max: 1 },
+      'efficiency 100.0% · effective base 800 · 1.00–1.00',
+    ],
+  ] as const)('shows the weight summary on a Sources version: %j', (summary, note) => {
+    expect(weightVersionSummaryNote({ weight_summary: summary })).toBe(note);
+    expect(weightVersionSummaryNote({})).toBe('');
+    expect(weightVersionSummaryNote({ weight_summary: null })).toBe('');
   });
 
   it('adds the day and time to a version label that does not already have them', () => {

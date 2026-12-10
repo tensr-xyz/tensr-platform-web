@@ -5,10 +5,15 @@ export type ChoiceRole =
   | 'chosen'
   | 'best'
   | 'worst'
+  | 'shown'
+  | 'weight'
   | 'attribute'
   | 'price'
   | 'segment'
   | 'ignore';
+
+/** Roles that may appear on many columns (wide MaxDiff grids). */
+const MULTI_COLUMN_ROLES = new Set<ChoiceRole>(['best', 'worst', 'shown']);
 
 const ROLE_HINTS: { role: ChoiceRole; pattern: RegExp }[] = [
   { role: 'respondent', pattern: /respondent|respid|participant|user_id/i },
@@ -18,6 +23,8 @@ const ROLE_HINTS: { role: ChoiceRole; pattern: RegExp }[] = [
   // Wide MaxDiff tasks (md_t1_best) and plain best/worst columns for Analyses → MaxDiff.
   { role: 'best', pattern: /(^|_)best(_item)?$/i },
   { role: 'worst', pattern: /(^|_)worst(_item)?$/i },
+  { role: 'shown', pattern: /(^|_)shown\d+$/i },
+  { role: 'weight', pattern: /(^|_)(weight|wt|design_weight)$/i },
   { role: 'price', pattern: /^price$|price_attribute/i },
   { role: 'segment', pattern: /^segment$|_segment$/i },
 ];
@@ -26,10 +33,13 @@ export function suggestChoiceRoles(columns: string[]): Record<string, ChoiceRole
   const roles: Record<string, ChoiceRole> = {};
   const used = new Set<ChoiceRole>();
   for (const column of columns) {
-    const hint = ROLE_HINTS.find(item => item.pattern.test(column) && !used.has(item.role));
+    const hint = ROLE_HINTS.find(
+      item =>
+        item.pattern.test(column) && (MULTI_COLUMN_ROLES.has(item.role) || !used.has(item.role))
+    );
     if (hint) {
       roles[column] = hint.role;
-      used.add(hint.role);
+      if (!MULTI_COLUMN_ROLES.has(hint.role)) used.add(hint.role);
     } else if (/^price$|price_attribute/i.test(column) && !used.has('price')) {
       roles[column] = 'price';
       used.add('price');
@@ -77,14 +87,28 @@ export function rolesFromSavedChoiceBody(body: Record<string, unknown>): {
   };
 }
 
-const MAXDIFF_COUNT_KEYS = ['best_column', 'worst_column', 'items', 'segment_column'] as const;
-const MAXDIFF_MNL_KEYS = ['best_column', 'worst_column', 'set_columns', 'items'] as const;
+const MAXDIFF_COUNT_KEYS = [
+  'best_column',
+  'worst_column',
+  'items',
+  'segment_column',
+  'weight_column',
+  'set_columns',
+] as const;
+const MAXDIFF_MNL_KEYS = [
+  'best_column',
+  'worst_column',
+  'set_columns',
+  'items',
+  'weight_column',
+] as const;
 const MAXDIFF_INDIVIDUAL_KEYS = [
   'best_column',
   'worst_column',
   'set_columns',
   'items',
   'respondent_column',
+  'weight_column',
 ] as const;
 
 export function maxdiffAnalyzeBody(input: {
@@ -98,8 +122,17 @@ export function maxdiffAnalyzeBody(input: {
 }): { op: 'maxdiff_count' | 'maxdiff_mnl' | 'maxdiff_hb'; body: Record<string, unknown> } {
   const named = (role: ChoiceRole) =>
     Object.entries(input.roles).find(([, value]) => value === role)?.[0];
+  const all = (role: ChoiceRole) =>
+    Object.entries(input.roles)
+      .filter(([, value]) => value === role)
+      .map(([column]) => column);
   const detectedSets = input.columns.filter(column => /^set_\d+$/i.test(column));
-  const setColumns = input.savedSetColumns?.length ? input.savedSetColumns : detectedSets;
+  const shownColumns = all('shown');
+  const setColumns = input.savedSetColumns?.length
+    ? input.savedSetColumns
+    : detectedSets.length
+      ? detectedSets
+      : shownColumns;
   const op =
     input.individual || input.savedOp === 'maxdiff_hb'
       ? 'maxdiff_hb'
@@ -116,9 +149,13 @@ export function maxdiffAnalyzeBody(input: {
     best_column: named('best'),
     worst_column: named('worst'),
   };
+  const weight = named('weight');
+  if (weight) body.weight_column = weight;
   if (itemList.length) body.items = itemList;
   if (op === 'maxdiff_count') {
     if (input.segment) body.segment_column = input.segment;
+    // Wide shown columns help prepare stack every task when no variable set is attached.
+    if (setColumns.length) body.set_columns = setColumns;
   } else if (setColumns.length) {
     body.set_columns = setColumns;
   }

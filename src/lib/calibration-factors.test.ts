@@ -17,7 +17,14 @@ describe('calibration factors', () => {
         ['Probably would buy', 20, 25],
         ['Not sure', 5, 0],
       ]),
-      { 'Definitely would buy': 75, 'Probably would buy': 25, 'Not sure': 0 },
+      {
+        'Definitely would buy': 75,
+        '1': 75,
+        'Probably would buy': 25,
+        '2': 25,
+        'Not sure': 0,
+        '3': 0,
+      },
     ],
     [
       'three-point scale',
@@ -26,10 +33,17 @@ describe('calibration factors', () => {
         ['Might buy', 4, 25],
         ['Would never buy', 9, 0],
       ]),
-      { 'Would buy': 75, 'Might buy': 25, 'Would never buy': 0 },
+      {
+        'Would buy': 75,
+        '1': 75,
+        'Might buy': 25,
+        '2': 25,
+        'Would never buy': 0,
+        '3': 0,
+      },
     ],
-    ['one answer', rows([['Yes', 7, 40]]), { Yes: 40 }],
-  ])('sends the suggested factors by label for a %s', (_name, input, expected) => {
+    ['one answer', rows([['Yes', 7, 40]]), { Yes: 40, '1': 40 }],
+  ])('sends the suggested factors by label and category for a %s', (_name, input, expected) => {
     expect(buildCalibration(input, suggestedInputs(input))).toEqual({ calibration: expected });
   });
 
@@ -60,7 +74,25 @@ describe('calibration factors', () => {
       ['A', 5, null],
       ['B', 0, null],
     ]);
-    expect(buildCalibration(input, { '1': '100', '2': '' })).toEqual({ calibration: { A: 100 } });
+    expect(buildCalibration(input, { '1': '100', '2': '' })).toEqual({
+      calibration: { A: 100, '1': 100 },
+    });
+  });
+
+  it('never leaves a raw API JSON string as the only message shape', () => {
+    // AgencyDialog uses formatApiErrorMessage — covered in api-error.test.ts and
+    // agency-dialog-errors.test.tsx. Dual keys above are the factor-alignment half.
+    const input = rows([
+      ['Definitely would buy', 10, 75],
+      ['Might or might not buy', 5, 10],
+    ]);
+    const { calibration } = buildCalibration(input, suggestedInputs(input));
+    expect(calibration).toMatchObject({
+      'Definitely would buy': 75,
+      '1': 75,
+      'Might or might not buy': 10,
+      '2': 10,
+    });
   });
 
   it('reads the categories payload and ignores junk', () => {

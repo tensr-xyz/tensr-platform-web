@@ -1,0 +1,8 @@
+/* Columns as code: whole banner, one line per column (TEN-156 C5). */
+.tab-spec-code-banner textarea {
+  min-height: 5.5rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.85rem;
+  line-height: 1.35;
+  resize: vertical;
+}

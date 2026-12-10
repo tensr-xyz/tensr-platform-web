@@ -68,7 +68,12 @@ export function buildCalibration(
         error: `“${row.label}” needs a number from ${FACTOR_MIN} to ${FACTOR_MAX}.`,
       };
     }
+    // Key by the answer label (what people read) and by the stored category code so
+    // the engine can resolve either shape against the dataset's value labels.
     calibration[row.label] = value;
+    if (row.category && row.category !== row.label) {
+      calibration[row.category] = value;
+    }
   }
   return { calibration };
 }

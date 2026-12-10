@@ -140,6 +140,7 @@ const DIALOG_MENU: Record<string, AnalysisComponent> = {
   'Calibrated purchase intent': CalibratedPurchaseIntentDialog,
   'Share of wallet': ShareOfWalletDialog,
   'Brand Funnel': FunnelDialog,
+  // Legacy alias — production menu keeps a single MaxDiff entry.
   'MaxDiff (counting / MNL)': MaxDiffDialog,
   'Lag Cases': LagCasesDialog,
   'Lead Cases': LeadCasesDialog,

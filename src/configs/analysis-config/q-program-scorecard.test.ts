@@ -22,7 +22,7 @@ const REQUIRED_DIALOGS = [
   'Calibrated purchase intent',
   'Share of wallet',
   'Brand Funnel',
-  'MaxDiff (counting / MNL)',
+  'MaxDiff',
   'Conjoint',
 ];
 

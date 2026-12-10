@@ -178,4 +178,13 @@ describe('tables-async (TEN-274 / TEN-154 C5)', () => {
       })
     ).rejects.toThrow(/table|expired|open/i);
   });
+
+  it('surfaces a hard analysis-run fetch failure instead of spinning (TEN-273 C7)', async () => {
+    wait.mockRejectedValue(
+      Object.assign(new Error('That result is too large to send in one piece.'), { status: 413 })
+    );
+    await expect(resolveTablePayload({ status: 'pending', run_id: 'run-413' })).rejects.toThrow(
+      /too large/i
+    );
+  });
 });

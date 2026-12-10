@@ -347,6 +347,19 @@ export async function recheckAnalysisRun(runId: string): Promise<RSyntaxVerifica
   }
 }
 
+/** Failures that must stop Tables polling instead of looking like "still building" (TEN-273 C7). */
+export function isHardAnalysisRunFetchError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const status = Number((error as { status?: number }).status || 0);
+  if (status === 413 || status === 401 || status === 403) return true;
+  const message = String((error as { message?: string }).message || '').toLowerCase();
+  return (
+    message.includes('response_too_large') ||
+    message.includes('too large to send in one piece') ||
+    message.includes('request entity too large')
+  );
+}
+
 export async function fetchAnalysisRun(
   runId: string,
   options?: { reportFilter?: string | null }
@@ -364,7 +377,19 @@ export async function fetchAnalysisRun(
       row = await apiClient.datasets.analyze.get(runId);
     }
     return normalizeStoredAnalysisRun(row);
-  } catch {
+  } catch (error) {
+    // A 413 / auth failure must surface so the preview stops spinning (TEN-273 C7).
+    if (isHardAnalysisRunFetchError(error)) {
+      const { formatApiErrorMessage } = await import('@/lib/api-error');
+      const err = new Error(
+        formatApiErrorMessage(error) ||
+          'That result is too large to open. Narrow the banner or try again.'
+      );
+      (err as Error & { status?: number }).status = Number(
+        (error as { status?: number }).status || 413
+      );
+      throw err;
+    }
     return null;
   }
 }

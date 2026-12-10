@@ -227,7 +227,7 @@ describe('production menu false-door sweep', () => {
   it('shows choice modelling unless the flag is off', () => {
     const previousFlag = process.env.NEXT_PUBLIC_CHOICE_MODELLING_ENABLED;
     delete process.env.NEXT_PUBLIC_CHOICE_MODELLING_ENABLED;
-    const shown = ['Conjoint', 'MaxDiff (counting / MNL)', 'Choice Simulator'];
+    const shown = ['Conjoint', 'MaxDiff', 'Choice Simulator'];
     try {
       const names = getAllAnalysisItems().map(item => item.name);
       for (const name of shown) expect(names).toContain(name);
