@@ -73,6 +73,10 @@ function shortenStepHighlight(line: string): string {
  * Up to three next steps after a finished turn. Labels stay general — never
  * tied to a specific survey question or customer file.
  */
+/** Next-step chips that change the report, a deck, or the data — never for Can ask. */
+const ASKER_FORBIDDEN_NEXT_STEP =
+  /add to the report|board version|short version|refine for an audience|add to a banner book|summarise what changed/i;
+
 export function numberedNextStepsFromTurn(opts: {
   toolResults?: AgentLoopToolResult[];
   steps?: string[];
@@ -83,6 +87,8 @@ export function numberedNextStepsFromTurn(opts: {
   hasReportPins?: boolean;
   /** Stored report / client deck already has pages — same reshape chips. */
   hasReportDocument?: boolean;
+  /** TEN-205 C2: Can ask only gets read follow-ups, never write chips. */
+  askOnly?: boolean;
 }): NumberedNextStep[] {
   const toolResults = opts.toolResults || [];
   const labels = (opts.columnLabels || []).map(label => label.trim()).filter(Boolean);
@@ -94,10 +100,11 @@ export function numberedNextStepsFromTurn(opts: {
   // has one and this turn did not edit data and did not land an analysis table
   // (TEN-276: a single banner table must not offer Board / Short deck options).
   const reportReady =
-    thisTurnBuiltReport ||
-    ((Boolean(opts.hasReportPins) || Boolean(opts.hasReportDocument)) &&
-      edits.length === 0 &&
-      analysisTypes.length === 0);
+    !opts.askOnly &&
+    (thisTurnBuiltReport ||
+      ((Boolean(opts.hasReportPins) || Boolean(opts.hasReportDocument)) &&
+        edits.length === 0 &&
+        analysisTypes.length === 0));
 
   if (reportReady) {
     candidates.push({
@@ -121,7 +128,7 @@ export function numberedNextStepsFromTurn(opts: {
       prompt: 'Explain this result in plain language, including what drives it and any caveats.',
     });
     const splitLabel = labels.find((_, index) => index > 0) || labels[0];
-    if (splitLabel) {
+    if (splitLabel && !opts.askOnly) {
       candidates.push({
         label: `Split by ${splitLabel}`,
         prompt: `Split the same analysis by ${splitLabel}.`,
@@ -129,14 +136,14 @@ export function numberedNextStepsFromTurn(opts: {
     }
   }
 
-  if (opts.hasOutput) {
+  if (opts.hasOutput && !opts.askOnly) {
     candidates.push({
       label: 'Add to the report',
       prompt: 'Add this output to the report.',
     });
   }
 
-  if (edits.length) {
+  if (edits.length && !opts.askOnly) {
     candidates.push({
       label: 'Summarise what changed',
       prompt: 'Summarise every data change from this turn.',
@@ -147,7 +154,7 @@ export function numberedNextStepsFromTurn(opts: {
     });
   }
 
-  if ((opts.steps || []).some(step => /table|banner|crosstab/i.test(step))) {
+  if (!opts.askOnly && (opts.steps || []).some(step => /table|banner|crosstab/i.test(step))) {
     candidates.push({
       label: 'Add to a banner book',
       prompt: 'Add this table to a banner book.',
@@ -156,6 +163,7 @@ export function numberedNextStepsFromTurn(opts: {
 
   const seen = new Set<string>();
   const unique = candidates.filter(item => {
+    if (opts.askOnly && ASKER_FORBIDDEN_NEXT_STEP.test(item.label)) return false;
     const key = item.label.toLowerCase();
     if (seen.has(key)) return false;
     seen.add(key);
@@ -163,7 +171,11 @@ export function numberedNextStepsFromTurn(opts: {
   });
 
   // QA: always surface three chips so typing 1 / 2 / 3 works after every finished turn.
-  for (const filler of NEXT_STEP_FILLERS) {
+  // Can ask only gets read follow-ups (explain / another cut), never write fillers.
+  const fillers = opts.askOnly
+    ? NEXT_STEP_FILLERS.filter(item => !ASKER_FORBIDDEN_NEXT_STEP.test(item.label))
+    : NEXT_STEP_FILLERS;
+  for (const filler of fillers) {
     if (unique.length >= 3) break;
     const key = filler.label.toLowerCase();
     if (seen.has(key)) continue;

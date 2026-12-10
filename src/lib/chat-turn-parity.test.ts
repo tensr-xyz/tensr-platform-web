@@ -53,6 +53,55 @@ describe('numberedNextStepsFromTurn', () => {
     expect(steps.some(step => step.label === 'Add to the report')).toBe(true);
   });
 
+  it.each([
+    {
+      name: 'analysis with output',
+      opts: {
+        toolResults: [
+          {
+            name: 'run_analysis',
+            args: { analysis_type: 'banner_table' },
+            result: { ok: true },
+          },
+        ],
+        hasOutput: true,
+        columnLabels: ['Title', 'Market'],
+        hasReportPins: true,
+      },
+    },
+    {
+      name: 'report already pinned',
+      opts: {
+        toolResults: [],
+        hasOutput: true,
+        hasReportDocument: true,
+        columnLabels: ['Reach'],
+      },
+    },
+    {
+      name: 'frequencies only',
+      opts: {
+        toolResults: [
+          {
+            name: 'run_analysis',
+            args: { analysis_type: 'frequencies' },
+            result: { ok: true },
+          },
+        ],
+        hasOutput: true,
+        columnLabels: ['Age band'],
+      },
+    },
+  ])('Can ask never gets write next-step chips ($name)', ({ opts }) => {
+    const steps = numberedNextStepsFromTurn({ ...opts, askOnly: true });
+    const labels = steps.map(step => step.label);
+    expect(labels).not.toContain('Add to the report');
+    expect(labels).not.toContain('Board version (5 slides)');
+    expect(labels).not.toContain('Short version');
+    expect(labels).not.toContain('Add to a banner book');
+    expect(labels.some(label => /explain|check|cut|another/i.test(label))).toBe(true);
+  });
+
   it('offers a change summary after a data edit', () => {
     const steps = numberedNextStepsFromTurn({
       toolResults: [

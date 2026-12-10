@@ -93,3 +93,13 @@ describe('SourcesScreen file row (TEN-150 C1)', () => {
     expect(source).toContain('SourcesWaveOfferBanner');
   });
 });
+
+describe('SourcesWaveUpdateDialog build path (TEN-296 C3)', () => {
+  it('polls the background wave refresh instead of a single 29s POST', () => {
+    const source = jest
+      .requireActual('fs')
+      .readFileSync(require('path').join(__dirname, 'sources-wave-update.tsx'), 'utf8') as string;
+    expect(source).toContain('runWaveDeckRefresh');
+    expect(source).not.toMatch(/flowJson<\s*\{\s*movers\?[\s\S]*?\/export\/deck\/refresh/);
+  });
+});

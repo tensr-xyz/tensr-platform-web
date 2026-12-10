@@ -5,6 +5,7 @@ import { ScoreAnswersDialog } from '@/components/flow/score-answers-dialog';
 import { Button } from '@/components/ui/button';
 import { useWorkspaceDataset } from '@/hooks/use-workspace-dataset';
 import { adoptDerivedDataset } from '@/lib/adopt-derived-dataset';
+import { openTextOptionsForScoring } from '@/lib/score-answers-open-ends';
 import type { ClassifierKind } from '@/lib/text-classifier';
 
 /** Search analyses → Text analysis → Sentiment / Classifier opens Score answers. */
@@ -15,19 +16,16 @@ export function ScoreAnswersMenuDialog({
   children: ReactNode;
   initialKind?: ClassifierKind;
 }) {
-  const { datasetId, options } = useWorkspaceDataset();
+  const { datasetId, options, schema } = useWorkspaceDataset();
   const [open, setOpen] = useState(false);
   const columns = useMemo(
     () => options.map(column => ({ value: column.name, label: column.label || column.name })),
     [options]
   );
   const textColumns = useMemo(() => {
-    const openEnds = options
-      .filter(column => !column.numeric)
-      .map(column => ({ value: column.name, label: column.label || column.name }));
+    const openEnds = openTextOptionsForScoring(options, schema);
     return openEnds.length ? openEnds : columns;
-  }, [options, columns]);
-
+  }, [options, schema, columns]);
   return (
     <>
       <Button type="button" className="contents" onClick={() => setOpen(true)}>

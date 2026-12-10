@@ -3110,7 +3110,7 @@ function EmptyChat({
             <h1>What do you want to find out?</h1>
             <p>{chatLead(file)}</p>
           </div>
-          {file ? (
+          {file && !asker ? (
             <div className="chat-starters">
               {chatStarters(file).map((starter, index) => (
                 <Button
@@ -3145,26 +3145,31 @@ function EmptyChat({
               onChange={setQuestion}
               onSend={send}
               placeholder={
-                file
-                  ? `Ask about ${name}, or describe what you need. Type @ to point at a column.`
-                  : 'Add a file on Sources, then ask about it.'
+                asker
+                  ? 'Ask about reach, profile or how titles compare…'
+                  : file
+                    ? `Ask about ${name}, or describe what you need. Type @ to point at a column.`
+                    : 'Add a file on Sources, then ask about it.'
               }
-              mode={mode}
+              mode={asker ? 'ask' : mode}
               onMode={setMode}
+              showModes={!asker}
               columns={columns}
               attachments={attachments}
               onAttach={onAttach}
               onRemoveAttachment={onRemoveAttachment}
               attachError={attachError}
-              sentWith={recipeSentLabels(recipes, recipePick)}
+              sentWith={asker ? [] : recipeSentLabels(recipes, recipePick)}
               recipePicker={
-                onRecipePick
-                  ? {
-                      recipes: composerRecipeOptions(recipes, starters),
-                      selectedId: recipePick ?? null,
-                      onChange: onRecipePick,
-                    }
-                  : null
+                asker
+                  ? null
+                  : onRecipePick
+                    ? {
+                        recipes: composerRecipeOptions(recipes, starters),
+                        selectedId: recipePick ?? null,
+                        onChange: onRecipePick,
+                      }
+                    : null
               }
             />
             {asker ? null : (
