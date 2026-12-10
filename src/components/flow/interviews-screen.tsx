@@ -35,6 +35,12 @@ import {
   type TranscriptViewMode,
   type TranscriptionProgress,
 } from '@/components/flow/interviews-transcribe';
+import {
+  InterviewsPrivacyPanel,
+  defaultPrivacyPayload,
+  type InterviewPrivacyPayload,
+  type InterviewPrivacySettings,
+} from '@/components/flow/interviews-privacy';
 
 type PassageIndex = {
   passage_id: string;
@@ -134,6 +140,14 @@ export function InterviewsScreen({
   const [dismissedKinds, setDismissedKinds] = useState<Set<string>>(() => new Set());
   const [viewMode, setViewMode] = useState<TranscriptViewMode>('side_by_side');
   const [txProgress, setTxProgress] = useState<TranscriptionProgress | null>(null);
+  const [privacy, setPrivacy] = useState<InterviewPrivacyPayload>(defaultPrivacyPayload());
+  const [sideMode, setSideMode] = useState<'privacy' | 'evidence'>('privacy');
+
+  const loadPrivacy = () => {
+    void flowJson<InterviewPrivacyPayload>(`/api/projects/${projectId}/interview-privacy`)
+      .then(page => setPrivacy({ ...defaultPrivacyPayload(), ...page }))
+      .catch(() => setPrivacy(defaultPrivacyPayload()));
+  };
 
   const load = (nextTheme = theme, nextAge = ageBand) => {
     const params = new URLSearchParams();
@@ -183,9 +197,23 @@ export function InterviewsScreen({
 
   useEffect(() => {
     load(theme, ageBand);
+    loadPrivacy();
     // Reload when theme or Age band filter changes. load closes over projectId.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, theme, ageBand]);
+
+  const patchPrivacy = (key: keyof InterviewPrivacySettings, value: boolean) => {
+    setPrivacy(current => ({
+      ...current,
+      settings: { ...(current.settings || {}), [key]: value },
+    }));
+    void flowJson<InterviewPrivacyPayload>(`/api/projects/${projectId}/interview-privacy`, {
+      method: 'PATCH',
+      body: JSON.stringify({ [key]: value }),
+    })
+      .then(page => setPrivacy({ ...defaultPrivacyPayload(), ...page }))
+      .catch(err => setError(err instanceof Error ? err.message : 'Privacy setting did not save.'));
+  };
 
   const selected = (rows || []).find(row => row.id === selectedId);
 
@@ -345,6 +373,7 @@ export function InterviewsScreen({
         setFrameTick(tick => tick + 1);
         setAuditTick(tick => tick + 1);
         load();
+        loadPrivacy();
       })
       .catch(err => setError(err instanceof Error ? err.message : 'The transcript did not upload.'))
       .finally(() => setUploading(false));
@@ -761,95 +790,112 @@ export function InterviewsScreen({
       ) : (
         <SidePanel id="interviews" defaultWidth={320} className="interviews-side">
           <div className="interviews-side-tabs">
-            <span>Agent</span>
-            <span>Variable</span>
-            <span data-active>Evidence</span>
-          </div>
-          <div className="interviews-side-body">
-            {active ? (
-              <>
-                <div className="interviews-side-block">
-                  <span className="flow-muted">
-                    Selected passage{activeCodes[0] ? ` · ${activeCodes[0]}` : ''}
-                  </span>
-                  <div className="interviews-big">
-                    <strong>{activeCodes[0] ? codedHere(activeCodes[0]) : 0}</strong>
-                    <span>
-                      {activeCodes[0]
-                        ? `passage${codedHere(activeCodes[0]) === 1 ? '' : 's'} in this interview have this code`
-                        : 'This passage has no code yet'}
-                    </span>
-                  </div>
-                  <p className="interviews-note">
-                    Interviews are a count. They are not added to survey percentages.
-                  </p>
-                </div>
-                <div className="interviews-side-block">
-                  <span className="flow-muted">This passage</span>
-                  <dl className="interviews-kv">
-                    <dt>Time</dt>
-                    <dd>
-                      {active.start || '—'}
-                      {active.end ? ` – ${active.end}` : ''}
-                    </dd>
-                    <dt>Speaker</dt>
-                    <dd>{active.speaker || '—'}</dd>
-                    <dt>Codes</dt>
-                    <dd>{activeCodes.join(', ') || 'None'}</dd>
-                  </dl>
-                </div>
-                {canEdit ? (
-                  <div className="interviews-side-block">
-                    <span className="flow-muted">Code this passage</span>
-                    <Input
-                      value={code}
-                      onChange={event => setCode(event.target.value)}
-                      aria-label="Code"
-                      placeholder="Theme name"
-                    />
-                  </div>
-                ) : (
-                  <p className="flow-muted">Can ask can read interviews but cannot edit codes.</p>
-                )}
-                <div className="interviews-side-block interviews-passage-audit">
-                  <CodingAuditPanel
-                    projectId={projectId}
-                    passageId={active.passage_id}
-                    title="Passage log"
-                    subtitle="Who changed this passage, and from what to what"
-                    refreshKey={auditTick}
-                  />
-                </div>
-              </>
-            ) : (
-              <p className="flow-muted">Select a passage.</p>
-            )}
-            {error ? <p className="flow-error">{error}</p> : null}
-          </div>
-          <div className="interviews-side-actions">
-            {canEdit ? (
-              <Button className="flow-btn" type="button" onClick={saveCode} disabled={!active}>
-                Recode
-              </Button>
-            ) : null}
-            <Button className="flow-btn" type="button" disabled title="Clips are coming soon">
-              Play clip
+            <Button
+              type="button"
+              data-active={sideMode === 'privacy'}
+              onClick={() => setSideMode('privacy')}
+            >
+              Privacy
             </Button>
-            {canEdit ? (
-              <Button
-                className="flow-btn primary"
-                type="button"
-                disabled={!active || citing}
-                onClick={citeInReport}
-              >
-                {citing ? 'Citing…' : 'Cite in report'}
-              </Button>
-            ) : (
-              <Link className="flow-btn" href={`/flow/p/${projectId}/report`}>
-                Open report
-              </Link>
-            )}
+            <Button
+              type="button"
+              data-active={sideMode === 'evidence'}
+              onClick={() => setSideMode('evidence')}
+            >
+              Evidence
+            </Button>
           </div>
+          {sideMode === 'privacy' ? (
+            <InterviewsPrivacyPanel privacy={privacy} onToggle={patchPrivacy} />
+          ) : (
+            <>
+              <div className="interviews-side-body">
+                {active ? (
+                  <>
+                    <div className="interviews-side-block">
+                      <span className="flow-muted">
+                        Selected passage{activeCodes[0] ? ` · ${activeCodes[0]}` : ''}
+                      </span>
+                      <div className="interviews-big">
+                        <strong>{activeCodes[0] ? codedHere(activeCodes[0]) : 0}</strong>
+                        <span>
+                          {activeCodes[0]
+                            ? `passage${codedHere(activeCodes[0]) === 1 ? '' : 's'} in this interview have this code`
+                            : 'This passage has no code yet'}
+                        </span>
+                      </div>
+                      <p className="interviews-note">
+                        Interviews are a count. They are not added to survey percentages.
+                      </p>
+                    </div>
+                    <div className="interviews-side-block">
+                      <span className="flow-muted">This passage</span>
+                      <dl className="interviews-kv">
+                        <dt>Time</dt>
+                        <dd>
+                          {active.start || '—'}
+                          {active.end ? ` – ${active.end}` : ''}
+                        </dd>
+                        <dt>Speaker</dt>
+                        <dd>{active.speaker || '—'}</dd>
+                        <dt>Codes</dt>
+                        <dd>{activeCodes.join(', ') || 'None'}</dd>
+                      </dl>
+                    </div>
+                    {canEdit ? (
+                      <div className="interviews-side-block">
+                        <span className="flow-muted">Code this passage</span>
+                        <Input
+                          value={code}
+                          onChange={event => setCode(event.target.value)}
+                          aria-label="Code"
+                          placeholder="Theme name"
+                        />
+                      </div>
+                    ) : (
+                      <p className="flow-muted">Can ask can read interviews but cannot edit codes.</p>
+                    )}
+                    <div className="interviews-side-block interviews-passage-audit">
+                      <CodingAuditPanel
+                        projectId={projectId}
+                        passageId={active.passage_id}
+                        title="Passage log"
+                        subtitle="Who changed this passage, and from what to what"
+                        refreshKey={auditTick}
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <p className="flow-muted">Select a passage.</p>
+                )}
+                {error ? <p className="flow-error">{error}</p> : null}
+              </div>
+              <div className="interviews-side-actions">
+                {canEdit ? (
+                  <Button className="flow-btn" type="button" onClick={saveCode} disabled={!active}>
+                    Recode
+                  </Button>
+                ) : null}
+                <Button className="flow-btn" type="button" disabled title="Clips are coming soon">
+                  Play clip
+                </Button>
+                {canEdit ? (
+                  <Button
+                    className="flow-btn primary"
+                    type="button"
+                    disabled={!active || citing}
+                    onClick={citeInReport}
+                  >
+                    {citing ? 'Citing…' : 'Cite in report'}
+                  </Button>
+                ) : (
+                  <Link className="flow-btn" href={`/flow/p/${projectId}/report`}>
+                    Open report
+                  </Link>
+                )}
+              </div>
+            </>
+          )}
         </SidePanel>
       )}
       <InterviewExportDialog
