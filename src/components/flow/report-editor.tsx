@@ -4913,14 +4913,14 @@ export function ReportEditor({
               data-testid="report-overlap-banner"
             >
               <p className="report-overlap-banner-label">Objects overlap.</p>
-              <button
+              <Button
                 type="button"
                 className="report-overlap-banner-action"
                 data-testid="report-tidy-layout"
                 onClick={() => commit(tidyDocumentPage(document, page.id))}
               >
                 Tidy layout
-              </button>
+              </Button>
             </div>
           ) : null}
         </div>
