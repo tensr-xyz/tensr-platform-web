@@ -2283,6 +2283,45 @@ describe('TEN-149 inspector typing and cross-page sources', () => {
 
   it.each([
     {
+      pages: [
+        { id: 'p1', title: 'Reach is 90.6%', tables: 1 },
+        { id: 'p2', title: 'Monthly spend', tables: 1 },
+      ],
+      labels: ['T1 · Reach is 90.6%', 'T2 · Monthly spend'],
+    },
+    {
+      pages: [
+        { id: 'p1', title: 'Awareness', tables: 2 },
+        { id: 'p2', title: 'Satisfaction', tables: 1 },
+      ],
+      labels: ['T1 · Awareness', 'T2 · Awareness', 'T3 · Satisfaction'],
+    },
+    {
+      pages: [
+        { id: 'p1', title: 'Heard of brand', tables: 1 },
+        { id: 'p2', title: 'Region', tables: 1 },
+        { id: 'p3', title: 'Age band', tables: 1 },
+      ],
+      labels: ['T1 · Heard of brand', 'T2 · Region', 'T3 · Age band'],
+    },
+  ])('From / Written from numbers tables across the report: $labels', ({ pages, labels }) => {
+    let doc = normalizeReportDocument({
+      pages: pages.map(page => ({ id: page.id, title: page.title, objects: [] })),
+    });
+    for (const page of pages) {
+      for (let i = 0; i < page.tables; i += 1) {
+        doc = insertTable(doc, page.id, { tableSpecId: `spec-${page.id}-${i}` });
+      }
+    }
+    const listed = listReportTables(doc);
+    expect(listed.map(entry => reportTableOptionLabel(entry))).toEqual(labels);
+    // No two options share the same T{n} prefix.
+    const prefixes = labels.map(label => label.match(/^T\d+/)?.[0]);
+    expect(new Set(prefixes).size).toBe(prefixes.length);
+  });
+
+  it.each([
+    {
       name: 'commentary page with no local table',
       commentaryPage: 'Board briefing',
       tablePage: 'Awareness',

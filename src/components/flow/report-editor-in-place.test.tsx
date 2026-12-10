@@ -797,6 +797,10 @@ describe('TEN-149 inspector fields keep spaces and insert live values', () => {
     // Styled tip (Paper TEN-149 artboard), not the slow native title attribute.
     expect(chip).toHaveAttribute('data-source-tip', tip);
     expect(chip).not.toHaveAttribute('title');
+    // Portalled tip must appear on hover (overflow:hidden on the object clips ::after).
+    fireEvent.mouseEnter(chip);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(tip);
+    expect(chip).not.toHaveAttribute('title');
   });
 
   it.each([{ col: 'United States (B)' }, { col: '18–34 cohort' }, { col: 'Total (A)' }])(

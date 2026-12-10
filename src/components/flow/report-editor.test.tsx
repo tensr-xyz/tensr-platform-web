@@ -3019,6 +3019,69 @@ describe('commentary linked to its table, and footer switches in the editor (TEN
   });
 
   it.each([
+    { prose: 'Brand A leads at 60%.', tableLabel: /T1 ·/ },
+    { prose: 'Most people pick the top brand.', tableLabel: /T1 ·/ },
+    { prose: 'Share among young adults is steady.', tableLabel: /T1 ·/ },
+  ])(
+    'Written from mouse pick links commentary and keeps the link in the save: $prose',
+    async ({ prose, tableLabel }) => {
+      Element.prototype.scrollIntoView = jest.fn();
+      serve(
+        {
+          ok: true,
+          has_document: true,
+          document: {
+            pages: [
+              {
+                id: 'page-1',
+                title: 'Chart + commentary',
+                objects: [
+                  {
+                    id: 'note',
+                    kind: 'text',
+                    frame: { x: 0.55, y: 0.2, w: 0.4, h: 0.4 },
+                    text: prose,
+                    z_index: 1,
+                  },
+                  {
+                    id: 'tbl-0',
+                    kind: 'table',
+                    table_spec_id: 'spec-0',
+                    frame: { x: 0.08, y: 0.2, w: 0.4, h: 0.5 },
+                    z_index: 2,
+                  },
+                ],
+              },
+            ],
+            default_labels: { net: 'NET', total: 'Total' },
+          },
+        },
+        { percent: 60 }
+      );
+      renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+      fireEvent.click(await screen.findByText(prose));
+      const inspector = screen.getByLabelText('Object inspector');
+      const trigger = within(inspector).getByRole('combobox', { name: 'Commentary table' });
+      expect(trigger.textContent || '').toMatch(/Not linked/);
+      fireEvent.click(trigger);
+      fireEvent.click(await screen.findByRole('option', { name: tableLabel }));
+      await waitFor(() => {
+        const put = mockedFlowJson.mock.calls.filter(
+          ([, init]) => (init as { method?: string } | undefined)?.method === 'PUT'
+        );
+        expect(put.length).toBeGreaterThan(0);
+        const body = JSON.parse(String((put.at(-1)![1] as { body: string }).body));
+        const note = body.document.pages[0].objects.find((o: { id: string }) => o.id === 'note');
+        expect(note.binding?.kind).toBe('commentary');
+        expect(note.binding?.source_object_id).toBe('tbl-0');
+      });
+      expect(
+        within(inspector).getByRole('combobox', { name: 'Commentary table' }).textContent || ''
+      ).not.toMatch(/Not linked/);
+    }
+  );
+
+  it.each([
     { label: 'Page numbers on export', key: 'page_numbers' },
     { label: 'Base line under each table', key: 'base_line' },
   ])('the report-wide switch "$label" is saved with the report', async ({ label, key }) => {

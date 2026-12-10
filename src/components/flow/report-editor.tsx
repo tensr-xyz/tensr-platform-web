@@ -26,6 +26,7 @@ import {
 } from '@/lib/report-image-file';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
+import { LiveValueChip } from '@/components/flow/report-editor-live-chip';
 import { Textarea } from '@/components/ui/textarea';
 import {
   OUTPUT_LANGUAGES,
@@ -1844,20 +1845,19 @@ function CanvasObjectView({
             <span>
               {obj.runs.map((run, index) =>
                 run.binding ? (
-                  <span
+                  <LiveValueChip
                     key={`${obj.id}-run-${index}`}
-                    className="report-editor-live-value"
-                    data-stale={run.binding.stale ? 'true' : undefined}
-                    data-source-tip={
+                    stale={Boolean(run.binding.stale)}
+                    tip={
                       liveValueSourceTooltip(run.binding, {
                         document: reportDocument,
                         pageObjects,
                         pageTitle,
-                      }) || undefined
+                      }) || ''
                     }
                   >
                     {shownRunText(run.text || '') || '—'}
-                  </span>
+                  </LiveValueChip>
                 ) : (
                   <span
                     key={`${obj.id}-run-${index}`}
@@ -1883,19 +1883,18 @@ function CanvasObjectView({
               )}
             </span>
           ) : binding ? (
-            <span
-              className="report-editor-live-value"
-              data-stale={binding.stale ? 'true' : undefined}
-              data-source-tip={
+            <LiveValueChip
+              stale={Boolean(binding.stale)}
+              tip={
                 liveValueSourceTooltip(binding, {
                   document: reportDocument,
                   pageObjects,
                   pageTitle,
-                }) || undefined
+                }) || ''
               }
             >
               {shownText}
-            </span>
+            </LiveValueChip>
           ) : hasList ? (
             paragraphs.map((para, index) => {
               const line = shownRunText(para.text);
@@ -2931,8 +2930,10 @@ export function ReportEditor({
         runId: table?.runId || null,
         pinId: table?.pinId || null,
         tableSpecId: table?.tableSpecId || null,
-        frame: { x: 0.18, y: 0.22, w: 0.28, h: 0.1 },
+        // Free space below existing objects — never the fixed chart slot (TEN-149 C4).
+        frame: nextFreeTextFrame(page, { w: 0.28, h: 0.1 }),
         textStyle: { fontSizePt: 14, color: '#1E6B58', bold: true },
+        source: cachedBook(table),
       }),
       before
     );
@@ -5363,6 +5364,8 @@ export function ReportEditor({
                 <ChoiceSelect
                   className="report-editor-select"
                   aria-label="Commentary table"
+                  noun="table"
+                  searchable
                   value={selectedLive.sourceObjectId || ''}
                   onValueChange={nextId => {
                     if (!page) return;
@@ -5371,6 +5374,7 @@ export function ReportEditor({
                       bindCommentary(document, page.id, selected.id, {
                         sourceObjectId: resolved.table?.id || null,
                         auto: selectedLive.auto,
+                        source: cachedBook(resolved.table),
                       })
                     );
                   }}
@@ -5516,6 +5520,8 @@ export function ReportEditor({
                   <ChoiceSelect
                     className="report-editor-select"
                     aria-label="Source table"
+                    noun="table"
+                    searchable
                     value={
                       selectedLive.sourceObjectId ||
                       reportTables.find(
@@ -5666,6 +5672,8 @@ export function ReportEditor({
                     <ChoiceSelect
                       className="report-editor-select"
                       aria-label="Commentary table"
+                      noun="table"
+                      searchable
                       value=""
                       onValueChange={nextId => {
                         if (!page || !nextId) return;
@@ -5674,6 +5682,7 @@ export function ReportEditor({
                         commit(
                           bindCommentary(document, page.id, selected.id, {
                             sourceObjectId: resolved.table.id,
+                            source: cachedBook(resolved.table),
                           })
                         );
                       }}

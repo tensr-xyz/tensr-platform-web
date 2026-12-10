@@ -3297,6 +3297,8 @@ export function listReportTables(document: ReportDocument | unknown): Array<{
   pageId: string;
   pageTitle: string;
   indexOnPage: number;
+  /** 0-based index across the whole report — unique T{n} for From / Written from. */
+  reportIndex: number;
 }> {
   const doc = normalizeReportDocument(document);
   const out: Array<{
@@ -3304,7 +3306,9 @@ export function listReportTables(document: ReportDocument | unknown): Array<{
     pageId: string;
     pageTitle: string;
     indexOnPage: number;
+    reportIndex: number;
   }> = [];
+  let reportIndex = 0;
   for (const page of doc.pages) {
     let indexOnPage = 0;
     for (const obj of page.objects) {
@@ -3314,8 +3318,10 @@ export function listReportTables(document: ReportDocument | unknown): Array<{
         pageId: page.id,
         pageTitle: String(page.title || '').trim(),
         indexOnPage,
+        reportIndex,
       });
       indexOnPage += 1;
+      reportIndex += 1;
     }
   }
   return out;
@@ -3323,10 +3329,16 @@ export function listReportTables(document: ReportDocument | unknown): Array<{
 
 /** Label for a From / Written from option: "T1 · Awareness" with the page name. */
 export function reportTableOptionLabel(
-  entry: { indexOnPage: number; pageTitle: string },
+  entry: { indexOnPage?: number; reportIndex?: number; pageTitle: string },
   fallbackIndex = 0
 ): string {
-  const n = entry.indexOnPage + 1 || fallbackIndex + 1;
+  // Prefer the report-wide index so two tables on different pages are never both T1.
+  const n =
+    (entry.reportIndex != null
+      ? entry.reportIndex
+      : entry.indexOnPage != null
+        ? entry.indexOnPage
+        : -1) + 1 || fallbackIndex + 1;
   const title = String(entry.pageTitle || '').trim();
   if (title) return `T${n} · ${title}`;
   return `Table ${n}`;
@@ -3400,13 +3412,16 @@ export function liveValueFromLabel(
     null;
   if (linkedEntry) return reportTableOptionLabel(linkedEntry);
   if (linked) {
+    const entry = reportTables.find(item => item.table.id === linked.id);
+    if (entry) return reportTableOptionLabel(entry);
     const index = tables.findIndex(obj => obj.id === linked.id);
     const pageTitle = String(options?.pageTitle || '').trim();
     if (pageTitle) return `T${index + 1} · ${pageTitle}`;
     return `Table ${index + 1}`;
   }
   if (tables.length === 1) {
-    const pageTitle = String(reportTables[0]?.pageTitle || options?.pageTitle || '').trim();
+    if (reportTables[0]) return reportTableOptionLabel(reportTables[0]);
+    const pageTitle = String(options?.pageTitle || '').trim();
     return pageTitle ? `T1 · ${pageTitle}` : 'Table 1';
   }
   if (tables.length) return 'Choose a table';

@@ -1,43 +1,23 @@
 /* TEN-149 C3: styled source-cell tip on live numbers (Paper · live value tooltip).
-   Kept beside the editor so parallel lanes never append to flow.css. */
+   Kept beside the editor so parallel lanes never append to flow.css.
+   The tip itself is a portalled TooltipContent (.report-editor-source-tip) so
+   .report-editor-object { overflow: hidden } cannot clip it. */
 
 .report-editor-live-value {
   position: relative;
 }
 
-.report-editor-live-value[data-source-tip]:hover::after,
-.report-editor-live-value[data-source-tip]:focus-visible::after {
-  content: attr(data-source-tip);
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% + 8px);
-  transform: translateX(-50%);
-  z-index: 40;
+.report-editor-source-tip {
+  z-index: 60;
   max-width: min(320px, 70vw);
   padding: 6px 10px;
   border-radius: 6px;
+  border: none;
   background: #1b1c1a;
   color: #ffffff;
   font-size: 12px;
   font-weight: 500;
   line-height: 1.35;
   letter-spacing: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  pointer-events: none;
   box-shadow: 0 4px 14px rgba(27, 28, 26, 0.18);
-}
-
-.report-editor-live-value[data-source-tip]:hover::before,
-.report-editor-live-value[data-source-tip]:focus-visible::before {
-  content: '';
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% + 2px);
-  transform: translateX(-50%);
-  z-index: 40;
-  border: 6px solid transparent;
-  border-top-color: #1b1c1a;
-  pointer-events: none;
 }
