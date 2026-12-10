@@ -7,6 +7,7 @@ import {
   SpeakerCheckDialog,
   speakerCheckFooter,
   speakerFlagLabel,
+  surveyCellLabel,
   talkShareLabel,
   unnamedVoiceCount,
 } from './speaker-check-dialog';
@@ -225,5 +226,132 @@ describe('SpeakerCheckDialog (TEN-301 C3 I4)', () => {
     expect(selectSource).toContain("const PORTAL_LAYER = 'z-[250]'");
     expect(dialogSource).toContain('z-[200]');
     expect(dialogSource).toContain('overlayClassName="z-[200]"');
+  });
+});
+
+describe('SpeakerCheckDialog survey link (TEN-301 C4 I4)', () => {
+  beforeEach(() => {
+    flowFetch.mockReset();
+  });
+
+  it.each([
+    [{ role: 'interviewer' }, 'Not counted'],
+    [
+      { role: 'participant', match_method: 'email', respondent_id: '202', survey_label: undefined },
+      'R202 — matched on email',
+    ],
+    [{ role: 'participant', segments: { 'Age band': '18-34' } }, 'Segments set by hand'],
+    [{ role: 'participant' }, 'Pick a respondent →'],
+  ])('survey cell for %j → %s', (speaker, label) => {
+    expect(surveyCellLabel(speaker)).toBe(label);
+  });
+
+  it('lets the user link by respondent ID and posts survey-link after save', async () => {
+    const onSaved = jest.fn();
+    flowFetch
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          interview: { ...groupInterview, status: 'ready', status_label: 'Ready' },
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          interview: {
+            ...groupInterview,
+            status: 'ready',
+            survey_summary: 'R202 — linked by hand',
+            speakers: groupInterview.speakers.map(s =>
+              s.id === 'v2'
+                ? {
+                    ...s,
+                    match_method: 'hand',
+                    respondent_id: '202',
+                    survey_label: 'R202 — linked by hand',
+                    segments: { 'Age band': '35-54' },
+                  }
+                : s
+            ),
+          },
+        }),
+      });
+
+    render(
+      <SpeakerCheckDialog
+        projectId="proj-1"
+        interview={groupInterview}
+        open
+        onOpenChange={() => undefined}
+        onSaved={onSaved}
+      />
+    );
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Pick a respondent →' })[0]!);
+    fireEvent.change(screen.getByLabelText('Survey respondent ID for Pat Quinn'), {
+      target: { value: '202' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save speakers' }));
+
+    await waitFor(() => expect(flowFetch).toHaveBeenCalledTimes(2));
+    expect(flowFetch.mock.calls[0]?.[0]).toContain('/speakers');
+    expect(flowFetch.mock.calls[1]?.[0]).toContain('/survey-link');
+    const linkBody = JSON.parse(String(flowFetch.mock.calls[1]?.[1]?.body));
+    expect(linkBody.speakers).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: 'v2', link_respondent_id: '202' })])
+    );
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
+  it('sets Age band by hand when unmatched and posts segments only', async () => {
+    flowFetch
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ interview: { ...groupInterview, status: 'ready' } }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          interview: {
+            ...groupInterview,
+            speakers: groupInterview.speakers.map(s =>
+              s.id === 'v4'
+                ? {
+                    ...s,
+                    segments: { 'Age band': '18-34' },
+                    survey_label: 'Segments set by hand',
+                  }
+                : s
+            ),
+          },
+        }),
+      });
+
+    render(
+      <SpeakerCheckDialog
+        projectId="proj-1"
+        interview={groupInterview}
+        open
+        onOpenChange={() => undefined}
+      />
+    );
+
+    const pickButtons = screen.getAllByRole('button', { name: 'Pick a respondent →' });
+    fireEvent.click(pickButtons[pickButtons.length - 1]!);
+    fireEvent.change(screen.getByLabelText('Age band for Robin Hale'), {
+      target: { value: '18-34' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save speakers' }));
+
+    await waitFor(() => expect(flowFetch).toHaveBeenCalledTimes(2));
+    const linkBody = JSON.parse(String(flowFetch.mock.calls[1]?.[1]?.body));
+    expect(linkBody.speakers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'v4',
+          segments: { 'Age band': '18-34' },
+        }),
+      ])
+    );
   });
 });

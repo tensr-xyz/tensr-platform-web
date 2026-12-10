@@ -7,6 +7,8 @@ import {
   AddInterviewsDialog,
   interviewFooterSummary,
   interviewRowStatusLabel,
+  interviewSegmentsCell,
+  interviewSurveyCell,
   isInterviewTranscriptName,
 } from './add-interviews-dialog';
 
@@ -45,6 +47,26 @@ describe('AddInterviewsDialog helpers (TEN-301 C2)', () => {
         { id: '3', filename: 'c.txt', status: 'ready' },
       ])
     ).toBe('3 files · 2 ready · 1 needs a speaker check');
+  });
+
+  it.each([
+    [
+      { id: '1', filename: 'a.txt', survey_summary: 'R201 — matched on email' },
+      { primary: 'R201 — matched on email', action: 'Edit link →' },
+    ],
+    [
+      { id: '2', filename: 'b.txt' },
+      { primary: 'Not matched', action: 'Pick respondents →' },
+    ],
+  ])('survey cell for unmatched vs matched', (row, expected) => {
+    expect(interviewSurveyCell(row as never)).toEqual(expected);
+  });
+
+  it('shows segments summary or Add segments', () => {
+    expect(
+      interviewSegmentsCell({ id: '1', filename: 'a.txt', segments_summary: '18-34 · North' })
+    ).toBe('18-34 · North');
+    expect(interviewSegmentsCell({ id: '2', filename: 'b.txt' })).toBe('Add segments');
   });
 });
 

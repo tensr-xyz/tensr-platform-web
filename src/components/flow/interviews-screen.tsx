@@ -34,7 +34,19 @@ export type InterviewRow = {
   passages_index?: PassageIndex[];
   codes?: InterviewCode[];
   updated_at?: string;
+  speakers?: Array<{
+    name?: string;
+    role?: string;
+    segments?: Record<string, string>;
+    survey_label?: string;
+  }>;
+  survey_summary?: string;
+  segments_summary?: string;
 };
+
+export function interviewsAgeBandOptions(values: string[]): { value: string; label: string }[] {
+  return [{ value: '', label: 'Age band' }, ...values.map(value => ({ value, label: value }))];
+}
 
 type Passage = PassageIndex & { text?: string };
 
@@ -64,6 +76,8 @@ export function InterviewsScreen({
   const [countLabel, setCountLabel] = useState('');
   const [query, setQuery] = useState('');
   const [theme, setTheme] = useState('');
+  const [ageBand, setAgeBand] = useState('');
+  const [ageBandOptions, setAgeBandOptions] = useState<string[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [passages, setPassages] = useState<Passage[] | null>(null);
   const [passageId, setPassageId] = useState('');
@@ -81,14 +95,21 @@ export function InterviewsScreen({
   const [exportOpen, setExportOpen] = useState(false);
   const [citing, setCiting] = useState(false);
 
-  const load = (nextTheme = theme) => {
-    const search = nextTheme ? `?theme=${encodeURIComponent(nextTheme)}` : '';
+  const load = (nextTheme = theme, nextAge = ageBand) => {
+    const params = new URLSearchParams();
+    if (nextTheme) params.set('theme', nextTheme);
+    if (nextAge) {
+      params.set('segment', 'Age band');
+      params.set('value', nextAge);
+    }
+    const search = params.toString() ? `?${params.toString()}` : '';
     void flowJson<{
       interviews?: InterviewRow[];
       themes?: string[];
       count_label?: string;
       interview_count?: number;
       y?: number;
+      segment_values?: { 'Age band'?: string[] };
     }>(`/api/projects/${projectId}/interviews${search}`)
       .then(page => {
         const interviews = page.interviews || [];
@@ -102,6 +123,8 @@ export function InterviewsScreen({
               ? page.interview_count
               : interviews.length
         );
+        const ages = page.segment_values?.['Age band'] || [];
+        if (ages.length) setAgeBandOptions(ages);
         setSelectedId(current =>
           interviews.some(row => row.id === current) ? current : interviews[0]?.id || ''
         );
@@ -113,10 +136,10 @@ export function InterviewsScreen({
   };
 
   useEffect(() => {
-    load(theme);
-    // Reload when the theme filter changes. load closes over projectId.
+    load(theme, ageBand);
+    // Reload when theme or Age band filter changes. load closes over projectId.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, theme]);
+  }, [projectId, theme, ageBand]);
 
   const selected = (rows || []).find(row => row.id === selectedId);
 
@@ -337,6 +360,12 @@ export function InterviewsScreen({
             ]}
           />
         ) : null}
+        <ChoiceSelect
+          aria-label="Age band"
+          value={ageBand}
+          onValueChange={setAgeBand}
+          options={interviewsAgeBandOptions(ageBandOptions)}
+        />
       </aside>
       <div className="interviews-main">
         <div className="interviews-toolbar">

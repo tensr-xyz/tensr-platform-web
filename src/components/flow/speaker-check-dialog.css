@@ -113,6 +113,30 @@
   color: var(--accent, #1e6b58);
 }
 
+.speaker-check-survey-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.speaker-check-survey-btn.action {
+  color: var(--accent, #1e6b58);
+}
+
+.speaker-check-survey-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.speaker-check-age {
+  width: 100%;
+}
+
 .speaker-check-talk {
   text-align: right;
   color: var(--muted, #6a6b66);

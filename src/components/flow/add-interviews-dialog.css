@@ -102,7 +102,13 @@
 }
 
 .add-interviews-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  font: inherit;
   color: var(--accent, #1e6b58);
+  cursor: pointer;
 }
 
 .add-interviews-status-cell {

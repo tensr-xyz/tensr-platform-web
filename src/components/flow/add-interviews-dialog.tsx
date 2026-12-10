@@ -17,11 +17,36 @@ export type InterviewUploadRow = {
   status?: string;
   status_label?: string;
   language?: string;
-  speakers?: Array<{ name?: string; role?: string; flag?: string }>;
+  speakers?: Array<{
+    name?: string;
+    role?: string;
+    flag?: string;
+    survey_label?: string;
+    match_method?: string;
+    respondent_id?: string | number;
+    segments?: Record<string, string>;
+  }>;
   passage_count?: number;
   quotable_turn_count?: number;
+  survey_summary?: string;
+  segments_summary?: string;
+  matched_count?: number;
+  hand_set_count?: number;
   error?: string;
 };
+
+export function interviewSurveyCell(row: InterviewUploadRow): { primary: string; action: string } {
+  if (row.error) return { primary: '—', action: '' };
+  if (row.survey_summary && row.survey_summary !== 'Not matched') {
+    return { primary: row.survey_summary, action: 'Edit link →' };
+  }
+  return { primary: 'Not matched', action: 'Pick respondents →' };
+}
+
+export function interviewSegmentsCell(row: InterviewUploadRow): string {
+  if (row.error) return '—';
+  return row.segments_summary || 'Add segments';
+}
 
 const ACCEPT =
   '.docx,.txt,.vtt,.srt,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -123,6 +148,10 @@ export function AddInterviewsDialog({
           speakers: interview.speakers,
           passage_count: interview.passage_count,
           quotable_turn_count: interview.quotable_turn_count,
+          survey_summary: interview.survey_summary,
+          segments_summary: interview.segments_summary,
+          matched_count: interview.matched_count,
+          hand_set_count: interview.hand_set_count,
         });
       } catch (err) {
         nextRows.push({
@@ -215,11 +244,32 @@ export function AddInterviewsDialog({
                       </span>
                     </span>
                     <span role="cell">
-                      <span className="flow-muted">Not matched</span>
-                      <span className="add-interviews-link">Pick respondents →</span>
+                      <span className="flow-muted">{interviewSurveyCell(row).primary}</span>
+                      {!row.error ? (
+                        <button
+                          type="button"
+                          className="add-interviews-link"
+                          onClick={() =>
+                            setSpeakerCheck({
+                              id: row.id,
+                              filename: row.filename,
+                              speakers: row.speakers,
+                              speakers_found: row.speakers_found,
+                              status: row.status,
+                              status_label: row.status_label,
+                              language: row.language,
+                              passage_count: row.passage_count,
+                              survey_summary: row.survey_summary,
+                              segments_summary: row.segments_summary,
+                            })
+                          }
+                        >
+                          {interviewSurveyCell(row).action}
+                        </button>
+                      ) : null}
                     </span>
                     <span role="cell" className="flow-muted">
-                      Add segments
+                      {interviewSegmentsCell(row)}
                     </span>
                     <span role="cell" className="add-interviews-status-cell">
                       {row.status === 'check_speakers' && !row.error ? (
@@ -236,6 +286,8 @@ export function AddInterviewsDialog({
                               status_label: row.status_label,
                               language: row.language,
                               passage_count: row.passage_count,
+                              survey_summary: row.survey_summary,
+                              segments_summary: row.segments_summary,
                             })
                           }
                         >
@@ -339,6 +391,8 @@ export function AddInterviewsDialog({
                     speakers_found: saved.speakers_found,
                     status: saved.status,
                     status_label: saved.status_label,
+                    survey_summary: saved.survey_summary,
+                    segments_summary: saved.segments_summary,
                   }
                 : row
             )
