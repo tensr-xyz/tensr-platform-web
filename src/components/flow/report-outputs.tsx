@@ -115,10 +115,8 @@ export function ReportOutputs({
       : 'Could not load saved analyses'
     : '';
 
-  const detailTables = useMemo(
-    () => (detail ? resultViewFromToolResults([detail]).tables : []),
-    [detail]
-  );
+  const detailView = useMemo(() => (detail ? resultViewFromToolResults([detail]) : null), [detail]);
+  const detailTables = detailView?.tables ?? [];
 
   useEffect(() => {
     if (!refreshKey) return;
@@ -476,11 +474,26 @@ export function ReportOutputs({
                 {detailPhase === 'loading' ? <Skeleton className="outputs-skeleton" /> : null}
                 {detailPhase === 'error' ? <p className="flow-error">{exportError}</p> : null}
                 {detailPhase === 'ready' && detailTables.length ? (
-                  <AnalysisResult lead={summary} tables={detailTables} />
+                  <AnalysisResult
+                    lead={summary}
+                    tables={detailTables}
+                    projectId={projectId}
+                    outputStyle={outputStyle}
+                    metrics={detailView?.metrics}
+                    writeUp={detailView?.writeUp}
+                    runId={selectedId}
+                    datasetId={
+                      selected?.datasetId ||
+                      (detail && typeof detail.dataset_id === 'string'
+                        ? detail.dataset_id
+                        : undefined)
+                    }
+                  />
                 ) : summary ? (
                   <p className="outputs-summary">{summary}</p>
                 ) : null}
-                {metrics.length ? (
+                {/* Raw Key stat is only a fallback when the styled write-up cannot run (no tables). */}
+                {detailPhase === 'ready' && !detailTables.length && metrics.length ? (
                   <div className="outputs-block">
                     <span className="outputs-label">Key stat</span>
                     {metrics.slice(0, 3).map(metric => (

@@ -1,3 +1,20 @@
+/* TEN-251 C5: per-result decimals on the card (portal z above dialogs via ChoiceSelect). */
+.analysis-decimals {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0.75rem;
+  font-size: 0.8125rem;
+  color: var(--flow-muted, #6a6b66);
+}
+.analysis-decimals-label {
+  flex: 0 0 auto;
+}
+.analysis-decimals-select {
+  width: 11rem;
+  max-width: 100%;
+}
+
 /* TEN-174 C9: R script and Python side by side on a crosstab card. */
 .analysis-scripts {
   display: flex;

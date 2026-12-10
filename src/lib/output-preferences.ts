@@ -1,12 +1,15 @@
 import {
   DEFAULT_OUTPUT_STYLE,
   getOutputStyle,
+  OUTPUT_STYLES,
   resolveOutputStyleId,
   type OutputStyleId,
 } from '@/lib/output-styles';
 
 const STORAGE_KEY = 'tensr.outputPreferences';
 const STYLE_KEY = 'tensr.outputStyle';
+/** Per-result decimal overrides (run id → places or null for style default). TEN-251 C5. */
+const RESULT_DECIMALS_KEY = 'tensr.resultDecimals';
 
 export type OutputPreferences = {
   apaFormat: boolean;
@@ -54,6 +57,21 @@ export function resolvedDecimalPlaces(
     return Math.max(0, Math.min(6, Math.round(prefs.decimalPlaces)));
   }
   return getOutputStyle(style).defaultDecimals;
+}
+
+/** Decimal places control: style default first, then 0–4 overrides (setup, card, export). */
+export function decimalPlaceOptions(styleId: OutputStyleId): { value: string; label: string }[] {
+  const style = OUTPUT_STYLES[styleId] ?? OUTPUT_STYLES[DEFAULT_OUTPUT_STYLE];
+  return [
+    {
+      value: '',
+      label: `${style.label} default (${style.defaultDecimals})`,
+    },
+    ...[0, 1, 2, 3, 4].map(places => ({
+      value: String(places),
+      label: String(places),
+    })),
+  ];
 }
 
 export const OUTPUT_PREFERENCES_EVENT = 'tensr-output-preferences';
@@ -172,4 +190,40 @@ export function adoptProjectOutputStyle(projectId: string, serverStyle: unknown)
 export function projectIdFromLocation(): string | null {
   if (typeof window === 'undefined') return null;
   return window.location.pathname.match(/\/flow\/p\/([^/]+)/)?.[1] ?? null;
+}
+
+type StoredResultDecimals = Record<string, number | null>;
+
+function readResultDecimals(): StoredResultDecimals {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(RESULT_DECIMALS_KEY);
+    return raw ? (JSON.parse(raw) as StoredResultDecimals) : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Decimal places saved for one result. `null` means follow the style; `undefined` means
+ * nothing was saved for this run yet.
+ */
+export function loadResultDecimals(runId?: string | null): number | null | undefined {
+  if (!runId || typeof window === 'undefined') return undefined;
+  const stored = readResultDecimals();
+  if (!Object.prototype.hasOwnProperty.call(stored, runId)) return undefined;
+  const value = stored[runId];
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return Math.max(0, Math.min(6, Math.round(value)));
+  }
+  return null;
+}
+
+/** Remember the decimals chosen on a card or in the export dialog for that result. */
+export function saveResultDecimals(runId: string | null | undefined, places: number | null): void {
+  if (!runId || typeof window === 'undefined') return;
+  const stored = readResultDecimals();
+  stored[runId] = typeof places === 'number' ? Math.max(0, Math.min(6, Math.round(places))) : null;
+  window.localStorage.setItem(RESULT_DECIMALS_KEY, JSON.stringify(stored));
+  window.dispatchEvent(new Event(OUTPUT_PREFERENCES_EVENT));
 }

@@ -91,6 +91,23 @@ describe('pipelineExportPayload', () => {
     const body = JSON.parse(pipelineExportPayload({ runIds: ['run-1'] }));
     expect(body.project_id).toBe('');
   });
+
+  it.each([0, 1, 3])(
+    'sends decimals=%i so Word matches the preview override (TEN-251:C4/C5)',
+    places => {
+      const body = JSON.parse(
+        pipelineExportPayload({ runIds: ['run-1'], style: 'apa7', decimals: places })
+      );
+      expect(body.decimals).toBe(places);
+    }
+  );
+
+  it('omits decimals when following the style default', () => {
+    const body = JSON.parse(
+      pipelineExportPayload({ runIds: ['run-1'], style: 'spss', decimals: null })
+    );
+    expect(body).not.toHaveProperty('decimals');
+  });
 });
 
 describe('deckBatchPayload', () => {

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { AnalysisResult, quoteColumnFit } from './analysis-result';
 
 jest.mock('next/navigation', () => ({
@@ -250,6 +250,64 @@ describe('a result prints in the chosen academic style (TEN-251)', () => {
     expect(screen.getByRole('cell', { name: '0.006' })).toBeTruthy();
     window.localStorage.clear();
   });
+
+  it.each([
+    ['run-north', '1'],
+    ['run-south', '0'],
+    ['run-west', '3'],
+  ])(
+    'card decimals control persists for %s across remount (override %s)',
+    async (runId, places) => {
+      Element.prototype.hasPointerCapture = () => false;
+      Element.prototype.setPointerCapture = () => undefined;
+      Element.prototype.releasePointerCapture = () => undefined;
+      Element.prototype.scrollIntoView = () => undefined;
+      const view = render(
+        <AnalysisResult
+          runId={runId}
+          outputStyle="apa7"
+          metrics={association}
+          tables={crosstab(
+            ['Group', 'n', 'Mean', 'p-value'],
+            [
+              ['North', '120', '12.345', '0.006'],
+              ['South', '360', '10.987', '0.006'],
+            ]
+          )}
+        />
+      );
+      const trigger = screen.getByRole('combobox', { name: 'Decimal places' });
+      await act(async () => {
+        fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' });
+        fireEvent.click(trigger);
+      });
+      await act(async () => {
+        fireEvent.click(await screen.findByRole('option', { name: places }));
+      });
+      expect(screen.getByRole('combobox', { name: 'Decimal places' })).toHaveTextContent(places);
+      // Mean cells re-round; p stays three places in APA (.006).
+      expect(screen.getAllByRole('cell', { name: '.006' }).length).toBeGreaterThan(0);
+      view.unmount();
+      render(
+        <AnalysisResult
+          runId={runId}
+          outputStyle="apa7"
+          metrics={association}
+          tables={crosstab(
+            ['Group', 'n', 'Mean', 'p-value'],
+            [
+              ['North', '120', '12.345', '0.006'],
+              ['South', '360', '10.987', '0.006'],
+            ]
+          )}
+        />
+      );
+      expect(screen.getByRole('combobox', { name: 'Decimal places' })).toHaveTextContent(places);
+      expect(JSON.parse(window.localStorage.getItem('tensr.resultDecimals') || '{}')[runId]).toBe(
+        Number(places)
+      );
+    }
+  );
 });
 
 describe('an R check that printed different figures holds the figures back (TEN-192)', () => {
