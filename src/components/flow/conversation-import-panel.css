@@ -1,0 +1,153 @@
+/* L8 · Conversation import — sheet cards inside Add interviews. */
+
+.conversation-import-panel {
+  margin: 12px 24px 8px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border: 1px solid var(--line, #e7e6e1);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.conversation-import-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+}
+
+.conversation-import-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--ink, #1b1c1a);
+}
+
+.conversation-import-lede {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted, #6a6b66);
+  text-align: right;
+}
+
+.conversation-import-sheets {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.conversation-import-sheet {
+  flex: 1 1 200px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line, #e7e6e1);
+  border-radius: 8px;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+
+.conversation-import-sheet:disabled {
+  cursor: default;
+  opacity: 0.85;
+}
+
+.conversation-import-sheet.is-selected {
+  border-color: var(--accent, #1e6b58);
+  background: var(--accent-soft, #e8f1ed);
+}
+
+.conversation-import-sheet-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.conversation-import-sheet-name {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--ink, #1b1c1a);
+}
+
+.conversation-import-sheet-status {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--accent, #1e6b58);
+  flex-shrink: 0;
+}
+
+.conversation-import-sheet-status.warn {
+  color: var(--warn, #a15c12);
+}
+
+.conversation-import-sheet-status.muted {
+  color: var(--muted, #6a6b66);
+}
+
+.conversation-import-sheet-map {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted, #6a6b66);
+}
+
+.conversation-import-foot {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+}
+
+.conversation-import-also,
+.conversation-import-preview {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.conversation-import-also strong,
+.conversation-import-preview strong {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--ink, #1b1c1a);
+}
+
+.conversation-import-also-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.conversation-import-also-row span:last-child {
+  color: var(--muted, #6a6b66);
+  flex-shrink: 0;
+}
+
+.conversation-import-preview-line {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted, #6a6b66);
+}
+
+.conversation-import-preview-line.is-answer {
+  color: var(--ink, #1b1c1a);
+}
+
+.conversation-import-actions {
+  display: flex;
+  align-items: flex-end;
+  flex-shrink: 0;
+}

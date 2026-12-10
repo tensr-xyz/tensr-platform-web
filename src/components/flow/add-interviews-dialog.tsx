@@ -5,6 +5,12 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { flowFetch } from '@/lib/flow-api';
 import {
+  ConversationImportPanel,
+  isConversationExportName,
+  readyConversationSheets,
+  type ConversationPreview,
+} from '@/components/flow/conversation-import-panel';
+import {
   SpeakerCheckDialog,
   type SpeakerCheckInterview,
 } from '@/components/flow/speaker-check-dialog';
@@ -55,7 +61,7 @@ export function interviewSegmentsCell(row: InterviewUploadRow): string {
 }
 
 const ACCEPT =
-  '.docx,.txt,.vtt,.srt,.mp3,.wav,.m4a,.aac,.flac,.ogg,.mp4,.mov,.webm,.mkv,.avi,text/plain,audio/*,video/*,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  '.docx,.txt,.vtt,.srt,.xlsx,.xlsm,.xls,.csv,.tsv,.mp3,.wav,.m4a,.aac,.flac,.ogg,.mp4,.mov,.webm,.mkv,.avi,text/plain,text/csv,audio/*,video/*,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 export function isInterviewTranscriptName(name: string): boolean {
   const lower = name.toLowerCase();
@@ -72,8 +78,12 @@ export function isInterviewMediaName(name: string): boolean {
 }
 
 export function isInterviewUploadName(name: string): boolean {
-  return isInterviewTranscriptName(name) || isInterviewMediaName(name);
+  return (
+    isInterviewTranscriptName(name) || isInterviewMediaName(name) || isConversationExportName(name)
+  );
 }
+
+export { isConversationExportName };
 
 export function interviewRowStatusLabel(row: InterviewUploadRow): string {
   if (row.error) return 'Failed';
@@ -112,16 +122,117 @@ export function AddInterviewsDialog({
   const [codeFrames, setCodeFrames] = useState(true);
   const [redact, setRedact] = useState(true);
   const [speakerCheck, setSpeakerCheck] = useState<SpeakerCheckInterview | null>(null);
+  const [conversationPreview, setConversationPreview] = useState<ConversationPreview | null>(null);
+  const [conversationFile, setConversationFile] = useState<File | null>(null);
+  const [selectedSheets, setSelectedSheets] = useState<Set<string>>(new Set());
 
   const reset = () => {
     setRows([]);
     setError(null);
     setBusy(false);
+    setConversationPreview(null);
+    setConversationFile(null);
+    setSelectedSheets(new Set());
   };
 
   const close = (next: boolean) => {
     if (!next) reset();
     onOpenChange(next);
+  };
+
+  const rowFromInterview = (
+    interview: InterviewUploadRow,
+    fallbackName: string
+  ): InterviewUploadRow => ({
+    id: String(interview.id || fallbackName),
+    filename: String(interview.filename || fallbackName),
+    speakers_found: interview.speakers_found,
+    status: interview.status,
+    status_label: interview.status_label,
+    language: interview.language,
+    speakers: interview.speakers,
+    passage_count: interview.passage_count,
+    quotable_turn_count: interview.quotable_turn_count,
+    survey_summary: interview.survey_summary,
+    segments_summary: interview.segments_summary,
+    matched_count: interview.matched_count,
+    hand_set_count: interview.hand_set_count,
+    label_style: interview.label_style,
+    label_style_label: interview.label_style_label,
+    read_status: interview.read_status,
+    read_status_tone: interview.read_status_tone,
+    counts_unreliable: interview.counts_unreliable,
+    media_kind: interview.media_kind,
+  });
+
+  const previewConversation = async (file: File) => {
+    const body = new FormData();
+    body.append('upload', file);
+    const response = await flowFetch(`/api/projects/${projectId}/interviews/conversation-preview`, {
+      method: 'POST',
+      body,
+    });
+    if (!response.ok) {
+      throw new Error((await response.text()) || 'Could not read conversation file');
+    }
+    const payload = (await response.json()) as { preview?: ConversationPreview };
+    const preview = payload.preview;
+    if (!preview) throw new Error('No conversation preview returned');
+    setConversationFile(file);
+    setConversationPreview(preview);
+    setSelectedSheets(new Set(readyConversationSheets(preview.sheets).map(sheet => sheet.name)));
+  };
+
+  const importConversation = async () => {
+    if (!conversationFile) return;
+    setBusy(true);
+    setError(null);
+    const body = new FormData();
+    body.append('upload', conversationFile);
+    if (selectedSheets.size) {
+      body.append('sheet_names', Array.from(selectedSheets).join(','));
+    }
+    try {
+      const response = await flowFetch(`/api/projects/${projectId}/interviews`, {
+        method: 'POST',
+        body,
+      });
+      if (!response.ok) {
+        throw new Error((await response.text()) || 'Import failed');
+      }
+      const payload = (await response.json()) as {
+        interviews?: InterviewUploadRow[];
+        conversation?: {
+          imported_count?: number;
+          skipped_count?: number;
+          filename?: string;
+        };
+      };
+      const interviews = payload.interviews || [];
+      const nextRows = interviews.map(interview =>
+        rowFromInterview(interview, conversationFile.name)
+      );
+      if (!nextRows.length) {
+        const skipped = Number(payload.conversation?.skipped_count || 0);
+        nextRows.push({
+          id: `skip-${conversationFile.name}`,
+          filename: conversationFile.name,
+          speakers_found: skipped ? `${skipped} already in project` : 'No new people',
+          status: 'ready',
+          status_label: skipped ? 'Skipped (already imported)' : 'Nothing to import',
+          label_style_label: 'Conversation spreadsheet',
+          read_status: 're-import adds only new people',
+        });
+      }
+      setRows(current => [...current, ...nextRows]);
+      setConversationPreview(null);
+      setConversationFile(null);
+      setSelectedSheets(new Set());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Import failed');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const uploadFiles = async (files: FileList | File[]) => {
@@ -136,8 +247,20 @@ export function AddInterviewsDialog({
           id: `err-${file.name}`,
           filename: file.name,
           error:
-            'Use .docx, .txt, .vtt, .srt (Otter/Rev included), or common audio/video (audio ≤5 GB, video ≤8 GB).',
+            'Use .docx, .txt, .vtt, .srt, conversation .xlsx/.csv, or common audio/video (audio ≤5 GB, video ≤8 GB).',
         });
+        continue;
+      }
+      if (isConversationExportName(file.name)) {
+        try {
+          await previewConversation(file);
+        } catch (err) {
+          nextRows.push({
+            id: `err-${file.name}-${nextRows.length}`,
+            filename: file.name,
+            error: err instanceof Error ? err.message : 'Could not read conversation file',
+          });
+        }
         continue;
       }
       const body = new FormData();
@@ -150,30 +273,19 @@ export function AddInterviewsDialog({
         if (!response.ok) {
           throw new Error((await response.text()) || 'Upload failed');
         }
-        const payload = (await response.json()) as { interview?: InterviewUploadRow };
+        const payload = (await response.json()) as {
+          interview?: InterviewUploadRow;
+          interviews?: InterviewUploadRow[];
+        };
+        if (payload.interviews?.length) {
+          for (const interview of payload.interviews) {
+            nextRows.push(rowFromInterview(interview, file.name));
+          }
+          continue;
+        }
         const interview = payload.interview;
         if (!interview) throw new Error('No interview returned');
-        nextRows.push({
-          id: String(interview.id || file.name),
-          filename: String(interview.filename || file.name),
-          speakers_found: interview.speakers_found,
-          status: interview.status,
-          status_label: interview.status_label,
-          language: interview.language,
-          speakers: interview.speakers,
-          passage_count: interview.passage_count,
-          quotable_turn_count: interview.quotable_turn_count,
-          survey_summary: interview.survey_summary,
-          segments_summary: interview.segments_summary,
-          matched_count: interview.matched_count,
-          hand_set_count: interview.hand_set_count,
-          label_style: interview.label_style,
-          label_style_label: interview.label_style_label,
-          read_status: interview.read_status,
-          read_status_tone: interview.read_status_tone,
-          counts_unreliable: interview.counts_unreliable,
-          media_kind: interview.media_kind,
-        });
+        nextRows.push(rowFromInterview(interview, file.name));
       } catch (err) {
         nextRows.push({
           id: `err-${file.name}-${nextRows.length}`,
@@ -206,7 +318,8 @@ export function AddInterviewsDialog({
             <div>
               <strong>Drop files or choose from your computer</strong>
               <p className="flow-muted">
-                .docx .txt .vtt .srt · audio ≤5 GB · video ≤8 GB · Otter and Rev exports
+                .docx .txt .vtt .srt · conversation .xlsx/.csv · audio ≤5 GB · video ≤8 GB · Otter
+                and Rev
               </p>
             </div>
             <Button
@@ -231,6 +344,25 @@ export function AddInterviewsDialog({
               }}
             />
           </div>
+
+          {conversationPreview ? (
+            <ConversationImportPanel
+              preview={conversationPreview}
+              selected={selectedSheets}
+              busy={busy}
+              onToggleSheet={name => {
+                setSelectedSheets(current => {
+                  const next = new Set(current);
+                  if (next.has(name)) next.delete(name);
+                  else next.add(name);
+                  return next;
+                });
+              }}
+              onImport={() => {
+                void importConversation();
+              }}
+            />
+          ) : null}
 
           {rows.length ? (
             <div className="add-interviews-table" role="table" aria-label="Interview upload status">

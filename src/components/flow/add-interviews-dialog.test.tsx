@@ -41,7 +41,16 @@ describe('AddInterviewsDialog helpers (TEN-301 C2)', () => {
     ['sheet.csv', false],
   ])('media name %s → %s', (name, expected) => {
     expect(isInterviewMediaName(name)).toBe(expected);
-    expect(isInterviewUploadName(name)).toBe(expected || isInterviewTranscriptName(name));
+  });
+
+  it.each([
+    ['notes.txt', true],
+    ['take.mp3', true],
+    ['wave.xlsx', true],
+    ['remesh.csv', true],
+    ['photo.png', false],
+  ])('upload name %s → %s', (name, expected) => {
+    expect(isInterviewUploadName(name)).toBe(expected);
   });
 
   it.each([
@@ -205,14 +214,104 @@ describe('AddInterviewsDialog (TEN-301 C2 Q1 table)', () => {
     expect(screen.getByDisplayValue('Speaker 4')).toBeInTheDocument();
   });
 
-  it('rejects a non-transcript without calling the API', async () => {
+  it('rejects a non-interview file without calling the API', async () => {
     render(<AddInterviewsDialog projectId="proj-1" open onOpenChange={() => undefined} />);
     fireEvent.change(screen.getByLabelText('Choose interview files'), {
-      target: { files: [new File(['x'], 'notes.csv', { type: 'text/csv' })] },
+      target: { files: [new File(['x'], 'photo.png', { type: 'image/png' })] },
     });
     await waitFor(() => {
       expect(screen.getByText('Failed')).toBeInTheDocument();
     });
     expect(flowFetch).not.toHaveBeenCalled();
+  });
+
+  it('previews a conversation workbook then imports selected sheets (L8 / C74)', async () => {
+    flowFetch.mockImplementation(async (url: string) => {
+      if (String(url).includes('conversation-preview')) {
+        return {
+          ok: true,
+          json: async () => ({
+            preview: {
+              filename: 'conversation.xlsx',
+              sheets: [
+                {
+                  name: 'Respondents',
+                  ready: true,
+                  status: '✓ ready',
+                  mapping: 'Respondent ID → ID',
+                },
+                {
+                  name: 'Responses',
+                  ready: true,
+                  status: '✓ ready',
+                  mapping: 'Respondent ID · Question · Answer',
+                },
+              ],
+              preview: {
+                respondent_id: 'P-1',
+                lines: ['Moderator 1 · Opening?', 'P-1 1 · First answer.'],
+              },
+            },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          conversation: { imported_count: 1, skipped_count: 0 },
+          interviews: [
+            {
+              id: 'iv-c',
+              filename: 'Casey.conversation',
+              speakers_found: 'Moderator · Casey',
+              status: 'ready',
+              status_label: 'Ready',
+              speakers: [
+                { name: 'Moderator', role: 'interviewer' },
+                {
+                  name: 'Casey',
+                  role: 'participant',
+                  respondent_id: 'P-1',
+                  segments: { 'Age band': '18-34' },
+                },
+              ],
+              passage_count: 2,
+              segments_summary: '18-34',
+              label_style_label: 'Conversation spreadsheet',
+            },
+          ],
+        }),
+      };
+    });
+
+    render(<AddInterviewsDialog projectId="proj-1" open onOpenChange={() => undefined} />);
+    fireEvent.change(screen.getByLabelText('Choose interview files'), {
+      target: {
+        files: [
+          new File(['x'], 'conversation.xlsx', {
+            type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          }),
+        ],
+      },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText(/Conversation data · conversation.xlsx/i)).toBeInTheDocument();
+    });
+    expect(screen.getByText(/Remesh CSV · poll answers become segments/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Import 2 sheets/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Moderator · Casey')).toBeInTheDocument();
+      expect(screen.getByText('Ready')).toBeInTheDocument();
+    });
+    expect(flowFetch).toHaveBeenCalledWith(
+      '/api/projects/proj-1/interviews/conversation-preview',
+      expect.objectContaining({ method: 'POST' })
+    );
+    expect(flowFetch).toHaveBeenCalledWith(
+      '/api/projects/proj-1/interviews',
+      expect.objectContaining({ method: 'POST' })
+    );
   });
 });
