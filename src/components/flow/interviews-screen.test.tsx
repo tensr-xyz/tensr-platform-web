@@ -131,4 +131,51 @@ describe('InterviewsScreen Age band filter (TEN-301 C4)', () => {
       ).toBe(true)
     );
   });
+
+  it('opens Participants and segments (TEN-301 C31 / J3)', async () => {
+    flowJson.mockImplementation(async (path: string) => {
+      if (String(path).includes('interview-participants')) {
+        return {
+          summary: '2 speakers · 2 files · only confirmed speakers are analysed',
+          speaker_count: 2,
+          file_count: 2,
+          participants: [
+            {
+              person_id: 'p1',
+              name: 'Ava',
+              role: 'participant',
+              role_label: 'Participant',
+              confirmed: true,
+              confirmation_status: 'Confirmed',
+              files_label: 'P01',
+              voices: [{ interview_id: 'iv-young', speaker_id: 'v1' }],
+            },
+          ],
+        };
+      }
+      return {
+        interviews: [
+          {
+            id: 'iv-young',
+            filename: 'young.txt',
+            passage_count: 2,
+            passages_index: [],
+          },
+        ],
+        themes: [],
+        count_label: '1 of 1 interviews',
+        segment_values: { 'Age band': [] },
+      };
+    });
+
+    render(<InterviewsScreen projectId="proj-1" />);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Participants and segments' })).toBeInTheDocument()
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Participants and segments' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Participants and segments' })
+    ).toBeInTheDocument();
+    expect(await screen.findByText('Ava')).toBeInTheDocument();
+  });
 });

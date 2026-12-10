@@ -14,6 +14,7 @@ import { FrameVersionsPanel } from '@/components/flow/frame-versions-panel';
 import { InterviewGridsScreen } from '@/components/flow/interview-grids-screen';
 import { InterviewContentReportScreen } from '@/components/flow/interview-content-report-screen';
 import { InterviewExportDialog } from '@/components/flow/interview-export-dialog';
+import { ParticipantsSegmentsScreen } from '@/components/flow/participants-segments-screen';
 import './interviews-coding-audit.css';
 
 type PassageIndex = {
@@ -94,6 +95,7 @@ export function InterviewsScreen({
   const [uploading, setUploading] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [citing, setCiting] = useState(false);
+  const [view, setView] = useState<'interviews' | 'participants'>('interviews');
 
   const load = (nextTheme = theme, nextAge = ageBand) => {
     const params = new URLSearchParams();
@@ -247,6 +249,18 @@ export function InterviewsScreen({
       .catch(err => setError(err instanceof Error ? err.message : 'The code did not save.'));
   };
 
+  if (view === 'participants') {
+    return (
+      <section className="interviews-page">
+        <ParticipantsSegmentsScreen
+          projectId={projectId}
+          interviewCount={(rows || []).length}
+          onBackToInterviews={() => setView('interviews')}
+        />
+      </section>
+    );
+  }
+
   if (rows === null) {
     return (
       <section className="interviews-page">
@@ -285,6 +299,9 @@ export function InterviewsScreen({
           <span className="flow-muted">Depth interviews</span>
           <span className="flow-muted">{rows.length}</span>
         </div>
+        <Button className="interviews-chip" type="button" onClick={() => setView('participants')}>
+          Participants and segments
+        </Button>
         {filtered.length ? (
           filtered.map((row, index) => (
             <Button
