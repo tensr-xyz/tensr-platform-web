@@ -1,0 +1,295 @@
+'use client';
+
+import { useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { flowFetch } from '@/lib/flow-api';
+import './add-interviews-dialog.css';
+
+export type InterviewUploadRow = {
+  id: string;
+  filename: string;
+  speakers_found?: string;
+  status?: string;
+  status_label?: string;
+  language?: string;
+  speakers?: Array<{ name?: string; role?: string; flag?: string }>;
+  passage_count?: number;
+  quotable_turn_count?: number;
+  error?: string;
+};
+
+const ACCEPT =
+  '.docx,.txt,.vtt,.srt,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+export function isInterviewTranscriptName(name: string): boolean {
+  const lower = name.toLowerCase();
+  return (
+    lower.endsWith('.txt') ||
+    lower.endsWith('.vtt') ||
+    lower.endsWith('.srt') ||
+    lower.endsWith('.docx')
+  );
+}
+
+export function interviewRowStatusLabel(row: InterviewUploadRow): string {
+  if (row.error) return 'Failed';
+  if (row.status_label) return row.status_label;
+  if (row.status === 'check_speakers') return 'Check speakers';
+  if (row.status === 'ready') return 'Ready';
+  return 'Uploading…';
+}
+
+export function interviewFooterSummary(rows: InterviewUploadRow[]): string {
+  const ok = rows.filter(row => !row.error);
+  const matchedHint = ok.filter(row => row.status === 'ready').length;
+  const check = ok.filter(row => row.status === 'check_speakers').length;
+  const parts = [`${rows.length} file${rows.length === 1 ? '' : 's'}`];
+  if (matchedHint) parts.push(`${matchedHint} ready`);
+  if (check) parts.push(`${check} need${check === 1 ? 's' : ''} a speaker check`);
+  return parts.join(' · ');
+}
+
+/** Paper Q1 · Sources · Add interviews — upload table with speakers found + status. */
+export function AddInterviewsDialog({
+  projectId,
+  open,
+  onOpenChange,
+  onAdded,
+}: {
+  projectId: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onAdded?: () => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [rows, setRows] = useState<InterviewUploadRow[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [codeFrames, setCodeFrames] = useState(true);
+  const [redact, setRedact] = useState(true);
+
+  const reset = () => {
+    setRows([]);
+    setError(null);
+    setBusy(false);
+  };
+
+  const close = (next: boolean) => {
+    if (!next) reset();
+    onOpenChange(next);
+  };
+
+  const uploadFiles = async (files: FileList | File[]) => {
+    const list = Array.from(files);
+    if (!list.length) return;
+    setBusy(true);
+    setError(null);
+    const nextRows: InterviewUploadRow[] = [];
+    for (const file of list) {
+      if (!isInterviewTranscriptName(file.name)) {
+        nextRows.push({
+          id: `err-${file.name}`,
+          filename: file.name,
+          error: 'Use .docx, .txt, .vtt or .srt (Otter and Rev exports included).',
+        });
+        continue;
+      }
+      const body = new FormData();
+      body.append('upload', file);
+      try {
+        const response = await flowFetch(`/api/projects/${projectId}/interviews`, {
+          method: 'POST',
+          body,
+        });
+        if (!response.ok) {
+          throw new Error((await response.text()) || 'Upload failed');
+        }
+        const payload = (await response.json()) as { interview?: InterviewUploadRow };
+        const interview = payload.interview;
+        if (!interview) throw new Error('No interview returned');
+        nextRows.push({
+          id: String(interview.id || file.name),
+          filename: String(interview.filename || file.name),
+          speakers_found: interview.speakers_found,
+          status: interview.status,
+          status_label: interview.status_label,
+          language: interview.language,
+          speakers: interview.speakers,
+          passage_count: interview.passage_count,
+          quotable_turn_count: interview.quotable_turn_count,
+        });
+      } catch (err) {
+        nextRows.push({
+          id: `err-${file.name}-${nextRows.length}`,
+          filename: file.name,
+          error: err instanceof Error ? err.message : 'Upload failed',
+        });
+      }
+    }
+    setRows(current => [...current, ...nextRows]);
+    setBusy(false);
+  };
+
+  const readyCount = rows.filter(row => !row.error).length;
+
+  return (
+    <Dialog open={open} onOpenChange={close}>
+      <DialogContent className="add-interviews-dialog" aria-describedby="add-interviews-copy">
+        <div className="add-interviews-head">
+          <div>
+            <DialogTitle className="add-interviews-title">Add interviews</DialogTitle>
+            <DialogDescription id="add-interviews-copy" className="add-interviews-lede">
+              Transcripts, recordings or a platform export. Each person becomes a participant you
+              can count, filter and link to the survey.
+            </DialogDescription>
+          </div>
+        </div>
+
+        <div className="add-interviews-drop">
+          <div>
+            <strong>Drop files or choose from your computer</strong>
+            <p className="flow-muted">
+              .docx .txt .vtt .srt · audio and video (transcribed later) · Otter and Rev exports
+            </p>
+          </div>
+          <Button
+            type="button"
+            className="flow-btn"
+            disabled={busy}
+            onClick={() => input.current?.click()}
+          >
+            Choose files
+          </Button>
+          <input
+            ref={input}
+            className="add-interviews-file"
+            type="file"
+            multiple
+            accept={ACCEPT}
+            aria-label="Choose interview files"
+            onChange={event => {
+              const files = event.target.files;
+              event.target.value = '';
+              if (files) void uploadFiles(files);
+            }}
+          />
+        </div>
+
+        {rows.length ? (
+          <div className="add-interviews-table" role="table" aria-label="Interview upload status">
+            <div className="add-interviews-table-head" role="row">
+              <span role="columnheader">File</span>
+              <span role="columnheader">Speakers found</span>
+              <span role="columnheader">Matched survey respondent</span>
+              <span role="columnheader">Segments</span>
+              <span role="columnheader">Status</span>
+            </div>
+            {rows.map(row => {
+              const unnamed = (row.speakers || []).find(speaker => speaker.flag === 'unnamed');
+              const turns = row.passage_count
+                ? `${row.speakers?.length || 0} speakers, ${row.passage_count} turns`
+                : null;
+              return (
+                <div key={row.id} className="add-interviews-table-row" role="row">
+                  <span role="cell">
+                    <strong>{row.filename}</strong>
+                    <span className="flow-muted">
+                      {row.language === 'fr'
+                        ? 'French'
+                        : row.language === 'en'
+                          ? 'English'
+                          : '\u00a0'}
+                    </span>
+                  </span>
+                  <span role="cell">
+                    <strong>{row.speakers_found || (row.error ? '—' : '…')}</strong>
+                    <span className={unnamed ? 'add-interviews-warn' : 'flow-muted'}>
+                      {unnamed ? `${unnamed.name} unnamed` : turns}
+                    </span>
+                  </span>
+                  <span role="cell">
+                    <span className="flow-muted">Not matched</span>
+                    <span className="add-interviews-link">Pick respondents →</span>
+                  </span>
+                  <span role="cell" className="flow-muted">
+                    Add segments
+                  </span>
+                  <span role="cell" className="add-interviews-status-cell">
+                    <span
+                      className={
+                        row.status === 'check_speakers' || row.error
+                          ? 'add-interviews-badge warn'
+                          : 'add-interviews-badge ready'
+                      }
+                    >
+                      {interviewRowStatusLabel(row)}
+                    </span>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
+
+        <div className="add-interviews-options">
+          <label className="add-interviews-option">
+            <span>
+              <strong>Code with the project&apos;s frames</strong>
+              <span className="flow-muted">
+                Discussion guide sections. Passages become codes you can count.
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              checked={codeFrames}
+              onChange={event => setCodeFrames(event.target.checked)}
+              aria-label="Code with the project's frames"
+            />
+          </label>
+          <label className="add-interviews-option">
+            <span>
+              <strong>Redact names and contact details</strong>
+              <span className="flow-muted">
+                Before anything is sent to the model. Interviewer turns are context only, never
+                quoted.
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              checked={redact}
+              onChange={event => setRedact(event.target.checked)}
+              aria-label="Redact names and contact details"
+            />
+          </label>
+        </div>
+
+        {error ? <p className="flow-error">{error}</p> : null}
+
+        <div className="add-interviews-foot">
+          <span className="flow-muted">
+            {rows.length ? interviewFooterSummary(rows) : 'Choose transcript files to begin.'}
+          </span>
+          <span className="add-interviews-actions">
+            <Button type="button" className="flow-btn" disabled={busy} onClick={() => close(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="sources-ink"
+              disabled={busy || !readyCount}
+              onClick={() => {
+                onAdded?.();
+                close(false);
+              }}
+            >
+              {readyCount
+                ? `Add ${readyCount} interview${readyCount === 1 ? '' : 's'}`
+                : 'Add interviews'}
+            </Button>
+          </span>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

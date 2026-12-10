@@ -1,0 +1,139 @@
+/**
+ * TEN-301 C2: Sources → Add interviews (Q1) shows speakers found + status.
+ * Drives the dialog component named by the criterion check line.
+ */
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  AddInterviewsDialog,
+  interviewFooterSummary,
+  interviewRowStatusLabel,
+  isInterviewTranscriptName,
+} from './add-interviews-dialog';
+
+const flowFetch = jest.fn();
+
+jest.mock('@/lib/flow-api', () => ({
+  flowFetch: (...args: unknown[]) => flowFetch(...args),
+}));
+
+describe('AddInterviewsDialog helpers (TEN-301 C2)', () => {
+  it.each([
+    ['notes.txt', true],
+    ['clip.vtt', true],
+    ['clip.srt', true],
+    ['rev.docx', true],
+    ['otter.TXT', true],
+    ['video.mp4', false],
+    ['sheet.csv', false],
+  ])('accepts transcript %s → %s', (name, expected) => {
+    expect(isInterviewTranscriptName(name)).toBe(expected);
+  });
+
+  it.each([
+    [{ status: 'ready', status_label: 'Ready' }, 'Ready'],
+    [{ status: 'check_speakers' }, 'Check speakers'],
+    [{ error: 'bad' }, 'Failed'],
+  ])('status label for %j', (row, label) => {
+    expect(interviewRowStatusLabel(row as never)).toBe(label);
+  });
+
+  it('summarises ready and speaker-check rows', () => {
+    expect(
+      interviewFooterSummary([
+        { id: '1', filename: 'a.txt', status: 'ready' },
+        { id: '2', filename: 'b.txt', status: 'check_speakers' },
+        { id: '3', filename: 'c.txt', status: 'ready' },
+      ])
+    ).toBe('3 files · 2 ready · 1 needs a speaker check');
+  });
+});
+
+describe('AddInterviewsDialog (TEN-301 C2 Q1 table)', () => {
+  beforeEach(() => {
+    flowFetch.mockReset();
+  });
+
+  it('uploads a transcript and shows speakers found + Ready status', async () => {
+    flowFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        interview: {
+          id: 'iv-1',
+          filename: 'pair.txt',
+          speakers_found: 'Interviewer · Sam Reed',
+          status: 'ready',
+          status_label: 'Ready',
+          language: 'en',
+          speakers: [
+            { name: 'Moderator', role: 'interviewer' },
+            { name: 'Sam Reed', role: 'participant' },
+          ],
+          passage_count: 2,
+        },
+      }),
+    });
+
+    render(<AddInterviewsDialog projectId="proj-1" open onOpenChange={() => undefined} />);
+
+    const input = screen.getByLabelText('Choose interview files');
+    const file = new File(['Moderator: Hi?\nSam Reed: Yes.\n'], 'pair.txt', {
+      type: 'text/plain',
+    });
+    fireEvent.change(input, { target: { files: [file] } });
+
+    await waitFor(() => {
+      expect(screen.getByText('Interviewer · Sam Reed')).toBeInTheDocument();
+      expect(screen.getByText('Ready')).toBeInTheDocument();
+    });
+    expect(flowFetch).toHaveBeenCalledWith(
+      '/api/projects/proj-1/interviews',
+      expect.objectContaining({ method: 'POST' })
+    );
+  });
+
+  it('shows Check speakers when an unnamed speaker is returned', async () => {
+    flowFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        interview: {
+          id: 'iv-2',
+          filename: 'group.txt',
+          speakers_found: 'Moderator + 2',
+          status: 'check_speakers',
+          status_label: 'Check speakers',
+          speakers: [
+            { name: 'Moderator', role: 'interviewer' },
+            { name: 'Speaker 4', role: 'participant', flag: 'unnamed' },
+            { name: 'Robin Hale', role: 'participant' },
+          ],
+          passage_count: 3,
+        },
+      }),
+    });
+
+    render(<AddInterviewsDialog projectId="proj-1" open onOpenChange={() => undefined} />);
+    const input = screen.getByLabelText('Choose interview files');
+    fireEvent.change(input, {
+      target: {
+        files: [new File(['x'], 'group.txt', { type: 'text/plain' })],
+      },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Moderator + 2')).toBeInTheDocument();
+      expect(screen.getByText('Check speakers')).toBeInTheDocument();
+      expect(screen.getByText('Speaker 4 unnamed')).toBeInTheDocument();
+    });
+  });
+
+  it('rejects a non-transcript without calling the API', async () => {
+    render(<AddInterviewsDialog projectId="proj-1" open onOpenChange={() => undefined} />);
+    fireEvent.change(screen.getByLabelText('Choose interview files'), {
+      target: { files: [new File(['x'], 'notes.csv', { type: 'text/csv' })] },
+    });
+    await waitFor(() => {
+      expect(screen.getByText('Failed')).toBeInTheDocument();
+    });
+    expect(flowFetch).not.toHaveBeenCalled();
+  });
+});

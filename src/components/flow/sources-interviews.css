@@ -1,0 +1,59 @@
+.sources-interviews-card {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 14px;
+  border: 1px solid var(--accent, #1e6b58);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.sources-interviews-mark {
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--accent-soft, #e8f1ed);
+  color: var(--accent, #1e6b58);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sources-interviews-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sources-interviews-open {
+  font-size: 13px;
+  color: var(--accent, #1e6b58);
+  text-decoration: none;
+}
+
+.sources-interviews-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-height: 72px;
+  padding: 14px 16px;
+  border: 1px solid var(--line, #e7e6e1);
+  border-radius: 10px;
+  background: #fff;
+  text-align: left;
+}
+
+.sources-interviews-tile strong {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink, #1b1c1a);
+}
+
+.sources-interviews-tile .flow-muted {
+  font-size: 12px;
+  line-height: 16px;
+}

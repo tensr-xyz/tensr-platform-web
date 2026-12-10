@@ -178,8 +178,13 @@ export function InterviewsScreen({
 
   const upload = (file: File) => {
     const name = file.name.toLowerCase();
-    if (!name.endsWith('.txt') && !name.endsWith('.vtt') && !name.endsWith('.docx')) {
-      setError('Upload a .txt, .vtt, or .docx transcript. Audio is coming soon.');
+    if (
+      !name.endsWith('.txt') &&
+      !name.endsWith('.vtt') &&
+      !name.endsWith('.srt') &&
+      !name.endsWith('.docx')
+    ) {
+      setError('Upload a .txt, .vtt, .srt, or .docx transcript. Audio is coming soon.');
       return;
     }
     const body = new FormData();
