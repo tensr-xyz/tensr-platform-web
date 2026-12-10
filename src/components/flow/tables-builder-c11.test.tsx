@@ -1,0 +1,284 @@
+/**
+ * TEN-253 C11: Tables rail open + banner rebuild must keep the open table.
+ * Tests the TablesBuilder entry point (Coffee check path), not helpers alone.
+ */
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+const fetchTableBook = jest.fn();
+const fetchDatasetTableList = jest.fn();
+const fetchDatasetMetadata = jest.fn();
+const fetchDatasetBannerBooks = jest.fn();
+const fetchDatasetAudiencesCached = jest.fn();
+const fetchColumnValues = jest.fn();
+const loadProjectTables = jest.fn();
+const flowJson = jest.fn();
+const resolveTablePayload = jest.fn(async (body: unknown) => body);
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn(), prefetch: jest.fn() }),
+}));
+
+jest.mock('@/lib/flow-api', () => ({
+  flowJson: (...args: unknown[]) => flowJson(...args),
+  flowFetch: jest.fn(),
+}));
+
+jest.mock('@/lib/tables-async', () => ({
+  resolveTablePayload: (...args: unknown[]) => resolveTablePayload(...args),
+}));
+
+jest.mock('@/components/flow/project-tables', () => {
+  const actual = jest.requireActual('@/components/flow/project-tables');
+  return {
+    ...actual,
+    loadProjectTables: (...args: unknown[]) => loadProjectTables(...args),
+  };
+});
+
+jest.mock('@/hooks/api/use-project-data', () => {
+  const actual = jest.requireActual('@/hooks/api/use-project-data');
+  return {
+    ...actual,
+    fetchTableBook: (...args: unknown[]) => fetchTableBook(...args),
+    fetchDatasetTableList: (...args: unknown[]) => fetchDatasetTableList(...args),
+    fetchDatasetMetadata: (...args: unknown[]) => fetchDatasetMetadata(...args),
+    fetchDatasetBannerBooks: (...args: unknown[]) => fetchDatasetBannerBooks(...args),
+    fetchDatasetAudiencesCached: (...args: unknown[]) => fetchDatasetAudiencesCached(...args),
+    fetchColumnValues: (...args: unknown[]) => fetchColumnValues(...args),
+    seedTableBook: jest.fn(),
+  };
+});
+
+jest.mock('@/components/flow/agent-thread', () => ({
+  AgentThread: () => null,
+}));
+
+import { TablesBuilder } from '@/components/flow/survey-screens';
+
+function book(id: string, stub: string, banners: string[], label: string, number?: number) {
+  return {
+    spec: {
+      id,
+      label,
+      stubs: [{ column: stub, nets: [{ label: 'Top 2 box', values: ['4', '5'] }] }],
+      banners: banners.map(column => ({ column })),
+      statistics: ['column_proportion'],
+      nest_banners: false,
+      decimals: { column_proportion: 0 },
+    },
+    stubs: [{ column: stub, label }],
+    banner_columns: banners.map(column => ({ id: column, label: column })),
+    rows: [
+      {
+        id: 'r1',
+        label: 'Row',
+        kind: 'value',
+        cells: banners.map(column => ({ banner_id: column, percent: 20 })),
+      },
+    ],
+    table_number: number ?? (id === 'spec-t6' ? 6 : 8),
+  };
+}
+
+function renderBuilder() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <TablesBuilder datasetId="ds-coffee" projectId="proj-1" ready />
+    </QueryClientProvider>
+  );
+}
+
+const META = {
+  columns: [
+    {
+      name: 'spend',
+      label: 'Monthly spend',
+      type: 'numeric',
+      value_labels: { '1': 'One', '2': 'Two', '3': 'Three', '4': 'Four', '5': 'Five' },
+    },
+    {
+      name: 'sat_reason',
+      label: 'Satisfaction reason',
+      type: 'string',
+      value_labels: { a: 'A', b: 'B' },
+    },
+    { name: 'age', label: 'Age band', type: 'numeric', value_labels: { '1': '18-34' } },
+    { name: 'gender', label: 'Gender', type: 'numeric', value_labels: { '1': 'Female' } },
+    { name: 'region', label: 'Region', type: 'numeric', value_labels: { '1': 'London' } },
+  ],
+  weight_columns: [],
+  active_weight_column: null,
+};
+
+describe('TablesBuilder C11 rail open and banner rebuild', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    fetchDatasetTableList.mockResolvedValue({ specs: [], saved_work_unmatched: [] });
+    fetchDatasetBannerBooks.mockResolvedValue({ books: [] });
+    fetchDatasetAudiencesCached.mockResolvedValue({ audiences: [] });
+    fetchColumnValues.mockResolvedValue({ values: ['1', '2', '3', '4', '5'] });
+    fetchDatasetMetadata.mockResolvedValue(META);
+    loadProjectTables.mockResolvedValue([
+      {
+        id: 'spec-t6',
+        label: 'Monthly spend',
+        datasetId: 'ds-coffee',
+        filename: 'coffee.sav',
+        number: 6,
+      },
+      {
+        id: 'spec-t8',
+        label: 'Satisfaction reason',
+        datasetId: 'ds-coffee',
+        filename: 'coffee.sav',
+        number: 8,
+      },
+    ]);
+  });
+
+  it('keeps the later rail open when an earlier fetchTableBook resolves late', async () => {
+    const t6 = book('spec-t6', 'spend', ['age', 'gender', 'region'], 'Monthly spend', 6);
+    const t8 = book('spec-t8', 'sat_reason', ['age'], 'Satisfaction reason', 8);
+    let releaseSlowT6: (value: unknown) => void = () => undefined;
+
+    loadProjectTables.mockResolvedValue([
+      {
+        id: 'spec-t8',
+        label: 'Satisfaction reason',
+        datasetId: 'ds-coffee',
+        filename: 'coffee.sav',
+        number: 8,
+      },
+      {
+        id: 'spec-t6',
+        label: 'Monthly spend',
+        datasetId: 'ds-coffee',
+        filename: 'coffee.sav',
+        number: 6,
+      },
+    ]);
+    fetchTableBook.mockImplementation((_qc: unknown, _ds: string, id: string) => {
+      if (id === 'spec-t8') return Promise.resolve(t8);
+      if (id === 'spec-t6') {
+        return new Promise(resolve => {
+          releaseSlowT6 = resolve;
+        });
+      }
+      return Promise.reject(new Error(`unknown ${id}`));
+    });
+    flowJson.mockResolvedValue({});
+
+    renderBuilder();
+    await waitFor(() => expect(screen.getByText(/T8 ·/)).toBeTruthy());
+
+    fireEvent.click(screen.getByText('T6').closest('button') || screen.getByText('T6'));
+    fireEvent.click(screen.getByText('T8').closest('button') || screen.getByText('T8'));
+    await waitFor(() => expect(screen.getByText(/T8 ·/)).toBeTruthy());
+
+    await act(async () => {
+      releaseSlowT6(t6);
+    });
+    await waitFor(() => expect(screen.getByText(/T8 ·/)).toBeTruthy());
+    expect(screen.queryByText(/T6 ·/)).toBeNull();
+  });
+
+  it.each([
+    { name: 'remove Age band then Gender', remove: ['Age band', 'Gender'] },
+    { name: 'remove Gender only', remove: ['Gender'] },
+    { name: 'remove Region then Age band', remove: ['Region', 'Age band'] },
+  ])('banner edit keeps preview and Save keeps the open spec id ($name)', async ({ remove }) => {
+    const start = ['age', 'gender', 'region'];
+    const t6 = book('spec-t6', 'spend', start, 'Monthly spend', 6);
+    fetchTableBook.mockResolvedValue(t6);
+
+    const posts: { spec_id?: string; save?: boolean; banner?: { column?: string }[] }[] = [];
+    flowJson.mockImplementation((path: string, init?: RequestInit) => {
+      if (path.includes('/tables') && init?.method === 'POST') {
+        const payload = JSON.parse(String(init.body || '{}')) as {
+          spec_id?: string;
+          save?: boolean;
+          banner?: { column?: string }[];
+        };
+        posts.push(payload);
+        const banners = (payload.banner || [])
+          .map(item => String(item.column || ''))
+          .filter(Boolean);
+        if (!payload.spec_id && !payload.save) {
+          return Promise.resolve({
+            ...book('spec-minted', 'spend', [], 'Monthly spend', 9),
+            banner_columns: [],
+            rows: [],
+          });
+        }
+        return Promise.resolve(
+          book(
+            payload.spec_id || 'spec-minted',
+            'spend',
+            banners.length ? banners : start,
+            'Monthly spend',
+            6
+          )
+        );
+      }
+      return Promise.resolve({});
+    });
+
+    renderBuilder();
+    await waitFor(() => expect(screen.getByText(/T6 ·/)).toBeTruthy());
+    expect(screen.getByRole('button', { name: /Top 2 box/i }).getAttribute('data-active')).toBe(
+      'true'
+    );
+
+    for (const label of remove) {
+      fireEvent.click(screen.getByRole('button', { name: `Remove ${label}` }));
+    }
+
+    await waitFor(() => {
+      expect(screen.queryByText('This table has no banner columns yet.')).toBeNull();
+    });
+    expect(screen.getByRole('button', { name: /Top 2 box/i }).getAttribute('data-active')).toBe(
+      'true'
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /^Save table$|^Save$/i }));
+
+    await waitFor(() => expect(posts.some(row => row.save)).toBe(true));
+    const saved = posts.filter(row => row.save);
+    expect(saved.length).toBeGreaterThan(0);
+    for (const row of saved) {
+      expect(row.spec_id).toBe('spec-t6');
+    }
+  });
+
+  it('blocks opening another table only when dirty, with the unsaved message', async () => {
+    fetchTableBook.mockResolvedValue(book('spec-t6', 'spend', ['age'], 'Monthly spend', 6));
+    flowJson.mockImplementation((path: string, init?: RequestInit) => {
+      if (path.includes('/tables') && init?.method === 'POST') {
+        const payload = JSON.parse(String(init.body || '{}')) as {
+          banner?: { column?: string }[];
+        };
+        const banners = (payload.banner || [])
+          .map(item => String(item.column || ''))
+          .filter(Boolean);
+        return Promise.resolve(
+          book('spec-t6', 'spend', banners.length ? banners : ['age'], 'Monthly spend', 6)
+        );
+      }
+      return Promise.resolve({});
+    });
+
+    renderBuilder();
+    await waitFor(() => expect(screen.getByText(/T6 ·/)).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /Nest banners/i }));
+
+    await waitFor(() => {
+      fireEvent.click(screen.getByText('T8').closest('button') || screen.getByText('T8'));
+      expect(
+        screen.getByText('This table has unsaved changes. Save it before opening another.')
+      ).toBeTruthy();
+    });
+    expect(screen.getByText(/T6 ·/)).toBeTruthy();
+  });
+});
