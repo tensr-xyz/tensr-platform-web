@@ -121,6 +121,7 @@ import {
 } from '@/lib/table-base-population';
 import { codingVersionStatus, type CodingFile } from '@/components/flow/coding-versions';
 import { isTableSourceChanged } from '@/components/flow/stale-table';
+import '@/components/flow/outdated-output-badge.css';
 import type { SavedAudience } from '@/components/flow/audience-panel';
 import { BannerAddPicker, bannerChipClass } from '@/components/flow/table-banner-picker';
 import { CellStatsPopover, type SummaryColumnKind } from '@/components/flow/cell-stats-popover';
@@ -1089,7 +1090,7 @@ export function ThemesPanel({
           className="flow-btn"
           type="button"
           disabled={!datasetId || (openEnds.length === 0 && themes.length === 0)}
-          title="List of items, entities, keywords, topic view, themes across waves"
+          title="List of items, entities, sentiment by entity, keywords, topic view, themes across waves"
           onClick={() => setTextExtras(true)}
         >
           Text tools
@@ -3365,13 +3366,13 @@ export function TablesBuilder({
                   <span>{railLabel(spec)}</span>
                   {spec.stale ? (
                     <span
-                      className="flow-muted"
+                      className="tables-outdated-rail"
                       title={
                         spec.detail ||
-                        'The file changed after this table was saved. Opening it re-runs the same stub and banners on the file in use.'
+                        'The file changed after this table was saved. Update maps questions then re-runs this table on the new data.'
                       }
                     >
-                      Needs rebuild · file changed
+                      <span className="outdated-output-pill">Outdated</span>
                     </span>
                   ) : spec.filename ? (
                     <span className="flow-muted">{spec.filename}</span>

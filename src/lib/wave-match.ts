@@ -47,6 +47,26 @@ export function matchWave(previous: WaveColumn[], next: WaveColumn[]): WaveMatch
   return { byName, byLabel, missing, missingColumns };
 }
 
+/**
+ * Share of previous questions that match the next file by name or unique label.
+ * Used to offer "Is this a new wave of X?" when an upload looks like the same study.
+ */
+export function sameStudyOverlap(previous: WaveColumn[], next: WaveColumn[]): number {
+  if (!previous.length) return 0;
+  const matched = matchWave(previous, next);
+  return (matched.byName.length + matched.byLabel.length) / previous.length;
+}
+
+/** True when ≥ `threshold` (default 0.8) of previous questions match by name or label. */
+export function looksLikeSameStudy(
+  previous: WaveColumn[],
+  next: WaveColumn[],
+  threshold = 0.8
+): boolean {
+  if (!(threshold > 0) || !previous.length || !next.length) return false;
+  return sameStudyOverlap(previous, next) >= threshold;
+}
+
 /** What the user decided on the Check matches step. Keyed by previous column name. */
 export type WaveChoices = {
   /** Label matches: false means "Change" (do not take the automatic match). */

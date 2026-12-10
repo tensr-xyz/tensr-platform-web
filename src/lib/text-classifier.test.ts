@@ -105,9 +105,9 @@ describe('labels shown to people', () => {
     expect(
       shareSummary([
         { id: 'positive', label: 'Positive', n: 3, percent: 37.5 },
-        { id: 'uncoded', label: 'Not yet scored', n: 1, percent: 12.5 },
+        { id: 'uncoded', label: 'Needs review', n: 1, percent: 12.5 },
       ])
-    ).toBe('Positive 37.5% · Not yet scored 12.5%');
+    ).toBe('Positive 37.5% · Needs review 12.5%');
     expect(shareSummary(undefined)).toBe('');
   });
 });

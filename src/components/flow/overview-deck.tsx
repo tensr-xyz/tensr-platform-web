@@ -1588,6 +1588,9 @@ export function WaveRefresh({
   onPickFile,
   onBuild,
   onClose,
+  variant = 'report',
+  contextLine,
+  outputCount,
 }: {
   previous: WaveColumn[];
   next: WaveColumn[];
@@ -1603,6 +1606,10 @@ export function WaveRefresh({
   onPickFile?: (file: File) => void | Promise<void>;
   onBuild?: (request: WaveRefreshBuildRequest) => void | Promise<void>;
   onClose: () => void;
+  /** Sources entry (Paper TEN-150) vs Report › Refresh wave (8b). */
+  variant?: 'report' | 'sources';
+  contextLine?: string;
+  outputCount?: number;
 }) {
   const matched = matchWave(previous, next);
   const hasNext = next.length > 0 || Boolean(fileName);
@@ -1724,7 +1731,28 @@ export function WaveRefresh({
   };
 
   const stepFile = fileName ? `✓ Choose file · ${fileName}` : '1 · Choose file';
-  const reportLine = deckLabel ? `Report · ${deckLabel}` : 'Report · Refresh with a new wave';
+  const fromSources = variant === 'sources';
+  const reportLine =
+    contextLine ||
+    (fromSources
+      ? 'Sources · Update with a new wave'
+      : deckLabel
+        ? `Report · ${deckLabel}`
+        : 'Report · Refresh with a new wave');
+  const dialogTitle = fromSources ? 'Update with a new wave' : 'Refresh with a new wave';
+  const stayNote = fromSources
+    ? 'The open file and every output stay as they are until you update'
+    : 'The current deck and data stay as they are';
+  const buildLabel = (() => {
+    if (busy) return fromSources ? 'Updating…' : 'Building…';
+    if (fromSources) {
+      const n = Math.max(0, outputCount ?? 0);
+      if (n > 0) return `Update and re-run ${n} output${n === 1 ? '' : 's'}`;
+      return 'Update and re-run';
+    }
+    return 'Build new version';
+  })();
+  const matchStep = fromSources ? '2 · Match questions' : '2 · Check matches';
 
   return (
     <Dialog open onOpenChange={open => !open && onClose()}>
@@ -1732,10 +1760,10 @@ export function WaveRefresh({
         <div className="deck-builder-head flow-modal-head">
           <DialogHeader className="deck-builder-titles">
             <DialogDescription>{reportLine}</DialogDescription>
-            <DialogTitle>Refresh with a new wave</DialogTitle>
+            <DialogTitle>{dialogTitle}</DialogTitle>
           </DialogHeader>
           <div className="wave-refresh-toolbar">
-            <p className="flow-muted">The current deck and data stay as they are</p>
+            <p className="flow-muted">{stayNote}</p>
             <div className="deck-builder-actions">
               <Button type="button" className="flow-btn" onClick={onClose}>
                 Cancel
@@ -1746,7 +1774,7 @@ export function WaveRefresh({
                 disabled={busy || (!hasNext && step === 'file')}
                 onClick={() => void build()}
               >
-                {busy ? 'Building…' : 'Build new version'}
+                {buildLabel}
               </Button>
             </div>
           </div>
@@ -1754,7 +1782,7 @@ export function WaveRefresh({
         <div className="wave-refresh-steps">
           <span className={hasNext ? 'wave-refresh-step done' : undefined}>{stepFile}</span>
           <span className={step === 'matches' ? 'wave-refresh-step active' : undefined}>
-            2 · Check matches
+            {matchStep}
           </span>
           <span className={step === 'moved' ? 'wave-refresh-step active' : undefined}>
             3 · Review what moved

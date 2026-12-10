@@ -31,6 +31,12 @@ export type BackCodePair = {
   other_codes?: BackCodeOption[];
 };
 
+export type BackCodeColumnChoice = {
+  column: string;
+  label?: string;
+  kind?: string;
+};
+
 export function backCodeOptionLabel(
   options: BackCodeOption[] | undefined,
   code: string | undefined
@@ -69,4 +75,30 @@ export function pickBackCodePair(pairs: BackCodePair[], column: string): BackCod
     pairs[0] ||
     null
   );
+}
+
+/** Guess a write-in column name next to a closed question when auto-link found nothing. */
+export function guessWriteInColumn(columns: BackCodeColumnChoice[], parentColumn: string): string {
+  const parent = String(parentColumn || '').trim();
+  if (!parent) return '';
+  const suffixes = ['_other', '_specify', '_oth'];
+  const names = new Set(columns.map(col => col.column));
+  for (const suffix of suffixes) {
+    const candidate = `${parent}${suffix}`;
+    if (names.has(candidate)) return candidate;
+  }
+  const writeIns = columns.filter(col => col.kind === 'write_in' && col.column !== parent);
+  return writeIns[0]?.column || '';
+}
+
+export function columnChoiceOptions(
+  columns: BackCodeColumnChoice[],
+  exclude?: string
+): { value: string; label: string }[] {
+  return columns
+    .filter(col => col.column && col.column !== exclude)
+    .map(col => ({
+      value: col.column,
+      label: col.label && col.label !== col.column ? `${col.label} (${col.column})` : col.column,
+    }));
 }

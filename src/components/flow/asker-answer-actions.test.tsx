@@ -157,7 +157,7 @@ describe('Can ask answer actions', () => {
     const { setStatus } = setup({ projectId, sessionId, onAsked });
     const button = screen.getByRole('button', { name: 'Ask owner to check' }) as HTMLButtonElement;
     fireEvent.click(button);
-    await waitFor(() => expect(screen.getByText('Not checked yet')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Sent to the owner')).toBeTruthy());
     expect((flowJson as jest.Mock).mock.calls[0][0]).toBe(
       `/api/projects/${projectId}/sessions/${sessionId}/ask-owner-to-check`
     );
@@ -168,7 +168,7 @@ describe('Can ask answer actions', () => {
 
   it('shows a chat that was already flagged as asked, without a second request', () => {
     setup({ sessionId: 'chat-1', alreadyAsked: true });
-    expect(screen.getByText('Not checked yet')).toBeTruthy();
+    expect(screen.getByText('Sent to the owner')).toBeTruthy();
     const button = screen.getByRole('button', { name: 'Ask owner to check' }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     fireEvent.click(button);
@@ -186,6 +186,6 @@ describe('Can ask answer actions', () => {
     const { setStatus } = setup({ sessionId: 'chat-1' });
     fireEvent.click(screen.getByRole('button', { name: 'Ask owner to check' }));
     await waitFor(() => expect(setStatus).toHaveBeenLastCalledWith('That chat is not yours.'));
-    expect(screen.queryByText('Not checked yet')).toBeNull();
+    expect(screen.queryByText('Sent to the owner')).toBeNull();
   });
 });

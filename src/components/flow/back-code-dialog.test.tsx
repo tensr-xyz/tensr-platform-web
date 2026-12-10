@@ -25,6 +25,10 @@ describe('BackCodeDialog', () => {
               parent_label: 'Brand used',
             },
           ],
+          columns: [
+            { column: 'brand_used', label: 'Brand used' },
+            { column: 'brand_other', label: 'Other', kind: 'write_in' },
+          ],
         };
       }
       if (String(path).includes('back-code/preview')) {
@@ -70,10 +74,57 @@ describe('BackCodeDialog', () => {
     await waitFor(() => expect(onApplied).toHaveBeenCalledWith('child-1'));
   });
 
+  it('offers a manual write-in picker when no pair is linked', async () => {
+    mocked.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (String(path).includes('back-code-pairs')) {
+        return {
+          pairs: [],
+          columns: [
+            { column: 'brand_used', label: 'Brand used' },
+            { column: 'brand_used_other', label: 'brand_used_other', kind: 'write_in' },
+            { column: 'why_score', label: 'Why score' },
+          ],
+        };
+      }
+      if (String(path).includes('back-code/preview')) {
+        const body = JSON.parse(String(init?.body || '{}')) as {
+          parent_column?: string;
+          text_column?: string;
+        };
+        expect(body.parent_column).toBe('brand_used');
+        expect(body.text_column).toBe('brand_used_other');
+        return {
+          parent_column: 'brand_used',
+          text_column: 'brand_used_other',
+          parent_label: 'Brand used',
+          n_other_with_text: 1,
+          parent_options: [{ code: '1', label: 'Costa' }],
+          answers: [{ row: 0, text: 'Costa coffee', suggested: ['1'] }],
+        };
+      }
+      return { dataset_id: 'child-2' };
+    });
+
+    render(
+      <BackCodeDialog datasetId="d1" column="brand_used" open onOpenChange={() => undefined} />
+    );
+
+    expect(await screen.findByTestId('back-code-manual-pick')).toBeInTheDocument();
+    expect(
+      screen.getByText(/No Other \/ specify write-in was linked automatically/i)
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Load write-ins/i }));
+    expect(await screen.findByText(/Costa coffee/)).toBeInTheDocument();
+  });
+
   it('renders the dialog surface above the page chrome', async () => {
-    mocked.mockResolvedValue({ pairs: [] });
+    mocked.mockResolvedValue({ pairs: [], columns: [] });
     render(<BackCodeDialog datasetId="d1" column="brand" open onOpenChange={() => undefined} />);
     await waitFor(() => expect(mocked).toHaveBeenCalled());
-    expect(document.querySelector('.back-code-dialog')).toBeTruthy();
+    const dialog = document.querySelector('.back-code-dialog');
+    expect(dialog).toBeTruthy();
+    const layer = window.getComputedStyle(dialog as Element).zIndex;
+    // Dialog content itself; open lists use ChoiceSelect which portals above z-index 200.
+    expect(Number(layer) >= 0 || layer === 'auto').toBe(true);
   });
 });

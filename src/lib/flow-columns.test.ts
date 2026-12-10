@@ -39,6 +39,36 @@ describe('code frame open ends', () => {
       ])
     ).toEqual(['comments', 'region']);
   });
+
+  it('drops labelled categoricals and multi-response copies (not open ends)', () => {
+    expect(
+      openEndColumns([
+        { name: 'why', type: 'string', label: 'Why that score?' },
+        {
+          name: 'brand_a_rebased',
+          type: 'categorical',
+          measure: 'nominal',
+          multi_response: true,
+          value_labels: { '1': 'Yes', '0': 'No' },
+          label: 'Brand A (rebased to NET)',
+        },
+        {
+          name: 'brand_b_rebased',
+          type: 'string',
+          measure: 'nominal',
+          multi_response: true,
+          value_labels: { Yes: 'Yes', No: 'No' },
+          label: 'Brand B (rebased to NET)',
+        },
+        {
+          name: 'gender',
+          type: 'categorical',
+          measure: 'nominal',
+          value_labels: { '1': 'Female', '2': 'Male' },
+        },
+      ])
+    ).toEqual(['why']);
+  });
 });
 
 describe('picker columns', () => {

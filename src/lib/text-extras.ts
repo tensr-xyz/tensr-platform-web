@@ -1,6 +1,12 @@
 /** Pure helpers for TEN-169 text extras dialogs (list items, topics, wave trends). */
 
-export type TextExtrasKind = 'list_items' | 'entities' | 'keywords' | 'topics' | 'wave_trends';
+export type TextExtrasKind =
+  | 'list_items'
+  | 'entities'
+  | 'keywords'
+  | 'topics'
+  | 'wave_trends'
+  | 'sentiment_by_entity';
 
 export const TEXT_EXTRAS_OPTIONS: {
   kind: TextExtrasKind;
@@ -9,6 +15,11 @@ export const TEXT_EXTRAS_OPTIONS: {
 }[] = [
   { kind: 'list_items', label: 'List of items', hint: 'Brands named → multi-response set' },
   { kind: 'entities', label: 'Entity extraction', hint: 'Brands and places in the answers' },
+  {
+    kind: 'sentiment_by_entity',
+    label: 'Sentiment by entity',
+    hint: 'Positive / neutral / negative for each named brand',
+  },
   { kind: 'keywords', label: 'Keywords', hint: 'Words and short phrases' },
   { kind: 'topics', label: 'Topic view', hint: 'Co-occurring themes' },
   { kind: 'wave_trends', label: 'Across waves', hint: 'Themes or sentiment by wave' },
@@ -35,6 +46,7 @@ export function textExtrasBlocker(input: {
   itemsText: string;
   stubColumn: string;
   waveColumn: string;
+  sentimentColumn?: string;
 }): string {
   if (input.kind === 'wave_trends') {
     if (!input.stubColumn) return 'Choose the theme or sentiment column.';
@@ -44,6 +56,9 @@ export function textExtrasBlocker(input: {
   if (!input.textColumn) return 'Choose the answers to read.';
   if (input.kind === 'list_items' && parseItemList(input.itemsText).length < 1) {
     return 'List at least one brand or item, one per line.';
+  }
+  if (input.kind === 'sentiment_by_entity' && parseItemList(input.itemsText).length < 1) {
+    return 'List at least one brand or entity, one per line.';
   }
   return '';
 }
@@ -56,6 +71,7 @@ export function textExtrasRequest(input: {
   waveColumn: string;
   weightColumn?: string;
   nTopics?: number;
+  sentimentColumn?: string;
 }): { path: string; body: Record<string, unknown> } {
   const weight = (input.weightColumn || '').trim();
   if (input.kind === 'list_items') {
@@ -75,6 +91,19 @@ export function textExtrasRequest(input: {
       body: {
         text_column: input.textColumn,
         ...(known.length ? { known_items: known } : {}),
+        ...(weight ? { weight_column: weight } : {}),
+      },
+    };
+  }
+  if (input.kind === 'sentiment_by_entity') {
+    const entities = parseItemList(input.itemsText);
+    const sentiment = (input.sentimentColumn || '').trim();
+    return {
+      path: 'sentiment-by-entity',
+      body: {
+        text_column: input.textColumn,
+        entities,
+        ...(sentiment ? { sentiment_column: sentiment } : {}),
         ...(weight ? { weight_column: weight } : {}),
       },
     };
@@ -109,6 +138,22 @@ export function textExtrasRequest(input: {
 }
 
 export function textExtrasSummary(kind: TextExtrasKind, result: Record<string, unknown>): string {
+  if (kind === 'sentiment_by_entity') {
+    const entities =
+      (result.entities as { entity?: string; shares?: { label?: string; percent?: number }[] }[]) ||
+      [];
+    if (!entities.length) return 'No entities were found to score by sentiment.';
+    return entities
+      .slice(0, 5)
+      .map(row => {
+        const shares = (row.shares || [])
+          .slice(0, 3)
+          .map(share => `${share.label} ${Math.round(Number(share.percent || 0) * 10) / 10}%`)
+          .join(', ');
+        return `${row.entity}${shares ? ` (${shares})` : ''}`;
+      })
+      .join(' · ');
+  }
   if (kind === 'list_items' || kind === 'entities') {
     const shares = (result.shares as { label?: string; percent?: number }[]) || [];
     if (!shares.length) return 'No items were found in these answers.';
