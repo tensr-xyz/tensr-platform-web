@@ -102,9 +102,9 @@ describe('AddInterviewsDialog (TEN-301 C2 Q1 table)', () => {
           status: 'check_speakers',
           status_label: 'Check speakers',
           speakers: [
-            { name: 'Moderator', role: 'interviewer' },
-            { name: 'Speaker 4', role: 'participant', flag: 'unnamed' },
-            { name: 'Robin Hale', role: 'participant' },
+            { id: 'v1', name: 'Moderator', role: 'interviewer' },
+            { id: 'v2', name: 'Speaker 4', role: 'participant', flag: 'unnamed' },
+            { id: 'v3', name: 'Robin Hale', role: 'participant' },
           ],
           passage_count: 3,
         },
@@ -121,9 +121,53 @@ describe('AddInterviewsDialog (TEN-301 C2 Q1 table)', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Moderator + 2')).toBeInTheDocument();
-      expect(screen.getByText('Check speakers')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Check speakers' })).toBeInTheDocument();
       expect(screen.getByText('Speaker 4 unnamed')).toBeInTheDocument();
     });
+  });
+
+  it('opens speaker check from the Check speakers badge', async () => {
+    flowFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        interview: {
+          id: 'iv-3',
+          filename: 'group.txt',
+          speakers_found: 'Moderator + 2',
+          status: 'check_speakers',
+          status_label: 'Check speakers',
+          speakers: [
+            {
+              id: 'v1',
+              name: 'Moderator',
+              role: 'interviewer',
+              sample_line: 'Hello',
+              talk_share: 0.4,
+            },
+            {
+              id: 'v2',
+              name: 'Speaker 4',
+              role: 'participant',
+              flag: 'unnamed',
+              sample_line: 'Jump in',
+              talk_share: 0.6,
+            },
+          ],
+          passage_count: 2,
+        },
+      }),
+    });
+
+    render(<AddInterviewsDialog projectId="proj-1" open onOpenChange={() => undefined} />);
+    fireEvent.change(screen.getByLabelText('Choose interview files'), {
+      target: { files: [new File(['x'], 'group.txt', { type: 'text/plain' })] },
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Check speakers' })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Check speakers' }));
+    expect(await screen.findByText("Check who's speaking")).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Speaker 4')).toBeInTheDocument();
   });
 
   it('rejects a non-transcript without calling the API', async () => {

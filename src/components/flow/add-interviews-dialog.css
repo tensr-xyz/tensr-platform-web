@@ -129,6 +129,12 @@
   color: var(--warn, #a15c12);
 }
 
+.add-interviews-check-btn {
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+}
+
 .add-interviews-options {
   display: flex;
   gap: 12px;
