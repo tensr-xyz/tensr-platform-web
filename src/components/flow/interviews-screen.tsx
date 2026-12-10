@@ -16,6 +16,7 @@ import { InterviewContentReportScreen } from '@/components/flow/interview-conten
 import { InterviewExportDialog } from '@/components/flow/interview-export-dialog';
 import { ParticipantsSegmentsScreen } from '@/components/flow/participants-segments-screen';
 import { ImportFormatsPanel } from '@/components/flow/import-formats-panel';
+import { TranscriptToolsPanel } from '@/components/flow/transcript-tools-panel';
 import './interviews-coding-audit.css';
 
 type PassageIndex = {
@@ -103,6 +104,7 @@ export function InterviewsScreen({
   const [exportOpen, setExportOpen] = useState(false);
   const [citing, setCiting] = useState(false);
   const [view, setView] = useState<'interviews' | 'participants'>('interviews');
+  const [showTools, setShowTools] = useState(false);
 
   const load = (nextTheme = theme, nextAge = ageBand) => {
     const params = new URLSearchParams();
@@ -311,6 +313,14 @@ export function InterviewsScreen({
         </div>
         <Button className="interviews-chip" type="button" onClick={() => setView('participants')}>
           Participants and segments
+        </Button>
+        <Button
+          className="interviews-chip"
+          type="button"
+          data-active={showTools}
+          onClick={() => setShowTools(current => !current)}
+        >
+          Transcript tools
         </Button>
         {filtered.length ? (
           filtered.map((row, index) => (
@@ -538,6 +548,13 @@ export function InterviewsScreen({
               <p>Interview summaries are coming soon.</p>
             </div>
             <ImportFormatsPanel rows={rows} />
+            {showTools ? (
+              <TranscriptToolsPanel
+                projectId={projectId}
+                interviewId={selected.id}
+                onChanged={() => load()}
+              />
+            ) : null}
           </div>
         ) : (
           <p className="flow-muted interviews-empty">Upload a transcript to read it here.</p>

@@ -218,3 +218,52 @@ describe('InterviewsScreen Age band filter (TEN-301 C4)', () => {
     expect(await screen.findByText('Ava')).toBeInTheDocument();
   });
 });
+
+describe('InterviewsScreen Transcript tools (TEN-301 C85)', () => {
+  beforeEach(() => {
+    flowJson.mockReset();
+    flowFetch.mockReset();
+  });
+
+  it('opens the M4 Transcript tools panel from Interviews', async () => {
+    flowJson.mockImplementation(async (path: string) => {
+      if (String(path).includes('transcript-actions')) {
+        return {
+          file_label: 'young',
+          has_baseline: true,
+          reset_hint: 'undoes translation, speaker labels and annotations',
+          retranscribe_warning: null,
+          duplicate_merge_count: 0,
+          ambiguous_names: [],
+        };
+      }
+      if (String(path).includes('/passages/')) {
+        return { passage: { passage_id: 'p1', speaker: 'Ava', text: 'Hello', start: '0:01' } };
+      }
+      return {
+        interviews: [
+          {
+            id: 'iv-1',
+            filename: 'young.txt',
+            passage_count: 1,
+            passages_index: [{ passage_id: 'p1', speaker: 'Ava', start: '0:01' }],
+            speakers: [{ id: 'v1', name: 'Ava', role: 'participant' }],
+          },
+        ],
+        themes: [],
+        count_label: '1 of 1 interviews',
+        segment_values: { 'Age band': [] },
+      };
+    });
+
+    render(<InterviewsScreen projectId="proj-c85" />);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Transcript tools' })).toBeInTheDocument()
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Transcript tools' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Find and replace across transcripts' })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Transcript actions · young/)).toBeInTheDocument();
+  });
+});
