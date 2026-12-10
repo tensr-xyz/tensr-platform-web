@@ -6,6 +6,9 @@ import {
 } from './chart-banner-axis-settings';
 import { applyBannerErrorBars, applyBannerTrendLine } from './chart-banner-overlays';
 import { mapChartFromBannerSeries } from './chart-banner-map';
+import { distributionFromBannerSeries } from './chart-banner-distribution';
+import { meanSeriesLabel, meansAxisTitle, type BannerChartValueKind } from './chart-banner-means';
+import { pictographChartFromBannerSeries } from './chart-banner-pictograph';
 import { specialChartFromBannerSeries } from './chart-banner-special';
 import { tileChartFromBannerSeries } from './chart-banner-tiles';
 import { CHART_HIGHLIGHT_ACCENT, CHART_HIGHLIGHT_MUTED } from './chart-theme';
@@ -31,6 +34,8 @@ export type BannerCell = {
   total_percent?: number | null;
   count?: number | null;
   mean?: number | null;
+  /** Standard deviation when the API stamped one on a mean/sd cell. */
+  sd?: number | null;
   low_base?: boolean;
   column_unweighted_n?: number;
   column_weighted_n?: number;
@@ -534,11 +539,18 @@ export type BannerChartValue = {
   columnBase?: number;
   /** Cell standard error (same units as `value`, usually percent points). */
   se?: number;
+  /** SD from a paired means-table SD row (for density / violin on numeric stubs). */
+  sd?: number;
   ciLow?: number;
   ciHigh?: number;
   effectiveBase?: number;
 };
-export type BannerChartSeries = { label: string; values: BannerChartValue[] };
+export type BannerChartSeries = {
+  label: string;
+  values: BannerChartValue[];
+  /** `mean` when values came from cell.mean on a numeric stub (TEN-146 C15). */
+  valueKind?: BannerChartValueKind;
+};
 
 /** Copy error-bar stats onto a chart value when the cell carries them. */
 function cellErrorStats(cell: BannerCell | undefined): Partial<BannerChartValue> {
@@ -594,25 +606,93 @@ export function chartSignificanceNote(book: Record<string, unknown> | null): str
   );
 }
 
-/** The same cells the table shows, as one series per row (with column letters when tested). */
+/** SD values keyed by stub column → banner id (paired with mean rows). */
+function sdLookupFromBook(rows: BannerRow[]): Map<string, Map<string, number>> {
+  const out = new Map<string, Map<string, number>>();
+  for (const row of rows) {
+    if (row.kind !== 'sd') continue;
+    const stub = String(row.column || '').trim();
+    if (!stub) continue;
+    const byBanner = out.get(stub) || new Map<string, number>();
+    for (const cell of row.cells || []) {
+      if (typeof cell.sd === 'number' && Number.isFinite(cell.sd) && cell.banner_id) {
+        byBanner.set(String(cell.banner_id), cell.sd);
+      }
+    }
+    out.set(stub, byBanner);
+  }
+  return out;
+}
+
+/**
+ * The same cells the table shows, as one series per row (with column letters when tested).
+ * Numeric means tables plot cell.mean on mean rows only — never the SD row or column base
+ * (TEN-146 C15). Category tables still use column percent.
+ */
 export function chartSeriesFromBook(book: Record<string, unknown> | null): BannerChartSeries[] {
   if (!book) return [];
-  const rows = ((book.rows as BannerRow[]) || []).filter(
-    row => row.label && row.kind !== 'net' && row.kind !== 'base' && row.kind !== 'mean'
-  );
+  const allRows = ((book.rows as BannerRow[]) || []).filter(row => row && row.label);
+  const meanRows = allRows.filter(row => row.kind === 'mean');
   const hosts = bannerColumns(book).filter(column => column.id !== 'total');
   const columns = hosts.length ? hosts : bannerColumns(book);
   const letters = (book.letters as SigLetter[]) || [];
   const showLetters =
     String(book.significance_display || '') !== 'none' && letters.some(item => item.letter);
   const paired = Boolean(book.paired_within_items);
+
+  if (meanRows.length) {
+    const sdLookup = sdLookupFromBook(allRows);
+    return meanRows
+      .map(row => {
+        const stub = String(row.column || '').trim();
+        const sdForStub = stub ? sdLookup.get(stub) : undefined;
+        return {
+          label: paired ? stubRowHeading(row) : meanSeriesLabel(String(row.label)),
+          valueKind: 'mean' as const,
+          values: columns.map(column => {
+            const found = (row.cells || []).find(item => item.banner_id === column.id);
+            const raw =
+              typeof found?.mean === 'number' && Number.isFinite(found.mean) ? found.mean : null;
+            const letter = showLetters ? lettersFor(letters, row.id, column.id) : '';
+            const heading =
+              paired && column.letter_slot
+                ? bannerHeading({ ...column, letter_slot: undefined })
+                : bannerHeading(column);
+            const n = cellHoverCount(found);
+            const sd = sdForStub?.get(String(column.id));
+            return {
+              name: heading,
+              value: raw != null ? raw : 0,
+              ...(letter ? { letter } : {}),
+              ...(n !== undefined ? { n } : {}),
+              ...(typeof sd === 'number' && Number.isFinite(sd) ? { sd } : {}),
+              ...cellErrorStats(found),
+            };
+          }),
+        };
+      })
+      .filter(row => row.values.some(item => Number.isFinite(item.value)));
+  }
+
+  const rows = allRows.filter(
+    row =>
+      row.kind !== 'net' &&
+      row.kind !== 'base' &&
+      row.kind !== 'mean' &&
+      row.kind !== 'sd' &&
+      row.kind !== 'header'
+  );
   return rows
     .map(row => ({
       label: paired ? stubRowHeading(row) : String(row.label),
+      valueKind: 'percent' as const,
       values: columns.map(column => {
         const found = (row.cells || []).find(item => item.banner_id === column.id);
+        // Prefer percent; never fall back to the column base as a fake %.
         const raw =
-          typeof found?.percent === 'number' ? found.percent : Number(found?.unweighted_n ?? 0);
+          typeof found?.percent === 'number' && Number.isFinite(found.percent)
+            ? found.percent
+            : null;
         const letter = showLetters ? lettersFor(letters, row.id, column.id) : '';
         // Paired tables drop column letter_slots; never paint them on the axis.
         const heading =
@@ -622,7 +702,7 @@ export function chartSeriesFromBook(book: Record<string, unknown> | null): Banne
         const n = cellHoverCount(found);
         return {
           name: heading,
-          value: Number.isFinite(raw) ? raw : 0,
+          value: raw != null ? raw : 0,
           ...(letter ? { letter } : {}),
           ...(n !== undefined ? { n } : {}),
           ...cellErrorStats(found),
@@ -653,10 +733,15 @@ export type BannerChartKind =
   | 'radar'
   | 'density'
   | 'violin'
+  | 'histogram'
+  | 'box'
   | 'clustered_pie'
   | 'number_tile'
   | 'gauge'
-  | 'map';
+  | 'map'
+  | 'pictograph'
+  | 'dot'
+  | 'snake';
 
 export const BANNER_CHART_KINDS: { value: BannerChartKind; label: string }[] = [
   { value: 'bar', label: 'Bar' },
@@ -679,6 +764,11 @@ export const BANNER_CHART_KINDS: { value: BannerChartKind; label: string }[] = [
   { value: 'radar', label: 'Radar' },
   { value: 'density', label: 'Density' },
   { value: 'violin', label: 'Violin' },
+  { value: 'histogram', label: 'Histogram' },
+  { value: 'box', label: 'Box' },
+  { value: 'pictograph', label: 'Pictograph' },
+  { value: 'dot', label: 'Dot' },
+  { value: 'snake', label: 'Snake' },
   { value: 'number_tile', label: 'Number tile' },
   { value: 'gauge', label: 'Gauge' },
   { value: 'map', label: 'Map' },
@@ -926,8 +1016,11 @@ export function chartFromBannerSeries(
 ): AnalysisReportChart | null {
   if (!series.length) return null;
   const title = opts?.title || '';
-  const y_label = opts?.yLabel || 'Percent';
+  const y_label = opts?.yLabel || meansAxisTitle(series);
   const significance_note = opts?.significanceNote?.trim() || undefined;
+  const value_format: 'percent' | 'plain' = y_label === 'Percent' ? 'percent' : 'plain';
+  const withFormat = <T extends AnalysisReportChart>(chart: T): T =>
+    ({ ...chart, value_format }) as T;
 
   if (kind === 'ranked' || kind === 'funnel') {
     const pivot = pivotBannerSeries(series, opts?.valueColumn, y_label);
@@ -1061,6 +1154,21 @@ export function chartFromBannerSeries(
     });
   }
 
+  if (kind === 'histogram' || kind === 'box') {
+    return distributionFromBannerSeries(series, kind, {
+      title,
+      significanceNote: significance_note,
+      axisLabel: opts?.axisLabel,
+    });
+  }
+
+  if (kind === 'pictograph' || kind === 'dot' || kind === 'snake') {
+    return pictographChartFromBannerSeries(series, kind, {
+      title,
+      significanceNote: significance_note,
+    });
+  }
+
   if (kind === 'number_tile' || kind === 'gauge') {
     return tileChartFromBannerSeries(series, kind, {
       title,
@@ -1134,7 +1242,7 @@ export function chartFromBannerSeries(
       },
     ];
     const axisLabel = opts?.axisLabel?.trim() || '';
-    return {
+    return withFormat({
       kind: kind === 'bar' ? 'bar_grouped' : kind === 'horizontal' ? 'bar_horizontal' : kind,
       title,
       x_label: kind === 'horizontal' ? y_label : axisLabel,
@@ -1142,7 +1250,7 @@ export function chartFromBannerSeries(
       categories: answers,
       series: single,
       ...(significance_note ? { significance_note } : {}),
-    } as AnalysisReportChart;
+    } as AnalysisReportChart);
   }
 
   const categories = series[0]!.values.map(item => item.name);
@@ -1157,7 +1265,7 @@ export function chartFromBannerSeries(
   });
 
   if (kind === 'bar') {
-    return {
+    return withFormat({
       kind: 'bar_grouped',
       title,
       x_label: '',
@@ -1165,11 +1273,11 @@ export function chartFromBannerSeries(
       categories,
       series: chartSeries,
       ...(significance_note ? { significance_note } : {}),
-    };
+    });
   }
 
   if (kind === 'stacked') {
-    return {
+    return withFormat({
       kind: 'bar_stacked',
       title,
       x_label: '',
@@ -1177,11 +1285,11 @@ export function chartFromBannerSeries(
       categories,
       series: chartSeries,
       ...(significance_note ? { significance_note } : {}),
-    };
+    });
   }
 
   if (kind === 'stacked_100') {
-    return {
+    return withFormat({
       kind: 'bar_stacked_100',
       title,
       x_label: '',
@@ -1189,11 +1297,11 @@ export function chartFromBannerSeries(
       categories,
       series: chartSeries,
       ...(significance_note ? { significance_note } : {}),
-    };
+    });
   }
 
   if (kind === 'horizontal') {
-    return {
+    return withFormat({
       kind: 'bar_horizontal',
       title,
       x_label: y_label,
@@ -1201,10 +1309,10 @@ export function chartFromBannerSeries(
       categories,
       series: chartSeries,
       ...(significance_note ? { significance_note } : {}),
-    };
+    });
   }
 
-  return {
+  return withFormat({
     kind,
     title,
     x_label: '',
@@ -1212,7 +1320,7 @@ export function chartFromBannerSeries(
     categories,
     series: chartSeries,
     ...(significance_note ? { significance_note } : {}),
-  };
+  } as AnalysisReportChart);
 }
 
 function reorder<T>(items: T[] | undefined, order: number[]): T[] | undefined {
@@ -1260,12 +1368,20 @@ export function styleBannerChart(
         next = {
           ...next,
           categories: reorder(next.categories, order) ?? [],
-          series: next.series.map(ser => ({
-            ...ser,
-            values: reorder(ser.values, order) ?? [],
-            ...(ser.errors ? { errors: reorder(ser.errors, order) } : {}),
-            ...(ser.letters ? { letters: reorder(ser.letters, order) } : {}),
-          })),
+          series: next.series.map(ser => {
+            const row = ser as {
+              values: number[];
+              errors?: number[];
+              letters?: string[];
+              [key: string]: unknown;
+            };
+            return {
+              ...row,
+              values: reorder(row.values, order) ?? [],
+              ...(row.errors ? { errors: reorder(row.errors, order) } : {}),
+              ...(row.letters ? { letters: reorder(row.letters, order) } : {}),
+            };
+          }),
           ...(fills ? { category_fills: reorder(fills, order) } : {}),
         } as AnalysisReportChart;
       }

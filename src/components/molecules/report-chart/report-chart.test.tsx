@@ -2336,11 +2336,12 @@ describe('ReportChart secondary Y, end labels and conditional colour', () => {
     );
     expect(container.querySelector('svg')?.getAttribute('data-conditional-colour')).toBe(mode);
     if (kind === 'line') {
-      const circles = Array.from(container.querySelectorAll('circle'));
+      const circles = Array.from(container.querySelectorAll('circle[data-chart-marker]'));
       expect(circles.length).toBe(values.length);
       fills.forEach((fill, index) => {
         expect(circles[index]?.getAttribute('fill')).toBe(fill);
       });
+      expect(container.querySelector('[data-conditional-key]')).toBeTruthy();
     } else {
       const rects = Array.from(container.querySelectorAll('rect')).filter(
         r => Number(r.getAttribute('height') || 0) > 1 || Number(r.getAttribute('width') || 0) > 1

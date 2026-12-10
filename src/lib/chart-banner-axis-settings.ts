@@ -27,11 +27,39 @@ const FILL_LOW = CHART_HIGHLIGHT_MUTED;
 
 type CategoryChart = Extract<
   AnalysisReportChart,
-  { categories: string[]; series: AnalysisReportCategorySeries[] }
+  {
+    kind:
+      | 'bar_grouped'
+      | 'bar'
+      | 'bar_stacked'
+      | 'bar_stacked_100'
+      | 'bar_horizontal'
+      | 'bar_diverging'
+      | 'line'
+      | 'area'
+      | 'area_stacked'
+      | 'area_stacked_100';
+    categories: string[];
+    series: AnalysisReportCategorySeries[];
+  }
 >;
+
+const CATEGORY_KINDS = new Set([
+  'bar_grouped',
+  'bar',
+  'bar_stacked',
+  'bar_stacked_100',
+  'bar_horizontal',
+  'bar_diverging',
+  'line',
+  'area',
+  'area_stacked',
+  'area_stacked_100',
+]);
 
 function isCategoryChart(chart: AnalysisReportChart): chart is CategoryChart {
   return (
+    CATEGORY_KINDS.has(chart.kind) &&
     'categories' in chart &&
     Array.isArray(chart.categories) &&
     'series' in chart &&

@@ -4,6 +4,7 @@
  */
 
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
+import { seriesIsMeansMetric } from '@/lib/chart-banner-means';
 import {
   figuresFromBannerSeries,
   inferFigureFormat,
@@ -288,10 +289,11 @@ export function mapFromBannerSeries(
   const places = placesFromBannerSeries(series, { focusLabel: opts?.focusLabel });
   if (!places.length) return null;
   const values = places.map(place => place.value);
-  // Geography places are always a share / score per place — percent when 0..100.
-  const format =
-    places.some(place => place.metric) && values.every(v => v >= 0 && v <= 100)
-      ? ('percent' as BannerFigureFormat)
+  // Means tables plot the mean (plain), never bases-as-percent (TEN-146 C15/C11).
+  const format: BannerFigureFormat = seriesIsMeansMetric(series)
+    ? 'plain'
+    : places.some(place => place.metric) && values.every(v => v >= 0 && v <= 100)
+      ? 'percent'
       : inferFigureFormat(series, values);
   const range = mapValueRange(values);
   const metric = places.find(place => place.metric)?.metric;

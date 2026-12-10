@@ -1,0 +1,249 @@
+/**
+ * Pictograph / dot / snake renderers for Tables → Chart (TEN-146 C14).
+ */
+
+import type { ReactElement } from 'react';
+import type { AnalysisReportChart } from '@/lib/analysis-report-types';
+import { formatChartPercent } from '@/lib/chart-data-labels';
+import { chartFootnoteLines } from '@/lib/chart-error-bars';
+import type { ChartLayout } from '@/utils/chart-axis';
+import { scaleLinear, ticksInDomain } from '@/utils/chart-axis';
+
+function personIcon(x: number, y: number, filled: boolean, key: string) {
+  return (
+    <g key={key} transform={`translate(${x} ${y})`} data-pictograph-icon={filled ? 'on' : 'off'}>
+      <circle cx={6} cy={3.5} r={2.4} fill={filled ? '#1E6B58' : '#D4D4D0'} />
+      <path
+        d="M1.5 14c0-3.2 2-5.2 4.5-5.2S10.5 10.8 10.5 14"
+        fill={filled ? '#1E6B58' : '#D4D4D0'}
+      />
+    </g>
+  );
+}
+
+export function renderPictographChart(
+  chart: Extract<AnalysisReportChart, { kind: 'pictograph' }>,
+  layout: ChartLayout
+): ReactElement {
+  const rowH = Math.max(
+    28,
+    Math.min(44, (layout.height - layout.padT - 40) / Math.max(1, chart.rows.length))
+  );
+  const iconGap = 14;
+  const labelW = Math.max(
+    72,
+    Math.min(
+      160,
+      Math.round(Math.max(...chart.rows.map(row => row.label.length), 8) * layout.fontSize * 0.55)
+    )
+  );
+  const bodyH = layout.padT + chart.rows.length * rowH + 36;
+  const footnote = chartFootnoteLines(chart);
+  const height = bodyH + (footnote.length ? footnote.length * (layout.fontSize + 4) + 8 : 0);
+  const iconValue = chart.icon_value && chart.icon_value > 0 ? chart.icon_value : 10;
+
+  return (
+    <svg
+      data-chart-kind="pictograph"
+      viewBox={`0 0 ${layout.width} ${height}`}
+      width="100%"
+      role="img"
+      aria-label={chart.title || 'Pictograph'}
+    >
+      {chart.title ? (
+        <text
+          x={layout.padL}
+          y={layout.fontSize + 2}
+          fill="#18181b"
+          style={{ fontSize: layout.titleSize, fontWeight: 600 }}
+        >
+          {chart.title}
+        </text>
+      ) : null}
+      {chart.rows.map((row, ri) => {
+        const y = layout.padT + ri * rowH;
+        const valueText = formatChartPercent(row.value);
+        return (
+          <g key={row.label} data-pictograph-row={row.label}>
+            <text
+              x={layout.padL}
+              y={y + rowH * 0.55}
+              fill="#3F3F46"
+              style={{ fontSize: layout.fontSize }}
+            >
+              {row.label}
+            </text>
+            {Array.from({ length: row.total }, (_, i) =>
+              personIcon(
+                layout.padL + labelW + i * iconGap,
+                y + 4,
+                i < row.filled,
+                `${row.label}-${i}`
+              )
+            )}
+            <text
+              x={layout.padL + labelW + row.total * iconGap + 8}
+              y={y + rowH * 0.55}
+              fill="#1E6B58"
+              style={{ fontSize: layout.fontSize, fontWeight: 600 }}
+            >
+              {valueText}
+              {row.letter ? ` ${row.letter}` : ''}
+            </text>
+          </g>
+        );
+      })}
+      <text
+        x={layout.padL}
+        y={bodyH - 8}
+        fill="#71717A"
+        style={{ fontSize: Math.max(10, layout.fontSize - 1) }}
+        data-pictograph-legend
+      >
+        {`1 icon = ${iconValue % 1 === 0 ? Math.round(iconValue) : iconValue.toFixed(1)}${chart.value_format === 'plain' ? '' : '%'}`}
+      </text>
+    </svg>
+  );
+}
+
+export function renderDotSnakeChart(
+  chart: Extract<AnalysisReportChart, { kind: 'dot' | 'snake' }>,
+  layout: ChartLayout,
+  seriesFill: string[]
+): ReactElement {
+  const { categories, series } = chart;
+  const values = series.flatMap(ser => ser.values.filter(Number.isFinite));
+  const minV = Math.min(0, ...values);
+  const maxV = Math.max(1, ...values);
+  const rowH = Math.max(22, Math.min(36, layout.plotH / Math.max(1, categories.length)));
+  const padL = Math.max(layout.padL, 100);
+  const plotW = layout.width - padL - layout.padR - 24;
+  const sx = scaleLinear(minV, maxV, padL, padL + plotW);
+  const ticks = ticksInDomain(minV, maxV, layout.maxTicksX);
+  const showLegend = chart.show_legend !== false && series.length > 1;
+  const bodyH = layout.padT + categories.length * rowH + 40;
+  const footnote = chartFootnoteLines(chart);
+  const height =
+    bodyH +
+    (footnote.length ? footnote.length * (layout.fontSize + 4) + 8 : 0) +
+    (showLegend ? 22 : 0);
+
+  return (
+    <svg
+      data-chart-kind={chart.kind}
+      viewBox={`0 0 ${layout.width} ${height}`}
+      width="100%"
+      role="img"
+      aria-label={chart.title || chart.kind}
+    >
+      {chart.title ? (
+        <text
+          x={padL}
+          y={layout.fontSize + 2}
+          fill="#18181b"
+          style={{ fontSize: layout.titleSize, fontWeight: 600 }}
+        >
+          {chart.title}
+        </text>
+      ) : null}
+      {ticks.map(tick => (
+        <g key={tick}>
+          <line
+            x1={sx(tick)}
+            x2={sx(tick)}
+            y1={layout.padT}
+            y2={layout.padT + categories.length * rowH}
+            stroke="#E7E6E1"
+          />
+          <text
+            x={sx(tick)}
+            y={layout.padT + categories.length * rowH + 14}
+            textAnchor="middle"
+            fill="#71717A"
+            style={{ fontSize: layout.fontSize - 1 }}
+          >
+            {`${Math.round(tick)}%`}
+          </text>
+        </g>
+      ))}
+      {categories.map((label, ri) => {
+        const y = layout.padT + ri * rowH + rowH / 2;
+        const xs = series.map(ser => sx(ser.values[ri] ?? 0));
+        return (
+          <g key={label} data-dot-row={label}>
+            <text
+              x={padL - 8}
+              y={y + 4}
+              textAnchor="end"
+              fill="#3F3F46"
+              style={{ fontSize: layout.fontSize }}
+            >
+              {label}
+            </text>
+            {chart.kind === 'snake' && xs.length >= 2 ? (
+              <line
+                x1={Math.min(...xs)}
+                x2={Math.max(...xs)}
+                y1={y}
+                y2={y}
+                stroke="#A1A1AA"
+                strokeWidth={1.5}
+                data-snake-link
+              />
+            ) : null}
+            {series.map((ser, si) => {
+              const x = xs[si]!;
+              const letter = String(ser.letters?.[ri] || '').trim();
+              const fill = seriesFill[si % seriesFill.length];
+              return (
+                <g key={`${label}-${ser.name}`}>
+                  <circle
+                    cx={x}
+                    cy={y}
+                    r={si === 0 ? 5.5 : 4.5}
+                    fill={si === 0 ? fill : '#fff'}
+                    stroke={fill}
+                    strokeWidth={2}
+                    data-dot-mark
+                  >
+                    <title>{`${label} · ${ser.name}: ${formatChartPercent(ser.values[ri] ?? 0)}`}</title>
+                  </circle>
+                  {letter ? (
+                    <text
+                      x={x + 8}
+                      y={y - 6}
+                      fill="#1E6B58"
+                      style={{ fontSize: layout.fontSize - 1, fontWeight: 700 }}
+                      data-chart-letter
+                    >
+                      {letter}
+                    </text>
+                  ) : null}
+                </g>
+              );
+            })}
+          </g>
+        );
+      })}
+      {showLegend ? (
+        <g data-chart-legend="series" transform={`translate(${padL} ${bodyH - 6})`}>
+          {series.map((ser, si) => (
+            <g key={ser.name} transform={`translate(${si * 90} 0)`}>
+              <circle
+                cx={6}
+                cy={0}
+                r={4}
+                fill={si === 0 ? seriesFill[si % seriesFill.length] : '#fff'}
+                stroke={seriesFill[si % seriesFill.length]}
+                strokeWidth={2}
+              />
+              <text x={14} y={4} fill="#3F3F46" style={{ fontSize: layout.fontSize - 1 }}>
+                {ser.name}
+              </text>
+            </g>
+          ))}
+        </g>
+      ) : null}
+    </svg>
+  );
+}

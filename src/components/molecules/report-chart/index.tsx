@@ -10,11 +10,13 @@ import {
 import { percentErrorEnds } from '@/lib/chart-banner-overlays';
 import {
   formatChartPercent,
+  formatChartValue,
   horizontalBarLabelX,
   verticalBarLabelY,
   type ChartDataLabelDecimals,
   type ChartDataLabelPosition,
 } from '@/lib/chart-data-labels';
+import { stackEndLabelYs } from '@/lib/chart-end-label-layout';
 import { layoutWordCloud } from '@/lib/word-cloud-layout';
 import { fitLabel } from '@/lib/text-fit';
 import {
@@ -40,6 +42,7 @@ import {
 } from '@/lib/chart-theme';
 import { renderMapChart } from './report-chart-map';
 import { renderPalmChart, renderParallelChart } from './report-chart-palm';
+import { renderDotSnakeChart, renderPictographChart } from './report-chart-pictograph';
 import { renderClusteredPieChart, renderRadarChart } from './report-chart-special';
 import { renderGaugeChart, renderNumberTileChart } from './report-chart-tiles';
 import { NetworkChart } from './network-chart';
@@ -355,9 +358,14 @@ function AxisFrame({
 
 function formatPercentLabel(
   value: number,
-  decimals?: ChartDataLabelDecimals | number | null
+  decimals?: ChartDataLabelDecimals | number | null,
+  format: 'percent' | 'plain' = 'percent'
 ): string {
-  return formatChartPercent(value, decimals);
+  return formatChartValue(value, decimals, format);
+}
+
+function valueFormatOf(chart: AnalysisReportChart): 'percent' | 'plain' {
+  return 'value_format' in chart && chart.value_format === 'plain' ? 'plain' : 'percent';
 }
 
 function labelDecimalsOf(chart: AnalysisReportChart): ChartDataLabelDecimals | undefined {
@@ -1383,7 +1391,9 @@ function ChartBody({
     const footnoteLineH = layout.fontSize + 4;
     const footnoteH = footnoteLines.length ? footnoteLines.length * footnoteLineH + 6 : 0;
     const letterSize = Math.max(9, layout.fontSize - 1);
-    const formatDataLabel = (value: number) => formatPercentLabel(value, labelDecimals);
+    const valueFormat = valueFormatOf(chart);
+    const formatDataLabel = (value: number) =>
+      formatPercentLabel(value, labelDecimals, valueFormat);
 
     return (
       <svg
@@ -1555,6 +1565,7 @@ function ChartBody({
     const showLabels = Boolean(chart.data_labels);
     const labelPosition = labelPositionOf(chart);
     const labelDecimals = labelDecimalsOf(chart);
+    const valueFormat = valueFormatOf(chart);
     // One series: the legend would only repeat the axis labels.
     const showLegend = chart.show_legend !== false && series.length > 1;
     const stackTotals = categories.map((_, gi) =>
@@ -1634,9 +1645,11 @@ function ChartBody({
           )
         ) + (useSecondaryY ? 24 : 0)
       : 0;
-    // Room for secondary ticks + axis title; end labels stay left of this gutter.
-    const secondaryGutter = useSecondaryY ? 64 : 0;
-    const legendGutter = showLegend
+    // Room for secondary ticks + axis title; legend moves below when dual-axis so
+    // it never covers the right-hand ticks (TEN-146 C12).
+    const secondaryGutter = useSecondaryY ? 88 : 0;
+    const legendBeside = showLegend && !useSecondaryY;
+    const legendGutter = legendBeside
       ? Math.min(160, Math.max(72, Math.round(legendMax * baseLayout.fontSize * 0.6 + 20)))
       : 0;
     const rightGutter = Math.max(baseLayout.padR, legendGutter, endLabelGutter, secondaryGutter);
@@ -1684,6 +1697,26 @@ function ChartBody({
     const footnoteH = footnoteLines.length ? footnoteLines.length * footnoteLineH + 6 : 0;
     const capHalf = Math.max(2, Math.min(6, barW * 0.2));
     const letterSize = Math.max(9, layout.fontSize - 1);
+    const lastGi = categories.length - 1;
+    const endLabelPlacements = showEndPointLabels
+      ? stackEndLabelYs(
+          series.map((ser, index) => {
+            const lastValue = ser.values[lastGi] ?? 0;
+            return {
+              index,
+              y: yOf(ser, lastValue) + letterSize * 0.35,
+              label: `${ser.name} ${formatPercentLabel(lastValue, labelDecimals, valueFormat)}`,
+            };
+          }),
+          letterSize + 2
+        )
+      : [];
+    const showConditionalKey =
+      isLine &&
+      chart.conditional_colour &&
+      chart.conditional_colour !== 'none' &&
+      series.some(ser => ser.point_fills?.length);
+    const bottomLegendH = (showLegend && useSecondaryY ? 22 : 0) + (showConditionalKey ? 18 : 0);
 
     return (
       <svg
@@ -1705,7 +1738,7 @@ function ChartBody({
         data-label-decimals={
           showLabels && labelDecimals != null ? String(labelDecimals) : undefined
         }
-        viewBox={`0 0 ${layout.width} ${layout.height + footnoteH}`}
+        viewBox={`0 0 ${layout.width} ${layout.height + footnoteH + bottomLegendH}`}
         className="h-auto w-full max-w-full"
         aria-hidden
       >
@@ -1723,14 +1756,15 @@ function ChartBody({
                 .map((_, gi) => `${xs[gi]},${yOf(ser, baseOf(gi))}`)
                 .reverse()
                 .join(' ');
+              // Series stroke keeps the palette colour; conditional colour only tints markers.
               const color = seriesFill[si % seriesFill.length];
               const trendPts =
                 !isStackedArea && ser.trend?.length
                   ? ser.trend.map((value, gi) => `${xs[gi]},${yOf(ser, value)}`).join(' ')
                   : '';
-              const lastGi = categories.length - 1;
               const lastValue = isStackedArea ? topOf(lastGi) : (ser.values[lastGi] ?? 0);
-              const endLabel = `${ser.name} ${formatPercentLabel(lastValue, labelDecimals)}`;
+              const endPlacement = endLabelPlacements.find(item => item.index === si);
+              const endLabel = endPlacement?.label || '';
               return (
                 <g key={ser.name} data-y-axis={ser.y_axis || 'primary'}>
                   {isArea && categories.length ? (
@@ -1798,6 +1832,9 @@ function ChartBody({
                           cy={markY}
                           r={layout.density === 'comfortable' ? 3.2 : 2.5}
                           fill={markFill}
+                          stroke={color}
+                          strokeWidth={ser.point_fills?.[gi] ? 1.2 : 0}
+                          data-chart-marker
                         >
                           <title>
                             {pointTip(categories[gi], ser.name, labelValue, series.length > 1)}
@@ -1818,7 +1855,7 @@ function ChartBody({
                             fill="#52525b"
                             style={{ fontSize: letterSize, fontWeight: 450 }}
                           >
-                            {formatPercentLabel(labelValue, labelDecimals)}
+                            {formatPercentLabel(labelValue, labelDecimals, valueFormat)}
                           </text>
                         ) : null}
                         {letter ? (
@@ -1836,11 +1873,11 @@ function ChartBody({
                       </g>
                     );
                   })}
-                  {showEndPointLabels && categories.length ? (
+                  {showEndPointLabels && categories.length && endPlacement ? (
                     <text
                       data-chart-end-label
                       x={useSecondaryY ? (xs[lastGi] ?? padL) - 6 : (xs[lastGi] ?? padL) + 8}
-                      y={yOf(ser, lastValue) + letterSize * 0.35}
+                      y={endPlacement.y}
                       textAnchor={useSecondaryY ? 'end' : 'start'}
                       fill={color}
                       style={{ fontSize: letterSize, fontWeight: 550 }}
@@ -1887,7 +1924,8 @@ function ChartBody({
                         >
                           {formatPercentLabel(
                             isPercentStack ? v : (ser.values[gi] ?? 0),
-                            labelDecimals
+                            labelDecimals,
+                            valueFormat
                           )}
                         </text>
                       ) : null}
@@ -1978,7 +2016,7 @@ function ChartBody({
                           fill="#52525b"
                           style={{ fontSize: letterSize, fontWeight: 450 }}
                         >
-                          {formatPercentLabel(v, labelDecimals)}
+                          {formatPercentLabel(v, labelDecimals, valueFormat)}
                         </text>
                       ) : null}
                       {letter ? (
@@ -2019,12 +2057,64 @@ function ChartBody({
           categoryLabels={{ labels: displayLabels, xs, plan }}
         />
         {showLegend ? (
-          <g transform={`translate(${padL + plotW + 10} ${padT + 4})`} data-chart-legend="series">
+          <g
+            transform={
+              useSecondaryY
+                ? `translate(${padL} ${layout.height + 4})`
+                : `translate(${padL + plotW + 10} ${padT + 4})`
+            }
+            data-chart-legend="series"
+          >
             {series.map((ser, si) => (
-              <g key={ser.name} transform={`translate(0 ${si * (layout.fontSize + 4)})`}>
+              <g
+                key={ser.name}
+                transform={
+                  useSecondaryY
+                    ? `translate(${si * Math.min(120, legendMax * layout.fontSize * 0.55 + 28)} 0)`
+                    : `translate(0 ${si * (layout.fontSize + 4)})`
+                }
+              >
                 <rect width={8} height={8} fill={seriesFill[si % seriesFill.length]} rx={1} />
                 <text x={12} y={7} fill="#52525b" style={{ fontSize: layout.fontSize }}>
                   {clipped(ser.name, legendMax)}
+                </text>
+              </g>
+            ))}
+          </g>
+        ) : null}
+        {showConditionalKey ? (
+          <g
+            data-conditional-key={chart.conditional_colour}
+            transform={`translate(${padL} ${layout.height + (showLegend && useSecondaryY ? 20 : 4)})`}
+          >
+            <text
+              x={0}
+              y={7}
+              fill="#71717a"
+              style={{ fontSize: Math.max(10, layout.fontSize - 1) }}
+            >
+              Markers:
+            </text>
+            {(chart.conditional_colour === 'traffic'
+              ? [
+                  { fill: '#A1A1AA', label: 'Low' },
+                  { fill: '#A15C12', label: 'Mid' },
+                  { fill: '#1E6B58', label: 'High' },
+                ]
+              : [
+                  { fill: '#A1A1AA', label: 'Below mean' },
+                  { fill: '#1E6B58', label: 'Above mean' },
+                ]
+            ).map((item, index) => (
+              <g key={item.label} transform={`translate(${56 + index * 72} 0)`}>
+                <circle cx={5} cy={3} r={4} fill={item.fill} />
+                <text
+                  x={14}
+                  y={7}
+                  fill="#52525b"
+                  style={{ fontSize: Math.max(10, layout.fontSize - 1) }}
+                >
+                  {item.label}
                 </text>
               </g>
             ))}
@@ -2035,7 +2125,7 @@ function ChartBody({
             key={line}
             data-chart-footnote
             x={padL}
-            y={layout.height + 2 + (index + 1) * footnoteLineH}
+            y={layout.height + bottomLegendH + 2 + (index + 1) * footnoteLineH}
             fill="#71717a"
             style={{ fontSize: layout.fontSize }}
           >
@@ -2062,6 +2152,7 @@ function ChartBody({
     );
     const hasLetters = (chart.letters || []).some(letter => String(letter || '').trim());
     const labelDecimals = labelDecimalsOf(chart);
+    const valueFormat = valueFormatOf(chart);
     const padL = Math.max(layout.padL, labelPad);
     const plotW = layout.width - padL - layout.padR;
     const maxV = Math.max(0, ...chart.values.map(v => Math.max(0, v)));
@@ -2134,7 +2225,7 @@ function ChartBody({
                   fill={w > 56 ? '#ffffff' : '#18181b'}
                   style={{ fontSize: layout.fontSize, fontWeight: 500 }}
                 >
-                  {formatPercentLabel(v, labelDecimals)}
+                  {formatPercentLabel(v, labelDecimals, valueFormat)}
                 </text>
               ) : null}
               {step != null ? (
@@ -2213,6 +2304,7 @@ function ChartBody({
     const hasLetters = (chart.letters || []).some(row => row.some(l => String(l || '').trim()));
     const showLabels = chart.data_labels !== false;
     const labelDecimals = labelDecimalsOf(chart);
+    const valueFormat = valueFormatOf(chart);
     const colChars = Math.max(4, Math.floor(cellW / (layout.fontSize * 0.55)));
     const footnoteLines = chartFootnoteLines(chart);
     const footnoteLineH = layout.fontSize + 4;
@@ -2289,7 +2381,7 @@ function ChartBody({
                       fill={ink}
                       style={{ fontSize: layout.fontSize, fontWeight: letter ? 600 : 450 }}
                     >
-                      {[showLabels ? formatPercentLabel(v, labelDecimals) : '', letter]
+                      {[showLabels ? formatPercentLabel(v, labelDecimals, valueFormat) : '', letter]
                         .filter(Boolean)
                         .join(' ')}
                     </text>
@@ -3009,6 +3101,14 @@ function ChartBody({
     return renderRadarChart(chart, baseLayout, seriesFill);
   }
 
+  if (chart.kind === 'pictograph') {
+    return renderPictographChart(chart, baseLayout);
+  }
+
+  if (chart.kind === 'dot' || chart.kind === 'snake') {
+    return renderDotSnakeChart(chart, baseLayout, seriesFill);
+  }
+
   if (chart.kind === 'palm') {
     return renderPalmChart(chart, baseLayout, seriesFill);
   }
@@ -3040,6 +3140,7 @@ function ChartBody({
     const showLegend = chart.show_legend !== false && chart.categories.length > 0;
     const showLabels = Boolean(chart.data_labels);
     const labelDecimals = labelDecimalsOf(chart);
+    const valueFormat = valueFormatOf(chart);
     const legendMax = layout.density === 'comfortable' ? 28 : 16;
     const legendGutter = showLegend
       ? Math.min(180, Math.max(88, Math.round(legendMax * layout.fontSize * 0.6 + 20)))
@@ -3128,7 +3229,7 @@ function ChartBody({
                   fill="#ffffff"
                   style={{ fontSize: Math.max(9, layout.fontSize - 1), fontWeight: 500 }}
                 >
-                  {formatPercentLabel(slice.share, labelDecimals)}
+                  {formatPercentLabel(slice.share, labelDecimals, valueFormat)}
                 </text>
               ) : null
             )

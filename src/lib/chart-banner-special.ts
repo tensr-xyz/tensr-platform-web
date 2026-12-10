@@ -4,6 +4,7 @@
  */
 
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
+import { seriesIsMeansMetric } from '@/lib/chart-banner-means';
 import type { BannerChartSeries, BannerChartValue } from '@/lib/flow-survey';
 
 export type BannerSpecialKind = 'bubble' | 'radar' | 'density' | 'violin' | 'clustered_pie';
@@ -76,6 +77,9 @@ export function seriesLooksHighCardinalityNumeric(series: BannerChartSeries[]): 
 
 /** Why pie / donut / clustered pie should be disabled for this table shape. */
 export function pieKindsBlockedReason(series: BannerChartSeries[]): string | null {
+  if (seriesIsMeansMetric(series)) {
+    return 'Pie charts need category shares. This table shows means — use a bar, density or violin instead.';
+  }
   if (!seriesLooksHighCardinalityNumeric(series)) return null;
   return 'Pie charts need a few categories. This stub looks numeric with many distinct values — use a bar, density or violin instead.';
 }
@@ -83,11 +87,21 @@ export function pieKindsBlockedReason(series: BannerChartSeries[]): string | nul
 /**
  * Why density / violin should be disabled for this table shape.
  * Nominal / ordinal wording (region, brand, Likert) is not a continuous scale —
- * drawing a KDE over answer codes 1…n is meaningless.
+ * drawing a KDE over answer codes 1…n is meaningless. Means tables (numeric stub)
+ * are allowed: curves use Normal(mean, sd) per group when SD is present.
  */
 export function densityKindsBlockedReason(series: BannerChartSeries[]): string | null {
+  if (seriesIsMeansMetric(series)) return null;
   if (seriesLooksNumericScale(series)) return null;
   return 'Density and violin need a numeric scale (spend, score, age). This stub looks categorical — use a bar, pie or radar instead.';
+}
+
+/** Funnel / word cloud need category shares, not a single mean per group. */
+export function shareKindsBlockedReason(series: BannerChartSeries[]): string | null {
+  if (seriesIsMeansMetric(series)) {
+    return 'Funnel and word cloud need category shares. This table shows means — use a bar, density, violin, histogram or box instead.';
+  }
+  return null;
 }
 
 /**
@@ -160,6 +174,32 @@ function massForColumn(
     const mass = n !== undefined ? Math.max(0, n) : Math.max(0, Math.abs(cell?.value ?? 0));
     return { x: parseScaleValue(row.label, index), mass, label: row.label };
   });
+}
+
+/**
+ * Normal density for a means-table cell (mean ± sd). Trimmed to max(0, mean−3sd)…
+ * mean+3sd so a £0+ spend scale never draws below 0.
+ */
+export function densityFromMeanSd(
+  mean: number,
+  sd: number,
+  opts?: { trimMin?: number }
+): { x: number; y: number }[] {
+  if (!Number.isFinite(mean)) return [];
+  const sigma = Number.isFinite(sd) && sd > 0 ? sd : Math.max(1, Math.abs(mean) * 0.15);
+  const trimMin = opts?.trimMin ?? 0;
+  const lo = Math.max(trimMin, mean - 3 * sigma);
+  const hi = mean + 3 * sigma;
+  if (!(hi > lo)) return [{ x: mean, y: 1 }];
+  const steps = 40;
+  const curve: { x: number; y: number }[] = [];
+  const norm = sigma * Math.sqrt(2 * Math.PI);
+  for (let i = 0; i <= steps; i += 1) {
+    const x = lo + ((hi - lo) * i) / steps;
+    const z = (x - mean) / sigma;
+    curve.push({ x, y: Math.exp(-0.5 * z * z) / norm });
+  }
+  return curve;
 }
 
 function violinGroupFromMass(
@@ -292,7 +332,7 @@ export function radarFromBannerSeries(
   };
 }
 
-/** Density curves: answer order as the scale, mass from n or %. */
+/** Density curves: answer order as the scale, mass from n or %. Means tables use Normal(mean, sd). */
 export function densityFromBannerSeries(
   series: BannerChartSeries[],
   opts?: { title?: string; significanceNote?: string; axisLabel?: string }
@@ -302,6 +342,32 @@ export function densityFromBannerSeries(
   const significance_note = opts?.significanceNote?.trim() || undefined;
   const columns = columnNames(series);
   if (!columns.length) return null;
+
+  if (seriesIsMeansMetric(series)) {
+    const row = series[0]!;
+    const curves = columns
+      .map(name => {
+        const cell = cellAt(row, name);
+        if (!cell || !Number.isFinite(cell.value)) return null;
+        const points = densityFromMeanSd(cell.value, cell.sd ?? cell.se ?? 0, { trimMin: 0 });
+        return points.length ? { name, points } : null;
+      })
+      .filter((item): item is { name: string; points: { x: number; y: number }[] } =>
+        Boolean(item)
+      );
+    if (!curves.length) return null;
+    return {
+      kind: 'density',
+      title,
+      x_label: opts?.axisLabel?.trim() || row.label || 'Mean',
+      y_label: 'Density',
+      series: curves,
+      show_legend: curves.length > 1,
+      value_format: 'plain',
+      ...(significance_note ? { significance_note } : {}),
+    };
+  }
+
   const curves = columns
     .map(name => {
       const masses = massForColumn(series, name);
@@ -320,7 +386,7 @@ export function densityFromBannerSeries(
   };
 }
 
-/** Violin: one group per banner column from the same discrete mass. */
+/** Violin: one group per banner column from the same discrete mass (or Normal for means). */
 export function violinFromBannerSeries(
   series: BannerChartSeries[],
   opts?: { title?: string; significanceNote?: string; axisLabel?: string }
@@ -330,6 +396,42 @@ export function violinFromBannerSeries(
   const significance_note = opts?.significanceNote?.trim() || undefined;
   const columns = columnNames(series);
   if (!columns.length) return null;
+
+  if (seriesIsMeansMetric(series)) {
+    const row = series[0]!;
+    const groups = columns
+      .map(name => {
+        const cell = cellAt(row, name);
+        if (!cell || !Number.isFinite(cell.value)) return null;
+        const mean = cell.value;
+        const sd = cell.sd ?? cell.se ?? Math.max(1, Math.abs(mean) * 0.15);
+        const points = densityFromMeanSd(mean, sd, { trimMin: 0 });
+        if (!points.length) return null;
+        const maxDensity = Math.max(...points.map(point => point.y), 1);
+        const lo = Math.max(0, mean - 3 * sd);
+        const hi = mean + 3 * sd;
+        return {
+          label: name,
+          min: lo,
+          q1: mean - 0.675 * sd,
+          median: mean,
+          q3: mean + 0.675 * sd,
+          max: hi,
+          density: points.map(point => ({ y: point.x, width: point.y / maxDensity })),
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
+    if (!groups.length) return null;
+    return {
+      kind: 'violin',
+      title,
+      y_label: opts?.axisLabel?.trim() || row.label || 'Mean',
+      groups,
+      value_format: 'plain',
+      ...(significance_note ? { significance_note } : {}),
+    };
+  }
+
   const groups = columns
     .map(name => violinGroupFromMass(name, massForColumn(series, name)))
     .filter((item): item is NonNullable<typeof item> => Boolean(item));

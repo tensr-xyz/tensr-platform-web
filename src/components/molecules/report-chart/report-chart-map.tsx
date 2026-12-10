@@ -104,37 +104,81 @@ export function renderMapChart(chart: MapChart, layout: ChartLayout) {
           </path>
         ))}
         {showLabels
-          ? chart.outline.map(path => {
-              // Approximate label at path centroid from path numbers.
-              const nums = path.d.match(/-?\d+(\.\d+)?/g)?.map(Number) || [];
-              const xs = nums.filter((_, i) => i % 2 === 0);
-              const ys = nums.filter((_, i) => i % 2 === 1);
-              if (!xs.length || !ys.length) return null;
-              const cx = xs.reduce((a, b) => a + b, 0) / xs.length;
-              const cy = ys.reduce((a, b) => a + b, 0) / ys.length;
-              const valueText =
-                path.value !== undefined ? formatMapValue(path.value, format, 0) : '';
-              const name = shortName(path.label);
-              return (
-                <text
-                  key={`lbl-${path.id}`}
-                  x={cx}
-                  y={cy}
-                  textAnchor="middle"
-                  dominantBaseline="middle"
-                  fill={path.matched ? '#18181b' : '#6A6B66'}
-                  style={{ fontSize: 7.5, fontWeight: 600 }}
-                  data-map-label={path.label}
-                >
-                  {valueText ? `${name} · ${valueText}` : name}
-                  <title>
-                    {path.value !== undefined
-                      ? `${path.label}: ${formatMapValue(path.value, format, 1)}`
-                      : path.label}
-                  </title>
-                </text>
-              );
-            })
+          ? (() => {
+              // One label per place (coarse markets shade several tiles). Prefer the
+              // largest outline piece so "North" isn't printed thrice, then nudge
+              // overlaps so Midlands / South stay readable (TEN-146 C11).
+              type Centroid = {
+                id: string;
+                label: string;
+                cx: number;
+                cy: number;
+                area: number;
+                value?: number;
+                matched: boolean;
+              };
+              const centroids: Centroid[] = [];
+              for (const path of chart.outline) {
+                const nums = path.d.match(/-?\d+(\.\d+)?/g)?.map(Number) || [];
+                const xs = nums.filter((_, i) => i % 2 === 0);
+                const ys = nums.filter((_, i) => i % 2 === 1);
+                if (!xs.length || !ys.length) continue;
+                const cx = xs.reduce((a, b) => a + b, 0) / xs.length;
+                const cy = ys.reduce((a, b) => a + b, 0) / ys.length;
+                const area =
+                  (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys));
+                centroids.push({
+                  id: path.id,
+                  label: path.label,
+                  cx,
+                  cy,
+                  area,
+                  value: path.value,
+                  matched: path.matched,
+                });
+              }
+              const best = new Map<string, Centroid>();
+              for (const item of centroids) {
+                if (!item.matched) continue;
+                const key = item.label.trim().toLowerCase();
+                const prev = best.get(key);
+                if (!prev || item.area > prev.area) best.set(key, item);
+              }
+              const ordered = [...best.values()].sort((a, b) => a.cy - b.cy || a.cx - b.cx);
+              const placed: { cx: number; cy: number }[] = [];
+              const minGap = 10;
+              return ordered.map(item => {
+                let cy = item.cy;
+                for (const other of placed) {
+                  if (Math.abs(other.cx - item.cx) < 36 && Math.abs(other.cy - cy) < minGap) {
+                    cy = other.cy + minGap;
+                  }
+                }
+                placed.push({ cx: item.cx, cy });
+                const valueText =
+                  item.value !== undefined ? formatMapValue(item.value, format, 0) : '';
+                const name = shortName(item.label);
+                return (
+                  <text
+                    key={`lbl-${item.id}`}
+                    x={item.cx}
+                    y={cy}
+                    textAnchor="middle"
+                    dominantBaseline="middle"
+                    fill="#18181b"
+                    style={{ fontSize: 7.5, fontWeight: 600 }}
+                    data-map-label={item.label}
+                  >
+                    {valueText ? `${name} · ${valueText}` : name}
+                    <title>
+                      {item.value !== undefined
+                        ? `${item.label}: ${formatMapValue(item.value, format, 1)}`
+                        : item.label}
+                    </title>
+                  </text>
+                );
+              });
+            })()
           : null}
       </g>
       {showLegend ? (

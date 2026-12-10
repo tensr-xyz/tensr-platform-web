@@ -438,6 +438,7 @@ describe('flow survey grid', () => {
     expect(series).toEqual([
       {
         label: 'Yes',
+        valueKind: 'percent',
         values: [
           { name: 'East', value: 60 },
           { name: 'North', value: 40 },
@@ -445,6 +446,7 @@ describe('flow survey grid', () => {
       },
       {
         label: 'No',
+        valueKind: 'percent',
         values: [
           { name: 'East', value: 40 },
           { name: 'North', value: 60 },
