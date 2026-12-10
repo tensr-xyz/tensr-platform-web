@@ -45,6 +45,7 @@ import { getStytchBearerForTensrApi } from '@/utils/auth';
 import type { WaveColumn, WaveDifference } from '@/lib/wave-match';
 import type { WaveMover } from '@/lib/wave-movers';
 import { waveRefreshCanBuild, waveRefreshSpecIds } from '@/lib/wave-refresh-build';
+import { OutdatedOutputBadge } from '@/components/flow/outdated-output-badge';
 import {
   reportTableCountLabel,
   loadProjectTables,
@@ -7952,14 +7953,54 @@ function ReportScreen({
                         {finding.eyebrow ? <p className="flow-muted">{finding.eyebrow}</p> : null}
                         <div className="report-finding-title">
                           <h3>{headline}</h3>
-                          {stale ? <Badge tone="warn">Out of date</Badge> : null}
+                          {stale ? (
+                            <OutdatedOutputBadge
+                              disabled={busy !== ''}
+                              onUpdate={() => {
+                                // TEN-150 C7: Update opens the wave swap so unmatched
+                                // questions can be mapped, then every output re-runs.
+                                setWaveNext([]);
+                                setWaveFileName('');
+                                setWaveDatasetId('');
+                                setWaveMovers([]);
+                                setWaveDifference(null);
+                                setWaveChoosing(false);
+                                if (exportFileId) {
+                                  void flowJson<{
+                                    columns?: { name?: string; label?: string | null }[];
+                                  }>(`/datasets/${exportFileId}/metadata`)
+                                    .then(meta =>
+                                      setWavePrevious(
+                                        (meta.columns || [])
+                                          .map(column => ({
+                                            name: String(column.name || '').trim(),
+                                            label: String(column.label || column.name || '').trim(),
+                                          }))
+                                          .filter(
+                                            column => column.name && !isInternalColumn(column.name)
+                                          )
+                                      )
+                                    )
+                                    .catch(() => setWavePrevious([]));
+                                } else {
+                                  setWavePrevious([]);
+                                }
+                                setWaveOpen(true);
+                              }}
+                              note={
+                                rebuildOffers[stale.id]
+                                  ? `Still showing the prior file · Update maps questions then re-runs on ${rebuildOffers[stale.id].filename}`
+                                  : support || undefined
+                              }
+                            />
+                          ) : null}
                         </div>
                         {finding.pending && !stale && !tablesSettled ? (
                           <p className="flow-muted" aria-busy="true">
                             Reading this table…
                           </p>
                         ) : null}
-                        {support ? <p>{support}</p> : null}
+                        {support && !stale ? <p>{support}</p> : null}
                         {stale && staleErrors[stale.id] ? (
                           <p className="flow-error">{staleErrors[stale.id]}</p>
                         ) : null}
@@ -7972,20 +8013,6 @@ function ReportScreen({
                           ) : null}
                           {finding.lowBase ? (
                             <span className="report-chip warn">Low base</span>
-                          ) : null}
-                          {stale ? (
-                            <Button
-                              className="report-chip accent"
-                              type="button"
-                              disabled={busy !== ''}
-                              onClick={() => void rebuildStale(stale, rebuildOffers[stale.id]?.id)}
-                            >
-                              {rebuildOffers[stale.id]
-                                ? `Rebuild on ${rebuildOffers[stale.id].filename}`
-                                : staleErrors[stale.id]
-                                  ? 'Retry'
-                                  : 'Rebuild'}
-                            </Button>
                           ) : null}
                         </div>
                       </div>

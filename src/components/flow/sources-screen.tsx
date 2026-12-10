@@ -23,6 +23,15 @@ import { CopyFromProject } from '@/components/flow/copy-from-project';
 import { mergeSourceChoices } from '@/lib/project-merge';
 import { DatasetMenu } from '@/components/flow/dataset-actions';
 import {
+  SourcesWaveOfferBanner,
+  SourcesWaveUpdateDialog,
+  SourcesWaveUpdateMenuItem,
+  maybeWaveOfferAfterUpload,
+  openSourcesWaveUpdate,
+  type SourcesWaveSession,
+  type WaveUpdateOffer,
+} from '@/components/flow/sources-wave-update';
+import {
   ACCEPTED_UPLOAD_ACCEPT,
   ACCEPTED_UPLOAD_SHORT_LABEL,
   SETUP_FILE_ACCEPT,
@@ -446,10 +455,32 @@ export function SourcesScreen({
   } | null>(null);
   const [preparing, setPreparing] = useState(false);
   const [proposal, setProposal] = useState<{ id: string; prep: PrepProposal } | null>(null);
+  const [waveOffer, setWaveOffer] = useState<WaveUpdateOffer | null>(null);
+  const [waveSession, setWaveSession] = useState<SourcesWaveSession | null>(null);
   const activeId = project?.active_dataset_id || '';
   const skippedPrep = useRef<Set<string>>(new Set());
   const activeBeforeStack = useRef(activeId);
   const activeFile = files.find(row => datasetRowId(row) === activeId);
+
+  const startWaveUpdate = (file: SourceFile, next?: { id: string; name: string }) => {
+    const id = datasetRowId(file);
+    if (!id || !projectId) return;
+    setError(null);
+    void openSourcesWaveUpdate({
+      projectId,
+      parentId: id,
+      parentName: sourceFileName(file),
+      nextId: next?.id,
+      nextName: next?.name,
+    })
+      .then(session => {
+        setWaveOffer(null);
+        setWaveSession(session);
+      })
+      .catch(err =>
+        setError(err instanceof Error ? err.message : 'Could not open Update with a new wave.')
+      );
+  };
 
   useEffect(() => {
     if (!activeId || proposal || skippedPrep.current.has(activeId)) return;
@@ -507,7 +538,10 @@ export function SourcesScreen({
     setError(null);
     setOverLimit(null);
     setImportNote(null);
+    setWaveOffer(null);
     setProgress({ name: file.name, size: file.size, pct: 5 });
+    const priorId = activeId;
+    const priorName = activeFile ? sourceFileName(activeFile) : '';
     void uploadDatasetFile(
       file,
       token,
@@ -545,6 +579,16 @@ export function SourcesScreen({
           method: 'PATCH',
           body: JSON.stringify({ active_dataset_id: result.dataset_id }),
         });
+        // TEN-150 C1: when the upload looks like the same study, offer Update as new wave.
+        if (priorId && priorId !== result.dataset_id) {
+          const offer = await maybeWaveOfferAfterUpload({
+            previousId: priorId,
+            previousName: priorName || 'the open file',
+            nextId: result.dataset_id,
+            nextName: file.name,
+          }).catch(() => null);
+          if (offer) setWaveOffer(offer);
+        }
       })
       .then(() => onChanged())
       .catch(err => {
@@ -695,6 +739,7 @@ export function SourcesScreen({
         {inUse ? <span className="sources-in-use">In use</span> : null}
         {action}
         <DatasetMenu datasetId={id} name={sourceFileName(file)} inUse={inUse} onChanged={onChanged}>
+          <SourcesWaveUpdateMenuItem onSelect={() => startWaveUpdate(file)} />
           {structureFileCanAttachAnswers(file.original_filename) ? (
             <DropdownMenuItem
               onSelect={() => {
@@ -852,6 +897,34 @@ export function SourcesScreen({
             }
             onCancel={() => setEncodingPick(null)}
             onConfirm={() => runUpload(encodingPick.file, encodingPick.encoding)}
+          />
+        ) : null}
+
+        {waveOffer ? (
+          <SourcesWaveOfferBanner
+            offer={waveOffer}
+            onKeepSeparate={() => setWaveOffer(null)}
+            onUpdateAsWave={() => {
+              const parent = files.find(row => datasetRowId(row) === waveOffer.previousId);
+              if (!parent) {
+                setWaveOffer(null);
+                return;
+              }
+              startWaveUpdate(parent, { id: waveOffer.nextId, name: waveOffer.nextName });
+            }}
+          />
+        ) : null}
+
+        {waveSession && projectId ? (
+          <SourcesWaveUpdateDialog
+            projectId={projectId}
+            session={waveSession}
+            onClose={() => setWaveSession(null)}
+            onBuilt={() => {
+              setWaveSession(null);
+              setWaveOffer(null);
+              onChanged();
+            }}
           />
         ) : null}
 

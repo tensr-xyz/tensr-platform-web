@@ -1,0 +1,42 @@
+.outdated-output-badge {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.outdated-output-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background: #fbf1e6;
+  color: #a15c12;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  padding: 3px 10px;
+}
+
+.outdated-output-update {
+  border-radius: 6px;
+  background: #1b1c1a;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  padding: 6px 12px;
+  height: auto;
+}
+
+.outdated-output-update:hover:not(:disabled) {
+  background: #1b1c1a;
+  opacity: 0.92;
+}
+
+.outdated-output-note {
+  flex-basis: 100%;
+  margin: 0;
+  color: #6a6b66;
+  font-size: 12px;
+  line-height: 16px;
+}

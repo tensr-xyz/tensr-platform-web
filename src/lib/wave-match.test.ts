@@ -226,3 +226,70 @@ describe('difference helpers', () => {
     ]);
   });
 });
+
+describe('looksLikeSameStudy (≥80% name-or-label overlap)', () => {
+  it.each([
+    {
+      shape: 'near-identical tracker with one renamed region',
+      previous: [
+        { name: 'region', label: 'Region' },
+        { name: 'gender', label: 'Gender' },
+        { name: 'sat', label: 'Satisfaction' },
+        { name: 'trust', label: 'Trust' },
+        { name: 'spend', label: 'Spend' },
+      ],
+      next: [
+        { name: 'region_w2', label: 'Region' },
+        { name: 'gender', label: 'Gender' },
+        { name: 'sat', label: 'Satisfaction' },
+        { name: 'trust', label: 'Trust' },
+        { name: 'spend', label: 'Spend' },
+      ],
+      overlap: 1,
+      same: true,
+    },
+    {
+      shape: 'weighted multi-response set with one dropped stub',
+      previous: [
+        { name: 'brand_a', label: 'Brand A' },
+        { name: 'brand_b', label: 'Brand B' },
+        { name: 'brand_c', label: 'Brand C' },
+        { name: 'wt', label: 'Weight' },
+      ],
+      next: [
+        { name: 'brand_a', label: 'Brand A' },
+        { name: 'brand_b', label: 'Brand B' },
+        { name: 'brand_c', label: 'Brand C' },
+        { name: 'wt', label: 'Weight' },
+        { name: 'brand_d', label: 'Brand D' },
+      ],
+      overlap: 1,
+      same: true,
+    },
+    {
+      shape: 'unrelated study under the threshold',
+      previous: [
+        { name: 'q1', label: 'Age' },
+        { name: 'q2', label: 'City' },
+        { name: 'q3', label: 'Income' },
+        { name: 'q4', label: 'Brand used most' },
+        { name: 'q5', label: 'NPS' },
+      ],
+      next: [
+        { name: 'q1', label: 'Age' },
+        { name: 'x2', label: 'Something else' },
+        { name: 'x3', label: 'Other' },
+        { name: 'x4', label: 'Misc' },
+        { name: 'x5', label: 'Noise' },
+      ],
+      overlap: 0.2,
+      same: false,
+    },
+  ])('$shape', ({ previous, next, overlap, same }) => {
+    const { sameStudyOverlap, looksLikeSameStudy } = jest.requireActual(
+      './wave-match'
+    ) as typeof import('./wave-match');
+    expect(sameStudyOverlap(previous, next)).toBeCloseTo(overlap, 5);
+    expect(looksLikeSameStudy(previous, next)).toBe(same);
+  });
+});
