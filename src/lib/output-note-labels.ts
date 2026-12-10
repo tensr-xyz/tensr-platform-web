@@ -682,5 +682,32 @@ export function localiseNote(text: unknown, options?: { language?: string }): st
     const re = new RegExp(`(${NOTE_SEGMENT})(base)(?=\\s*:|\\s+\\d|\\s*,)`, 'gi');
     out = out.replace(re, () => builtInBaseLabel('base', language));
   }
-  return out;
+  return localiseNumberGroups(out, language);
+}
+
+const NOTE_THOUSANDS_SEP: Record<NoteLang, string> = {
+  fr: '\u202f',
+  nl: '\u202f',
+  pt: '\u202f',
+  de: '.',
+  es: '.',
+  it: '.',
+};
+
+function formatEngineNumber(value: number, language: NoteLang): string {
+  const digits = String(Math.round(value));
+  const sep = NOTE_THOUSANDS_SEP[language];
+  const parts: string[] = [];
+  let rest = digits;
+  while (rest) {
+    parts.unshift(rest.slice(-3));
+    rest = rest.slice(0, -3);
+  }
+  return parts.join(sep);
+}
+
+function localiseNumberGroups(text: string, language: NoteLang): string {
+  return text.replace(/(?<![\d.])(\d{1,3}(?:,\d{3})+)(?![\d])/g, match =>
+    formatEngineNumber(Number(match.replace(/,/g, '')), language)
+  );
 }

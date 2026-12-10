@@ -112,6 +112,12 @@ export type DefaultLabels = {
   total: string;
 };
 
+export type TextParagraph = {
+  text: string;
+  listStyle: ListStyle;
+  listIndent: number;
+};
+
 export type ReportObject = {
   id: string;
   kind: ReportObjectKind;
@@ -121,6 +127,8 @@ export type ReportObject = {
   slotId: string | null;
   text: string;
   textStyle: TextBoxStyle;
+  /** Per-line list style/indent (TEN-143 C10). Missing → derived from text + box style. */
+  paragraphs?: TextParagraph[];
   runs: TextRun[];
   binding: TextBinding | null;
   shapeType: ReportShapeType | null;
@@ -476,6 +484,67 @@ export function normalizeTextStyle(raw: unknown): TextBoxStyle {
     listStyle: listStyle as ListStyle,
     listIndent: indent,
   };
+}
+
+const LIST_MARKER_PREFIX_RE = /^(?:[•\-\*\u2013\u2014]|\d+[.)])\s+/;
+
+function normalizeTextParagraphsLocal(
+  raw: unknown,
+  text: string,
+  boxStyle: TextBoxStyle
+): TextParagraph[] {
+  const defaultList = boxStyle.listStyle;
+  const defaultIndent = boxStyle.listIndent;
+  const items: unknown[] =
+    Array.isArray(raw) && raw.length > 0
+      ? raw
+      : String(text)
+          .split('\n')
+          .map(line => ({ text: line }));
+  const out: TextParagraph[] = [];
+  for (const item of items) {
+    if (typeof item === 'string') {
+      const cleaned = LIST_MARKER_PREFIX_RE.test(item)
+        ? item.replace(LIST_MARKER_PREFIX_RE, '')
+        : item;
+      out.push({
+        text: cleaned,
+        listStyle:
+          LIST_MARKER_PREFIX_RE.test(item) && defaultList === 'none' ? 'bullet' : defaultList,
+        listIndent: defaultIndent,
+      });
+      continue;
+    }
+    if (!item || typeof item !== 'object') continue;
+    const record = item as Record<string, unknown>;
+    const source = String(record.text ?? '');
+    const cleaned = LIST_MARKER_PREFIX_RE.test(source)
+      ? source.replace(LIST_MARKER_PREFIX_RE, '')
+      : source;
+    let listStyle = String(record.list_style ?? record.listStyle ?? record.list ?? defaultList)
+      .trim()
+      .toLowerCase();
+    if (listStyle === 'bullets' || listStyle === 'ul' || listStyle === 'unordered') {
+      listStyle = 'bullet';
+    }
+    if (
+      listStyle === 'numbers' ||
+      listStyle === 'ol' ||
+      listStyle === 'ordered' ||
+      listStyle === 'numbered'
+    ) {
+      listStyle = 'number';
+    }
+    if (!LIST_STYLES.has(listStyle as ListStyle)) listStyle = defaultList;
+    if (LIST_MARKER_PREFIX_RE.test(source) && listStyle === 'none') listStyle = 'bullet';
+    const indentRaw = record.list_indent ?? record.listIndent ?? defaultIndent;
+    const listIndent = Math.max(
+      0,
+      Math.min(MAX_LIST_INDENT, Number.isFinite(Number(indentRaw)) ? Number(indentRaw) : 0)
+    );
+    out.push({ text: cleaned, listStyle: listStyle as ListStyle, listIndent });
+  }
+  return out.length ? out : [{ text: '', listStyle: defaultList, listIndent: defaultIndent }];
 }
 
 export function pageHref(pageId: string): string {
@@ -1591,6 +1660,24 @@ function normalizeObject(raw: unknown, layoutId: string): ReportObject | null {
   // (inspector Content would otherwise glue words: "Top two" → "Toptwo").
   let text = String(source.text ?? '');
   if (runs.length && !text.trim()) text = textFromRuns(runs);
+  const textStyle = normalizeTextStyle(source.text_style || source.textStyle || source.style);
+  const explicitParagraphs = Array.isArray(source.paragraphs)
+    ? source.paragraphs
+    : Array.isArray(source.text_paragraphs)
+      ? source.text_paragraphs
+      : Array.isArray(source.textParagraphs)
+        ? source.textParagraphs
+        : null;
+  let paragraphs = normalizeTextParagraphsLocal(explicitParagraphs, text, textStyle);
+  if (explicitParagraphs != null) {
+    const joined = paragraphs.map(p => p.text).join('\n');
+    // Prefer live text when it diverged (refresh updates text without paragraphs).
+    if (text.trim() && joined.trim() !== text.trim()) {
+      paragraphs = normalizeTextParagraphsLocal(null, text, textStyle);
+    } else {
+      text = joined;
+    }
+  }
   const tableStyle = normalizeTableStyle(source.table_style || source.tableStyle);
   const tableRules = normalizeTableRules(source.table_rules || source.tableRules || source.rules);
   const tableEdits = normalizeTableEdits(source.table_edits || source.tableEdits || source.edits);
@@ -1613,7 +1700,8 @@ function normalizeObject(raw: unknown, layoutId: string): ReportObject | null {
     hidden: Boolean(source.hidden),
     slotId,
     text,
-    textStyle: normalizeTextStyle(source.text_style || source.textStyle || source.style),
+    textStyle,
+    paragraphs,
     runs,
     binding,
     shapeType,
@@ -4011,7 +4099,15 @@ export function setObjectText(
           const named = String(text || '').trim();
           if (named && named.toLowerCase() !== 'headline') titleFromSlot = named;
         }
-        return { ...obj, text, runs };
+        const paragraphs = normalizeTextParagraphsLocal(undefined, text, obj.textStyle).map(
+          (para, index) => {
+            const prior = (obj.paragraphs || [])[index];
+            return prior
+              ? { ...para, listStyle: prior.listStyle, listIndent: prior.listIndent }
+              : para;
+          }
+        );
+        return { ...obj, text, runs, paragraphs };
       });
       return titleFromSlot ? { ...page, title: titleFromSlot, objects } : { ...page, objects };
     }),
@@ -4034,9 +4130,98 @@ export function setObjectTextStyle(
         ...page,
         objects: page.objects.map(obj => {
           if (obj.id !== String(objectId)) return obj;
+          const textStyle = normalizeTextStyle({ ...obj.textStyle, ...patch });
+          let paragraphs = obj.paragraphs;
+          // Box-level list controls still seed every line when the author has not
+          // set per-line levels yet (TEN-143 C10).
+          if (
+            'listStyle' in patch ||
+            'list_style' in patch ||
+            'listIndent' in patch ||
+            'list_indent' in patch
+          ) {
+            const lines = normalizeTextParagraphsLocal(paragraphs, obj.text, textStyle);
+            paragraphs = lines.map(para => ({
+              ...para,
+              listStyle:
+                'listStyle' in patch || 'list_style' in patch
+                  ? textStyle.listStyle
+                  : para.listStyle,
+              listIndent:
+                'listIndent' in patch || 'list_indent' in patch
+                  ? textStyle.listIndent
+                  : para.listIndent,
+            }));
+          }
+          let frame = obj.frame;
+          if ('lineSpacing' in patch || 'line_spacing' in patch || 'fontSizePt' in patch) {
+            // Grow the box with line spacing so spacing 2 does not clip (TEN-143 C11).
+            const lineCount = Math.max(1, String(obj.text || '').split('\n').length);
+            const heightIn =
+              ((lineCount + 0.35) * textStyle.fontSizePt * textStyle.lineSpacing) /
+                72 /
+                PAGE_HEIGHT_IN +
+              0.02;
+            frame = {
+              ...frame,
+              h: Math.min(1, Math.max(frame.h, heightIn)),
+            };
+          }
           return {
             ...obj,
-            textStyle: normalizeTextStyle({ ...obj.textStyle, ...patch }),
+            textStyle,
+            paragraphs,
+            frame,
+          };
+        }),
+      };
+    }),
+  };
+}
+
+/** Set list style / indent on one paragraph line (cursor line), not the whole box. */
+export function setObjectParagraphList(
+  document: ReportDocument | unknown,
+  pageId: string,
+  objectId: string,
+  lineIndex: number,
+  patch: { listStyle?: ListStyle; listIndent?: number }
+): ReportDocument {
+  const doc = normalizeReportDocument(document);
+  return {
+    ...doc,
+    pages: doc.pages.map(page => {
+      if (page.id !== String(pageId)) return page;
+      return {
+        ...page,
+        objects: page.objects.map(obj => {
+          if (obj.id !== String(objectId) || obj.kind !== 'text') return obj;
+          const paragraphs = normalizeTextParagraphsLocal(
+            obj.paragraphs,
+            obj.text,
+            obj.textStyle
+          ).map((para, index) => {
+            if (index !== lineIndex) return para;
+            return {
+              ...para,
+              listStyle: patch.listStyle ?? para.listStyle,
+              listIndent:
+                patch.listIndent !== undefined
+                  ? Math.max(0, Math.min(MAX_LIST_INDENT, patch.listIndent))
+                  : para.listIndent,
+            };
+          });
+          const boxList = paragraphs[0]?.listStyle || 'none';
+          const boxIndent = paragraphs[0]?.listIndent || 0;
+          return {
+            ...obj,
+            paragraphs,
+            text: paragraphs.map(p => p.text).join('\n'),
+            textStyle: normalizeTextStyle({
+              ...obj.textStyle,
+              listStyle: boxList,
+              listIndent: boxIndent,
+            }),
           };
         }),
       };
@@ -5063,6 +5248,11 @@ export function reportDocumentForApi(document: ReportDocument | unknown): Record
           list_style: obj.textStyle.listStyle,
           list_indent: obj.textStyle.listIndent,
         },
+        paragraphs: (obj.paragraphs || []).map(para => ({
+          text: para.text,
+          list_style: para.listStyle,
+          list_indent: para.listIndent,
+        })),
         runs: obj.runs.map(run => ({
           text: run.text,
           bold: run.bold,
