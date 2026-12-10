@@ -3085,25 +3085,85 @@ export function setObjectLiveBinding(
   };
 }
 
+/**
+ * The row and column labels a live cell binding actually reads. When the binding
+ * left the row open (book not loaded yet), resolve it from the table so the
+ * tooltip never falls back to a fake "Category" header.
+ */
+export function resolvedLiveCellKeys(
+  binding: TextBinding | null | undefined,
+  source?: unknown
+): { rowKey: string; colKey: string } {
+  const col = String(binding?.colKey || '').trim() || 'Total';
+  const boundRow = String(binding?.rowKey || '').trim();
+  if (boundRow) return { rowKey: boundRow, colKey: col };
+  if (!source || !binding || binding.kind !== 'cell') {
+    return { rowKey: '', colKey: col };
+  }
+  const records = bookCellRecords(source);
+  let matched = records.filter(cell => cellMatches(cell, null, binding.colKey || null));
+  if (!binding.colKey) {
+    const totals = matched.filter(isTotalColumn);
+    if (totals.length) matched = totals;
+  }
+  const fromCell = String(matched[0]?._rowLabel || '').trim();
+  const fromBook = firstValueRowLabel(source);
+  return { rowKey: fromCell || fromBook || '', colKey: col };
+}
+
 /** Plain-language "Shows" line for the live-value inspector. */
-export function liveValueShowsLabel(binding: TextBinding | null | undefined): string {
+export function liveValueShowsLabel(
+  binding: TextBinding | null | undefined,
+  options?: { source?: unknown }
+): string {
   if (!binding) return '';
   if (binding.kind === 'page_number') return 'Page number';
   if (binding.kind === 'sample_size') return 'Sample size';
   if (binding.kind === 'commentary') return 'Commentary';
-  const row = String(binding.rowKey || '').trim() || 'Category';
-  const col = String(binding.colKey || '').trim() || 'Total';
-  return `${row} · ${col}`;
+  const { rowKey, colKey } = resolvedLiveCellKeys(binding, options?.source);
+  if (!rowKey) return colKey;
+  return `${rowKey} · ${colKey}`;
 }
 
-/** Hover title on a live number: the source cell (or base / page) in labels, never codes. */
-export function liveValueSourceTooltip(binding: TextBinding | null | undefined): string {
+/**
+ * Hover tip on a live number: table · row · column in labels, never codes and
+ * never a fake "Category" stub. Table ref uses the same T{n} wording as From.
+ */
+export function liveValueSourceTooltip(
+  binding: TextBinding | null | undefined,
+  options?: {
+    source?: unknown;
+    document?: ReportDocument | unknown;
+    pageObjects?: ReportObject[];
+    pageTitle?: string | null;
+  }
+): string {
   if (!binding) return '';
   if (binding.kind === 'page_number') return 'Page number';
   if (binding.kind === 'sample_size') return 'Sample size (base)';
   if (binding.kind === 'commentary') return '';
-  const shown = liveValueShowsLabel(binding);
-  return shown ? `Source cell: ${shown}` : '';
+  const cell = liveValueShowsLabel(binding, { source: options?.source });
+  if (!cell) return '';
+  const from = liveValueFromLabel(binding, options?.pageObjects || [], {
+    pageTitle: options?.pageTitle,
+    document: options?.document,
+  });
+  // Prefer "T6 · Financial Times · Total": table number + row + column.
+  const tableRef = String(from || '')
+    .trim()
+    .match(/^T\d+/i)?.[0];
+  if (tableRef && cell.includes('·')) {
+    return `Source cell: ${tableRef} · ${cell}`;
+  }
+  if (
+    from &&
+    from !== 'Choose a table' &&
+    from !== 'No table in this report' &&
+    !cell.includes(from)
+  ) {
+    return `Source cell: ${from} · ${cell}`;
+  }
+  return `Source cell: ${cell}`;
 }
 
 /** Every table object in the report, with the page it sits on (page order). */
@@ -3285,7 +3345,21 @@ function refreshBinding(
     pageCount: options.pageCount,
     language: options.language,
   });
-  if (text) return { text, binding: finish({ fingerprint, stale: false, reason: null }) };
+  if (text) {
+    // Backfill an open row/col from the cell that answered, so the tooltip names
+    // the real stub (never a fake "Category") once the table has loaded.
+    const resolved = binding.kind === 'cell' ? resolvedLiveCellKeys(binding, source) : null;
+    return {
+      text,
+      binding: finish({
+        fingerprint,
+        stale: false,
+        reason: null,
+        ...(resolved?.rowKey && !binding.rowKey ? { rowKey: resolved.rowKey } : {}),
+        ...(resolved?.colKey && !binding.colKey ? { colKey: resolved.colKey } : {}),
+      }),
+    };
+  }
   return { text: '', binding: finish({ stale: true, reason: 'value_missing' }) };
 }
 

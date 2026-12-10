@@ -233,6 +233,7 @@ import {
   slidesChartPaletteMode,
 } from '@/lib/slides-chart-settings';
 import '@/components/flow/report-editor-chart-settings.css';
+import '@/components/flow/report-editor-live-value.css';
 import '@/components/flow/report-editor-load-states.css';
 import '@/components/flow/report-editor-page-size.css';
 import '@/components/flow/report-editor-pyramid.css';
@@ -1653,6 +1654,8 @@ function CanvasObjectView({
   datasetId,
   pageId,
   pins,
+  document: reportDocument,
+  pageObjects = [],
   defaultLabels,
   outputLanguage,
   themePalette,
@@ -1676,6 +1679,8 @@ function CanvasObjectView({
   datasetId: string | null;
   pageId: string;
   pins: PinLike[];
+  document?: ReportDocument | null;
+  pageObjects?: ReportObject[];
   defaultLabels?: DefaultLabels;
   outputLanguage?: string;
   themePalette?: string[];
@@ -1814,7 +1819,13 @@ function CanvasObjectView({
                   key={`${obj.id}-run-${index}`}
                   className="report-editor-live-value"
                   data-stale={run.binding.stale ? 'true' : undefined}
-                  title={liveValueSourceTooltip(run.binding) || undefined}
+                  data-source-tip={
+                    liveValueSourceTooltip(run.binding, {
+                      document: reportDocument,
+                      pageObjects,
+                      pageTitle,
+                    }) || undefined
+                  }
                 >
                   {shownRunText(run.text || '') || '—'}
                 </span>
@@ -1832,7 +1843,13 @@ function CanvasObjectView({
             <span
               className="report-editor-live-value"
               data-stale={binding.stale ? 'true' : undefined}
-              title={liveValueSourceTooltip(binding) || undefined}
+              data-source-tip={
+                liveValueSourceTooltip(binding, {
+                  document: reportDocument,
+                  pageObjects,
+                  pageTitle,
+                }) || undefined
+              }
             >
               {shownText}
             </span>
@@ -2153,8 +2170,10 @@ export function ReportEditor({
   }, [liveBooksKey, document, phase, liveSpecIds, reportFilterParam]);
 
   // With the report-wide base line on, a table added later gets its base line too.
+  // Under a report filter the on-screen document may hold filtered live numbers for
+  // looking at only — never commit those into the save (TEN-149 C3/C8).
   useEffect(() => {
-    if (phase !== 'ready' || !document.pageFooter.baseLine) return;
+    if (phase !== 'ready' || !document.pageFooter.baseLine || reportFilterParam) return;
     const ensured = ensureAutoBaseLines(document);
     if (
       ensured.pages.some(
@@ -2164,7 +2183,7 @@ export function ReportEditor({
       commit(ensured, { recordHistory: false });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the document only
-  }, [document, phase]);
+  }, [document, phase, reportFilterParam]);
 
   // Commentary set to follow its table rewrites itself once its numbers change. Under a
   // report filter the numbers shown are for looking at only, so nothing is rewritten.
@@ -4544,6 +4563,8 @@ export function ReportEditor({
                       datasetId={datasetId}
                       pageId={page?.id || ''}
                       pins={pins}
+                      document={document}
+                      pageObjects={page?.objects || []}
                       defaultLabels={document.defaultLabels}
                       outputLanguage={tableOutputLanguage(document, obj)}
                       themePalette={document.theme.chartPalette}

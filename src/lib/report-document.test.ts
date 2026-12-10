@@ -2142,27 +2142,106 @@ describe('TEN-149 inspector typing and cross-page sources', () => {
       kind: 'cell' as const,
       row: 'Prompted awareness',
       col: 'Total',
-      tip: 'Source cell: Prompted awareness · Total',
+      tip: 'Source cell: T1 · Prompted awareness · Total',
+      pageTitle: 'Awareness by age',
     },
     {
       kind: 'cell' as const,
       row: 'Bought last 3 months',
       col: '18–34',
-      tip: 'Source cell: Bought last 3 months · 18–34',
+      tip: 'Source cell: T1 · Bought last 3 months · 18–34',
+      pageTitle: 'Awareness by age',
+    },
+    {
+      kind: 'cell' as const,
+      row: 'Financial Times',
+      col: 'Total',
+      tip: 'Source cell: T1 · Financial Times · Total',
+      pageTitle: 'Reach',
     },
     {
       kind: 'sample_size' as const,
       row: '',
       col: '',
       tip: 'Sample size (base)',
+      pageTitle: 'Awareness by age',
     },
-  ])('liveValueSourceTooltip names the source for $tip', ({ kind, row, col, tip }) => {
+  ])('liveValueSourceTooltip names the source for $tip', ({ kind, row, col, tip, pageTitle }) => {
+    const doc = normalizeReportDocument({
+      pages: [
+        {
+          id: 'p1',
+          title: pageTitle,
+          layout_id: 'title_and_content',
+          objects: [
+            {
+              id: 'table-a',
+              kind: 'table',
+              table_spec_id: 'spec-a',
+              frame: { x: 0.1, y: 0.2, w: 0.8, h: 0.5 },
+            },
+          ],
+        },
+      ],
+    });
     const binding = normalizeTextBinding(
       kind === 'cell'
-        ? { kind, row_key: row, col_key: col, table_spec_id: 'spec-a' }
-        : { kind, table_spec_id: 'spec-a' }
+        ? {
+            kind,
+            row_key: row,
+            col_key: col,
+            table_spec_id: 'spec-a',
+            source_object_id: 'table-a',
+          }
+        : { kind, table_spec_id: 'spec-a', source_object_id: 'table-a' }
     );
-    expect(liveValueSourceTooltip(binding)).toBe(tip);
+    expect(
+      liveValueSourceTooltip(binding, {
+        document: doc,
+        pageObjects: doc.pages[0]!.objects,
+        pageTitle,
+      })
+    ).toBe(tip);
+  });
+
+  it.each([
+    {
+      name: 'open row resolves from the book',
+      rows: [
+        { id: 'r1', label: 'Financial Times', cells: [{ banner_id: 'total', percent: 14.2 }] },
+        { id: 'r2', label: 'The Times', cells: [{ banner_id: 'total', percent: 9.1 }] },
+      ],
+      want: 'Source cell: Financial Times · Total',
+    },
+    {
+      name: 'open row on a yes/no stub',
+      rows: [
+        { id: 'r1', label: 'Selected', cells: [{ banner_id: 'total', percent: 42 }] },
+        { id: 'r2', label: 'Not selected', cells: [{ banner_id: 'total', percent: 58 }] },
+      ],
+      want: 'Source cell: Selected · Total',
+    },
+    {
+      name: 'open row on a brand battery',
+      rows: [
+        { id: 'r1', label: 'Brand Alpha', cells: [{ banner_id: 'total', percent: 21.5 }] },
+        { id: 'r2', label: 'Brand Beta', cells: [{ banner_id: 'total', percent: 18.0 }] },
+      ],
+      want: 'Source cell: Brand Alpha · Total',
+    },
+  ])('liveValueSourceTooltip never invents Category ($name)', ({ rows, want }) => {
+    const binding = normalizeTextBinding({
+      kind: 'cell',
+      col_key: 'Total',
+      table_spec_id: 'spec-open',
+    });
+    const source = {
+      spec_id: 'spec-open',
+      banner_columns: [{ id: 'total', label: 'Total' }],
+      rows,
+    };
+    expect(liveValueSourceTooltip(binding, { source })).toBe(want);
+    expect(liveValueSourceTooltip(binding, { source })).not.toMatch(/Category/i);
   });
 
   it.each([
