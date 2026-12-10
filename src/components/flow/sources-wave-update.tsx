@@ -11,6 +11,7 @@ import { uploadDatasetFile } from '@/lib/upload-dataset';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
 import { moveDatasetToProject } from '@/components/flow/move-dataset';
 import { waveRefreshCanBuild } from '@/lib/wave-refresh-build';
+import { runWaveDeckRefresh } from '@/lib/wave-refresh-job';
 import type { WaveColumn, WaveDifference } from '@/lib/wave-match';
 import type { WaveMover } from '@/lib/wave-movers';
 import {
@@ -172,19 +173,12 @@ export function SourcesWaveUpdateDialog({
           if (!waveRefreshCanBuild({ deckId: '', specIds }) && specIds.length === 0) {
             // Still adopt the tip when there are no saved tables yet.
           }
-          const refreshed = await flowJson<{
-            movers?: WaveMover[];
-            dataset_id?: string;
-            unmatched?: string[];
-          }>(`/datasets/${session.parentId}/export/deck/refresh`, {
-            method: 'POST',
-            body: JSON.stringify({
-              spec_ids: specIds.length ? specIds : undefined,
-              variables: wanted,
-              wave_dataset_id: waveId,
-              column_map: columnMap,
-              exclude_previous: excludePrevious,
-            }),
+          const refreshed = await runWaveDeckRefresh(session.parentId, {
+            spec_ids: specIds.length ? specIds : undefined,
+            variables: wanted,
+            wave_dataset_id: waveId,
+            column_map: columnMap,
+            exclude_previous: excludePrevious,
           });
           const childId = String(refreshed.dataset_id || '').trim();
           if (childId && projectId) {
