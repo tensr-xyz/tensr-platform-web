@@ -2,6 +2,7 @@
 
 import { useMemo, useState, type ReactNode } from 'react';
 import { ScoreAnswersDialog } from '@/components/flow/score-answers-dialog';
+import { Button } from '@/components/ui/button';
 import { useWorkspaceDataset } from '@/hooks/use-workspace-dataset';
 import { adoptDerivedDataset } from '@/lib/adopt-derived-dataset';
 import type { ClassifierKind } from '@/lib/text-classifier';
@@ -29,9 +30,9 @@ export function ScoreAnswersMenuDialog({
 
   return (
     <>
-      <button type="button" className="contents" onClick={() => setOpen(true)}>
+      <Button type="button" className="contents" onClick={() => setOpen(true)}>
         {children}
-      </button>
+      </Button>
       <ScoreAnswersDialog
         datasetId={datasetId || undefined}
         open={open}
