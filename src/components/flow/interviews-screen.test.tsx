@@ -132,6 +132,45 @@ describe('InterviewsScreen Age band filter (TEN-301 C4)', () => {
     );
   });
 
+  it('shows How each file was read (TEN-301 C64 / L2)', async () => {
+    flowJson.mockResolvedValue({
+      interviews: [
+        {
+          id: 'iv-mr',
+          filename: 'UK05.docx',
+          passage_count: 2,
+          passages_index: [],
+          label_style: 'mr',
+          label_style_label: 'M: / R: labels',
+          read_status: '2 speakers · roles set',
+          read_status_tone: 'ok',
+        },
+        {
+          id: 'iv-group',
+          filename: 'Group2.docx',
+          passage_count: 4,
+          passages_index: [],
+          label_style: 'no_speaker_ids',
+          label_style_label: 'No speaker IDs for participants',
+          read_status: 'counted as 1 voice · counts unreliable',
+          read_status_tone: 'warn',
+          counts_unreliable: true,
+        },
+      ],
+      themes: [],
+      count_label: '2 of 2 interviews',
+      segment_values: { 'Age band': [] },
+    });
+
+    render(<InterviewsScreen projectId="proj-1" />);
+    expect(
+      await screen.findByRole('region', { name: 'How each file was read' })
+    ).toBeInTheDocument();
+    expect(screen.getByText('M: / R: labels')).toBeInTheDocument();
+    expect(screen.getByText('No speaker IDs for participants')).toBeInTheDocument();
+    expect(screen.getByText(/audio up to 5 GB/)).toBeInTheDocument();
+  });
+
   it('opens Participants and segments (TEN-301 C31 / J3)', async () => {
     flowJson.mockImplementation(async (path: string) => {
       if (String(path).includes('interview-participants')) {

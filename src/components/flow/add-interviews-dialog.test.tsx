@@ -9,7 +9,9 @@ import {
   interviewRowStatusLabel,
   interviewSegmentsCell,
   interviewSurveyCell,
+  isInterviewMediaName,
   isInterviewTranscriptName,
+  isInterviewUploadName,
 } from './add-interviews-dialog';
 
 const flowFetch = jest.fn();
@@ -29,6 +31,17 @@ describe('AddInterviewsDialog helpers (TEN-301 C2)', () => {
     ['sheet.csv', false],
   ])('accepts transcript %s → %s', (name, expected) => {
     expect(isInterviewTranscriptName(name)).toBe(expected);
+  });
+
+  it.each([
+    ['take.mp3', true],
+    ['clip.MP4', true],
+    ['reel.mov', true],
+    ['notes.txt', false],
+    ['sheet.csv', false],
+  ])('media name %s → %s', (name, expected) => {
+    expect(isInterviewMediaName(name)).toBe(expected);
+    expect(isInterviewUploadName(name)).toBe(expected || isInterviewTranscriptName(name));
   });
 
   it.each([

@@ -32,6 +32,12 @@ export type InterviewUploadRow = {
   segments_summary?: string;
   matched_count?: number;
   hand_set_count?: number;
+  label_style?: string;
+  label_style_label?: string;
+  read_status?: string;
+  read_status_tone?: string;
+  counts_unreliable?: boolean;
+  media_kind?: string;
   error?: string;
 };
 
@@ -49,7 +55,7 @@ export function interviewSegmentsCell(row: InterviewUploadRow): string {
 }
 
 const ACCEPT =
-  '.docx,.txt,.vtt,.srt,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  '.docx,.txt,.vtt,.srt,.mp3,.wav,.m4a,.aac,.flac,.ogg,.mp4,.mov,.webm,.mkv,.avi,text/plain,audio/*,video/*,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 export function isInterviewTranscriptName(name: string): boolean {
   const lower = name.toLowerCase();
@@ -59,6 +65,14 @@ export function isInterviewTranscriptName(name: string): boolean {
     lower.endsWith('.srt') ||
     lower.endsWith('.docx')
   );
+}
+
+export function isInterviewMediaName(name: string): boolean {
+  return /\.(mp3|wav|m4a|aac|flac|ogg|wma|aiff|aif|mp4|mov|webm|mkv|avi|m4v|mpeg|mpg)$/i.test(name);
+}
+
+export function isInterviewUploadName(name: string): boolean {
+  return isInterviewTranscriptName(name) || isInterviewMediaName(name);
 }
 
 export function interviewRowStatusLabel(row: InterviewUploadRow): string {
@@ -117,11 +131,12 @@ export function AddInterviewsDialog({
     setError(null);
     const nextRows: InterviewUploadRow[] = [];
     for (const file of list) {
-      if (!isInterviewTranscriptName(file.name)) {
+      if (!isInterviewUploadName(file.name)) {
         nextRows.push({
           id: `err-${file.name}`,
           filename: file.name,
-          error: 'Use .docx, .txt, .vtt or .srt (Otter and Rev exports included).',
+          error:
+            'Use .docx, .txt, .vtt, .srt (Otter/Rev included), or common audio/video (audio ≤5 GB, video ≤8 GB).',
         });
         continue;
       }
@@ -152,6 +167,12 @@ export function AddInterviewsDialog({
           segments_summary: interview.segments_summary,
           matched_count: interview.matched_count,
           hand_set_count: interview.hand_set_count,
+          label_style: interview.label_style,
+          label_style_label: interview.label_style_label,
+          read_status: interview.read_status,
+          read_status_tone: interview.read_status_tone,
+          counts_unreliable: interview.counts_unreliable,
+          media_kind: interview.media_kind,
         });
       } catch (err) {
         nextRows.push({
@@ -185,7 +206,7 @@ export function AddInterviewsDialog({
             <div>
               <strong>Drop files or choose from your computer</strong>
               <p className="flow-muted">
-                .docx .txt .vtt .srt · audio and video (transcribed later) · Otter and Rev exports
+                .docx .txt .vtt .srt · audio ≤5 GB · video ≤8 GB · Otter and Rev exports
               </p>
             </div>
             <Button
@@ -239,8 +260,16 @@ export function AddInterviewsDialog({
                     </span>
                     <span role="cell">
                       <strong>{row.speakers_found || (row.error ? '—' : '…')}</strong>
-                      <span className={unnamed ? 'add-interviews-warn' : 'flow-muted'}>
-                        {unnamed ? `${unnamed.name} unnamed` : turns}
+                      <span
+                        className={
+                          unnamed || row.counts_unreliable ? 'add-interviews-warn' : 'flow-muted'
+                        }
+                      >
+                        {unnamed
+                          ? `${unnamed.name} unnamed`
+                          : row.label_style_label
+                            ? `${row.label_style_label}${row.read_status ? ` · ${row.read_status}` : ''}`
+                            : turns}
                       </span>
                     </span>
                     <span role="cell">

@@ -15,6 +15,7 @@ import { InterviewGridsScreen } from '@/components/flow/interview-grids-screen';
 import { InterviewContentReportScreen } from '@/components/flow/interview-content-report-screen';
 import { InterviewExportDialog } from '@/components/flow/interview-export-dialog';
 import { ParticipantsSegmentsScreen } from '@/components/flow/participants-segments-screen';
+import { ImportFormatsPanel } from '@/components/flow/import-formats-panel';
 import './interviews-coding-audit.css';
 
 type PassageIndex = {
@@ -43,6 +44,12 @@ export type InterviewRow = {
   }>;
   survey_summary?: string;
   segments_summary?: string;
+  label_style?: string;
+  label_style_label?: string;
+  read_status?: string;
+  read_status_tone?: string;
+  counts_unreliable?: boolean;
+  media_kind?: string;
 };
 
 export function interviewsAgeBandOptions(values: string[]): { value: string; label: string }[] {
@@ -203,13 +210,16 @@ export function InterviewsScreen({
 
   const upload = (file: File) => {
     const name = file.name.toLowerCase();
-    if (
-      !name.endsWith('.txt') &&
-      !name.endsWith('.vtt') &&
-      !name.endsWith('.srt') &&
-      !name.endsWith('.docx')
-    ) {
-      setError('Upload a .txt, .vtt, .srt, or .docx transcript. Audio is coming soon.');
+    const transcript =
+      name.endsWith('.txt') ||
+      name.endsWith('.vtt') ||
+      name.endsWith('.srt') ||
+      name.endsWith('.docx');
+    const media = /\.(mp3|wav|m4a|aac|flac|ogg|mp4|mov|webm|mkv|avi|m4v)$/i.test(name);
+    if (!transcript && !media) {
+      setError(
+        'Upload a .txt, .vtt, .srt, or .docx transcript, or common audio/video (audio up to 5 GB, video up to 8 GB).'
+      );
       return;
     }
     const body = new FormData();
@@ -341,7 +351,7 @@ export function InterviewsScreen({
             onClick={() => fileInput.current?.click()}
           >
             <span>{uploading ? 'Uploading…' : '+ Add transcripts'}</span>
-            <span className="flow-muted">.docx .txt .vtt. Audio is coming soon.</span>
+            <span className="flow-muted">.docx .txt .vtt .srt · audio ≤5 GB · video ≤8 GB</span>
           </Button>
         ) : null}
         {canEdit ? (
@@ -349,7 +359,7 @@ export function InterviewsScreen({
             ref={fileInput}
             className="sources-file-input"
             type="file"
-            accept=".txt,.vtt,.docx"
+            accept=".txt,.vtt,.srt,.docx,.mp3,.wav,.m4a,.mp4,.mov,.webm"
             aria-label="Upload transcript"
             onChange={event => {
               const file = event.target.files?.[0];
@@ -527,6 +537,7 @@ export function InterviewsScreen({
               </span>
               <p>Interview summaries are coming soon.</p>
             </div>
+            <ImportFormatsPanel rows={rows} />
           </div>
         ) : (
           <p className="flow-muted interviews-empty">Upload a transcript to read it here.</p>
