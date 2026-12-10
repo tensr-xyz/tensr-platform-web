@@ -239,6 +239,8 @@ import '@/components/flow/report-editor-load-states.css';
 import '@/components/flow/report-editor-page-size.css';
 import '@/components/flow/report-editor-pyramid.css';
 import '@/components/flow/report-editor-table-fit.css';
+import '@/components/flow/report-overlap-banner.css';
+import { pageHasSevereOverlap, tidyDocumentPage } from '@/lib/report-page-layout';
 import { pyramidSeriesFromBannerBook } from '@/lib/report-pyramid';
 import {
   fitTableToFrame,
@@ -2106,6 +2108,7 @@ export function ReportEditor({
     () => document.pages.find(item => item.id === pageId) || document.pages[0] || null,
     [document, pageId]
   );
+  const pageNeedsTidy = useMemo(() => pageHasSevereOverlap(page), [page]);
   const selected = useMemo(
     () => page?.objects.find(obj => obj.id === selectedId) || null,
     [page, selectedId]
@@ -4879,6 +4882,23 @@ export function ReportEditor({
               >
                 {fullScreen ? 'Exit full screen' : 'Full screen'}
               </Button>
+            </div>
+          ) : null}
+          {pageNeedsTidy && page ? (
+            <div
+              className="report-overlap-banner"
+              role="status"
+              data-testid="report-overlap-banner"
+            >
+              <p className="report-overlap-banner-label">Objects overlap.</p>
+              <button
+                type="button"
+                className="report-overlap-banner-action"
+                data-testid="report-tidy-layout"
+                onClick={() => commit(tidyDocumentPage(document, page.id))}
+              >
+                Tidy layout
+              </button>
             </div>
           ) : null}
         </div>

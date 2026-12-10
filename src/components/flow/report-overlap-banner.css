@@ -1,0 +1,37 @@
+/**
+ * TEN-299: one-line overlap callout on Slides.
+ * Matches Paper "TEN-299 · Slides · Objects overlap. Tidy layout".
+ */
+
+.report-overlap-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 18px;
+  background: #fbf3e6;
+  border-top: 1px solid #e4c79a;
+}
+
+.report-overlap-banner-label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--color-warn, #a15c12);
+}
+
+.report-overlap-banner-action {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--color-accent, #1e6b58);
+  cursor: pointer;
+}
+
+.report-overlap-banner-action:hover {
+  text-decoration: underline;
+}

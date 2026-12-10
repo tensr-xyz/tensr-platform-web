@@ -12,6 +12,7 @@ import {
   type ReportTheme,
 } from '@/lib/report-theme';
 import { nextFreeFrame } from '@/lib/report-free-frame';
+import { placeBaseLineUnderTable } from '@/lib/report-page-layout';
 import { normalizePageSize, type PageAspectId } from '@/lib/report-page-size';
 import { normalizeSlidesChartPalette, normalizeSlidesChartType } from '@/lib/slides-chart-settings';
 import { fitText, frameToPt } from '@/lib/text-fit';
@@ -879,10 +880,26 @@ function pushObjectsBelow(objects: ReportObject[], source: ReportObject, floorY:
     if (!framesOverlapHorizontally(source.frame, other.frame)) continue;
     if (other.frame.y + other.frame.h <= source.frame.y + 0.005) continue;
     if (other.frame.y >= floorY - 0.001) continue;
-    // Prefer the reserved gap; shrink the pushed object if it would fall off-page.
-    other.frame.y = Math.min(0.88, floorY);
-    if (other.frame.y + other.frame.h > 0.96) {
-      other.frame.h = Math.max(0.12, 0.96 - other.frame.y);
+    // TEN-299: never Math.min(0.88, floorY) — that crushed every pushed object into
+    // one footer strip (top 88%, height 12%). Push to floorY when there is room;
+    // otherwise shrink the source so the page stays readable, and leave others put.
+    const minH =
+      other.kind === 'table' || other.kind === 'chart'
+        ? 0.2
+        : other.binding?.kind === 'sample_size'
+          ? 0.04
+          : 0.08;
+    const maxY = 0.98 - minH;
+    if (floorY > maxY) {
+      const maxSourceBottom = maxY - TEXT_STACK_GAP;
+      if (maxSourceBottom > source.frame.y + 0.04) {
+        source.frame.h = Math.max(0.04, maxSourceBottom - source.frame.y);
+      }
+      continue;
+    }
+    other.frame.y = floorY;
+    if (other.frame.y + other.frame.h > 0.98) {
+      other.frame.h = Math.max(minH, 0.98 - other.frame.y);
     }
   }
 }
@@ -2881,17 +2898,37 @@ export function insertSampleSizeDescription(
     table_spec_id: options?.tableSpecId,
     fingerprint,
   });
+  const page = doc.pages.find(item => item.id === String(pageId));
   const linkedTable =
     options?.sourceObjectId &&
-    doc.pages
-      .find(page => page.id === String(pageId))
-      ?.objects.find(obj => obj.id === options.sourceObjectId && obj.kind === 'table');
+    page?.objects.find(obj => obj.id === options.sourceObjectId && obj.kind === 'table');
   const language = linkedTable ? tableOutputLanguage(doc, linkedTable) : doc.outputLanguage;
   const text =
     options?.source != null ? sampleSizeDescriptionText(options.source, { language }) : '';
-  return insertTextBox(doc, pageId, {
+  // TEN-299: default under the linked table (shrink table if needed), never y=0.88.
+  let nextDoc = doc;
+  let frame = options?.frame;
+  if (!frame && linkedTable) {
+    const placed = placeBaseLineUnderTable(linkedTable.frame);
+    if (Math.abs(placed.tableFrame.h - linkedTable.frame.h) > 0.001) {
+      nextDoc = {
+        ...doc,
+        pages: doc.pages.map(item => {
+          if (item.id !== String(pageId)) return item;
+          return {
+            ...item,
+            objects: item.objects.map(obj =>
+              obj.id === linkedTable.id ? { ...obj, frame: placed.tableFrame } : obj
+            ),
+          };
+        }),
+      };
+    }
+    frame = placed.baseFrame;
+  }
+  return insertTextBox(nextDoc, pageId, {
     text: text || 'Sample size',
-    frame: options?.frame || { x: 0.06, y: 0.88, w: 0.88, h: 0.08 },
+    frame: frame || { x: 0.06, y: 0.88, w: 0.88, h: 0.08 },
     textStyle: { fontSizePt: 12, color: '#6A6B66', ...(options?.textStyle || {}) },
     binding,
   });
@@ -3552,13 +3589,17 @@ export function setPageFooter(
  * With the report-wide base line on, give every page that holds a table one live base
  * line under it. A table that already has a sample-size line keeps its own. Returns the
  * same document when nothing needs adding.
+ *
+ * TEN-299: place the line directly under the table; shrink the table when the page has
+ * no room. Never clamp the base (or other objects) into a shared footer strip.
  */
 export function ensureAutoBaseLines(document: ReportDocument | unknown): ReportDocument {
   const doc = normalizeReportDocument(document);
   if (!doc.pageFooter.baseLine) return doc;
   let next: ReportDocument = doc;
   for (const page of doc.pages) {
-    const tables = page.objects.filter(
+    const currentPage = next.pages.find(item => item.id === page.id) || page;
+    const tables = currentPage.objects.filter(
       obj => obj.kind === 'table' && (obj.runId || obj.pinId || obj.tableSpecId)
     );
     for (const table of tables) {
@@ -3569,15 +3610,29 @@ export function ensureAutoBaseLines(document: ReportDocument | unknown): ReportD
           (!obj.binding.sourceObjectId || obj.binding.sourceObjectId === table.id)
       );
       if (covered) continue;
+      const liveTable = current.objects.find(obj => obj.id === table.id) || table;
+      const placed = placeBaseLineUnderTable(liveTable.frame);
+      if (
+        Math.abs(placed.tableFrame.h - liveTable.frame.h) > 0.001 ||
+        Math.abs(placed.tableFrame.y - liveTable.frame.y) > 0.001
+      ) {
+        next = {
+          ...next,
+          pages: next.pages.map(item => {
+            if (item.id !== page.id) return item;
+            return {
+              ...item,
+              objects: item.objects.map(obj =>
+                obj.id === liveTable.id ? { ...obj, frame: placed.tableFrame } : obj
+              ),
+            };
+          }),
+        };
+      }
       next = insertObject(next, page.id, {
         kind: 'text',
         text: 'Sample size',
-        frame: {
-          x: table.frame.x || 0.06,
-          y: Math.min(0.9, (table.frame.y || 0.2) + (table.frame.h || 0.6) + 0.01),
-          w: table.frame.w || 0.88,
-          h: 0.05,
-        },
+        frame: placed.baseFrame,
         text_style: { font_size_pt: 10, color: '#6A6B66' },
         binding: {
           kind: 'sample_size',
