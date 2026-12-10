@@ -43,6 +43,21 @@ describe('tablesChartUsesBanner', () => {
       },
       want: true,
     },
+    {
+      name: 'saved table opening with book cleared',
+      opts: { stub: '', book: null, openSpecId: 'spec-t6' },
+      want: true,
+    },
+    {
+      name: 'saved means table id while rows still loading',
+      opts: { stub: '  ', book: { rows: [] }, openSpecId: 'spec-spend' },
+      want: true,
+    },
+    {
+      name: 'nested banner book id with empty stub during switch',
+      opts: { stub: null, book: null, openSpecId: 'table:region-gender-age' },
+      want: true,
+    },
   ])('keeps Chart on the banner path for $name', ({ opts, want }) => {
     expect(tablesChartUsesBanner(opts)).toBe(want);
   });
@@ -50,6 +65,8 @@ describe('tablesChartUsesBanner', () => {
   it('only allows the scatter fallback when there is no table context', () => {
     expect(tablesChartUsesBanner({ stub: '', book: null })).toBe(false);
     expect(tablesChartUsesBanner({ stub: '  ', book: { rows: [] } })).toBe(false);
+    expect(tablesChartUsesBanner({ stub: '', book: null, openSpecId: '' })).toBe(false);
+    expect(tablesChartUsesBanner({ stub: '', book: null, openSpecId: '  ' })).toBe(false);
   });
 });
 

@@ -7,6 +7,7 @@ import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import type { BannerChartSeries } from '@/lib/flow-survey';
 
 export type BannerPictographKind = 'pictograph' | 'dot' | 'snake';
+export type PictographStyle = 'single' | 'repeated' | 'bar';
 
 function columnNames(series: BannerChartSeries[]): string[] {
   const names: string[] = [];
@@ -20,10 +21,10 @@ function cellAt(row: BannerChartSeries, name: string) {
   return row.values.find(item => item.name === name) ?? row.values[0];
 }
 
-/** Pictograph bar: one row of icons per answer / group, filled by share of 10. */
+/** Pictograph: single icon, repeated icons, or pictograph bar (TEN-146 C14). */
 export function pictographFromBannerSeries(
   series: BannerChartSeries[],
-  opts?: { title?: string; significanceNote?: string }
+  opts?: { title?: string; significanceNote?: string; pictographStyle?: PictographStyle }
 ): AnalysisReportChart | null {
   if (!series.length) return null;
   const columns = columnNames(series);
@@ -50,18 +51,27 @@ export function pictographFromBannerSeries(
 
   if (!rows.length) return null;
   const max = Math.max(...rows.map(row => Math.abs(row.value)), 1);
+  const style: PictographStyle = opts?.pictographStyle || 'bar';
+  const total = style === 'single' ? 1 : 10;
   return {
     kind: 'pictograph',
     title: opts?.title || '',
     icon: 'person',
-    icon_value: max / 10,
+    pictograph_style: style,
+    icon_value: style === 'single' ? max : max / 10,
     rows: rows.map(row => {
-      const filled = Math.max(0, Math.min(10, Math.round((Math.abs(row.value) / max) * 10)));
+      const share = Math.abs(row.value) / max;
+      const filled =
+        style === 'single'
+          ? share >= 0.05
+            ? 1
+            : 0
+          : Math.max(0, Math.min(total, Math.round(share * total)));
       return {
         label: row.label,
         value: row.value,
         filled,
-        total: 10,
+        total,
         ...(row.letter?.trim() ? { letter: row.letter.trim() } : {}),
         ...(typeof row.n === 'number' ? { n: row.n } : {}),
       };
@@ -106,7 +116,7 @@ export function snakeFromBannerSeries(
 export function pictographChartFromBannerSeries(
   series: BannerChartSeries[],
   kind: BannerPictographKind,
-  opts?: { title?: string; significanceNote?: string }
+  opts?: { title?: string; significanceNote?: string; pictographStyle?: PictographStyle }
 ): AnalysisReportChart | null {
   if (kind === 'pictograph') return pictographFromBannerSeries(series, opts);
   if (kind === 'dot') return dotFromBannerSeries(series, opts);

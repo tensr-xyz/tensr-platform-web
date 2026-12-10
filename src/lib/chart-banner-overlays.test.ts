@@ -284,6 +284,18 @@ describe('applyBannerTrendLine', () => {
     );
   });
 
+  it.each([
+    { name: 'rising monthly shares', values: [40, 48, 55, 61, 66] },
+    { name: 'flat then drop', values: [50, 50, 50, 20] },
+    { name: 'short two-point rise', values: [10, 30] },
+  ])('names a linear trend test on the line footnote for $name (TEN-146 C14)', ({ values }) => {
+    const next = applyBannerTrendLine(lineChart(values), 'linear');
+    expect(next && 'trend_test' in next ? next.trend_test : false).toBe(true);
+    expect(String(next && 'significance_note' in next ? next.significance_note : '')).toMatch(
+      /trend/i
+    );
+  });
+
   it('does not put a trend on a bar chart', () => {
     const next = applyBannerTrendLine(barChart([1, 2, 3]), 'linear');
     expect(next && 'series' in next ? next.series[0]?.trend : 'x').toBeUndefined();

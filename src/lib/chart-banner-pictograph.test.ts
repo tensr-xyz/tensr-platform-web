@@ -63,6 +63,25 @@ describe('TEN-146 C14 pictograph / dot / snake', () => {
     expect(chart?.kind).toBe('pictograph');
     expect(chart && 'rows' in chart ? chart.rows.length : 0).toBeGreaterThanOrEqual(2);
     expect(chart && 'rows' in chart ? chart.rows.every(row => row.total === 10) : false).toBe(true);
+    expect(chart && 'pictograph_style' in chart ? chart.pictograph_style : '').toBe('bar');
+  });
+
+  it.each([
+    { style: 'single' as const, total: 1 },
+    { style: 'repeated' as const, total: 10 },
+    { style: 'bar' as const, total: 10 },
+  ])('builds pictograph style $style with total $total', ({ style, total }) => {
+    const series = CASES[0]!.series;
+    const chart = pictographFromBannerSeries(series, {
+      title: 'Icons',
+      pictographStyle: style,
+    });
+    expect(chart?.kind).toBe('pictograph');
+    expect(chart && 'pictograph_style' in chart ? chart.pictograph_style : '').toBe(style);
+    expect(chart && 'rows' in chart ? chart.rows.every(row => row.total === total) : false).toBe(
+      true
+    );
+    expect(chart && 'rows' in chart ? chart.rows.some(row => row.filled > 0) : false).toBe(true);
   });
 
   it.each(CASES.filter(item => item.series.some(row => row.values.length >= 2)))(

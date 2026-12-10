@@ -151,25 +151,65 @@ describe('TEN-146 C15 means charts plot means never bases', () => {
     expect(series[0]!.values.every(item => item.value === 0)).toBe(true);
   });
 
-  it('keeps two mean stubs as two mean series (never mixes SD)', () => {
-    const book = meansBook({
-      label: 'Spend, mean',
-      means: [
-        { id: 'a', name: 'A', mean: 5, n: 10 },
-        { id: 'b', name: 'B', mean: 8, n: 12 },
-      ],
-      second: {
-        label: 'Log spend',
+  it('keeps two mean stubs as two mean series when the table asked for both', () => {
+    const book = {
+      ...meansBook({
+        label: 'Spend, mean',
         means: [
-          { id: 'a', mean: 1.2, n: 10 },
-          { id: 'b', mean: 1.8, n: 12 },
+          { id: 'a', name: 'A', mean: 5, n: 10 },
+          { id: 'b', name: 'B', mean: 8, n: 12 },
         ],
-      },
-    });
+        second: {
+          label: 'Log spend',
+          means: [
+            { id: 'a', mean: 1.2, n: 10 },
+            { id: 'b', mean: 1.8, n: 12 },
+          ],
+        },
+      }),
+      spec: { stubs: [{ column: 'spend' }, { column: 'log_spend' }] },
+    };
     const series = chartSeriesFromBook(book);
     expect(series).toHaveLength(2);
     expect(series.every(row => row.valueKind === 'mean')).toBe(true);
     expect(series.map(row => row.label).join(' ')).not.toMatch(/standard deviation/i);
+  });
+
+  it.each([
+    {
+      name: 'no stub list — only the first mean column',
+      spec: undefined as { stubs: { column: string }[] } | undefined,
+    },
+    {
+      name: 'single stub — drops a sibling log mean',
+      spec: { stubs: [{ column: 'spend' }] },
+    },
+    {
+      name: 'empty stubs array — first mean column only',
+      spec: { stubs: [] as { column: string }[] },
+    },
+  ])('charts only the open stub’s mean for $name', ({ spec }) => {
+    const book = {
+      ...meansBook({
+        label: 'Spend, mean',
+        means: [
+          { id: 'a', name: 'A', mean: 36.5, n: 160 },
+          { id: 'b', name: 'B', mean: 33.7, n: 154 },
+        ],
+        second: {
+          label: 'Log of monthly spend',
+          means: [
+            { id: 'a', mean: 3.5, n: 160 },
+            { id: 'b', mean: 3.4, n: 154 },
+          ],
+        },
+      }),
+      ...(spec ? { spec } : {}),
+    };
+    const series = chartSeriesFromBook(book);
+    expect(series).toHaveLength(1);
+    expect(series[0]!.values.map(item => item.value)).toEqual([36.5, 33.7]);
+    expect(series.map(row => row.label).join(' ')).not.toMatch(/log/i);
   });
 });
 

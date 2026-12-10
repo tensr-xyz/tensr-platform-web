@@ -168,6 +168,7 @@ export function TableBars({
   const [annotation, setAnnotation] = useState('');
   const [legend, setLegend] = useState(true);
   const [multiples, setMultiples] = useState(false);
+  const [pictographStyle, setPictographStyle] = useState<'single' | 'repeated' | 'bar'>('bar');
   const [errorBars, setErrorBars] = useState<BannerChartErrorBars>('none');
   const [trendLine, setTrendLine] = useState<BannerChartTrend>('none');
   const [secondaryY, setSecondaryY] = useState(false);
@@ -334,6 +335,7 @@ export function TableBars({
           highlightAnswer: activeHighlight,
           axisLabel,
           focusLabel: activeMapFocus,
+          pictographStyle: kind === 'pictograph' ? pictographStyle : undefined,
         }),
         titleText === undefined ? chartStyle : { ...chartStyle, title: titleText },
         series
@@ -348,6 +350,7 @@ export function TableBars({
       chartStyle,
       axisLabel,
       titleText,
+      pictographStyle,
     ]
   );
   const showErrorBarsControl = chartSupportsErrorBars(chart);
@@ -606,17 +609,34 @@ export function TableBars({
         ) : null}
         {showTrendControl ? (
           <label className="table-chart-highlight">
-            <span>Trend line</span>
+            <span>Trend test</span>
             <ChoiceSelect
               className="flow-input"
-              aria-label="Trend line"
+              aria-label="Trend test"
               value={trendLine}
               onValueChange={value => setTrendLine(value as BannerChartTrend)}
               options={BANNER_CHART_TRENDS.map(option => ({
                 value: option.value,
                 label: option.label,
               }))}
-              placeholder="Trend line"
+              placeholder="Trend test"
+            />
+          </label>
+        ) : null}
+        {kind === 'pictograph' ? (
+          <label className="table-chart-highlight">
+            <span>Icon style</span>
+            <ChoiceSelect
+              className="flow-input"
+              aria-label="Pictograph style"
+              value={pictographStyle}
+              onValueChange={value => setPictographStyle(value as 'single' | 'repeated' | 'bar')}
+              options={[
+                { value: 'single', label: 'Single icon' },
+                { value: 'repeated', label: 'Repeated' },
+                { value: 'bar', label: 'Pictograph bar' },
+              ]}
+              placeholder="Pictograph style"
             />
           </label>
         ) : null}
@@ -664,7 +684,9 @@ export function TableBars({
           data-active={splitting}
           aria-pressed={splitting}
           disabled={!canSplit}
-          title={canSplit ? 'One chart per group' : 'Needs two or more rows and two or more groups'}
+          title={
+            canSplit ? 'One chart per group' : 'Needs two or more groups (banner columns) to split'
+          }
           onClick={() => setMultiples(!multiples)}
         >
           Small multiples

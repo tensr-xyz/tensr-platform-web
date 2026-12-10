@@ -3631,7 +3631,8 @@ export function TablesBuilder({
           <p className="flow-muted">{firstRun ? 'None yet' : 'No banner books yet'}</p>
         )}
       </aside>
-      {view === 'chart' && !tablesChartUsesBanner({ book, stub }) ? (
+      {view === 'chart' &&
+      !tablesChartUsesBanner({ book, stub, openSpecId: openSpecIdRef.current }) ? (
         <TableChart
           datasetId={datasetId}
           projectId={projectId}

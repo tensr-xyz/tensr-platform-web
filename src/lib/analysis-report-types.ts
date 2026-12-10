@@ -295,7 +295,9 @@ export type AnalysisReportChart =
       kind: 'pictograph';
       title: string;
       icon?: 'person' | 'cup' | 'store';
-      /** Value each filled icon represents (for the legend). */
+      /** Single oversized icon, repeated icons, or a pictograph bar (Paper C14). */
+      pictograph_style?: 'single' | 'repeated' | 'bar';
+      /** Value each filled icon represents for repeated / bar styles. */
       icon_value?: number;
       rows: {
         label: string;
