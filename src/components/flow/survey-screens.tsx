@@ -3589,7 +3589,7 @@ export function TablesBuilder({
         </div>
         {!railReady ? null : books.length ? (
           books.map(item => (
-            <button
+            <Button
               key={item.id}
               type="button"
               className="tables-book"
@@ -3599,7 +3599,7 @@ export function TablesBuilder({
               <span className="tables-book-copy">
                 {bannerBookRailLabel(item.name, item.n_specs)}
               </span>
-            </button>
+            </Button>
           ))
         ) : (
           <p className="flow-muted">{firstRun ? 'None yet' : 'No banner books yet'}</p>
