@@ -302,13 +302,23 @@ export function stepsAfterReply(live: string[], traced: string[]): string[] {
 function nextStepsForResult(
   result: AgentLoopResponse,
   columnLabels: ColumnLabels[],
-  hasReportPins = false
+  hasReportPins = false,
+  askOnly = false
 ): NumberedNextStep[] {
   if (!turnOffersNextSteps(result.status)) return [];
   // A turn that ended with no table and no usable reply has nothing to follow up on.
   if (turnEndedWithoutAnswer(result)) return [];
   const fromServer = serverDecidedNextSteps(result.next_steps);
-  if (fromServer) return fromServer;
+  if (fromServer) {
+    // TEN-205 C2: Can ask never keeps write chips the server suggested.
+    if (!askOnly) return fromServer;
+    return fromServer.filter(
+      step =>
+        !/add to the report|board version|short version|refine for an audience|add to a banner book/i.test(
+          step.label
+        )
+    );
+  }
   return numberedNextStepsFromTurn({
     toolResults: result.tool_results,
     steps: replyLines(result),
@@ -316,6 +326,7 @@ function nextStepsForResult(
     columnLabels: columnLabels.map(column => column.label || column.name).filter(Boolean),
     hasReportPins,
     hasReportDocument: reportPagesFromResult(result) > 0,
+    askOnly,
   });
 }
 
@@ -619,7 +630,12 @@ export function useAgentThread({
               setDownloads(downloadEntries(next));
               if (watchToken === turnTokenRef.current) {
                 setNextSteps(
-                  nextStepsForResult(next, columnLabels, reportPinsRef.current.length > 0)
+                  nextStepsForResult(
+                    next,
+                    columnLabels,
+                    reportPinsRef.current.length > 0,
+                    askOnlyRef.current
+                  )
                 );
               }
             });
@@ -1047,7 +1063,12 @@ export function useAgentThread({
         const suggestions =
           result.status === 'awaiting_approval'
             ? []
-            : nextStepsForResult(result, columnLabels, reportPinsRef.current.length > 0);
+            : nextStepsForResult(
+                result,
+                columnLabels,
+                reportPinsRef.current.length > 0,
+                askOnlyRef.current
+              );
         const shownTurn =
           result.status === 'awaiting_approval'
             ? null
@@ -1290,7 +1311,12 @@ export function useAgentThread({
         const suggestions =
           result.status === 'awaiting_approval'
             ? []
-            : nextStepsForResult(result, columnLabels, reportPinsRef.current.length > 0);
+            : nextStepsForResult(
+                result,
+                columnLabels,
+                reportPinsRef.current.length > 0,
+                askOnlyRef.current
+              );
         shown(() => {
           setAnswer(kept);
           setApproving(false);
@@ -1499,7 +1525,12 @@ export function useAgentThread({
             setAwayNote(false);
             setNextSteps(
               restoredTurn && !pending
-                ? nextStepsForResult(restoredTurn, columnLabels, reportPinsRef.current.length > 0)
+                ? nextStepsForResult(
+                    restoredTurn,
+                    columnLabels,
+                    reportPinsRef.current.length > 0,
+                    askOnlyRef.current
+                  )
                 : []
             );
             // Hydrate from exports.key even when the saved turn omitted downloads[].
@@ -1555,7 +1586,12 @@ export function useAgentThread({
                   setTurn(resolved);
                   setDownloads(downloadEntries(resolved));
                   setNextSteps(
-                    nextStepsForResult(resolved, columnLabels, reportPinsRef.current.length > 0)
+                    nextStepsForResult(
+                      resolved,
+                      columnLabels,
+                      reportPinsRef.current.length > 0,
+                      askOnlyRef.current
+                    )
                   );
                   setPanelOpen(
                     outputCardReady(resolved, false) && !isClientDeckResult(resolved.tool_results)
@@ -2261,7 +2297,15 @@ export function AgentThreadColumn({
             )
           ) : null
         ) : null}
-        {thread.clarificationOptions.length && thread.status !== 'Thinking…' ? (
+        {thread.clarificationOptions.length &&
+        thread.status !== 'Thinking…' &&
+        // TEN-205 C3: Can ask never sees Plan/Agent mode-switch chips.
+        !(
+          asker &&
+          thread.clarificationOptions.some(option =>
+            /switch to (?:plan|agent) mode|proceed in (?:plan|agent) mode/i.test(option)
+          )
+        ) ? (
           <div className="chat-clarify-options" role="group" aria-label="Answer options">
             {thread.clarificationOptions.map(option => (
               <Button
