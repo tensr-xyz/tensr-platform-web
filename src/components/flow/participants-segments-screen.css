@@ -319,3 +319,30 @@
   color: var(--muted, #6a6b66);
   font-size: 12px;
 }
+
+.participants-filters {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.participants-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.participants-filter select,
+.participants-filter input {
+  height: 30px;
+  min-width: 140px;
+  border: 1px solid var(--line, #e7e6e1);
+  border-radius: 7px;
+  background: #fff;
+  padding: 0 10px;
+  font-size: 13px;
+  color: var(--ink, #1b1c1a);
+  font-family: inherit;
+}

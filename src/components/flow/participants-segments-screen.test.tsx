@@ -1,12 +1,14 @@
 /**
- * TEN-301 C31: Participants and segments (J3) — confirm, merge, fix names preview.
- * Drives the screen named by the criterion check line.
+ * TEN-301 C31/C32: Participants and segments (J3).
+ * C31: confirm, merge, fix names. C32: sheet upload, hand/chat segments, filter.
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
   ParticipantsSegmentsScreen,
+  availableSegmentLabels,
   participantRoleLabel,
   participantStatusLabel,
+  segmentFilterChoices,
   selectedChangeCount,
 } from './participants-segments-screen';
 
@@ -21,6 +23,10 @@ const page = {
   speaker_count: 5,
   file_count: 3,
   duplicate_merge_count: 2,
+  segment_values: {
+    Intent: ['High', 'Mid', 'Low'],
+    Age: ['18–34'],
+  },
   participants: [
     {
       person_id: 'p1',
@@ -30,7 +36,8 @@ const page = {
       confirmed: true,
       confirmation_status: 'Confirmed',
       files_label: 'P07',
-      segment_chips: ['Age: 18–34'],
+      segments: { Age: '18–34', Intent: 'High' },
+      segment_chips: ['Age: 18–34', 'Intent: High'],
       voices: [{ interview_id: 'i1', speaker_id: 'v1' }],
     },
     {
@@ -53,6 +60,8 @@ const page = {
       confirmed: true,
       confirmation_status: 'Confirmed',
       files_label: 'P03',
+      segments: { Intent: 'Mid' },
+      segment_chips: ['Intent: Mid'],
       merge_hint: 'Also "Jess" in G02 · merge?',
       voices: [{ interview_id: 'i3', speaker_id: 'v2' }],
     },
@@ -70,6 +79,16 @@ describe('ParticipantsSegmentsScreen helpers', () => {
         { id: 'b', interview_id: 'i', speaker_id: 's', filename: 'a.txt', selected: false },
       ])
     ).toBe(1);
+  });
+
+  it('builds segment filter choices from segment_values', () => {
+    expect(availableSegmentLabels(page.segment_values)).toEqual(['Intent', 'Age']);
+    expect(segmentFilterChoices(page.segment_values, 'Intent')).toEqual([
+      { value: '', label: 'Intent' },
+      { value: 'High', label: 'High' },
+      { value: 'Mid', label: 'Mid' },
+      { value: 'Low', label: 'Low' },
+    ]);
   });
 });
 
@@ -216,6 +235,145 @@ describe('ParticipantsSegmentsScreen', () => {
         expect.objectContaining({
           method: 'POST',
           body: JSON.stringify({ person_ids: ['p1', 'p3'] }),
+        })
+      )
+    );
+  });
+
+  it('uploads a 2-column sheet and filters the grid by the new segment (C32)', async () => {
+    const filteredPage = {
+      ...page,
+      segment_values: { Intent: ['High', 'Mid', 'Low'] },
+      participants: page.participants.filter(row => row.name === 'Priya'),
+    };
+    flowJson.mockImplementation((path: string, init?: RequestInit) => {
+      if (typeof path === 'string' && path.includes('segments-from-sheet')) {
+        return Promise.resolve({
+          updated_count: 2,
+          segment_labels: ['Intent'],
+          participants: {
+            ...page,
+            segment_values: { Intent: ['High', 'Mid', 'Low'] },
+          },
+        });
+      }
+      if (typeof path === 'string' && path.includes('segment=Intent&value=High')) {
+        return Promise.resolve(filteredPage);
+      }
+      return Promise.resolve(page);
+    });
+
+    render(<ParticipantsSegmentsScreen projectId="proj-1" />);
+    await screen.findByText('Priya');
+    fireEvent.click(screen.getByRole('button', { name: 'Segments from sheet' }));
+    expect(screen.getByLabelText('Segments from sheet')).toBeInTheDocument();
+
+    const fileInput = screen.getByLabelText('Segment sheet file');
+    const file = new File(['Name,Intent\nPriya,High\nJess,Mid\n'], 'intent.csv', {
+      type: 'text/csv',
+    });
+    fireEvent.change(fileInput, { target: { files: [file] } });
+
+    await waitFor(() =>
+      expect(flowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-1/interview-participants/segments-from-sheet',
+        expect.objectContaining({ method: 'POST', body: expect.any(FormData) })
+      )
+    );
+
+    fireEvent.change(screen.getByLabelText('Segment'), { target: { value: 'Intent' } });
+    await waitFor(() => expect(screen.getByLabelText('Intent')).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText('Intent'), { target: { value: 'High' } });
+
+    await waitFor(() =>
+      expect(flowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-1/interview-participants?segment=Intent&value=High'
+      )
+    );
+    expect(await screen.findByText('Priya')).toBeInTheDocument();
+    expect(screen.queryByText('Jess')).not.toBeInTheDocument();
+  });
+
+  it('adds segments by hand for selected people (C32)', async () => {
+    flowJson.mockImplementation((path: string) => {
+      if (typeof path === 'string' && path.endsWith('/segments')) {
+        return Promise.resolve({ updated_count: 1, participants: page });
+      }
+      return Promise.resolve(page);
+    });
+    render(<ParticipantsSegmentsScreen projectId="proj-1" />);
+    await screen.findByText('Priya');
+    fireEvent.click(screen.getByLabelText('Select Priya'));
+    fireEvent.click(screen.getByRole('button', { name: 'Segments S' }));
+    fireEvent.change(screen.getByLabelText('Hand segment label'), {
+      target: { value: 'Region' },
+    });
+    fireEvent.change(screen.getByLabelText('Hand segment value'), {
+      target: { value: 'North' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save segments' }));
+    await waitFor(() =>
+      expect(flowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-1/interview-participants/segments',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            updates: [{ person_id: 'p1', segments: { Region: 'North' } }],
+          }),
+        })
+      )
+    );
+  });
+
+  it('accepts AI-suggested segments from a chat answer (C32)', async () => {
+    flowJson.mockImplementation((path: string, init?: RequestInit) => {
+      if (typeof path === 'string' && path.includes('segments-from-chat')) {
+        const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
+        if (body.apply) {
+          return Promise.resolve({
+            updated_count: 2,
+            segment_labels: ['Cohort'],
+            participants: page,
+          });
+        }
+        return Promise.resolve({
+          suggestions: [
+            { match: 'Priya', segments: { Cohort: 'A' } },
+            { match: 'Jess', segments: { Cohort: 'B' } },
+          ],
+          preview_label: 'Preview · 2 suggested segment assignments',
+        });
+      }
+      return Promise.resolve(page);
+    });
+    render(<ParticipantsSegmentsScreen projectId="proj-1" />);
+    await screen.findByText('Priya');
+    fireEvent.click(screen.getByRole('button', { name: 'Accept segments from chat' }));
+    const panel = screen.getByLabelText('Accept segments from chat');
+    fireEvent.change(screen.getByLabelText('Chat answer with segment suggestions'), {
+      target: {
+        value: 'Set Cohort to A for Priya; set Cohort to B for Jess.',
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview suggestions' }));
+    await waitFor(() =>
+      expect(flowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-1/interview-participants/segments-from-chat',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.stringContaining('"apply":false'),
+        })
+      )
+    );
+    expect(await screen.findByText(/Cohort: A/)).toBeInTheDocument();
+    expect(panel).toHaveTextContent('Cohort: B');
+    fireEvent.click(screen.getByRole('button', { name: /Apply 2 suggestions/i }));
+    await waitFor(() =>
+      expect(flowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-1/interview-participants/segments-from-chat',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.stringContaining('"apply":true'),
         })
       )
     );

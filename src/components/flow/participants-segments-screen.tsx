@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { flowJson } from '@/lib/flow-api';
 import './participants-segments-screen.css';
@@ -23,6 +23,7 @@ export type ParticipantRow = {
   files?: string[];
   files_label?: string;
   file_count?: number;
+  segments?: Record<string, string>;
   segments_label?: string;
   segment_chips?: string[];
   merge_hint?: string | null;
@@ -42,12 +43,19 @@ export type FixChange = {
   kind?: string;
 };
 
+export type ChatSuggestion = {
+  match: string;
+  segments: Record<string, string>;
+  selected?: boolean;
+};
+
 export type ParticipantsPage = {
   participants?: ParticipantRow[];
   speaker_count?: number;
   file_count?: number;
   summary?: string;
   duplicate_merge_count?: number;
+  segment_values?: Record<string, string[]>;
 };
 
 export function participantStatusLabel(row: ParticipantRow): string {
@@ -68,6 +76,23 @@ export function selectedChangeCount(changes: FixChange[]): number {
   return changes.filter(change => change.selected !== false).length;
 }
 
+export function segmentFilterChoices(
+  segmentValues: Record<string, string[]> | undefined,
+  segmentLabel: string
+): { value: string; label: string }[] {
+  const values = segmentValues?.[segmentLabel] || [];
+  return [
+    { value: '', label: segmentLabel || 'Segment' },
+    ...values.map(value => ({ value, label: value })),
+  ];
+}
+
+export function availableSegmentLabels(
+  segmentValues: Record<string, string[]> | undefined
+): string[] {
+  return Object.keys(segmentValues || {});
+}
+
 export function ParticipantsSegmentsScreen({
   projectId,
   interviewCount = 0,
@@ -81,15 +106,33 @@ export function ParticipantsSegmentsScreen({
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [fixOpen, setFixOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [handOpen, setHandOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const [instruction, setInstruction] = useState(
     'The moderator is Sarah in every file. Prefix participants with the session code from the file name.'
   );
   const [changes, setChanges] = useState<FixChange[]>([]);
   const [previewLabel, setPreviewLabel] = useState('');
   const [busy, setBusy] = useState(false);
+  const [segmentLabel, setSegmentLabel] = useState('');
+  const [segmentValue, setSegmentValue] = useState('');
+  const [handLabel, setHandLabel] = useState('');
+  const [handValue, setHandValue] = useState('');
+  const [chatAnswer, setChatAnswer] = useState('');
+  const [chatSuggestions, setChatSuggestions] = useState<ChatSuggestion[]>([]);
+  const [sheetStatus, setSheetStatus] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
 
-  const load = () => {
-    void flowJson<ParticipantsPage>(`/api/projects/${projectId}/interview-participants`)
+  const load = (segment?: string, value?: string) => {
+    const params = new URLSearchParams();
+    if (segment && value) {
+      params.set('segment', segment);
+      params.set('value', value);
+    }
+    const qs = params.toString();
+    const path = `/api/projects/${projectId}/interview-participants${qs ? `?${qs}` : ''}`;
+    void flowJson<ParticipantsPage>(path)
       .then(next => {
         setPage(next);
         setError(null);
@@ -101,9 +144,9 @@ export function ParticipantsSegmentsScreen({
   };
 
   useEffect(() => {
-    load();
+    load(segmentLabel || undefined, segmentValue || undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId]);
+  }, [projectId, segmentLabel, segmentValue]);
 
   const rows = page?.participants || [];
   const selectedRows = useMemo(
@@ -157,7 +200,7 @@ export function ParticipantsSegmentsScreen({
       .then(() => {
         setFixOpen(false);
         setChanges([]);
-        load();
+        load(segmentLabel || undefined, segmentValue || undefined);
       })
       .catch(err => setError(err instanceof Error ? err.message : 'Apply failed'))
       .finally(() => setBusy(false));
@@ -173,7 +216,7 @@ export function ParticipantsSegmentsScreen({
     })
       .then(() => {
         setSelected(new Set());
-        load();
+        load(segmentLabel || undefined, segmentValue || undefined);
       })
       .catch(err => setError(err instanceof Error ? err.message : 'Confirm failed'))
       .finally(() => setBusy(false));
@@ -189,9 +232,114 @@ export function ParticipantsSegmentsScreen({
     })
       .then(() => {
         setSelected(new Set());
-        load();
+        load(segmentLabel || undefined, segmentValue || undefined);
       })
       .catch(err => setError(err instanceof Error ? err.message : 'Merge failed'))
+      .finally(() => setBusy(false));
+  };
+
+  const uploadSheet = (file: File) => {
+    setBusy(true);
+    setSheetStatus('');
+    const body = new FormData();
+    body.append('upload', file);
+    void flowJson<{
+      updated_count?: number;
+      segment_labels?: string[];
+      participants?: ParticipantsPage;
+    }>(`/api/projects/${projectId}/interview-participants/segments-from-sheet`, {
+      method: 'POST',
+      body,
+    })
+      .then(result => {
+        const labels = result.segment_labels || [];
+        setSheetStatus(`Applied ${result.updated_count || 0} · ${labels.join(', ') || 'segments'}`);
+        if (labels[0]) {
+          setSegmentLabel(labels[0]);
+          setSegmentValue('');
+        }
+        if (result.participants) setPage(result.participants);
+        else load();
+        setSheetOpen(false);
+      })
+      .catch(err => setError(err instanceof Error ? err.message : 'Sheet upload failed'))
+      .finally(() => setBusy(false));
+  };
+
+  const saveHandSegments = () => {
+    const label = handLabel.trim();
+    const value = handValue.trim();
+    if (!label || !value || selectedRows.length === 0) return;
+    setBusy(true);
+    void flowJson(`/api/projects/${projectId}/interview-participants/segments`, {
+      method: 'POST',
+      body: JSON.stringify({
+        updates: selectedRows.map(row => ({
+          person_id: row.person_id,
+          segments: { [label]: value },
+        })),
+      }),
+    })
+      .then(() => {
+        setHandOpen(false);
+        setHandLabel('');
+        setHandValue('');
+        setSelected(new Set());
+        setSegmentLabel(label);
+        setSegmentValue('');
+        load();
+      })
+      .catch(err => setError(err instanceof Error ? err.message : 'Could not save segments'))
+      .finally(() => setBusy(false));
+  };
+
+  const previewChatSuggestions = () => {
+    setBusy(true);
+    void flowJson<{
+      suggestions?: ChatSuggestion[];
+      preview_label?: string;
+    }>(`/api/projects/${projectId}/interview-participants/segments-from-chat`, {
+      method: 'POST',
+      body: JSON.stringify({ answer_text: chatAnswer, apply: false }),
+    })
+      .then(body => {
+        setChatSuggestions((body.suggestions || []).map(row => ({ ...row, selected: true })));
+        setPreviewLabel(body.preview_label || '');
+      })
+      .catch(err => setError(err instanceof Error ? err.message : 'Could not parse suggestions'))
+      .finally(() => setBusy(false));
+  };
+
+  const applyChatSuggestions = () => {
+    const selectedMatches = chatSuggestions
+      .filter(row => row.selected !== false)
+      .map(row => row.match);
+    setBusy(true);
+    void flowJson<{
+      updated_count?: number;
+      segment_labels?: string[];
+      participants?: ParticipantsPage;
+    }>(`/api/projects/${projectId}/interview-participants/segments-from-chat`, {
+      method: 'POST',
+      body: JSON.stringify({
+        answer_text: chatAnswer,
+        suggestions: chatSuggestions,
+        selected_matches: selectedMatches,
+        apply: true,
+      }),
+    })
+      .then(result => {
+        setChatOpen(false);
+        setChatSuggestions([]);
+        const labels = result.segment_labels || [];
+        if (labels[0]) {
+          setSegmentLabel(labels[0]);
+          setSegmentValue('');
+        }
+        if (result.participants) setPage(result.participants);
+        else load();
+      })
+      .catch(err => setError(err instanceof Error ? err.message : 'Could not apply suggestions'))
       .finally(() => setBusy(false));
   };
 
@@ -207,6 +355,8 @@ export function ParticipantsSegmentsScreen({
 
   const tickCount = selectedChangeCount(changes);
   const duplicateCount = page?.duplicate_merge_count || 0;
+  const segmentLabels = availableSegmentLabels(page?.segment_values);
+  const valueChoices = segmentFilterChoices(page?.segment_values, segmentLabel);
 
   return (
     <div className="participants-shell">
@@ -255,13 +405,59 @@ export function ParticipantsSegmentsScreen({
             >
               Merge duplicates{duplicateCount ? ` · ${duplicateCount}` : ''}
             </Button>
-            <Button type="button" className="participants-chip" disabled>
+            <Button
+              type="button"
+              className="participants-chip"
+              onClick={() => {
+                setSheetOpen(true);
+                setFixOpen(false);
+                setChatOpen(false);
+                setHandOpen(false);
+              }}
+            >
               Segments from sheet
             </Button>
             <Button type="button" className="participants-chip" disabled>
               Group by file
             </Button>
           </div>
+        </div>
+
+        <div className="participants-filters">
+          <label className="participants-filter">
+            <span className="participants-head-muted">Segment</span>
+            <select
+              aria-label="Segment"
+              value={segmentLabel}
+              onChange={event => {
+                setSegmentLabel(event.target.value);
+                setSegmentValue('');
+              }}
+            >
+              <option value="">All segments</option>
+              {segmentLabels.map(label => (
+                <option key={label} value={label}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="participants-filter">
+            <span className="participants-head-muted">Value</span>
+            <select
+              aria-label={segmentLabel || 'Segment value'}
+              value={segmentValue}
+              disabled={!segmentLabel}
+              onChange={event => setSegmentValue(event.target.value)}
+            >
+              {valueChoices.map(choice => (
+                <option key={choice.value || 'all'} value={choice.value}>
+                  {choice.value ? choice.label : 'All values'}
+                </option>
+              ))}
+            </select>
+          </label>
+          {sheetStatus ? <p className="participants-kicker">{sheetStatus}</p> : null}
         </div>
 
         {error ? <p className="participants-kicker">{error}</p> : null}
@@ -332,6 +528,17 @@ export function ParticipantsSegmentsScreen({
           <div className="participants-bulk" aria-label="Bulk speaker actions">
             <span>{selected.size} selected</span>
             <div className="participants-bulk-actions">
+              <button
+                type="button"
+                onClick={() => {
+                  setHandOpen(true);
+                  setSheetOpen(false);
+                  setChatOpen(false);
+                  setFixOpen(false);
+                }}
+              >
+                Segments S
+              </button>
               <button type="button" onClick={confirmSelected} disabled={busy}>
                 Confirm
               </button>
@@ -354,9 +561,165 @@ export function ParticipantsSegmentsScreen({
             <Button type="button" className="participants-chip" onClick={() => setFixOpen(true)}>
               Fix names or roles
             </Button>
+            <Button
+              type="button"
+              className="participants-chip"
+              onClick={() => {
+                setChatOpen(true);
+                setFixOpen(false);
+                setSheetOpen(false);
+                setHandOpen(false);
+              }}
+            >
+              Accept segments from chat
+            </Button>
           </div>
         )}
       </div>
+
+      {sheetOpen ? (
+        <aside className="participants-fix-panel" aria-label="Segments from sheet">
+          <div className="participants-fix-head">
+            <h3 className="participants-fix-title">Segments from sheet</h3>
+            <p className="participants-kicker">
+              Upload a 2-column sheet: speaker name and the segment value. The header of the value
+              column becomes the segment label.
+            </p>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".csv,.tsv,.xlsx,.xlsm,text/csv"
+              aria-label="Segment sheet file"
+              onChange={event => {
+                const file = event.target.files?.[0];
+                if (file) uploadSheet(file);
+              }}
+            />
+            <Button
+              type="button"
+              className="participants-chip"
+              disabled={busy}
+              onClick={() => fileRef.current?.click()}
+            >
+              {busy ? 'Uploading…' : 'Choose sheet'}
+            </Button>
+          </div>
+          <div className="participants-fix-foot">
+            <button type="button" className="participants-chip" onClick={() => setSheetOpen(false)}>
+              Back
+            </button>
+          </div>
+        </aside>
+      ) : null}
+
+      {handOpen ? (
+        <aside className="participants-fix-panel" aria-label="Add segments by hand">
+          <div className="participants-fix-head">
+            <h3 className="participants-fix-title">Add segments by hand</h3>
+            <p className="participants-kicker">
+              {selectedRows.length} selected · set one labelled segment for all of them
+            </p>
+            <label className="participants-filter">
+              <span className="participants-head-muted">Segment label</span>
+              <input
+                aria-label="Hand segment label"
+                value={handLabel}
+                onChange={event => setHandLabel(event.target.value)}
+                placeholder="e.g. Intent"
+              />
+            </label>
+            <label className="participants-filter">
+              <span className="participants-head-muted">Value</span>
+              <input
+                aria-label="Hand segment value"
+                value={handValue}
+                onChange={event => setHandValue(event.target.value)}
+                placeholder="e.g. High"
+              />
+            </label>
+          </div>
+          <div className="participants-fix-foot">
+            <button type="button" className="participants-chip" onClick={() => setHandOpen(false)}>
+              Back
+            </button>
+            <button
+              type="button"
+              className="participants-fix-apply"
+              disabled={busy || !handLabel.trim() || !handValue.trim()}
+              onClick={saveHandSegments}
+            >
+              Save segments
+            </button>
+          </div>
+        </aside>
+      ) : null}
+
+      {chatOpen ? (
+        <aside className="participants-fix-panel" aria-label="Accept segments from chat">
+          <div className="participants-fix-head">
+            <h3 className="participants-fix-title">Accept segments from chat</h3>
+            <textarea
+              className="participants-fix-input"
+              aria-label="Chat answer with segment suggestions"
+              value={chatAnswer}
+              onChange={event => setChatAnswer(event.target.value)}
+              placeholder={'Suggested segments:\n- Priya → Intent: High'}
+            />
+            <p className="participants-kicker">
+              {previewLabel ||
+                'Paste a chat answer that suggests segments, then preview before applying'}
+            </p>
+            <Button
+              type="button"
+              className="participants-chip"
+              disabled={busy || !chatAnswer.trim()}
+              onClick={previewChatSuggestions}
+            >
+              {busy ? 'Working…' : 'Preview suggestions'}
+            </Button>
+          </div>
+          <div className="participants-fix-body">
+            {chatSuggestions.map(row => (
+              <label key={row.match} className="participants-fix-change">
+                <input
+                  type="checkbox"
+                  checked={row.selected !== false}
+                  onChange={() => {
+                    setChatSuggestions(current =>
+                      current.map(item =>
+                        item.match === row.match
+                          ? { ...item, selected: !(item.selected !== false) }
+                          : item
+                      )
+                    );
+                  }}
+                />
+                <span className="participants-fix-from">{row.match}</span>
+                <span className="participants-fix-to">
+                  →{' '}
+                  {Object.entries(row.segments || {})
+                    .map(([k, v]) => `${k}: ${v}`)
+                    .join(' · ')}
+                </span>
+              </label>
+            ))}
+          </div>
+          <div className="participants-fix-foot">
+            <button type="button" className="participants-chip" onClick={() => setChatOpen(false)}>
+              Back
+            </button>
+            <button
+              type="button"
+              className="participants-fix-apply"
+              disabled={busy || chatSuggestions.filter(s => s.selected !== false).length === 0}
+              onClick={applyChatSuggestions}
+            >
+              Apply {chatSuggestions.filter(s => s.selected !== false).length} suggestion
+              {chatSuggestions.filter(s => s.selected !== false).length === 1 ? '' : 's'}
+            </button>
+          </div>
+        </aside>
+      ) : null}
 
       {fixOpen ? (
         <aside className="participants-fix-panel" aria-label="Fix names or roles">
