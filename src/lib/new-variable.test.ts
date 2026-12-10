@@ -321,6 +321,11 @@ describe('button and note wording', () => {
     expect(addLabel(count)).toBe(text);
   });
 
+  it('shows Adding… while the save is in flight', () => {
+    expect(addLabel(1, true)).toBe('Adding…');
+    expect(addLabel(3, true)).toBe('Adding…');
+  });
+
   it('says what was added by label', () => {
     expect(addedNote(['Log of Spend'])).toBe('Added \u2018Log of Spend\u2019 as a new variable.');
     expect(addedNote(['A', 'B', 'C'])).toBe('Added 3 new variables.');

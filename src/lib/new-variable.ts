@@ -472,7 +472,8 @@ export function previewLabels(
   });
 }
 
-export function addLabel(count: number): string {
+export function addLabel(count: number, busy = false): string {
+  if (busy) return 'Adding…';
   return count === 1 ? 'Add 1 variable' : `Add ${count} variables`;
 }
 

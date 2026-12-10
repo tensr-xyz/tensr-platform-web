@@ -157,7 +157,11 @@ export function NewVariableDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="new-variable-dialog" aria-describedby="new-variable-copy">
+      <DialogContent
+        className="new-variable-dialog"
+        aria-describedby="new-variable-copy"
+        aria-busy={busy}
+      >
         <p className="merge-small-eyebrow">Responses → New variable</p>
         <DialogTitle className="merge-small-title">New variable</DialogTitle>
         <DialogDescription id="new-variable-copy" className="merge-small-question">
@@ -471,9 +475,11 @@ export function NewVariableDialog({
         ) : null}
 
         <p className="merge-small-note">
-          {problem && picked.length
-            ? problem
-            : 'Saves a new version. The original questions stay in the file.'}
+          {busy
+            ? 'Adding variables… this can take a few seconds for combine by pattern.'
+            : problem && picked.length
+              ? problem
+              : 'Saves a new version. The original questions stay in the file.'}
         </p>
         {error ? <p className="merge-small-error">{error}</p> : null}
 
@@ -492,7 +498,7 @@ export function NewVariableDialog({
             disabled={busy || Boolean(problem) || !datasetId}
             onClick={() => void add()}
           >
-            {addLabel(count)}
+            {addLabel(count, busy)}
           </Button>
         </div>
       </DialogContent>

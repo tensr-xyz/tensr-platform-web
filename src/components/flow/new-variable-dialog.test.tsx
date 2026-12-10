@@ -148,6 +148,27 @@ describe('NewVariableDialog', () => {
     expect(screen.getByRole('button', { name: 'Add 1 variable' })).toBeDisabled();
   });
 
+  it('shows Adding… progress while create-variables is in flight', async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    mockedFlowJson.mockImplementation(
+      () =>
+        new Promise(resolve => {
+          finish = resolve;
+        })
+    );
+    open();
+    fireEvent.click(screen.getByLabelText('Monthly spend'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 variable' }));
+    expect(await screen.findByRole('button', { name: 'Adding…' })).toBeDisabled();
+    expect(screen.getByText(/Adding variables… this can take a few seconds/)).toBeInTheDocument();
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+    finish({
+      dataset_id: 'ds-busy',
+      created: [{ name: 'v1_log', label: 'Log of Monthly spend' }],
+    });
+    await waitFor(() => expect(mockedFlowJson).toHaveBeenCalled());
+  });
+
   it('rebases a multi-response set to the NET from Answers', async () => {
     mockedFlowJson.mockResolvedValue({
       dataset_id: 'ds-4',
