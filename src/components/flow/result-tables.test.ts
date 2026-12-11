@@ -1,6 +1,7 @@
 import { attachStoredRuns, type StoredAnalysisRun } from '@/lib/analysis-runs';
 import {
   answerResultTables,
+  dataLevelLine,
   formatDecimalText,
   funnelHeadline,
   resultFootnote,
@@ -397,6 +398,25 @@ describe('result tables', () => {
       expect(foot).not.toContain('merged_stack.sav');
     }
   );
+
+  it.each([
+    [
+      { level: 'loop', item_title: 'Brand', rows: 1200, respondents: 400 },
+      'Level: one row per respondent per brand (1,200 rows from 400 respondents).',
+    ],
+    [
+      { level: 'loop', item_title: 'Store', rows: 10, respondents: 5 },
+      'Level: one row per respondent per store (10 rows from 5 respondents).',
+    ],
+    [
+      { level: 'respondent', rows: 300, respondents: 300 },
+      'Level: respondents, one row each (300).',
+    ],
+  ])('names the data level rollup on the footnote (%j)', (payload, expectLine) => {
+    expect(dataLevelLine(payload)).toBe(expectLine);
+    const view = resultViewFromToolResults({ result: { data_level: payload } });
+    expect(resultFootnote(view, '', 'Crosstab')).toContain(expectLine);
+  });
 
   it('does not name an audience the table did not filter to', () => {
     const unused = resultViewFromToolResults({

@@ -8,6 +8,10 @@ import { InterviewCodeVariablesPanel } from '@/components/flow/interview-code-va
 import { TextAdvancedDialog } from '@/components/flow/text-advanced-dialog';
 import { TextExtrasDialog } from '@/components/flow/text-extras-dialog';
 import { TableSourcePicker } from '@/components/flow/table-source-picker';
+import { TableLevelPicker } from '@/components/flow/table-level-picker';
+import { tableLevelForRequest } from '@/components/flow/table-level-logic';
+import { fetchLoopMetadata } from '@/lib/custom-tables/api';
+import type { LoopDefinition } from '@/lib/custom-tables/loops';
 import { findSourceColumn } from '@/components/flow/source-strip-logic';
 import { useEffect, useRef, useState } from 'react';
 import { Quote } from 'lucide-react';
@@ -2524,6 +2528,37 @@ export function TablesBuilder({
     const saved = loadProjectSignificance(projectId);
     if (saved) setSignificance(saved);
   }, [projectId]);
+  useEffect(() => {
+    if (!datasetId) {
+      setConfirmedLoops([]);
+      setTableLevel('respondent');
+      return;
+    }
+    let live = true;
+    void fetchLoopMetadata(datasetId)
+      .then(meta => {
+        if (!live) return;
+        const loops = (meta.loops || []).filter((loop): loop is LoopDefinition =>
+          Boolean(loop && loop.id)
+        );
+        setConfirmedLoops(loops);
+        let preferred = 'respondent';
+        try {
+          preferred =
+            window.sessionStorage.getItem(`tensr-data-level:${datasetId}`) || 'respondent';
+        } catch {
+          preferred = 'respondent';
+        }
+        const allowed = preferred === 'respondent' || loops.some(loop => loop.id === preferred);
+        setTableLevel(allowed ? preferred : 'respondent');
+      })
+      .catch(() => {
+        if (live) setConfirmedLoops([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [datasetId]);
 
   function applySignificance(next: TableSignificanceSettings) {
     setSignificance(next);
@@ -2535,6 +2570,8 @@ export function TablesBuilder({
   }
   const [columns, setColumns] = useState<TableColumn[]>([]);
   const sourceColumn = findSourceColumn(columns);
+  const [confirmedLoops, setConfirmedLoops] = useState<LoopDefinition[]>([]);
+  const [tableLevel, setTableLevel] = useState('respondent');
   const [variableSets, setVariableSets] = useState<OutlineSetWithStructure[]>([]);
   const [weightColumns, setWeightColumns] = useState<string[]>([]);
   const [weightNeedsRefresh, setWeightNeedsRefresh] = useState(false);
@@ -3179,6 +3216,7 @@ export function TablesBuilder({
         ...(summaryColumns.length ? { summary_columns: summaryColumns } : {}),
         ...(openId ? { spec_id: openId } : {}),
         ...(tableFilter?.filters.length ? { filter_ref: tableFilter } : {}),
+        ...(tableLevelForRequest(tableLevel) ? { level: tableLevelForRequest(tableLevel) } : {}),
         save,
       }),
     })
@@ -3231,6 +3269,7 @@ export function TablesBuilder({
     meanOn,
     JSON.stringify(customNets),
     JSON.stringify(tableFilter),
+    tableLevel,
   ].join('|');
   useEffect(() => {
     if (lastOptions.current === optionsKey) return;
@@ -3883,6 +3922,25 @@ export function TablesBuilder({
                     onBanners={setBanners}
                   />
                 ) : null}
+                <TableLevelPicker
+                  loops={confirmedLoops}
+                  respondentCount={
+                    datasets.find(row => (row.dataset_id || row.id) === datasetId)?.n_rows ??
+                    columns.find(column => typeof column.n_rows === 'number')?.n_rows ??
+                    null
+                  }
+                  level={tableLevel}
+                  onChange={next => {
+                    setTableLevel(next);
+                    try {
+                      if (datasetId) {
+                        window.sessionStorage.setItem(`tensr-data-level:${datasetId}`, next);
+                      }
+                    } catch {
+                      // sessionStorage is optional
+                    }
+                  }}
+                />
                 {files.length ? (
                   <div className="tables-line">
                     <span>File</span>

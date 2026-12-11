@@ -242,6 +242,9 @@ import { ReportFilterBanner, ReportFilterControl } from '@/components/flow/repor
 import { reportFilterErrorText, reportFilterKey, tableBookPath } from '@/lib/report-filter';
 import { useReportFilter } from '@/stores/report-filter-store';
 import { SourceStrip } from '@/components/flow/source-strip';
+import { TableLevelPicker } from '@/components/flow/table-level-picker';
+import { fetchLoopMetadata } from '@/lib/custom-tables/api';
+import type { LoopDefinition } from '@/lib/custom-tables/loops';
 import { findSourceColumn } from '@/components/flow/source-strip-logic';
 import { describeFilters } from '@/components/flow/filters-panel-logic';
 import { CodingReview } from '@/components/flow/coding-review';
@@ -4418,6 +4421,8 @@ function ResponsesScreen({
   const [preview, setPreview] = useState<unknown[][]>([]);
   const [pageOffset, setPageOffset] = useState(0);
   const [rowTotal, setRowTotal] = useState(0);
+  const [confirmedLoops, setConfirmedLoops] = useState<LoopDefinition[]>([]);
+  const [sheetLevel, setSheetLevel] = useState('respondent');
   const pageSize = 50;
   const [query, setQuery] = useState('');
   const [hiddenCols, setHiddenCols] = useState<string[]>([]);
@@ -4711,6 +4716,31 @@ function ResponsesScreen({
       .catch(err => setSheetNote(err instanceof Error ? err.message : 'The row was not deleted.'));
   };
   const sourceColumn = findSourceColumn(columns);
+  useEffect(() => {
+    if (!datasetId) {
+      setConfirmedLoops([]);
+      setSheetLevel('respondent');
+      return;
+    }
+    let live = true;
+    void fetchLoopMetadata(datasetId)
+      .then(meta => {
+        if (!live) return;
+        const loops = (meta.loops || []).filter((loop): loop is LoopDefinition =>
+          Boolean(loop && loop.id)
+        );
+        setConfirmedLoops(loops);
+        setSheetLevel(current =>
+          loops.some(loop => loop.id === current) ? current : 'respondent'
+        );
+      })
+      .catch(() => {
+        if (live) setConfirmedLoops([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [datasetId]);
   const columnMeta = (name: string) =>
     columns.find(column => column.name === name || column.label === name);
   const fieldAt = (index: number, header: string) =>
@@ -5296,6 +5326,26 @@ function ResponsesScreen({
             onChange={next => {
               setFilters(next);
               setPageOffset(0);
+            }}
+          />
+        ) : null}
+        {tab === 'sheet' ? (
+          <TableLevelPicker
+            className="sheet-level-line"
+            loops={confirmedLoops}
+            respondentCount={
+              datasets.find(row => datasetRowId(row) === datasetId)?.n_rows || rowTotal || null
+            }
+            level={sheetLevel}
+            onChange={next => {
+              setSheetLevel(next);
+              try {
+                if (datasetId) {
+                  window.sessionStorage.setItem(`tensr-data-level:${datasetId}`, next);
+                }
+              } catch {
+                // sessionStorage is optional
+              }
             }}
           />
         ) : null}

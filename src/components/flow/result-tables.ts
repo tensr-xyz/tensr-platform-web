@@ -25,6 +25,8 @@ export type ResultView = {
   audienceDefinition: string;
   wave: string;
   source: string;
+  /** Loop vs respondent rollup when the file has a confirmed loop (TEN-257 C5). */
+  level: string;
   /** Significance or paired-test label for Asker provenance chips (Paper 7a). */
   test: string;
   /** match, mismatch, pending, or empty when this result has no R reproduction. */
@@ -1942,6 +1944,7 @@ export function resultViewFromToolResults(results: unknown): ResultView {
     audienceDefinition: '',
     wave: '',
     source: '',
+    level: '',
     test: '',
     rCheck: '',
     rStatement: '',
@@ -2375,6 +2378,10 @@ export function resultViewFromToolResults(results: unknown): ResultView {
         if (source) view.source = source;
       }
     }
+    if (!view.level) {
+      const line = dataLevelLine(record.data_level);
+      if (line) view.level = line;
+    }
     if (!view.test) {
       const test = cell(
         record.test_label || record.significance_label || record.letter_test || record.test
@@ -2761,6 +2768,7 @@ export function resultFootnote(
       : '',
     view.wave ? `Wave: ${view.wave}` : '',
     view.source ? `Source: ${view.source}` : '',
+    view.level || '',
     filter ? `Filter: ${filter}` : '',
     weight,
     universe,
@@ -2769,4 +2777,42 @@ export function resultFootnote(
     detail,
   ];
   return parts.filter(Boolean).join(' · ');
+}
+
+/** Plain Level line from a banner/result data_level payload (TEN-257 C5). */
+export function dataLevelLine(raw: unknown): string {
+  if (!raw || typeof raw !== 'object') return '';
+  const level = raw as {
+    level?: unknown;
+    item_title?: unknown;
+    rows?: unknown;
+    respondents?: unknown;
+  };
+  const kind = String(level.level || '').trim();
+  const rows = Number(level.rows);
+  const respondents = Number(level.respondents);
+  if (kind === 'loop') {
+    const title =
+      String(level.item_title || 'Brand')
+        .trim()
+        .toLowerCase() || 'brand';
+    let line = `Level: one row per respondent per ${title}`;
+    if (Number.isFinite(rows) && rows > 0) {
+      line += ` (${rows.toLocaleString('en-US')} rows`;
+      if (Number.isFinite(respondents) && respondents > 0) {
+        line += ` from ${respondents.toLocaleString('en-US')} respondent${
+          respondents === 1 ? '' : 's'
+        }`;
+      }
+      line += ')';
+    }
+    return `${line}.`;
+  }
+  if (kind === 'respondent') {
+    if (Number.isFinite(rows) && rows > 0) {
+      return `Level: respondents, one row each (${rows.toLocaleString('en-US')}).`;
+    }
+    return 'Level: respondents, one row each.';
+  }
+  return '';
 }

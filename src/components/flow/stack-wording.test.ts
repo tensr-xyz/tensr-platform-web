@@ -14,6 +14,7 @@ describe('questionWording', () => {
     [['en', 'de'], 'Do you know brand A?', 'Kennen Sie Marke A?', 2],
     [['en', 'de', 'fr'], 'How satisfied are you?', 'Wie zufrieden sind Sie?', 3],
     [['de', 'en'], 'Wie alt sind Sie?', 'How old are you?', 2],
+    [['en', 'fr'], 'Are you aware of brand A?', 'Connaissez-vous la marque A ?', 2],
   ])('lists the wording per file, first file leading (%j)', (picked, english, german, count) => {
     const columnsById = {
       en: [col('q1', english)],
@@ -45,6 +46,28 @@ describe('labelPairs', () => {
     expect(pairs.map(pair => [pair.code, pair.labels.map(item => item.text)])).toEqual([
       ['1', ['Yes', 'Ja']],
       ['2', ['No', 'Nein']],
+    ]);
+  });
+
+  it('keeps English answer labels beside French ones for a scale', () => {
+    const columnsById = {
+      en: [
+        col('likes', 'How much do you like brand A?', {
+          '1': 'Disagree',
+          '5': 'Agree',
+        }),
+      ],
+      fr: [
+        col('likes', 'Dans quelle mesure aimez-vous la marque A ?', {
+          '1': "Pas d'accord",
+          '5': "Tout à fait d'accord",
+        }),
+      ],
+    };
+    const pairs = labelPairs('likes', ['en', 'fr'], columnsById, nameOf);
+    expect(pairs.map(pair => [pair.code, pair.labels.map(item => item.text)])).toEqual([
+      ['1', ['Disagree', "Pas d'accord"]],
+      ['5', ['Agree', "Tout à fait d'accord"]],
     ]);
   });
 
