@@ -154,6 +154,7 @@ describe('pipeline export request', () => {
       pipelineExportRequest({ runId: 'run-1', toolTrace: [{ name: 'run_analysis' }] })
     ).toEqual({
       run_id: 'run-1',
+      include_methods: false,
     });
   });
 
@@ -165,7 +166,10 @@ describe('pipeline export request', () => {
 
   it('sends the on-screen report when nothing was saved', () => {
     const trace = toolTraceFromReport(sampleReport());
-    expect(pipelineExportRequest({ toolTrace: trace })).toEqual({ tool_trace: trace });
+    expect(pipelineExportRequest({ toolTrace: trace })).toEqual({
+      tool_trace: trace,
+      include_methods: false,
+    });
     expect(String((trace[0].result as { answer_markdown: string }).answer_markdown)).toContain(
       'London revenue is higher'
     );
