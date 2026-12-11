@@ -1,4 +1,5 @@
 'use client';
+import { Button } from '@/components/ui/button';
 
 import './interviews-transcribe.css';
 
@@ -133,7 +134,7 @@ export function LanguageToggle({
   const original = languageLabel(language);
   return (
     <div className="interviews-lang-toggle" role="tablist" aria-label="Transcript language">
-      <button
+      <Button
         type="button"
         role="tab"
         data-active={mode === 'original'}
@@ -141,8 +142,8 @@ export function LanguageToggle({
         onClick={() => onChange('original')}
       >
         {original}
-      </button>
-      <button
+      </Button>
+      <Button
         type="button"
         role="tab"
         data-active={mode === 'side_by_side'}
@@ -150,8 +151,8 @@ export function LanguageToggle({
         onClick={() => onChange('side_by_side')}
       >
         Side by side
-      </button>
-      <button
+      </Button>
+      <Button
         type="button"
         role="tab"
         data-active={mode === 'english'}
@@ -159,7 +160,7 @@ export function LanguageToggle({
         onClick={() => onChange('english')}
       >
         English
-      </button>
+      </Button>
     </div>
   );
 }
@@ -185,7 +186,7 @@ export function SideBySidePassages({
           const text =
             mode === 'english' ? row.text_en || row.text || '' : row.text || row.text_en || '';
           return (
-            <button
+            <Button
               key={row.passage_id}
               type="button"
               className="interviews-side-by-side-row"
@@ -197,7 +198,7 @@ export function SideBySidePassages({
                 <span className="interviews-sbs-speaker">{row.speaker || 'Speaker'}</span>
                 <span className="interviews-sbs-text">{text}</span>
               </span>
-            </button>
+            </Button>
           );
         })}
       </div>
@@ -212,7 +213,7 @@ export function SideBySidePassages({
         <span className="interviews-sbs-col">English · machine translated</span>
       </div>
       {passages.map((row, index) => (
-        <button
+        <Button
           key={row.passage_id}
           type="button"
           className="interviews-side-by-side-row"
@@ -234,7 +235,7 @@ export function SideBySidePassages({
               </span>
             ) : null}
           </span>
-        </button>
+        </Button>
       ))}
     </div>
   );

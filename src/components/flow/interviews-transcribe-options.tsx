@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { ChoiceSelect } from '@/components/ui/select';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { flowJson } from '@/lib/flow-api';
 import './interviews-transcribe-options.css';
 
@@ -196,7 +198,7 @@ export function TranscribeOptionsDialog({
             </label>
             <label className="tx-options-field tx-options-field-speakers">
               <span className="tx-options-label">Speakers</span>
-              <input
+              <Input
                 className="tx-options-input"
                 type="number"
                 min={1}
@@ -213,17 +215,17 @@ export function TranscribeOptionsDialog({
               {keyterms.map(term => (
                 <span key={term} className="tx-options-chip">
                   {term}
-                  <button
+                  <Button
                     type="button"
                     aria-label={`Remove ${term}`}
                     onClick={() => setKeyterms(current => current.filter(item => item !== term))}
                   >
                     ×
-                  </button>
+                  </Button>
                 </span>
               ))}
               {adding ? (
-                <input
+                <Input
                   className="tx-options-add-input"
                   value={draftTerm}
                   aria-label="New keyterm"
@@ -242,9 +244,9 @@ export function TranscribeOptionsDialog({
                   }}
                 />
               ) : (
-                <button type="button" className="tx-options-add" onClick={() => setAdding(true)}>
+                <Button type="button" className="tx-options-add" onClick={() => setAdding(true)}>
                   + add
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -281,15 +283,15 @@ export function TranscribeOptionsDialog({
               : 'Options apply before audio is sent'}
           </span>
           <div className="tx-options-actions">
-            <button
+            <Button
               type="button"
               className="tx-options-cancel"
               onClick={() => onOpenChange(false)}
               disabled={busy}
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               className="tx-options-continue"
               data-testid="tx-options-continue"
@@ -305,7 +307,7 @@ export function TranscribeOptionsDialog({
                   : fileCount > 1
                     ? `Transcribe ${fileCount} files`
                     : 'Continue'}
-            </button>
+            </Button>
           </div>
         </div>
       </DialogContent>

@@ -1,4 +1,5 @@
 'use client';
+import { Button } from '@/components/ui/button';
 
 import { useEffect, useMemo, useState } from 'react';
 import { flowJson } from '@/lib/flow-api';
@@ -192,7 +193,7 @@ export function InterviewsMarketsPanel({
             const warn = en.includes('running');
             const ok = !warn && /^\d+ of \d+$/.test(en.trim());
             return (
-              <button
+              <Button
                 key={row.id}
                 type="button"
                 className="im-markets-row"
@@ -208,7 +209,7 @@ export function InterviewsMarketsPanel({
                   {en || '—'}
                 </span>
                 <span className="im-col-seg">{row.segment || `Market = ${row.code || ''}`}</span>
-              </button>
+              </Button>
             );
           })}
           {!overview?.markets?.length ? (
@@ -224,7 +225,7 @@ export function InterviewsMarketsPanel({
               ⌘K · {selectedIds.length} {selected.label} files selected · type an action
             </div>
             {palette.map((item, index) => (
-              <button
+              <Button
                 key={item.name}
                 type="button"
                 className="im-cmdk-item"
@@ -235,12 +236,12 @@ export function InterviewsMarketsPanel({
               >
                 <span>{item.name}</span>
                 <span>{item.hint}</span>
-              </button>
+              </Button>
             ))}
-            <button type="button" className="im-cmdk-item" disabled>
+            <Button type="button" className="im-cmdk-item" disabled>
               <span>Set segment Market</span>
               <span>{selected.code || '—'}</span>
-            </button>
+            </Button>
           </div>
         ) : null}
 
@@ -280,22 +281,22 @@ export function InterviewsMarketsPanel({
       <aside className="im-compare" aria-label="Compare markets">
         <h2>Compare markets</h2>
         <div className="im-compare-filters">
-          <button
+          <Button
             type="button"
             data-active={compareFilter === 'all'}
             onClick={() => setCompareFilter('all')}
           >
             All
-          </button>
+          </Button>
           {(overview?.markets || []).map(row => (
-            <button
+            <Button
               key={row.id}
               type="button"
               data-active={compareFilter === (row.code || row.label)}
               onClick={() => setCompareFilter(row.code || row.label)}
             >
               {row.code || row.label}
-            </button>
+            </Button>
           ))}
         </div>
         <p className="im-compare-answer">{filteredAnswer || 'Ask chat how markets compare.'}</p>

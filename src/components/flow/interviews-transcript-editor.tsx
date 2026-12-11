@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { downloadExport } from '@/components/flow/survey-screens';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { flowFetch, flowJson } from '@/lib/flow-api';
 import './interviews-transcript-editor.css';
 import './interviews-transcript-quality.css';
@@ -477,7 +479,7 @@ export function InterviewsTranscriptEditor({
                   Math.round(((seg.end_frac || 0) - (seg.start_frac || 0)) * 100)
                 );
                 return (
-                  <button
+                  <Button
                     key={`${seg.title}-${index}`}
                     type="button"
                     className="tx-editor-scrub-seg"
@@ -529,53 +531,53 @@ export function InterviewsTranscriptEditor({
         <div className="tx-editor-export" data-testid="tx-editor-export">
           <div className="tx-editor-export-label">Export</div>
           <div className="tx-editor-export-row">
-            <button
+            <Button
               type="button"
               className="tx-editor-export-btn"
               onClick={() => void runExport('docx')}
             >
               Word with timestamps
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               className="tx-editor-export-btn"
               onClick={() => void runExport('srt')}
             >
               .srt
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               className="tx-editor-export-btn"
               onClick={() => void runExport('summary')}
             >
               Summary
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               className="tx-editor-export-btn"
               onClick={() => void copyTranscript()}
             >
               Copy
-            </button>
+            </Button>
           </div>
           <div className="tx-editor-export-row">
-            <button
+            <Button
               type="button"
               className="tx-editor-export-btn"
               data-testid="tx-editor-export-zip"
               onClick={() => void runExport('zip')}
             >
               All files · zip, every language
-            </button>
+            </Button>
           </div>
         </div>
       </aside>
       <div className="tx-editor-main-wrap">
         <div className="tx-editor-main">
           <div className="tx-editor-toolbar">
-            <button type="button" className="tx-editor-scrub-label" onClick={onClose}>
+            <Button type="button" className="tx-editor-scrub-label" onClick={onClose}>
               ← Interviews
-            </button>
+            </Button>
             <span className="tx-editor-toolbar-title">{title}</span>
             {dirty ? <span className="tx-editor-badge">Editing</span> : null}
             <span className="tx-editor-toolbar-meta">
@@ -584,22 +586,22 @@ export function InterviewsTranscriptEditor({
                 <>
                   {' '}
                   ·{' '}
-                  <button type="button" onClick={onRedo}>
+                  <Button type="button" onClick={onRedo}>
                     Redo transcription
-                  </button>
+                  </Button>
                 </>
               ) : null}
             </span>
             <div className="tx-editor-quality-bar" data-testid="tx-editor-quality-bar">
-              <button
+              <Button
                 type="button"
                 className="tx-editor-quality-btn"
                 data-tone="warn"
                 data-testid="tx-words-to-check"
               >
                 {lowWords.length} word{lowWords.length === 1 ? '' : 's'} to check
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 className="tx-editor-quality-btn"
                 data-tone="accent"
@@ -608,7 +610,7 @@ export function InterviewsTranscriptEditor({
                 onClick={() => void runCorrection()}
               >
                 {qualityBusy ? 'Correcting…' : 'Run AI correction'}
-              </button>
+              </Button>
             </div>
           </div>
           <div className="tx-editor-turns">
@@ -636,7 +638,7 @@ export function InterviewsTranscriptEditor({
                   </div>
                   <div className="tx-editor-turn-body">
                     <div className="tx-editor-speaker-row">
-                      <button
+                      <Button
                         type="button"
                         className="tx-editor-speaker"
                         data-role={isResearcherLabel(speaker) ? 'researcher' : 'participant'}
@@ -646,10 +648,10 @@ export function InterviewsTranscriptEditor({
                         }}
                       >
                         {speaker} ▾
-                      </button>
+                      </Button>
                       {row.passage_id === activeId ? (
                         <span className="tx-editor-speaker-scope">
-                          <button
+                          <Button
                             type="button"
                             onClick={event => {
                               event.stopPropagation();
@@ -657,9 +659,9 @@ export function InterviewsTranscriptEditor({
                             }}
                           >
                             This turn only
-                          </button>
+                          </Button>
                           {' / '}
-                          <button
+                          <Button
                             type="button"
                             onClick={event => {
                               event.stopPropagation();
@@ -667,7 +669,7 @@ export function InterviewsTranscriptEditor({
                             }}
                           >
                             Whole file
-                          </button>
+                          </Button>
                         </span>
                       ) : null}
                     </div>
@@ -680,7 +682,7 @@ export function InterviewsTranscriptEditor({
                         dangerouslySetInnerHTML={{ __html: richHtml }}
                       />
                     ) : null}
-                    <textarea
+                    <Textarea
                       className="tx-editor-text"
                       aria-label={`Passage text ${row.start || row.passage_id}`}
                       value={drafts[row.passage_id] || ''}
@@ -718,26 +720,26 @@ export function InterviewsTranscriptEditor({
           {selection ? (
             <div className="tx-editor-selection" data-testid="tx-editor-selection">
               <span>Selected text:</span>
-              <button type="button" onClick={() => setNoteOpen(true)}>
+              <Button type="button" onClick={() => setNoteOpen(true)}>
                 Highlight
-              </button>
-              <button type="button" onClick={() => setNoteOpen(true)}>
+              </Button>
+              <Button type="button" onClick={() => setNoteOpen(true)}>
                 Add note
-              </button>
+              </Button>
             </div>
           ) : null}
           {noteOpen ? (
             <div className="tx-editor-selection" style={{ background: '#333' }}>
-              <input
+              <Input
                 aria-label="Highlight note"
                 value={noteText}
                 onChange={event => setNoteText(event.target.value)}
                 placeholder="Note for this highlight"
                 style={{ flex: 1, background: 'transparent', border: 0, color: '#fff' }}
               />
-              <button type="button" onClick={() => void addHighlight()}>
+              <Button type="button" onClick={() => void addHighlight()}>
                 Save note
-              </button>
+              </Button>
             </div>
           ) : null}
           {message ? (
@@ -770,7 +772,7 @@ export function InterviewsTranscriptEditor({
           </div>
         </div>
         {activeSpeaker ? (
-          <button
+          <Button
             type="button"
             className="tx-editor-active-chip"
             data-testid="tx-editor-active-speaker"
@@ -778,7 +780,7 @@ export function InterviewsTranscriptEditor({
           >
             ↓ Speaking now:{' '}
             {activeSpeaker.speaker || speakers[activeSpeaker.passage_id] || 'Speaker'}
-          </button>
+          </Button>
         ) : null}
       </div>
       <aside className="tx-editor-log" data-testid="tx-correction-log">
@@ -807,14 +809,14 @@ export function InterviewsTranscriptEditor({
                   {row.clock ? ` · ${row.clock}` : ''}
                   {row.undone ? ' · undone' : ''}
                 </span>
-                <button
+                <Button
                   type="button"
                   className="tx-editor-log-undo"
                   disabled={Boolean(row.undone) || qualityBusy}
                   onClick={() => void undoOne(row.id)}
                 >
                   Undo
-                </button>
+                </Button>
               </div>
             </div>
           ))

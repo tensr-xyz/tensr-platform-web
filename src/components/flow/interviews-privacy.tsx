@@ -2,6 +2,7 @@
 
 import './interviews-privacy.css';
 import { Switch } from '@/components/atoms/switch';
+import { Button } from '@/components/ui/button';
 
 export type InterviewPrivacySettings = {
   redact_names_phones_emails?: boolean;
@@ -102,9 +103,9 @@ export function InterviewsPrivacyPanel({
         ) : (
           <p className="interviews-privacy-empty">Pseudonyms appear after speakers are labelled.</p>
         )}
-        <button type="button" className="interviews-privacy-edit" disabled>
+        <Button type="button" className="interviews-privacy-edit" disabled>
           Edit list · {count} redaction{count === 1 ? '' : 's'} so far
-        </button>
+        </Button>
       </div>
       <div className="interviews-privacy-notes">
         <p>{privacy.region_note || defaultPrivacyPayload().region_note}</p>
