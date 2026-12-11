@@ -1,0 +1,87 @@
+.analysis-history {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 8px 0 24px;
+  min-width: 0;
+}
+
+.analysis-history-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.analysis-history-toolbar h2 {
+  margin: 0;
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.analysis-history-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.analysis-history-search {
+  flex: 1 1 220px;
+  min-width: 180px;
+}
+
+.analysis-history-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.analysis-history-table th {
+  text-align: left;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--color-muted, #6a6b66);
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--color-line, #e7e6e1);
+}
+
+.analysis-history-table td {
+  padding: 12px 10px;
+  font-size: 13px;
+  line-height: 18px;
+  border-bottom: 1px solid var(--color-line, #e7e6e1);
+  vertical-align: middle;
+}
+
+.analysis-history-what {
+  font-weight: 500;
+  color: var(--color-ink, #1b1c1a);
+}
+
+.analysis-history-status-ok {
+  color: var(--color-accent, #1e6b58);
+}
+
+.analysis-history-status-warn,
+.analysis-history-status-fail {
+  color: var(--color-warn, #a15c12);
+}
+
+.analysis-history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.analysis-history-empty,
+.analysis-history-foot {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-muted, #6a6b66);
+}

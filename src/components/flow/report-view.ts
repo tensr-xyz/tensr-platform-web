@@ -1,11 +1,12 @@
-/** Report tab sub-views: Slides (editor), Overview (brief + deliverables), Outputs. */
+/** Report tab sub-views: Slides (editor), Overview (brief + deliverables), Outputs, History. */
 
-export type ReportView = 'slides' | 'overview' | 'outputs' | 'scorecard';
+export type ReportView = 'slides' | 'overview' | 'outputs' | 'scorecard' | 'history';
 
 export const REPORT_VIEW_OPTIONS: { value: ReportView; label: string }[] = [
   { value: 'slides', label: 'Slides' },
   { value: 'overview', label: 'Overview' },
   { value: 'outputs', label: 'Outputs' },
+  { value: 'history', label: 'History' },
   { value: 'scorecard', label: 'Scorecard' },
 ];
 
@@ -27,6 +28,7 @@ export function reportViewStorageKey(projectId: string): string {
 /** Map URL `pane` (legacy `report` → overview) to a view. */
 export function reportViewFromPaneParam(pane: string | null): ReportView | null {
   if (pane === 'outputs') return 'outputs';
+  if (pane === 'history') return 'history';
   if (pane === 'slides') return 'slides';
   if (pane === 'scorecard') return 'scorecard';
   if (pane === 'overview' || pane === 'report') return 'overview';
@@ -37,7 +39,13 @@ export function readStoredReportView(projectId: string): ReportView | null {
   if (typeof window === 'undefined' || !projectId) return null;
   try {
     const raw = window.localStorage.getItem(reportViewStorageKey(projectId));
-    if (raw === 'slides' || raw === 'overview' || raw === 'outputs' || raw === 'scorecard') {
+    if (
+      raw === 'slides' ||
+      raw === 'overview' ||
+      raw === 'outputs' ||
+      raw === 'history' ||
+      raw === 'scorecard'
+    ) {
       return raw;
     }
   } catch {
@@ -71,7 +79,7 @@ export function reportViewHref(
   runId?: string | null
 ): string {
   const base = `${projectHref}/report?pane=${view}`;
-  if (runId && (view === 'outputs' || view === 'slides')) {
+  if (runId && (view === 'outputs' || view === 'slides' || view === 'history')) {
     return `${base}&run=${encodeURIComponent(runId)}`;
   }
   return base;

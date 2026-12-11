@@ -1,0 +1,110 @@
+/** Filter and label helpers for Report · History (Paper TEN-100). */
+
+export type HistoryRunRow = {
+  id: string;
+  title: string;
+  op: string;
+  created_at: string;
+  status?: string;
+  who?: string;
+  source?: string;
+};
+
+export type HistoryFilters = {
+  query: string;
+  who: string;
+  type: string;
+  status: string;
+};
+
+export function historyTypeLabel(op: string): string {
+  const key = String(op || '')
+    .trim()
+    .toLowerCase();
+  if (!key) return '—';
+  if (key === 'banner_table' || key === 'crosstab') return 'Crosstab';
+  if (key === 'anova_oneway' || key === 'anova') return 'ANOVA';
+  if (key.includes('driver')) return 'Drivers';
+  if (key.includes('ttest') || key === 'independent_ttest') return 't-test';
+  if (key.includes('regression')) return 'Regression';
+  return key.replace(/_/g, ' ');
+}
+
+export function historyStatusLabel(status?: string): {
+  label: string;
+  tone: 'ok' | 'warn' | 'fail' | 'plain';
+} {
+  const raw = String(status || '')
+    .trim()
+    .toLowerCase();
+  if (!raw || raw === 'complete' || raw === 'ok' || raw === 'verified') {
+    return { label: 'Checked in R', tone: 'ok' };
+  }
+  if (raw === 'outdated' || raw.includes('wave')) {
+    return { label: 'Outdated · new wave', tone: 'warn' };
+  }
+  if (raw === 'failed' || raw === 'error') {
+    return { label: 'Failed', tone: 'fail' };
+  }
+  if (raw === 'pending' || raw === 'running') {
+    return { label: 'Running', tone: 'plain' };
+  }
+  return { label: String(status), tone: 'plain' };
+}
+
+export function formatHistoryWhen(iso: string, now = new Date()): string {
+  try {
+    const date = new Date(iso);
+    if (!Number.isFinite(date.getTime())) return iso;
+    const sameDay =
+      date.getFullYear() === now.getFullYear() &&
+      date.getMonth() === now.getMonth() &&
+      date.getDate() === now.getDate();
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    const wasYesterday =
+      date.getFullYear() === yesterday.getFullYear() &&
+      date.getMonth() === yesterday.getMonth() &&
+      date.getDate() === yesterday.getDate();
+    const time = date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    if (sameDay) return `Today ${time}`;
+    if (wasYesterday) return `Yesterday ${time}`;
+    return date.toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return iso;
+  }
+}
+
+export function filterHistoryRuns(runs: HistoryRunRow[], filters: HistoryFilters): HistoryRunRow[] {
+  const query = filters.query.trim().toLowerCase();
+  const who = filters.who.trim().toLowerCase();
+  const type = filters.type.trim().toLowerCase();
+  const status = filters.status.trim().toLowerCase();
+  return runs.filter(run => {
+    if (query) {
+      const hay = `${run.title} ${run.op} ${run.who || ''} ${run.source || ''}`.toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+    if (who && who !== 'anyone') {
+      const label = `${run.who || ''} ${run.source || ''}`.toLowerCase();
+      if (!label.includes(who)) return false;
+    }
+    if (type && type !== 'any') {
+      if (historyTypeLabel(run.op).toLowerCase() !== type && run.op.toLowerCase() !== type) {
+        return false;
+      }
+    }
+    if (status && status !== 'any') {
+      const shown = historyStatusLabel(run.status).label.toLowerCase();
+      if (!shown.includes(status) && String(run.status || '').toLowerCase() !== status) {
+        return false;
+      }
+    }
+    return true;
+  });
+}

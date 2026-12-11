@@ -21,6 +21,23 @@ export type NumberTrace = {
   showRespondentsLabel: string;
 };
 
+/** Paper TEN-100 · Output · Provenance inspector (extends 9f). */
+export type ProvenanceInspector = {
+  value: string;
+  context: string;
+  question: string;
+  countsAs: string;
+  group: string;
+  filter: string;
+  weight: string;
+  people: string;
+  test: string;
+  run: string;
+  respondentCount: number | null;
+  showRespondentsLabel: string;
+  rChecked: boolean;
+};
+
 type TraceTest = {
   stub_row_id?: string;
   left?: string;
@@ -267,5 +284,123 @@ export function numberTraceFromCell(
     respondentCount: respondents,
     showRespondentsLabel:
       respondents != null ? `Show the ${formatCount(respondents)} respondents` : 'Show respondents',
+  };
+}
+
+function questionLabel(
+  book: Record<string, unknown>,
+  row: BannerRow,
+  columnLabels?: { name: string; label: string }[]
+): string {
+  const stubCol = String(row.column || '').trim();
+  if (stubCol) {
+    const labelled = columnLabel(stubCol, columnLabels);
+    if (labelled && labelled !== stubCol) return labelled;
+  }
+  const title = String(book.title || book.headline || '').trim();
+  if (title) return title.replace(/^T\d+\s*·\s*/i, '').trim() || title;
+  return String(row.label || 'Question').trim();
+}
+
+function groupLabel(
+  book: Record<string, unknown>,
+  column: BannerColumn,
+  columnLabels?: { name: string; label: string }[]
+): string {
+  if (column.id === 'total' || /^total$/i.test(String(column.label || ''))) return 'Total';
+  const codes = column.codes || [];
+  if (codes.length === 1 && codes[0]?.column) {
+    const name = columnLabel(String(codes[0].column), columnLabels);
+    const value = bannerHeading(column);
+    return `${name} = ${value}`;
+  }
+  const banners = (book.spec as { banners?: { column?: string; label?: string }[] } | undefined)
+    ?.banners;
+  const first = (banners || []).find(item => item.column);
+  if (first?.column) {
+    return `${columnLabel(String(first.column), columnLabels)} = ${bannerHeading(column)}`;
+  }
+  return bannerHeading(column);
+}
+
+function peopleLabel(cell: BannerCell, weightAware: boolean): string {
+  const respondents = finiteNumber(cell.unweighted_n);
+  const baseUnweighted = finiteNumber(cell.column_unweighted_n);
+  const weightedCell = finiteNumber(cell.weighted_n ?? cell.count);
+  const baseWeighted = finiteNumber(cell.column_weighted_n);
+  if (respondents == null || baseUnweighted == null) {
+    return respondents != null ? formatCount(respondents) : '—';
+  }
+  const unweighted = `${formatCount(respondents)} of ${formatCount(baseUnweighted)}`;
+  if (!weightAware || weightedCell == null || baseWeighted == null) return unweighted;
+  return `${unweighted} (weighted ${formatCount(weightedCell, 1)} of ${formatCount(baseWeighted, 1)})`;
+}
+
+function runLabel(book: Record<string, unknown>): { text: string; rChecked: boolean } {
+  const op = String(book.op || book.analysis_type || 'Crosstab').replace(/_/g, ' ');
+  const when = String(book.created_at || book.run_at || '').trim();
+  let whenText = '';
+  if (when) {
+    try {
+      whenText = new Date(when).toLocaleString(undefined, {
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    } catch {
+      whenText = when;
+    }
+  }
+  const version = String(book.dataset_label || book.version_label || '').trim();
+  const rRow = rCheckRow(book);
+  const rChecked = Boolean(rRow?.accent);
+  const parts = [op, whenText, version].filter(Boolean);
+  if (rChecked) parts.push('Checked in R');
+  else if (rRow) parts.push(rRow.value);
+  return { text: parts.join(' · ') || op, rChecked };
+}
+
+/**
+ * Full side-panel inspector (Paper TEN-100). Figures come from the same cell
+ * the table paints — never a second calculation.
+ */
+export function provenanceInspectorFromCell(
+  book: Record<string, unknown>,
+  row: BannerRow,
+  column: BannerColumn,
+  cell: BannerCell | undefined,
+  letters = '',
+  opts?: {
+    digits?: number;
+    figure?: 'percent' | 'count' | 'mean';
+    columnLabels?: { name: string; label: string }[];
+  }
+): ProvenanceInspector | null {
+  const trace = numberTraceFromCell(book, row, column, cell, letters, opts);
+  if (!trace || !cell) return null;
+  const weightAware = Boolean(
+    (book.weight as { weight_aware?: boolean } | undefined)?.weight_aware
+  );
+  const weight = weightLabel(book, opts?.columnLabels) || (weightAware ? 'Weighted' : 'None');
+  const run = runLabel(book);
+  const test = significanceTrace(book, row.id, column.id, letters);
+  return {
+    value: trace.value,
+    context: trace.context,
+    question: questionLabel(book, row, opts?.columnLabels),
+    countsAs: String(row.label || '').trim() || 'Row',
+    group: groupLabel(book, column, opts?.columnLabels),
+    filter: filterLabel(book, opts?.columnLabels),
+    weight,
+    people: peopleLabel(cell, weightAware),
+    test: test === 'None' ? 'None' : test,
+    run: run.text,
+    respondentCount: trace.respondentCount,
+    showRespondentsLabel:
+      trace.respondentCount != null
+        ? `See the ${formatCount(trace.respondentCount)} people`
+        : 'See the people',
+    rChecked: run.rChecked,
   };
 }

@@ -1,0 +1,111 @@
+.provenance-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 28px 24px;
+  min-height: 100%;
+  background: var(--color-well, #f6f6f3);
+  border-left: 1px solid var(--color-line, #e7e6e1);
+}
+
+.provenance-inspector-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.provenance-inspector-kicker {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted, #6a6b66);
+}
+
+.provenance-inspector-value {
+  margin: 2px 0 0;
+  font-size: 34px;
+  line-height: 40px;
+  letter-spacing: -0.02em;
+  font-weight: 600;
+  color: var(--color-ink, #1b1c1a);
+}
+
+.provenance-inspector-context {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-ink, #1b1c1a);
+}
+
+.provenance-inspector-close {
+  flex-shrink: 0;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
+}
+
+.provenance-inspector-meta {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 14px;
+  border-radius: 10px;
+  background: var(--color-canvas, #fff);
+  border: 1px solid var(--color-line, #e7e6e1);
+}
+
+.provenance-inspector-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--color-line, #e7e6e1);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.provenance-inspector-row:last-child {
+  border-bottom: none;
+}
+
+.provenance-inspector-label {
+  color: var(--color-muted, #6a6b66);
+  flex-shrink: 0;
+}
+
+.provenance-inspector-detail {
+  color: var(--color-ink, #1b1c1a);
+  text-align: right;
+}
+
+.provenance-inspector-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.provenance-inspector-block strong {
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--color-ink, #1b1c1a);
+}
+
+.provenance-inspector-block p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-ink, #1b1c1a);
+}
+
+.provenance-inspector-r {
+  color: var(--color-accent, #1e6b58);
+  font-weight: 600;
+}
+
+.provenance-inspector-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 4px;
+}

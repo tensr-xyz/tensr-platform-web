@@ -186,6 +186,7 @@ import {
 import { DataChecksDialog } from '@/components/flow/data-checks-dialog';
 import { NewVariableDialog } from '@/components/flow/new-variable-dialog';
 import { ReportEditor } from '@/components/flow/report-editor';
+import { AnalysisHistoryScreen } from '@/components/flow/analysis-history-screen';
 import { ReportOutputs, ReportPaneSwitch } from '@/components/flow/report-outputs';
 import { ConceptScorecardHost } from '@/components/flow/concept-scorecard-host';
 import {
@@ -7545,6 +7546,25 @@ function ReportScreen({
           refreshKey={lastRun?.nonce || 0}
           ready={ready}
           findings={findings.map(finding => ({ id: finding.id, label: finding.eyebrow }))}
+          files={datasets
+            .filter(row => row.project_id === projectId)
+            .map(row => ({
+              id: datasetRowId(row),
+              name: datasetFileLabel(row),
+            }))
+            .filter(file => file.id)}
+        />
+      </section>
+    );
+  }
+
+  if (pane === 'history') {
+    return (
+      <section className="report-page" data-testid="report-history-pane">
+        <AnalysisHistoryScreen
+          lead={<ReportPaneSwitch pane={pane} onChange={setView} />}
+          projectId={projectId}
+          ready={ready}
           files={datasets
             .filter(row => row.project_id === projectId)
             .map(row => ({
