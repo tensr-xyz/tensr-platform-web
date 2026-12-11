@@ -1,0 +1,26 @@
+.share-picker-extras {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 4px 0 0 28px;
+}
+
+.share-picker-extra-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.share-picker-extra-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--flow-muted, #6a6b66);
+}
+
+.share-picker-extra-note {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--flow-muted, #6a6b66);
+}

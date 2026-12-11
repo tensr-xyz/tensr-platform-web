@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import {
   Dialog,
@@ -14,6 +15,7 @@ import {
 import { Skeleton } from '@/components/ui/rest';
 import { flowJson } from '@/lib/flow-api';
 import { MIN_VIEWER_BASE } from '@/lib/share-viewer-controls';
+import './share-viewer-picker-extras.css';
 import {
   controlsFromSelection,
   exploreConfigFromSelection,
@@ -38,11 +40,47 @@ const TYPE_CHOICES = [
 ];
 
 /** Paper "TEN-152 · Share modal · Choose viewer filters" + explore artboard. */
+const DEFAULT_SMALL_BASE = 'Not enough people in this group';
+
+function calculatorFromShare(raw: unknown): {
+  enabled: boolean;
+  label: string;
+  formula: string;
+  inputA: string;
+  inputB: string;
+  defaultA: string;
+  defaultB: string;
+  outputLabel: string;
+} {
+  const rows = Array.isArray(raw) ? raw : [];
+  const first = rows.find(row => row && typeof row === 'object') as
+    | {
+        label?: string;
+        formula?: string;
+        output_label?: string;
+        inputs?: { name?: string; label?: string; default?: number }[];
+      }
+    | undefined;
+  const inputs = Array.isArray(first?.inputs) ? first.inputs : [];
+  return {
+    enabled: Boolean(first),
+    label: String(first?.label || 'Pricing calculator'),
+    formula: String(first?.formula || 'price * (1 + uplift)'),
+    inputA: String(inputs[0]?.label || inputs[0]?.name || 'Price'),
+    inputB: String(inputs[1]?.label || inputs[1]?.name || 'Uplift'),
+    defaultA: String(inputs[0]?.default ?? 10),
+    defaultB: String(inputs[1]?.default ?? 0.1),
+    outputLabel: String(first?.output_label || 'Result'),
+  };
+}
+
 export function ShareViewerPickerDialog({
   projectId,
   shareId,
   datasetId,
   currentControls,
+  currentCalculators,
+  currentSmallBaseMessage,
   exploreMode,
   exploreHiddenColumns,
   onClose,
@@ -53,6 +91,8 @@ export function ShareViewerPickerDialog({
   /** The file an output share is on. A published report uses the project's file. */
   datasetId?: string | null;
   currentControls?: unknown;
+  currentCalculators?: unknown;
+  currentSmallBaseMessage?: string | null;
   exploreMode?: boolean;
   exploreHiddenColumns?: unknown;
   onClose: () => void;
@@ -64,6 +104,10 @@ export function ShareViewerPickerDialog({
       exploreMode,
       exploreHiddenColumns,
     })
+  );
+  const [calculator, setCalculator] = useState(() => calculatorFromShare(currentCalculators));
+  const [smallBaseMessage, setSmallBaseMessage] = useState(
+    () => String(currentSmallBaseMessage || '').trim() || DEFAULT_SMALL_BASE
   );
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -114,12 +158,38 @@ export function ShareViewerPickerDialog({
     setError('');
     const controls = controlsFromSelection(options, selection, currentControls);
     const explore = exploreConfigFromSelection(selection);
+    const nameA = 'price';
+    const nameB = 'uplift';
+    const calculators = calculator.enabled
+      ? [
+          {
+            id: 'price',
+            label: calculator.label.trim() || 'Calculator',
+            formula: calculator.formula.trim() || `${nameA} * (1 + ${nameB})`,
+            inputs: [
+              {
+                name: nameA,
+                label: calculator.inputA.trim() || 'Price',
+                default: Number(calculator.defaultA) || 0,
+              },
+              {
+                name: nameB,
+                label: calculator.inputB.trim() || 'Uplift',
+                default: Number(calculator.defaultB) || 0,
+              },
+            ],
+            output_label: calculator.outputLabel.trim() || 'Result',
+          },
+        ]
+      : [];
     void flowJson(`/api/projects/${projectId}/shares/${shareId}/viewer-controls`, {
       method: 'PATCH',
       body: JSON.stringify({
         viewer_controls: controls,
         explore_mode: explore.explore_mode,
         explore_hidden_columns: explore.explore_hidden_columns,
+        small_base_message: smallBaseMessage.trim() || DEFAULT_SMALL_BASE,
+        calculators,
       }),
     })
       .then(() => {
@@ -337,6 +407,119 @@ export function ShareViewerPickerDialog({
                   })}
                 </>
               ) : null}
+            </section>
+          ) : null}
+          {options ? (
+            <section aria-label="Viewer calculator" className="share-picker-section">
+              <span className="share-label">Viewer calculator</span>
+              <div className="share-picker-row">
+                <Checkbox
+                  checked={calculator.enabled}
+                  onCheckedChange={value =>
+                    setCalculator(previous => ({ ...previous, enabled: value === true }))
+                  }
+                  aria-label="Offer a calculator on the published link"
+                />
+                <span className="share-who">
+                  <strong>Offer a calculator</strong>
+                  <span>Viewers enter numbers and see a formula result on the public link</span>
+                </span>
+              </div>
+              {calculator.enabled ? (
+                <div className="share-picker-extras">
+                  <label className="share-picker-extra-field">
+                    <span>Title</span>
+                    <Input
+                      aria-label="Calculator title"
+                      value={calculator.label}
+                      onChange={event =>
+                        setCalculator(previous => ({ ...previous, label: event.target.value }))
+                      }
+                    />
+                  </label>
+                  <label className="share-picker-extra-field">
+                    <span>Formula</span>
+                    <Input
+                      aria-label="Calculator formula"
+                      value={calculator.formula}
+                      onChange={event =>
+                        setCalculator(previous => ({ ...previous, formula: event.target.value }))
+                      }
+                    />
+                  </label>
+                  <div className="share-picker-extra-grid">
+                    <label className="share-picker-extra-field">
+                      <span>Input 1</span>
+                      <Input
+                        aria-label="Calculator input 1"
+                        value={calculator.inputA}
+                        onChange={event =>
+                          setCalculator(previous => ({ ...previous, inputA: event.target.value }))
+                        }
+                      />
+                    </label>
+                    <label className="share-picker-extra-field">
+                      <span>Default</span>
+                      <Input
+                        aria-label="Calculator input 1 default"
+                        value={calculator.defaultA}
+                        onChange={event =>
+                          setCalculator(previous => ({ ...previous, defaultA: event.target.value }))
+                        }
+                      />
+                    </label>
+                    <label className="share-picker-extra-field">
+                      <span>Input 2</span>
+                      <Input
+                        aria-label="Calculator input 2"
+                        value={calculator.inputB}
+                        onChange={event =>
+                          setCalculator(previous => ({ ...previous, inputB: event.target.value }))
+                        }
+                      />
+                    </label>
+                    <label className="share-picker-extra-field">
+                      <span>Default</span>
+                      <Input
+                        aria-label="Calculator input 2 default"
+                        value={calculator.defaultB}
+                        onChange={event =>
+                          setCalculator(previous => ({ ...previous, defaultB: event.target.value }))
+                        }
+                      />
+                    </label>
+                  </div>
+                  <label className="share-picker-extra-field">
+                    <span>Result label</span>
+                    <Input
+                      aria-label="Calculator result label"
+                      value={calculator.outputLabel}
+                      onChange={event =>
+                        setCalculator(previous => ({
+                          ...previous,
+                          outputLabel: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
+          {options ? (
+            <section aria-label="When too few people match" className="share-picker-section">
+              <span className="share-label">When too few people match</span>
+              <label className="share-picker-extra-field">
+                <span>Message on charts and tables</span>
+                <Input
+                  aria-label="Small base message"
+                  value={smallBaseMessage}
+                  onChange={event => setSmallBaseMessage(event.target.value)}
+                />
+              </label>
+              <p className="share-picker-extra-note">
+                Shown when a filter leaves fewer than {MIN_VIEWER_BASE} respondents.
+              </p>
             </section>
           ) : null}
           {error ? <p className="flow-error">{error}</p> : null}

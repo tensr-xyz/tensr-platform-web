@@ -115,11 +115,12 @@ describe('PublicShareViewer group switcher', () => {
   it('says why an output is hidden instead of showing unfiltered numbers', () => {
     view({
       hiddenRuns: {
-        b: { title: 'Switching intent', reason: 'Fewer than 30 respondents match those filters.' },
+        b: { title: 'Switching intent', reason: 'Not enough people in this group' },
       },
     });
-    expect(screen.getByText('Switching intent')).toBeInTheDocument();
-    expect(screen.getByText(/Fewer than 30 respondents match/)).toBeInTheDocument();
+    expect(screen.getByText('Not enough people in this group')).toBeInTheDocument();
+    expect(screen.getByText(/Switching intent is hidden/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Widen the filter/i })).toBeInTheDocument();
   });
 
   it('shows no filter bar when the owner offered none', () => {
@@ -130,7 +131,8 @@ describe('PublicShareViewer group switcher', () => {
   it('keeps a page of only hidden outputs from reading as empty', () => {
     view({ hiddenRuns: { z: { title: 'Only chart', reason: 'Too few.' } } }, ['z']);
     expect(screen.queryByText('This page has nothing to show yet.')).not.toBeInTheDocument();
-    expect(screen.getByText('Only chart')).toBeInTheDocument();
+    expect(screen.getByText('Too few.')).toBeInTheDocument();
+    expect(screen.getByText(/Only chart is hidden/)).toBeInTheDocument();
   });
 });
 

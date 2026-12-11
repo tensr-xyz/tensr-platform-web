@@ -10,6 +10,7 @@ import {
   PublicShareCalculator,
   type PublicShareCalculatorDef,
 } from '@/components/flow/public-share-calculator';
+import { PublicShareSmallBase } from '@/components/flow/public-share-small-base';
 import { runDocument } from '@/components/flow/run-document';
 import { ShareViewerFilters } from '@/components/flow/share-viewer-filters';
 import {
@@ -279,15 +280,35 @@ export function PublicShareViewer({
 
   const pageStarted = useRef(Date.now());
   const lastPageId = useRef(String(activePage?.id || 'report'));
+  const flushPageTime = () => {
+    if (!onPageTime) return;
+    const seconds = Math.round((Date.now() - pageStarted.current) / 1000);
+    if (seconds > 0) onPageTime(lastPageId.current, seconds);
+    pageStarted.current = Date.now();
+  };
   useEffect(() => {
     pageStarted.current = Date.now();
     lastPageId.current = String(activePage?.id || 'report');
     return () => {
-      if (!onPageTime) return;
-      const seconds = Math.round((Date.now() - pageStarted.current) / 1000);
-      if (seconds > 0) onPageTime(lastPageId.current, seconds);
+      flushPageTime();
     };
+    // flushPageTime closes over the latest onPageTime / page id.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activePage?.id, onPageTime]);
+  useEffect(() => {
+    if (!onPageTime) return;
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') flushPageTime();
+    };
+    const onUnload = () => flushPageTime();
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onUnload);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', onUnload);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onPageTime, activePage?.id]);
 
   return (
     <div className="pv" data-embedded={embedded ? 'true' : 'false'}>
@@ -412,10 +433,12 @@ export function PublicShareViewer({
                   </div>
                 ))}
                 {pageHidden.map(id => (
-                  <div key={id} className="pv-run-hidden" role="status">
-                    <strong>{hiddenRuns[id].title}</strong>
-                    <span>{hiddenRuns[id].reason}</span>
-                  </div>
+                  <PublicShareSmallBase
+                    key={id}
+                    title={hiddenRuns[id].title}
+                    reason={hiddenRuns[id].reason}
+                    onWiden={() => onFilterChange({})}
+                  />
                 ))}
                 {!pageRuns.length &&
                 !pageHidden.length &&

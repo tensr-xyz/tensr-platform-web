@@ -373,13 +373,61 @@ describe('ShareDialog', () => {
     );
     expect(await screen.findByText('Live')).toBeInTheDocument();
     expect(screen.getByLabelText('Link usage').textContent).toBe(
-      'Opened 12 times · 5 embedded · last just now'
+      'Opened 12 times · 0 unique viewers · 5 embedded · last just now'
     );
+    expect(screen.getByLabelText('Usage note').textContent).toMatch(/private window/i);
     expect(screen.getByText('On')).toBeInTheDocument();
     expect(screen.getByText('On the shared page: Region, Age group')).toBeInTheDocument();
     expect((screen.getByLabelText('Embed code') as HTMLTextAreaElement).value).toContain(
       '/s/tok-abc?embed=1'
     );
+    expect(screen.getByRole('button', { name: 'Duplicate' })).toBeInTheDocument();
+  });
+
+  it('lists time per page and unique viewers on the usage line', async () => {
+    const { flowJson } = jest.requireMock('@/lib/flow-api') as {
+      flowJson: jest.Mock;
+    };
+    flowJson.mockImplementation((path: string) => {
+      if (path === '/api/me') {
+        return Promise.resolve({ active_organization: { id: 'org-1' } });
+      }
+      if (path.includes('/members') && path.includes('/projects/')) {
+        return Promise.resolve({ members: [] });
+      }
+      if (path.includes('/organizations/')) {
+        return Promise.resolve({ members: [], invitations: [] });
+      }
+      if (path.includes('/shares')) {
+        return Promise.resolve({
+          shares: [
+            {
+              id: 'share-1',
+              token: 'tok-abc',
+              kind: 'project_link',
+              usage: {
+                opens: 6,
+                unique_viewers: 2,
+                page_seconds_total: 108,
+                page_seconds: { 'page-1': 60, overview: 48 },
+                last_opened_at: new Date().toISOString(),
+              },
+            },
+          ],
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    renderShare(
+      <ShareDialog projectId="p1" projectName="Brand tracker" onClose={() => undefined} />
+    );
+    expect(await screen.findByLabelText('Link usage')).toHaveTextContent(
+      /2 unique viewers.*108s \/ 1 min on pages/
+    );
+    expect(screen.getByLabelText('Time per page')).toBeInTheDocument();
+    expect(screen.getByText('Page 1')).toBeInTheDocument();
+    expect(screen.getByText('1m 0s')).toBeInTheDocument();
   });
 
   it('keeps Done outside the scroll body so the action stays pinned', async () => {

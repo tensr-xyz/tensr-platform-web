@@ -6,6 +6,8 @@ import {
   viewerBaseLabel,
   relativeTimeLabel,
   shareUsageLabel,
+  shareUsageOwnerNote,
+  shareUsagePageTimeRows,
   publicShareEmbedSnippet,
   publicSharePath,
   publicShareUrl,
@@ -134,18 +136,56 @@ describe('shareUsageLabel', () => {
   it.each([
     [undefined, 'Not opened yet'],
     [{ opens: 0 }, 'Not opened yet'],
-    [{ opens: 1, last_opened_at: '2026-12-02T09:00:00Z' }, 'Opened once · last 3 hours ago'],
     [
-      { opens: 46, embedded_opens: 0, last_opened_at: '2026-12-02T10:00:00Z' },
-      'Opened 46 times · last 2 hours ago',
+      { opens: 1, last_opened_at: '2026-12-02T09:00:00Z' },
+      'Opened once · 0 unique viewers · last 3 hours ago',
     ],
     [
-      { opens: 8, embedded_opens: 3, last_opened_at: '2026-12-01T10:00:00Z' },
-      'Opened 8 times · 3 embedded · last yesterday',
+      { opens: 46, unique_viewers: 0, last_opened_at: '2026-12-02T10:00:00Z' },
+      'Opened 46 times · 0 unique viewers · last 2 hours ago',
     ],
-    [{ opens: 4, embedded_opens: 90 }, 'Opened 4 times · 4 embedded'],
+    [
+      { opens: 8, embedded_opens: 3, unique_viewers: 2, last_opened_at: '2026-12-01T10:00:00Z' },
+      'Opened 8 times · 2 unique viewers · 3 embedded · last yesterday',
+    ],
+    [
+      { opens: 4, embedded_opens: 90, unique_viewers: 1, page_seconds_total: 45 },
+      'Opened 4 times · 1 unique viewer · 4 embedded · 45s on pages',
+    ],
+    [
+      {
+        opens: 6,
+        unique_viewers: 3,
+        page_seconds_total: 120,
+        last_opened_at: '2026-12-02T11:00:00Z',
+      },
+      'Opened 6 times · 3 unique viewers · 120s / 2 min on pages · last 1 hour ago',
+    ],
   ])('summarises %p', (usage, expected) => {
     expect(shareUsageLabel(usage, now)).toBe(expected);
+  });
+});
+
+describe('shareUsageOwnerNote', () => {
+  it('tells the owner their own opens are excluded', () => {
+    expect(shareUsageOwnerNote()).toMatch(/private window/i);
+    expect(shareUsageOwnerNote()).toMatch(/owner/i);
+  });
+});
+
+describe('shareUsagePageTimeRows', () => {
+  it.each([
+    [
+      { page_seconds: { 'page-1': 108, overview: 48, empty: 0 } },
+      [
+        { pageId: 'page-1', seconds: 108, label: 'Page 1' },
+        { pageId: 'overview', seconds: 48, label: 'overview' },
+      ],
+    ],
+    [{ page_seconds: {} }, []],
+    [undefined, []],
+  ])('orders page times for %j', (usage, expected) => {
+    expect(shareUsagePageTimeRows(usage)).toEqual(expected);
   });
 });
 
