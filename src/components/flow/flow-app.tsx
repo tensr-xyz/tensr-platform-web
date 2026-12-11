@@ -3275,7 +3275,13 @@ function ChatScreen({
 }) {
   const router = useRouter();
   const datasetId =
-    project?.active_dataset_id || datasets.find(row => row.project_id === project?.id)?.dataset_id;
+    project?.active_dataset_id ||
+    (() => {
+      const row =
+        datasets.find(item => item.project_id === project?.id) ||
+        datasets.find(item => Boolean(datasetRowId(item)));
+      return row ? datasetRowId(row) : undefined;
+    })();
   const columnsQuery = useDatasetColumns(datasetId);
   const columns = useMemo(() => {
     if (!datasetId) return [] as string[];
