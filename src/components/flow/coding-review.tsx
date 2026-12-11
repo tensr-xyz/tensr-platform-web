@@ -21,6 +21,7 @@ import {
   type ReviewRow,
 } from './coding-review-data';
 import { CodingVerbatimsToolbar } from './coding-verbatims-toolbar';
+import { CodingAuditPanel } from './coding-audit-panel';
 import type { VerbatimRow } from '@/lib/coding-verbatims';
 import './coding-review.css';
 
@@ -59,6 +60,7 @@ export function CodingReview({
   textColumn,
   codeColumn,
   initialTheme = '',
+  projectId = null,
   onDone,
 }: {
   datasetId: string;
@@ -66,6 +68,8 @@ export function CodingReview({
   codeColumn: string;
   /** Variable rail → See all: filter the whole file by this theme id/label. */
   initialTheme?: string;
+  /** Project for the I9 coding history feed (optional on personal files). */
+  projectId?: string | null;
   onDone: (result?: CodingReviewResult) => void;
 }) {
   const queryClient = useOptionalQueryClient();
@@ -85,6 +89,7 @@ export function CodingReview({
   const [filterNote, setFilterNote] = useState('');
   const [filteredRows, setFilteredRows] = useState<ReviewRow[] | null>(null);
   const [filterColumns, setFilterColumns] = useState<{ name: string; label: string }[]>([]);
+  const [auditTick, setAuditTick] = useState(0);
   const newInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -288,6 +293,7 @@ export function CodingReview({
         if (applied.done) {
           const nextId = String(applied.derived_dataset_id || '');
           if (!nextId) throw new Error('The themes were saved but no new version came back.');
+          setAuditTick(tick => tick + 1);
           onDone({ datasetId: nextId, codeColumn: String(applied.code_column || codeColumn) });
           return;
         }
@@ -540,6 +546,15 @@ export function CodingReview({
                     Save and next ↵
                   </Button>
                 </div>
+                <div className="coding-audit-compact">
+                  <CodingAuditPanel
+                    projectId={projectId}
+                    datasetId={datasetId}
+                    title="Coding history"
+                    subtitle="Edits you save with Done appear here (who, when, old → new)"
+                    refreshKey={auditTick}
+                  />
+                </div>
               </>
             ) : (
               <div className="cr-empty">
@@ -552,6 +567,15 @@ export function CodingReview({
                     : 'Choose an answer on the left.'}
                 </p>
                 {saveError ? <p className="cr-error">{saveError}</p> : null}
+                <div className="coding-audit-compact">
+                  <CodingAuditPanel
+                    projectId={projectId}
+                    datasetId={datasetId}
+                    title="Coding history"
+                    subtitle="Edits you save with Done appear here (who, when, old → new)"
+                    refreshKey={auditTick}
+                  />
+                </div>
               </div>
             )}
           </div>

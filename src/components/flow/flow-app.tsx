@@ -5233,6 +5233,7 @@ function ResponsesScreen({
           reviewing && datasetId ? (
             <CodingReview
               datasetId={datasetId}
+              projectId={project?.id || null}
               codeColumn={
                 isCodedOpenEndColumn({ name: reviewing })
                   ? reviewing
@@ -6103,6 +6104,7 @@ function ResponsesScreen({
             {side === 'variable' && codedColumn ? (
               <CodeFrameRail
                 datasetId={datasetId}
+                projectId={project?.id}
                 column={resolveDatasetColumnName(codedColumn.name || '', columns)}
                 columns={columns}
                 title={codedSourceColumn?.label || codedSourceName || codedColumn.name}

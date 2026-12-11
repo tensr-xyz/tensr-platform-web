@@ -9,6 +9,9 @@ import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/rest';
 import { flowFetch, flowJson } from '@/lib/flow-api';
+import { CodingAuditPanel } from '@/components/flow/coding-audit-panel';
+import { FrameVersionsPanel } from '@/components/flow/frame-versions-panel';
+import './interviews-coding-audit.css';
 
 type PassageIndex = {
   passage_id: string;
@@ -48,6 +51,10 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
   const [passageId, setPassageId] = useState('');
   const [speaker, setSpeaker] = useState('');
   const [showCodes, setShowCodes] = useState(true);
+  const [mainView, setMainView] = useState<'transcript' | 'history'>('transcript');
+  const [auditTick, setAuditTick] = useState(0);
+  const [frameTick, setFrameTick] = useState(0);
+  const [gridY, setGridY] = useState<number | null>(null);
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -58,12 +65,21 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
       interviews?: InterviewRow[];
       themes?: string[];
       count_label?: string;
+      interview_count?: number;
+      y?: number;
     }>(`/api/projects/${projectId}/interviews${search}`)
       .then(page => {
         const interviews = page.interviews || [];
         setRows(interviews);
         setThemes(page.themes || []);
         setCountLabel(page.count_label || '');
+        setGridY(
+          typeof page.y === 'number'
+            ? page.y
+            : typeof page.interview_count === 'number'
+              ? page.interview_count
+              : interviews.length
+        );
         setSelectedId(current =>
           interviews.some(row => row.id === current) ? current : interviews[0]?.id || ''
         );
@@ -133,6 +149,16 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
     void flowFetch(`/api/projects/${projectId}/interviews`, { method: 'POST', body })
       .then(async response => {
         if (!response.ok) throw new Error(await response.text());
+        const bodyJson = (await response.json().catch(() => null)) as {
+          y?: number;
+          interview_count?: number;
+        } | null;
+        if (bodyJson && typeof bodyJson.y === 'number') setGridY(bodyJson.y);
+        else if (bodyJson && typeof bodyJson.interview_count === 'number') {
+          setGridY(bodyJson.interview_count);
+        }
+        setFrameTick(tick => tick + 1);
+        setAuditTick(tick => tick + 1);
         load();
       })
       .catch(err => setError(err instanceof Error ? err.message : 'The transcript did not upload.'))
@@ -147,6 +173,7 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
     })
       .then(() => {
         setCode('');
+        setAuditTick(tick => tick + 1);
         load();
       })
       .catch(err => setError(err instanceof Error ? err.message : 'The code did not save.'));
@@ -259,6 +286,24 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
           <Link className="interviews-back" href={`/flow/p/${projectId}/sources`}>
             ← Sources
           </Link>
+          <div className="interviews-view-toggle" role="group" aria-label="Interviews view">
+            <Button
+              className="interviews-chip"
+              type="button"
+              data-active={mainView === 'transcript'}
+              onClick={() => setMainView('transcript')}
+            >
+              Transcript
+            </Button>
+            <Button
+              className="interviews-chip"
+              type="button"
+              data-active={mainView === 'history'}
+              onClick={() => setMainView('history')}
+            >
+              Coding history
+            </Button>
+          </div>
           <Button
             className="interviews-chip"
             type="button"
@@ -283,7 +328,19 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
             ▶ {active?.start || '0:00'} / audio soon
           </span>
         </div>
-        {selected ? (
+        {mainView === 'history' ? (
+          <CodingAuditPanel
+            projectId={projectId}
+            passageId={active?.passage_id || null}
+            title="Coding history"
+            subtitle={
+              active
+                ? 'Changes for the selected passage, newest first'
+                : 'Every change to codes, newest first'
+            }
+            refreshKey={auditTick}
+          />
+        ) : selected ? (
           <div className="interviews-read">
             <p className="interviews-eyebrow">
               Depth interview {twoDigits(selectedIndex + 1)} of {twoDigits(rows.length)}
@@ -346,7 +403,10 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
           <p className="flow-muted interviews-empty">Upload a transcript to read it here.</p>
         )}
         <div className="interviews-foot">
-          <span>{countLabel || `${rows.length} interviews`}</span>
+          <span data-testid="interview-grid-y">
+            {countLabel || `${gridY ?? rows.length} interviews`}
+            {gridY != null ? ` · y = ${gridY}` : ''}
+          </span>
           <span>{totalPassages} passages</span>
           <span>
             {active
@@ -356,72 +416,87 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
           <span className="interviews-foot-right">Counts only</span>
         </div>
       </div>
-      <SidePanel id="interviews" defaultWidth={320} className="interviews-side">
-        <div className="interviews-side-tabs">
-          <span>Agent</span>
-          <span>Variable</span>
-          <span data-active>Evidence</span>
-        </div>
-        <div className="interviews-side-body">
-          {active ? (
-            <>
-              <div className="interviews-side-block">
-                <span className="flow-muted">
-                  Selected passage{activeCodes[0] ? ` · ${activeCodes[0]}` : ''}
-                </span>
-                <div className="interviews-big">
-                  <strong>{activeCodes[0] ? codedHere(activeCodes[0]) : 0}</strong>
-                  <span>
-                    {activeCodes[0]
-                      ? `passage${codedHere(activeCodes[0]) === 1 ? '' : 's'} in this interview have this code`
-                      : 'This passage has no code yet'}
+      {mainView === 'history' ? (
+        <SidePanel id="interviews-frame" defaultWidth={320} className="interviews-side">
+          <FrameVersionsPanel projectId={projectId} refreshKey={frameTick} />
+        </SidePanel>
+      ) : (
+        <SidePanel id="interviews" defaultWidth={320} className="interviews-side">
+          <div className="interviews-side-tabs">
+            <span>Agent</span>
+            <span>Variable</span>
+            <span data-active>Evidence</span>
+          </div>
+          <div className="interviews-side-body">
+            {active ? (
+              <>
+                <div className="interviews-side-block">
+                  <span className="flow-muted">
+                    Selected passage{activeCodes[0] ? ` · ${activeCodes[0]}` : ''}
                   </span>
+                  <div className="interviews-big">
+                    <strong>{activeCodes[0] ? codedHere(activeCodes[0]) : 0}</strong>
+                    <span>
+                      {activeCodes[0]
+                        ? `passage${codedHere(activeCodes[0]) === 1 ? '' : 's'} in this interview have this code`
+                        : 'This passage has no code yet'}
+                    </span>
+                  </div>
+                  <p className="interviews-note">
+                    Interviews are a count. They are not added to survey percentages.
+                  </p>
                 </div>
-                <p className="interviews-note">
-                  Interviews are a count. They are not added to survey percentages.
-                </p>
-              </div>
-              <div className="interviews-side-block">
-                <span className="flow-muted">This passage</span>
-                <dl className="interviews-kv">
-                  <dt>Time</dt>
-                  <dd>
-                    {active.start || '—'}
-                    {active.end ? ` – ${active.end}` : ''}
-                  </dd>
-                  <dt>Speaker</dt>
-                  <dd>{active.speaker || '—'}</dd>
-                  <dt>Codes</dt>
-                  <dd>{activeCodes.join(', ') || 'None'}</dd>
-                </dl>
-              </div>
-              <div className="interviews-side-block">
-                <span className="flow-muted">Code this passage</span>
-                <Input
-                  value={code}
-                  onChange={event => setCode(event.target.value)}
-                  aria-label="Code"
-                  placeholder="Theme name"
-                />
-              </div>
-            </>
-          ) : (
-            <p className="flow-muted">Select a passage.</p>
-          )}
-          {error ? <p className="flow-error">{error}</p> : null}
-        </div>
-        <div className="interviews-side-actions">
-          <Button className="flow-btn" type="button" onClick={saveCode} disabled={!active}>
-            Recode
-          </Button>
-          <Button className="flow-btn" type="button" disabled title="Clips are coming soon">
-            Play clip
-          </Button>
-          <Link className="flow-btn primary" href={`/flow/p/${projectId}/report`}>
-            Cite in report
-          </Link>
-        </div>
-      </SidePanel>
+                <div className="interviews-side-block">
+                  <span className="flow-muted">This passage</span>
+                  <dl className="interviews-kv">
+                    <dt>Time</dt>
+                    <dd>
+                      {active.start || '—'}
+                      {active.end ? ` – ${active.end}` : ''}
+                    </dd>
+                    <dt>Speaker</dt>
+                    <dd>{active.speaker || '—'}</dd>
+                    <dt>Codes</dt>
+                    <dd>{activeCodes.join(', ') || 'None'}</dd>
+                  </dl>
+                </div>
+                <div className="interviews-side-block">
+                  <span className="flow-muted">Code this passage</span>
+                  <Input
+                    value={code}
+                    onChange={event => setCode(event.target.value)}
+                    aria-label="Code"
+                    placeholder="Theme name"
+                  />
+                </div>
+                <div className="interviews-side-block interviews-passage-audit">
+                  <CodingAuditPanel
+                    projectId={projectId}
+                    passageId={active.passage_id}
+                    title="Passage log"
+                    subtitle="Who changed this passage, and from what to what"
+                    refreshKey={auditTick}
+                  />
+                </div>
+              </>
+            ) : (
+              <p className="flow-muted">Select a passage.</p>
+            )}
+            {error ? <p className="flow-error">{error}</p> : null}
+          </div>
+          <div className="interviews-side-actions">
+            <Button className="flow-btn" type="button" onClick={saveCode} disabled={!active}>
+              Recode
+            </Button>
+            <Button className="flow-btn" type="button" disabled title="Clips are coming soon">
+              Play clip
+            </Button>
+            <Link className="flow-btn primary" href={`/flow/p/${projectId}/report`}>
+              Cite in report
+            </Link>
+          </div>
+        </SidePanel>
+      )}
     </section>
   );
 }

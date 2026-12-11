@@ -30,6 +30,7 @@ import {
   shouldAcceptColumnValuesPage,
 } from '@/lib/file-wide-column-shares';
 import { BackCodeDialog } from '@/components/flow/back-code-dialog';
+import { MergeCodeDialog } from '@/components/flow/merge-code-dialog';
 import { TranslateOpenEndDialog } from '@/components/flow/translate-open-end-dialog';
 
 type CodeRow = { id: string; label: string; count: number };
@@ -122,6 +123,7 @@ async function pollApply(
 
 export function CodeFrameRail({
   datasetId,
+  projectId,
   column,
   columns: columnMeta = [],
   title,
@@ -134,6 +136,8 @@ export function CodeFrameRail({
   onApplied,
 }: {
   datasetId?: string;
+  /** Project id opens the K2 merge-code dialog (TEN-303 C98). */
+  projectId?: string;
   column: string;
   /** Optional metadata so a label ref still resolves to the stored name. */
   columns?: NamedColumn[];
@@ -172,6 +176,7 @@ export function CodeFrameRail({
   const [importMode, setImportMode] = useState<CodeframeImportMode>('replace');
   const [translateOpen, setTranslateOpen] = useState(false);
   const [backCodeOpen, setBackCodeOpen] = useState(false);
+  const [mergeOpen, setMergeOpen] = useState<{ source: string; into?: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const signature = `${apiColumn}\n${values.join('\n')}`;
   useEffect(() => {
@@ -695,10 +700,20 @@ export function CodeFrameRail({
           </span>
           <Button
             type="button"
-            disabled={selected.length < 2}
+            disabled={selected.length < 1 || (selected.length < 2 && !projectId)}
             onClick={() => {
-              const [into, ...rest] = selected;
               setError('');
+              if (projectId) {
+                const source = selected.length >= 2 ? selected[selected.length - 1] : selected[0];
+                const into = selected.length >= 2 ? selected[0] : undefined;
+                const sourceLabel = codes.find(row => row.id === source)?.label || source;
+                const intoLabel = into
+                  ? codes.find(row => row.id === into)?.label || into
+                  : undefined;
+                setMergeOpen({ source: sourceLabel, into: intoLabel });
+                return;
+              }
+              const [into, ...rest] = selected;
               void rest
                 .reduce(
                   (chain, codeId) =>
@@ -758,6 +773,32 @@ export function CodeFrameRail({
           onApplied={nextId => {
             setBackCodeOpen(false);
             onApplied?.(nextId);
+          }}
+        />
+      ) : null}
+      {mergeOpen && projectId ? (
+        <MergeCodeDialog
+          open
+          onOpenChange={open => {
+            if (!open) setMergeOpen(null);
+          }}
+          projectId={projectId}
+          sourceCode={mergeOpen.source}
+          preferredInto={mergeOpen.into}
+          datasetId={datasetId}
+          codeColumn={apiColumn}
+          onMerged={({ into }) => {
+            setFrame(current => ({
+              ...current,
+              codes: current.codes.filter(
+                code => code.label !== mergeOpen.source && code.id !== mergeOpen.source
+              ),
+            }));
+            const kept = codes.find(row => row.label === into || row.id === into)?.id || into;
+            setSelected([kept]);
+            setMergeOpen(null);
+            setNote(`Merged into “${into}”. Passage and person counts updated.`);
+            setReloadKey(key => key + 1);
           }}
         />
       ) : null}

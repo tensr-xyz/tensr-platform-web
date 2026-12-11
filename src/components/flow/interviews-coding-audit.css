@@ -1,0 +1,24 @@
+.interviews-view-toggle {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.interviews-passage-audit {
+  margin-top: 8px;
+}
+
+.interviews-passage-audit .coding-audit {
+  padding: 0;
+}
+
+.interviews-passage-audit .coding-audit-title {
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.interviews-passage-audit .coding-audit-when,
+.interviews-passage-audit .coding-audit-who,
+.interviews-passage-audit .coding-audit-effect {
+  flex-basis: 72px;
+  width: 72px;
+}
