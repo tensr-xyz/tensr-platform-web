@@ -9,6 +9,9 @@ export type BackCodeAnswer = {
   suggested?: string[];
   themes?: string[];
   current_codes?: string[];
+  /** Grouped write-ins share one card; apply uses every row index. */
+  rows?: number[];
+  count?: number;
 };
 
 export type BackCodePreview = {
@@ -52,12 +55,40 @@ export function backCodeConfirmLabel(n: number): string {
 }
 
 export function backCodeRowHint(answer: BackCodeAnswer, options: BackCodeOption[]): string {
-  const who = answer.respondent_id ? `Respondent ${answer.respondent_id}` : `Row ${answer.row + 1}`;
+  const count = Math.max(1, Number(answer.count || answer.rows?.length || 1));
+  const who =
+    count > 1
+      ? `${count} write-ins`
+      : answer.respondent_id
+        ? `Respondent ${answer.respondent_id}`
+        : `Row ${answer.row + 1}`;
   const suggested = (answer.suggested || [])[0];
   if (suggested) {
     return `${who} · suggested ${backCodeOptionLabel(options, suggested)}`;
   }
   return `${who} · no match yet`;
+}
+
+/** Row keys to assign when the user picks an answer for a (possibly grouped) card. */
+export function backCodeAssignmentKeys(answer: BackCodeAnswer): string[] {
+  const rows = answer.rows?.length ? answer.rows : [answer.row];
+  return rows.map(row => String(row));
+}
+
+/** Build a new closed-answer code from a write-in label (stable within the dialog). */
+export function backCodeNewAnswerCode(label: string, existing: BackCodeOption[]): string {
+  const base = String(label || 'new')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '')
+    .slice(0, 32);
+  const stem = base || 'new';
+  const taken = new Set(existing.map(opt => opt.code));
+  if (!taken.has(stem)) return stem;
+  let index = 2;
+  while (taken.has(`${stem}_${index}`)) index += 1;
+  return `${stem}_${index}`;
 }
 
 /** Prefer a pair whose parent or text column matches the menu column. */

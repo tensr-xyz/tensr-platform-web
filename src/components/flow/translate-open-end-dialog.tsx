@@ -62,6 +62,15 @@ export function TranslateOpenEndDialog({
     setBusy(true);
     setError('');
     try {
+      // Send the preview translations so apply writes what the user already saw
+      // (a second model call was copying originals into the English column — QA 10 Dec).
+      const rowTranslations = (preview?.rows || [])
+        .filter(row => String(row.translation || '').trim())
+        .map(row => ({
+          row: row.row,
+          translation: row.translation,
+          language: row.language,
+        }));
       const saved = await flowJson<{ dataset_id?: string }>(
         `/datasets/${datasetId}/open-end/translate`,
         {
@@ -69,6 +78,7 @@ export function TranslateOpenEndDialog({
           body: JSON.stringify({
             text_column: textColumn,
             confirm_verbatims_sent: true,
+            row_translations: rowTranslations,
           }),
         }
       );

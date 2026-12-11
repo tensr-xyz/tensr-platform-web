@@ -1,5 +1,7 @@
 import {
+  backCodeAssignmentKeys,
   backCodeConfirmLabel,
+  backCodeNewAnswerCode,
   backCodeOptionLabel,
   backCodeRowHint,
   columnChoiceOptions,
@@ -21,12 +23,33 @@ describe('back-code helpers', () => {
     expect(backCodeConfirmLabel(2)).toBe('Back-code 2 answers');
   });
 
-  it('hints show suggested label or no match', () => {
+  it('hints show suggested label, group counts, or no match', () => {
     expect(
       backCodeRowHint({ row: 0, respondent_id: '204', text: 'x', suggested: ['1'] }, options)
     ).toContain('suggested Waitrose');
     expect(backCodeRowHint({ row: 3, text: 'y' }, options)).toContain('no match yet');
+    expect(
+      backCodeRowHint({ row: 1, text: 'Costa', count: 3, rows: [1, 4, 7] }, options)
+    ).toContain('3 write-ins');
   });
+
+  it('expands grouped cards to every row key for apply', () => {
+    expect(backCodeAssignmentKeys({ row: 2, text: 'solo' })).toEqual(['2']);
+    expect(backCodeAssignmentKeys({ row: 0, text: 'Costa', rows: [0, 3, 5], count: 3 })).toEqual([
+      '0',
+      '3',
+      '5',
+    ]);
+  });
+
+  it.each(['Costa coffee', 'Local shop on the high street', 'Pret'])(
+    'builds a stable new-answer code from %s',
+    label => {
+      const code = backCodeNewAnswerCode(label, options);
+      expect(code).toMatch(/^[a-z0-9_]+$/);
+      expect(backCodeNewAnswerCode(label, [...options, { code, label }])).not.toBe(code);
+    }
+  );
 
   it('picks the pair for the column the menu was opened on', () => {
     const pairs = [

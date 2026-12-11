@@ -127,4 +127,71 @@ describe('BackCodeDialog', () => {
     // Dialog content itself; open lists use ChoiceSelect which portals above z-index 200.
     expect(Number(layer) >= 0 || layer === 'auto').toBe(true);
   });
+
+  it('lists closed answers from preview and creates a New answer without a prompt', async () => {
+    mocked.mockImplementation(async (path: string) => {
+      if (String(path).includes('back-code-pairs')) {
+        return {
+          pairs: [
+            {
+              parent_column: 'brand_used',
+              text_column: 'brand_used_other',
+              parent_label: 'Brand used',
+            },
+          ],
+          columns: [],
+        };
+      }
+      if (String(path).includes('back-code/preview')) {
+        return {
+          parent_column: 'brand_used',
+          text_column: 'brand_used_other',
+          parent_label: 'Brand used',
+          n_other_with_text: 3,
+          parent_options: [
+            { code: 'Daily Grind', label: 'Daily Grind' },
+            { code: 'Brew & Co', label: 'Brew & Co' },
+            { code: 'Bean There', label: 'Bean There' },
+          ],
+          answers: [
+            { row: 0, text: 'Costa', rows: [0, 2, 5], count: 3, suggested: [] },
+            { row: 1, text: 'Starbucks', rows: [1], count: 1, suggested: [] },
+          ],
+        };
+      }
+      return { dataset_id: 'child-3' };
+    });
+
+    const onApplied = jest.fn();
+    render(
+      <BackCodeDialog
+        datasetId="d1"
+        column="brand_used"
+        open
+        onOpenChange={() => undefined}
+        onApplied={onApplied}
+      />
+    );
+
+    expect(await screen.findByText(/“Costa”/)).toBeInTheDocument();
+    expect(screen.getByText(/3 write-ins · no match yet/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Answer for Costa/i)).toBeInTheDocument();
+    // Closed answers must be in the select (QA 10 Dec empty picker).
+    fireEvent.click(screen.getAllByRole('button', { name: /\+ New answer/i })[0]);
+    expect(await screen.findByRole('button', { name: /Back-code 1 answer/i })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: /Back-code 1 answer/i }));
+    await waitFor(() => expect(onApplied).toHaveBeenCalledWith('child-3'));
+    const applyCall = mocked.mock.calls.find(
+      call =>
+        String(call[0]).includes('/back-code') &&
+        !String(call[0]).includes('preview') &&
+        !String(call[0]).includes('pairs')
+    );
+    const body = JSON.parse(String(applyCall?.[1]?.body || '{}')) as {
+      assignments?: Record<string, string[]>;
+      new_codes?: { code: string; label: string }[];
+    };
+    expect(Object.keys(body.assignments || {}).sort()).toEqual(['0', '2', '5']);
+    expect(body.new_codes?.[0]?.label).toMatch(/Costa/i);
+  });
 });
