@@ -37,6 +37,7 @@ import {
 import { REPORT_VIEW_OPTIONS, type ReportView } from '@/components/flow/report-view';
 import { useProjectOutputs } from '@/hooks/api/use-project-data';
 import { invalidateProjectOutputs } from '@/lib/project-query-cache';
+import { isOverviewOutput, OverviewOutputDownloads } from '@/components/flow/overview-output-card';
 
 function downloadText(filename: string, contents: string, type: string) {
   const url = URL.createObjectURL(new Blob([contents], { type }));
@@ -506,54 +507,62 @@ export function ReportOutputs({
                 {!summary && !detailTables.length && detailPhase === 'ready' ? (
                   <p className="flow-muted">This run has no stored summary.</p>
                 ) : null}
-                <div className="outputs-export">
-                  <span className="outputs-label">Export</span>
-                  <Button
-                    className="outputs-fmt"
-                    type="button"
-                    onClick={() => download('pdf', 'analysis.pdf')}
-                  >
-                    PDF
-                  </Button>
-                  <Button
-                    className="outputs-fmt"
-                    type="button"
-                    onClick={() => download('docx', 'analysis.docx')}
-                  >
-                    Word
-                  </Button>
-                  <Button
-                    className="outputs-fmt"
-                    type="button"
-                    onClick={() => download('html', 'analysis.html')}
-                  >
-                    HTML
-                  </Button>
-                  <Button
-                    className="outputs-fmt"
-                    type="button"
-                    disabled={!detail}
-                    onClick={() => downloadLocal('csv')}
-                  >
-                    CSV
-                  </Button>
-                  <Button
-                    className="outputs-fmt"
-                    type="button"
-                    disabled={!detail}
-                    onClick={() => downloadLocal('md')}
-                  >
-                    Markdown
-                  </Button>
-                  <Button
-                    className="outputs-fmt"
-                    type="button"
-                    disabled={!detail}
-                    onClick={() => downloadLocal('apa')}
-                  >
-                    {OUTPUT_STYLES[outputStyle].label}
-                  </Button>
-                </div>
+                {isOverviewOutput(selected.op) ? (
+                  <OverviewOutputDownloads
+                    title={selected.title}
+                    exportId={selected.exportId}
+                    pdfExportId={selected.pdfExportId}
+                  />
+                ) : (
+                  <div className="outputs-export">
+                    <span className="outputs-label">Export</span>
+                    <Button
+                      className="outputs-fmt"
+                      type="button"
+                      onClick={() => download('pdf', 'analysis.pdf')}
+                    >
+                      PDF
+                    </Button>
+                    <Button
+                      className="outputs-fmt"
+                      type="button"
+                      onClick={() => download('docx', 'analysis.docx')}
+                    >
+                      Word
+                    </Button>
+                    <Button
+                      className="outputs-fmt"
+                      type="button"
+                      onClick={() => download('html', 'analysis.html')}
+                    >
+                      HTML
+                    </Button>
+                    <Button
+                      className="outputs-fmt"
+                      type="button"
+                      disabled={!detail}
+                      onClick={() => downloadLocal('csv')}
+                    >
+                      CSV
+                    </Button>
+                    <Button
+                      className="outputs-fmt"
+                      type="button"
+                      disabled={!detail}
+                      onClick={() => downloadLocal('md')}
+                    >
+                      Markdown
+                    </Button>
+                    <Button
+                      className="outputs-fmt"
+                      type="button"
+                      disabled={!detail}
+                      onClick={() => downloadLocal('apa')}
+                    >
+                      {OUTPUT_STYLES[outputStyle].label}
+                    </Button>
+                  </div>
+                )}
                 {exportError && detailPhase !== 'error' ? (
                   <p className="flow-error">{exportError}</p>
                 ) : null}

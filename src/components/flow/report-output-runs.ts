@@ -13,6 +13,9 @@ export type OutputRun = {
   weighting?: string;
   inReport?: boolean;
   datasetId?: string;
+  /** TEN-206 C9: overview card downloads (one row, both formats). */
+  exportId?: string | null;
+  pdfExportId?: string | null;
 };
 
 /**
@@ -57,6 +60,7 @@ export function splitRunTitle(raw: string): {
 /** The type chip. A tool name such as compute is a label a person can read. */
 export function outputKindLabel(op: string): string {
   if (op === 'compute') return 'New variable';
+  if (op === 'audience_overview') return 'Overview';
   const named = analysisDisplayName(op);
   if (named && named !== op && named !== op.replace(/_/g, ' ')) return named;
   const operations: Record<string, string> = {
@@ -133,6 +137,11 @@ export function outputRuns(rows: unknown[]): OutputRun[] {
       inReport: record.in_report === true,
       datasetId: String(record.dataset_id || ''),
       file: typeof record.file === 'string' ? record.file : undefined,
+      exportId: typeof record.export_id === 'string' && record.export_id ? record.export_id : null,
+      pdfExportId:
+        typeof record.pdf_export_id === 'string' && record.pdf_export_id
+          ? record.pdf_export_id
+          : null,
     });
   }
   return runs;

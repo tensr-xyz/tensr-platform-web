@@ -1004,20 +1004,36 @@ describe('the Index against picker and the single-deck card', () => {
     }
   });
 
-  it('lists a single audience overview with a Download link, for three deck names', () => {
+  it('lists a single audience overview with PPTX and PDF on one card, for three deck names', () => {
     for (const name of ['Audience overview · Readers', 'Audience overview · Buyers', 'Overview']) {
       const onDownload = jest.fn(async () => undefined);
       const { unmount } = render(
         <MarketDecksPanel
-          decks={[{ id: 'd1', name, export_id: 'e1', overview: true }]}
+          decks={[
+            {
+              id: 'd1',
+              name,
+              export_id: 'e1',
+              pdf_export_id: 'pdf-1',
+              overview: true,
+            },
+          ]}
           onRefresh={async () => undefined}
           onDownload={onDownload}
         />
       );
       expect(screen.getByText(name)).toBeTruthy();
       expect(screen.queryByText(/one per/i)).toBeNull();
-      fireEvent.click(screen.getByRole('button', { name: `Download ${name}` }));
-      expect(onDownload).toHaveBeenCalledWith(expect.objectContaining({ export_id: 'e1' }));
+      fireEvent.click(screen.getByRole('button', { name: `Download PowerPoint for ${name}` }));
+      expect(onDownload).toHaveBeenCalledWith(
+        expect.objectContaining({ export_id: 'e1', pdf_export_id: 'pdf-1' }),
+        'pptx'
+      );
+      fireEvent.click(screen.getByRole('button', { name: `Download PDF for ${name}` }));
+      expect(onDownload).toHaveBeenCalledWith(
+        expect.objectContaining({ pdf_export_id: 'pdf-1' }),
+        'pdf'
+      );
       unmount();
     }
   });

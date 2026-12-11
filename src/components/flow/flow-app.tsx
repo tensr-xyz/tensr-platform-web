@@ -7506,6 +7506,7 @@ function ReportScreen({
           labelsRevision={labelsRevision}
           focusRunId={openRunId}
           projectHighlight={projectHighlight || undefined}
+          fileListReady={reportLoadKey !== null}
         />
       </section>
     );
@@ -7744,15 +7745,16 @@ function ReportScreen({
           {note ? <p className="flow-muted">{note}</p> : null}
           <MarketDecksPanel
             decks={marketDecks}
-            onDownload={async deck => {
-              if (!deck.export_id) return;
+            onDownload={async (deck, format) => {
+              const exportId = format === 'pdf' ? deck.pdf_export_id : deck.export_id;
+              if (!exportId) return;
               const stem = (deck.group_label || deck.name || 'audience-overview')
                 .replace(/[^\w\s-]+/g, '')
                 .trim()
                 .replace(/\s+/g, '-');
               await downloadExport(
-                `/exports/${deck.export_id}`,
-                `${stem || 'audience-overview'}.pptx`
+                `/exports/${exportId}`,
+                `${stem || 'audience-overview'}.${format === 'pdf' ? 'pdf' : 'pptx'}`
               );
             }}
             busy={busy === 'refresh-decks'}

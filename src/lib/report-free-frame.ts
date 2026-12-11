@@ -19,10 +19,17 @@ function clampFrame(frame: ReportFrame): ReportFrame {
   };
 }
 
+function topObject(objects: ReportObject[]): ReportObject {
+  return objects.reduce((best, obj) =>
+    obj.zIndex > best.zIndex || (obj.zIndex === best.zIndex && obj.id > best.id) ? obj : best
+  );
+}
+
 /**
  * Frame for a newly inserted object. Starts at `preferred` (or a default upper
- * band), then walks down / across until it does not overlap any visible object,
- * so Add / Insert never stacks exactly on top of what is already there.
+ * band), then walks down / across for clear space. When the page is too full
+ * for a non-overlapping fit (large tables), cascades from the most recently
+ * placed object so Add / Insert never stacks exactly on top of another.
  */
 export function nextFreeFrame(
   page: ReportPage | null | undefined,
@@ -38,8 +45,8 @@ export function nextFreeFrame(
   const objects = (page?.objects || []).filter(obj => !obj.hidden);
   if (!objects.length) return base;
 
-  const stepX = 0.04;
-  const stepY = 0.05;
+  const stepX = 0.06;
+  const stepY = 0.08;
   let candidate = { ...base };
   for (let guard = 0; guard < 48; guard++) {
     const hits = objects.some(obj => overlaps(candidate, obj.frame));
@@ -54,22 +61,33 @@ export function nextFreeFrame(
       candidate = { ...candidate, x: nextX, y: base.y };
       continue;
     }
-    // Last resort: offset from the most recently placed object.
-    const last = objects.reduce((best, obj) =>
-      obj.zIndex > best.zIndex || (obj.zIndex === best.zIndex && obj.id > best.id) ? obj : best
-    );
-    return clampFrame({
-      x: last.frame.x + stepX,
-      y: last.frame.y + stepY,
+    break;
+  }
+
+  // Page is too full for a clear fit — cascade from the latest object. Wrap
+  // inside the page so clamping at the edge cannot pile every Add on one corner.
+  const last = topObject(objects);
+  const maxX = Math.max(0.01, 1 - base.w);
+  const maxY = Math.max(0.01, 1 - base.h);
+  const wrap = (value: number, max: number) => {
+    const mod = value % max;
+    return mod < 0 ? mod + max : mod;
+  };
+  for (let i = 1; i <= 24; i++) {
+    const offset = clampFrame({
+      x: wrap(last.frame.x + stepX * i, maxX),
+      y: wrap(last.frame.y + stepY * i, maxY),
       w: base.w,
       h: base.h,
     });
+    if (!objects.some(obj => framesStackExactly(offset, obj.frame))) return offset;
   }
+  // Last resort: shrink slightly and offset so the origin still moves.
   return clampFrame({
-    x: base.x + stepX,
-    y: base.y + stepY,
-    w: base.w,
-    h: base.h,
+    x: wrap(last.frame.x + stepX, maxX),
+    y: wrap(last.frame.y + stepY, maxY),
+    w: Math.max(0.2, base.w * 0.92),
+    h: Math.max(0.15, base.h * 0.92),
   });
 }
 
