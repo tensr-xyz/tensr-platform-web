@@ -6,6 +6,7 @@ import {
   newCodeId,
   respondentLabel,
   reviewRowsFromPreview,
+  sortReviewRowsLowConfidenceFirst,
   splitCodeCell,
 } from './coding-review-data';
 
@@ -76,6 +77,40 @@ describe('coding review data', () => {
       '2': [],
       '3': [],
     });
+  });
+});
+
+describe('low confidence first (TEN-303 C11 / 4h)', () => {
+  it('orders scored answers by ascending confidence across three wordings', () => {
+    const sorted = sortReviewRowsLowConfidenceFirst([
+      { row: 3, respondentId: 'c', text: 'Maybe packaging', suggested: ['pack'], confidence: 0.72 },
+      {
+        row: 1,
+        respondentId: 'a',
+        text: 'Not sure about price',
+        suggested: ['price'],
+        confidence: 0.31,
+      },
+      { row: 2, respondentId: 'b', text: 'Queue was long', suggested: ['queue'], confidence: 0.55 },
+      { row: 4, respondentId: 'd', text: 'No suggestion yet', suggested: [], confidence: null },
+    ]);
+    expect(sorted.map(row => row.row)).toEqual([1, 2, 3, 4]);
+  });
+
+  it('puts the lowest confidence first when preview returns mixed rows', () => {
+    const rows = reviewRowsFromPreview(
+      {
+        variable_names: ['comments', 'comments_coding'],
+        rows: [
+          ['High conf', JSON.stringify({ row: 10, suggested_codes: ['a'], confidence: 0.9 })],
+          ['Low conf', JSON.stringify({ row: 11, suggested_codes: ['b'], confidence: 0.22 })],
+          ['Mid conf', JSON.stringify({ row: 12, suggested_codes: ['c'], confidence: 0.5 })],
+        ],
+      },
+      'comments',
+      'comments_codes'
+    );
+    expect(rows.map(row => row.row)).toEqual([11, 12, 10]);
   });
 });
 

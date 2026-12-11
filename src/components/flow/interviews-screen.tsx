@@ -13,6 +13,7 @@ import { CodingAuditPanel } from '@/components/flow/coding-audit-panel';
 import { FrameVersionsPanel } from '@/components/flow/frame-versions-panel';
 import { InterviewCodeCountsPanel } from '@/components/flow/interview-code-counts-panel';
 import { InterviewUncodedPanel } from '@/components/flow/interview-uncoded-panel';
+import { InterviewCheckSample } from '@/components/flow/interview-check-sample';
 import { InterviewGridsScreen } from '@/components/flow/interview-grids-screen';
 import { InterviewContentReportScreen } from '@/components/flow/interview-content-report-screen';
 import { InterviewExportDialog } from '@/components/flow/interview-export-dialog';
@@ -150,6 +151,7 @@ export function InterviewsScreen({
   const [mainView, setMainView] = useState<
     | 'transcript'
     | 'history'
+    | 'check-sample'
     | 'grids'
     | 'content-report'
     | 'scorecard'
@@ -890,6 +892,15 @@ export function InterviewsScreen({
             <Button
               className="interviews-chip"
               type="button"
+              data-active={mainView === 'check-sample'}
+              onClick={() => setMainView('check-sample')}
+              data-testid="interviews-check-sample-tab"
+            >
+              Check 10%
+            </Button>
+            <Button
+              className="interviews-chip"
+              type="button"
               data-active={mainView === 'grids'}
               onClick={() => setMainView('grids')}
               data-testid="interviews-grids-tab"
@@ -937,6 +948,7 @@ export function InterviewsScreen({
           mainView !== 'content-report' &&
           mainView !== 'scorecard' &&
           mainView !== 'concepts' &&
+          mainView !== 'check-sample' &&
           mainView !== 'participant-quality' ? (
             <>
               <Button
@@ -989,6 +1001,17 @@ export function InterviewsScreen({
           />
         ) : mainView === 'participant-quality' ? (
           <ParticipantQualityScreen projectId={projectId} onYChange={y => setGridY(y)} />
+        ) : mainView === 'check-sample' ? (
+          <InterviewCheckSample
+            projectId={projectId}
+            open
+            onClose={() => setMainView('transcript')}
+            onOpenPassage={(sourceId, pid) => {
+              setSelectedId(sourceId);
+              setPassageId(pid);
+              setMainView('transcript');
+            }}
+          />
         ) : mainView === 'history' ? (
           <CodingAuditPanel
             projectId={projectId}
@@ -1172,6 +1195,7 @@ export function InterviewsScreen({
       mainView === 'content-report' ||
       mainView === 'scorecard' ||
       mainView === 'concepts' ||
+      mainView === 'check-sample' ||
       mainView === 'participant-quality' ? null : mainView === 'history' ? (
         <SidePanel id="interviews-frame" defaultWidth={320} className="interviews-side">
           <FrameVersionsPanel projectId={projectId} refreshKey={frameTick} />
