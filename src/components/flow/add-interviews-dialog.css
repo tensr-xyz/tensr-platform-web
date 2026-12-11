@@ -23,7 +23,8 @@
   margin: 4px 0 0;
   font-size: 13px;
   line-height: 18px;
-  color: var(--muted, #6a6b66);
+  /* Beat DialogDescription's text-muted-foreground so the Q1 lede stays readable. */
+  color: var(--ink-soft, #3d3e3a) !important;
 }
 
 .add-interviews-drop {

@@ -244,7 +244,6 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
         body: 'Upload transcripts or recordings.',
         cards: [
           { id: 'upload', title: 'Upload', body: '.docx .txt', enabled: true },
-          { id: 'record', title: 'Record calls', body: 'Zoom', enabled: false },
           { id: 'import', title: 'Import', body: 'Later', enabled: false },
         ],
         hint: 'No guide yet? Add one in Details so answers follow your questions',

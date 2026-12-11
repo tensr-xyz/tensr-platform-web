@@ -50,13 +50,16 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  box-sizing: border-box;
   width: 150px;
+  min-width: 0;
   padding: 14px;
   text-align: left;
   background: #fff;
   border: 1px solid var(--flow-line, #e7e6e1);
   border-radius: 12px;
   cursor: pointer;
+  overflow: hidden;
 }
 
 .interview-edge-empty-card strong {
@@ -67,9 +70,14 @@
 }
 
 .interview-edge-empty-card span {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
   color: var(--flow-muted, #6a6b66);
   font-size: 12px;
   line-height: 16px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .interview-edge-empty-card:disabled {

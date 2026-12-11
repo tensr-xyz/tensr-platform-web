@@ -31,10 +31,9 @@ export const DEFAULT_EMPTY_INTERVIEWS_EDGE: EmptyInterviewsEdge = {
   kind: 'empty_interviews',
   eyebrow: 'Interviews tab · no interviews yet',
   title: 'Add interviews to sit next to your survey',
-  body: 'Upload transcripts or recordings, record calls, or import from a research platform. People you interview can be linked to their survey answers.',
+  body: 'Upload transcripts or recordings, or import from a research platform. People you interview can be linked to their survey answers.',
   cards: [
     { id: 'upload', title: 'Upload', body: '.docx .txt .vtt .srt, audio, video', enabled: true },
-    { id: 'record', title: 'Record calls', body: 'Zoom, Meet, Teams, Webex', enabled: false },
     { id: 'import', title: 'Import', body: 'Recollective, Dscout and 12 more', enabled: false },
   ],
   hint: 'No guide yet? Add one in Details so answers follow your questions',
@@ -119,7 +118,9 @@ export function EmptyInterviewsState({
   onUpload: () => void;
 }) {
   const copy = edge?.kind === 'empty_interviews' ? edge : DEFAULT_EMPTY_INTERVIEWS_EDGE;
-  const cards = copy.cards?.length ? copy.cards : DEFAULT_EMPTY_INTERVIEWS_EDGE.cards;
+  // Fieldwork record/Zoom cards are out of TEN-298 scope even if an older API sends them.
+  const rawCards = copy.cards?.length ? copy.cards : DEFAULT_EMPTY_INTERVIEWS_EDGE.cards;
+  const cards = (rawCards || []).filter(card => card.id !== 'record');
 
   return (
     <div className="interview-edge-empty" data-testid="interview-edge-empty">

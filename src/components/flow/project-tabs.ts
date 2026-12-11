@@ -1,9 +1,11 @@
-/** Project tabs. Details is where the study brief and saved audiences live. */
+/** Project tabs. Details is where the study brief and saved audiences live.
+ * Interviews sits between Responses and Tables (TEN-298 / TEN-301 C96). */
 export const PROJECT_TABS = [
   ['chat', 'Chat'],
   ['sources', 'Sources'],
   ['details', 'Details'],
   ['responses', 'Responses'],
+  ['interviews', 'Interviews'],
   ['tables', 'Tables'],
   ['report', 'Report'],
   ['apps', 'Apps'],

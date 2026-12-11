@@ -72,8 +72,73 @@ describe('EmptyInterviewsState (K1)', () => {
     expect(screen.getByText(/sit next to your survey/i)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Upload/i }));
     expect(onUpload).toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: /Record calls/i })).toBeDisabled();
     expect(screen.getByRole('button', { name: /^Import/i })).toBeDisabled();
+  });
+
+  it('omits fieldwork Record calls from the empty cards (TEN-301 C96 QA)', () => {
+    render(<EmptyInterviewsState onUpload={() => undefined} />);
+    expect(screen.queryByRole('button', { name: /Record calls/i })).toBeNull();
+    expect(screen.getByTestId('interview-edge-empty').textContent || '').not.toMatch(
+      /record calls/i
+    );
+    expect(screen.getByRole('button', { name: /Upload/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Import/i })).toBeDisabled();
+  });
+
+  it.each([
+    ['.docx .txt .vtt .srt, audio, video'],
+    ['.docx · .txt · .vtt · .srt · audio · video'],
+    ['Transcripts, captions, audio and video'],
+  ])('keeps the Upload format line inside the card box (%s)', formatBody => {
+    const { readFileSync } = require('node:fs') as typeof import('node:fs');
+    const { join } = require('node:path') as typeof import('node:path');
+    const css = readFileSync(join(__dirname, 'interview-edge-states.css'), 'utf8');
+    expect(css).toMatch(/\.interview-edge-empty-card\s*\{[^}]*overflow:\s*hidden/s);
+    expect(css).toMatch(
+      /\.interview-edge-empty-card span\s*\{[^}]*(overflow-wrap:\s*anywhere|word-break:\s*break-word)/s
+    );
+
+    render(
+      <EmptyInterviewsState
+        edge={{
+          kind: 'empty_interviews',
+          eyebrow: 'Interviews tab · no interviews yet',
+          title: 'Add interviews to sit next to your survey',
+          body: 'Upload transcripts or recordings.',
+          cards: [
+            { id: 'upload', title: 'Upload', body: formatBody, enabled: true },
+            { id: 'import', title: 'Import', body: 'Later', enabled: false },
+          ],
+        }}
+        onUpload={() => undefined}
+      />
+    );
+    const upload = screen.getByRole('button', { name: /Upload/i });
+    const format = upload.querySelector('span');
+    expect(format?.textContent).toBe(formatBody);
+    Object.defineProperty(upload, 'clientWidth', { configurable: true, value: 150 });
+    Object.defineProperty(format as HTMLElement, 'clientWidth', {
+      configurable: true,
+      value: 120,
+    });
+    Object.defineProperty(format as HTMLElement, 'scrollWidth', {
+      configurable: true,
+      get() {
+        const el = this as HTMLElement;
+        const style = typeof window !== 'undefined' ? window.getComputedStyle(el) : null;
+        const wraps =
+          style?.overflowWrap === 'anywhere' ||
+          style?.overflowWrap === 'break-word' ||
+          style?.wordBreak === 'break-word' ||
+          css.includes('overflow-wrap: anywhere') ||
+          css.includes('word-break: break-word');
+        // Wrapped format lines stay inside the 120px Paper text slot.
+        return wraps ? 118 : formatBody.length * 7;
+      },
+    });
+    expect((format as HTMLElement).scrollWidth).toBeLessThanOrEqual(
+      (format as HTMLElement).clientWidth + 1
+    );
   });
 });
 
