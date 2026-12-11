@@ -12,6 +12,7 @@ import { flowFetch, flowJson } from '@/lib/flow-api';
 import { CodingAuditPanel } from '@/components/flow/coding-audit-panel';
 import { FrameVersionsPanel } from '@/components/flow/frame-versions-panel';
 import { InterviewCodeCountsPanel } from '@/components/flow/interview-code-counts-panel';
+import { InterviewUncodedPanel } from '@/components/flow/interview-uncoded-panel';
 import { InterviewGridsScreen } from '@/components/flow/interview-grids-screen';
 import { InterviewContentReportScreen } from '@/components/flow/interview-content-report-screen';
 import { InterviewExportDialog } from '@/components/flow/interview-export-dialog';
@@ -1233,6 +1234,16 @@ export function InterviewsScreen({
               }}
               codesPanel={
                 <>
+                  <InterviewUncodedPanel
+                    projectId={projectId}
+                    sourceId={selected?.id}
+                    refreshKey={frameTick}
+                    onChanged={() => {
+                      setFrameTick(value => value + 1);
+                      load();
+                    }}
+                    onJumpToPassage={id => setPassageId(id)}
+                  />
                   <div className="interviews-side-body">
                     {active ? (
                       <>
