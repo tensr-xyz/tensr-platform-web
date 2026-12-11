@@ -1,0 +1,104 @@
+/* TEN-304 C84 / M3 grid extras — keep out of interview-grids-screen.css end. */
+
+.interview-grids-unfinished {
+  width: 100%;
+  padding: 6px 0 0;
+  color: var(--color-warn, #a15c12);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.interview-grids-col-menu-btn {
+  margin-top: 4px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--color-muted, #6a6b66);
+  font-size: 11px;
+  line-height: 14px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.interview-grids-col-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 8px;
+  border: 1px solid var(--color-line, #e7e6e1);
+  border-radius: 8px;
+  background: #fff;
+  z-index: 5;
+}
+
+.interview-grids-col-menu button {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-ink, #1b1c1a);
+  cursor: pointer;
+  padding: 2px 0;
+}
+
+.interview-grids-label-paste {
+  width: 100%;
+  min-height: 48px;
+  border: 1px solid var(--color-line, #e7e6e1);
+  border-radius: 6px;
+  padding: 6px;
+  font-size: 12px;
+  font-family: inherit;
+  resize: vertical;
+}
+
+.interview-grids-open-row {
+  border: 0;
+  background: transparent;
+  color: var(--color-accent, #1e6b58);
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.interview-grids-value-warn {
+  color: var(--color-warn, #a15c12);
+}
+
+.interview-grids-value-muted {
+  color: var(--color-muted, #6a6b66);
+}
+
+.interview-grids-row[data-row-state='removed'] {
+  background: #fbf6ef;
+}
+
+.interview-grids-removed-banner {
+  flex: 1;
+  padding: 10px 16px;
+  color: var(--color-muted, #6a6b66);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.interview-grids-row-panel {
+  margin: 12px 16px 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-line, #e7e6e1);
+  border-radius: 10px;
+  background: var(--color-well, #f6f6f3);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.interview-grids-row-panel-q {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 18px;
+}

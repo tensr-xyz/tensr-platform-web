@@ -11,6 +11,8 @@ import { Skeleton } from '@/components/ui/rest';
 import { flowFetch, flowJson } from '@/lib/flow-api';
 import { CodingAuditPanel } from '@/components/flow/coding-audit-panel';
 import { FrameVersionsPanel } from '@/components/flow/frame-versions-panel';
+import { InterviewGridsScreen } from '@/components/flow/interview-grids-screen';
+import { InterviewContentReportScreen } from '@/components/flow/interview-content-report-screen';
 import './interviews-coding-audit.css';
 
 type PassageIndex = {
@@ -51,7 +53,9 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
   const [passageId, setPassageId] = useState('');
   const [speaker, setSpeaker] = useState('');
   const [showCodes, setShowCodes] = useState(true);
-  const [mainView, setMainView] = useState<'transcript' | 'history'>('transcript');
+  const [mainView, setMainView] = useState<'transcript' | 'history' | 'grids' | 'content-report'>(
+    'transcript'
+  );
   const [auditTick, setAuditTick] = useState(0);
   const [frameTick, setFrameTick] = useState(0);
   const [gridY, setGridY] = useState<number | null>(null);
@@ -303,32 +307,58 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
             >
               Coding history
             </Button>
+            <Button
+              className="interviews-chip"
+              type="button"
+              data-active={mainView === 'grids'}
+              onClick={() => setMainView('grids')}
+              data-testid="interviews-grids-tab"
+            >
+              Grids
+            </Button>
+            <Button
+              className="interviews-chip"
+              type="button"
+              data-active={mainView === 'content-report'}
+              onClick={() => setMainView('content-report')}
+              data-testid="interviews-content-report-tab"
+            >
+              Content report
+            </Button>
           </div>
-          <Button
-            className="interviews-chip"
-            type="button"
-            data-active={showCodes}
-            onClick={() => setShowCodes(current => !current)}
-          >
-            <i />
-            {showCodes ? 'Codes shown' : 'Codes hidden'}
-          </Button>
-          {speakers.length > 1 ? (
-            <ChoiceSelect
-              aria-label="Speaker"
-              value={speaker}
-              onValueChange={setSpeaker}
-              options={[
-                { value: '', label: 'All speakers' },
-                ...speakers.map(item => ({ value: item, label: `Only ${item}` })),
-              ]}
-            />
+          {mainView !== 'grids' && mainView !== 'content-report' ? (
+            <>
+              <Button
+                className="interviews-chip"
+                type="button"
+                data-active={showCodes}
+                onClick={() => setShowCodes(current => !current)}
+              >
+                <i />
+                {showCodes ? 'Codes shown' : 'Codes hidden'}
+              </Button>
+              {speakers.length > 1 ? (
+                <ChoiceSelect
+                  aria-label="Speaker"
+                  value={speaker}
+                  onValueChange={setSpeaker}
+                  options={[
+                    { value: '', label: 'All speakers' },
+                    ...speakers.map(item => ({ value: item, label: `Only ${item}` })),
+                  ]}
+                />
+              ) : null}
+              <span className="interviews-player" title="Audio playback is coming soon">
+                ▶ {active?.start || '0:00'} / audio soon
+              </span>
+            </>
           ) : null}
-          <span className="interviews-player" title="Audio playback is coming soon">
-            ▶ {active?.start || '0:00'} / audio soon
-          </span>
         </div>
-        {mainView === 'history' ? (
+        {mainView === 'grids' ? (
+          <InterviewGridsScreen projectId={projectId} />
+        ) : mainView === 'content-report' ? (
+          <InterviewContentReportScreen projectId={projectId} />
+        ) : mainView === 'history' ? (
           <CodingAuditPanel
             projectId={projectId}
             passageId={active?.passage_id || null}
@@ -402,21 +432,23 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
         ) : (
           <p className="flow-muted interviews-empty">Upload a transcript to read it here.</p>
         )}
-        <div className="interviews-foot">
-          <span data-testid="interview-grid-y">
-            {countLabel || `${gridY ?? rows.length} interviews`}
-            {gridY != null ? ` · y = ${gridY}` : ''}
-          </span>
-          <span>{totalPassages} passages</span>
-          <span>
-            {active
-              ? `Passage ${active.start ? `${active.start} ` : ''}selected`
-              : 'No passage selected'}
-          </span>
-          <span className="interviews-foot-right">Counts only</span>
-        </div>
+        {mainView !== 'grids' && mainView !== 'content-report' ? (
+          <div className="interviews-foot">
+            <span data-testid="interview-grid-y">
+              {countLabel || `${gridY ?? rows.length} interviews`}
+              {gridY != null ? ` · y = ${gridY}` : ''}
+            </span>
+            <span>{totalPassages} passages</span>
+            <span>
+              {active
+                ? `Passage ${active.start ? `${active.start} ` : ''}selected`
+                : 'No passage selected'}
+            </span>
+            <span className="interviews-foot-right">Counts only</span>
+          </div>
+        ) : null}
       </div>
-      {mainView === 'history' ? (
+      {mainView === 'grids' || mainView === 'content-report' ? null : mainView === 'history' ? (
         <SidePanel id="interviews-frame" defaultWidth={320} className="interviews-side">
           <FrameVersionsPanel projectId={projectId} refreshKey={frameTick} />
         </SidePanel>

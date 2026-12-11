@@ -1,0 +1,351 @@
+.interview-grids {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  background: var(--color-canvas, #fff);
+  color: var(--color-ink, #1b1c1a);
+  font-family: Inter, system-ui, sans-serif;
+}
+
+.interview-grids-shell {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+}
+
+.interview-grids-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  border-right: 1px solid var(--color-line, #e7e6e1);
+}
+
+.interview-grids-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--color-line, #e7e6e1);
+}
+
+.interview-grids-crumb {
+  color: var(--color-muted, #6a6b66);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.interview-grids-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.interview-grids-spacer {
+  flex: 1;
+}
+
+.interview-grids-tools {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.interview-grids-chip {
+  border: 1px solid var(--color-line, #e7e6e1);
+  border-radius: 6px;
+  padding: 4px 9px;
+  font-size: 12px;
+  line-height: 16px;
+  background: #fff;
+  color: #000;
+  cursor: pointer;
+}
+
+.interview-grids-chip[data-active='true'],
+.interview-grids-chip-accent {
+  background: var(--color-accent-soft, #e8f1ed);
+  color: var(--color-accent, #1e6b58);
+  border-color: transparent;
+}
+
+.interview-grids-table {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+
+.interview-grids-row {
+  display: flex;
+  border-bottom: 1px solid var(--color-line, #e7e6e1);
+  min-width: max-content;
+}
+
+.interview-grids-row[data-kind='overview'] {
+  background: #fafaf8;
+}
+
+.interview-grids-row[data-selected='true'] .interview-grids-cell[data-selected='true'] {
+  background: var(--color-accent-soft, #e8f1ed);
+}
+
+.interview-grids-cell {
+  box-sizing: border-box;
+  padding: 10px 14px;
+  border-right: 1px solid var(--color-line, #e7e6e1);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.interview-grids-cell-rowhead {
+  width: 190px;
+}
+
+.interview-grids-cell-col {
+  width: 180px;
+}
+
+.interview-grids-cell-col[data-wide='true'] {
+  width: 240px;
+}
+
+.interview-grids-cell-grow {
+  flex: 1;
+  min-width: 200px;
+  border-right: none;
+}
+
+.interview-grids-muted {
+  color: var(--color-muted, #6a6b66);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.interview-grids-strong {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.interview-grids-value {
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.interview-grids-bars {
+  display: flex;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  margin-bottom: 5px;
+}
+
+.interview-grids-bar {
+  height: 100%;
+}
+
+.interview-grids-add {
+  display: flex;
+  gap: 8px;
+  padding: 12px 16px;
+}
+
+.interview-grids-add-btn {
+  border: 1px dashed var(--color-line, #e7e6e1);
+  border-radius: 7px;
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted, #6a6b66);
+  background: transparent;
+  cursor: pointer;
+}
+
+.interview-grids-panel {
+  display: flex;
+  gap: 16px;
+  margin: 0 16px 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-line, #e7e6e1);
+  border-radius: 12px;
+}
+
+.interview-grids-panel-groups {
+  width: 260px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.interview-grids-panel-group {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.interview-grids-panel-hint {
+  flex: 1;
+  color: var(--color-muted, #6a6b66);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.interview-grids-side {
+  width: 340px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+}
+
+.interview-grids-side-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--color-line, #e7e6e1);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.interview-grids-side-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  overflow: auto;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-ink, #1b1c1a);
+}
+
+.interview-grids-chat-user {
+  align-self: end;
+  max-width: 260px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--color-well, #f6f6f3);
+  color: #000;
+}
+
+.interview-grids-chat-assistant {
+  color: #000;
+}
+
+.interview-grids-chat-scope {
+  margin-bottom: 4px;
+  color: var(--color-muted, #6a6b66);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.interview-grids-chat-propose {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-line, #e7e6e1);
+  border-radius: 10px;
+}
+
+.interview-grids-chat-propose-title {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.interview-grids-chat-propose-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.interview-grids-chat-confirm {
+  border: none;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  line-height: 16px;
+  background: #1b1c1a;
+  color: #fff;
+  cursor: pointer;
+}
+
+.interview-grids-chat-compose {
+  display: flex;
+  gap: 8px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--color-line, #e7e6e1);
+}
+
+.interview-grids-chat-input {
+  flex: 1;
+  border: 1px solid var(--color-line, #e7e6e1);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 18px;
+  font-family: inherit;
+}
+
+.interview-grids-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+}
+
+.interview-grids-list-item {
+  text-align: left;
+  border: 1px solid var(--color-line, #e7e6e1);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.interview-grids-list-item[data-active='true'] {
+  border-color: var(--color-accent, #1e6b58);
+  background: var(--color-accent-soft, #e8f1ed);
+}
+
+.interview-grids-empty {
+  padding: 24px 16px;
+  color: var(--color-muted, #6a6b66);
+  font-size: 13px;
+}
+
+.interview-grids-display {
+  position: absolute;
+  z-index: 5;
+  margin-top: 4px;
+  right: 16px;
+  width: 220px;
+  border: 1px solid var(--color-line, #e7e6e1);
+  border-radius: 10px;
+  background: #fff;
+  padding: 10px 12px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 8%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.interview-grids-display label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.interview-grids-toolbar-wrap {
+  position: relative;
+}

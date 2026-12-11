@@ -1,0 +1,1056 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { ChoiceSelect } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { flowFetch, flowJson } from '@/lib/flow-api';
+import './interview-grids-screen.css';
+import './interview-grids-extras.css';
+
+export type GridListItem = {
+  id: string;
+  title?: string;
+  column_count?: number;
+  row_count?: number;
+  updated_at?: string;
+};
+
+export type GridBreakdown = { label: string; count: number; percent: number };
+
+export type GridCellView = {
+  column_id: string;
+  type?: string;
+  display?: string;
+  skipped?: boolean;
+  n?: number;
+  breakdown?: GridBreakdown[];
+  state?: string;
+  checked?: boolean;
+};
+
+export type GridRowView = {
+  id: string;
+  kind?: string;
+  label?: string;
+  people_count?: number;
+  cells?: GridCellView[];
+  people?: { id: string; label: string }[];
+  row_state?: string;
+  banner?: string;
+};
+
+export type GridColumn = {
+  id: string;
+  title?: string;
+  type?: string;
+  one_label_only?: boolean;
+  labels?: { label?: string; criteria?: string }[];
+  skip_overview?: boolean;
+  section_filter?: string;
+  scope_label?: string;
+  section_number?: number;
+  section_title?: string;
+  prompt?: string;
+  width?: number;
+};
+
+export type GridView = {
+  id?: string;
+  title?: string;
+  columns?: GridColumn[];
+  rows?: GridRowView[];
+  filtered_count?: number;
+  guide_columns?: {
+    suggested_count?: number;
+    word_for_word_count?: number;
+  };
+  display?: Record<string, boolean>;
+  filter?: { column_id?: string; value?: string } | null;
+  sort?: { column_id?: string; desc?: boolean } | null;
+  unfinished_count?: number;
+  unfinished_ready?: boolean;
+};
+
+export type RowPanel = {
+  participant_id?: string;
+  label?: string;
+  title?: string;
+  footnote?: string;
+  questions?: {
+    column_id: string;
+    title?: string;
+    display?: string;
+    state?: string;
+    checked?: boolean;
+  }[];
+};
+
+/** M3 cell-state label shown in the grid (matches API display strings). */
+export function cellStateLabel(state: string | undefined): string {
+  switch ((state || '').toLowerCase()) {
+    case 'failed':
+      return 'Failed · Retry';
+    case 'no_data':
+      return 'No data for this filter';
+    case 'undetermined':
+      return 'Undetermined';
+    case 'no_label':
+      return 'No label';
+    case 'skipped':
+      return 'Skipped';
+    case 'not_computed':
+      return 'Not computed · Compute grid';
+    case 'removed':
+      return 'Removed participant';
+    default:
+      return '';
+  }
+}
+
+export function isWarnCellState(state: string | undefined): boolean {
+  const s = (state || '').toLowerCase();
+  return s === 'failed' || s === 'removed' || s === 'not_computed';
+}
+
+export type CellPanel = {
+  row_id?: string;
+  row_label?: string;
+  column_id?: string;
+  column_title?: string;
+  type?: string;
+  n?: number;
+  groups?: {
+    label: string;
+    count: number;
+    percent: number;
+    people?: { id: string; label: string }[];
+    criteria?: string;
+  }[];
+  criteria_hint?: string;
+};
+
+export type GridChatPending = {
+  id?: string;
+  action?: string;
+  summary?: string;
+  title?: string;
+  detail?: string;
+  confirm_label?: string;
+};
+
+export type GridChatMessage = {
+  id?: string;
+  role?: string;
+  content?: string;
+  kind?: string;
+  pending_action?: GridChatPending;
+  scope_label?: string;
+  citations?: {
+    people_count?: number;
+    column_title?: string;
+    row_label?: string;
+    passage_id?: string;
+    section_id?: string;
+    section_number?: number;
+    text?: string;
+  }[];
+};
+
+export type GridChatResponse = {
+  kind?: string;
+  reply?: string;
+  pending_action?: GridChatPending | null;
+  history?: GridChatMessage[];
+  view?: GridView;
+  citations?: GridChatMessage['citations'];
+  scope_label?: string;
+  applied?: boolean;
+};
+
+const BAR_COLORS = ['#2F8A6B', '#7FB8A2', '#C9C9C2', '#A8C5B8', '#8A8A82'];
+
+export function columnTypeLabel(column: GridColumn): string {
+  const type = column.type || 'synthesis';
+  const sectionBit =
+    column.scope_label || (column.section_filter ? `section ${column.section_filter} only` : '');
+  if (type === 'category') {
+    const count = (column.labels || []).length;
+    const one = column.one_label_only ? 'one label' : 'multi';
+    const base = `Category · ${one}${count ? ` · ${count} labels with criteria` : ''}`;
+    return sectionBit ? `${base} · ${sectionBit}` : base;
+  }
+  if (type === 'yes_no') return sectionBit ? `Yes / No · ${sectionBit}` : 'Yes / No';
+  if (type === 'number') return sectionBit ? `Number · ${sectionBit}` : 'Number';
+  if (type === 'quotes_only') {
+    return sectionBit ? `Quotes only · ${sectionBit}` : 'Quotes only';
+  }
+  return sectionBit ? `Synthesis · ${sectionBit}` : 'Synthesis';
+}
+
+/** True when every passage citation stays inside the declared section scope. */
+export function citationsStayInSection(
+  citations: GridChatMessage['citations'] | undefined,
+  sectionId: string | undefined
+): boolean {
+  if (!sectionId) return true;
+  const rows = citations || [];
+  const passageRows = rows.filter(row => row.passage_id || row.section_id);
+  if (!passageRows.length) return false;
+  return passageRows.every(row => row.section_id === sectionId);
+}
+
+export function overviewPercentsMatchPanel(
+  breakdown: GridBreakdown[] | undefined,
+  panel: CellPanel | null
+): boolean {
+  if (!breakdown || !panel?.groups) return false;
+  const left = Object.fromEntries(
+    breakdown.filter(b => b.count).map(b => [b.label, `${b.count}:${b.percent}`])
+  );
+  const right = Object.fromEntries(
+    panel.groups.filter(g => g.count).map(g => [g.label, `${g.count}:${g.percent}`])
+  );
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+  for (const key of keys) {
+    if (left[key] !== right[key]) return false;
+  }
+  return true;
+}
+
+type Props = {
+  projectId: string;
+  guideText?: string;
+};
+
+export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
+  const [grids, setGrids] = useState<GridListItem[] | null>(null);
+  const [gridId, setGridId] = useState('');
+  const [view, setView] = useState<GridView | null>(null);
+  const [panel, setPanel] = useState<CellPanel | null>(null);
+  const [selected, setSelected] = useState<{ rowId: string; columnId: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [showDisplay, setShowDisplay] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [chatHistory, setChatHistory] = useState<GridChatMessage[]>([]);
+  const [pendingAction, setPendingAction] = useState<GridChatPending | null>(null);
+  const [chatDraft, setChatDraft] = useState('');
+  const [chatBusy, setChatBusy] = useState(false);
+  const [rowPanel, setRowPanel] = useState<RowPanel | null>(null);
+  const [columnMenu, setColumnMenu] = useState<string | null>(null);
+  const [labelPaste, setLabelPaste] = useState('');
+  const [busyExtras, setBusyExtras] = useState(false);
+
+  const loadList = () => {
+    void flowJson<{ grids?: GridListItem[] }>(`/api/projects/${projectId}/interview-grids`)
+      .then(page => {
+        const rows = page.grids || [];
+        setGrids(rows);
+        setGridId(current => (rows.some(row => row.id === current) ? current : rows[0]?.id || ''));
+      })
+      .catch(err => {
+        setGrids([]);
+        setError(err instanceof Error ? err.message : 'Could not load grids');
+      });
+  };
+
+  useEffect(() => {
+    loadList();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId]);
+
+  useEffect(() => {
+    if (!gridId) {
+      setView(null);
+      setPanel(null);
+      setChatHistory([]);
+      setPendingAction(null);
+      return;
+    }
+    void flowJson<{ view?: GridView }>(`/api/projects/${projectId}/interview-grids/${gridId}`)
+      .then(page => {
+        setView(page.view || null);
+        setSelected(null);
+        setPanel(null);
+      })
+      .catch(err => {
+        setError(err instanceof Error ? err.message : 'Could not load grid');
+      });
+    void flowJson<{ history?: GridChatMessage[]; pending_action?: GridChatPending | null }>(
+      `/api/projects/${projectId}/interview-grids/${gridId}/chat`
+    )
+      .then(page => {
+        setChatHistory(page.history || []);
+        setPendingAction(page.pending_action || null);
+      })
+      .catch(() => {
+        setChatHistory([]);
+        setPendingAction(null);
+      });
+  }, [projectId, gridId]);
+
+  const applyChatResult = (page: GridChatResponse) => {
+    if (page.history) setChatHistory(page.history);
+    setPendingAction(page.pending_action || null);
+    if (page.view) setView(page.view);
+  };
+
+  const sendChat = async (message: string) => {
+    if (!gridId || !message.trim() || chatBusy) return;
+    setChatBusy(true);
+    setError(null);
+    try {
+      const page = await flowJson<GridChatResponse>(
+        `/api/projects/${projectId}/interview-grids/${gridId}/chat`,
+        { method: 'POST', body: JSON.stringify({ message: message.trim() }) }
+      );
+      applyChatResult(page);
+      setChatDraft('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send chat');
+    } finally {
+      setChatBusy(false);
+    }
+  };
+
+  const confirmChat = async (confirm: boolean) => {
+    if (!gridId || chatBusy) return;
+    setChatBusy(true);
+    setError(null);
+    try {
+      const page = await flowJson<GridChatResponse>(
+        `/api/projects/${projectId}/interview-grids/${gridId}/chat/confirm`,
+        { method: 'POST', body: JSON.stringify({ confirm }) }
+      );
+      applyChatResult(page);
+      if (confirm) loadList();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not confirm');
+    } finally {
+      setChatBusy(false);
+    }
+  };
+
+  const openCell = (rowId: string, columnId: string) => {
+    setSelected({ rowId, columnId });
+    void flowJson<{ panel?: CellPanel }>(
+      `/api/projects/${projectId}/interview-grids/${gridId}/cell-panel`,
+      { method: 'POST', body: JSON.stringify({ row_id: rowId, column_id: columnId }) }
+    )
+      .then(page => setPanel(page.panel || null))
+      .catch(err => setError(err instanceof Error ? err.message : 'Could not open cell'));
+  };
+
+  const createGrid = async () => {
+    setCreating(true);
+    setError(null);
+    try {
+      const page = await flowJson<{ grid?: GridListItem; view?: GridView }>(
+        `/api/projects/${projectId}/interview-grids`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            title: 'Untitled grid',
+            guide_text: guideText,
+            rows: [{ kind: 'overview', label: 'Overview' }],
+            columns: [],
+            participants: [],
+          }),
+        }
+      );
+      if (page.grid?.id) {
+        setGridId(page.grid.id);
+        setView(page.view || null);
+        loadList();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create grid');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const patchDisplay = async (key: string, value: boolean) => {
+    if (!gridId || !view) return;
+    const display = { ...(view.display || {}), [key]: value };
+    const page = await flowJson<{ view?: GridView }>(
+      `/api/projects/${projectId}/interview-grids/${gridId}`,
+      { method: 'PATCH', body: JSON.stringify({ display }) }
+    );
+    setView(page.view || view);
+  };
+
+  const clearFilter = async () => {
+    if (!gridId) return;
+    const page = await flowJson<{ view?: GridView }>(
+      `/api/projects/${projectId}/interview-grids/${gridId}`,
+      { method: 'PATCH', body: JSON.stringify({ filter: null }) }
+    );
+    setView(page.view || null);
+  };
+
+  const exportFile = async (kind: 'xlsx' | 'pptx') => {
+    if (!gridId) return;
+    const res = await flowFetch(
+      `/api/projects/${projectId}/interview-grids/${gridId}/export.${kind}`
+    );
+    if (!res.ok) {
+      setError(`Could not export .${kind}`);
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `${view?.title || 'grid'}.${kind}`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const computeGrid = async () => {
+    if (!gridId || busyExtras) return;
+    setBusyExtras(true);
+    setError(null);
+    try {
+      const page = await flowJson<{ view?: GridView }>(
+        `/api/projects/${projectId}/interview-grids/${gridId}/compute`,
+        { method: 'POST', body: JSON.stringify({}) }
+      );
+      if (page.view) setView(page.view);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not compute grid');
+    } finally {
+      setBusyExtras(false);
+    }
+  };
+
+  const openRowPanel = async (participantId: string) => {
+    if (!gridId) return;
+    setError(null);
+    try {
+      const page = await flowJson<{ panel?: RowPanel }>(
+        `/api/projects/${projectId}/interview-grids/${gridId}/row-panel`,
+        { method: 'POST', body: JSON.stringify({ participant_id: participantId }) }
+      );
+      setRowPanel(page.panel || null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not open row');
+    }
+  };
+
+  const runColumnOp = async (op: string, columnId: string) => {
+    if (!gridId || busyExtras) return;
+    setBusyExtras(true);
+    setColumnMenu(null);
+    setError(null);
+    try {
+      const page = await flowJson<{ view?: GridView }>(
+        `/api/projects/${projectId}/interview-grids/${gridId}/columns/op`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            op,
+            column_id: columnId,
+            relative_to: columnId,
+          }),
+        }
+      );
+      if (page.view) setView(page.view);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not change column');
+    } finally {
+      setBusyExtras(false);
+    }
+  };
+
+  const buildFromBrief = async () => {
+    if (busyExtras) return;
+    setBusyExtras(true);
+    setError(null);
+    try {
+      const page = await flowJson<{ grid?: GridListItem; view?: GridView }>(
+        `/api/projects/${projectId}/interview-grids/build`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            source: 'brief',
+            title: 'Grid from brief',
+            brief_text: guideText,
+          }),
+        }
+      );
+      if (page.grid?.id) {
+        setGridId(page.grid.id);
+        setView(page.view || null);
+        loadList();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not build from brief');
+    } finally {
+      setBusyExtras(false);
+    }
+  };
+
+  const pasteColumnLabels = async (columnId: string) => {
+    if (!gridId || !labelPaste.trim() || busyExtras) return;
+    setBusyExtras(true);
+    setError(null);
+    try {
+      const page = await flowJson<{ view?: GridView }>(
+        `/api/projects/${projectId}/interview-grids/${gridId}/labels`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ column_id: columnId, paste_text: labelPaste }),
+        }
+      );
+      if (page.view) setView(page.view);
+      setLabelPaste('');
+      setColumnMenu(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not paste labels');
+    } finally {
+      setBusyExtras(false);
+    }
+  };
+
+  const suggestColumnLabels = async (columnId: string) => {
+    if (!gridId || busyExtras) return;
+    setBusyExtras(true);
+    setError(null);
+    try {
+      const page = await flowJson<{ view?: GridView }>(
+        `/api/projects/${projectId}/interview-grids/${gridId}/labels`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ column_id: columnId, suggest: true }),
+        }
+      );
+      if (page.view) setView(page.view);
+      setColumnMenu(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not suggest labels');
+    } finally {
+      setBusyExtras(false);
+    }
+  };
+
+  const guideHint = useMemo(() => {
+    const suggested = view?.guide_columns?.suggested_count ?? 0;
+    const exact = view?.guide_columns?.word_for_word_count ?? 0;
+    if (!suggested && !exact) return 'from guide';
+    return `from guide: ${suggested} suggested, ${exact} word for word`;
+  }, [view]);
+
+  const selectedBreakdown = useMemo(() => {
+    if (!selected || !view) return undefined;
+    const row = (view.rows || []).find(r => r.id === selected.rowId);
+    const cell = (row?.cells || []).find(c => c.column_id === selected.columnId);
+    return cell?.breakdown;
+  }, [selected, view]);
+
+  const percentsMatch = overviewPercentsMatchPanel(selectedBreakdown, panel);
+
+  if (grids === null) {
+    return (
+      <section className="interview-grids" data-testid="interview-grids">
+        <p className="interview-grids-empty">Loading grids…</p>
+      </section>
+    );
+  }
+
+  if (!grids.length && !view) {
+    return (
+      <section className="interview-grids" data-testid="interview-grids">
+        <div className="interview-grids-empty">
+          <p>No grids yet. Build one from the discussion guide or add columns by hand.</p>
+          <Button
+            type="button"
+            className="interview-grids-chip-accent interview-grids-chip"
+            onClick={() => void createGrid()}
+            disabled={creating}
+          >
+            {creating ? 'Creating…' : 'New grid'}
+          </Button>
+          {error ? <p>{error}</p> : null}
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="interview-grids" data-testid="interview-grids">
+      <div className="interview-grids-shell">
+        <div className="interview-grids-main">
+          <div className="interview-grids-toolbar interview-grids-toolbar-wrap">
+            <span className="interview-grids-crumb">Grids /</span>
+            <span data-testid="interview-grids-picker">
+              <ChoiceSelect
+                className="interview-grids-title"
+                aria-label="Grid"
+                value={gridId}
+                onValueChange={setGridId}
+                options={grids.map(grid => ({
+                  value: grid.id,
+                  label: grid.title || 'Untitled grid',
+                }))}
+                noun="grid"
+              />
+            </span>
+            <Button
+              type="button"
+              className="interview-grids-chip"
+              onClick={() => void createGrid()}
+            >
+              New
+            </Button>
+            <div className="interview-grids-spacer" />
+            <div className="interview-grids-tools">
+              {view?.sort?.column_id ? (
+                <span className="interview-grids-chip">
+                  Sort: {view.sort.column_id} {view.sort.desc === false ? '↑' : '↓'}
+                </span>
+              ) : null}
+              {view?.filter?.column_id ? (
+                <Button
+                  type="button"
+                  className="interview-grids-chip"
+                  onClick={() => void clearFilter()}
+                >
+                  Filter: {view.filter.column_id} = {view.filter.value} ×
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                className="interview-grids-chip"
+                data-active={showDisplay}
+                onClick={() => setShowDisplay(open => !open)}
+              >
+                Display
+              </Button>
+              <Button
+                type="button"
+                className="interview-grids-chip interview-grids-chip-accent"
+                data-testid="interview-grids-compute"
+                disabled={busyExtras}
+                onClick={() => void computeGrid()}
+              >
+                Compute grid
+              </Button>
+              <Button
+                type="button"
+                className="interview-grids-chip"
+                data-testid="interview-grids-build-brief"
+                disabled={busyExtras}
+                onClick={() => void buildFromBrief()}
+              >
+                From brief
+              </Button>
+              <Button
+                type="button"
+                className="interview-grids-chip"
+                onClick={() => void exportFile('xlsx')}
+              >
+                Copy Excel
+              </Button>
+              <Button
+                type="button"
+                className="interview-grids-chip"
+                onClick={() => void exportFile('pptx')}
+              >
+                Copy slides
+              </Button>
+            </div>
+            {typeof view?.unfinished_count === 'number' && view.unfinished_count > 0 ? (
+              <div className="interview-grids-unfinished" data-testid="interview-grids-unfinished">
+                {view.unfinished_count} unfinished cell
+                {view.unfinished_count === 1 ? '' : 's'} — chat won&apos;t answer until computed
+              </div>
+            ) : null}
+            {showDisplay && view ? (
+              <div className="interview-grids-display" data-testid="interview-grids-display">
+                {(
+                  [
+                    ['show_overview', 'Show overview'],
+                    ['show_participant_rows', 'Show participants'],
+                    ['show_percentages', 'Show percentages'],
+                    ['show_counts', 'Show counts'],
+                    ['compact_cells', 'Compact cells'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key}>
+                    <Checkbox
+                      checked={Boolean(view.display?.[key] ?? true)}
+                      onCheckedChange={checked => void patchDisplay(key, checked === true)}
+                      aria-label={label}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          {view ? (
+            <>
+              <div className="interview-grids-table" data-testid="interview-grids-table">
+                <div className="interview-grids-row" data-kind="header">
+                  <div className="interview-grids-cell interview-grids-cell-rowhead">
+                    <span className="interview-grids-muted">Rows</span>
+                  </div>
+                  {(view.columns || []).map(column => (
+                    <div
+                      key={column.id}
+                      className="interview-grids-cell interview-grids-cell-col"
+                      data-wide={column.type === 'category' || undefined}
+                      style={
+                        column.width ? { minWidth: column.width, width: column.width } : undefined
+                      }
+                    >
+                      <div className="interview-grids-value">{column.title}</div>
+                      <div className="interview-grids-muted">{columnTypeLabel(column)}</div>
+                      {column.scope_label ? (
+                        <div
+                          className="interview-grids-muted"
+                          data-testid="interview-grids-column-scope"
+                        >
+                          {column.scope_label}
+                        </div>
+                      ) : null}
+                      <Button
+                        type="button"
+                        className="interview-grids-col-menu-btn"
+                        data-testid={`interview-grids-col-menu-${column.id}`}
+                        onClick={() =>
+                          setColumnMenu(open => (open === column.id ? null : column.id))
+                        }
+                      >
+                        ⋯ duplicate · insert left/right
+                      </Button>
+                      {columnMenu === column.id ? (
+                        <div
+                          className="interview-grids-col-menu"
+                          data-testid="interview-grids-col-menu"
+                        >
+                          <Button
+                            type="button"
+                            onClick={() => void runColumnOp('duplicate', column.id)}
+                          >
+                            Duplicate
+                          </Button>
+                          <Button
+                            type="button"
+                            onClick={() => void runColumnOp('insert_left', column.id)}
+                          >
+                            Insert left
+                          </Button>
+                          <Button
+                            type="button"
+                            onClick={() => void runColumnOp('insert_right', column.id)}
+                          >
+                            Insert right
+                          </Button>
+                          {column.type === 'category' ? (
+                            <>
+                              <Button
+                                type="button"
+                                data-testid="interview-grids-suggest-labels"
+                                onClick={() => void suggestColumnLabels(column.id)}
+                              >
+                                Suggest labels
+                              </Button>
+                              <Textarea
+                                className="interview-grids-label-paste"
+                                aria-label="Paste many labels"
+                                placeholder="Paste many labels…"
+                                value={labelPaste}
+                                onChange={event => setLabelPaste(event.target.value)}
+                                data-testid="interview-grids-label-paste"
+                              />
+                              <Button
+                                type="button"
+                                data-testid="interview-grids-paste-labels"
+                                onClick={() => void pasteColumnLabels(column.id)}
+                              >
+                                Paste labels
+                              </Button>
+                            </>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+                {(view.rows || []).map(row => (
+                  <div
+                    key={row.id}
+                    className="interview-grids-row"
+                    data-kind={row.kind}
+                    data-row-state={row.row_state || undefined}
+                    data-selected={selected?.rowId === row.id || undefined}
+                    data-testid={row.kind === 'overview' ? 'interview-grids-overview' : undefined}
+                  >
+                    <div className="interview-grids-cell interview-grids-cell-rowhead">
+                      <div
+                        className={
+                          row.kind === 'overview'
+                            ? 'interview-grids-strong'
+                            : 'interview-grids-value'
+                        }
+                      >
+                        {row.label}
+                        {row.kind === 'participant' && row.people?.[0]?.id ? (
+                          <>
+                            {' '}
+                            <Button
+                              type="button"
+                              className="interview-grids-open-row"
+                              data-testid="interview-grids-open-row"
+                              onClick={() => void openRowPanel(row.people![0].id)}
+                            >
+                              open row
+                            </Button>
+                          </>
+                        ) : null}
+                      </div>
+                      <div className="interview-grids-muted">
+                        {row.kind === 'custom' ? 'Custom row · ' : ''}
+                        {row.people_count ?? 0} people
+                      </div>
+                    </div>
+                    {row.row_state === 'removed' ? (
+                      <div
+                        className="interview-grids-removed-banner"
+                        data-testid="interview-grids-removed"
+                      >
+                        {row.banner ||
+                          'This participant was re-transcribed, so this row can’t compute.'}
+                      </div>
+                    ) : (
+                      (row.cells || []).map(cell => {
+                        const active =
+                          selected?.rowId === row.id && selected?.columnId === cell.column_id;
+                        return (
+                          <Button
+                            type="button"
+                            key={cell.column_id}
+                            className="interview-grids-cell interview-grids-cell-col"
+                            data-wide={
+                              (view.columns || []).find(c => c.id === cell.column_id)?.type ===
+                                'category' || undefined
+                            }
+                            data-selected={active || undefined}
+                            data-state={cell.state || undefined}
+                            data-checked={cell.checked || undefined}
+                            data-warn={isWarnCellState(cell.state) || undefined}
+                            data-testid={
+                              row.kind === 'overview' && cell.type === 'category'
+                                ? 'interview-grids-overview-category'
+                                : cell.state
+                                  ? `interview-grids-cell-${cell.state}`
+                                  : undefined
+                            }
+                            onClick={() => openCell(row.id, cell.column_id)}
+                          >
+                            {cell.type === 'category' &&
+                            row.kind === 'overview' &&
+                            cell.breakdown?.length ? (
+                              <>
+                                <div className="interview-grids-bars" aria-hidden>
+                                  {cell.breakdown.map((part, index) => (
+                                    <span
+                                      key={part.label}
+                                      className="interview-grids-bar"
+                                      style={{
+                                        width: `${Math.max(part.percent, 0)}%`,
+                                        background: BAR_COLORS[index % BAR_COLORS.length],
+                                      }}
+                                    />
+                                  ))}
+                                </div>
+                                <div className="interview-grids-muted">{cell.display}</div>
+                              </>
+                            ) : (
+                              <div
+                                className={
+                                  isWarnCellState(cell.state)
+                                    ? 'interview-grids-value interview-grids-value-warn'
+                                    : cell.state && cell.state !== 'ok'
+                                      ? 'interview-grids-value interview-grids-value-muted'
+                                      : 'interview-grids-value'
+                                }
+                              >
+                                {cell.display || cellStateLabel(cell.state) || '—'}
+                              </div>
+                            )}
+                          </Button>
+                        );
+                      })
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div className="interview-grids-add">
+                <Button type="button" className="interview-grids-add-btn">
+                  + Row (participants, segments, AND/OR)
+                </Button>
+                <Button type="button" className="interview-grids-add-btn">
+                  + Column ⌘K · {guideHint}
+                </Button>
+              </div>
+
+              {panel ? (
+                <div className="interview-grids-panel" data-testid="interview-grids-cell-panel">
+                  <div className="interview-grids-panel-groups">
+                    <div className="interview-grids-muted">
+                      Cell · {panel.row_label} × {panel.column_title}
+                    </div>
+                    {(panel.groups || []).map(group => (
+                      <div key={group.label} className="interview-grids-panel-group">
+                        <span>{group.label}</span>
+                        <span>
+                          {group.count}
+                          {group.people?.length
+                            ? ` · ${group.people.map(p => p.label).join(', ')}`
+                            : ''}
+                        </span>
+                      </div>
+                    ))}
+                    {percentsMatch ? (
+                      <div
+                        className="interview-grids-muted"
+                        data-testid="interview-grids-percents-match"
+                      >
+                        Overview percentages match these counts
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className="interview-grids-panel-hint">
+                    {panel.criteria_hint
+                      ? `Label criteria · ${panel.criteria_hint}`
+                      : 'Select a Category cell to see the people behind each label.'}{' '}
+                    ← ↑ → ↓ to move between cells.
+                  </div>
+                </div>
+              ) : null}
+
+              {rowPanel ? (
+                <div className="interview-grids-row-panel" data-testid="interview-grids-row-panel">
+                  <div className="interview-grids-strong">{rowPanel.title}</div>
+                  {(rowPanel.questions || []).map(q => (
+                    <div key={q.column_id} className="interview-grids-row-panel-q">
+                      <span className="interview-grids-muted">{q.title}</span>
+                      <span>{q.display || '—'}</span>
+                    </div>
+                  ))}
+                  <p className="interview-grids-muted">{rowPanel.footnote}</p>
+                </div>
+              ) : null}
+            </>
+          ) : (
+            <p className="interview-grids-empty">Pick a grid.</p>
+          )}
+          {error ? <p className="interview-grids-empty">{error}</p> : null}
+        </div>
+        <aside
+          className="interview-grids-side"
+          aria-label="Grid chat"
+          data-testid="interview-grids-chat"
+        >
+          <div className="interview-grids-side-head">
+            <span>Ask AI about this grid</span>
+            <span className="interview-grids-muted">History · {chatHistory.length}</span>
+          </div>
+          <div className="interview-grids-side-body" data-testid="interview-grids-chat-history">
+            {!chatHistory.length ? (
+              <p className="interview-grids-muted">
+                Ask across columns with citations, or describe a change. Counts in answers match the
+                overview row.
+              </p>
+            ) : (
+              chatHistory.map(msg => (
+                <div
+                  key={msg.id || `${msg.role}-${msg.content?.slice(0, 24)}`}
+                  className={
+                    msg.role === 'user'
+                      ? 'interview-grids-chat-user'
+                      : 'interview-grids-chat-assistant'
+                  }
+                  data-role={msg.role}
+                >
+                  {msg.scope_label ? (
+                    <div
+                      className="interview-grids-chat-scope"
+                      data-testid="interview-grids-chat-scope"
+                    >
+                      {msg.scope_label}
+                    </div>
+                  ) : null}
+                  {msg.content}
+                </div>
+              ))
+            )}
+            {pendingAction ? (
+              <div
+                className="interview-grids-chat-propose"
+                data-testid="interview-grids-chat-propose"
+              >
+                <div className="interview-grids-muted">{pendingAction.summary}</div>
+                <div className="interview-grids-chat-propose-title">{pendingAction.title}</div>
+                <div className="interview-grids-muted">{pendingAction.detail}</div>
+                <div className="interview-grids-chat-propose-actions">
+                  <Button
+                    type="button"
+                    className="interview-grids-chat-confirm"
+                    data-testid="interview-grids-chat-confirm"
+                    disabled={chatBusy}
+                    onClick={() => void confirmChat(true)}
+                  >
+                    {pendingAction.confirm_label || 'Confirm'}
+                  </Button>
+                  <Button
+                    type="button"
+                    className="interview-grids-chip"
+                    data-testid="interview-grids-chat-cancel"
+                    disabled={chatBusy}
+                    onClick={() => void confirmChat(false)}
+                  >
+                    Edit first
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+            <p className="interview-grids-muted">Counts in answers match the overview row.</p>
+          </div>
+          <form
+            className="interview-grids-chat-compose"
+            onSubmit={event => {
+              event.preventDefault();
+              void sendChat(chatDraft);
+            }}
+          >
+            <Input
+              className="interview-grids-chat-input"
+              aria-label="Ask about this grid"
+              placeholder="Ask, or describe a change…"
+              value={chatDraft}
+              disabled={chatBusy || !gridId}
+              onChange={event => setChatDraft(event.target.value)}
+              data-testid="interview-grids-chat-input"
+            />
+            <Button
+              type="submit"
+              className="interview-grids-chip"
+              disabled={chatBusy || !chatDraft.trim()}
+              data-testid="interview-grids-chat-send"
+            >
+              Send
+            </Button>
+          </form>
+        </aside>
+      </div>
+    </section>
+  );
+}
