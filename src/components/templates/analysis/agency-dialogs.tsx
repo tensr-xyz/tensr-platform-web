@@ -465,6 +465,8 @@ function TechniqueColumnDialog({
     text?: boolean;
     /** Comma-separated free text sent as a list. */
     list?: boolean;
+    /** Free text parsed as JSON (array or object). */
+    json?: boolean;
     /** One of a few named options; the first is the default. */
     choices?: { value: string; label: string; hint: string }[];
     hint?: string;
@@ -489,7 +491,22 @@ function TechniqueColumnDialog({
             continue;
           }
           if (field.choices) {
-            body[field.key] = values[field.key] || field.choices[0].value;
+            const picked = values[field.key] || field.choices[0].value;
+            if (picked === 'true' || picked === 'false') {
+              body[field.key] = picked === 'true';
+            } else {
+              body[field.key] = picked;
+            }
+            continue;
+          }
+          if (field.json) {
+            const raw = (values[field.key] || '').trim();
+            if (!raw) continue;
+            try {
+              body[field.key] = JSON.parse(raw);
+            } catch {
+              throw new Error(`${field.label} must be valid JSON`);
+            }
             continue;
           }
           if (field.text || field.list) {
@@ -542,12 +559,22 @@ function TechniqueColumnDialog({
                   );
                 })}
               </div>
-            ) : field.text || field.list ? (
-              <Input
-                value={values[field.key] || ''}
-                placeholder={field.hint}
-                onChange={e => setValues(v => ({ ...v, [field.key]: e.target.value }))}
-              />
+            ) : field.text || field.list || field.json ? (
+              field.json ? (
+                <Textarea
+                  value={values[field.key] || ''}
+                  placeholder={field.hint}
+                  rows={4}
+                  className="text-sm font-mono"
+                  onChange={e => setValues(v => ({ ...v, [field.key]: e.target.value }))}
+                />
+              ) : (
+                <Input
+                  value={values[field.key] || ''}
+                  placeholder={field.hint}
+                  onChange={e => setValues(v => ({ ...v, [field.key]: e.target.value }))}
+                />
+              )
             ) : field.multi ? (
               <MultiColumnPicker
                 value={values[field.key] || ''}
@@ -587,9 +614,18 @@ export const TurfDialog = ({ children }: { children: ReactNode }) => (
     fields={[
       { key: 'items', label: 'Items', multi: true },
       { key: 'k', label: 'Portfolio size', numeric: true },
+      { key: 'k_min', label: 'Minimum portfolio size', numeric: true },
       { key: 'k_max', label: 'Maximum portfolio size', numeric: true },
       { key: 'forced_items', label: 'Must include', multi: true },
       { key: 'banned_items', label: 'Must exclude', multi: true },
+      {
+        key: 'method',
+        label: 'Search',
+        choices: [
+          { value: 'exhaustive', label: 'Exhaustive', hint: 'Try every combination' },
+          { value: 'greedy', label: 'Greedy', hint: 'Faster stepwise search' },
+        ],
+      },
     ]}
   >
     {children}
@@ -603,6 +639,37 @@ export const DriversDialog = ({ children }: { children: ReactNode }) => (
     fields={[
       { key: 'outcome', label: 'Outcome' },
       { key: 'drivers', label: 'Drivers', multi: true },
+      {
+        key: 'method',
+        label: 'Method',
+        choices: [
+          { value: 'johnson', label: 'Johnson', hint: 'Relative weights (default)' },
+          { value: 'shapley', label: 'Shapley', hint: 'Exact Shapley value regression' },
+          { value: 'pls', label: 'PLS', hint: 'Partial least squares' },
+          { value: 'ridge', label: 'Ridge', hint: 'Ridge coefficients as importance' },
+          {
+            value: 'random_forest',
+            label: 'Random forest',
+            hint: 'Tree importance shares',
+          },
+          {
+            value: 'jaccard',
+            label: 'Jaccard',
+            hint: 'Binary themes / flags vs a dichotomised outcome',
+          },
+          {
+            value: 'hb',
+            label: 'Hierarchical Bayes',
+            hint: 'Bayesian shrinkage importance shares',
+          },
+        ],
+      },
+      {
+        key: 'stacked_brands',
+        label: 'Stacked brands (optional JSON)',
+        json: true,
+        hint: '[{"brand":"Brand A","outcome":"sat_a","drivers":["trust_a","value_a"]}, …] — same driver order = same attribute',
+      },
     ]}
   >
     {children}
@@ -617,6 +684,24 @@ export const CorrespondenceDialog = ({ children }: { children: ReactNode }) => (
       // One question, or several option columns of a multi-select set (each option becomes a point).
       { key: 'row_column', label: 'Rows', multi: true },
       { key: 'column_column', label: 'Columns', multi: true },
+      {
+        key: 'wave_column',
+        label: 'Wave (optional — trend arrows between waves)',
+      },
+      {
+        key: 'n_components',
+        label: 'Dimensions (2 or 3+)',
+        numeric: true,
+        hint: 'Use 3 for 3D pairwise maps',
+      },
+      {
+        key: 'include_moonplot',
+        label: 'Moonplot',
+        choices: [
+          { value: 'true', label: 'Include', hint: 'Brands as points, attributes as moons' },
+          { value: 'false', label: 'Skip', hint: 'Map only' },
+        ],
+      },
       {
         key: 'supplementary_rows',
         label: 'Rows to plot without fitting (optional)',
@@ -853,4 +938,40 @@ export function MaxDiffDialog({ children }: { children: ReactNode }) {
 
 export function ConjointDialog({ children }: { children: ReactNode }) {
   return <ChoiceModellingDialog mode="cbc">{children}</ChoiceModellingDialog>;
+}
+
+export function ConvertAlchemerChoiceDialog({ children }: { children: ReactNode }) {
+  const { datasetId } = useWorkspaceColumns();
+  const [csvText, setCsvText] = useState('');
+  return (
+    <AgencyDialog
+      title="Convert Alchemer choice data"
+      trigger={children}
+      onRun={async () => {
+        if (!datasetId) throw new Error(WORKSPACE_DATASET_REQUIRED);
+        const parameters = csvText.trim() ? { csv_text: csvText } : {};
+        const payload = await apiClient.datasets.analyze.run(
+          datasetId,
+          'convert_alchemer_choice',
+          parameters
+        );
+        return techniqueRun(payload, { op: 'convert_alchemer_choice', parameters });
+      }}
+    >
+      <div className="space-y-3 text-sm">
+        <p className="text-muted-foreground">
+          Uses the active dataset when it is an Alchemer MaxDiff or Conjoint export (Response ID
+          plus Combination/Best/Worst, or Set Number/Card Number/Score). You can also paste the CSV
+          below.
+        </p>
+        <Label>Paste Alchemer CSV (optional)</Label>
+        <Textarea
+          value={csvText}
+          onChange={e => setCsvText(e.target.value)}
+          placeholder="Response ID,Combination,Attribute 1,…"
+          className="min-h-28 font-mono text-xs"
+        />
+      </div>
+    </AgencyDialog>
+  );
 }

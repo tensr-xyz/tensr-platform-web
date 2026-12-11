@@ -39,6 +39,13 @@ import {
 } from '@/components/molecules/analysis-dialog';
 import { isWeightColumn } from '@/lib/analysis-column-types';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/molecules/tabs';
+import {
+  DistanceMatrixForm,
+  McaForm,
+  PcaSaveScoresAddon,
+  ScatterplotMatrixForm,
+  TsneForm,
+} from './analysis-setup-forms.mapping';
 
 const CONFIDENCE_OPTIONS: { value: ConfidenceLevelKey; label: string }[] = [
   { value: '0.9', label: '90%' },
@@ -774,8 +781,8 @@ function RegressionOptionsTab({
       />
       {!logistic && !countLike ? (
         <>
-          <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-muted-foreground">Missing values</Label>
+          <div className="flex flex-col gap-1.5" data-testid="regression-missing-values">
+            <Label className="text-xs text-muted-foreground">Missing predictors</Label>
             <PillToggle
               value={form.regressionMissingValues}
               onChange={regressionMissingValues =>
@@ -784,10 +791,22 @@ function RegressionOptionsTab({
               options={[
                 { value: 'listwise' as const, label: 'Exclude listwise' },
                 { value: 'pairwise' as const, label: 'Exclude pairwise' },
+                { value: 'multiple_imputation' as const, label: 'Multiple imputation' },
+                { value: 'dummy_adjustment' as const, label: 'Dummy adjustment' },
               ]}
-              aria-label="Missing values"
+              aria-label="Missing predictors"
             />
+            <p className="text-[11px] text-muted-foreground">
+              Multiple imputation fills missing predictors before the fit. Dummy adjustment
+              mean-fills each predictor and adds a missingness indicator.
+            </p>
           </div>
+          <CheckboxRow
+            id="reg-remove-outliers"
+            label="Automatic outlier removal (high Cook's distance)"
+            checked={form.removeOutliers}
+            onCheckedChange={removeOutliers => setForm(f => ({ ...f, removeOutliers }))}
+          />
           <div className="flex flex-col gap-1.5">
             <Label className="text-xs text-muted-foreground">Residual plots</Label>
             <PillToggle
@@ -881,6 +900,7 @@ const SAVE_VARIABLE_OPTIONS: Record<
 > = {
   linear: [
     { value: 'fitted', label: 'Fitted values' },
+    { value: 'predicted', label: 'Predicted values' },
     { value: 'residuals', label: 'Residuals' },
   ],
   logistic: [
@@ -947,6 +967,144 @@ function RegressionTabs(
         <RegressionOptionsTab {...props} showEntryMethod={showEntryMethod} countLike={countLike} />
       </TabsContent>
     </Tabs>
+  );
+}
+
+const GLM_FAMILY_OPTIONS = [
+  { value: 'gaussian' as const, label: 'Gaussian' },
+  { value: 'binomial' as const, label: 'Binomial' },
+  { value: 'poisson' as const, label: 'Poisson' },
+  { value: 'quasipoisson' as const, label: 'Quasi-Poisson' },
+  { value: 'gamma' as const, label: 'Gamma' },
+  { value: 'multinomial' as const, label: 'Multinomial logit' },
+];
+
+function GlmFamilyForm({ form, setForm, schema, allNames, errors }: FormSliceProps) {
+  const family = form.glmFamily || 'gaussian';
+  const categoricalOutcome = family === 'binomial' || family === 'multinomial';
+  return (
+    <section className="space-y-3" data-testid="glm-family-form">
+      <div className="flex flex-col gap-1.5">
+        <Label className="text-xs text-muted-foreground">Family</Label>
+        <PillToggle
+          value={family}
+          onChange={glmFamily => setForm(f => ({ ...f, glmFamily }))}
+          options={GLM_FAMILY_OPTIONS}
+          aria-label="GLM family"
+        />
+      </div>
+      <ColumnSelect
+        label="Dependent"
+        value={form.depCol}
+        onChange={depCol => setForm(f => ({ ...f, depCol }))}
+        schema={schema}
+        names={allNames}
+        expectedType={categoricalOutcome ? 'categorical' : 'numeric'}
+        errors={errors[WIZARD_FIELD.depCol]}
+      />
+      <FormSectionLabel>Predictors</FormSectionLabel>
+      <MultiColumnPicker
+        selected={form.independentCols}
+        onChange={independentCols => setForm(f => ({ ...f, independentCols }))}
+        schema={schema}
+        showTypeShortcuts
+        minSelected={1}
+        errors={errors[WIZARD_FIELD.independentCols]}
+      />
+      <CheckboxRow
+        id="glm-robust-se"
+        label="Robust standard errors (HC3)"
+        checked={form.regressionRobustSe}
+        onCheckedChange={regressionRobustSe => setForm(f => ({ ...f, regressionRobustSe }))}
+      />
+    </section>
+  );
+}
+
+function CompareOrEnsembleForm({ form, setForm, schema, allNames, errors }: FormSliceProps) {
+  return (
+    <section className="space-y-3" data-testid="compare-models-form">
+      <ColumnSelect
+        label="Outcome"
+        value={form.depCol}
+        onChange={depCol => setForm(f => ({ ...f, depCol }))}
+        schema={schema}
+        names={allNames}
+        expectedType="numeric"
+        errors={errors[WIZARD_FIELD.depCol]}
+      />
+      <FormSectionLabel>Predictors</FormSectionLabel>
+      <MultiColumnPicker
+        selected={form.independentCols}
+        onChange={independentCols => setForm(f => ({ ...f, independentCols }))}
+        schema={schema}
+        filterSlot="numeric"
+        showTypeShortcuts
+        minSelected={1}
+        errors={errors[WIZARD_FIELD.independentCols]}
+      />
+    </section>
+  );
+}
+
+function ModelSimulatorForm({ form, setForm, schema, allNames, errors }: FormSliceProps) {
+  return (
+    <section className="space-y-3" data-testid="model-simulator-form">
+      <ColumnSelect
+        label="Outcome"
+        value={form.depCol}
+        onChange={depCol => setForm(f => ({ ...f, depCol }))}
+        schema={schema}
+        names={allNames}
+        expectedType="numeric"
+        errors={errors[WIZARD_FIELD.depCol]}
+      />
+      <FormSectionLabel>Predictors</FormSectionLabel>
+      <MultiColumnPicker
+        selected={form.independentCols}
+        onChange={independentCols => setForm(f => ({ ...f, independentCols }))}
+        schema={schema}
+        filterSlot="numeric"
+        showTypeShortcuts
+        minSelected={1}
+        errors={errors[WIZARD_FIELD.independentCols]}
+      />
+      <NumericField
+        label="Scenario value for first predictor"
+        value={form.simulatorValueA}
+        onChange={simulatorValueA => setForm(f => ({ ...f, simulatorValueA }))}
+      />
+      <NumericField
+        label="Scenario value for second predictor"
+        value={form.simulatorValueB}
+        onChange={simulatorValueB => setForm(f => ({ ...f, simulatorValueB }))}
+      />
+    </section>
+  );
+}
+
+function PropensityWeightsForm({ form, setForm, schema, allNames, errors }: FormSliceProps) {
+  return (
+    <section className="space-y-3" data-testid="propensity-weights-form">
+      <ColumnSelect
+        label="Treatment (two-level)"
+        value={form.depCol}
+        onChange={depCol => setForm(f => ({ ...f, depCol }))}
+        schema={schema}
+        names={allNames}
+        expectedType="categorical"
+        errors={errors[WIZARD_FIELD.depCol]}
+      />
+      <FormSectionLabel>Covariates</FormSectionLabel>
+      <MultiColumnPicker
+        selected={form.independentCols}
+        onChange={independentCols => setForm(f => ({ ...f, independentCols }))}
+        schema={schema}
+        showTypeShortcuts
+        minSelected={1}
+        errors={errors[WIZARD_FIELD.independentCols]}
+      />
+    </section>
   );
 }
 
@@ -1556,6 +1714,7 @@ export function PcaForm({ form, setForm, schema, notices, errors }: FormSlicePro
         setForm={setForm}
         noun={form.analysis === 'multidimensional_scaling' ? 'dimension' : 'component'}
       />
+      <PcaSaveScoresAddon form={form} setForm={setForm} />
     </section>
   );
 }
@@ -2612,6 +2771,15 @@ export function renderAnalysisForm(analysis: AnalysisKey, props: FormSliceProps)
       return <RegressionTabs {...props} logistic />;
     case 'multinomial_logit':
       return <RegressionTabs {...props} logistic />;
+    case 'generalized_linear_model':
+      return <GlmFamilyForm {...props} />;
+    case 'compare_models':
+    case 'ensemble_models':
+      return <CompareOrEnsembleForm {...props} />;
+    case 'model_simulator':
+      return <ModelSimulatorForm {...props} />;
+    case 'propensity_weights':
+      return <PropensityWeightsForm {...props} />;
     case 'banner_table':
       return <BannerTableForm {...props} />;
     case 'chi_square':
@@ -2638,8 +2806,16 @@ export function renderAnalysisForm(analysis: AnalysisKey, props: FormSliceProps)
       return <ReliabilityForm {...props} />;
     case 'partial_correlation':
       return <PartialCorrelationForm {...props} />;
+    case 'distance_matrix':
+      return <DistanceMatrixForm {...props} />;
+    case 'scatterplot_matrix':
+      return <ScatterplotMatrixForm {...props} />;
     case 'pca':
       return <PcaForm {...props} />;
+    case 'mca':
+      return <McaForm {...props} />;
+    case 'tsne':
+      return <TsneForm {...props} />;
     case 'bartlett_sphericity':
       return <BartlettSphericityForm {...props} />;
     case 'anova_twoway':

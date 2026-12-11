@@ -18,6 +18,7 @@ export const CHOICE_MODELLING_MENU_NAMES: ReadonlySet<string> = new Set([
   'MaxDiff (individual utilities)',
   'Conjoint individual utilities',
   'Choice Simulator',
+  'Convert Alchemer choice data',
 ]);
 
 export function choiceModellingEnabled(): boolean {

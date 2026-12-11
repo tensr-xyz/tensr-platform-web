@@ -659,6 +659,135 @@ function ChartBody({
     );
   }
 
+  if (chart.kind === 'moonplot') {
+    const brandPts = chart.points || [];
+    const moonPts = chart.moons || [];
+    const all = [...brandPts, ...moonPts];
+    if (!all.length) {
+      return (
+        <svg
+          data-chart-kind="moonplot"
+          viewBox={`0 0 ${baseLayout.width} ${baseLayout.height}`}
+          className="h-auto w-full max-w-full"
+          aria-hidden
+        >
+          <ChartTitle layout={baseLayout} title={chart.title} />
+        </svg>
+      );
+    }
+    const xs = all.map(p => p.x);
+    const ys = all.map(p => p.y);
+    let x0 = Math.min(...xs);
+    let x1 = Math.max(...xs);
+    let y0 = Math.min(...ys);
+    let y1 = Math.max(...ys);
+    const padX = (x1 - x0) * 0.08 || 0.5;
+    const padY = (y1 - y0) * 0.08 || 0.5;
+    x0 -= padX;
+    x1 += padX;
+    y0 -= padY;
+    y1 += padY;
+    const layout = baseLayout;
+    const { padL, padT, plotW, plotH } = layout;
+    const sx = scaleLinear(x0, x1, padL, padL + plotW);
+    const sy = scaleLinear(y0, y1, padT + plotH, padT);
+    const xTicks = ticksInDomain(x0, x1, layout.maxTicksX).map(v => ({ value: v, x: sx(v) }));
+    const yTicks = ticksInDomain(y0, y1, layout.maxTicksY).map(v => ({ value: v, y: sy(v) }));
+    const r = layout.density === 'comfortable' ? 9 : 7;
+    const labelSize = layout.density === 'comfortable' ? 11 : 10;
+    const labelled = [
+      ...brandPts.map(p => ({
+        x: sx(p.x),
+        y: sy(p.y),
+        r,
+        text: p.label || '',
+        must: p.always_label === true,
+      })),
+      ...moonPts.map(p => ({
+        x: sx(p.x),
+        y: sy(p.y),
+        r,
+        text: p.label || '',
+        must: p.always_label === true,
+      })),
+    ];
+    const placed = placeLabels(
+      labelled,
+      {
+        left: padL,
+        top: padT,
+        right: padL + plotW,
+        bottom: padT + plotH,
+      },
+      labelSize
+    );
+    return (
+      <svg
+        data-chart-kind="moonplot"
+        data-moon-count={String(moonPts.length)}
+        data-point-count={String(brandPts.length)}
+        viewBox={`0 0 ${layout.width} ${layout.height}`}
+        className="h-auto w-full max-w-full"
+        role="img"
+        aria-label={chart.title}
+      >
+        <ChartTitle layout={layout} title={chart.title} />
+        {moonPts.map((p, i) => {
+          const cx = sx(p.x);
+          const cy = sy(p.y);
+          const fill = Math.max(0, Math.min(1, typeof p.fill === 'number' ? p.fill : 0.5));
+          // Crescent: full disc + offset cutout; fill fraction shrinks the cutout.
+          const cut = r * (1.15 - 0.7 * fill);
+          const ox = cx + r * 0.45;
+          return (
+            <g key={`moon-${i}`} data-moon-label={p.label || undefined}>
+              <circle cx={cx} cy={cy} r={r} className="fill-emerald-700/85" />
+              <circle cx={ox} cy={cy} r={cut} className="fill-[var(--color-canvas,#fff)]" />
+              {p.label && placed[brandPts.length + i] ? (
+                <text
+                  data-point-label={p.label}
+                  x={placed[brandPts.length + i]!.x}
+                  y={placed[brandPts.length + i]!.y}
+                  textAnchor={placed[brandPts.length + i]!.anchor}
+                  fill="#3f3f46"
+                  style={{ fontSize: labelSize }}
+                >
+                  {p.label}
+                </text>
+              ) : null}
+            </g>
+          );
+        })}
+        {brandPts.map((p, i) => (
+          <g key={`brand-${i}`}>
+            <circle cx={sx(p.x)} cy={sy(p.y)} r={r * 0.55} className="fill-zinc-800" />
+            {p.label && placed[i] ? (
+              <text
+                data-point-label={p.label}
+                x={placed[i]!.x}
+                y={placed[i]!.y}
+                textAnchor={placed[i]!.anchor}
+                fill="#3f3f46"
+                style={{ fontSize: labelSize }}
+              >
+                {p.label}
+              </text>
+            ) : null}
+          </g>
+        ))}
+        <AxisFrame
+          layout={layout}
+          xTicks={xTicks}
+          yTicks={yTicks}
+          xFormatter={v => formatNumberTick(v, xs)}
+          yFormatter={v => formatNumberTick(v, ys)}
+          xAxisLabel={chart.x_label}
+          yAxisLabel={chart.y_label}
+        />
+      </svg>
+    );
+  }
+
   if (
     chart.kind === 'scatter' ||
     chart.kind === 'scatter_line' ||
@@ -819,6 +948,38 @@ function ChartBody({
                 strokeLinecap="round"
               />
             )}
+            {chart.kind === 'scatter' &&
+              Array.isArray(chart.arrows) &&
+              chart.arrows.map((arrow, ai) => {
+                const ax0 = scatterSx(arrow.x0);
+                const ay0 = sy(arrow.y0);
+                const ax1 = scatterSx(arrow.x1);
+                const ay1 = sy(arrow.y1);
+                const angle = Math.atan2(ay1 - ay0, ax1 - ax0);
+                const head = 7;
+                return (
+                  <g key={`arrow-${ai}`} data-trend-arrow={arrow.label || String(ai)}>
+                    <line
+                      x1={ax0}
+                      y1={ay0}
+                      x2={ax1}
+                      y2={ay1}
+                      className="stroke-emerald-700"
+                      strokeWidth={1.6}
+                      strokeLinecap="round"
+                    />
+                    <polygon
+                      points={[
+                        `${ax1},${ay1}`,
+                        `${ax1 - head * Math.cos(angle - 0.4)},${ay1 - head * Math.sin(angle - 0.4)}`,
+                        `${ax1 - head * Math.cos(angle + 0.4)},${ay1 - head * Math.sin(angle + 0.4)}`,
+                      ].join(' ')}
+                      className="fill-emerald-700"
+                    />
+                    {arrow.label ? <title>{arrow.label}</title> : null}
+                  </g>
+                );
+              })}
             {pts.map((p, i) => {
               const group =
                 colourByGroup && 'group' in p && typeof p.group === 'string' ? p.group.trim() : '';

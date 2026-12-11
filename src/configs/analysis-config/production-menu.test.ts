@@ -129,7 +129,7 @@ describe('production menu false-door sweep', () => {
     expect(getAnalysisOpForMenuName('Open-text coding')).toBeUndefined();
   });
 
-  it('puts survival on Analyze and keeps time series and machine learning off the palette', () => {
+  it('puts survival and machine learning on the palette and keeps time series off', () => {
     const names = getAllAnalysisItems().map(item => item.name);
     expect(names).toContain('Kaplan–Meier');
     expect(names).toContain('Cox Proportional Hazards');
@@ -138,7 +138,10 @@ describe('production menu false-door sweep', () => {
     expect(getAnalysisOpForMenuName('Cox Proportional Hazards')).toBe('cox_proportional_hazards');
     expect(getAnalysisOpForMenuName('Nelson–Aalen')).toBe('nelson_aalen');
     expect(names).not.toContain('ARIMA / SARIMA');
-    expect(names).not.toContain('Support Vector Machines (Classification)');
+    expect(names).toContain('Support Vector Machines (Classification)');
+    expect(names).toContain('Random Forest Regression');
+    expect(names).toContain('Gradient Boosting (Classification)');
+    expect(names).toContain('Neural Network MLP (Classification)');
     expect(names).not.toContain('Verbatim Coding');
     expect(names).toContain('Pie Chart');
     expect(names).toContain('Area Chart');
@@ -154,13 +157,13 @@ describe('production menu false-door sweep', () => {
     expect(names).toContain('Labelled Bubble');
     expect(names).not.toContain('Moses Test');
     expect(ACTIVE_PALETTE_TABS).not.toContain('time_series');
-    expect(ACTIVE_PALETTE_TABS).not.toContain('ml_ai');
+    expect(ACTIVE_PALETTE_TABS).toContain('ml_ai');
   });
 
-  it('keeps machine-learning mode variants out of the command palette', () => {
+  it('exposes both gradient-boosting mode labels on the Machine Learning menu', () => {
     const names = getAllAnalysisItems().map(item => item.name);
-    expect(names).not.toContain('Gradient Boosting (Classification)');
-    expect(names).not.toContain('Gradient Boosting (Regression)');
+    expect(names).toContain('Gradient Boosting (Classification)');
+    expect(names).toContain('Gradient Boosting (Regression)');
   });
 
   it('every remaining catalog label launches a dialog or a real analysis op', () => {

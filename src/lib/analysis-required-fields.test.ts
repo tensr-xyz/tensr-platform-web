@@ -63,7 +63,16 @@ const FORM_DRIVEN: AnalysisKey[] = [
   'ordinal_regression',
   'quasi_poisson_regression',
   'multinomial_logit',
+  'generalized_linear_model',
+  'compare_models',
+  'ensemble_models',
+  'model_simulator',
+  'propensity_weights',
   'bartlett_sphericity',
+  'distance_matrix',
+  'scatterplot_matrix',
+  'mca',
+  'tsne',
 ];
 
 describe('analysisRequiredFieldsSatisfied for analyses without a dedicated rule', () => {

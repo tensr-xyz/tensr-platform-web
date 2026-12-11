@@ -138,9 +138,33 @@ export type AnalysisReportChart =
       point_size?: 'weight';
       /** Name every point (collision-aware) even when points also carry a legend group. */
       label_points?: boolean;
+      /** Trend correspondence: movement arrows between waves. */
+      arrows?: { x0: number; y0: number; x1: number; y1: number; label?: string }[];
       /** Value labels for coded/ordinal axes (codes → question labels). */
       x_tick_labels?: Record<string, string>;
       y_tick_labels?: Record<string, string>;
+    } & ChartAxisHints)
+  | ({
+      /** Correspondence moonplot: brands as points, attributes as crescent moons. */
+      kind: 'moonplot';
+      title: string;
+      x_label: string;
+      y_label: string;
+      points: {
+        x: number;
+        y: number;
+        label?: string;
+        always_label?: boolean;
+        quality?: number;
+      }[];
+      moons: {
+        x: number;
+        y: number;
+        label?: string;
+        fill?: number;
+        always_label?: boolean;
+      }[];
+      label_points?: boolean;
     } & ChartAxisHints)
   | ({
       kind: 'scatter_line';

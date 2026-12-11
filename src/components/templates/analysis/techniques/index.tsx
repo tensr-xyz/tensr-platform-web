@@ -70,8 +70,23 @@ export const TECHNIQUE_CONFIGS: Record<string, TechniqueConfig> = {
     route: 'techniques/drivers',
     analysisOp: 'drivers',
     fields: [
-      { kind: 'column', key: 'outcome', label: 'Outcome' },
-      { kind: 'columns', key: 'drivers', label: 'Driver columns' },
+      { kind: 'column', key: 'outcome', label: 'Outcome', optional: true },
+      { kind: 'columns', key: 'drivers', label: 'Driver columns', optional: true },
+      {
+        kind: 'text',
+        key: 'method',
+        label: 'Method (johnson, shapley, pls, ridge, random_forest, jaccard, hb)',
+        optional: true,
+        placeholder: 'johnson',
+      },
+      {
+        kind: 'json',
+        key: 'stacked_brands',
+        label: 'Stacked brands (JSON array)',
+        optional: true,
+        placeholder:
+          '[{"brand":"A","outcome":"sat_a","drivers":["trust_a"]},{"brand":"B","outcome":"sat_b","drivers":["trust_b"]}]',
+      },
     ],
   },
   NPS: {
@@ -94,6 +109,19 @@ export const TECHNIQUE_CONFIGS: Record<string, TechniqueConfig> = {
         kind: 'columns',
         key: 'column_column',
         label: "Columns (one question, or a set's options)",
+      },
+      {
+        kind: 'column',
+        key: 'wave_column',
+        label: 'Wave (trend arrows between waves)',
+        optional: true,
+      },
+      {
+        kind: 'number',
+        key: 'n_components',
+        label: 'Dimensions (2 or 3+)',
+        default: 2,
+        optional: true,
       },
       {
         kind: 'text',

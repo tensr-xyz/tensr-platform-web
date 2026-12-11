@@ -63,8 +63,8 @@ const ROLES: ChoiceRole[] = [
   'segment',
 ];
 
-function downloadText(name: string, text: string) {
-  const blob = new Blob([text], { type: 'text/csv' });
+function downloadText(name: string, text: string, mime = 'text/csv') {
+  const blob = new Blob([text], { type: mime });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -72,6 +72,25 @@ function downloadText(name: string, text: string) {
   link.click();
   URL.revokeObjectURL(url);
 }
+
+type PreviewAlt = {
+  label: string;
+  item?: string;
+  none?: boolean;
+  attributes?: { name: string; level: string }[];
+};
+
+type PreviewTask = {
+  task: number;
+  version?: number;
+  prompt?: string;
+  alternatives: PreviewAlt[];
+};
+
+type QuestionnairePreview = {
+  kind?: string;
+  tasks?: PreviewTask[];
+};
 
 function useColumns() {
   const { datasetId, columns, tabName } = useWorkspaceDataset();
@@ -94,10 +113,14 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
   const [tasks, setTasks] = useState('8');
   const [alts, setAlts] = useState(mode === 'maxdiff' ? '4' : '3');
   const [versions, setVersions] = useState('1');
+  const [attrsPerTask, setAttrsPerTask] = useState('');
   const [noneOption, setNoneOption] = useState(false);
   const [designNote, setDesignNote] = useState('');
   const [csv, setCsv] = useState('');
   const [qualtrics, setQualtrics] = useState('');
+  const [qualtricsQsf, setQualtricsQsf] = useState('');
+  const [preview, setPreview] = useState<QuestionnairePreview | null>(null);
+  const [showPreview, setShowPreview] = useState(false);
   const [roles, setRoles] = useState<Record<string, ChoiceRole>>({});
   const [price, setPrice] = useState('');
   const [segment, setSegment] = useState('');
@@ -138,21 +161,24 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
   const runDesign = async () => {
     if (!datasetId) throw new Error(WORKSPACE_DATASET_REQUIRED);
     if (mode === 'cbc') {
+      const attrList = attributes
+        .filter(item => item.name.trim())
+        .map(item => ({
+          name: item.name.trim(),
+          levels: item.levels
+            .split(',')
+            .map(level => level.trim())
+            .filter(Boolean),
+        }));
+      const perTask = Number(attrsPerTask);
       const payload = await apiClient.datasets.analyze.run(datasetId, 'cbc_design', {
-        attributes: attributes
-          .filter(item => item.name.trim())
-          .map(item => ({
-            name: item.name.trim(),
-            levels: item.levels
-              .split(',')
-              .map(level => level.trim())
-              .filter(Boolean),
-          })),
+        attributes: attrList,
         method,
         n_tasks: Number(tasks),
         n_alternatives: Number(alts),
         n_versions: Number(versions),
         none_option: noneOption,
+        ...(Number.isFinite(perTask) && perTask >= 1 ? { attributes_per_task: perTask } : {}),
         prohibited: prohibited
           .split('\n')
           .map(line => line.trim())
@@ -169,15 +195,31 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
       const raw = (payload.result || {}) as {
         csv?: string;
         qualtrics_csv?: string;
+        qualtrics_qsf?: string;
+        questionnaire_preview?: QuestionnairePreview;
         d_efficiency?: number;
         d_efficiency_note?: string;
+        method?: string;
+        attributes_per_task?: number;
+        partial_profile?: boolean;
       };
       setCsv(raw.csv || '');
       setQualtrics(raw.qualtrics_csv || '');
+      setQualtricsQsf(raw.qualtrics_qsf || '');
+      setPreview(raw.questionnaire_preview || null);
+      setShowPreview(true);
+      const methodNote = raw.method ? `Method ${String(raw.method).replace(/_/g, ' ')}. ` : '';
+      const partialNote =
+        raw.partial_profile && raw.attributes_per_task
+          ? `Partial profile: ${raw.attributes_per_task} attributes per task. `
+          : '';
       setDesignNote(
-        raw.d_efficiency == null
-          ? raw.d_efficiency_note || 'D-efficiency was not computed.'
-          : `D-efficiency ${raw.d_efficiency}. ${raw.d_efficiency_note || ''}`
+        `${methodNote}${partialNote}${
+          raw.d_efficiency == null
+            ? raw.d_efficiency_note ||
+              'Balances and overlaps, Numeric design, and Parameter standard errors are in the output.'
+            : `D-efficiency ${raw.d_efficiency}. ${raw.d_efficiency_note || ''}`
+        }`
       );
       openAnalysisResultTab({
         op: 'cbc_design',
@@ -201,11 +243,16 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
     const raw = (payload.result || {}) as {
       csv?: string;
       qualtrics_csv?: string;
+      qualtrics_qsf?: string;
+      questionnaire_preview?: QuestionnairePreview;
       design?: string;
       pair_balance?: { exact?: boolean };
     };
     setCsv(raw.csv || '');
     setQualtrics(raw.qualtrics_csv || '');
+    setQualtricsQsf(raw.qualtrics_qsf || '');
+    setPreview(raw.questionnaire_preview || null);
+    setShowPreview(true);
     setDesignNote(
       raw.pair_balance?.exact
         ? 'Balanced incomplete block: every pair appears equally often.'
@@ -524,9 +571,22 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="balanced_overlap">Balanced overlap</SelectItem>
+                    <SelectItem value="shortcut">Shortcut</SelectItem>
+                    <SelectItem value="orthogonal">Orthogonal</SelectItem>
                     <SelectItem value="random">Random</SelectItem>
                   </SelectContent>
                 </Select>
+                <Label>
+                  Attributes per task (partial profile)
+                  <Input
+                    className="mt-1"
+                    type="number"
+                    min={1}
+                    placeholder="Leave blank for full profile"
+                    value={attrsPerTask}
+                    onChange={event => setAttrsPerTask(event.target.value)}
+                  />
+                </Label>
                 <label className="flex items-center gap-2">
                   <Checkbox
                     checked={noneOption}
@@ -556,6 +616,60 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
               </Label>
             </div>
             {designNote ? <p className="text-xs text-muted-foreground">{designNote}</p> : null}
+            {preview?.tasks?.length ? (
+              <div className="space-y-2" data-testid="choice-questionnaire-preview">
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant={showPreview ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setShowPreview(current => !current)}
+                  >
+                    Preview questionnaire
+                  </Button>
+                  <span className="text-xs text-muted-foreground">
+                    Task 1 with its alternatives, as a respondent would see them.
+                  </span>
+                </div>
+                {showPreview ? (
+                  <div className="choice-questionnaire-preview rounded-md border border-border bg-muted/40 p-3">
+                    {(() => {
+                      const taskOne =
+                        preview.tasks.find(task => Number(task.task) === 1) || preview.tasks[0];
+                      if (!taskOne) return null;
+                      return (
+                        <>
+                          <p className="text-sm font-medium text-foreground">
+                            Task {taskOne.task}
+                            {taskOne.prompt ? ` · ${taskOne.prompt}` : ''}
+                          </p>
+                          <ul className="mt-2 space-y-2">
+                            {taskOne.alternatives.map((alt, index) => (
+                              <li
+                                key={`${alt.label}-${index}`}
+                                className="rounded-md border border-border bg-background px-3 py-2 text-sm"
+                                data-testid="choice-preview-alternative"
+                              >
+                                <p className="font-medium">{alt.label}</p>
+                                {alt.attributes?.length ? (
+                                  <p className="text-muted-foreground">
+                                    {alt.attributes
+                                      .map(pair => `${pair.name}: ${pair.level}`)
+                                      .join(' · ')}
+                                  </p>
+                                ) : alt.item ? (
+                                  <p className="text-muted-foreground">{alt.item}</p>
+                                ) : null}
+                              </li>
+                            ))}
+                          </ul>
+                        </>
+                      );
+                    })()}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         ) : (
           <div className="space-y-2 text-sm">
@@ -842,6 +956,15 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
               onClick={() => downloadText(`${mode}-qualtrics.csv`, qualtrics)}
             >
               Download Qualtrics CSV
+            </Button>
+          ) : null}
+          {qualtricsQsf ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => downloadText(`${mode}-design.qsf`, qualtricsQsf, 'application/json')}
+            >
+              Download Qualtrics (.qsf)
             </Button>
           ) : null}
           {pane === 'analyse' && individual ? (
