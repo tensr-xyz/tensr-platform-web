@@ -1419,15 +1419,75 @@ describe('TableBars density legend, pie block and map shade-by', () => {
         ['A', 'B', 'C']
       ),
     },
-  ])('disables pie types for high-cardinality numeric $name', ({ series }) => {
+  ])('disables pie/funnel/word cloud/map for high-cardinality numeric $name', ({ series }) => {
     const { unmount } = render(<TableBars series={series} />);
-    for (const name of ['Pie', 'Donut', 'Clustered pie']) {
+    for (const name of ['Pie', 'Donut', 'Clustered pie', 'Funnel', 'Word cloud', 'Map']) {
       const button = screen.getByRole('button', { name });
       expect(button).toBeDisabled();
-      expect(button.getAttribute('title') || '').toMatch(/numeric/i);
+      expect(button.getAttribute('title') || '').toMatch(/numeric|places|categories/i);
     }
     expect(screen.getByRole('button', { name: 'Density' })).not.toBeDisabled();
     expect(screen.getByRole('button', { name: 'Bar' })).not.toBeDisabled();
+    unmount();
+  });
+
+  it.each([
+    {
+      name: 'means spend by region',
+      series: [
+        {
+          label: 'Monthly spend',
+          valueKind: 'mean' as const,
+          values: [
+            { name: 'North', value: 33.7, sd: 12, n: 154 },
+            { name: 'Midlands', value: 31.6, sd: 11, n: 131 },
+            { name: 'London', value: 40.2, sd: 14, n: 249 },
+          ],
+        },
+      ],
+    },
+    {
+      name: 'score by age',
+      series: [
+        {
+          label: 'Score',
+          valueKind: 'mean' as const,
+          values: [
+            { name: '18-34', value: 3.2, sd: 0.9 },
+            { name: '35-54', value: 3.8, sd: 1.1 },
+            { name: '55+', value: 4.1, sd: 0.8 },
+          ],
+        },
+      ],
+    },
+    {
+      name: 'weighted currency',
+      series: [
+        {
+          label: 'Spend',
+          valueKind: 'mean' as const,
+          values: [
+            { name: 'A', value: 12.5, sd: 3 },
+            { name: 'B', value: 18, sd: 4 },
+            { name: 'C', value: 9.1, sd: 2.5 },
+          ],
+        },
+      ],
+    },
+  ])('means tables keep Map and block funnel/word cloud for $name', ({ series }) => {
+    const { container, unmount } = render(<TableBars series={series} />);
+    for (const name of ['Funnel', 'Word cloud', 'Pie', 'Donut']) {
+      expect(screen.getByRole('button', { name })).toBeDisabled();
+    }
+    expect(screen.getByRole('button', { name: 'Map' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Density' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Bar' })).not.toBeDisabled();
+    // Default bar plots the means, never a fake percent axis.
+    expect(container.querySelector('[data-chart-kind]')).toBeTruthy();
+    const axisBits = Array.from(container.querySelectorAll('text')).map(
+      node => node.textContent || ''
+    );
+    expect(axisBits.join(' ')).not.toMatch(/\bPercent\b/i);
     unmount();
   });
 

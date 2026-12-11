@@ -9,6 +9,7 @@ import { chartFromBannerSeries, chartSeriesFromBook, type BannerChartSeries } fr
 import {
   densityFromBannerSeries,
   densityKindsBlockedReason,
+  mapKindsBlockedReason,
   pieKindsBlockedReason,
   shareKindsBlockedReason,
 } from './chart-banner-special';
@@ -221,6 +222,7 @@ describe('TEN-146 C13 suitability for means tables', () => {
       expect(pieKindsBlockedReason(series)).toMatch(/means/i);
       expect(shareKindsBlockedReason(series)).toMatch(/means/i);
       expect(meansShareKindsBlockedReason(series)).toMatch(/means/i);
+      expect(mapKindsBlockedReason(series)).toBeNull();
       expect(densityKindsBlockedReason(series)).toBeNull();
       const density = densityFromBannerSeries(series, { title: 'Dist' });
       expect(density?.kind).toBe('density');
@@ -232,6 +234,47 @@ describe('TEN-146 C13 suitability for means tables', () => {
       expect(Math.min(...xs)).toBeGreaterThanOrEqual(0);
     }
   );
+
+  it.each([
+    {
+      name: 'twenty spend amounts',
+      series: Array.from({ length: 20 }, (_, i) => ({
+        label: String((i + 1) * 3.7),
+        valueKind: 'percent' as const,
+        values: [
+          { name: 'North', value: 2 + (i % 3) },
+          { name: 'London', value: 3 + (i % 2) },
+        ],
+      })),
+    },
+    {
+      name: 'currency ticks',
+      series: Array.from({ length: 15 }, (_, i) => ({
+        label: `£${(i + 1) * 4}`,
+        valueKind: 'percent' as const,
+        values: [
+          { name: 'A', value: 1 },
+          { name: 'B', value: 2 },
+        ],
+      })),
+    },
+    {
+      name: 'decimal scores',
+      series: Array.from({ length: 16 }, (_, i) => ({
+        label: (1 + i * 0.5).toFixed(1),
+        valueKind: 'percent' as const,
+        values: [
+          { name: 'Wave 1', value: 4 },
+          { name: 'Wave 2', value: 5 },
+        ],
+      })),
+    },
+  ])('blocks funnel/word cloud/map for high-cardinality numeric $name', ({ series }) => {
+    expect(shareKindsBlockedReason(series)).toMatch(/numeric/i);
+    expect(mapKindsBlockedReason(series)).toMatch(/numeric|places/i);
+    expect(pieKindsBlockedReason(series)).toMatch(/numeric/i);
+    expect(densityKindsBlockedReason(series)).toBeNull();
+  });
 
   it('still blocks density for categorical crosstabs', () => {
     const series: BannerChartSeries[] = [

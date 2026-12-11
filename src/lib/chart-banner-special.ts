@@ -101,7 +101,20 @@ export function shareKindsBlockedReason(series: BannerChartSeries[]): string | n
   if (seriesIsMeansMetric(series)) {
     return 'Funnel and word cloud need category shares. This table shows means — use a bar, density, violin, histogram or box instead.';
   }
+  if (seriesLooksHighCardinalityNumeric(series)) {
+    return 'Funnel and word cloud need a few categories. This stub looks numeric with many distinct values — use a bar, density, violin, histogram or box instead.';
+  }
   return null;
+}
+
+/**
+ * Map needs place labels (regions), not one tile per spend/score amount.
+ * Means × region stays allowed (TEN-146 C11); high-cardinality numeric % rows do not.
+ */
+export function mapKindsBlockedReason(series: BannerChartSeries[]): string | null {
+  if (seriesIsMeansMetric(series)) return null;
+  if (!seriesLooksHighCardinalityNumeric(series)) return null;
+  return 'Map needs places or a means table by region. This stub looks numeric with many distinct values — use a bar, density or box instead.';
 }
 
 /**
