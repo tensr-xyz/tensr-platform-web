@@ -42,6 +42,7 @@ describe('interview grids C42', () => {
     expect(columnTypeLabel({ id: 'c3', type: 'quotes_only', section_filter: '2' })).toContain(
       'section 2'
     );
+    expect(columnTypeLabel({ id: 'c4', type: 'synthesis' })).toBe('Summary');
   });
 
   it.each([
@@ -130,6 +131,18 @@ describe('interview grids C42', () => {
                 ],
               },
             ],
+          },
+        };
+      }
+      if (String(url).includes('/cell-evidence')) {
+        return {
+          evidence: {
+            claim: 'Selected cell · Overview × Main switching trigger',
+            display: '4 of 7',
+            survey_display: 'no survey question',
+            survey_note: 'no survey question',
+            passages: [],
+            sig_tested: false,
           },
         };
       }
@@ -317,6 +330,7 @@ describe('interview grids C43 chat', () => {
     await waitFor(() => {
       expect(screen.getByTestId('interview-grids-chat')).toBeInTheDocument();
     });
+    fireEvent.click(screen.getByTestId('interview-grids-tab-chat'));
 
     fireEvent.change(screen.getByTestId('interview-grids-chat-input'), {
       target: { value: 'add a column on price objections for each segment' },
@@ -394,6 +408,8 @@ describe('interview grids C43 chat', () => {
     });
 
     render(<InterviewGridsScreen projectId="proj1" />);
+    await waitFor(() => expect(screen.getByTestId('interview-grids-tab-chat')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('interview-grids-tab-chat'));
     await waitFor(() => expect(screen.getByTestId('interview-grids-chat-input')).toBeEnabled());
     fireEvent.change(screen.getByTestId('interview-grids-chat-input'), {
       target: { value: wording },
@@ -543,6 +559,7 @@ describe('interview grids C45 section scope', () => {
         'Limited to section 2'
       );
     });
+    fireEvent.click(screen.getByTestId('interview-grids-tab-chat'));
     fireEvent.change(screen.getByTestId('interview-grids-chat-input'), {
       target: { value: 'What did people say in section 2?' },
     });
@@ -773,4 +790,216 @@ describe('interview grids C84 extras', () => {
     fireEvent.click(screen.getByTestId('interview-grids-paste-labels'));
     await waitFor(() => expect(posts.some(u => u.endsWith('/labels'))).toBe(true));
   });
+});
+
+describe('interview grids C14 base', () => {
+  beforeEach(() => {
+    flowJsonMock.mockReset();
+    flowFetchMock.mockReset();
+  });
+
+  it('shows x of y, survey beside, footnote, and Evidence passages on cell click', async () => {
+    const overviewId = 'row_all';
+    const youngId = 'row_young';
+    flowJsonMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const method = (init?.method || 'GET').toUpperCase();
+      if (url.endsWith('/interview-grids') && method === 'GET') {
+        return { grids: [{ id: 'g14', title: 'Switching' }] };
+      }
+      if (url.endsWith('/interview-grids/g14') && method === 'GET') {
+        return {
+          view: {
+            id: 'g14',
+            title: 'Switching',
+            sig_tested: false,
+            footnote:
+              'Interview counts are people, not a sample. Shown beside the survey figure for the same segment, never sig-tested. Every count opens the passages behind it.',
+            columns: [
+              { id: 'trust', title: 'Mentions bill trust', type: 'yes_no' },
+              { id: 'bill', title: 'Highest bill OK', type: 'number' },
+            ],
+            rows: [
+              {
+                id: overviewId,
+                kind: 'overview',
+                label: 'All',
+                people_count: 12,
+                cells: [
+                  {
+                    column_id: 'trust',
+                    type: 'yes_no',
+                    display: '7 of 12',
+                    x: 7,
+                    y: 12,
+                    survey_display: 'no survey question',
+                  },
+                  {
+                    column_id: 'bill',
+                    type: 'number',
+                    display: '£69 avg · n 12',
+                    n: 12,
+                    survey_display: 'no survey question',
+                  },
+                ],
+              },
+              {
+                id: youngId,
+                kind: 'segment',
+                label: '18-34',
+                people_count: 6,
+                cells: [
+                  {
+                    column_id: 'trust',
+                    type: 'yes_no',
+                    display: '5 of 6',
+                    x: 5,
+                    y: 6,
+                    survey_display: '83% · survey 33%',
+                  },
+                  {
+                    column_id: 'bill',
+                    type: 'number',
+                    display: '£88 avg · n 6',
+                    n: 6,
+                    survey_display: 'no survey question',
+                  },
+                ],
+              },
+            ],
+          },
+        };
+      }
+      if (url.endsWith('/chat') && method === 'GET') return { history: [] };
+      if (String(url).includes('/cell-panel')) {
+        return { panel: { groups: [] } };
+      }
+      if (String(url).includes('/cell-evidence')) {
+        return {
+          evidence: {
+            claim: 'Selected cell · 18-34 × Mentions bill trust',
+            display: '5 of 6',
+            summary: '5 of 6 interviews say it.',
+            survey_note: 'Survey, same segment: 83% · survey 33%. Shown together, not tested.',
+            passages: [
+              {
+                id: 'p1',
+                person_label: 'Priya',
+                text: 'Bills keep changing',
+                start: '12:24',
+                end: '12:41',
+              },
+              {
+                id: 'p2',
+                person_label: 'Callum',
+                text: 'I do not trust the bill',
+              },
+            ],
+            sig_tested: false,
+          },
+        };
+      }
+      return {};
+    });
+
+    render(<InterviewGridsScreen projectId="proj-c14" />);
+    await waitFor(() => expect(screen.getByTestId('interview-grids-table')).toBeInTheDocument());
+    expect(screen.getByTestId('interview-grids-footnote')).toHaveTextContent('never sig-tested');
+    expect(screen.getAllByTestId('interview-grids-survey-beside')[0]).toHaveTextContent(
+      'no survey question'
+    );
+    expect(screen.getByText('7 of 12')).toBeInTheDocument();
+    expect(screen.getByText('5 of 6')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('5 of 6'));
+    await waitFor(() => {
+      expect(screen.getByTestId('interview-grids-evidence-summary')).toHaveTextContent('5 of 6');
+    });
+    expect(screen.getByTestId('interview-grids-evidence-survey')).toHaveTextContent('survey 33%');
+    expect(screen.getAllByTestId('interview-grids-evidence-passage').length).toBe(2);
+    expect(screen.getByTestId('interview-grids-evidence')).toHaveTextContent('Bills keep changing');
+  });
+
+  it.each([['Mentions reliability'], ['Flags price worry'], ['Notes delivery delay']])(
+    'add column dialog accepts type and optional survey map (%s)',
+    async title => {
+      let columns: Array<Record<string, unknown>> = [
+        { id: 'trust', title: 'Mentions bill trust', type: 'yes_no' },
+      ];
+      flowJsonMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        const method = (init?.method || 'GET').toUpperCase();
+        if (url.endsWith('/interview-grids') && method === 'GET') {
+          return { grids: [{ id: 'g14b', title: 'Grid' }] };
+        }
+        if (url.includes('/interview-grids/g14b') && method === 'GET') {
+          return {
+            view: {
+              id: 'g14b',
+              columns,
+              rows: [
+                {
+                  id: 'r1',
+                  kind: 'overview',
+                  label: 'All',
+                  cells: [{ column_id: 'trust', type: 'yes_no', display: '1 of 2' }],
+                },
+              ],
+              footnote: 'never sig-tested',
+            },
+          };
+        }
+        if (url.endsWith('/chat') && method === 'GET') return { history: [] };
+        if (url.includes('/interview-grids/g14b') && method === 'PATCH') {
+          const body = JSON.parse(String(init?.body || '{}')) as {
+            columns?: Array<Record<string, unknown>>;
+          };
+          columns = body.columns || columns;
+          return {
+            view: {
+              id: 'g14b',
+              columns,
+              rows: [
+                {
+                  id: 'r1',
+                  kind: 'overview',
+                  label: 'All',
+                  cells: (columns as Array<{ id: string; type?: string }>).map(col => ({
+                    column_id: col.id,
+                    type: col.type || 'yes_no',
+                    display: '1 of 2',
+                    survey_display: col.survey_question ? 'survey mapped' : 'no survey question',
+                  })),
+                },
+              ],
+              footnote: 'never sig-tested',
+            },
+          };
+        }
+        return {};
+      });
+
+      render(<InterviewGridsScreen projectId="proj-c14b" />);
+      await waitFor(() =>
+        expect(screen.getByTestId('interview-grids-add-column')).toBeInTheDocument()
+      );
+      fireEvent.click(screen.getByTestId('interview-grids-add-column'));
+      expect(screen.getByTestId('interview-grids-add-column-dialog')).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('interview-grids-add-type-number'));
+      fireEvent.change(screen.getByTestId('interview-grids-add-column-title'), {
+        target: { value: title },
+      });
+      fireEvent.change(screen.getByTestId('interview-grids-add-column-survey'), {
+        target: { value: 'Q14 Max monthly price' },
+      });
+      fireEvent.click(screen.getByTestId('interview-grids-add-column-save'));
+      await waitFor(() => {
+        expect(columns.some(c => c.title === title)).toBe(true);
+      });
+      const added = columns.find(c => c.title === title) as {
+        type?: string;
+        survey_question?: { label?: string };
+      };
+      expect(added.type).toBe('number');
+      expect(added.survey_question?.label).toBe('Q14 Max monthly price');
+    }
+  );
 });

@@ -1,0 +1,115 @@
+/* TEN-304 C14 · I3/I10 — survey side line, Evidence panel, add-column dialog */
+
+.interview-grids-survey {
+  color: var(--color-muted, #6a6b66);
+  font-size: 11px;
+  line-height: 14px;
+  margin-top: 2px;
+}
+
+.interview-grids-footnote {
+  padding: 8px 16px 12px;
+  color: var(--color-muted, #6a6b66);
+  font-size: 11px;
+  line-height: 15px;
+  border-top: 1px solid var(--color-line, #e7e6e1);
+}
+
+.interview-grids-side-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px 12px 0;
+}
+
+.interview-grids-side-tabs .interview-grids-chip {
+  flex: 1;
+  text-align: center;
+}
+
+.interview-grids-evidence {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.interview-grids-evidence-claim {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.interview-grids-evidence-summary {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 28px;
+}
+
+.interview-grids-evidence-note {
+  background: var(--color-accent-soft, #e8f1ed);
+  color: var(--color-accent, #1e6b58);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.interview-grids-evidence-passage {
+  border: 1px solid var(--color-line, #e7e6e1);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.interview-grids-evidence-passage-meta {
+  color: var(--color-muted, #6a6b66);
+  font-size: 11px;
+  line-height: 14px;
+}
+
+.interview-grids-add-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(27, 28, 26, 0.28);
+  z-index: 220;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.interview-grids-add-dialog {
+  width: 440px;
+  max-width: calc(100vw - 32px);
+  background: #fff;
+  border-radius: 12px;
+  border: 1px solid var(--color-line, #e7e6e1);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.12);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  z-index: 230;
+}
+
+.interview-grids-add-dialog h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.interview-grids-add-dialog-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.interview-grids-add-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

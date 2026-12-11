@@ -9,6 +9,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { flowFetch, flowJson } from '@/lib/flow-api';
 import './interview-grids-screen.css';
 import './interview-grids-extras.css';
+import './interview-grids-c14.css';
 
 export type GridListItem = {
   id: string;
@@ -26,6 +27,9 @@ export type GridCellView = {
   display?: string;
   skipped?: boolean;
   n?: number;
+  x?: number;
+  y?: number;
+  survey_display?: string;
   breakdown?: GridBreakdown[];
   state?: string;
   checked?: boolean;
@@ -55,6 +59,8 @@ export type GridColumn = {
   section_title?: string;
   prompt?: string;
   width?: number;
+  survey_question?: { id?: string; label?: string } | null;
+  survey_figures?: Record<string, number>;
 };
 
 export type GridView = {
@@ -72,6 +78,29 @@ export type GridView = {
   sort?: { column_id?: string; desc?: boolean } | null;
   unfinished_count?: number;
   unfinished_ready?: boolean;
+  sig_tested?: boolean;
+  footnote?: string;
+};
+
+export type CellEvidence = {
+  claim?: string;
+  summary?: string;
+  display?: string;
+  x?: number;
+  y?: number;
+  survey_display?: string;
+  survey_note?: string;
+  row_label?: string;
+  column_title?: string;
+  sig_tested?: boolean;
+  passages?: {
+    id?: string;
+    person_id?: string;
+    person_label?: string;
+    text?: string;
+    start?: string;
+    end?: string;
+  }[];
 };
 
 export type RowPanel = {
@@ -187,7 +216,19 @@ export function columnTypeLabel(column: GridColumn): string {
   if (type === 'quotes_only') {
     return sectionBit ? `Quotes only · ${sectionBit}` : 'Quotes only';
   }
-  return sectionBit ? `Synthesis · ${sectionBit}` : 'Synthesis';
+  // C14 / I10: Summary is the user-facing name for synthesis columns.
+  return sectionBit ? `Summary · ${sectionBit}` : 'Summary';
+}
+
+export const C14_COLUMN_TYPES = [
+  { value: 'synthesis', label: 'Summary' },
+  { value: 'yes_no', label: 'Yes / No' },
+  { value: 'number', label: 'Number' },
+  { value: 'category', label: 'Category' },
+] as const;
+
+export function cellShowsSurveyBeside(cell: GridCellView | undefined): string {
+  return (cell?.survey_display || '').trim();
 }
 
 /** True when every passage citation stays inside the declared section scope. */
@@ -242,6 +283,13 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
   const [columnMenu, setColumnMenu] = useState<string | null>(null);
   const [labelPaste, setLabelPaste] = useState('');
   const [busyExtras, setBusyExtras] = useState(false);
+  const [sideTab, setSideTab] = useState<'evidence' | 'chat'>('evidence');
+  const [evidence, setEvidence] = useState<CellEvidence | null>(null);
+  const [addColumnOpen, setAddColumnOpen] = useState(false);
+  const [addTitle, setAddTitle] = useState('');
+  const [addType, setAddType] = useState<string>('yes_no');
+  const [addSurveyLabel, setAddSurveyLabel] = useState('');
+  const [surveyMapDraft, setSurveyMapDraft] = useState('');
 
   const loadList = () => {
     void flowJson<{ grids?: GridListItem[] }>(`/api/projects/${projectId}/interview-grids`)
@@ -274,6 +322,7 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
         setView(page.view || null);
         setSelected(null);
         setPanel(null);
+        setEvidence(null);
       })
       .catch(err => {
         setError(err instanceof Error ? err.message : 'Could not load grid');
@@ -335,12 +384,83 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
 
   const openCell = (rowId: string, columnId: string) => {
     setSelected({ rowId, columnId });
+    setSideTab('evidence');
     void flowJson<{ panel?: CellPanel }>(
       `/api/projects/${projectId}/interview-grids/${gridId}/cell-panel`,
       { method: 'POST', body: JSON.stringify({ row_id: rowId, column_id: columnId }) }
     )
       .then(page => setPanel(page.panel || null))
       .catch(err => setError(err instanceof Error ? err.message : 'Could not open cell'));
+    void flowJson<{ evidence?: CellEvidence }>(
+      `/api/projects/${projectId}/interview-grids/${gridId}/cell-evidence`,
+      { method: 'POST', body: JSON.stringify({ row_id: rowId, column_id: columnId }) }
+    )
+      .then(page => setEvidence(page.evidence || null))
+      .catch(err => setError(err instanceof Error ? err.message : 'Could not open evidence'));
+  };
+
+  const addColumn = async () => {
+    if (!gridId || !view || !addTitle.trim() || busyExtras) return;
+    setBusyExtras(true);
+    setError(null);
+    try {
+      const columns = [
+        ...(view.columns || []),
+        {
+          title: addTitle.trim(),
+          type: addType,
+          ...(addSurveyLabel.trim()
+            ? {
+                survey_question: {
+                  id: addSurveyLabel.trim(),
+                  label: addSurveyLabel.trim(),
+                },
+              }
+            : {}),
+        },
+      ];
+      const page = await flowJson<{ view?: GridView }>(
+        `/api/projects/${projectId}/interview-grids/${gridId}`,
+        { method: 'PATCH', body: JSON.stringify({ columns }) }
+      );
+      if (page.view) setView(page.view);
+      setAddColumnOpen(false);
+      setAddTitle('');
+      setAddSurveyLabel('');
+      setAddType('yes_no');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not add column');
+    } finally {
+      setBusyExtras(false);
+    }
+  };
+
+  const mapSurveyOnColumn = async (columnId: string) => {
+    if (!gridId || !view || busyExtras) return;
+    const label = surveyMapDraft.trim();
+    setBusyExtras(true);
+    setError(null);
+    try {
+      const columns = (view.columns || []).map(column =>
+        column.id === columnId
+          ? {
+              ...column,
+              survey_question: label ? { id: label, label } : null,
+            }
+          : column
+      );
+      const page = await flowJson<{ view?: GridView }>(
+        `/api/projects/${projectId}/interview-grids/${gridId}`,
+        { method: 'PATCH', body: JSON.stringify({ columns }) }
+      );
+      if (page.view) setView(page.view);
+      setColumnMenu(null);
+      setSurveyMapDraft('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not map survey question');
+    } finally {
+      setBusyExtras(false);
+    }
   };
 
   const createGrid = async () => {
@@ -777,6 +897,25 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                               </Button>
                             </>
                           ) : null}
+                          <label className="interview-grids-muted">
+                            Map to survey question
+                            <Input
+                              aria-label="Map to survey question"
+                              placeholder={column.survey_question?.label || 'Survey question label'}
+                              value={surveyMapDraft}
+                              onChange={event => setSurveyMapDraft(event.target.value)}
+                              data-testid="interview-grids-survey-map"
+                            />
+                          </label>
+                          <Button
+                            type="button"
+                            data-testid="interview-grids-survey-map-save"
+                            onClick={() => void mapSurveyOnColumn(column.id)}
+                          >
+                            {surveyMapDraft.trim() || column.survey_question?.label
+                              ? 'Save survey map'
+                              : 'Clear survey map'}
+                          </Button>
                         </div>
                       ) : null}
                     </div>
@@ -872,17 +1011,27 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                                 <div className="interview-grids-muted">{cell.display}</div>
                               </>
                             ) : (
-                              <div
-                                className={
-                                  isWarnCellState(cell.state)
-                                    ? 'interview-grids-value interview-grids-value-warn'
-                                    : cell.state && cell.state !== 'ok'
-                                      ? 'interview-grids-value interview-grids-value-muted'
-                                      : 'interview-grids-value'
-                                }
-                              >
-                                {cell.display || cellStateLabel(cell.state) || '—'}
-                              </div>
+                              <>
+                                <div
+                                  className={
+                                    isWarnCellState(cell.state)
+                                      ? 'interview-grids-value interview-grids-value-warn'
+                                      : cell.state && cell.state !== 'ok'
+                                        ? 'interview-grids-value interview-grids-value-muted'
+                                        : 'interview-grids-value'
+                                  }
+                                >
+                                  {cell.display || cellStateLabel(cell.state) || '—'}
+                                </div>
+                                {cellShowsSurveyBeside(cell) ? (
+                                  <div
+                                    className="interview-grids-survey"
+                                    data-testid="interview-grids-survey-beside"
+                                  >
+                                    {cell.survey_display}
+                                  </div>
+                                ) : null}
+                              </>
                             )}
                           </Button>
                         );
@@ -896,10 +1045,21 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                 <Button type="button" className="interview-grids-add-btn">
                   + Row (participants, segments, AND/OR)
                 </Button>
-                <Button type="button" className="interview-grids-add-btn">
-                  + Column ⌘K · {guideHint}
+                <Button
+                  type="button"
+                  className="interview-grids-add-btn"
+                  data-testid="interview-grids-add-column"
+                  onClick={() => setAddColumnOpen(true)}
+                >
+                  + Column · {guideHint}
                 </Button>
               </div>
+
+              {view.footnote ? (
+                <p className="interview-grids-footnote" data-testid="interview-grids-footnote">
+                  {view.footnote}
+                </p>
+              ) : null}
 
               {panel ? (
                 <div className="interview-grids-panel" data-testid="interview-grids-cell-panel">
@@ -956,101 +1116,243 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
         </div>
         <aside
           className="interview-grids-side"
-          aria-label="Grid chat"
+          aria-label="Grid evidence and chat"
           data-testid="interview-grids-chat"
         >
-          <div className="interview-grids-side-head">
-            <span>Ask AI about this grid</span>
-            <span className="interview-grids-muted">History · {chatHistory.length}</span>
-          </div>
-          <div className="interview-grids-side-body" data-testid="interview-grids-chat-history">
-            {!chatHistory.length ? (
-              <p className="interview-grids-muted">
-                Ask across columns with citations, or describe a change. Counts in answers match the
-                overview row.
-              </p>
-            ) : (
-              chatHistory.map(msg => (
-                <div
-                  key={msg.id || `${msg.role}-${msg.content?.slice(0, 24)}`}
-                  className={
-                    msg.role === 'user'
-                      ? 'interview-grids-chat-user'
-                      : 'interview-grids-chat-assistant'
-                  }
-                  data-role={msg.role}
-                >
-                  {msg.scope_label ? (
-                    <div
-                      className="interview-grids-chat-scope"
-                      data-testid="interview-grids-chat-scope"
-                    >
-                      {msg.scope_label}
-                    </div>
-                  ) : null}
-                  {msg.content}
-                </div>
-              ))
-            )}
-            {pendingAction ? (
-              <div
-                className="interview-grids-chat-propose"
-                data-testid="interview-grids-chat-propose"
-              >
-                <div className="interview-grids-muted">{pendingAction.summary}</div>
-                <div className="interview-grids-chat-propose-title">{pendingAction.title}</div>
-                <div className="interview-grids-muted">{pendingAction.detail}</div>
-                <div className="interview-grids-chat-propose-actions">
-                  <Button
-                    type="button"
-                    className="interview-grids-chat-confirm"
-                    data-testid="interview-grids-chat-confirm"
-                    disabled={chatBusy}
-                    onClick={() => void confirmChat(true)}
-                  >
-                    {pendingAction.confirm_label || 'Confirm'}
-                  </Button>
-                  <Button
-                    type="button"
-                    className="interview-grids-chip"
-                    data-testid="interview-grids-chat-cancel"
-                    disabled={chatBusy}
-                    onClick={() => void confirmChat(false)}
-                  >
-                    Edit first
-                  </Button>
-                </div>
-              </div>
-            ) : null}
-            <p className="interview-grids-muted">Counts in answers match the overview row.</p>
-          </div>
-          <form
-            className="interview-grids-chat-compose"
-            onSubmit={event => {
-              event.preventDefault();
-              void sendChat(chatDraft);
-            }}
-          >
-            <Input
-              className="interview-grids-chat-input"
-              aria-label="Ask about this grid"
-              placeholder="Ask, or describe a change…"
-              value={chatDraft}
-              disabled={chatBusy || !gridId}
-              onChange={event => setChatDraft(event.target.value)}
-              data-testid="interview-grids-chat-input"
-            />
+          <div className="interview-grids-side-tabs">
             <Button
-              type="submit"
+              type="button"
               className="interview-grids-chip"
-              disabled={chatBusy || !chatDraft.trim()}
-              data-testid="interview-grids-chat-send"
+              data-active={sideTab === 'evidence' || undefined}
+              data-testid="interview-grids-tab-evidence"
+              onClick={() => setSideTab('evidence')}
             >
-              Send
+              Evidence
             </Button>
-          </form>
+            <Button
+              type="button"
+              className="interview-grids-chip"
+              data-active={sideTab === 'chat' || undefined}
+              data-testid="interview-grids-tab-chat"
+              onClick={() => setSideTab('chat')}
+            >
+              Ask AI
+            </Button>
+          </div>
+          {sideTab === 'evidence' ? (
+            <div className="interview-grids-evidence" data-testid="interview-grids-evidence">
+              {!evidence ? (
+                <p className="interview-grids-muted">
+                  Click a cell to open its passages. Interview counts are never sig-tested.
+                </p>
+              ) : (
+                <>
+                  <div className="interview-grids-evidence-claim">{evidence.claim}</div>
+                  <div
+                    className="interview-grids-evidence-summary"
+                    data-testid="interview-grids-evidence-summary"
+                  >
+                    {evidence.display || evidence.summary}
+                  </div>
+                  <div
+                    className="interview-grids-evidence-note"
+                    data-testid="interview-grids-evidence-survey"
+                  >
+                    {evidence.survey_note || evidence.survey_display}
+                  </div>
+                  {(evidence.passages || []).map(passage => (
+                    <div
+                      key={passage.id || `${passage.person_id}-${passage.text?.slice(0, 12)}`}
+                      className="interview-grids-evidence-passage"
+                      data-testid="interview-grids-evidence-passage"
+                    >
+                      <div className="interview-grids-evidence-passage-meta">
+                        {passage.person_label || passage.person_id}
+                        {passage.start ? ` · ${passage.start}` : ''}
+                        {passage.end ? `–${passage.end}` : ''}
+                      </div>
+                      <div>{passage.text}</div>
+                    </div>
+                  ))}
+                  {!evidence.passages?.length ? (
+                    <p className="interview-grids-muted">No passages linked to this cell yet.</p>
+                  ) : null}
+                </>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="interview-grids-side-head">
+                <span>Ask AI about this grid</span>
+                <span className="interview-grids-muted">History · {chatHistory.length}</span>
+              </div>
+              <div className="interview-grids-side-body" data-testid="interview-grids-chat-history">
+                {!chatHistory.length ? (
+                  <p className="interview-grids-muted">
+                    Ask across columns with citations, or describe a change. Counts in answers match
+                    the overview row.
+                  </p>
+                ) : (
+                  chatHistory.map(msg => (
+                    <div
+                      key={msg.id || `${msg.role}-${msg.content?.slice(0, 24)}`}
+                      className={
+                        msg.role === 'user'
+                          ? 'interview-grids-chat-user'
+                          : 'interview-grids-chat-assistant'
+                      }
+                      data-role={msg.role}
+                    >
+                      {msg.scope_label ? (
+                        <div
+                          className="interview-grids-chat-scope"
+                          data-testid="interview-grids-chat-scope"
+                        >
+                          {msg.scope_label}
+                        </div>
+                      ) : null}
+                      {msg.content}
+                    </div>
+                  ))
+                )}
+                {pendingAction ? (
+                  <div
+                    className="interview-grids-chat-propose"
+                    data-testid="interview-grids-chat-propose"
+                  >
+                    <div className="interview-grids-muted">{pendingAction.summary}</div>
+                    <div className="interview-grids-chat-propose-title">{pendingAction.title}</div>
+                    <div className="interview-grids-muted">{pendingAction.detail}</div>
+                    <div className="interview-grids-chat-propose-actions">
+                      <Button
+                        type="button"
+                        className="interview-grids-chat-confirm"
+                        data-testid="interview-grids-chat-confirm"
+                        disabled={chatBusy}
+                        onClick={() => void confirmChat(true)}
+                      >
+                        {pendingAction.confirm_label || 'Confirm'}
+                      </Button>
+                      <Button
+                        type="button"
+                        className="interview-grids-chip"
+                        data-testid="interview-grids-chat-cancel"
+                        disabled={chatBusy}
+                        onClick={() => void confirmChat(false)}
+                      >
+                        Edit first
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+                <p className="interview-grids-muted">Counts in answers match the overview row.</p>
+              </div>
+              <form
+                className="interview-grids-chat-compose"
+                onSubmit={event => {
+                  event.preventDefault();
+                  void sendChat(chatDraft);
+                }}
+              >
+                <Input
+                  className="interview-grids-chat-input"
+                  aria-label="Ask about this grid"
+                  placeholder="Ask, or describe a change…"
+                  value={chatDraft}
+                  disabled={chatBusy || !gridId}
+                  onChange={event => setChatDraft(event.target.value)}
+                  data-testid="interview-grids-chat-input"
+                />
+                <Button
+                  type="submit"
+                  className="interview-grids-chip"
+                  disabled={chatBusy || !chatDraft.trim()}
+                  data-testid="interview-grids-chat-send"
+                >
+                  Send
+                </Button>
+              </form>
+            </>
+          )}
         </aside>
       </div>
+
+      {addColumnOpen ? (
+        <div className="interview-grids-add-dialog-backdrop" role="presentation">
+          <div
+            className="interview-grids-add-dialog"
+            role="dialog"
+            aria-label="Add a column"
+            data-testid="interview-grids-add-column-dialog"
+          >
+            <h2>Add a column</h2>
+            <p className="interview-grids-muted">
+              Asked of every interview. Answers keep a link to the passage. Map a survey question to
+              show the survey figure beside the count.
+            </p>
+            <label>
+              Question
+              <Input
+                aria-label="Column question"
+                value={addTitle}
+                onChange={event => setAddTitle(event.target.value)}
+                data-testid="interview-grids-add-column-title"
+              />
+            </label>
+            <div>
+              <div className="interview-grids-muted">
+                Answer type · decides how the column counts
+              </div>
+              <div className="interview-grids-add-dialog-types">
+                {C14_COLUMN_TYPES.map(option => (
+                  <Button
+                    key={option.value}
+                    type="button"
+                    className="interview-grids-chip"
+                    data-active={addType === option.value || undefined}
+                    data-testid={`interview-grids-add-type-${option.value}`}
+                    onClick={() => setAddType(option.value)}
+                  >
+                    {option.label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            <label>
+              Map to survey question
+              <Input
+                aria-label="Map to survey question"
+                placeholder="Leave blank for no survey question"
+                value={addSurveyLabel}
+                onChange={event => setAddSurveyLabel(event.target.value)}
+                data-testid="interview-grids-add-column-survey"
+              />
+            </label>
+            <p className="interview-grids-muted">
+              The summary row shows the interview average next to the survey average for the same
+              people and segment.
+            </p>
+            <div className="interview-grids-add-dialog-actions">
+              <Button
+                type="button"
+                className="interview-grids-chip"
+                onClick={() => setAddColumnOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                className="interview-grids-chip-accent interview-grids-chip"
+                data-testid="interview-grids-add-column-save"
+                disabled={!addTitle.trim() || busyExtras}
+                onClick={() => void addColumn()}
+              >
+                Add column
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }
