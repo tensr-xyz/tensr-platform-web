@@ -81,9 +81,11 @@ export function bannerBookReadyLine(filename?: string | null): string {
   return name ? `Ready · ${name}` : 'Ready · Download';
 }
 
+export type BannerBookExportFormat = 'xlsx' | 'docx' | 'pptx';
+
 /**
- * POST banner-book export.xlsx. When the gateway returns a pending job, poll
- * until the file is ready (or failed / timed out with a clear reason).
+ * POST banner-book export.{xlsx|docx|pptx}. When the gateway returns a pending
+ * job, poll until the file is ready (or failed / timed out with a clear reason).
  * Returns the ready export so the card can keep a Ready · Download state when
  * a long poll means the browser blocks the automatic download.
  */
@@ -99,8 +101,11 @@ export async function exportBannerBookAndDownload(
     pollAttempts?: number;
     /** When false, leave the file ready without starting a browser download. */
     download?: boolean;
+    /** Office format — default Excel (TEN-156 C6 also uses Word and PowerPoint). */
+    format?: BannerBookExportFormat;
   }
 ): Promise<BannerBookExportReady> {
+  const format: BannerBookExportFormat = opts?.format || 'xlsx';
   opts?.onProgress?.('Preparing the banner book');
   const created = await flowJson<{
     export_id?: string;
@@ -111,13 +116,13 @@ export async function exportBannerBookAndDownload(
     detail?: string;
     tables_done?: number;
     tables_total?: number;
-  }>(`/datasets/${datasetId}/banner-books/${bookId}/export.xlsx`, {
+  }>(`/datasets/${datasetId}/banner-books/${bookId}/export.${format}`, {
     method: 'POST',
     body: JSON.stringify(body),
   });
 
   let exportId = String(created.export_id || '').trim();
-  let filename = String(created.filename || `${stem}-banner-book.xlsx`).trim();
+  let filename = String(created.filename || `${stem}-banner-book.${format}`).trim();
   const jobId = String(created.job_id || '').trim();
 
   if (!exportId && (created.status === 'pending' || jobId)) {
@@ -147,7 +152,7 @@ export async function exportBannerBookAndDownload(
         ? String((job.result as { export_id?: string }).export_id || '').trim()
         : '';
     exportId = String(job.export_id || fromResult || '').trim();
-    filename = String(job.filename || filename || `${stem}-banner-book.xlsx`);
+    filename = String(job.filename || filename || `${stem}-banner-book.${format}`);
   }
 
   if (!exportId) {
@@ -157,7 +162,7 @@ export async function exportBannerBookAndDownload(
   }
   const ready: BannerBookExportReady = {
     exportId,
-    filename: filename || `${stem}-banner-book.xlsx`,
+    filename: filename || `${stem}-banner-book.${format}`,
   };
   opts?.onProgress?.(bannerBookReadyLine(ready.filename));
   if (opts?.download !== false) {

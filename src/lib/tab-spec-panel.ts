@@ -122,6 +122,8 @@ export type TabSpecBuildResult = {
   built?: Array<{ index?: number; title?: string; spec_id?: string }>;
   /** The Excel banner book made from the built tables, when it was asked for. */
   banner_book_file?: string;
+  /** Word / PowerPoint exports from the same book (TEN-156 C6), when asked for. */
+  banner_book_files?: string[];
   skipped?: Array<{ index?: number; title?: string; reason?: string }>;
 };
 

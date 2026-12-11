@@ -940,7 +940,7 @@ export function excelOptionsPayload(
   };
 }
 
-/** Banner book Excel: prefer Report page tables (selected pages), else every saved table. */
+/** Banner book Office file: prefer Report page tables (selected pages), else every saved table. */
 export async function bannerBookFromTables(
   datasetId: string,
   stem: string,
@@ -956,6 +956,8 @@ export async function bannerBookFromTables(
     reportFilter?: unknown;
     onProgress?: (message: string) => void;
     download?: boolean;
+    /** Office format — Excel by default; Word and PowerPoint for TEN-156 C6. */
+    format?: 'xlsx' | 'docx' | 'pptx';
   }
 ): Promise<{ exportId: string; filename: string }> {
   if (!datasetId) throw new Error('Open a file first.');
@@ -1010,6 +1012,7 @@ export async function bannerBookFromTables(
   const bookId = saved.book?.id;
   if (!bookId) throw new Error('The banner book did not build. Try again.');
   const { exportBannerBookAndDownload } = await import('@/lib/banner-book-job');
+  const format = opts?.format || 'xlsx';
   return exportBannerBookAndDownload(
     datasetId,
     bookId,
@@ -1025,7 +1028,7 @@ export async function bannerBookFromTables(
             report_document: reportDocument,
           }
         : {}),
-      ...(opts?.excel
+      ...(opts?.excel && format === 'xlsx'
         ? {
             excel_options: excelOptionsPayload(
               opts.excel,
@@ -1034,7 +1037,7 @@ export async function bannerBookFromTables(
           }
         : {}),
     },
-    { onProgress: opts?.onProgress, download: opts?.download }
+    { onProgress: opts?.onProgress, download: opts?.download, format }
   );
 }
 

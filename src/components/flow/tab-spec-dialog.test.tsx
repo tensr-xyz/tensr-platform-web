@@ -385,15 +385,31 @@ describe('TabSpecDialog', () => {
 
   it('can build the banner book from the tables it just built', async () => {
     const restore = stubFileReader();
-    const bannerBook = jest.fn(async () => ({ exportId: 'e1', filename: 'plan-banner-book.xlsx' }));
+    const exportBook = jest.fn(
+      async (
+        _ds: string,
+        _bookId: string,
+        _stem: string,
+        _body: unknown,
+        opts?: { format?: string }
+      ) => {
+        const format = opts?.format || 'xlsx';
+        return { exportId: `e-${format}`, filename: `plan-banner-book.${format}` };
+      }
+    );
     jest.doMock('@/components/flow/export-dialog', () => ({
-      bannerBookFromTables: bannerBook,
       bannerBookFileStem: (label?: string) => label || 'banner-book',
+    }));
+    jest.doMock('@/lib/banner-book-job', () => ({
+      exportBannerBookAndDownload: exportBook,
     }));
     mockedFlowJson.mockImplementation(async (path: string) => {
       if (path.endsWith('/tab-spec/saved')) return { saved_plan: null };
       if (path.endsWith('/tab-spec/build')) {
         return { n_built: 2, built: [{ spec_id: 's1' }, { spec_id: 's2' }] };
+      }
+      if (path.endsWith('/banner-books') || path.includes('/banner-books')) {
+        return { book: { id: 'book-1' } };
       }
       return {
         filename: 'plan.xlsx',
@@ -411,16 +427,41 @@ describe('TabSpecDialog', () => {
       <TabSpecDialog datasetId="ds-1" open onOpenChange={() => undefined} onBuilt={onBuilt} />
     );
     chooseFile();
-    fireEvent.click(await screen.findByLabelText(/Also build the banner book/));
+    fireEvent.click(
+      await screen.findByLabelText(/Also export Excel, Word and PowerPoint from these tables/)
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Build 2 tables' }));
     await waitFor(() => expect(onBuilt).toHaveBeenCalled());
-    expect(bannerBook).toHaveBeenCalledWith(
+    expect(exportBook).toHaveBeenCalledTimes(3);
+    expect(exportBook).toHaveBeenCalledWith(
       'ds-1',
+      'book-1',
       'plan',
-      expect.objectContaining({ specIds: ['s1', 's2'] })
+      expect.any(Object),
+      expect.objectContaining({ format: 'xlsx' })
+    );
+    expect(exportBook).toHaveBeenCalledWith(
+      'ds-1',
+      'book-1',
+      'plan',
+      expect.any(Object),
+      expect.objectContaining({ format: 'docx' })
+    );
+    expect(exportBook).toHaveBeenCalledWith(
+      'ds-1',
+      'book-1',
+      'plan',
+      expect.any(Object),
+      expect.objectContaining({ format: 'pptx' })
     );
     expect(onBuilt.mock.calls[0][0].banner_book_file).toBe('plan-banner-book.xlsx');
+    expect(onBuilt.mock.calls[0][0].banner_book_files).toEqual([
+      'plan-banner-book.xlsx',
+      'plan-banner-book.docx',
+      'plan-banner-book.pptx',
+    ]);
     jest.dontMock('@/components/flow/export-dialog');
+    jest.dontMock('@/lib/banner-book-job');
     restore();
   });
 
