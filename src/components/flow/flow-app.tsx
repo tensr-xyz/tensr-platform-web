@@ -1276,7 +1276,13 @@ export function FlowApp({ slug }: { slug: string[] }) {
                     />
                   </div>
                 ) : null}
-                {section === 'interviews' ? <InterviewsScreen projectId={projectId} /> : null}
+                {section === 'interviews' ? (
+                  <InterviewsScreen
+                    projectId={projectId}
+                    datasetId={openDatasetId || activeDatasetId}
+                    canEdit={myRole !== 'asker' && myRole !== 'viewer'}
+                  />
+                ) : null}
                 {section === 'clips' ? (
                   <section className="flow-panel">
                     <h2>Clips</h2>
@@ -1470,6 +1476,7 @@ function ProjectsScreen({
   }, []);
   const [query, setQuery] = useState('');
   const [newestFirst, setNewestFirst] = useState(true);
+  const [interviewsOnly, setInterviewsOnly] = useState(false);
   const shown = projects
     .filter(project => {
       const status = project.status || 'active';
@@ -1478,6 +1485,7 @@ function ProjectsScreen({
       if (filter === 'archived') return status === 'archived';
       if (status === 'archived') return false;
       if (query && !project.name.toLowerCase().includes(query.toLowerCase())) return false;
+      if (interviewsOnly && !(Number(project.interview_count) > 0)) return false;
       return true;
     })
     .sort((left, right) => {
@@ -1542,6 +1550,16 @@ function ProjectsScreen({
             {item[0].toUpperCase() + item.slice(1)}
           </Button>
         ))}
+        <Button
+          className="home-filter"
+          type="button"
+          data-active={interviewsOnly}
+          aria-pressed={interviewsOnly}
+          onClick={() => setInterviewsOnly(current => !current)}
+          title="Show projects that have interviews"
+        >
+          With interviews
+        </Button>
       </div>
       {filter === 'templates' ? (
         <TeamTemplatesScreen />
@@ -1750,10 +1768,16 @@ function ProjectCard({
           <h2>{project.name}</h2>
           <div className="flow-muted">
             {count} dataset{count === 1 ? '' : 's'}
+            {typeof project.interview_count === 'number' && project.interview_count > 0
+              ? ` · ${project.interview_count} interview${project.interview_count === 1 ? '' : 's'}`
+              : ''}
           </div>
         </div>
         <div className="card-chips">
           <Badge>{count === 0 ? 'Not fielded' : `${count} file${count === 1 ? '' : 's'}`}</Badge>
+          {typeof project.interview_count === 'number' && project.interview_count > 0 ? (
+            <Badge>{project.interview_count} interviews</Badge>
+          ) : null}
         </div>
         <div className="card-foot">
           <Members ids={memberIds} />
