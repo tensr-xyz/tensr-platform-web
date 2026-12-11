@@ -16,7 +16,8 @@ function asFlowColumn(column: SchemaColumn): FlowColumn {
 
 /**
  * Answers to score: open text only, shown by question label.
- * Falls back to non-numeric options when the schema is still loading.
+ * When schema is loaded, never fall back to Region / Gender / aware_* (TEN-169 C2).
+ * Schema still loading: prefer non-numeric options until types arrive.
  */
 export function openTextOptionsForScoring(
   options: readonly ColumnOption[],
@@ -24,7 +25,7 @@ export function openTextOptionsForScoring(
 ): { value: string; label: string }[] {
   if (schema && schema.length) {
     const byName = new Map(schema.map(column => [column.name, column]));
-    const openEnds = options
+    return options
       .map(option => {
         const meta = byName.get(option.name);
         if (!meta) return null;
@@ -32,9 +33,8 @@ export function openTextOptionsForScoring(
         return { value: option.name, label: option.label || meta.label || option.name };
       })
       .filter((row): row is { value: string; label: string } => Boolean(row));
-    if (openEnds.length) return openEnds;
   }
-  // Schema missing: prefer non-numeric, never every variable including Region/Gender.
+  // Schema missing: prefer non-numeric until column types load.
   return options
     .filter(option => !option.numeric)
     .map(option => ({ value: option.name, label: option.label || option.name }));

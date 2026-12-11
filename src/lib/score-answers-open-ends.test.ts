@@ -63,6 +63,35 @@ describe('openTextOptionsForScoring', () => {
       schema: [{ name: 'q22', label: 'What would help?', type: 'string' }],
       wantLabels: ['What would help?'],
     },
+    {
+      name: 'no open ends → empty, never Region/Gender',
+      options: [
+        { name: 'region', label: 'Region', numeric: false },
+        { name: 'gender', label: 'Gender', numeric: false },
+        { name: 'aware_x', label: 'Aware X', numeric: false },
+      ],
+      schema: [
+        {
+          name: 'region',
+          label: 'Region',
+          type: 'categorical',
+          value_labels: { '1': 'North' },
+        },
+        {
+          name: 'gender',
+          label: 'Gender',
+          type: 'categorical',
+          value_labels: { '1': 'Men' },
+        },
+        {
+          name: 'aware_x',
+          label: 'Aware X',
+          type: 'categorical',
+          value_labels: { '0': 'No', '1': 'Yes' },
+        },
+      ],
+      want: [],
+    },
   ])('$name', ({ options, schema, want, wantLabels }) => {
     const rows = openTextOptionsForScoring(options, schema);
     if (want) {
