@@ -3418,6 +3418,7 @@ function ChatScreen({
     attachFiles,
     sessions,
     openSessionId,
+    noteSession,
     openChat,
     clearChat,
     setStatus,
@@ -3447,10 +3448,30 @@ function ChatScreen({
   const [surveyAsk, setSurveyAsk] = useState<string | null>(null);
   const openSurveyPass = useCallback(
     (ask: string) => {
-      setSurveyAsk(ask.trim() || 'Analyse this survey');
+      const title = ask.trim() || 'Analyse this survey';
+      setSurveyAsk(title);
       setQuestion('');
+      // TEN-130 C7: put this run in the Chats list so leaving the page is not a dead end.
+      if (chatProjectId) {
+        void flowJson<{ session_id?: string; title?: string }>(
+          `/api/projects/${encodeURIComponent(chatProjectId)}/sessions`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              title,
+              ask: title,
+              dataset_id: datasetId || '',
+            }),
+          }
+        )
+          .then(created => {
+            const sessionId = String(created?.session_id || '').trim();
+            if (sessionId) noteSession(sessionId, created?.title || title);
+          })
+          .catch(() => undefined);
+      }
     },
-    [setQuestion]
+    [chatProjectId, datasetId, noteSession, setQuestion]
   );
   const routeSend = useCallback(
     (text?: string): undefined => {
@@ -3479,8 +3500,33 @@ function ChatScreen({
     (sessionId: string) => {
       setSurveyAsk(null);
       openChat(sessionId);
+      if (!chatProjectId) return;
+      // Re-open a survey-pass chat onto the setup / progress card (TEN-130 C7).
+      void flowJson<{ survey_pass?: { ask?: string }; title?: string; turns?: unknown }>(
+        `/api/projects/${encodeURIComponent(chatProjectId)}/sessions/${encodeURIComponent(sessionId)}`
+      )
+        .then(saved => {
+          const ask = String(
+            (saved as { survey_pass?: { ask?: string } })?.survey_pass?.ask || saved?.title || ''
+          ).trim();
+          // Sessions created for Analyse this survey store survey_pass on the state;
+          // the public GET may only return turns — fall back to the first user line.
+          const fromTurns = Array.isArray((saved as { turns?: { user?: string }[] })?.turns)
+            ? String((saved as { turns: { user?: string }[] }).turns[0]?.user || '').trim()
+            : '';
+          const restored = ask || fromTurns;
+          if (
+            restored &&
+            (/analyse this survey/i.test(restored) ||
+              /analyze this survey/i.test(restored) ||
+              Boolean((saved as { survey_pass?: unknown }).survey_pass))
+          ) {
+            setSurveyAsk(restored);
+          }
+        })
+        .catch(() => undefined);
     },
-    [openChat]
+    [chatProjectId, openChat]
   );
   const inReport =
     Boolean(runIds[0] && reportPins.some(pin => pin.runId === runIds[0])) ||

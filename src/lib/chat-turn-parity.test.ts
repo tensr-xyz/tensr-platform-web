@@ -499,6 +499,37 @@ describe('chatTurnChangesFromToolResults', () => {
     ]);
   });
 
+  it('does not claim a saved version when rake ran out of time (TEN-98 C1)', () => {
+    const changes = chatTurnChangesFromToolResults([
+      {
+        name: 'run_analysis',
+        procedure: 'rake',
+        derived_dataset_id: 'child',
+        parent_dataset_id: 'parent',
+        result: {
+          ok: true,
+          operation: 'rake',
+          derived_dataset_id: 'child',
+          parent_dataset_id: 'parent',
+          active_weight_label: 'Raked weight',
+          answer_markdown: 'That analysis ran out of time. Ask again with a smaller subset.',
+        },
+      } as never,
+      {
+        name: 'run_analysis',
+        procedure: 'rake',
+        result: {
+          ok: false,
+          error: 'Task timed out after 29.00 seconds',
+          derived_dataset_id: 'orphan',
+          parent_dataset_id: 'parent',
+        },
+      } as never,
+    ]);
+    expect(changes).toEqual([]);
+    expect(formatChatTurnChangesHeadline(changes)).toBe('');
+  });
+
   it('formats the Paper 9e changes headline', () => {
     const changes = chatTurnChangesFromToolResults([
       {

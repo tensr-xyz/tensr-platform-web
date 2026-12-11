@@ -1446,7 +1446,13 @@ export function SourcesScreen({
           if (result.prep && typeof result.prep === 'object') {
             setProposal({ id: result.dataset_id, prep: result.prep as PrepProposal });
           }
+          // Same as file upload: attach, then open the file. Without active_dataset_id a
+          // pasted set can join the project yet stay off Sources when owner scopes differ.
           await moveDatasetToProject(projectId, result.dataset_id);
+          await flowJson(`/api/projects/${projectId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ active_dataset_id: result.dataset_id }),
+          });
           setSavedLoginsKey(key => key + 1);
           onChanged();
         }}

@@ -191,6 +191,72 @@ function stubPositiveShare(
   return positiveShare(shares);
 }
 
+function bannerCellIndex(row: BannerRow, bannerId: string): number | null {
+  const found = (row.cells || []).find(item => item.banner_id === bannerId);
+  if (!found) return null;
+  if (typeof found.index === 'number' && Number.isFinite(found.index)) return found.index;
+  return null;
+}
+
+/**
+ * When the table was ranked by index, chart index values in that order (TEN-192 C1).
+ * Reach-ordered bars disagree with a lead that quotes top indices.
+ */
+function chartFromIndexRankedBook(
+  record: Record<string, unknown>,
+  weighting: 'weighted' | 'unweighted' | 'none'
+): AnalysisReportChart | null {
+  const ranked = asRecord(record.ranked_by);
+  if (
+    !ranked ||
+    String(ranked.statistic || '')
+      .trim()
+      .toLowerCase() !== 'index'
+  )
+    return null;
+  const columnId = String(ranked.column_id || '').trim();
+  if (!columnId) return null;
+  const rows = (Array.isArray(record.rows) ? record.rows : []).filter((row): row is BannerRow =>
+    Boolean(row && typeof row === 'object')
+  );
+  const meta =
+    asRecord(record.column_metadata) ||
+    asRecord(asRecord(record.provenance)?.column_metadata) ||
+    null;
+  const categories: string[] = [];
+  const values: number[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const kind = String(row.kind || 'value');
+    if (['header', 'mean', 'sd', 'base', 'net'].includes(kind)) continue;
+    const stub = String(row.column || '').trim();
+    if (!stub || seen.has(stub)) continue;
+    const index = bannerCellIndex(row, columnId);
+    if (index == null) continue;
+    seen.add(stub);
+    categories.push(stubDisplayLabel(stub, meta) || stub);
+    values.push(index);
+  }
+  if (categories.length < 2) return null;
+  const descending =
+    String(ranked.direction || 'desc')
+      .trim()
+      .toLowerCase() !== 'asc';
+  const order = values
+    .map((value, index) => ({ value, index }))
+    .sort((a, b) => (descending ? b.value - a.value : a.value - b.value) || a.index - b.index)
+    .map(item => item.index);
+  return {
+    kind: 'bar_grouped',
+    title: String(record.title || '').trim() || 'Index',
+    x_label: 'Question',
+    y_label: 'Index',
+    categories: order.map(index => categories[index]!),
+    series: [{ name: 'Index', values: order.map(index => values[index]!) }],
+    weighting,
+  };
+}
+
 /**
  * Labelled bar chart from a banner / reach book when the report has none.
  * Several yes/no stubs on Total → one bar per question (% yes).
@@ -202,6 +268,9 @@ export function chartFromBannerBook(
 ): AnalysisReportChart | null {
   const record = asRecord(book);
   if (!record) return null;
+  const rankedChart = chartFromIndexRankedBook(record, weighting);
+  if (rankedChart) return rankedChart;
+
   const rows = (Array.isArray(record.rows) ? record.rows : []).filter((row): row is BannerRow =>
     Boolean(row && typeof row === 'object')
   );

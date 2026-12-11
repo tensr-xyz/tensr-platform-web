@@ -1815,6 +1815,7 @@ export function useAgentThread({
     attachedNote,
     sessions,
     openSessionId,
+    noteSession,
     columnNames,
     columnLabels,
     showThread,
