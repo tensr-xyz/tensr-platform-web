@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
 import './interview-summary-panel.css';
 
 export type SummaryQaPair = {
@@ -105,7 +106,7 @@ export function InterviewSummaryPanel({
             Paste the discussion guide to summarise this interview by section.
           </p>
           {onGuideTextChange ? (
-            <textarea
+            <Textarea
               className="interview-summary-guide"
               aria-label="Discussion guide"
               data-testid="interview-summary-guide"
@@ -137,13 +138,13 @@ export function InterviewSummaryPanel({
                 {section.summary}
               </p>
               {section.asked && section.passage_link_label ? (
-                <button
+                <Button
                   type="button"
                   className="interview-summary-passages"
                   onClick={() => onJumpToPassages?.(section.passage_ids || [])}
                 >
                   {section.passage_link_label}
-                </button>
+                </Button>
               ) : null}
             </div>
           ))}
@@ -170,13 +171,13 @@ export function InterviewSummaryPanel({
                     <p className="interview-summary-q">{pair.question}</p>
                     <p className="interview-summary-a">{pair.answer}</p>
                     {pair.citation ? (
-                      <button
+                      <Button
                         type="button"
                         className="interview-summary-passages"
                         onClick={() => onJumpToPassages?.(pair.passage_ids || [])}
                       >
                         {pair.citation}
-                      </button>
+                      </Button>
                     ) : null}
                   </div>
                 ))

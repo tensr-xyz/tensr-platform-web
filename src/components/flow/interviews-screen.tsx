@@ -28,6 +28,7 @@ import {
 } from '@/components/flow/interview-edge-states';
 import { ConceptScorecardHost } from '@/components/flow/concept-scorecard-host';
 import { ConceptsScreen } from '@/components/flow/concepts-screen';
+import { ParticipantQualityScreen } from '@/components/flow/participant-quality-screen';
 import {
   InterviewSummaryLead,
   InterviewSummaryPanel,
@@ -61,6 +62,7 @@ import {
   type InterviewEdgeState,
 } from '@/components/flow/interviews-edge-states';
 import './delete-interview-dialog.css';
+import './participant-quality-screen.css';
 
 type PassageIndex = {
   passage_id: string;
@@ -144,7 +146,13 @@ export function InterviewsScreen({
   const [speaker, setSpeaker] = useState('');
   const [showCodes, setShowCodes] = useState(true);
   const [mainView, setMainView] = useState<
-    'transcript' | 'history' | 'grids' | 'content-report' | 'scorecard' | 'concepts'
+    | 'transcript'
+    | 'history'
+    | 'grids'
+    | 'content-report'
+    | 'scorecard'
+    | 'concepts'
+    | 'participant-quality'
   >('transcript');
   const [auditTick, setAuditTick] = useState(0);
   const [frameTick, setFrameTick] = useState(0);
@@ -913,11 +921,21 @@ export function InterviewsScreen({
             >
               Concepts
             </Button>
+            <Button
+              className="interviews-chip"
+              type="button"
+              data-active={mainView === 'participant-quality'}
+              onClick={() => setMainView('participant-quality')}
+              data-testid="interviews-participant-quality-tab"
+            >
+              Participant quality
+            </Button>
           </div>
           {mainView !== 'grids' &&
           mainView !== 'content-report' &&
           mainView !== 'scorecard' &&
-          mainView !== 'concepts' ? (
+          mainView !== 'concepts' &&
+          mainView !== 'participant-quality' ? (
             <>
               <Button
                 className="interviews-chip"
@@ -967,6 +985,8 @@ export function InterviewsScreen({
             guideText={guideText}
             interviews={(rows || []).map(row => ({ id: row.id, filename: row.filename }))}
           />
+        ) : mainView === 'participant-quality' ? (
+          <ParticipantQualityScreen projectId={projectId} onYChange={y => setGridY(y)} />
         ) : mainView === 'history' ? (
           <CodingAuditPanel
             projectId={projectId}
@@ -1126,7 +1146,11 @@ export function InterviewsScreen({
             />
           </div>
         ) : null}
-        {mainView !== 'grids' && mainView !== 'content-report' && mainView !== 'scorecard' ? (
+        {mainView !== 'grids' &&
+        mainView !== 'content-report' &&
+        mainView !== 'scorecard' &&
+        mainView !== 'concepts' &&
+        mainView !== 'participant-quality' ? (
           <div className="interviews-foot">
             <span data-testid="interview-grid-y">
               {countLabel || `${gridY ?? rows.length} interviews`}
@@ -1144,7 +1168,9 @@ export function InterviewsScreen({
       </div>
       {mainView === 'grids' ||
       mainView === 'content-report' ||
-      mainView === 'scorecard' ? null : mainView === 'history' ? (
+      mainView === 'scorecard' ||
+      mainView === 'concepts' ||
+      mainView === 'participant-quality' ? null : mainView === 'history' ? (
         <SidePanel id="interviews-frame" defaultWidth={320} className="interviews-side">
           <FrameVersionsPanel projectId={projectId} refreshKey={frameTick} />
         </SidePanel>

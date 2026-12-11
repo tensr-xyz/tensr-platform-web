@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { flowJson } from '@/lib/flow-api';
 import './concept-scorecard-screen.css';
 
@@ -302,7 +303,7 @@ export function ConceptScorecardScreen({
         <p className="concept-scorecard-note">{card.footnote}</p>
         <div className="concept-scorecard-actions">
           {segments.map(option => (
-            <button
+            <Button
               key={option}
               type="button"
               data-active={segment === option ? 'true' : 'false'}
@@ -312,29 +313,29 @@ export function ConceptScorecardScreen({
               {segment === option
                 ? `All ages`
                 : `Split by ${option.includes('age') || /-|–|\+|\d/.test(option) ? 'age band' : option}`}
-            </button>
+            </Button>
           ))}
           {!segments.length ? (
-            <button type="button" disabled>
+            <Button type="button" disabled>
               Split by age band
-            </button>
+            </Button>
           ) : null}
-          <button
+          <Button
             type="button"
             data-testid="concept-scorecard-add-slide"
             onClick={() => void load({ addSlide: true, segmentFilter: segment || undefined })}
           >
             Add scorecard slide to deck
-          </button>
+          </Button>
           {winner ? (
-            <button
+            <Button
               type="button"
               data-testid="concept-scorecard-quotes"
               disabled
               title="Quote drill-down uses the checked quote finder"
             >
               Show quotes for {winner.short_label || winner.label}
-            </button>
+            </Button>
           ) : null}
         </div>
         {slideNote ? <p className="concept-scorecard-note">{slideNote}</p> : null}

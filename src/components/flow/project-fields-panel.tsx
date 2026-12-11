@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import { flowJson } from '@/lib/flow-api';
 import {
   blankFieldDraft,
@@ -101,13 +103,13 @@ export function ProjectFieldsManagerDialog({
         {unusedSuggested.length ? (
           <div className="project-fields-suggested" aria-label="Suggested fields">
             {unusedSuggested.map(name => (
-              <button
+              <Button
                 key={name}
                 type="button"
                 onClick={() => setRows(current => [...current, blankFieldDraft(name)])}
               >
                 + {name}
-              </button>
+              </Button>
             ))}
           </div>
         ) : null}
@@ -168,7 +170,7 @@ export function ProjectFieldsManagerDialog({
               </label>
               <label>
                 Options (paste from spreadsheet)
-                <textarea
+                <Textarea
                   aria-label={`Field ${index + 1} options`}
                   value={(row as { optionsText?: string }).optionsText ?? row.options.join('\n')}
                   onChange={event =>
@@ -258,25 +260,25 @@ export function ProjectFieldsFilterBar({
         <span className="project-fields-chip" key={`${chip.field}:${chip.value}`}>
           <span className="project-fields-chip-label">{chip.field}</span>
           <span className="project-fields-chip-value">{chip.value}</span>
-          <button
+          <Button
             type="button"
             className="project-fields-chip-clear"
             aria-label={`Clear ${chip.field} filter`}
             onClick={() => onChange(filters.filter(row => row !== chip))}
           >
             ×
-          </button>
+          </Button>
         </span>
       ))}
       <div className="project-fields-filter-wrap">
-        <button
+        <Button
           type="button"
           className="project-fields-add-filter"
           aria-expanded={menuOpen}
           onClick={() => setMenuOpen(open => !open)}
         >
           + Filter
-        </button>
+        </Button>
         {menuOpen ? (
           <div
             className="project-fields-filter-menu"
@@ -348,15 +350,15 @@ export function ProjectFieldValueEditors({
               <div className="project-fields-multi">
                 {field.options.map(option => (
                   <label key={option}>
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={selected.has(option)}
-                      onChange={event => {
+                      onCheckedChange={checked => {
                         const next = new Set(selected);
-                        if (event.target.checked) next.add(option);
+                        if (checked === true) next.add(option);
                         else next.delete(option);
                         onChange({ ...values, [field.id]: [...next] });
                       }}
+                      aria-label={option}
                     />
                     {option}
                   </label>
