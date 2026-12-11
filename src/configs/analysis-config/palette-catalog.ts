@@ -38,6 +38,7 @@ export const PALETTE_CATALOG: PaletteCatalog = {
   data: {
     sections: {
       'Data preparation': ['Standardize Values', 'Data Quality Report'],
+      Interviews: ['Bulk translate to English', 'Bulk transcribe'],
     },
   },
 };

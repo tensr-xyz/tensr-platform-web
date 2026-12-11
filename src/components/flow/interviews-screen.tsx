@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { SidePanel } from '@/components/flow/side-panel';
 import { Input } from '@/components/ui/input';
@@ -46,6 +47,7 @@ import {
   type TranscribeOptionsConfirm,
 } from '@/components/flow/interviews-transcribe-options';
 import { InterviewsTranscriptEditor } from '@/components/flow/interviews-transcript-editor';
+import { InterviewsMarketsPanel } from '@/components/flow/interviews-markets';
 
 type PassageIndex = {
   passage_id: string;
@@ -112,6 +114,7 @@ export function InterviewsScreen({
   /** False for Can ask / viewers — they read with pseudonyms, never edit codes. */
   canEdit?: boolean;
 }) {
+  const searchParams = useSearchParams();
   const fileInput = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState<InterviewRow[] | null>(null);
   const [themes, setThemes] = useState<string[]>([]);
@@ -152,6 +155,14 @@ export function InterviewsScreen({
   const [pendingMedia, setPendingMedia] = useState<File[]>([]);
   const [redoSourceIds, setRedoSourceIds] = useState<string[]>([]);
   const [editingTranscript, setEditingTranscript] = useState(false);
+  const [section, setSection] = useState<'interviews' | 'markets'>(() =>
+    searchParams?.get('section') === 'markets' ? 'markets' : 'interviews'
+  );
+  const [marketCount, setMarketCount] = useState(0);
+
+  useEffect(() => {
+    if (searchParams?.get('section') === 'markets') setSection('markets');
+  }, [searchParams]);
 
   const loadPrivacy = () => {
     void flowJson<InterviewPrivacyPayload>(`/api/projects/${projectId}/interview-privacy`)
@@ -208,6 +219,9 @@ export function InterviewsScreen({
   useEffect(() => {
     load(theme, ageBand);
     loadPrivacy();
+    void flowJson<{ market_count?: number }>(`/api/projects/${projectId}/markets`)
+      .then(page => setMarketCount(page.market_count || 0))
+      .catch(() => setMarketCount(0));
     // Reload when theme or Age band filter changes. load closes over projectId.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, theme, ageBand]);
@@ -502,7 +516,7 @@ export function InterviewsScreen({
     );
   }
 
-  if (!rows.length) {
+  if (!rows.length && section !== 'markets') {
     return (
       <section className="interviews-page interviews-page-empty">
         <div className="interviews-edge-layout">
@@ -547,8 +561,51 @@ export function InterviewsScreen({
       passageCodes(selected?.codes, item.passage_id).includes(codeName)
     ).length;
 
+  const subnav = (
+    <nav className="im-subnav" aria-label="Interviews sections">
+      <Button
+        type="button"
+        data-active={section === 'interviews'}
+        onClick={() => setSection('interviews')}
+      >
+        <span>Interviews</span>
+        <span>{rows.length}</span>
+      </Button>
+      <Button
+        type="button"
+        data-active={section === 'markets'}
+        onClick={() => setSection('markets')}
+      >
+        <span>Markets</span>
+        <span>{marketCount}</span>
+      </Button>
+    </nav>
+  );
+
+  if (section === 'markets') {
+    return (
+      <section className="interviews-page">
+        {subnav}
+        <InterviewsMarketsPanel
+          projectId={projectId}
+          onBulkTranslate={async sourceIds => {
+            await flowJson(`/api/projects/${projectId}/markets/bulk-translate`, {
+              method: 'POST',
+              body: JSON.stringify({ source_ids: sourceIds }),
+            });
+            load();
+          }}
+          onBulkTranscribe={async sourceIds => {
+            openRedoDialog(sourceIds);
+          }}
+        />
+      </section>
+    );
+  }
+
   return (
     <section className="interviews-page">
+      {subnav}
       <aside className="interviews-rail">
         <Input
           value={query}
