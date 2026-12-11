@@ -7,12 +7,19 @@ jest.mock('@/lib/table-check-panel', () => ({
   ...jest.requireActual('@/lib/table-check-panel'),
   downloadTextFile: jest.fn(),
 }));
+jest.mock('@/lib/table-check-xlsx', () => ({
+  downloadCorrectedTablesXlsx: jest.fn(async () => true),
+}));
 
 import { flowJson } from '@/lib/flow-api';
 import { downloadTextFile } from '@/lib/table-check-panel';
+import { downloadCorrectedTablesXlsx } from '@/lib/table-check-xlsx';
 
 const mockedFlowJson = flowJson as jest.MockedFunction<typeof flowJson>;
 const mockedDownload = downloadTextFile as jest.MockedFunction<typeof downloadTextFile>;
+const mockedCorrectedXlsx = downloadCorrectedTablesXlsx as jest.MockedFunction<
+  typeof downloadCorrectedTablesXlsx
+>;
 
 function differs(stub: string, banner: string, theirs: number, ours: number) {
   return {
@@ -119,13 +126,14 @@ describe('TableCheckReportView', () => {
     ).toBe(true);
   });
 
-  it('downloads the corrected table and the check report', () => {
+  it('downloads the corrected table as Excel and the check report as CSV', async () => {
     render(<TableCheckReportView report={report} />);
     fireEvent.click(screen.getByRole('button', { name: 'Use corrected table' }));
-    expect(mockedDownload.mock.calls[0][0]).toMatch(/corrected\.csv$/);
-    expect(mockedDownload.mock.calls[0][1]).toContain('Low,34%,22%');
+    await waitFor(() => expect(mockedCorrectedXlsx).toHaveBeenCalled());
+    expect(mockedCorrectedXlsx.mock.calls[0][0]).toMatch(/corrected\.xlsx$/);
+    expect(mockedCorrectedXlsx.mock.calls[0][1]).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Download check report' }));
-    expect(mockedDownload.mock.calls[1][0]).toBe('client_deck-check-report.csv');
+    expect(mockedDownload.mock.calls[0][0]).toBe('client_deck-check-report.csv');
   });
 
   it('shows their table without the corrections, and the quoted numbers that do not hold up', () => {
