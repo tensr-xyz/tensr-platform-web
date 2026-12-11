@@ -4,8 +4,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
   InterviewGridsScreen,
+  cellStateLabel,
   citationsStayInSection,
   columnTypeLabel,
+  isWarnCellState,
   overviewPercentsMatchPanel,
   type CellPanel,
   type GridBreakdown,
@@ -550,5 +552,225 @@ describe('interview grids C45 section scope', () => {
         'Limited to section 2 · Choice drivers'
       );
     });
+  });
+});
+
+describe('interview grids C84 extras', () => {
+  beforeEach(() => {
+    flowJsonMock.mockReset();
+    flowFetchMock.mockReset();
+  });
+
+  it.each([
+    ['failed', 'Failed · Retry'],
+    ['not_computed', 'Not computed · Compute grid'],
+    ['undetermined', 'Undetermined'],
+  ])('cellStateLabel %#', (state, label) => {
+    expect(cellStateLabel(state)).toBe(label);
+    expect(isWarnCellState(state)).toBe(state === 'failed' || state === 'not_computed');
+  });
+
+  it('shows Compute grid, unfinished banner, open row panel, and cell states', async () => {
+    flowJsonMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const method = (init?.method || 'GET').toUpperCase();
+      if (url.endsWith('/interview-grids') && method === 'GET') {
+        return { grids: [{ id: 'g84', title: 'Concepts by age' }] };
+      }
+      if (url.endsWith('/interview-grids/g84') && method === 'GET') {
+        return {
+          view: {
+            id: 'g84',
+            title: 'Concepts by age',
+            unfinished_count: 2,
+            unfinished_ready: false,
+            columns: [
+              { id: 'yn', title: 'Prefers B', type: 'yes_no' },
+              {
+                id: 'cat',
+                title: 'Main objection',
+                type: 'category',
+                labels: [{ label: 'Price' }],
+              },
+            ],
+            rows: [
+              {
+                id: 'ov',
+                kind: 'overview',
+                label: 'Overview',
+                people_count: 2,
+                cells: [
+                  { column_id: 'yn', type: 'yes_no', display: '1 of 2' },
+                  {
+                    column_id: 'cat',
+                    type: 'category',
+                    display: 'Not computed · Compute grid',
+                    state: 'not_computed',
+                  },
+                ],
+              },
+              {
+                id: 'r1',
+                kind: 'participant',
+                label: 'UK04',
+                people_count: 1,
+                people: [{ id: 'uk04', label: 'UK04' }],
+                cells: [
+                  {
+                    column_id: 'yn',
+                    type: 'yes_no',
+                    display: 'Yes ✓ checked',
+                    state: 'ok',
+                    checked: true,
+                  },
+                  { column_id: 'cat', type: 'category', display: 'Price', state: 'ok' },
+                ],
+              },
+              {
+                id: 'r2',
+                kind: 'participant',
+                label: 'FR03',
+                people_count: 1,
+                people: [{ id: 'fr03', label: 'FR03' }],
+                cells: [
+                  {
+                    column_id: 'yn',
+                    type: 'yes_no',
+                    display: 'Undetermined',
+                    state: 'undetermined',
+                  },
+                  { column_id: 'cat', type: 'category', display: 'No label', state: 'no_label' },
+                ],
+              },
+            ],
+          },
+        };
+      }
+      if (url.endsWith('/chat') && method === 'GET') {
+        return { history: [], pending_action: null };
+      }
+      if (url.endsWith('/compute') && method === 'POST') {
+        return {
+          view: {
+            id: 'g84',
+            unfinished_count: 0,
+            unfinished_ready: true,
+            columns: [{ id: 'yn', title: 'Prefers B', type: 'yes_no' }],
+            rows: [
+              {
+                id: 'ov',
+                kind: 'overview',
+                label: 'Overview',
+                people_count: 2,
+                cells: [{ column_id: 'yn', display: '2 of 2' }],
+              },
+            ],
+          },
+          computed_ids: ['fr03'],
+        };
+      }
+      if (url.endsWith('/row-panel') && method === 'POST') {
+        return {
+          panel: {
+            title: 'UK04 · every question',
+            footnote:
+              'Answers are saved. Asking again gives the same answer, checked cells stay checked, and a new interview adds only its own row.',
+            questions: [
+              { column_id: 'yn', title: 'Prefers B', display: 'Yes ✓ checked' },
+              { column_id: 'cat', title: 'Main objection', display: 'Price' },
+            ],
+          },
+        };
+      }
+      return {};
+    });
+
+    render(<InterviewGridsScreen projectId="proj-c84" />);
+    await waitFor(() => {
+      expect(screen.getByTestId('interview-grids-unfinished')).toHaveTextContent('2 unfinished');
+    });
+    expect(screen.getByTestId('interview-grids-cell-undetermined')).toHaveTextContent(
+      'Undetermined'
+    );
+    expect(screen.getByTestId('interview-grids-compute')).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByTestId('interview-grids-open-row')[0]);
+    await waitFor(() => {
+      expect(screen.getByTestId('interview-grids-row-panel')).toHaveTextContent(
+        'UK04 · every question'
+      );
+      expect(screen.getByTestId('interview-grids-row-panel')).toHaveTextContent(
+        'Answers are saved'
+      );
+    });
+
+    fireEvent.click(screen.getByTestId('interview-grids-compute'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('interview-grids-unfinished')).not.toBeInTheDocument();
+    });
+  });
+
+  it('column menu can duplicate and paste labels', async () => {
+    const posts: string[] = [];
+    flowJsonMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const method = (init?.method || 'GET').toUpperCase();
+      if (method === 'POST') posts.push(url);
+      if (url.endsWith('/interview-grids') && method === 'GET') {
+        return { grids: [{ id: 'g84b', title: 'Labels grid' }] };
+      }
+      if (url.includes('/g84b') && method === 'GET' && !url.includes('/chat')) {
+        return {
+          view: {
+            id: 'g84b',
+            unfinished_count: 0,
+            columns: [
+              {
+                id: 'cat',
+                title: 'Main objection',
+                type: 'category',
+                labels: [{ label: 'Price' }],
+              },
+            ],
+            rows: [
+              {
+                id: 'ov',
+                kind: 'overview',
+                label: 'Overview',
+                people_count: 1,
+                cells: [{ column_id: 'cat', type: 'category', display: 'Price 1' }],
+              },
+            ],
+          },
+        };
+      }
+      if (url.endsWith('/chat') && method === 'GET') return { history: [] };
+      if (url.endsWith('/columns/op') || url.endsWith('/labels')) {
+        return {
+          view: {
+            id: 'g84b',
+            columns: [
+              {
+                id: 'cat',
+                title: 'Main objection',
+                type: 'category',
+                labels: [{ label: 'Price' }],
+              },
+              { id: 'cat2', title: 'Main objection (copy)', type: 'category' },
+            ],
+            rows: [],
+          },
+        };
+      }
+      return {};
+    });
+
+    render(<InterviewGridsScreen projectId="proj-c84b" />);
+    await waitFor(() => expect(screen.getByTestId('interview-grids-table')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('interview-grids-col-menu-cat'));
+    expect(screen.getByTestId('interview-grids-col-menu')).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('interview-grids-label-paste'), {
+      target: { value: 'Price\nTrust\nEffort' },
+    });
+    fireEvent.click(screen.getByTestId('interview-grids-paste-labels'));
+    await waitFor(() => expect(posts.some(u => u.endsWith('/labels'))).toBe(true));
   });
 });

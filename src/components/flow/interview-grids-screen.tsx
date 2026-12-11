@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { flowFetch, flowJson } from '@/lib/flow-api';
 import './interview-grids-screen.css';
+import './interview-grids-extras.css';
 
 export type GridListItem = {
   id: string;
@@ -21,6 +22,8 @@ export type GridCellView = {
   skipped?: boolean;
   n?: number;
   breakdown?: GridBreakdown[];
+  state?: string;
+  checked?: boolean;
 };
 
 export type GridRowView = {
@@ -29,6 +32,9 @@ export type GridRowView = {
   label?: string;
   people_count?: number;
   cells?: GridCellView[];
+  people?: { id: string; label: string }[];
+  row_state?: string;
+  banner?: string;
 };
 
 export type GridColumn = {
@@ -42,6 +48,8 @@ export type GridColumn = {
   scope_label?: string;
   section_number?: number;
   section_title?: string;
+  prompt?: string;
+  width?: number;
 };
 
 export type GridView = {
@@ -57,7 +65,50 @@ export type GridView = {
   display?: Record<string, boolean>;
   filter?: { column_id?: string; value?: string } | null;
   sort?: { column_id?: string; desc?: boolean } | null;
+  unfinished_count?: number;
+  unfinished_ready?: boolean;
 };
+
+export type RowPanel = {
+  participant_id?: string;
+  label?: string;
+  title?: string;
+  footnote?: string;
+  questions?: {
+    column_id: string;
+    title?: string;
+    display?: string;
+    state?: string;
+    checked?: boolean;
+  }[];
+};
+
+/** M3 cell-state label shown in the grid (matches API display strings). */
+export function cellStateLabel(state: string | undefined): string {
+  switch ((state || '').toLowerCase()) {
+    case 'failed':
+      return 'Failed · Retry';
+    case 'no_data':
+      return 'No data for this filter';
+    case 'undetermined':
+      return 'Undetermined';
+    case 'no_label':
+      return 'No label';
+    case 'skipped':
+      return 'Skipped';
+    case 'not_computed':
+      return 'Not computed · Compute grid';
+    case 'removed':
+      return 'Removed participant';
+    default:
+      return '';
+  }
+}
+
+export function isWarnCellState(state: string | undefined): boolean {
+  const s = (state || '').toLowerCase();
+  return s === 'failed' || s === 'removed' || s === 'not_computed';
+}
 
 export type CellPanel = {
   row_id?: string;
@@ -182,6 +233,10 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
   const [pendingAction, setPendingAction] = useState<GridChatPending | null>(null);
   const [chatDraft, setChatDraft] = useState('');
   const [chatBusy, setChatBusy] = useState(false);
+  const [rowPanel, setRowPanel] = useState<RowPanel | null>(null);
+  const [columnMenu, setColumnMenu] = useState<string | null>(null);
+  const [labelPaste, setLabelPaste] = useState('');
+  const [busyExtras, setBusyExtras] = useState(false);
 
   const loadList = () => {
     void flowJson<{ grids?: GridListItem[] }>(`/api/projects/${projectId}/interview-grids`)
@@ -349,6 +404,133 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
     URL.revokeObjectURL(url);
   };
 
+  const computeGrid = async () => {
+    if (!gridId || busyExtras) return;
+    setBusyExtras(true);
+    setError(null);
+    try {
+      const page = await flowJson<{ view?: GridView }>(
+        `/api/projects/${projectId}/interview-grids/${gridId}/compute`,
+        { method: 'POST', body: JSON.stringify({}) }
+      );
+      if (page.view) setView(page.view);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not compute grid');
+    } finally {
+      setBusyExtras(false);
+    }
+  };
+
+  const openRowPanel = async (participantId: string) => {
+    if (!gridId) return;
+    setError(null);
+    try {
+      const page = await flowJson<{ panel?: RowPanel }>(
+        `/api/projects/${projectId}/interview-grids/${gridId}/row-panel`,
+        { method: 'POST', body: JSON.stringify({ participant_id: participantId }) }
+      );
+      setRowPanel(page.panel || null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not open row');
+    }
+  };
+
+  const runColumnOp = async (op: string, columnId: string) => {
+    if (!gridId || busyExtras) return;
+    setBusyExtras(true);
+    setColumnMenu(null);
+    setError(null);
+    try {
+      const page = await flowJson<{ view?: GridView }>(
+        `/api/projects/${projectId}/interview-grids/${gridId}/columns/op`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            op,
+            column_id: columnId,
+            relative_to: columnId,
+          }),
+        }
+      );
+      if (page.view) setView(page.view);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not change column');
+    } finally {
+      setBusyExtras(false);
+    }
+  };
+
+  const buildFromBrief = async () => {
+    if (busyExtras) return;
+    setBusyExtras(true);
+    setError(null);
+    try {
+      const page = await flowJson<{ grid?: GridListItem; view?: GridView }>(
+        `/api/projects/${projectId}/interview-grids/build`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            source: 'brief',
+            title: 'Grid from brief',
+            brief_text: guideText,
+          }),
+        }
+      );
+      if (page.grid?.id) {
+        setGridId(page.grid.id);
+        setView(page.view || null);
+        loadList();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not build from brief');
+    } finally {
+      setBusyExtras(false);
+    }
+  };
+
+  const pasteColumnLabels = async (columnId: string) => {
+    if (!gridId || !labelPaste.trim() || busyExtras) return;
+    setBusyExtras(true);
+    setError(null);
+    try {
+      const page = await flowJson<{ view?: GridView }>(
+        `/api/projects/${projectId}/interview-grids/${gridId}/labels`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ column_id: columnId, paste_text: labelPaste }),
+        }
+      );
+      if (page.view) setView(page.view);
+      setLabelPaste('');
+      setColumnMenu(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not paste labels');
+    } finally {
+      setBusyExtras(false);
+    }
+  };
+
+  const suggestColumnLabels = async (columnId: string) => {
+    if (!gridId || busyExtras) return;
+    setBusyExtras(true);
+    setError(null);
+    try {
+      const page = await flowJson<{ view?: GridView }>(
+        `/api/projects/${projectId}/interview-grids/${gridId}/labels`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ column_id: columnId, suggest: true }),
+        }
+      );
+      if (page.view) setView(page.view);
+      setColumnMenu(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not suggest labels');
+    } finally {
+      setBusyExtras(false);
+    }
+  };
+
   const guideHint = useMemo(() => {
     const suggested = view?.guide_columns?.suggested_count ?? 0;
     const exact = view?.guide_columns?.word_for_word_count ?? 0;
@@ -444,6 +626,24 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
               </button>
               <button
                 type="button"
+                className="interview-grids-chip interview-grids-chip-accent"
+                data-testid="interview-grids-compute"
+                disabled={busyExtras}
+                onClick={() => void computeGrid()}
+              >
+                Compute grid
+              </button>
+              <button
+                type="button"
+                className="interview-grids-chip"
+                data-testid="interview-grids-build-brief"
+                disabled={busyExtras}
+                onClick={() => void buildFromBrief()}
+              >
+                From brief
+              </button>
+              <button
+                type="button"
                 className="interview-grids-chip"
                 onClick={() => void exportFile('xlsx')}
               >
@@ -457,6 +657,12 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                 Copy slides
               </button>
             </div>
+            {typeof view?.unfinished_count === 'number' && view.unfinished_count > 0 ? (
+              <div className="interview-grids-unfinished" data-testid="interview-grids-unfinished">
+                {view.unfinished_count} unfinished cell
+                {view.unfinished_count === 1 ? '' : 's'} — chat won&apos;t answer until computed
+              </div>
+            ) : null}
             {showDisplay && view ? (
               <div className="interview-grids-display" data-testid="interview-grids-display">
                 {(
@@ -493,6 +699,9 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                       key={column.id}
                       className="interview-grids-cell interview-grids-cell-col"
                       data-wide={column.type === 'category' || undefined}
+                      style={
+                        column.width ? { minWidth: column.width, width: column.width } : undefined
+                      }
                     >
                       <div className="interview-grids-value">{column.title}</div>
                       <div className="interview-grids-muted">{columnTypeLabel(column)}</div>
@@ -504,6 +713,67 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                           {column.scope_label}
                         </div>
                       ) : null}
+                      <button
+                        type="button"
+                        className="interview-grids-col-menu-btn"
+                        data-testid={`interview-grids-col-menu-${column.id}`}
+                        onClick={() =>
+                          setColumnMenu(open => (open === column.id ? null : column.id))
+                        }
+                      >
+                        ⋯ duplicate · insert left/right
+                      </button>
+                      {columnMenu === column.id ? (
+                        <div
+                          className="interview-grids-col-menu"
+                          data-testid="interview-grids-col-menu"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => void runColumnOp('duplicate', column.id)}
+                          >
+                            Duplicate
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void runColumnOp('insert_left', column.id)}
+                          >
+                            Insert left
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void runColumnOp('insert_right', column.id)}
+                          >
+                            Insert right
+                          </button>
+                          {column.type === 'category' ? (
+                            <>
+                              <button
+                                type="button"
+                                data-testid="interview-grids-suggest-labels"
+                                onClick={() => void suggestColumnLabels(column.id)}
+                              >
+                                Suggest labels
+                              </button>
+                              <textarea
+                                className="interview-grids-label-paste"
+                                aria-label="Paste many labels"
+                                placeholder="Paste many labels…"
+                                value={labelPaste}
+                                onChange={event => setLabelPaste(event.target.value)}
+                                data-testid="interview-grids-label-paste"
+                              />
+                              <button
+                                type="button"
+                                data-testid="interview-grids-paste-labels"
+                                onClick={() => void pasteColumnLabels(column.id)}
+                              >
+                                Paste labels
+                              </button>
+                            </>
+                          ) : null}
+                        </div>
+                      ) : null}
                     </div>
                   ))}
                 </div>
@@ -512,6 +782,7 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                     key={row.id}
                     className="interview-grids-row"
                     data-kind={row.kind}
+                    data-row-state={row.row_state || undefined}
                     data-selected={selected?.rowId === row.id || undefined}
                     data-testid={row.kind === 'overview' ? 'interview-grids-overview' : undefined}
                   >
@@ -524,56 +795,94 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                         }
                       >
                         {row.label}
+                        {row.kind === 'participant' && row.people?.[0]?.id ? (
+                          <>
+                            {' '}
+                            <button
+                              type="button"
+                              className="interview-grids-open-row"
+                              data-testid="interview-grids-open-row"
+                              onClick={() => void openRowPanel(row.people![0].id)}
+                            >
+                              open row
+                            </button>
+                          </>
+                        ) : null}
                       </div>
                       <div className="interview-grids-muted">
                         {row.kind === 'custom' ? 'Custom row · ' : ''}
                         {row.people_count ?? 0} people
                       </div>
                     </div>
-                    {(row.cells || []).map(cell => {
-                      const active =
-                        selected?.rowId === row.id && selected?.columnId === cell.column_id;
-                      return (
-                        <button
-                          type="button"
-                          key={cell.column_id}
-                          className="interview-grids-cell interview-grids-cell-col"
-                          data-wide={
-                            (view.columns || []).find(c => c.id === cell.column_id)?.type ===
-                              'category' || undefined
-                          }
-                          data-selected={active || undefined}
-                          data-testid={
-                            row.kind === 'overview' && cell.type === 'category'
-                              ? 'interview-grids-overview-category'
-                              : undefined
-                          }
-                          onClick={() => openCell(row.id, cell.column_id)}
-                        >
-                          {cell.type === 'category' &&
-                          row.kind === 'overview' &&
-                          cell.breakdown?.length ? (
-                            <>
-                              <div className="interview-grids-bars" aria-hidden>
-                                {cell.breakdown.map((part, index) => (
-                                  <span
-                                    key={part.label}
-                                    className="interview-grids-bar"
-                                    style={{
-                                      width: `${Math.max(part.percent, 0)}%`,
-                                      background: BAR_COLORS[index % BAR_COLORS.length],
-                                    }}
-                                  />
-                                ))}
+                    {row.row_state === 'removed' ? (
+                      <div
+                        className="interview-grids-removed-banner"
+                        data-testid="interview-grids-removed"
+                      >
+                        {row.banner ||
+                          'This participant was re-transcribed, so this row can’t compute.'}
+                      </div>
+                    ) : (
+                      (row.cells || []).map(cell => {
+                        const active =
+                          selected?.rowId === row.id && selected?.columnId === cell.column_id;
+                        return (
+                          <button
+                            type="button"
+                            key={cell.column_id}
+                            className="interview-grids-cell interview-grids-cell-col"
+                            data-wide={
+                              (view.columns || []).find(c => c.id === cell.column_id)?.type ===
+                                'category' || undefined
+                            }
+                            data-selected={active || undefined}
+                            data-state={cell.state || undefined}
+                            data-checked={cell.checked || undefined}
+                            data-warn={isWarnCellState(cell.state) || undefined}
+                            data-testid={
+                              row.kind === 'overview' && cell.type === 'category'
+                                ? 'interview-grids-overview-category'
+                                : cell.state
+                                  ? `interview-grids-cell-${cell.state}`
+                                  : undefined
+                            }
+                            onClick={() => openCell(row.id, cell.column_id)}
+                          >
+                            {cell.type === 'category' &&
+                            row.kind === 'overview' &&
+                            cell.breakdown?.length ? (
+                              <>
+                                <div className="interview-grids-bars" aria-hidden>
+                                  {cell.breakdown.map((part, index) => (
+                                    <span
+                                      key={part.label}
+                                      className="interview-grids-bar"
+                                      style={{
+                                        width: `${Math.max(part.percent, 0)}%`,
+                                        background: BAR_COLORS[index % BAR_COLORS.length],
+                                      }}
+                                    />
+                                  ))}
+                                </div>
+                                <div className="interview-grids-muted">{cell.display}</div>
+                              </>
+                            ) : (
+                              <div
+                                className={
+                                  isWarnCellState(cell.state)
+                                    ? 'interview-grids-value interview-grids-value-warn'
+                                    : cell.state && cell.state !== 'ok'
+                                      ? 'interview-grids-value interview-grids-value-muted'
+                                      : 'interview-grids-value'
+                                }
+                              >
+                                {cell.display || cellStateLabel(cell.state) || '—'}
                               </div>
-                              <div className="interview-grids-muted">{cell.display}</div>
-                            </>
-                          ) : (
-                            <div className="interview-grids-value">{cell.display || '—'}</div>
-                          )}
-                        </button>
-                      );
-                    })}
+                            )}
+                          </button>
+                        );
+                      })
+                    )}
                   </div>
                 ))}
               </div>
@@ -619,6 +928,19 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                       : 'Select a Category cell to see the people behind each label.'}{' '}
                     ← ↑ → ↓ to move between cells.
                   </div>
+                </div>
+              ) : null}
+
+              {rowPanel ? (
+                <div className="interview-grids-row-panel" data-testid="interview-grids-row-panel">
+                  <div className="interview-grids-strong">{rowPanel.title}</div>
+                  {(rowPanel.questions || []).map(q => (
+                    <div key={q.column_id} className="interview-grids-row-panel-q">
+                      <span className="interview-grids-muted">{q.title}</span>
+                      <span>{q.display || '—'}</span>
+                    </div>
+                  ))}
+                  <p className="interview-grids-muted">{rowPanel.footnote}</p>
                 </div>
               ) : null}
             </>
