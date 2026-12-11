@@ -21,13 +21,20 @@ import { flowJson } from '@/lib/flow-api';
 
 import './report-template-gallery.css';
 
+export type ReportTemplateGroup = {
+  name: string;
+  label: string;
+  kind?: string;
+  filter?: Record<string, unknown>;
+};
+
 export type ReportTemplateRow = {
   id: string;
   name: string;
   description: string;
   available: boolean;
   reason: string;
-  audiences?: { name: string; label: string }[];
+  audiences?: ReportTemplateGroup[];
   min_groups?: number;
   max_groups?: number;
 };
@@ -117,6 +124,11 @@ export function ReportTemplateGallery({
     setError('');
     try {
       if (picked.id === 'audience_profile') {
+        const group = audiences.find(row => row.name === audienceName);
+        const body =
+          group?.filter && Object.keys(group.filter).length
+            ? { filter: group.filter, filter_label: group.label || group.name }
+            : { audience: audienceName };
         const built = await flowJson<{
           pages_added?: number;
           section?: string;
@@ -124,7 +136,7 @@ export function ReportTemplateGallery({
         }>(`/datasets/${datasetId}/report/templates/audience-profile`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ audience: audienceName }),
+          body: JSON.stringify(body),
         });
         onBuilt?.({
           template: 'audience_profile',
@@ -133,6 +145,13 @@ export function ReportTemplateGallery({
           document: built.document,
         });
       } else {
+        const groups = groupNames.map(name => {
+          const row = audiences.find(item => item.name === name);
+          if (row?.filter && Object.keys(row.filter).length) {
+            return { name: row.name, label: row.label || row.name, filter: row.filter };
+          }
+          return name;
+        });
         const built = await flowJson<{
           pages_added?: number;
           section?: string;
@@ -140,7 +159,7 @@ export function ReportTemplateGallery({
         }>(`/datasets/${datasetId}/report/templates/comparison`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ audiences: groupNames }),
+          body: JSON.stringify({ audiences: groups }),
         });
         onBuilt?.({
           template: 'comparison',
@@ -176,8 +195,8 @@ export function ReportTemplateGallery({
         <DialogHeader>
           <DialogTitle>New from template</DialogTitle>
           <DialogDescription id="report-template-gallery-desc">
-            Build report pages from a saved audience or filter. Templates this file cannot support
-            stay visible with the reason.
+            Build report pages from a saved audience, segment or filter. Templates this file cannot
+            support stay visible with the reason.
           </DialogDescription>
         </DialogHeader>
 
