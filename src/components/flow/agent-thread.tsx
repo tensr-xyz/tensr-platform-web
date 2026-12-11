@@ -55,6 +55,7 @@ import {
 } from '@/components/flow/chat-live-run';
 import { answerIsNotInData, stripNotInDataLead } from '@/components/flow/asker-answer';
 import { AskerAnswerActions } from '@/components/flow/asker-answer-actions';
+import { clarificationOffersAskerModeSwitch } from '@/components/flow/asker-mode-switch';
 import { FlowComposer, readChatAttachments } from '@/components/flow/chat-composer';
 import { AnalysisResult } from '@/components/flow/analysis-result';
 import {
@@ -2300,13 +2301,8 @@ export function AgentThreadColumn({
         ) : null}
         {thread.clarificationOptions.length &&
         thread.status !== 'Thinking…' &&
-        // TEN-205 C3: Can ask never sees Plan/Agent mode-switch chips.
-        !(
-          asker &&
-          thread.clarificationOptions.some(option =>
-            /switch to (?:plan|agent) mode|proceed in (?:plan|agent) mode/i.test(option)
-          )
-        ) ? (
+        // TEN-205 C3: Can ask never sees Plan/Agent mode-switch chips (incl. Plan/Agent).
+        !(asker && clarificationOffersAskerModeSwitch(thread.clarificationOptions)) ? (
           <div className="chat-clarify-options" role="group" aria-label="Answer options">
             {thread.clarificationOptions.map(option => (
               <Button

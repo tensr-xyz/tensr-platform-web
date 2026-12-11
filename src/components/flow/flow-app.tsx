@@ -24,6 +24,7 @@ import {
   sortSessionsByRecency,
 } from '@/components/flow/chat-sessions';
 import { ChatRowLabel } from '@/components/flow/chat-check-note';
+import { AskerEmptyLanding } from '@/components/flow/asker-empty-landing';
 import { AskerRail } from '@/components/flow/asker-rail';
 import {
   MarketDecksPanel,
@@ -3151,6 +3152,17 @@ function EmptyChat({
             ))}
           </div>
         </div>
+      ) : asker ? (
+        <AskerEmptyLanding
+          question={question}
+          setQuestion={setQuestion}
+          send={send}
+          columns={columns}
+          attachments={attachments}
+          onAttach={onAttach}
+          onRemoveAttachment={onRemoveAttachment}
+          attachError={attachError}
+        />
       ) : (
         <div className="chat-hero">
           <div className="chat-hero-copy">
@@ -3161,7 +3173,7 @@ function EmptyChat({
             <h1>What do you want to find out?</h1>
             <p>{chatLead(file)}</p>
           </div>
-          {file && !asker ? (
+          {file ? (
             <div className="chat-starters">
               {chatStarters(file).map((starter, index) => (
                 <Button
@@ -3184,7 +3196,7 @@ function EmptyChat({
                 </Button>
               ))}
             </div>
-          ) : asker ? null : (
+          ) : (
             <Link className="flow-btn" href={sourcesHref}>
               Open sources
             </Link>
@@ -3196,41 +3208,35 @@ function EmptyChat({
               onChange={setQuestion}
               onSend={send}
               placeholder={
-                asker
-                  ? 'Ask about reach, profile or how titles compare…'
-                  : file
-                    ? `Ask about ${name}, or describe what you need. Type @ to point at a column.`
-                    : 'Add a file on Sources, then ask about it.'
+                file
+                  ? `Ask about ${name}, or describe what you need. Type @ to point at a column.`
+                  : 'Add a file on Sources, then ask about it.'
               }
-              mode={asker ? 'ask' : mode}
+              mode={mode}
               onMode={setMode}
-              showModes={!asker}
+              showModes
               columns={columns}
               attachments={attachments}
               onAttach={onAttach}
               onRemoveAttachment={onRemoveAttachment}
               attachError={attachError}
-              sentWith={asker ? [] : recipeSentLabels(recipes, recipePick)}
+              sentWith={recipeSentLabels(recipes, recipePick)}
               recipePicker={
-                asker
-                  ? null
-                  : onRecipePick
-                    ? {
-                        recipes: composerRecipeOptions(recipes, starters),
-                        selectedId: recipePick ?? null,
-                        onChange: onRecipePick,
-                      }
-                    : null
+                onRecipePick
+                  ? {
+                      recipes: composerRecipeOptions(recipes, starters),
+                      selectedId: recipePick ?? null,
+                      onChange: onRecipePick,
+                    }
+                  : null
               }
             />
-            {asker ? null : (
-              <div className="chat-sources">
-                <span>Can also read</span>
-                <Badge tone="soon">Another project · coming soon</Badge>
-                <Badge tone="soon">The web · coming soon</Badge>
-                <Link href={sourcesHref}>+ Add source</Link>
-              </div>
-            )}
+            <div className="chat-sources">
+              <span>Can also read</span>
+              <Badge tone="soon">Another project · coming soon</Badge>
+              <Badge tone="soon">The web · coming soon</Badge>
+              <Link href={sourcesHref}>+ Add source</Link>
+            </div>
           </div>
         </div>
       )}
