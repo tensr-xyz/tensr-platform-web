@@ -3843,3 +3843,70 @@ describe('TEN-149 From lists tables on other pages', () => {
     expect(created!.frame.y).toBeGreaterThan(title!.frame.y + 0.1);
   });
 });
+
+describe('Cmd/Ctrl-click follows in-report page links (TEN-143 C7)', () => {
+  // Failed before the fix: Hyperlink → Page in this report saved the page: href,
+  // but nothing on the canvas followed it (QA 9 Dec).
+  it.each([
+    { label: 'See evidence', targetTitle: 'Evidence' },
+    { label: 'Open appendix', targetTitle: 'Appendix' },
+    { label: 'Methods notes', targetTitle: 'Methods' },
+  ])('jumps to $targetTitle from "$label"', async ({ label, targetTitle }) => {
+    mockedFlowJson.mockImplementation(async (path, init) => {
+      if (String(path).includes('/report/document') && (!init?.method || init.method === 'GET')) {
+        return {
+          ok: true,
+          has_document: true,
+          document: {
+            pages: [
+              {
+                id: 'page-start',
+                title: 'Start',
+                layout_id: 'title_and_content',
+                objects: [
+                  {
+                    id: 'link-box',
+                    kind: 'text',
+                    frame: { x: 0.1, y: 0.2, w: 0.6, h: 0.15 },
+                    text: label,
+                    runs: [{ text: label, href: 'page:page-target' }],
+                    text_style: { font_size_pt: 18, underline: true },
+                    z_index: 1,
+                  },
+                ],
+              },
+              {
+                id: 'page-target',
+                title: targetTitle,
+                layout_id: 'title_only',
+                objects: [
+                  {
+                    id: 'target-title',
+                    kind: 'text',
+                    slot_id: 'title',
+                    frame: { x: 0.1, y: 0.1, w: 0.7, h: 0.12 },
+                    text: targetTitle,
+                    text_style: { font_size_pt: 28, bold: true },
+                    z_index: 1,
+                  },
+                ],
+              },
+            ],
+            default_labels: { net: 'NET', total: 'Total' },
+          },
+        };
+      }
+      return defaultFlowJson(path, init);
+    });
+    renderEditor(<ReportEditor datasetId="ds-page-link" pins={[]} />);
+    const linked = await screen.findByText(label);
+    expect(screen.getByLabelText('Page 1: Start').getAttribute('data-active')).toBe('true');
+    fireEvent.click(linked.closest('[data-kind="text"]') || linked, { metaKey: true });
+    await waitFor(() => {
+      expect(screen.getByLabelText(`Page 2: ${targetTitle}`).getAttribute('data-active')).toBe(
+        'true'
+      );
+    });
+    expect(screen.getByLabelText(targetTitle) || screen.getByText(targetTitle)).toBeTruthy();
+  });
+});
