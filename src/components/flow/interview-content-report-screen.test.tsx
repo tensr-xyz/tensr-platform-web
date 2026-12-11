@@ -273,3 +273,58 @@ describe('interview content report C44', () => {
     });
   });
 });
+
+describe('interview content report C45 section scope', () => {
+  beforeEach(() => {
+    flowJsonMock.mockReset();
+    flowFetchMock.mockReset();
+  });
+
+  it('shows the section scope line and keeps quotes on that page', async () => {
+    flowJsonMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/interview-content-report') && !init) {
+        return { reports: [{ id: 'r1', title: 'Content analysis', question_count: 3 }] };
+      }
+      if (url.includes('/interview-content-report/r1')) {
+        const params = new URL(url, 'http://local').searchParams;
+        const questionId = params.get('question_id') || 'q-2-choice';
+        const tab = (params.get('tab') as 'overview' | 'quotes') || 'overview';
+        const page = pageFor(questionId, tab);
+        page.quotes = (page.quotes || []).map(quote => ({
+          ...quote,
+          section_id: 'q-2-choice',
+          section_number: 2,
+        }));
+        return {
+          view: {
+            id: 'r1',
+            title: 'Content analysis',
+            questions: QUESTIONS,
+            question_count: 3,
+            interview_count: 5,
+            page,
+          },
+        };
+      }
+      return {};
+    });
+
+    render(<InterviewContentReportScreen projectId="proj-c45" guideText="## 2 Choice\n?" />);
+    await waitFor(() => {
+      expect(screen.getByTestId('interview-content-report-nav')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('interview-content-report-q-2'));
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Only the parts of each interview where this was discussed/)
+      ).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('interview-content-report-tab-quotes'));
+    await waitFor(() => {
+      expect(screen.getByTestId('interview-content-report-quotes-tab')).toHaveTextContent(
+        'The wait puts me off.'
+      );
+    });
+    expect(screen.queryByText(/Morning leak/i)).not.toBeInTheDocument();
+  });
+});

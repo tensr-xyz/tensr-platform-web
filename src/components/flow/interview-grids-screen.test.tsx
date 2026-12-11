@@ -4,6 +4,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
   InterviewGridsScreen,
+  citationsStayInSection,
   columnTypeLabel,
   overviewPercentsMatchPanel,
   type CellPanel,
@@ -399,6 +400,155 @@ describe('interview grids C43 chat', () => {
     await waitFor(() => expect(posts).toContain(wording));
     await waitFor(() => {
       expect(screen.getByTestId('interview-grids-chat-history')).toHaveTextContent('[3 people]');
+    });
+  });
+});
+
+describe('interview grids C45 section scope', () => {
+  beforeEach(() => {
+    flowJsonMock.mockReset();
+    flowFetchMock.mockReset();
+  });
+
+  it('labels scoped columns with the section scope line', () => {
+    expect(
+      columnTypeLabel({
+        id: 'q',
+        type: 'quotes_only',
+        section_filter: '2',
+        scope_label: 'Limited to section 2 · Choice drivers',
+      })
+    ).toContain('Limited to section 2');
+    expect(
+      columnTypeLabel({
+        id: 'syn',
+        type: 'synthesis',
+        scope_label: 'Limited to section 1 · Warm-up',
+      })
+    ).toContain('Warm-up');
+  });
+
+  it.each([
+    [
+      [
+        { passage_id: 'a', section_id: 'q-2', text: 'In scope A' },
+        { passage_id: 'b', section_id: 'q-2', text: 'In scope B' },
+      ],
+      'q-2',
+      true,
+    ],
+    [
+      [
+        { passage_id: 'a', section_id: 'q-2', text: 'In scope' },
+        { passage_id: 'x', section_id: 'q-1', text: 'Foreign' },
+      ],
+      'q-2',
+      false,
+    ],
+    [[{ people_count: 3 }], 'q-2', false],
+  ])('citationsStayInSection %#', (citations, sectionId, expected) => {
+    expect(citationsStayInSection(citations, sectionId)).toBe(expected);
+  });
+
+  it('shows column scope and chat scope when the answer is section-limited', async () => {
+    flowJsonMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const method = (init?.method || 'GET').toUpperCase();
+      if (url.endsWith('/interview-grids') && method === 'GET') {
+        return { grids: [{ id: 'g1', title: 'Scoped grid' }] };
+      }
+      if (url.endsWith('/interview-grids/g1') && method === 'GET') {
+        return {
+          view: {
+            id: 'g1',
+            columns: [
+              {
+                id: 'quotes',
+                title: 'Best quote',
+                type: 'quotes_only',
+                section_filter: '2',
+                scope_label: 'Limited to section 2 · Choice drivers',
+              },
+            ],
+            rows: [
+              {
+                id: 'ov',
+                kind: 'overview',
+                label: 'Overview',
+                people_count: 2,
+                cells: [
+                  {
+                    column_id: 'quotes',
+                    type: 'quotes_only',
+                    display: '2 quotes · section 2 only',
+                    n: 2,
+                    scope_label: 'Limited to section 2 · Choice drivers',
+                    citations: [
+                      {
+                        passage_id: 'p1',
+                        section_id: 'q-2-choice',
+                        section_number: 2,
+                        text: 'Pick for quiet',
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        };
+      }
+      if (url.endsWith('/chat') && method === 'GET') {
+        return { history: [], pending_action: null };
+      }
+      if (url.includes('/chat') && method === 'POST') {
+        return {
+          kind: 'answer',
+          reply: 'Limited to section 2 · Choice drivers. 2 passage(s) from Alex, Blair.',
+          scope_label: 'Limited to section 2 · Choice drivers',
+          history: [
+            { id: 'u', role: 'user', content: 'What did people say in section 2?' },
+            {
+              id: 'a',
+              role: 'assistant',
+              content: 'Limited to section 2 · Choice drivers. 2 passage(s) from Alex, Blair.',
+              scope_label: 'Limited to section 2 · Choice drivers',
+              citations: [
+                {
+                  passage_id: 'p1',
+                  section_id: 'q-2-choice',
+                  section_number: 2,
+                  text: 'Pick for quiet',
+                },
+              ],
+            },
+          ],
+          citations: [
+            {
+              passage_id: 'p1',
+              section_id: 'q-2-choice',
+              section_number: 2,
+              text: 'Pick for quiet',
+            },
+          ],
+        };
+      }
+      return {};
+    });
+
+    render(<InterviewGridsScreen projectId="proj-c45" />);
+    await waitFor(() => {
+      expect(screen.getByTestId('interview-grids-column-scope')).toHaveTextContent(
+        'Limited to section 2'
+      );
+    });
+    fireEvent.change(screen.getByTestId('interview-grids-chat-input'), {
+      target: { value: 'What did people say in section 2?' },
+    });
+    fireEvent.click(screen.getByTestId('interview-grids-chat-send'));
+    await waitFor(() => {
+      expect(screen.getByTestId('interview-grids-chat-scope')).toHaveTextContent(
+        'Limited to section 2 · Choice drivers'
+      );
     });
   });
 });

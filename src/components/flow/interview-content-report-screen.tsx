@@ -39,6 +39,9 @@ export type ReportQuote = {
   sub_theme?: string | null;
   checked?: boolean;
   timestamp?: string | null;
+  passage_id?: string | null;
+  section_id?: string | null;
+  section_number?: number | null;
 };
 
 export type ReportPage = {

@@ -239,6 +239,13 @@
   color: #000;
 }
 
+.interview-grids-chat-scope {
+  margin-bottom: 4px;
+  color: var(--color-muted, #6a6b66);
+  font-size: 12px;
+  line-height: 16px;
+}
+
 .interview-grids-chat-propose {
   display: flex;
   flex-direction: column;

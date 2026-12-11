@@ -39,6 +39,9 @@ export type GridColumn = {
   labels?: { label?: string; criteria?: string }[];
   skip_overview?: boolean;
   section_filter?: string;
+  scope_label?: string;
+  section_number?: number;
+  section_title?: string;
 };
 
 export type GridView = {
@@ -88,7 +91,16 @@ export type GridChatMessage = {
   content?: string;
   kind?: string;
   pending_action?: GridChatPending;
-  citations?: { people_count?: number; column_title?: string; row_label?: string }[];
+  scope_label?: string;
+  citations?: {
+    people_count?: number;
+    column_title?: string;
+    row_label?: string;
+    passage_id?: string;
+    section_id?: string;
+    section_number?: number;
+    text?: string;
+  }[];
 };
 
 export type GridChatResponse = {
@@ -98,6 +110,7 @@ export type GridChatResponse = {
   history?: GridChatMessage[];
   view?: GridView;
   citations?: GridChatMessage['citations'];
+  scope_label?: string;
   applied?: boolean;
 };
 
@@ -105,19 +118,32 @@ const BAR_COLORS = ['#2F8A6B', '#7FB8A2', '#C9C9C2', '#A8C5B8', '#8A8A82'];
 
 export function columnTypeLabel(column: GridColumn): string {
   const type = column.type || 'synthesis';
+  const sectionBit =
+    column.scope_label || (column.section_filter ? `section ${column.section_filter} only` : '');
   if (type === 'category') {
     const count = (column.labels || []).length;
     const one = column.one_label_only ? 'one label' : 'multi';
-    return `Category · ${one}${count ? ` · ${count} labels with criteria` : ''}`;
+    const base = `Category · ${one}${count ? ` · ${count} labels with criteria` : ''}`;
+    return sectionBit ? `${base} · ${sectionBit}` : base;
   }
-  if (type === 'yes_no') return 'Yes / No';
-  if (type === 'number') return 'Number';
+  if (type === 'yes_no') return sectionBit ? `Yes / No · ${sectionBit}` : 'Yes / No';
+  if (type === 'number') return sectionBit ? `Number · ${sectionBit}` : 'Number';
   if (type === 'quotes_only') {
-    return column.section_filter
-      ? `Quotes only · section ${column.section_filter} only`
-      : 'Quotes only';
+    return sectionBit ? `Quotes only · ${sectionBit}` : 'Quotes only';
   }
-  return 'Synthesis';
+  return sectionBit ? `Synthesis · ${sectionBit}` : 'Synthesis';
+}
+
+/** True when every passage citation stays inside the declared section scope. */
+export function citationsStayInSection(
+  citations: GridChatMessage['citations'] | undefined,
+  sectionId: string | undefined
+): boolean {
+  if (!sectionId) return true;
+  const rows = citations || [];
+  const passageRows = rows.filter(row => row.passage_id || row.section_id);
+  if (!passageRows.length) return false;
+  return passageRows.every(row => row.section_id === sectionId);
 }
 
 export function overviewPercentsMatchPanel(
@@ -470,6 +496,14 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                     >
                       <div className="interview-grids-value">{column.title}</div>
                       <div className="interview-grids-muted">{columnTypeLabel(column)}</div>
+                      {column.scope_label ? (
+                        <div
+                          className="interview-grids-muted"
+                          data-testid="interview-grids-column-scope"
+                        >
+                          {column.scope_label}
+                        </div>
+                      ) : null}
                     </div>
                   ))}
                 </div>
@@ -619,6 +653,14 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                   }
                   data-role={msg.role}
                 >
+                  {msg.scope_label ? (
+                    <div
+                      className="interview-grids-chat-scope"
+                      data-testid="interview-grids-chat-scope"
+                    >
+                      {msg.scope_label}
+                    </div>
+                  ) : null}
                   {msg.content}
                 </div>
               ))
