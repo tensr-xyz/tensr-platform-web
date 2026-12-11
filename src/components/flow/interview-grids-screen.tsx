@@ -1,6 +1,11 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { ChoiceSelect } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import { flowFetch, flowJson } from '@/lib/flow-api';
 import './interview-grids-screen.css';
 import './interview-grids-extras.css';
@@ -560,14 +565,14 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
       <section className="interview-grids" data-testid="interview-grids">
         <div className="interview-grids-empty">
           <p>No grids yet. Build one from the discussion guide or add columns by hand.</p>
-          <button
+          <Button
             type="button"
             className="interview-grids-chip-accent interview-grids-chip"
             onClick={() => void createGrid()}
             disabled={creating}
           >
             {creating ? 'Creating…' : 'New grid'}
-          </button>
+          </Button>
           {error ? <p>{error}</p> : null}
         </div>
       </section>
@@ -580,26 +585,26 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
         <div className="interview-grids-main">
           <div className="interview-grids-toolbar interview-grids-toolbar-wrap">
             <span className="interview-grids-crumb">Grids /</span>
-            <select
-              className="interview-grids-title"
-              aria-label="Grid"
-              value={gridId}
-              onChange={event => setGridId(event.target.value)}
-              data-testid="interview-grids-picker"
-            >
-              {grids.map(grid => (
-                <option key={grid.id} value={grid.id}>
-                  {grid.title || 'Untitled grid'}
-                </option>
-              ))}
-            </select>
-            <button
+            <span data-testid="interview-grids-picker">
+              <ChoiceSelect
+                className="interview-grids-title"
+                aria-label="Grid"
+                value={gridId}
+                onValueChange={setGridId}
+                options={grids.map(grid => ({
+                  value: grid.id,
+                  label: grid.title || 'Untitled grid',
+                }))}
+                noun="grid"
+              />
+            </span>
+            <Button
               type="button"
               className="interview-grids-chip"
               onClick={() => void createGrid()}
             >
               New
-            </button>
+            </Button>
             <div className="interview-grids-spacer" />
             <div className="interview-grids-tools">
               {view?.sort?.column_id ? (
@@ -608,23 +613,23 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                 </span>
               ) : null}
               {view?.filter?.column_id ? (
-                <button
+                <Button
                   type="button"
                   className="interview-grids-chip"
                   onClick={() => void clearFilter()}
                 >
                   Filter: {view.filter.column_id} = {view.filter.value} ×
-                </button>
+                </Button>
               ) : null}
-              <button
+              <Button
                 type="button"
                 className="interview-grids-chip"
                 data-active={showDisplay}
                 onClick={() => setShowDisplay(open => !open)}
               >
                 Display
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 className="interview-grids-chip interview-grids-chip-accent"
                 data-testid="interview-grids-compute"
@@ -632,8 +637,8 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                 onClick={() => void computeGrid()}
               >
                 Compute grid
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 className="interview-grids-chip"
                 data-testid="interview-grids-build-brief"
@@ -641,21 +646,21 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                 onClick={() => void buildFromBrief()}
               >
                 From brief
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 className="interview-grids-chip"
                 onClick={() => void exportFile('xlsx')}
               >
                 Copy Excel
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 className="interview-grids-chip"
                 onClick={() => void exportFile('pptx')}
               >
                 Copy slides
-              </button>
+              </Button>
             </div>
             {typeof view?.unfinished_count === 'number' && view.unfinished_count > 0 ? (
               <div className="interview-grids-unfinished" data-testid="interview-grids-unfinished">
@@ -675,10 +680,10 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                   ] as const
                 ).map(([key, label]) => (
                   <label key={key}>
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={Boolean(view.display?.[key] ?? true)}
-                      onChange={event => void patchDisplay(key, event.target.checked)}
+                      onCheckedChange={checked => void patchDisplay(key, checked === true)}
+                      aria-label={label}
                     />
                     {label}
                   </label>
@@ -713,7 +718,7 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                           {column.scope_label}
                         </div>
                       ) : null}
-                      <button
+                      <Button
                         type="button"
                         className="interview-grids-col-menu-btn"
                         data-testid={`interview-grids-col-menu-${column.id}`}
@@ -722,40 +727,40 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                         }
                       >
                         ⋯ duplicate · insert left/right
-                      </button>
+                      </Button>
                       {columnMenu === column.id ? (
                         <div
                           className="interview-grids-col-menu"
                           data-testid="interview-grids-col-menu"
                         >
-                          <button
+                          <Button
                             type="button"
                             onClick={() => void runColumnOp('duplicate', column.id)}
                           >
                             Duplicate
-                          </button>
-                          <button
+                          </Button>
+                          <Button
                             type="button"
                             onClick={() => void runColumnOp('insert_left', column.id)}
                           >
                             Insert left
-                          </button>
-                          <button
+                          </Button>
+                          <Button
                             type="button"
                             onClick={() => void runColumnOp('insert_right', column.id)}
                           >
                             Insert right
-                          </button>
+                          </Button>
                           {column.type === 'category' ? (
                             <>
-                              <button
+                              <Button
                                 type="button"
                                 data-testid="interview-grids-suggest-labels"
                                 onClick={() => void suggestColumnLabels(column.id)}
                               >
                                 Suggest labels
-                              </button>
-                              <textarea
+                              </Button>
+                              <Textarea
                                 className="interview-grids-label-paste"
                                 aria-label="Paste many labels"
                                 placeholder="Paste many labels…"
@@ -763,13 +768,13 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                                 onChange={event => setLabelPaste(event.target.value)}
                                 data-testid="interview-grids-label-paste"
                               />
-                              <button
+                              <Button
                                 type="button"
                                 data-testid="interview-grids-paste-labels"
                                 onClick={() => void pasteColumnLabels(column.id)}
                               >
                                 Paste labels
-                              </button>
+                              </Button>
                             </>
                           ) : null}
                         </div>
@@ -798,14 +803,14 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                         {row.kind === 'participant' && row.people?.[0]?.id ? (
                           <>
                             {' '}
-                            <button
+                            <Button
                               type="button"
                               className="interview-grids-open-row"
                               data-testid="interview-grids-open-row"
                               onClick={() => void openRowPanel(row.people![0].id)}
                             >
                               open row
-                            </button>
+                            </Button>
                           </>
                         ) : null}
                       </div>
@@ -827,7 +832,7 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                         const active =
                           selected?.rowId === row.id && selected?.columnId === cell.column_id;
                         return (
-                          <button
+                          <Button
                             type="button"
                             key={cell.column_id}
                             className="interview-grids-cell interview-grids-cell-col"
@@ -879,7 +884,7 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                                 {cell.display || cellStateLabel(cell.state) || '—'}
                               </div>
                             )}
-                          </button>
+                          </Button>
                         );
                       })
                     )}
@@ -888,12 +893,12 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
               </div>
 
               <div className="interview-grids-add">
-                <button type="button" className="interview-grids-add-btn">
+                <Button type="button" className="interview-grids-add-btn">
                   + Row (participants, segments, AND/OR)
-                </button>
-                <button type="button" className="interview-grids-add-btn">
+                </Button>
+                <Button type="button" className="interview-grids-add-btn">
                   + Column ⌘K · {guideHint}
-                </button>
+                </Button>
               </div>
 
               {panel ? (
@@ -996,7 +1001,7 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                 <div className="interview-grids-chat-propose-title">{pendingAction.title}</div>
                 <div className="interview-grids-muted">{pendingAction.detail}</div>
                 <div className="interview-grids-chat-propose-actions">
-                  <button
+                  <Button
                     type="button"
                     className="interview-grids-chat-confirm"
                     data-testid="interview-grids-chat-confirm"
@@ -1004,8 +1009,8 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                     onClick={() => void confirmChat(true)}
                   >
                     {pendingAction.confirm_label || 'Confirm'}
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
                     className="interview-grids-chip"
                     data-testid="interview-grids-chat-cancel"
@@ -1013,7 +1018,7 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                     onClick={() => void confirmChat(false)}
                   >
                     Edit first
-                  </button>
+                  </Button>
                 </div>
               </div>
             ) : null}
@@ -1026,7 +1031,7 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
               void sendChat(chatDraft);
             }}
           >
-            <input
+            <Input
               className="interview-grids-chat-input"
               aria-label="Ask about this grid"
               placeholder="Ask, or describe a change…"
@@ -1035,14 +1040,14 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
               onChange={event => setChatDraft(event.target.value)}
               data-testid="interview-grids-chat-input"
             />
-            <button
+            <Button
               type="submit"
               className="interview-grids-chip"
               disabled={chatBusy || !chatDraft.trim()}
               data-testid="interview-grids-chat-send"
             >
               Send
-            </button>
+            </Button>
           </form>
         </aside>
       </div>

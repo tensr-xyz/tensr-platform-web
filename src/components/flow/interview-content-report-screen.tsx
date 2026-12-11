@@ -1,6 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { ChoiceSelect } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import { flowFetch, flowJson } from '@/lib/flow-api';
 import './interview-content-report-screen.css';
 
@@ -300,7 +303,7 @@ export function InterviewContentReportScreen({
             No content report yet. Build one from the discussion guide — one page per guide
             question, with themes, participants and quotes.
           </p>
-          <textarea
+          <Textarea
             className="interview-content-report-guide"
             aria-label="Discussion guide"
             data-testid="interview-content-report-guide"
@@ -309,7 +312,7 @@ export function InterviewContentReportScreen({
             rows={8}
             placeholder={'## 1 Warm-up\nHow do you start?\n\n## 2 Drivers\nWhat makes you pick?'}
           />
-          <button
+          <Button
             type="button"
             className="interview-content-report-chip"
             data-testid="interview-content-report-create"
@@ -317,7 +320,7 @@ export function InterviewContentReportScreen({
             onClick={() => void createReport()}
           >
             Build content report
-          </button>
+          </Button>
           {error ? <p className="interview-content-report-muted">{error}</p> : null}
         </div>
       </section>
@@ -333,7 +336,7 @@ export function InterviewContentReportScreen({
         <aside className="interview-content-report-nav" data-testid="interview-content-report-nav">
           <p className="interview-content-report-nav-title">Content report · by guide question</p>
           {questions.map(question => (
-            <button
+            <Button
               key={question.id}
               type="button"
               className="interview-content-report-nav-item"
@@ -349,14 +352,14 @@ export function InterviewContentReportScreen({
                   {question.probe_count} {question.probe_count === 1 ? 'probe' : 'probes'} grouped
                 </span>
               ) : null}
-            </button>
+            </Button>
           ))}
         </aside>
 
         <div className="interview-content-report-main">
           <div className="interview-content-report-toolbar">
             <div className="interview-content-report-tabs" role="tablist" aria-label="Report tab">
-              <button
+              <Button
                 type="button"
                 className="interview-content-report-tab"
                 data-active={tab === 'overview'}
@@ -364,8 +367,8 @@ export function InterviewContentReportScreen({
                 onClick={() => void changeTab('overview')}
               >
                 Overview
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 className="interview-content-report-tab"
                 data-active={tab === 'quotes'}
@@ -373,25 +376,24 @@ export function InterviewContentReportScreen({
                 onClick={() => void changeTab('quotes')}
               >
                 Quotes
-              </button>
+              </Button>
             </div>
             <div className="interview-content-report-tools">
-              <label className="interview-content-report-chip">
+              <label
+                className="interview-content-report-chip"
+                data-testid="interview-content-report-segment"
+              >
                 Segment:{' '}
-                <select
+                <ChoiceSelect
                   aria-label="Segment filter"
-                  data-testid="interview-content-report-segment"
+                  className="interview-content-report-segment-select"
                   value={segment}
-                  onChange={event => void changeSegment(event.target.value)}
-                >
-                  {segmentOptions.map(option => (
-                    <option key={option} value={option}>
-                      {option}
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={value => void changeSegment(value)}
+                  options={segmentOptions.map(option => ({ value: option, label: option }))}
+                  noun="segment"
+                />
               </label>
-              <button
+              <Button
                 type="button"
                 className="interview-content-report-chip"
                 data-active={showObjectives}
@@ -399,23 +401,23 @@ export function InterviewContentReportScreen({
                 onClick={() => void toggleObjectives()}
               >
                 Objectives: {showObjectives ? 'shown' : 'hidden'}
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 className="interview-content-report-chip"
                 data-testid="interview-content-report-copy"
                 onClick={() => void copyQuestion()}
               >
                 Copy
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 className="interview-content-report-chip"
                 data-testid="interview-content-report-excel"
                 onClick={() => void exportExcel()}
               >
                 Excel
-              </button>
+              </Button>
             </div>
           </div>
 
