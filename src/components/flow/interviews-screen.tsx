@@ -9,6 +9,8 @@ import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/rest';
 import { flowFetch, flowJson } from '@/lib/flow-api';
+import { CodingAuditPanel } from '@/components/flow/coding-audit-panel';
+import './interviews-coding-audit.css';
 
 type PassageIndex = {
   passage_id: string;
@@ -48,6 +50,8 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
   const [passageId, setPassageId] = useState('');
   const [speaker, setSpeaker] = useState('');
   const [showCodes, setShowCodes] = useState(true);
+  const [mainView, setMainView] = useState<'transcript' | 'history'>('transcript');
+  const [auditTick, setAuditTick] = useState(0);
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -147,6 +151,7 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
     })
       .then(() => {
         setCode('');
+        setAuditTick(tick => tick + 1);
         load();
       })
       .catch(err => setError(err instanceof Error ? err.message : 'The code did not save.'));
@@ -259,6 +264,24 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
           <Link className="interviews-back" href={`/flow/p/${projectId}/sources`}>
             ← Sources
           </Link>
+          <div className="interviews-view-toggle" role="group" aria-label="Interviews view">
+            <Button
+              className="interviews-chip"
+              type="button"
+              data-active={mainView === 'transcript'}
+              onClick={() => setMainView('transcript')}
+            >
+              Transcript
+            </Button>
+            <Button
+              className="interviews-chip"
+              type="button"
+              data-active={mainView === 'history'}
+              onClick={() => setMainView('history')}
+            >
+              Coding history
+            </Button>
+          </div>
           <Button
             className="interviews-chip"
             type="button"
@@ -283,7 +306,19 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
             ▶ {active?.start || '0:00'} / audio soon
           </span>
         </div>
-        {selected ? (
+        {mainView === 'history' ? (
+          <CodingAuditPanel
+            projectId={projectId}
+            passageId={active?.passage_id || null}
+            title="Coding history"
+            subtitle={
+              active
+                ? 'Changes for the selected passage, newest first'
+                : 'Every change to codes, newest first'
+            }
+            refreshKey={auditTick}
+          />
+        ) : selected ? (
           <div className="interviews-read">
             <p className="interviews-eyebrow">
               Depth interview {twoDigits(selectedIndex + 1)} of {twoDigits(rows.length)}
@@ -402,6 +437,15 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
                   onChange={event => setCode(event.target.value)}
                   aria-label="Code"
                   placeholder="Theme name"
+                />
+              </div>
+              <div className="interviews-side-block interviews-passage-audit">
+                <CodingAuditPanel
+                  projectId={projectId}
+                  passageId={active.passage_id}
+                  title="Passage log"
+                  subtitle="Who changed this passage, and from what to what"
+                  refreshKey={auditTick}
                 />
               </div>
             </>

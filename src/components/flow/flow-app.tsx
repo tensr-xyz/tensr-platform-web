@@ -5233,6 +5233,7 @@ function ResponsesScreen({
           reviewing && datasetId ? (
             <CodingReview
               datasetId={datasetId}
+              projectId={project?.id || null}
               codeColumn={
                 isCodedOpenEndColumn({ name: reviewing })
                   ? reviewing
