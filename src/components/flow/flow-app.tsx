@@ -186,6 +186,7 @@ import { DataChecksDialog } from '@/components/flow/data-checks-dialog';
 import { NewVariableDialog } from '@/components/flow/new-variable-dialog';
 import { ReportEditor } from '@/components/flow/report-editor';
 import { ReportOutputs, ReportPaneSwitch } from '@/components/flow/report-outputs';
+import { ConceptScorecardHost } from '@/components/flow/concept-scorecard-host';
 import {
   initialReportView,
   readStoredReportView,
@@ -7514,6 +7515,17 @@ function ReportScreen({
             }))
             .filter(file => file.id)}
         />
+      </section>
+    );
+  }
+
+  if (pane === 'scorecard') {
+    return (
+      <section className="report-page" data-testid="report-scorecard-pane">
+        <div className="report-toolbar">
+          <ReportPaneSwitch pane={pane} onChange={setView} />
+        </div>
+        <ConceptScorecardHost projectId={projectId} />
       </section>
     );
   }

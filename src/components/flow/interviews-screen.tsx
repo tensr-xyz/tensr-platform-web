@@ -26,6 +26,7 @@ import {
   type EmptyInterviewsEdge,
   type InterviewEdgeFailure,
 } from '@/components/flow/interview-edge-states';
+import { ConceptScorecardHost } from '@/components/flow/concept-scorecard-host';
 import './interviews-coding-audit.css';
 import {
   LanguageToggle,
@@ -132,9 +133,9 @@ export function InterviewsScreen({
   const [passageId, setPassageId] = useState('');
   const [speaker, setSpeaker] = useState('');
   const [showCodes, setShowCodes] = useState(true);
-  const [mainView, setMainView] = useState<'transcript' | 'history' | 'grids' | 'content-report'>(
-    'transcript'
-  );
+  const [mainView, setMainView] = useState<
+    'transcript' | 'history' | 'grids' | 'content-report' | 'scorecard'
+  >('transcript');
   const [auditTick, setAuditTick] = useState(0);
   const [frameTick, setFrameTick] = useState(0);
   const [gridY, setGridY] = useState<number | null>(null);
@@ -810,8 +811,17 @@ export function InterviewsScreen({
             >
               Content report
             </Button>
+            <Button
+              className="interviews-chip"
+              type="button"
+              data-active={mainView === 'scorecard'}
+              onClick={() => setMainView('scorecard')}
+              data-testid="interviews-scorecard-tab"
+            >
+              Scorecard
+            </Button>
           </div>
-          {mainView !== 'grids' && mainView !== 'content-report' ? (
+          {mainView !== 'grids' && mainView !== 'content-report' && mainView !== 'scorecard' ? (
             <>
               <Button
                 className="interviews-chip"
@@ -843,6 +853,8 @@ export function InterviewsScreen({
           <InterviewGridsScreen projectId={projectId} />
         ) : mainView === 'content-report' ? (
           <InterviewContentReportScreen projectId={projectId} />
+        ) : mainView === 'scorecard' ? (
+          <ConceptScorecardHost projectId={projectId} />
         ) : mainView === 'history' ? (
           <CodingAuditPanel
             projectId={projectId}
@@ -1007,7 +1019,7 @@ export function InterviewsScreen({
             />
           </div>
         ) : null}
-        {mainView !== 'grids' && mainView !== 'content-report' ? (
+        {mainView !== 'grids' && mainView !== 'content-report' && mainView !== 'scorecard' ? (
           <div className="interviews-foot">
             <span data-testid="interview-grid-y">
               {countLabel || `${gridY ?? rows.length} interviews`}
@@ -1023,7 +1035,9 @@ export function InterviewsScreen({
           </div>
         ) : null}
       </div>
-      {mainView === 'grids' || mainView === 'content-report' ? null : mainView === 'history' ? (
+      {mainView === 'grids' ||
+      mainView === 'content-report' ||
+      mainView === 'scorecard' ? null : mainView === 'history' ? (
         <SidePanel id="interviews-frame" defaultWidth={320} className="interviews-side">
           <FrameVersionsPanel projectId={projectId} refreshKey={frameTick} />
         </SidePanel>

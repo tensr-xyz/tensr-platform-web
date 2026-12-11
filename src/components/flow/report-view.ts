@@ -1,11 +1,12 @@
 /** Report tab sub-views: Slides (editor), Overview (brief + deliverables), Outputs. */
 
-export type ReportView = 'slides' | 'overview' | 'outputs';
+export type ReportView = 'slides' | 'overview' | 'outputs' | 'scorecard';
 
 export const REPORT_VIEW_OPTIONS: { value: ReportView; label: string }[] = [
   { value: 'slides', label: 'Slides' },
   { value: 'overview', label: 'Overview' },
   { value: 'outputs', label: 'Outputs' },
+  { value: 'scorecard', label: 'Scorecard' },
 ];
 
 /**
@@ -27,6 +28,7 @@ export function reportViewStorageKey(projectId: string): string {
 export function reportViewFromPaneParam(pane: string | null): ReportView | null {
   if (pane === 'outputs') return 'outputs';
   if (pane === 'slides') return 'slides';
+  if (pane === 'scorecard') return 'scorecard';
   if (pane === 'overview' || pane === 'report') return 'overview';
   return null;
 }
@@ -35,7 +37,9 @@ export function readStoredReportView(projectId: string): ReportView | null {
   if (typeof window === 'undefined' || !projectId) return null;
   try {
     const raw = window.localStorage.getItem(reportViewStorageKey(projectId));
-    if (raw === 'slides' || raw === 'overview' || raw === 'outputs') return raw;
+    if (raw === 'slides' || raw === 'overview' || raw === 'outputs' || raw === 'scorecard') {
+      return raw;
+    }
   } catch {
     /* private mode */
   }
