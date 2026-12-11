@@ -286,10 +286,7 @@ export function GaborGrangerPanel({ panel }: { panel: GaborGrangerPanelData }) {
             </li>
           ))}
         </ul>
-        <p className="gg-note">
-          Curves are labelled Willing to buy and Revenue — never column codes. The filled point
-          marks the revenue-maximising price.
-        </p>
+        <p className="gg-note">The filled point marks the revenue-maximising price.</p>
       </section>
     </div>
   );
