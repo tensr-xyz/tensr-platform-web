@@ -27,6 +27,7 @@ import {
   type InterviewEdgeFailure,
 } from '@/components/flow/interview-edge-states';
 import { ConceptScorecardHost } from '@/components/flow/concept-scorecard-host';
+import { ConceptsScreen } from '@/components/flow/concepts-screen';
 import {
   InterviewSummaryLead,
   InterviewSummaryPanel,
@@ -143,7 +144,7 @@ export function InterviewsScreen({
   const [speaker, setSpeaker] = useState('');
   const [showCodes, setShowCodes] = useState(true);
   const [mainView, setMainView] = useState<
-    'transcript' | 'history' | 'grids' | 'content-report' | 'scorecard'
+    'transcript' | 'history' | 'grids' | 'content-report' | 'scorecard' | 'concepts'
   >('transcript');
   const [auditTick, setAuditTick] = useState(0);
   const [frameTick, setFrameTick] = useState(0);
@@ -903,8 +904,20 @@ export function InterviewsScreen({
             >
               Scorecard
             </Button>
+            <Button
+              className="interviews-chip"
+              type="button"
+              data-active={mainView === 'concepts'}
+              onClick={() => setMainView('concepts')}
+              data-testid="interviews-concepts-tab"
+            >
+              Concepts
+            </Button>
           </div>
-          {mainView !== 'grids' && mainView !== 'content-report' && mainView !== 'scorecard' ? (
+          {mainView !== 'grids' &&
+          mainView !== 'content-report' &&
+          mainView !== 'scorecard' &&
+          mainView !== 'concepts' ? (
             <>
               <Button
                 className="interviews-chip"
@@ -948,6 +961,12 @@ export function InterviewsScreen({
           <InterviewContentReportScreen projectId={projectId} />
         ) : mainView === 'scorecard' ? (
           <ConceptScorecardHost projectId={projectId} />
+        ) : mainView === 'concepts' ? (
+          <ConceptsScreen
+            projectId={projectId}
+            guideText={guideText}
+            interviews={(rows || []).map(row => ({ id: row.id, filename: row.filename }))}
+          />
         ) : mainView === 'history' ? (
           <CodingAuditPanel
             projectId={projectId}
