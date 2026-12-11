@@ -4,6 +4,7 @@ import { ScoreAnswersDialog } from '@/components/flow/score-answers-dialog';
 import { CodeThemesDialog } from '@/components/flow/code-themes-dialog';
 import { CodeframeRefinePanel } from '@/components/flow/codeframe-refine-panel';
 import { AlsoInInterviews } from '@/components/flow/also-in-interviews';
+import { InterviewCodeVariablesPanel } from '@/components/flow/interview-code-variables-panel';
 import { TextAdvancedDialog } from '@/components/flow/text-advanced-dialog';
 import { TextExtrasDialog } from '@/components/flow/text-extras-dialog';
 import { TableSourcePicker } from '@/components/flow/table-source-picker';
@@ -3676,6 +3677,7 @@ export function TablesBuilder({
         ) : (
           <p className="flow-muted">{firstRun ? 'None yet' : 'No banner books yet'}</p>
         )}
+        {projectId ? <InterviewCodeVariablesPanel projectId={projectId} /> : null}
       </aside>
       {view === 'chart' &&
       !tablesChartUsesBanner({ book, stub, openSpecId: openSpecIdRef.current }) ? (

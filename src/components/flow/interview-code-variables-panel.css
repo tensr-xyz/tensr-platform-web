@@ -1,0 +1,86 @@
+.interview-code-vars {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--flow-line, #e7e6e1);
+}
+
+.interview-code-vars-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--flow-ink, #1b1c1a);
+}
+
+.interview-code-vars-base {
+  font-weight: 400;
+  color: var(--flow-muted, #6a6b66);
+}
+
+.interview-code-vars-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.interview-code-vars-card {
+  border: 1px solid var(--flow-line, #e7e6e1);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--flow-ink, #1b1c1a);
+}
+
+.interview-code-vars-card-label {
+  color: var(--flow-muted, #6a6b66);
+  font-size: 11px;
+}
+
+.interview-code-vars-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.interview-code-vars-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.interview-code-vars-label {
+  font-size: 12px;
+}
+
+.interview-code-vars-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: var(--flow-muted, #6a6b66);
+}
+
+.interview-code-vars-export {
+  margin: 0;
+  color: var(--flow-accent, #1e6b58);
+  font-size: 11px;
+}
+
+.interview-code-vars-warn {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fbf6ef;
+  color: var(--flow-warn, #a15c12);
+  font-size: 11px;
+  line-height: 1.4;
+}
