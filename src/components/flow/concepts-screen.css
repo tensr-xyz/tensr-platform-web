@@ -1,0 +1,258 @@
+.concepts-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 22px 26px;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+
+.concepts-screen-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.concepts-screen-kicker {
+  color: var(--flow-muted, #6a6b66);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.concepts-screen-title {
+  margin: 4px 0 0;
+  color: #1b1c1a;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 28px;
+}
+
+.concepts-screen-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.concepts-cards {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.concepts-card {
+  border: 1px solid var(--flow-line, #e7e6e1);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 220px;
+  min-width: 200px;
+}
+
+.concepts-card-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 74px;
+  border-radius: 8px;
+  background: #e8f1ed;
+  color: var(--flow-accent, #1e6b58);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+  padding: 8px;
+}
+
+.concepts-card-badge[data-warn='true'] {
+  background: #fbf6ef;
+  color: var(--flow-warn, #a15c12);
+}
+
+.concepts-card-name {
+  color: #1b1c1a;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.concepts-card-blurb {
+  color: var(--flow-muted, #6a6b66);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.concepts-sentiment-bar {
+  display: flex;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #e7e6e1;
+}
+
+.concepts-sentiment-bar > span {
+  display: block;
+  height: 100%;
+}
+
+.concepts-sentiment-bar > span[data-tone='positive'] {
+  background: #2f8a6b;
+}
+
+.concepts-sentiment-bar > span[data-tone='neutral'] {
+  background: #c9c9c2;
+}
+
+.concepts-sentiment-bar > span[data-tone='negative'] {
+  background: #c2553f;
+}
+
+.concepts-sentiment-bar > span[data-tone='unknown'] {
+  background: #e7e6e1;
+}
+
+.concepts-card-sentiment {
+  color: var(--flow-muted, #6a6b66);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.concepts-timeline {
+  border: 1px solid var(--flow-line, #e7e6e1);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.concepts-timeline-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.concepts-timeline-title {
+  color: #1b1c1a;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.concepts-timeline-hint {
+  color: var(--flow-muted, #6a6b66);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.concepts-timeline-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.concepts-timeline-letter {
+  width: 40px;
+  flex-shrink: 0;
+  color: var(--flow-muted, #6a6b66);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.concepts-timeline-track {
+  position: relative;
+  flex: 1;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--flow-well, #f6f6f3);
+  overflow: hidden;
+}
+
+.concepts-timeline-band {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  border-radius: 4px;
+  background: #7fb8a2;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.concepts-timeline-band:hover,
+.concepts-timeline-band:focus-visible {
+  background: #5fa08a;
+  outline: none;
+}
+
+.concepts-timeline-legend {
+  color: var(--flow-muted, #6a6b66);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.concepts-empty-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #fbf6ef;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.concepts-empty-banner p {
+  margin: 0;
+  color: var(--flow-warn, #a15c12);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.concepts-empty-actions {
+  display: flex;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.concepts-empty-actions .Button,
+.concepts-editor {
+  font-size: 13px;
+}
+
+.concepts-editor {
+  border: 1px solid var(--flow-line, #e7e6e1);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.concepts-editor-row {
+  display: grid;
+  grid-template-columns: 1.2fr 1.6fr 1.4fr auto;
+  gap: 8px;
+  align-items: start;
+}
+
+.concepts-editor-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--flow-muted, #6a6b66);
+}
+
+.concepts-paste {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.concepts-muted {
+  color: var(--flow-muted, #6a6b66);
+  font-size: 12px;
+}

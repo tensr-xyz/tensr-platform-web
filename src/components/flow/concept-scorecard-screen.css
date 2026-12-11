@@ -1,0 +1,198 @@
+.concept-scorecard {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  padding: 32px 40px 48px;
+  max-width: 1100px;
+  color: var(--flow-ink, #1b1c1a);
+}
+
+.concept-scorecard-head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.concept-scorecard-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.concept-scorecard-badge {
+  background: #e8f1ed;
+  color: #1e6b58;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 14px;
+}
+
+.concept-scorecard-meta {
+  color: #6a6b66;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.concept-scorecard-lead {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 32px;
+  max-width: 940px;
+}
+
+.concept-scorecard-table {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid #e7e6e1;
+}
+
+.concept-scorecard-cols,
+.concept-scorecard-row {
+  display: flex;
+  align-items: flex-start;
+  border-bottom: 1px solid #e7e6e1;
+}
+
+.concept-scorecard-cols {
+  padding: 12px 0 10px;
+}
+
+.concept-scorecard-cols span {
+  color: #6a6b66;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  line-height: 14px;
+  text-transform: uppercase;
+}
+
+.concept-scorecard-row {
+  padding: 16px 0;
+}
+
+.concept-scorecard-row[data-winner='true'] {
+  background: #e8f1ed;
+}
+
+.concept-scorecard-concept {
+  width: 170px;
+  flex-shrink: 0;
+  padding-left: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.concept-scorecard-concept strong {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.concept-scorecard-concept span {
+  color: #6a6b66;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.concept-scorecard-num {
+  width: 100px;
+  flex-shrink: 0;
+  text-align: right;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.concept-scorecard-pref {
+  width: 110px;
+  flex-shrink: 0;
+  text-align: right;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.concept-scorecard-pref[data-sig='true'] {
+  color: #1e6b58;
+}
+
+.concept-scorecard-pref small {
+  font-size: 12px;
+  font-weight: 500;
+  margin-left: 4px;
+}
+
+.concept-scorecard-iv {
+  width: 140px;
+  flex-shrink: 0;
+  padding-right: 24px;
+  text-align: right;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.concept-scorecard-codes {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-right: 16px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.concept-scorecard-codes span {
+  color: #6a6b66;
+}
+
+.concept-scorecard-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.concept-scorecard-note {
+  margin: 0;
+  color: #6a6b66;
+  font-size: 12px;
+  line-height: 17px;
+  max-width: 940px;
+}
+
+.concept-scorecard-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.concept-scorecard-actions button {
+  border: 1px solid #e7e6e1;
+  border-radius: 7px;
+  background: #fff;
+  padding: 7px 12px;
+  font-size: 13px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.concept-scorecard-actions button[data-active='true'] {
+  border-color: #1e6b58;
+  color: #1e6b58;
+  background: #e8f1ed;
+}
+
+.concept-scorecard-empty,
+.concept-scorecard-error {
+  padding: 32px 40px;
+  color: #6a6b66;
+}
+
+.concept-scorecard-error {
+  color: #a15c12;
+}

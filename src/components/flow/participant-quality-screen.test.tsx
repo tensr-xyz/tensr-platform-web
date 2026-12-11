@@ -1,0 +1,151 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  ParticipantQualityScreen,
+  qualityWhy,
+  type ParticipantQualityRow,
+} from './participant-quality-screen';
+
+const flowJson = jest.fn();
+const flowFetch = jest.fn();
+
+jest.mock('@/lib/flow-api', () => ({
+  flowJson: (...args: unknown[]) => flowJson(...args),
+  flowFetch: (...args: unknown[]) => flowFetch(...args),
+}));
+
+const sampleRows: ParticipantQualityRow[] = [
+  {
+    person_id: 'p-bot',
+    respondent_id: 'R-088',
+    label: 'Bot Pattern',
+    source_kind: 'chatbot',
+    source_label: 'Chatbot',
+    flags: ['bot', 'low_effort'],
+    reasons: ['Likely bot or copy-pasted answers', 'One-word or low-effort answers'],
+    why: 'Likely bot or copy-pasted answers · One-word or low-effort answers',
+    decision: 'review',
+    evidence: [{ question: 'What stood out?', text: 'Good good yes yes.' }],
+  },
+  {
+    person_id: 'p-ai',
+    respondent_id: 'R-117',
+    label: 'Paste LLM',
+    source_kind: 'chatbot',
+    source_label: 'Chatbot',
+    flags: ['ai_written'],
+    reasons: ['Likely AI-written answer'],
+    why: 'Likely AI-written answer',
+    decision: 'review',
+    evidence: [
+      {
+        question: 'What stood out?',
+        text: "In today's rapidly evolving consumer landscape…",
+      },
+    ],
+  },
+  {
+    person_id: 'p-tx',
+    respondent_id: 'P07',
+    label: 'Transcript seven',
+    source_kind: 'transcript',
+    source_label: 'Transcript',
+    flags: ['survey_contradiction'],
+    reasons: ['Interview contradicts own survey answers'],
+    decision: 'review',
+  },
+];
+
+describe('ParticipantQualityScreen (M5 / TEN-306 C95)', () => {
+  beforeEach(() => {
+    flowJson.mockReset();
+    flowFetch.mockReset();
+    flowJson.mockImplementation(async (path: string, init?: { method?: string }) => {
+      if (
+        path.endsWith('/participant-quality') &&
+        (!init || !init.method || init.method === 'GET')
+      ) {
+        return {
+          rows: sampleRows,
+          summary: {
+            checked: 3,
+            flagged: 3,
+            review: 3,
+            remove: 0,
+            removed: 0,
+            keep: 0,
+            survey_linked: 1,
+          },
+          hint: 'Nothing is removed without a decision.',
+        };
+      }
+      if (path.endsWith('/participant-quality/scan')) {
+        return {
+          rows: sampleRows,
+          summary: {
+            checked: 3,
+            flagged: 3,
+            review: 3,
+            remove: 0,
+            removed: 0,
+            keep: 0,
+            survey_linked: 1,
+          },
+        };
+      }
+      if (path.endsWith('/participant-quality/decisions')) {
+        return { y: 2, interview_count: 2, updated: [] };
+      }
+      if (path.endsWith('/participant-quality/restore')) {
+        return { y: 3, interview_count: 3, updated: [] };
+      }
+      return {};
+    });
+  });
+
+  it('shows flagged people with reasons and Keep/Remove/Review', async () => {
+    const onYChange = jest.fn();
+    render(<ParticipantQualityScreen projectId="proj-1" onYChange={onYChange} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Participant quality')).toBeInTheDocument();
+    });
+    expect(screen.getByText('R-088')).toBeInTheDocument();
+    expect(screen.getByText('R-117')).toBeInTheDocument();
+    expect(screen.getByText(/Likely AI-written/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('pq-row-p-bot'));
+    const remove = await screen.findByTestId('pq-decision-remove-p-bot');
+    fireEvent.click(remove);
+
+    await waitFor(() => {
+      expect(flowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-1/participant-quality/decisions',
+        expect.objectContaining({ method: 'POST' })
+      );
+      expect(onYChange).toHaveBeenCalledWith(2);
+    });
+  });
+
+  it('re-checks all via the toolbar button', async () => {
+    render(<ParticipantQualityScreen projectId="proj-1" />);
+    await waitFor(() => expect(screen.getByTestId('pq-recheck')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('pq-recheck'));
+    await waitFor(() => {
+      expect(flowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-1/participant-quality/scan',
+        expect.objectContaining({ method: 'POST' })
+      );
+    });
+  });
+
+  it('qualityWhy joins reasons with a middle dot for three shapes', () => {
+    const shapes: ParticipantQualityRow[] = [
+      { person_id: 'a', why: 'Custom why line' },
+      { person_id: 'b', reasons: ['One-word or low-effort answers', 'Off-topic answers'] },
+      { person_id: 'c', reasons: [] },
+    ];
+    expect(qualityWhy(shapes[0]!)).toBe('Custom why line');
+    expect(qualityWhy(shapes[1]!)).toContain('·');
+    expect(qualityWhy(shapes[2]!)).toBe('No quality flags');
+  });
+});

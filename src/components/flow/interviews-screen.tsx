@@ -26,6 +26,15 @@ import {
   type EmptyInterviewsEdge,
   type InterviewEdgeFailure,
 } from '@/components/flow/interview-edge-states';
+import { ConceptScorecardHost } from '@/components/flow/concept-scorecard-host';
+import { ConceptsScreen } from '@/components/flow/concepts-screen';
+import { ParticipantQualityScreen } from '@/components/flow/participant-quality-screen';
+import {
+  InterviewSummaryLead,
+  InterviewSummaryPanel,
+  type InterviewSummary,
+} from '@/components/flow/interview-summary-panel';
+import { DeleteInterviewDialog } from '@/components/flow/delete-interview-dialog';
 import './interviews-coding-audit.css';
 import {
   LanguageToggle,
@@ -52,6 +61,8 @@ import {
   InterviewsEdgeStatesPanel,
   type InterviewEdgeState,
 } from '@/components/flow/interviews-edge-states';
+import './delete-interview-dialog.css';
+import './participant-quality-screen.css';
 
 type PassageIndex = {
   passage_id: string;
@@ -112,11 +123,13 @@ export function InterviewsScreen({
   projectId,
   datasetId,
   canEdit = true,
+  guideText: guideTextProp = '',
 }: {
   projectId: string;
   datasetId?: string | null;
   /** False for Can ask / viewers — they read with pseudonyms, never edit codes. */
   canEdit?: boolean;
+  guideText?: string;
 }) {
   const searchParams = useSearchParams();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -132,15 +145,23 @@ export function InterviewsScreen({
   const [passageId, setPassageId] = useState('');
   const [speaker, setSpeaker] = useState('');
   const [showCodes, setShowCodes] = useState(true);
-  const [mainView, setMainView] = useState<'transcript' | 'history' | 'grids' | 'content-report'>(
-    'transcript'
-  );
+  const [mainView, setMainView] = useState<
+    | 'transcript'
+    | 'history'
+    | 'grids'
+    | 'content-report'
+    | 'scorecard'
+    | 'concepts'
+    | 'participant-quality'
+  >('transcript');
   const [auditTick, setAuditTick] = useState(0);
   const [frameTick, setFrameTick] = useState(0);
   const [gridY, setGridY] = useState<number | null>(null);
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [guideText, setGuideText] = useState(guideTextProp);
+  const [summary, setSummary] = useState<InterviewSummary | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [citing, setCiting] = useState(false);
   const [view, setView] = useState<'interviews' | 'participants'>('interviews');
@@ -165,6 +186,7 @@ export function InterviewsScreen({
   const [marketCount, setMarketCount] = useState(0);
   const [edgeStates, setEdgeStates] = useState<InterviewEdgeState[]>([]);
   const [edgeHeading, setEdgeHeading] = useState('When things go wrong');
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   useEffect(() => {
     if (searchParams?.get('section') === 'markets') setSection('markets');
@@ -261,7 +283,78 @@ export function InterviewsScreen({
       .catch(err => setError(err instanceof Error ? err.message : 'Privacy setting did not save.'));
   };
 
+  useEffect(() => {
+    setGuideText(guideTextProp);
+  }, [guideTextProp]);
+
+  useEffect(() => {
+    if (guideTextProp.trim()) return;
+    let cancelled = false;
+    void Promise.all([
+      flowJson<{ grids?: { id?: string; guide_text?: string }[] }>(
+        `/api/projects/${projectId}/interview-grids`
+      ).catch(() => ({ grids: [] as { id?: string; guide_text?: string }[] })),
+      flowJson<{ reports?: { id?: string }[] }>(
+        `/api/projects/${projectId}/interview-content-report`
+      ).catch(() => ({ reports: [] as { id?: string }[] })),
+    ]).then(async ([gridsPage, reportsPage]) => {
+      if (cancelled) return;
+      const gridId = gridsPage.grids?.[0]?.id;
+      if (gridId) {
+        const grid = await flowJson<{ grid?: { guide_text?: string }; view?: unknown }>(
+          `/api/projects/${projectId}/interview-grids/${gridId}`
+        ).catch(() => null);
+        const guide = grid?.grid?.guide_text || '';
+        if (guide && !cancelled) {
+          setGuideText(guide);
+          return;
+        }
+      }
+      const reportId = reportsPage.reports?.[0]?.id;
+      if (!reportId) return;
+      const report = await flowJson<{ view?: { guide_text?: string } }>(
+        `/api/projects/${projectId}/interview-content-report/${reportId}`
+      ).catch(() => null);
+      const guide = report?.view?.guide_text || '';
+      if (guide && !cancelled) setGuideText(guide);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, guideTextProp]);
+
   const selected = (rows || []).find(row => row.id === selectedId);
+
+  useEffect(() => {
+    if (!selectedId || !guideText.trim()) {
+      setSummary(null);
+      return;
+    }
+    let cancelled = false;
+    void flowJson<{ summary?: InterviewSummary }>(
+      `/api/projects/${projectId}/interviews/${selectedId}/summary`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          guide_text: guideText,
+          interviewer_names: ['Interviewer', 'Sarah', 'Moderator', 'Host'],
+          interview_label: (selected?.filename || selected?.display_label || 'Interview').replace(
+            /\.[^.]+$/,
+            ''
+          ),
+        }),
+      }
+    )
+      .then(page => {
+        if (!cancelled) setSummary(page.summary || null);
+      })
+      .catch(() => {
+        if (!cancelled) setSummary(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, selectedId, guideText, selected?.filename, selected?.display_label]);
 
   useEffect(() => {
     if (!selected) {
@@ -810,8 +903,39 @@ export function InterviewsScreen({
             >
               Content report
             </Button>
+            <Button
+              className="interviews-chip"
+              type="button"
+              data-active={mainView === 'scorecard'}
+              onClick={() => setMainView('scorecard')}
+              data-testid="interviews-scorecard-tab"
+            >
+              Scorecard
+            </Button>
+            <Button
+              className="interviews-chip"
+              type="button"
+              data-active={mainView === 'concepts'}
+              onClick={() => setMainView('concepts')}
+              data-testid="interviews-concepts-tab"
+            >
+              Concepts
+            </Button>
+            <Button
+              className="interviews-chip"
+              type="button"
+              data-active={mainView === 'participant-quality'}
+              onClick={() => setMainView('participant-quality')}
+              data-testid="interviews-participant-quality-tab"
+            >
+              Participant quality
+            </Button>
           </div>
-          {mainView !== 'grids' && mainView !== 'content-report' ? (
+          {mainView !== 'grids' &&
+          mainView !== 'content-report' &&
+          mainView !== 'scorecard' &&
+          mainView !== 'concepts' &&
+          mainView !== 'participant-quality' ? (
             <>
               <Button
                 className="interviews-chip"
@@ -836,6 +960,16 @@ export function InterviewsScreen({
               <span className="interviews-player" title="Audio playback is coming soon">
                 ▶ {active?.start || '0:00'} / audio soon
               </span>
+              <Button
+                className="interviews-chip"
+                type="button"
+                data-testid="delete-interview-toolbar"
+                title="Delete interview"
+                disabled={!selected}
+                onClick={() => setDeleteOpen(true)}
+              >
+                Delete
+              </Button>
             </>
           ) : null}
         </div>
@@ -843,6 +977,16 @@ export function InterviewsScreen({
           <InterviewGridsScreen projectId={projectId} />
         ) : mainView === 'content-report' ? (
           <InterviewContentReportScreen projectId={projectId} />
+        ) : mainView === 'scorecard' ? (
+          <ConceptScorecardHost projectId={projectId} />
+        ) : mainView === 'concepts' ? (
+          <ConceptsScreen
+            projectId={projectId}
+            guideText={guideText}
+            interviews={(rows || []).map(row => ({ id: row.id, filename: row.filename }))}
+          />
+        ) : mainView === 'participant-quality' ? (
+          <ParticipantQualityScreen projectId={projectId} onYChange={y => setGridY(y)} />
         ) : mainView === 'history' ? (
           <CodingAuditPanel
             projectId={projectId}
@@ -970,12 +1114,7 @@ export function InterviewsScreen({
                   );
                 })
               )}
-              <div className="interviews-summary" data-soon>
-                <span className="interviews-summary-label">
-                  <i /> Agent summary of this interview
-                </span>
-                <p>Interview summaries are coming soon.</p>
-              </div>
+              <InterviewSummaryLead lead={summary?.lead} />
               <ImportFormatsPanel rows={rows} />
               {showTools ? (
                 <TranscriptToolsPanel
@@ -1007,7 +1146,11 @@ export function InterviewsScreen({
             />
           </div>
         ) : null}
-        {mainView !== 'grids' && mainView !== 'content-report' ? (
+        {mainView !== 'grids' &&
+        mainView !== 'content-report' &&
+        mainView !== 'scorecard' &&
+        mainView !== 'concepts' &&
+        mainView !== 'participant-quality' ? (
           <div className="interviews-foot">
             <span data-testid="interview-grid-y">
               {countLabel || `${gridY ?? rows.length} interviews`}
@@ -1023,7 +1166,11 @@ export function InterviewsScreen({
           </div>
         ) : null}
       </div>
-      {mainView === 'grids' || mainView === 'content-report' ? null : mainView === 'history' ? (
+      {mainView === 'grids' ||
+      mainView === 'content-report' ||
+      mainView === 'scorecard' ||
+      mainView === 'concepts' ||
+      mainView === 'participant-quality' ? null : mainView === 'history' ? (
         <SidePanel id="interviews-frame" defaultWidth={320} className="interviews-side">
           <FrameVersionsPanel projectId={projectId} refreshKey={frameTick} />
         </SidePanel>
@@ -1068,95 +1215,127 @@ export function InterviewsScreen({
           {sideMode === 'privacy' ? (
             <InterviewsPrivacyPanel privacy={privacy} onToggle={patchPrivacy} />
           ) : (
-            <>
-              <div className="interviews-side-body">
-                {active ? (
-                  <>
-                    <div className="interviews-side-block">
-                      <span className="flow-muted">
-                        Selected passage{activeCodes[0] ? ` · ${activeCodes[0]}` : ''}
-                      </span>
-                      <div className="interviews-big">
-                        <strong>{activeCodes[0] ? codedHere(activeCodes[0]) : 0}</strong>
-                        <span>
-                          {activeCodes[0]
-                            ? `passage${codedHere(activeCodes[0]) === 1 ? '' : 's'} in this interview have this code`
-                            : 'This passage has no code yet'}
-                        </span>
-                      </div>
-                      <p className="interviews-note">
-                        Interviews are a count. They are not added to survey percentages.
-                      </p>
-                    </div>
-                    <div className="interviews-side-block">
-                      <span className="flow-muted">This passage</span>
-                      <dl className="interviews-kv">
-                        <dt>Time</dt>
-                        <dd>
-                          {active.start || '—'}
-                          {active.end ? ` – ${active.end}` : ''}
-                        </dd>
-                        <dt>Speaker</dt>
-                        <dd>{active.speaker || '—'}</dd>
-                        <dt>Codes</dt>
-                        <dd>{activeCodes.join(', ') || 'None'}</dd>
-                      </dl>
-                    </div>
-                    {canEdit ? (
-                      <div className="interviews-side-block">
-                        <span className="flow-muted">Code this passage</span>
-                        <Input
-                          value={code}
-                          onChange={event => setCode(event.target.value)}
-                          aria-label="Code"
-                          placeholder="Theme name"
-                        />
-                      </div>
+            <InterviewSummaryPanel
+              summary={summary}
+              guideText={guideText}
+              onGuideTextChange={setGuideText}
+              onJumpToPassages={ids => {
+                if (ids[0]) setPassageId(ids[0]);
+              }}
+              codesPanel={
+                <>
+                  <div className="interviews-side-body">
+                    {active ? (
+                      <>
+                        <div className="interviews-side-block">
+                          <span className="flow-muted">
+                            Selected passage{activeCodes[0] ? ` · ${activeCodes[0]}` : ''}
+                          </span>
+                          <div className="interviews-big">
+                            <strong>{activeCodes[0] ? codedHere(activeCodes[0]) : 0}</strong>
+                            <span>
+                              {activeCodes[0]
+                                ? `passage${codedHere(activeCodes[0]) === 1 ? '' : 's'} in this interview have this code`
+                                : 'This passage has no code yet'}
+                            </span>
+                          </div>
+                          <p className="interviews-note">
+                            Interviews are a count. They are not added to survey percentages.
+                          </p>
+                        </div>
+                        <div className="interviews-side-block">
+                          <span className="flow-muted">This passage</span>
+                          <dl className="interviews-kv">
+                            <dt>Time</dt>
+                            <dd>
+                              {active.start || '—'}
+                              {active.end ? ` – ${active.end}` : ''}
+                            </dd>
+                            <dt>Speaker</dt>
+                            <dd>{active.speaker || '—'}</dd>
+                            <dt>Codes</dt>
+                            <dd>{activeCodes.join(', ') || 'None'}</dd>
+                          </dl>
+                        </div>
+                        {canEdit ? (
+                          <div className="interviews-side-block">
+                            <span className="flow-muted">Code this passage</span>
+                            <Input
+                              value={code}
+                              onChange={event => setCode(event.target.value)}
+                              aria-label="Code"
+                              placeholder="Theme name"
+                            />
+                          </div>
+                        ) : (
+                          <p className="flow-muted">
+                            Can ask can read interviews but cannot edit codes.
+                          </p>
+                        )}
+                        <div className="interviews-side-block interviews-passage-audit">
+                          <CodingAuditPanel
+                            projectId={projectId}
+                            passageId={active.passage_id}
+                            title="Passage log"
+                            subtitle="Who changed this passage, and from what to what"
+                            refreshKey={auditTick}
+                          />
+                        </div>
+                      </>
                     ) : (
-                      <p className="flow-muted">
-                        Can ask can read interviews but cannot edit codes.
-                      </p>
+                      <p className="flow-muted">Select a passage.</p>
                     )}
-                    <div className="interviews-side-block interviews-passage-audit">
-                      <CodingAuditPanel
-                        projectId={projectId}
-                        passageId={active.passage_id}
-                        title="Passage log"
-                        subtitle="Who changed this passage, and from what to what"
-                        refreshKey={auditTick}
-                      />
-                    </div>
-                  </>
-                ) : (
-                  <p className="flow-muted">Select a passage.</p>
-                )}
-                {error ? <p className="flow-error">{error}</p> : null}
-              </div>
-              <div className="interviews-side-actions">
-                {canEdit ? (
-                  <Button className="flow-btn" type="button" onClick={saveCode} disabled={!active}>
-                    Recode
-                  </Button>
-                ) : null}
-                <Button className="flow-btn" type="button" disabled title="Clips are coming soon">
-                  Play clip
-                </Button>
-                {canEdit ? (
-                  <Button
-                    className="flow-btn primary"
-                    type="button"
-                    disabled={!active || citing}
-                    onClick={citeInReport}
-                  >
-                    {citing ? 'Citing…' : 'Cite in report'}
-                  </Button>
-                ) : (
-                  <Link className="flow-btn" href={`/flow/p/${projectId}/report`}>
-                    Open report
-                  </Link>
-                )}
-              </div>
-            </>
+                    {error ? <p className="flow-error">{error}</p> : null}
+                  </div>
+                  <div className="interviews-side-actions">
+                    {canEdit ? (
+                      <Button
+                        className="flow-btn"
+                        type="button"
+                        onClick={saveCode}
+                        disabled={!active}
+                      >
+                        Recode
+                      </Button>
+                    ) : null}
+                    <Button
+                      className="flow-btn"
+                      type="button"
+                      disabled
+                      title="Clips are coming soon"
+                    >
+                      Play clip
+                    </Button>
+                    {canEdit ? (
+                      <>
+                        <Button
+                          className="flow-btn primary"
+                          type="button"
+                          disabled={!active || citing}
+                          onClick={citeInReport}
+                        >
+                          {citing ? 'Citing…' : 'Cite in report'}
+                        </Button>
+                        <Button
+                          className="flow-btn"
+                          type="button"
+                          data-testid="delete-interview-open"
+                          title="Delete interview"
+                          disabled={!selected}
+                          onClick={() => setDeleteOpen(true)}
+                        >
+                          Delete
+                        </Button>
+                      </>
+                    ) : (
+                      <Link className="flow-btn" href={`/flow/p/${projectId}/report`}>
+                        Open report
+                      </Link>
+                    )}
+                  </div>
+                </>
+              }
+            />
           )}
         </SidePanel>
       )}
@@ -1189,6 +1368,23 @@ export function InterviewsScreen({
         privacyFileCodesOn={privacy.settings?.anonymise_from_file_codes === true}
         onConfirm={confirmTranscribeOptions}
       />
+      {selected ? (
+        <DeleteInterviewDialog
+          open={deleteOpen}
+          onOpenChange={setDeleteOpen}
+          projectId={projectId}
+          interviewId={selected.id}
+          onDeleted={result => {
+            if (typeof result.y === 'number') setGridY(result.y);
+            else if (typeof result.interview_count === 'number') {
+              setGridY(result.interview_count);
+            }
+            setDeleteOpen(false);
+            setAuditTick(tick => tick + 1);
+            load();
+          }}
+        />
+      ) : null}
     </section>
   );
 }

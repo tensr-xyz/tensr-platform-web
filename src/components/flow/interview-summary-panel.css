@@ -1,0 +1,136 @@
+.interview-summary-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+.interview-summary-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.interview-summary-tab {
+  border: 0;
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 16px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.interview-summary-tab[data-active='true'] {
+  background: var(--color-well);
+  color: var(--color-ink);
+  font-weight: 500;
+}
+
+.interview-summary-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 18px;
+  overflow: auto;
+}
+
+.interview-summary-eyebrow {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.interview-summary-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.interview-summary-section-title {
+  color: var(--color-ink);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.interview-summary-blurb {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.interview-summary-blurb.muted {
+  color: var(--color-muted);
+}
+
+.interview-summary-passages {
+  align-self: flex-start;
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  font-size: 12px;
+  line-height: 16px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.interview-summary-qa-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--color-well);
+}
+
+.interview-summary-q,
+.interview-summary-a {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.interview-summary-q {
+  font-weight: 500;
+}
+
+.interview-summary-empty {
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.interview-summary-guide {
+  width: 100%;
+  min-height: 140px;
+  box-sizing: border-box;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-ink);
+  background: var(--color-canvas);
+  resize: vertical;
+}
+
+.interview-summary-codes {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+
+.interviews-summary:not([data-soon]) p {
+  color: var(--color-ink);
+}

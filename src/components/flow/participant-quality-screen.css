@@ -1,0 +1,241 @@
+.pq-screen {
+  display: flex;
+  gap: 0;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  background: var(--flow-canvas, #fff);
+}
+
+.pq-main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: auto;
+}
+
+.pq-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pq-kicker {
+  color: var(--flow-muted, #6a6b66);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.pq-title {
+  margin: 4px 0 0;
+  color: #1b1c1a;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 28px;
+}
+
+.pq-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.pq-summary {
+  display: flex;
+  gap: 10px;
+}
+
+.pq-stat {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--flow-well, #f6f6f3);
+}
+
+.pq-stat[data-tone='review'] {
+  background: #fbf1e6;
+}
+
+.pq-stat[data-tone='review'] .pq-stat-label {
+  color: var(--flow-warn, #a15c12);
+}
+
+.pq-stat-label {
+  color: var(--flow-muted, #6a6b66);
+  font-size: 11px;
+  line-height: 14px;
+}
+
+.pq-stat-value {
+  color: #1b1c1a;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.pq-table {
+  border: 1px solid var(--flow-line, #e7e6e1);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.pq-table-head,
+.pq-row {
+  display: flex;
+  align-items: center;
+  padding: 11px 14px;
+  gap: 0;
+}
+
+.pq-table-head {
+  border-bottom: 1px solid var(--flow-line, #e7e6e1);
+  color: var(--flow-muted, #6a6b66);
+  font-size: 11px;
+  line-height: 14px;
+}
+
+.pq-row {
+  border-bottom: 1px solid var(--flow-line, #e7e6e1);
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.pq-row:last-child {
+  border-bottom: none;
+}
+
+.pq-row[data-active='true'] {
+  background: var(--flow-accent-soft, #e8f1ed);
+}
+
+.pq-col-person {
+  width: 90px;
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+  color: #1b1c1a;
+}
+
+.pq-col-source {
+  width: 110px;
+  flex-shrink: 0;
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--flow-muted, #6a6b66);
+}
+
+.pq-col-why {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 16px;
+  color: #1b1c1a;
+}
+
+.pq-col-decision {
+  width: 210px;
+  flex-shrink: 0;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.pq-decision-status {
+  color: var(--flow-warn, #a15c12);
+}
+
+.pq-decision-status[data-tone='removed'] {
+  color: var(--flow-muted, #6a6b66);
+}
+
+.pq-decision-btn {
+  border: 1px solid var(--flow-line, #e7e6e1);
+  border-radius: 6px;
+  padding: 3px 8px;
+  background: #fff;
+  color: #1b1c1a;
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.pq-decision-btn[data-active='true'] {
+  background: #1b1c1a;
+  border-color: #1b1c1a;
+  color: #fff;
+}
+
+.pq-hint {
+  color: var(--flow-muted, #6a6b66);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.pq-evidence {
+  width: 366px;
+  flex-shrink: 0;
+  border-left: 1px solid var(--flow-line, #e7e6e1);
+  padding: 20px 18px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--flow-well, #f6f6f3);
+}
+
+.pq-evidence-title {
+  color: #1b1c1a;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.pq-evidence-card {
+  background: #fff;
+  border: 1px solid var(--flow-line, #e7e6e1);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pq-evidence-card strong {
+  font-size: 12px;
+  line-height: 16px;
+  color: #1b1c1a;
+}
+
+.pq-evidence-card p,
+.pq-evidence-card quote {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--flow-muted, #6a6b66);
+}
+
+.pq-evidence-foot {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--flow-muted, #6a6b66);
+}
+
+.pq-empty {
+  padding: 24px;
+  color: var(--flow-muted, #6a6b66);
+  font-size: 13px;
+}

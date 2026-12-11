@@ -19,6 +19,7 @@ describe('reportViewFromPaneParam', () => {
   it('maps legacy report to overview and keeps slides/outputs', () => {
     expect(reportViewFromPaneParam('outputs')).toBe('outputs');
     expect(reportViewFromPaneParam('slides')).toBe('slides');
+    expect(reportViewFromPaneParam('scorecard')).toBe('scorecard');
     expect(reportViewFromPaneParam('overview')).toBe('overview');
     expect(reportViewFromPaneParam('report')).toBe('overview');
     expect(reportViewFromPaneParam(null)).toBeNull();

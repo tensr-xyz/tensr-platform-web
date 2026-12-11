@@ -1,0 +1,117 @@
+.delete-interview-dialog {
+  width: min(400px, calc(100vw - 32px));
+  max-width: 400px;
+  padding: 0;
+  gap: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  z-index: 220;
+}
+
+.delete-interview-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 20px 22px 12px;
+}
+
+.delete-interview-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  color: var(--color-ink, #1b1c1a);
+}
+
+.delete-interview-lead {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-muted, #6a6b66);
+}
+
+.delete-interview-impact {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 22px 12px;
+}
+
+.delete-interview-impact-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-ink, #1b1c1a);
+}
+
+.delete-interview-impact-row [data-tone='muted'] {
+  color: var(--color-muted, #6a6b66);
+}
+
+.delete-interview-impact-row [data-tone='warn'] {
+  color: var(--color-warn, #a15c12);
+}
+
+.delete-interview-warn {
+  margin: 0 22px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fbf6ef;
+  color: var(--color-warn, #a15c12);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.delete-interview-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 22px;
+}
+
+.delete-interview-confirm {
+  border: 1px solid var(--color-line, #e7e6e1);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.delete-interview-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.delete-interview-secondary {
+  border: 1px solid var(--color-line, #e7e6e1);
+  border-radius: 7px;
+  padding: 8px 12px;
+  background: transparent;
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--color-ink, #1b1c1a);
+}
+
+.delete-interview-primary {
+  border-radius: 7px;
+  padding: 8px 12px;
+  background: #a3321f;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.delete-interview-primary:disabled {
+  opacity: 0.45;
+}
+
+.delete-interview-error {
+  margin: 0;
+  color: #a3321f;
+  font-size: 12px;
+  line-height: 16px;
+}
