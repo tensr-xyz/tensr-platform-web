@@ -11,11 +11,19 @@ import {
 
 jest.mock('@/lib/flow-api', () => ({
   flowJson: jest.fn(),
+  flowFetch: jest.fn(),
 }));
 
-import { flowJson } from '@/lib/flow-api';
+jest.mock('@/components/flow/survey-screens', () => ({
+  downloadExport: jest.fn(async () => undefined),
+}));
+
+import { flowFetch, flowJson } from '@/lib/flow-api';
+import { downloadExport } from '@/components/flow/survey-screens';
 
 const mockedFlowJson = flowJson as jest.MockedFunction<typeof flowJson>;
+const mockedFlowFetch = flowFetch as jest.MockedFunction<typeof flowFetch>;
+const mockedDownload = downloadExport as jest.MockedFunction<typeof downloadExport>;
 
 const passages = [
   {
@@ -44,6 +52,8 @@ const passages = [
 describe('TEN-302 C29 transcript editor (J11)', () => {
   beforeEach(() => {
     mockedFlowJson.mockReset();
+    mockedFlowFetch.mockReset();
+    mockedDownload.mockReset();
     mockedFlowJson.mockImplementation(async (path: string, init?: RequestInit) => {
       if (String(path).endsWith('/editor') && (!init || !init.method || init.method === 'GET')) {
         return {
@@ -189,5 +199,98 @@ describe('TEN-302 C29 transcript editor (J11)', () => {
     });
     fireEvent.click(screen.getByTestId('tx-editor-active-speaker'));
     expect(screen.getByTestId('tx-turn-p2')).toHaveAttribute('data-active', 'true');
+  });
+});
+
+describe('TEN-302 C30 transcript exports (J11)', () => {
+  beforeEach(() => {
+    mockedFlowJson.mockReset();
+    mockedFlowFetch.mockReset();
+    mockedDownload.mockReset();
+    mockedFlowJson.mockResolvedValue({ highlights: [], scrub: { segments: [] } });
+    Object.assign(navigator, {
+      clipboard: { writeText: jest.fn(async () => undefined) },
+    });
+  });
+
+  it('shows Word, Summary, Copy and zip export actions from the editor', async () => {
+    render(
+      <InterviewsTranscriptEditor
+        projectId="proj-1"
+        interviewId="iv-1"
+        title="P05 · Tom"
+        passages={passages}
+      />
+    );
+    await waitFor(() => expect(screen.getByTestId('tx-editor-export')).toBeInTheDocument());
+    expect(screen.getByText('Word with timestamps')).toBeInTheDocument();
+    expect(screen.getByText('Summary')).toBeInTheDocument();
+    expect(screen.getByText('Copy')).toBeInTheDocument();
+    expect(screen.getByTestId('tx-editor-export-zip')).toHaveTextContent(
+      /All files · zip, every language/
+    );
+  });
+
+  it('downloads Word with timestamps through the export/docx route', async () => {
+    render(
+      <InterviewsTranscriptEditor
+        projectId="proj-1"
+        interviewId="iv-9"
+        title="Session"
+        passages={passages}
+      />
+    );
+    await waitFor(() => expect(screen.getByText('Word with timestamps')).toBeInTheDocument());
+    fireEvent.click(screen.getByText('Word with timestamps'));
+    await waitFor(() => {
+      expect(mockedDownload).toHaveBeenCalledWith(
+        '/api/projects/proj-1/interviews/iv-9/export/docx',
+        'Session.docx'
+      );
+    });
+  });
+
+  it('copies plain transcript text via export/copy', async () => {
+    mockedFlowFetch.mockResolvedValue({
+      ok: true,
+      text: async () => '00:22:17  Tom: Hello\n',
+    } as Response);
+    render(
+      <InterviewsTranscriptEditor
+        projectId="proj-1"
+        interviewId="iv-2"
+        title="Session"
+        passages={passages}
+      />
+    );
+    await waitFor(() => expect(screen.getByText('Copy')).toBeInTheDocument());
+    fireEvent.click(screen.getByText('Copy'));
+    await waitFor(() => {
+      expect(mockedFlowFetch).toHaveBeenCalledWith(
+        '/api/projects/proj-1/interviews/iv-2/export/copy'
+      );
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('tx-editor-message')).toHaveTextContent(/clipboard/i);
+    });
+  });
+
+  it('downloads the every-language zip from the editor', async () => {
+    render(
+      <InterviewsTranscriptEditor
+        projectId="proj-1"
+        interviewId="iv-3"
+        title="French session"
+        passages={passages}
+      />
+    );
+    await waitFor(() => expect(screen.getByTestId('tx-editor-export-zip')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('tx-editor-export-zip'));
+    await waitFor(() => {
+      expect(mockedDownload).toHaveBeenCalledWith(
+        '/api/projects/proj-1/interviews/iv-3/export/zip',
+        'transcript.zip'
+      );
+    });
   });
 });

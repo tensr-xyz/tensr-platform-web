@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { flowJson } from '@/lib/flow-api';
+import { downloadExport } from '@/components/flow/survey-screens';
+import { flowFetch, flowJson } from '@/lib/flow-api';
 import './interviews-transcript-editor.css';
 
 export type EditorPassage = {
@@ -260,6 +261,49 @@ export function InterviewsTranscriptEditor({
     }
   };
 
+  const baseExport = `/api/projects/${projectId}/interviews/${interviewId}/export`;
+
+  const runExport = async (kind: 'docx' | 'srt' | 'summary' | 'zip') => {
+    setError(null);
+    try {
+      const filenames: Record<typeof kind, string> = {
+        docx: `${title || 'transcript'}.docx`,
+        srt: `${title || 'transcript'}.srt`,
+        summary: `${title || 'transcript'}-summary.docx`,
+        zip: 'transcript.zip',
+      };
+      await downloadExport(`${baseExport}/${kind}`, filenames[kind]);
+      setMessage(
+        kind === 'zip'
+          ? 'Downloaded zip with every language'
+          : kind === 'summary'
+            ? 'Downloaded summary'
+            : kind === 'srt'
+              ? 'Downloaded .srt'
+              : 'Downloaded Word with timestamps'
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Export failed.');
+    }
+  };
+
+  const copyTranscript = async () => {
+    setError(null);
+    try {
+      const response = await flowFetch(`${baseExport}/copy`);
+      if (!response.ok) {
+        throw new Error('Copy failed.');
+      }
+      const text = await response.text();
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      }
+      setMessage('Copied transcript to clipboard');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Copy failed.');
+    }
+  };
+
   return (
     <div className="tx-editor" data-testid="transcript-editor">
       <aside className="tx-editor-media">
@@ -330,6 +374,49 @@ export function InterviewsTranscriptEditor({
           ) : (
             <p className="tx-editor-scrub-label">Select text in a turn, then Add note.</p>
           )}
+        </div>
+        <div className="tx-editor-export" data-testid="tx-editor-export">
+          <div className="tx-editor-export-label">Export</div>
+          <div className="tx-editor-export-row">
+            <button
+              type="button"
+              className="tx-editor-export-btn"
+              onClick={() => void runExport('docx')}
+            >
+              Word with timestamps
+            </button>
+            <button
+              type="button"
+              className="tx-editor-export-btn"
+              onClick={() => void runExport('srt')}
+            >
+              .srt
+            </button>
+            <button
+              type="button"
+              className="tx-editor-export-btn"
+              onClick={() => void runExport('summary')}
+            >
+              Summary
+            </button>
+            <button
+              type="button"
+              className="tx-editor-export-btn"
+              onClick={() => void copyTranscript()}
+            >
+              Copy
+            </button>
+          </div>
+          <div className="tx-editor-export-row">
+            <button
+              type="button"
+              className="tx-editor-export-btn"
+              data-testid="tx-editor-export-zip"
+              onClick={() => void runExport('zip')}
+            >
+              All files · zip, every language
+            </button>
+          </div>
         </div>
       </aside>
       <div className="tx-editor-main-wrap">

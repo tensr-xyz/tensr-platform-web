@@ -92,6 +92,46 @@
   border-top: 1px solid var(--color-line, #e7e6e1);
 }
 
+.tx-editor-export {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+  padding: 12px;
+  border: 1px solid var(--color-line, #e7e6e1);
+  border-radius: 10px;
+  background: var(--color-well, #f6f6f3);
+}
+
+.tx-editor-export-label {
+  color: var(--color-ink, #1b1c1a);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 19px;
+}
+
+.tx-editor-export-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tx-editor-export-btn {
+  padding: 4px 8px;
+  border: 1px solid var(--color-line, #e7e6e1);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--color-ink, #1b1c1a);
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.tx-editor-export-btn:hover {
+  border-color: var(--color-muted, #6a6b66);
+}
+
 .tx-editor-highlights-head {
   color: var(--color-muted, #6a6b66);
   font-size: 12px;
