@@ -12,6 +12,7 @@ import { flowFetch, flowJson } from '@/lib/flow-api';
 import { CodingAuditPanel } from '@/components/flow/coding-audit-panel';
 import { FrameVersionsPanel } from '@/components/flow/frame-versions-panel';
 import { InterviewGridsScreen } from '@/components/flow/interview-grids-screen';
+import { InterviewContentReportScreen } from '@/components/flow/interview-content-report-screen';
 import './interviews-coding-audit.css';
 
 type PassageIndex = {
@@ -52,7 +53,9 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
   const [passageId, setPassageId] = useState('');
   const [speaker, setSpeaker] = useState('');
   const [showCodes, setShowCodes] = useState(true);
-  const [mainView, setMainView] = useState<'transcript' | 'history' | 'grids'>('transcript');
+  const [mainView, setMainView] = useState<'transcript' | 'history' | 'grids' | 'content-report'>(
+    'transcript'
+  );
   const [auditTick, setAuditTick] = useState(0);
   const [frameTick, setFrameTick] = useState(0);
   const [gridY, setGridY] = useState<number | null>(null);
@@ -313,8 +316,17 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
             >
               Grids
             </Button>
+            <Button
+              className="interviews-chip"
+              type="button"
+              data-active={mainView === 'content-report'}
+              onClick={() => setMainView('content-report')}
+              data-testid="interviews-content-report-tab"
+            >
+              Content report
+            </Button>
           </div>
-          {mainView !== 'grids' ? (
+          {mainView !== 'grids' && mainView !== 'content-report' ? (
             <>
               <Button
                 className="interviews-chip"
@@ -344,6 +356,8 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
         </div>
         {mainView === 'grids' ? (
           <InterviewGridsScreen projectId={projectId} />
+        ) : mainView === 'content-report' ? (
+          <InterviewContentReportScreen projectId={projectId} />
         ) : mainView === 'history' ? (
           <CodingAuditPanel
             projectId={projectId}
@@ -418,7 +432,7 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
         ) : (
           <p className="flow-muted interviews-empty">Upload a transcript to read it here.</p>
         )}
-        {mainView !== 'grids' ? (
+        {mainView !== 'grids' && mainView !== 'content-report' ? (
           <div className="interviews-foot">
             <span data-testid="interview-grid-y">
               {countLabel || `${gridY ?? rows.length} interviews`}
@@ -434,7 +448,7 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
           </div>
         ) : null}
       </div>
-      {mainView === 'grids' ? null : mainView === 'history' ? (
+      {mainView === 'grids' || mainView === 'content-report' ? null : mainView === 'history' ? (
         <SidePanel id="interviews-frame" defaultWidth={320} className="interviews-side">
           <FrameVersionsPanel projectId={projectId} refreshKey={frameTick} />
         </SidePanel>
