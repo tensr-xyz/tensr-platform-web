@@ -15,6 +15,7 @@ import {
   frameOverlapRatio,
   pageHasSevereOverlap,
   placeBaseLineUnderTable,
+  repairCollapsedDocument,
   tidyDocumentPage,
   tidyPageLayout,
 } from '@/lib/report-page-layout';
@@ -325,5 +326,104 @@ describe('TEN-299 overlap detection and tidy layout', () => {
     const once = tidyPageLayout(doc.pages[0]!);
     const twice = tidyPageLayout(once);
     expect(twice.objects.map(obj => obj.frame)).toEqual(once.objects.map(obj => obj.frame));
+  });
+
+  /**
+   * QA 11 Dec: two differently keyed tables crushed into the footer strip were both
+   * kept, notes clamped onto the base, and pageHasSevereOverlap stayed true so the
+   * banner never cleared (L24). Three varied shapes of that class.
+   */
+  it.each([
+    {
+      label: 'two banner specs stacked with live value and callout',
+      specs: ['spec-left-banner', 'spec-right-banner'] as const,
+      extraNotes: true,
+    },
+    {
+      label: 'weighted grid vs unweighted twin in the same strip',
+      specs: ['spec-weighted-a', 'spec-unweighted-b'] as const,
+      extraNotes: true,
+    },
+    {
+      label: 'three-way collapse of distinct tables without a callout',
+      specs: ['spec-market', 'spec-role', 'spec-age'] as const,
+      extraNotes: false,
+    },
+  ])('tidy clears overlap for $label (QA residual-overlap class)', ({ specs, extraNotes }) => {
+    const objects: Record<string, unknown>[] = [
+      {
+        id: 'title',
+        kind: 'text',
+        text: 'Overview',
+        text_style: { font_size_pt: 22, bold: true },
+        frame: { x: 0.06, y: 0.06, w: 0.88, h: 0.1 },
+      },
+    ];
+    specs.forEach((specId, index) => {
+      objects.push({
+        id: `table-${index}`,
+        kind: 'table',
+        table_spec_id: specId,
+        frame: { x: 0.08, y: 0.88, w: 0.84, h: 0.12 },
+      });
+      objects.push({
+        id: `base-${index}`,
+        kind: 'text',
+        text: 'Sample size',
+        binding: { kind: 'sample_size', auto: true, source_object_id: `table-${index}` },
+        frame: { x: 0.08, y: 0.9, w: 0.84, h: 0.055 },
+      });
+    });
+    objects.push({
+      id: 'live',
+      kind: 'text',
+      text: 'Lead market is ahead of the pack.',
+      binding: { kind: 'cell_value', row_key: 'r1', col_key: 'total', source_object_id: 'table-0' },
+      frame: { x: 0.08, y: 0.88, w: 0.84, h: 0.12 },
+    });
+    if (extraNotes) {
+      objects.push({
+        id: 'note',
+        kind: 'shape',
+        shape_type: 'callout',
+        text: 'Add a note',
+        frame: { x: 0.08, y: 0.88, w: 0.84, h: 0.12 },
+      });
+    }
+    const page = normalizeReportDocument({ pages: [{ id: 'p', objects }] }).pages[0]!;
+    expect(pageHasSevereOverlap(page)).toBe(true);
+
+    const tidied = tidyPageLayout(page);
+    const tables = tidied.objects.filter(obj => obj.kind === 'table');
+    expect(tables).toHaveLength(1);
+    expect(tables[0]!.frame.h).toBeGreaterThan(0.35);
+    expect(tables[0]!.frame.y).toBeLessThan(0.4);
+    // L24: detector after the fix must not fire.
+    expect(pageHasSevereOverlap(tidied)).toBe(false);
+
+    const base = tidied.objects.find(obj => obj.binding?.kind === 'sample_size');
+    const callout = tidied.objects.find(obj => obj.kind === 'shape');
+    if (base && callout) {
+      const overlapY =
+        Math.min(base.frame.y + base.frame.h, callout.frame.y + callout.frame.h) -
+        Math.max(base.frame.y, callout.frame.y);
+      const overlapX =
+        Math.min(base.frame.x + base.frame.w, callout.frame.x + callout.frame.w) -
+        Math.max(base.frame.x, callout.frame.x);
+      expect(overlapX <= 0 || overlapY <= 0).toBe(true);
+    }
+  });
+
+  it('repairCollapsedDocument tidies footer-collapsed pages and leaves readable frames', () => {
+    const before = collapsedReachOverviewPage();
+    expect(pageHasSevereOverlap(before.pages[0]!)).toBe(true);
+    const { document: repaired, repairedPageIds } = repairCollapsedDocument(before);
+    expect(repairedPageIds).toEqual(['reach']);
+    const page = repaired.pages[0]!;
+    expect(pageHasSevereOverlap(page)).toBe(false);
+    const table = page.objects.find(obj => obj.kind === 'table')!;
+    expect(table.frame.h).toBeGreaterThan(0.35);
+    // Second pass is a no-op once the collapse is gone.
+    expect(repairCollapsedDocument(repaired).repairedPageIds).toEqual([]);
   });
 });
