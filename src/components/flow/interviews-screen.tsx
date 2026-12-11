@@ -41,6 +41,10 @@ import {
   type InterviewPrivacyPayload,
   type InterviewPrivacySettings,
 } from '@/components/flow/interviews-privacy';
+import {
+  TranscribeOptionsDialog,
+  type TranscribeOptionsConfirm,
+} from '@/components/flow/interviews-transcribe-options';
 
 type PassageIndex = {
   passage_id: string;
@@ -142,6 +146,10 @@ export function InterviewsScreen({
   const [txProgress, setTxProgress] = useState<TranscriptionProgress | null>(null);
   const [privacy, setPrivacy] = useState<InterviewPrivacyPayload>(defaultPrivacyPayload());
   const [sideMode, setSideMode] = useState<'privacy' | 'evidence'>('privacy');
+  const [txOptionsOpen, setTxOptionsOpen] = useState(false);
+  const [txOptionsMode, setTxOptionsMode] = useState<'transcribe' | 'redo'>('transcribe');
+  const [pendingMedia, setPendingMedia] = useState<File[]>([]);
+  const [redoSourceIds, setRedoSourceIds] = useState<string[]>([]);
 
   const loadPrivacy = () => {
     void flowJson<InterviewPrivacyPayload>(`/api/projects/${projectId}/interview-privacy`)
@@ -332,6 +340,34 @@ export function InterviewsScreen({
     });
   };
 
+  const uploadFile = async (file: File) => {
+    const body = new FormData();
+    body.append('upload', file);
+    const response = await flowFetch(`/api/projects/${projectId}/interviews`, {
+      method: 'POST',
+      body,
+    });
+    if (!response.ok) {
+      const text = await response.text();
+      const edge = parseInterviewUploadError(response.status, text, file.name);
+      if (edge) {
+        pushLocalFailure(edge);
+        return;
+      }
+      throw new Error(text || 'Upload failed');
+    }
+    const payload = (await response.json()) as {
+      interview?: InterviewRow;
+      transcription?: TranscriptionProgress;
+      y?: number;
+      interview_count?: number;
+    };
+    if (typeof payload.y === 'number') setGridY(payload.y);
+    else if (typeof payload.interview_count === 'number') setGridY(payload.interview_count);
+    if (payload.transcription) setTxProgress(payload.transcription);
+    if (payload.interview?.id) setSelectedId(payload.interview.id);
+  };
+
   const upload = (file: File) => {
     const name = file.name;
     if (
@@ -343,33 +379,17 @@ export function InterviewsScreen({
       setError(null);
       return;
     }
-    const body = new FormData();
-    body.append('upload', file);
+    if (isMediaFilename(name)) {
+      setPendingMedia([file]);
+      setRedoSourceIds([]);
+      setTxOptionsMode('transcribe');
+      setTxOptionsOpen(true);
+      return;
+    }
     setUploading(true);
     setError(null);
-    void flowFetch(`/api/projects/${projectId}/interviews`, { method: 'POST', body })
-      .then(async response => {
-        if (!response.ok) {
-          const text = await response.text();
-          const edge = parseInterviewUploadError(response.status, text, file.name);
-          if (edge) {
-            pushLocalFailure(edge);
-            return;
-          }
-          throw new Error(text || 'Upload failed');
-        }
-        const payload = (await response.json().catch(() => null)) as {
-          interview?: InterviewRow;
-          transcription?: TranscriptionProgress;
-          y?: number;
-          interview_count?: number;
-        } | null;
-        if (payload && typeof payload.y === 'number') setGridY(payload.y);
-        else if (payload && typeof payload.interview_count === 'number') {
-          setGridY(payload.interview_count);
-        }
-        if (payload?.transcription) setTxProgress(payload.transcription);
-        if (payload?.interview?.id) setSelectedId(payload.interview.id);
+    void uploadFile(file)
+      .then(() => {
         setFrameTick(tick => tick + 1);
         setAuditTick(tick => tick + 1);
         load();
@@ -382,6 +402,67 @@ export function InterviewsScreen({
   const visibleFailures = [...edgeFailures, ...localFailures].filter(
     failure => !dismissedKinds.has(failure.kind)
   );
+
+  const openRedoDialog = (ids: string[]) => {
+    const mediaIds = ids.filter(id => {
+      const row = (rows || []).find(item => item.id === id);
+      return row && isMediaFilename(row.filename || '');
+    });
+    if (!mediaIds.length) {
+      setError('Only audio or video interviews can be re-transcribed.');
+      return;
+    }
+    setPendingMedia([]);
+    setRedoSourceIds(mediaIds);
+    setTxOptionsMode('redo');
+    setTxOptionsOpen(true);
+  };
+
+  const confirmTranscribeOptions = async (_opts: TranscribeOptionsConfirm) => {
+    setUploading(true);
+    setError(null);
+    try {
+      if (txOptionsMode === 'redo') {
+        if (redoSourceIds.length === 1) {
+          const response = await flowJson<{
+            interview?: InterviewRow;
+            transcription?: TranscriptionProgress;
+          }>(`/api/projects/${projectId}/interviews/${redoSourceIds[0]}/redo-transcription`, {
+            method: 'POST',
+            body: JSON.stringify({}),
+          });
+          if (response.transcription) setTxProgress(response.transcription);
+          if (response.interview?.id) setSelectedId(response.interview.id);
+        } else {
+          const response = await flowJson<{
+            results?: Array<{
+              interview?: InterviewRow;
+              transcription?: TranscriptionProgress;
+            }>;
+          }>(`/api/projects/${projectId}/interviews/redo-transcription`, {
+            method: 'POST',
+            body: JSON.stringify({ source_ids: redoSourceIds }),
+          });
+          const last = response.results?.[response.results.length - 1];
+          if (last?.transcription) setTxProgress(last.transcription);
+          if (last?.interview?.id) setSelectedId(last.interview.id);
+        }
+      } else {
+        for (const file of pendingMedia) {
+          await uploadFile(file);
+        }
+      }
+      setPendingMedia([]);
+      setRedoSourceIds([]);
+      load();
+      loadPrivacy();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Transcription did not start.');
+      throw err;
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const saveCode = () => {
     if (!selected || !active || !code.trim()) return;
@@ -535,12 +616,53 @@ export function InterviewsScreen({
             ref={fileInput}
             className="sources-file-input"
             type="file"
-            accept=".txt,.vtt,.srt,.docx,.mp3,.wav,.m4a,.mp4,.mov,.webm"
+            multiple
+            accept=".txt,.vtt,.srt,.docx,.mp3,.wav,.m4a,.mp4,.mov,.webm,audio/*,video/*"
             aria-label="Upload transcript or media"
             onChange={event => {
-              const file = event.target.files?.[0];
+              const files = Array.from(event.target.files || []);
               event.target.value = '';
-              if (file) upload(file);
+              if (!files.length) return;
+              if (files.length === 1) {
+                upload(files[0]);
+                return;
+              }
+              const media = files.filter(file => isMediaFilename(file.name));
+              const textFiles = files.filter(
+                file => isTranscriptFilename(file.name) || /\.srt$/i.test(file.name)
+              );
+              const rejected = files.filter(
+                file =>
+                  !isMediaFilename(file.name) &&
+                  !isTranscriptFilename(file.name) &&
+                  !/\.srt$/i.test(file.name)
+              );
+              for (const file of rejected) {
+                pushLocalFailure(unsupportedFileEdge(file.name));
+              }
+              if (media.length) {
+                setPendingMedia(media);
+                setRedoSourceIds([]);
+                setTxOptionsMode('transcribe');
+                setTxOptionsOpen(true);
+              }
+              if (textFiles.length) {
+                setUploading(true);
+                setError(null);
+                void (async () => {
+                  try {
+                    for (const file of textFiles) await uploadFile(file);
+                    setFrameTick(tick => tick + 1);
+                    setAuditTick(tick => tick + 1);
+                    load();
+                    loadPrivacy();
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'The transcript did not upload.');
+                  } finally {
+                    setUploading(false);
+                  }
+                })();
+              }
             }}
           />
         ) : null}
@@ -676,6 +798,16 @@ export function InterviewsScreen({
                 <span>{selected.speakers_found} speakers</span>
               ) : speakers.length ? (
                 <span>{speakers.length} speakers</span>
+              ) : null}
+              {isMediaFilename(selected.filename || '') ? (
+                <Button
+                  className="interviews-chip"
+                  type="button"
+                  disabled={uploading}
+                  onClick={() => openRedoDialog([selected.id])}
+                >
+                  Redo transcription
+                </Button>
               ) : null}
               {showDual ? (
                 <LanguageToggle
@@ -909,6 +1041,23 @@ export function InterviewsScreen({
         open={addOpen}
         onOpenChange={setAddOpen}
         onAdded={() => load()}
+      />
+      <TranscribeOptionsDialog
+        open={txOptionsOpen}
+        onOpenChange={open => {
+          setTxOptionsOpen(open);
+          if (!open) {
+            setPendingMedia([]);
+            setRedoSourceIds([]);
+          }
+        }}
+        projectId={projectId}
+        fileCount={txOptionsMode === 'redo' ? redoSourceIds.length : pendingMedia.length}
+        mode={txOptionsMode}
+        privacyTranslateOn
+        privacyRedactOn={privacy.settings?.redact_names_phones_emails !== false}
+        privacyFileCodesOn={privacy.settings?.anonymise_from_file_codes === true}
+        onConfirm={confirmTranscribeOptions}
       />
     </section>
   );
