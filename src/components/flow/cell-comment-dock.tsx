@@ -44,7 +44,7 @@ export function CellCommentDock({
   useEffect(() => {
     let live = true;
     void flowJson<{ members?: { user_id?: string; role?: string }[] }>(
-      `/projects/${encodeURIComponent(projectId)}/members`
+      `/api/projects/${encodeURIComponent(projectId)}/members`
     )
       .then(async page => {
         const members = page.members || [];

@@ -48,6 +48,7 @@ import { importNoteFrom, type ImportNote } from '@/lib/import-note';
 import { shouldSkipUploadPrepForNote, structureCanAttachAnswers } from '@/lib/attach-answers';
 import { ImportNoteCard } from '@/components/flow/import-note-card';
 import { AttachAnswersDialog } from '@/components/flow/attach-answers-dialog';
+import { resolveUploadSelection } from '@/lib/pair-structure-upload';
 import { flowJson, type FlowProject } from '@/lib/flow-api';
 import {
   applyUploadPrep,
@@ -1397,11 +1398,14 @@ export function NewProjectDialog({
                       accept={`${ACCEPTED_UPLOAD_ACCEPT},.asc,.sss,.mdd,.ddf,.dzf`}
                       aria-label="Upload file"
                       onChange={event => {
-                        const list = event.target.files;
+                        // Snapshot before clearing — FileList is live and empties with value=''.
+                        const list = event.target.files ? Array.from(event.target.files) : [];
                         event.target.value = '';
+                        if (list.length === 1) {
+                          setFile(list[0]);
+                          return;
+                        }
                         void (async () => {
-                          const { resolveUploadSelection } =
-                            await import('@/lib/pair-structure-upload');
                           const resolved = await resolveUploadSelection(list);
                           if (resolved.kind === 'paired' || resolved.kind === 'single') {
                             setFile(resolved.file);
