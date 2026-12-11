@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
 import { flowJson } from '@/lib/flow-api';
 import './codeframe-refine-panel.css';
 
@@ -222,7 +223,7 @@ export function CodeframeRefinePanel({
                   {iterationCount ? `Iteration ${iterIndex || 1}` : `${tree.length} themes`}
                 </span>
               </div>
-              <textarea
+              <Textarea
                 className="codeframe-refine-instruction"
                 aria-label="Refine the whole code frame"
                 placeholder="Tell Tensr how to change the frame… e.g. split price into “too expensive” and “not worth it”"
@@ -246,14 +247,14 @@ export function CodeframeRefinePanel({
                       {theme.label}
                     </span>
                     <div className="codeframe-refine-theme-actions">
-                      <button
+                      <Button
                         type="button"
                         disabled={busy}
                         onClick={() => void runAction({ action: 'expand', theme_id: theme.label })}
                       >
                         AI Expand
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         type="button"
                         disabled={busy}
                         onClick={() =>
@@ -266,8 +267,8 @@ export function CodeframeRefinePanel({
                         }
                       >
                         AI Modify
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         type="button"
                         disabled={busy}
                         onClick={() => {
@@ -281,14 +282,14 @@ export function CodeframeRefinePanel({
                         }}
                       >
                         Rename
-                      </button>
+                      </Button>
                     </div>
                   </div>
                   {theme.codes.map(code => {
                     const changed = changedIds.has(code.id);
                     const count = counts[code.id];
                     return (
-                      <button
+                      <Button
                         key={code.id}
                         type="button"
                         className="codeframe-refine-code"
@@ -330,7 +331,7 @@ export function CodeframeRefinePanel({
                         {typeof count === 'number' ? (
                           <span className="codeframe-refine-count">{count}</span>
                         ) : null}
-                      </button>
+                      </Button>
                     );
                   })}
                 </div>
@@ -355,7 +356,7 @@ export function CodeframeRefinePanel({
                     <div className="codeframe-refine-edit">
                       <label>
                         Include when
-                        <textarea
+                        <Textarea
                           aria-label="Include when"
                           value={draftInclude}
                           onChange={event => setDraftInclude(event.target.value)}
@@ -363,7 +364,7 @@ export function CodeframeRefinePanel({
                       </label>
                       <label>
                         Exclude when
-                        <textarea
+                        <Textarea
                           aria-label="Exclude when"
                           value={draftExclude}
                           onChange={event => setDraftExclude(event.target.value)}
@@ -388,9 +389,9 @@ export function CodeframeRefinePanel({
                         >
                           Save criteria
                         </Button>
-                        <button type="button" disabled={busy} onClick={() => setEditing(false)}>
+                        <Button type="button" disabled={busy} onClick={() => setEditing(false)}>
                           Cancel
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   ) : (
@@ -422,7 +423,7 @@ export function CodeframeRefinePanel({
                         <p className="codeframe-refine-muted">No sample answers yet.</p>
                       )}
                       <div className="codeframe-refine-detail-actions">
-                        <button
+                        <Button
                           type="button"
                           disabled={busy}
                           onClick={() => {
@@ -434,8 +435,8 @@ export function CodeframeRefinePanel({
                           }}
                         >
                           Edit criteria
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                           type="button"
                           disabled={busy || !selected}
                           onClick={() =>
@@ -447,7 +448,7 @@ export function CodeframeRefinePanel({
                           }
                         >
                           Add codes
-                        </button>
+                        </Button>
                       </div>
                     </>
                   )}
@@ -461,43 +462,43 @@ export function CodeframeRefinePanel({
           </div>
           <div className="codeframe-refine-iter" role="toolbar" aria-label="Codeframe iterations">
             <div className="codeframe-refine-iter-nav">
-              <button
+              <Button
                 type="button"
                 aria-label="Previous iteration"
                 disabled={busy || !canStepBack}
                 onClick={() => void runAction({ action: 'step_back' })}
               >
                 ‹
-              </button>
+              </Button>
               <span className="codeframe-refine-iter-label">
                 Iteration {iterIndex || 1}
                 {iterationCount ? ` of ${iterationCount}` : ''}
               </span>
-              <button
+              <Button
                 type="button"
                 aria-label="Next iteration"
                 disabled={busy || !canStepForward}
                 onClick={() => void runAction({ action: 'step_forward' })}
               >
                 ›
-              </button>
+              </Button>
               {historyLabel ? <span className="codeframe-refine-muted">{historyLabel}</span> : null}
             </div>
             <div className="codeframe-refine-iter-actions">
-              <button
+              <Button
                 type="button"
                 disabled={busy}
                 onClick={() => void runAction({ action: 'rotate_sample' })}
               >
                 Rotate sample
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 disabled={busy}
                 onClick={() => void runAction({ action: 'auto_enhance' })}
               >
                 Auto-enhance
-              </button>
+              </Button>
               <Button
                 type="button"
                 className="flow-btn primary codeframe-refine-finalise"

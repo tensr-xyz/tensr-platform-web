@@ -88,7 +88,7 @@ describe('MergeCodeDialog (K2 / TEN-303 C98)', () => {
       });
     });
     expect(flowJson).toHaveBeenCalledWith(
-      '/projects/proj-1/codes/merge',
+      '/api/projects/proj-1/codes/merge',
       expect.objectContaining({ method: 'POST' })
     );
   });

@@ -72,7 +72,7 @@ export function MergeCodeDialog({
     setQuery('');
     setBackCode(false);
     setInto(preferredInto || '');
-    void flowJson<MergeCodePreview>(`/projects/${projectId}/codes/merge/preview`, {
+    void flowJson<MergeCodePreview>(`/api/projects/${projectId}/codes/merge/preview`, {
       method: 'POST',
       body: JSON.stringify({
         source_code: sourceCode,
@@ -105,17 +105,20 @@ export function MergeCodeDialog({
     setBusy(true);
     setError('');
     try {
-      const body = await flowJson<MergeCodePreview>(`/projects/${projectId}/codes/merge/preview`, {
-        method: 'POST',
-        body: JSON.stringify({
-          source_code: sourceCode,
-          into_code: nextInto || undefined,
-          query: nextQuery || undefined,
-          dataset_id: datasetId,
-          code_column: codeColumn,
-          back_code_survey: nextBack,
-        }),
-      });
+      const body = await flowJson<MergeCodePreview>(
+        `/api/projects/${projectId}/codes/merge/preview`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            source_code: sourceCode,
+            into_code: nextInto || undefined,
+            query: nextQuery || undefined,
+            dataset_id: datasetId,
+            code_column: codeColumn,
+            back_code_survey: nextBack,
+          }),
+        }
+      );
       setPreview(body);
       setInto(nextInto);
       setQuery(nextQuery);
@@ -133,7 +136,7 @@ export function MergeCodeDialog({
     setError('');
     try {
       const body = await flowJson<{ into?: string; frame_version?: number }>(
-        `/projects/${projectId}/codes/merge`,
+        `/api/projects/${projectId}/codes/merge`,
         {
           method: 'POST',
           body: JSON.stringify({
@@ -186,7 +189,7 @@ export function MergeCodeDialog({
             {targets.map(target => {
               const selected = target.label === into || target.id === into;
               return (
-                <button
+                <Button
                   key={target.id || target.label}
                   type="button"
                   role="option"
@@ -201,7 +204,7 @@ export function MergeCodeDialog({
                     {target.counts_label ||
                       `${target.survey_count ?? 0} survey · ${target.interview_count ?? 0} interviews`}
                   </span>
-                </button>
+                </Button>
               );
             })}
             {!targets.length && !busy ? (
@@ -229,7 +232,7 @@ export function MergeCodeDialog({
 
           <div className="merge-code-toggle">
             <span>Also back-code survey open ends</span>
-            <button
+            <Button
               type="button"
               className="merge-code-toggle-state"
               aria-label="Also back-code survey open ends"
@@ -238,7 +241,7 @@ export function MergeCodeDialog({
               onClick={() => setBackCode(current => !current)}
             >
               {backCode ? 'On' : 'Off'}
-            </button>
+            </Button>
           </div>
 
           {error ? <p className="merge-code-error">{error}</p> : null}
