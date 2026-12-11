@@ -1223,105 +1223,117 @@ export function InterviewsScreen({
                 if (ids[0]) setPassageId(ids[0]);
               }}
               codesPanel={
-            <>
-              <div className="interviews-side-body">
-                {active ? (
-                  <>
-                    <div className="interviews-side-block">
-                      <span className="flow-muted">
-                        Selected passage{activeCodes[0] ? ` · ${activeCodes[0]}` : ''}
-                      </span>
-                      <div className="interviews-big">
-                        <strong>{activeCodes[0] ? codedHere(activeCodes[0]) : 0}</strong>
-                        <span>
-                          {activeCodes[0]
-                            ? `passage${codedHere(activeCodes[0]) === 1 ? '' : 's'} in this interview have this code`
-                            : 'This passage has no code yet'}
-                        </span>
-                      </div>
-                      <p className="interviews-note">
-                        Interviews are a count. They are not added to survey percentages.
-                      </p>
-                    </div>
-                    <div className="interviews-side-block">
-                      <span className="flow-muted">This passage</span>
-                      <dl className="interviews-kv">
-                        <dt>Time</dt>
-                        <dd>
-                          {active.start || '—'}
-                          {active.end ? ` – ${active.end}` : ''}
-                        </dd>
-                        <dt>Speaker</dt>
-                        <dd>{active.speaker || '—'}</dd>
-                        <dt>Codes</dt>
-                        <dd>{activeCodes.join(', ') || 'None'}</dd>
-                      </dl>
-                    </div>
-                    {canEdit ? (
-                      <div className="interviews-side-block">
-                        <span className="flow-muted">Code this passage</span>
-                        <Input
-                          value={code}
-                          onChange={event => setCode(event.target.value)}
-                          aria-label="Code"
-                          placeholder="Theme name"
-                        />
-                      </div>
+                <>
+                  <div className="interviews-side-body">
+                    {active ? (
+                      <>
+                        <div className="interviews-side-block">
+                          <span className="flow-muted">
+                            Selected passage{activeCodes[0] ? ` · ${activeCodes[0]}` : ''}
+                          </span>
+                          <div className="interviews-big">
+                            <strong>{activeCodes[0] ? codedHere(activeCodes[0]) : 0}</strong>
+                            <span>
+                              {activeCodes[0]
+                                ? `passage${codedHere(activeCodes[0]) === 1 ? '' : 's'} in this interview have this code`
+                                : 'This passage has no code yet'}
+                            </span>
+                          </div>
+                          <p className="interviews-note">
+                            Interviews are a count. They are not added to survey percentages.
+                          </p>
+                        </div>
+                        <div className="interviews-side-block">
+                          <span className="flow-muted">This passage</span>
+                          <dl className="interviews-kv">
+                            <dt>Time</dt>
+                            <dd>
+                              {active.start || '—'}
+                              {active.end ? ` – ${active.end}` : ''}
+                            </dd>
+                            <dt>Speaker</dt>
+                            <dd>{active.speaker || '—'}</dd>
+                            <dt>Codes</dt>
+                            <dd>{activeCodes.join(', ') || 'None'}</dd>
+                          </dl>
+                        </div>
+                        {canEdit ? (
+                          <div className="interviews-side-block">
+                            <span className="flow-muted">Code this passage</span>
+                            <Input
+                              value={code}
+                              onChange={event => setCode(event.target.value)}
+                              aria-label="Code"
+                              placeholder="Theme name"
+                            />
+                          </div>
+                        ) : (
+                          <p className="flow-muted">
+                            Can ask can read interviews but cannot edit codes.
+                          </p>
+                        )}
+                        <div className="interviews-side-block interviews-passage-audit">
+                          <CodingAuditPanel
+                            projectId={projectId}
+                            passageId={active.passage_id}
+                            title="Passage log"
+                            subtitle="Who changed this passage, and from what to what"
+                            refreshKey={auditTick}
+                          />
+                        </div>
+                      </>
                     ) : (
-                      <p className="flow-muted">
-                        Can ask can read interviews but cannot edit codes.
-                      </p>
+                      <p className="flow-muted">Select a passage.</p>
                     )}
-                    <div className="interviews-side-block interviews-passage-audit">
-                      <CodingAuditPanel
-                        projectId={projectId}
-                        passageId={active.passage_id}
-                        title="Passage log"
-                        subtitle="Who changed this passage, and from what to what"
-                        refreshKey={auditTick}
-                      />
-                    </div>
-                  </>
-                ) : (
-                  <p className="flow-muted">Select a passage.</p>
-                )}
-                {error ? <p className="flow-error">{error}</p> : null}
-              </div>
-              <div className="interviews-side-actions">
-                {canEdit ? (
-                  <Button className="flow-btn" type="button" onClick={saveCode} disabled={!active}>
-                    Recode
-                  </Button>
-                ) : null}
-                <Button className="flow-btn" type="button" disabled title="Clips are coming soon">
-                  Play clip
-                </Button>
-                {canEdit ? (
-                  <Button
-                    className="flow-btn primary"
-                    type="button"
-                    disabled={!active || citing}
-                    onClick={citeInReport}
-                  >
-                    {citing ? 'Citing…' : 'Cite in report'}
-                  </Button>
-                  <Button
-                    className="flow-btn"
-                    type="button"
-                    data-testid="delete-interview-open"
-                    title="Delete interview"
-                    disabled={!selected || !canEdit}
-                    onClick={() => setDeleteOpen(true)}
-                  >
-                    Delete
-                  </Button>
-                ) : (
-                  <Link className="flow-btn" href={`/flow/p/${projectId}/report`}>
-                    Open report
-                  </Link>
-                )}
-              </div>
-            </>
+                    {error ? <p className="flow-error">{error}</p> : null}
+                  </div>
+                  <div className="interviews-side-actions">
+                    {canEdit ? (
+                      <Button
+                        className="flow-btn"
+                        type="button"
+                        onClick={saveCode}
+                        disabled={!active}
+                      >
+                        Recode
+                      </Button>
+                    ) : null}
+                    <Button
+                      className="flow-btn"
+                      type="button"
+                      disabled
+                      title="Clips are coming soon"
+                    >
+                      Play clip
+                    </Button>
+                    {canEdit ? (
+                      <>
+                        <Button
+                          className="flow-btn primary"
+                          type="button"
+                          disabled={!active || citing}
+                          onClick={citeInReport}
+                        >
+                          {citing ? 'Citing…' : 'Cite in report'}
+                        </Button>
+                        <Button
+                          className="flow-btn"
+                          type="button"
+                          data-testid="delete-interview-open"
+                          title="Delete interview"
+                          disabled={!selected}
+                          onClick={() => setDeleteOpen(true)}
+                        >
+                          Delete
+                        </Button>
+                      </>
+                    ) : (
+                      <Link className="flow-btn" href={`/flow/p/${projectId}/report`}>
+                        Open report
+                      </Link>
+                    )}
+                  </div>
+                </>
               }
             />
           )}
