@@ -1,5 +1,6 @@
 import type { TableBannerRef } from './table-banner-refs';
 import {
+  defaultBannersForStacked,
   isSideBySide,
   mergedChipLabel,
   tableFilterSources,
@@ -58,6 +59,26 @@ describe('side by side', () => {
     const audience: TableBannerRef = { kind: 'audience', name: 'a', label: 'A' };
     expect(toggleSideBySide([audience], 'w', 'q1')).toHaveLength(2);
   });
+
+  it.each([
+    [[], 'source_wave', 'q1', 2, [{ kind: 'column', column: 'source_wave' }]],
+    [[], 'source_wave', 'q1', 3, [{ kind: 'column', column: 'source_wave' }]],
+    [
+      [{ kind: 'column', column: 'region' }],
+      'source_wave',
+      'q1',
+      2,
+      [{ kind: 'column', column: 'region' }],
+    ],
+    [[], 'source_wave', 'source_wave', 2, []],
+    [[], 'source_wave', 'q1', 1, []],
+    [[], null, 'q1', 2, []],
+  ] as [TableBannerRef[], string | null, string, number, TableBannerRef[]][])(
+    'offers by-source by default on a new stacked table (%#)',
+    (banners, column, stub, count, expected) => {
+      expect(defaultBannersForStacked(banners, column, stub, count)).toEqual(expected);
+    }
+  );
 });
 
 describe('options and caption', () => {

@@ -2358,8 +2358,22 @@ export function resultViewFromToolResults(results: unknown): ResultView {
       if (wave) view.wave = wave;
     }
     if (!view.source) {
-      const source = cell(record.source_label);
-      if (source) view.source = source;
+      // Prefer per-source labels from source_scope (TEN-257 C4); fall back to filenames.
+      const scope = record.source_scope;
+      if (
+        scope &&
+        typeof scope === 'object' &&
+        Array.isArray((scope as { sources?: unknown }).sources)
+      ) {
+        const parts = ((scope as { sources: { label?: unknown }[] }).sources || [])
+          .map(item => (item && item.label != null ? String(item.label).trim() : ''))
+          .filter(Boolean);
+        if (parts.length) view.source = parts.join(', ');
+      }
+      if (!view.source) {
+        const source = cell(record.source_label);
+        if (source) view.source = source;
+      }
     }
     if (!view.test) {
       const test = cell(

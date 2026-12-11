@@ -360,6 +360,44 @@ describe('result tables', () => {
     expect(foot).toContain('Source: early_field.sav, late_field.sav');
   });
 
+  it.each([
+    {
+      sources: [
+        { label: 'wave_early', rows: 200 },
+        { label: 'wave_late', rows: 220 },
+      ],
+      expect: 'wave_early, wave_late',
+    },
+    {
+      sources: [
+        { label: 'cars_EN', rows: 300 },
+        { label: 'cars_DE', rows: 300 },
+        { label: 'cars_FR', rows: 300 },
+      ],
+      expect: 'cars_EN, cars_DE, cars_FR',
+    },
+    {
+      sources: [
+        { label: 'panel_A', rows: 50 },
+        { label: 'panel_B', rows: 50 },
+      ],
+      expect: 'panel_A, panel_B',
+    },
+  ])(
+    'prefers source_scope labels over filenames on the Source line ($expect)',
+    ({ sources, expect: named }) => {
+      const view = resultViewFromToolResults({
+        result: {
+          source_label: 'merged_stack.sav',
+          source_scope: { sources, label: 'Source file', total_rows: 100 },
+        },
+      });
+      const foot = resultFootnote(view, '', 'Frequencies');
+      expect(foot).toContain(`Source: ${named}`);
+      expect(foot).not.toContain('merged_stack.sav');
+    }
+  );
+
   it('does not name an audience the table did not filter to', () => {
     const unused = resultViewFromToolResults({
       audience_label: 'Decision makers',
