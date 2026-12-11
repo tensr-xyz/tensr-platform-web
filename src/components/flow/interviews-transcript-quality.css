@@ -1,0 +1,136 @@
+/* TEN-302 C63 · L2 transcript quality (low-confidence + correction log) */
+
+.tx-editor-quality-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tx-editor-quality-btn {
+  border: 1px solid var(--color-line, #e7e6e1);
+  background: #fff;
+  color: var(--color-ink, #1b1c1a);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.tx-editor-quality-btn[data-tone='warn'] {
+  border-color: #e8d3b8;
+  color: var(--color-warn, #a15c12);
+  background: #fff8f0;
+}
+
+.tx-editor-quality-btn[data-tone='accent'] {
+  border-color: #cfe3db;
+  color: var(--color-accent, #1e6b58);
+  background: var(--color-accent-soft, #e8f1ed);
+}
+
+.tx-editor-quality-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 8px 18px 0;
+  color: var(--color-muted, #6a6b66);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.tx-low-conf {
+  text-decoration: underline;
+  text-decoration-color: var(--color-warn, #a15c12);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 2px;
+  background: transparent;
+  color: inherit;
+}
+
+.tx-fixed {
+  background: var(--color-accent-soft, #e8f1ed);
+  color: var(--color-accent, #1e6b58);
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+.tx-editor-rich {
+  margin: 0 0 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fafaf8;
+  border: 1px solid var(--color-line, #e7e6e1);
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-ink, #1b1c1a);
+  white-space: pre-wrap;
+}
+
+.tx-editor-log {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 300px;
+  gap: 10px;
+  padding: 14px;
+  border-left: 1px solid var(--color-line, #e7e6e1);
+  background: #fff;
+  overflow: auto;
+}
+
+.tx-editor-log-head {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-ink, #1b1c1a);
+}
+
+.tx-editor-log-intro {
+  margin: 0;
+  color: var(--color-muted, #6a6b66);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.tx-editor-log-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-line, #e7e6e1);
+}
+
+.tx-editor-log-row[data-undone='true'] {
+  opacity: 0.55;
+}
+
+.tx-editor-log-change {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-ink, #1b1c1a);
+}
+
+.tx-editor-log-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--color-muted, #6a6b66);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.tx-editor-log-undo {
+  border: 0;
+  background: transparent;
+  color: var(--color-accent, #1e6b58);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.tx-editor-log-undo:disabled {
+  color: var(--color-muted, #6a6b66);
+  cursor: default;
+}

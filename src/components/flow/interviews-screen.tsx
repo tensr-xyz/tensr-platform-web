@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Badge } from '@/components/ui/badge';
+import { useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { SidePanel } from '@/components/flow/side-panel';
 import { Input } from '@/components/ui/input';
@@ -27,12 +27,38 @@ import {
   type InterviewEdgeFailure,
 } from '@/components/flow/interview-edge-states';
 import './interviews-coding-audit.css';
+import {
+  LanguageToggle,
+  SideBySidePassages,
+  TranscriptionProgressBar,
+  isMediaFilename,
+  isTranscriptFilename,
+  type TranscriptViewMode,
+  type TranscriptionProgress,
+} from '@/components/flow/interviews-transcribe';
+import {
+  InterviewsPrivacyPanel,
+  defaultPrivacyPayload,
+  type InterviewPrivacyPayload,
+  type InterviewPrivacySettings,
+} from '@/components/flow/interviews-privacy';
+import {
+  TranscribeOptionsDialog,
+  type TranscribeOptionsConfirm,
+} from '@/components/flow/interviews-transcribe-options';
+import { InterviewsTranscriptEditor } from '@/components/flow/interviews-transcript-editor';
+import { InterviewsMarketsPanel } from '@/components/flow/interviews-markets';
+import {
+  InterviewsEdgeStatesPanel,
+  type InterviewEdgeState,
+} from '@/components/flow/interviews-edge-states';
 
 type PassageIndex = {
   passage_id: string;
   speaker?: string;
   start?: string | null;
   end?: string | null;
+  has_translation?: boolean;
 };
 
 type InterviewCode = { passage_id?: string; code?: string };
@@ -59,14 +85,18 @@ export type InterviewRow = {
   read_status?: string;
   read_status_tone?: string;
   counts_unreliable?: boolean;
+  language?: string;
   media_kind?: string;
+  status?: string;
+  transcription_job_id?: string;
+  speakers_found?: number;
 };
 
 export function interviewsAgeBandOptions(values: string[]): { value: string; label: string }[] {
   return [{ value: '', label: 'Age band' }, ...values.map(value => ({ value, label: value }))];
 }
 
-type Passage = PassageIndex & { text?: string };
+type Passage = PassageIndex & { text?: string; text_en?: string | null };
 
 export function passageCodes(codes: InterviewCode[] | undefined, passageId: string): string[] {
   return (codes || [])
@@ -88,6 +118,7 @@ export function InterviewsScreen({
   /** False for Can ask / viewers — they read with pseudonyms, never edit codes. */
   canEdit?: boolean;
 }) {
+  const searchParams = useSearchParams();
   const fileInput = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState<InterviewRow[] | null>(null);
   const [themes, setThemes] = useState<string[]>([]);
@@ -119,6 +150,42 @@ export function InterviewsScreen({
   const [edgeFailures, setEdgeFailures] = useState<InterviewEdgeFailure[]>([]);
   const [localFailures, setLocalFailures] = useState<InterviewEdgeFailure[]>([]);
   const [dismissedKinds, setDismissedKinds] = useState<Set<string>>(() => new Set());
+  const [viewMode, setViewMode] = useState<TranscriptViewMode>('side_by_side');
+  const [txProgress, setTxProgress] = useState<TranscriptionProgress | null>(null);
+  const [privacy, setPrivacy] = useState<InterviewPrivacyPayload>(defaultPrivacyPayload());
+  const [sideMode, setSideMode] = useState<'privacy' | 'evidence'>('privacy');
+  const [txOptionsOpen, setTxOptionsOpen] = useState(false);
+  const [txOptionsMode, setTxOptionsMode] = useState<'transcribe' | 'redo'>('transcribe');
+  const [pendingMedia, setPendingMedia] = useState<File[]>([]);
+  const [redoSourceIds, setRedoSourceIds] = useState<string[]>([]);
+  const [editingTranscript, setEditingTranscript] = useState(false);
+  const [section, setSection] = useState<'interviews' | 'markets'>(() =>
+    searchParams?.get('section') === 'markets' ? 'markets' : 'interviews'
+  );
+  const [marketCount, setMarketCount] = useState(0);
+  const [edgeStates, setEdgeStates] = useState<InterviewEdgeState[]>([]);
+  const [edgeHeading, setEdgeHeading] = useState('When things go wrong');
+
+  useEffect(() => {
+    if (searchParams?.get('section') === 'markets') setSection('markets');
+  }, [searchParams]);
+
+  const loadPrivacy = () => {
+    void flowJson<InterviewPrivacyPayload>(`/api/projects/${projectId}/interview-privacy`)
+      .then(page => setPrivacy({ ...defaultPrivacyPayload(), ...page }))
+      .catch(() => setPrivacy(defaultPrivacyPayload()));
+  };
+
+  const loadEdgeStates = () => {
+    void flowJson<{ heading?: string; edge_states?: InterviewEdgeState[] }>(
+      `/api/projects/${projectId}/interviews/edge-states`
+    )
+      .then(page => {
+        setEdgeHeading(page.heading || 'When things go wrong');
+        setEdgeStates(page.edge_states || []);
+      })
+      .catch(() => setEdgeStates([]));
+  };
 
   const load = (nextTheme = theme, nextAge = ageBand) => {
     const params = new URLSearchParams();
@@ -157,6 +224,7 @@ export function InterviewsScreen({
         setSelectedId(current =>
           interviews.some(row => row.id === current) ? current : interviews[0]?.id || ''
         );
+        loadEdgeStates();
       })
       .catch(err => {
         setRows([]);
@@ -168,9 +236,30 @@ export function InterviewsScreen({
 
   useEffect(() => {
     load(theme, ageBand);
+    loadPrivacy();
+    loadEdgeStates();
+    void flowJson<{ market_count?: number }>(`/api/projects/${projectId}/markets`)
+      .then(page => setMarketCount(page.market_count || 0))
+      .catch(() => setMarketCount(0));
     // Reload when theme or Age band filter changes. load closes over projectId.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, theme, ageBand]);
+
+  const patchPrivacy = (key: keyof InterviewPrivacySettings, value: boolean) => {
+    setPrivacy(current => ({
+      ...current,
+      settings: { ...(current.settings || {}), [key]: value },
+    }));
+    void flowJson<InterviewPrivacyPayload>(`/api/projects/${projectId}/interview-privacy`, {
+      method: 'PATCH',
+      body: JSON.stringify({ [key]: value }),
+    })
+      .then(page => {
+        setPrivacy({ ...defaultPrivacyPayload(), ...page });
+        loadEdgeStates();
+      })
+      .catch(err => setError(err instanceof Error ? err.message : 'Privacy setting did not save.'));
+  };
 
   const selected = (rows || []).find(row => row.id === selectedId);
 
@@ -202,6 +291,49 @@ export function InterviewsScreen({
     };
   }, [projectId, selected]);
 
+  useEffect(() => {
+    if (!selected?.id) {
+      setTxProgress(null);
+      return;
+    }
+    const needsPoll =
+      selected.status === 'transcribing' ||
+      selected.status === 'needs_transcription' ||
+      Boolean(selected.transcription_job_id);
+    if (!needsPoll && selected.status === 'ready') {
+      setTxProgress(current =>
+        current && current.status !== 'complete'
+          ? { ...current, status: 'complete', progress_pct: 100, phase: 'complete' }
+          : current
+      );
+      return;
+    }
+    if (!needsPoll) return;
+    let cancelled = false;
+    const poll = () => {
+      void flowJson<TranscriptionProgress>(
+        `/api/projects/${projectId}/interviews/${selected.id}/transcription`
+      )
+        .then(page => {
+          if (cancelled) return;
+          setTxProgress(page);
+          if (page.status === 'complete' || page.status === 'failed') {
+            load();
+          }
+        })
+        .catch(() => {
+          /* keep last progress */
+        });
+    };
+    poll();
+    const timer = window.setInterval(poll, 1200);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, selected?.id, selected?.status, selected?.transcription_job_id]);
+
   const speakers = Array.from(
     new Set((passages || []).map(item => item.speaker).filter((item): item is string => !!item))
   );
@@ -211,6 +343,8 @@ export function InterviewsScreen({
   const filtered = (rows || []).filter(row =>
     interviewListLabel(row).toLowerCase().includes(query.trim().toLowerCase())
   );
+  const hasTranslation = (passages || []).some(item => Boolean(item.text_en));
+  const showDual = hasTranslation || Boolean(selected?.language && selected.language !== 'en');
 
   const citeInReport = () => {
     if (!selected || !active || !datasetId) {
@@ -244,45 +378,56 @@ export function InterviewsScreen({
     });
   };
 
+  const uploadFile = async (file: File) => {
+    const body = new FormData();
+    body.append('upload', file);
+    const response = await flowFetch(`/api/projects/${projectId}/interviews`, {
+      method: 'POST',
+      body,
+    });
+    if (!response.ok) {
+      const text = await response.text();
+      const edge = parseInterviewUploadError(response.status, text, file.name);
+      if (edge) {
+        pushLocalFailure(edge);
+        return;
+      }
+      throw new Error(text || 'Upload failed');
+    }
+    const payload = (await response.json()) as {
+      interview?: InterviewRow;
+      transcription?: TranscriptionProgress;
+      y?: number;
+      interview_count?: number;
+    };
+    if (typeof payload.y === 'number') setGridY(payload.y);
+    else if (typeof payload.interview_count === 'number') setGridY(payload.interview_count);
+    if (payload.transcription) setTxProgress(payload.transcription);
+    if (payload.interview?.id) setSelectedId(payload.interview.id);
+  };
+
   const upload = (file: File) => {
-    const name = file.name.toLowerCase();
-    const transcript =
-      name.endsWith('.txt') ||
-      name.endsWith('.vtt') ||
-      name.endsWith('.srt') ||
-      name.endsWith('.docx');
-    const media = /\.(mp3|wav|m4a|aac|flac|ogg|mp4|mov|webm|mkv|avi|m4v)$/i.test(name);
-    if (!transcript && !media) {
+    const name = file.name;
+    if (!isTranscriptFilename(name) && !/\.srt$/i.test(name) && !isMediaFilename(name)) {
       pushLocalFailure(unsupportedFileEdge(file.name));
       setError(null);
       return;
     }
-    const body = new FormData();
-    body.append('upload', file);
+    if (isMediaFilename(name)) {
+      setPendingMedia([file]);
+      setRedoSourceIds([]);
+      setTxOptionsMode('transcribe');
+      setTxOptionsOpen(true);
+      return;
+    }
     setUploading(true);
     setError(null);
-    void flowFetch(`/api/projects/${projectId}/interviews`, { method: 'POST', body })
-      .then(async response => {
-        if (!response.ok) {
-          const text = await response.text();
-          const edge = parseInterviewUploadError(response.status, text, file.name);
-          if (edge) {
-            pushLocalFailure(edge);
-            return;
-          }
-          throw new Error(text || 'Upload failed');
-        }
-        const bodyJson = (await response.json().catch(() => null)) as {
-          y?: number;
-          interview_count?: number;
-        } | null;
-        if (bodyJson && typeof bodyJson.y === 'number') setGridY(bodyJson.y);
-        else if (bodyJson && typeof bodyJson.interview_count === 'number') {
-          setGridY(bodyJson.interview_count);
-        }
+    void uploadFile(file)
+      .then(() => {
         setFrameTick(tick => tick + 1);
         setAuditTick(tick => tick + 1);
         load();
+        loadPrivacy();
       })
       .catch(err => setError(err instanceof Error ? err.message : 'The transcript did not upload.'))
       .finally(() => setUploading(false));
@@ -291,6 +436,67 @@ export function InterviewsScreen({
   const visibleFailures = [...edgeFailures, ...localFailures].filter(
     failure => !dismissedKinds.has(failure.kind)
   );
+
+  const openRedoDialog = (ids: string[]) => {
+    const mediaIds = ids.filter(id => {
+      const row = (rows || []).find(item => item.id === id);
+      return row && isMediaFilename(row.filename || '');
+    });
+    if (!mediaIds.length) {
+      setError('Only audio or video interviews can be re-transcribed.');
+      return;
+    }
+    setPendingMedia([]);
+    setRedoSourceIds(mediaIds);
+    setTxOptionsMode('redo');
+    setTxOptionsOpen(true);
+  };
+
+  const confirmTranscribeOptions = async (_opts: TranscribeOptionsConfirm) => {
+    setUploading(true);
+    setError(null);
+    try {
+      if (txOptionsMode === 'redo') {
+        if (redoSourceIds.length === 1) {
+          const response = await flowJson<{
+            interview?: InterviewRow;
+            transcription?: TranscriptionProgress;
+          }>(`/api/projects/${projectId}/interviews/${redoSourceIds[0]}/redo-transcription`, {
+            method: 'POST',
+            body: JSON.stringify({}),
+          });
+          if (response.transcription) setTxProgress(response.transcription);
+          if (response.interview?.id) setSelectedId(response.interview.id);
+        } else {
+          const response = await flowJson<{
+            results?: Array<{
+              interview?: InterviewRow;
+              transcription?: TranscriptionProgress;
+            }>;
+          }>(`/api/projects/${projectId}/interviews/redo-transcription`, {
+            method: 'POST',
+            body: JSON.stringify({ source_ids: redoSourceIds }),
+          });
+          const last = response.results?.[response.results.length - 1];
+          if (last?.transcription) setTxProgress(last.transcription);
+          if (last?.interview?.id) setSelectedId(last.interview.id);
+        }
+      } else {
+        for (const file of pendingMedia) {
+          await uploadFile(file);
+        }
+      }
+      setPendingMedia([]);
+      setRedoSourceIds([]);
+      load();
+      loadPrivacy();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Transcription did not start.');
+      throw err;
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const saveCode = () => {
     if (!selected || !active || !code.trim()) return;
@@ -328,7 +534,7 @@ export function InterviewsScreen({
     );
   }
 
-  if (!rows.length) {
+  if (!rows.length && section !== 'markets') {
     return (
       <section className="interviews-page interviews-page-empty">
         <div className="interviews-edge-layout">
@@ -373,8 +579,51 @@ export function InterviewsScreen({
       passageCodes(selected?.codes, item.passage_id).includes(codeName)
     ).length;
 
+  const subnav = (
+    <nav className="im-subnav" aria-label="Interviews sections">
+      <Button
+        type="button"
+        data-active={section === 'interviews'}
+        onClick={() => setSection('interviews')}
+      >
+        <span>Interviews</span>
+        <span>{rows.length}</span>
+      </Button>
+      <Button
+        type="button"
+        data-active={section === 'markets'}
+        onClick={() => setSection('markets')}
+      >
+        <span>Markets</span>
+        <span>{marketCount}</span>
+      </Button>
+    </nav>
+  );
+
+  if (section === 'markets') {
+    return (
+      <section className="interviews-page">
+        {subnav}
+        <InterviewsMarketsPanel
+          projectId={projectId}
+          onBulkTranslate={async sourceIds => {
+            await flowJson(`/api/projects/${projectId}/markets/bulk-translate`, {
+              method: 'POST',
+              body: JSON.stringify({ source_ids: sourceIds }),
+            });
+            load();
+          }}
+          onBulkTranscribe={async sourceIds => {
+            openRedoDialog(sourceIds);
+          }}
+        />
+      </section>
+    );
+  }
+
   return (
     <section className="interviews-page">
+      {subnav}
       <aside className="interviews-rail">
         <Input
           value={query}
@@ -408,6 +657,7 @@ export function InterviewsScreen({
                 setSelectedId(row.id);
                 setPassageId('');
                 setSpeaker('');
+                setEditingTranscript(false);
               }}
             >
               <span className="interviews-item-top">
@@ -444,12 +694,53 @@ export function InterviewsScreen({
             ref={fileInput}
             className="sources-file-input"
             type="file"
-            accept=".txt,.vtt,.srt,.docx,.mp3,.wav,.m4a,.mp4,.mov,.webm"
-            aria-label="Upload transcript"
+            multiple
+            accept=".txt,.vtt,.srt,.docx,.mp3,.wav,.m4a,.mp4,.mov,.webm,audio/*,video/*"
+            aria-label="Upload transcript or media"
             onChange={event => {
-              const file = event.target.files?.[0];
+              const files = Array.from(event.target.files || []);
               event.target.value = '';
-              if (file) upload(file);
+              if (!files.length) return;
+              if (files.length === 1) {
+                upload(files[0]);
+                return;
+              }
+              const media = files.filter(file => isMediaFilename(file.name));
+              const textFiles = files.filter(
+                file => isTranscriptFilename(file.name) || /\.srt$/i.test(file.name)
+              );
+              const rejected = files.filter(
+                file =>
+                  !isMediaFilename(file.name) &&
+                  !isTranscriptFilename(file.name) &&
+                  !/\.srt$/i.test(file.name)
+              );
+              for (const file of rejected) {
+                pushLocalFailure(unsupportedFileEdge(file.name));
+              }
+              if (media.length) {
+                setPendingMedia(media);
+                setRedoSourceIds([]);
+                setTxOptionsMode('transcribe');
+                setTxOptionsOpen(true);
+              }
+              if (textFiles.length) {
+                setUploading(true);
+                setError(null);
+                void (async () => {
+                  try {
+                    for (const file of textFiles) await uploadFile(file);
+                    setFrameTick(tick => tick + 1);
+                    setAuditTick(tick => tick + 1);
+                    load();
+                    loadPrivacy();
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'The transcript did not upload.');
+                  } finally {
+                    setUploading(false);
+                  }
+                })();
+              }
             }}
           />
         ) : null}
@@ -565,74 +856,140 @@ export function InterviewsScreen({
             refreshKey={auditTick}
           />
         ) : selected ? (
-          <div className="interviews-read">
-            <p className="interviews-eyebrow">
-              Depth interview {twoDigits(selectedIndex + 1)} of {twoDigits(rows.length)}
-              {uploaded(selected.updated_at) ? ` · ${uploaded(selected.updated_at)}` : ''} ·
-              transcript
-            </p>
-            <h1 className="interviews-title">
-              {(selected.filename || 'Transcript').replace(/\.[^.]+$/, '')}
-            </h1>
-            <div className="interviews-tags">
-              <span>
-                {selected.passage_count || 0}{' '}
-                {(selected.passage_count || 0) === 1 ? 'passage' : 'passages'}
-              </span>
-              <span>Counts only, not a survey share</span>
-            </div>
-            {passages === null ? (
-              <Skeleton className="h-40 w-full" />
-            ) : (
-              shown.map(item => {
-                const codes = passageCodes(selected.codes, item.passage_id);
-                const coded = showCodes && codes.length > 0;
-                return (
+          editingTranscript && passages && passages.length ? (
+            <InterviewsTranscriptEditor
+              projectId={projectId}
+              interviewId={selected.id}
+              title={(selected.filename || 'Transcript').replace(/\.[^.]+$/, '')}
+              language={selected.language || 'English'}
+              passages={passages}
+              onClose={() => setEditingTranscript(false)}
+              onSaved={() => {
+                load();
+                setEditingTranscript(false);
+              }}
+              onRedo={
+                isMediaFilename(selected.filename || '')
+                  ? () => openRedoDialog([selected.id])
+                  : undefined
+              }
+            />
+          ) : (
+            <div className="interviews-read">
+              <p className="interviews-eyebrow">
+                Depth interview {twoDigits(selectedIndex + 1)} of {twoDigits(rows.length)}
+                {uploaded(selected.updated_at) ? ` · ${uploaded(selected.updated_at)}` : ''} ·
+                {selected.media_kind || 'transcript'}
+                {selected.language ? ` · ${selected.language}` : ''}
+              </p>
+              <h1 className="interviews-title">
+                {(selected.filename || 'Transcript').replace(/\.[^.]+$/, '')}
+              </h1>
+              <div className="interviews-tags">
+                <span>
+                  {selected.passage_count || 0}{' '}
+                  {(selected.passage_count || 0) === 1 ? 'passage' : 'passages'}
+                </span>
+                <span>Counts only, not a survey share</span>
+                {selected.speakers_found ? (
+                  <span>{selected.speakers_found} speakers</span>
+                ) : speakers.length ? (
+                  <span>{speakers.length} speakers</span>
+                ) : null}
+                {passages && passages.length ? (
                   <Button
-                    key={item.passage_id}
-                    className="interviews-passage"
+                    className="interviews-chip"
                     type="button"
-                    data-active={item.passage_id === active?.passage_id}
-                    data-coded={coded || undefined}
-                    onClick={() => setPassageId(item.passage_id)}
+                    data-testid="open-transcript-editor"
+                    onClick={() => setEditingTranscript(true)}
                   >
-                    <span className="interviews-stamp">{item.start || '—'}</span>
-                    <span className="interviews-passage-body">
-                      <span className="interviews-speaker">{item.speaker || 'Speaker'}</span>
-                      <span className="interviews-quote">
-                        <span>{item.text || 'Passage text is not stored on this index.'}</span>
-                        {coded ? (
-                          <span className="interviews-codes">
-                            {codes.map(itemCode => (
-                              <span key={itemCode} className="interviews-code">
-                                {itemCode}
-                              </span>
-                            ))}
-                          </span>
-                        ) : null}
-                      </span>
-                    </span>
+                    Edit transcript
                   </Button>
-                );
-              })
-            )}
-            <div className="interviews-summary" data-soon>
-              <span className="interviews-summary-label">
-                <i /> Agent summary of this interview
-              </span>
-              <p>Interview summaries are coming soon.</p>
+                ) : null}
+                {isMediaFilename(selected.filename || '') ? (
+                  <Button
+                    className="interviews-chip"
+                    type="button"
+                    disabled={uploading}
+                    onClick={() => openRedoDialog([selected.id])}
+                  >
+                    Redo transcription
+                  </Button>
+                ) : null}
+                {showDual ? (
+                  <LanguageToggle
+                    language={selected.language}
+                    mode={viewMode}
+                    onChange={setViewMode}
+                  />
+                ) : null}
+              </div>
+              {txProgress && txProgress.status !== 'failed' ? (
+                <TranscriptionProgressBar progress={txProgress} />
+              ) : null}
+              {passages === null ? (
+                <Skeleton className="h-40 w-full" />
+              ) : showDual ? (
+                <SideBySidePassages
+                  passages={shown}
+                  language={selected.language}
+                  mode={viewMode}
+                  activeId={active?.passage_id}
+                  onSelect={setPassageId}
+                />
+              ) : (
+                shown.map(item => {
+                  const codes = passageCodes(selected.codes, item.passage_id);
+                  const coded = showCodes && codes.length > 0;
+                  return (
+                    <Button
+                      key={item.passage_id}
+                      className="interviews-passage"
+                      type="button"
+                      data-active={item.passage_id === active?.passage_id}
+                      data-coded={coded || undefined}
+                      onClick={() => setPassageId(item.passage_id)}
+                    >
+                      <span className="interviews-stamp">{item.start || '—'}</span>
+                      <span className="interviews-passage-body">
+                        <span className="interviews-speaker">{item.speaker || 'Speaker'}</span>
+                        <span className="interviews-quote">
+                          <span>{item.text || 'Passage text is not stored on this index.'}</span>
+                          {coded ? (
+                            <span className="interviews-codes">
+                              {codes.map(itemCode => (
+                                <span key={itemCode} className="interviews-code">
+                                  {itemCode}
+                                </span>
+                              ))}
+                            </span>
+                          ) : null}
+                        </span>
+                      </span>
+                    </Button>
+                  );
+                })
+              )}
+              <div className="interviews-summary" data-soon>
+                <span className="interviews-summary-label">
+                  <i /> Agent summary of this interview
+                </span>
+                <p>Interview summaries are coming soon.</p>
+              </div>
+              <ImportFormatsPanel rows={rows} />
+              {showTools ? (
+                <TranscriptToolsPanel
+                  projectId={projectId}
+                  interviewId={selected.id}
+                  onChanged={() => load()}
+                />
+              ) : null}
             </div>
-            <ImportFormatsPanel rows={rows} />
-            {showTools ? (
-              <TranscriptToolsPanel
-                projectId={projectId}
-                interviewId={selected.id}
-                onChanged={() => load()}
-              />
-            ) : null}
-          </div>
+          )
         ) : (
-          <p className="flow-muted interviews-empty">Upload a transcript to read it here.</p>
+          <p className="flow-muted interviews-empty">
+            Upload a transcript or recording to read it here.
+          </p>
         )}
         {visibleFailures.length ? (
           <div className="interviews-edge-inline">
@@ -672,96 +1029,135 @@ export function InterviewsScreen({
         </SidePanel>
       ) : (
         <SidePanel id="interviews" defaultWidth={320} className="interviews-side">
+          <InterviewsEdgeStatesPanel
+            heading={edgeHeading}
+            edgeStates={edgeStates}
+            onAction={(action, edge) => {
+              if (action === 'Retry' && edge.source_id) {
+                openRedoDialog([edge.source_id]);
+              }
+              if (action === 'Replace file') {
+                fileInput.current?.click();
+              }
+              if (action === 'Remove' && edge.source_id) {
+                setRows(current => (current || []).filter(row => row.id !== edge.source_id));
+                setEdgeStates(current =>
+                  current.filter(
+                    item => !(item.kind === edge.kind && item.source_id === edge.source_id)
+                  )
+                );
+              }
+            }}
+          />
           <div className="interviews-side-tabs">
-            <span>Agent</span>
-            <span>Variable</span>
-            <span data-active>Evidence</span>
-          </div>
-          <div className="interviews-side-body">
-            {active ? (
-              <>
-                <div className="interviews-side-block">
-                  <span className="flow-muted">
-                    Selected passage{activeCodes[0] ? ` · ${activeCodes[0]}` : ''}
-                  </span>
-                  <div className="interviews-big">
-                    <strong>{activeCodes[0] ? codedHere(activeCodes[0]) : 0}</strong>
-                    <span>
-                      {activeCodes[0]
-                        ? `passage${codedHere(activeCodes[0]) === 1 ? '' : 's'} in this interview have this code`
-                        : 'This passage has no code yet'}
-                    </span>
-                  </div>
-                  <p className="interviews-note">
-                    Interviews are a count. They are not added to survey percentages.
-                  </p>
-                </div>
-                <div className="interviews-side-block">
-                  <span className="flow-muted">This passage</span>
-                  <dl className="interviews-kv">
-                    <dt>Time</dt>
-                    <dd>
-                      {active.start || '—'}
-                      {active.end ? ` – ${active.end}` : ''}
-                    </dd>
-                    <dt>Speaker</dt>
-                    <dd>{active.speaker || '—'}</dd>
-                    <dt>Codes</dt>
-                    <dd>{activeCodes.join(', ') || 'None'}</dd>
-                  </dl>
-                </div>
-                {canEdit ? (
-                  <div className="interviews-side-block">
-                    <span className="flow-muted">Code this passage</span>
-                    <Input
-                      value={code}
-                      onChange={event => setCode(event.target.value)}
-                      aria-label="Code"
-                      placeholder="Theme name"
-                    />
-                  </div>
-                ) : (
-                  <p className="flow-muted">Can ask can read interviews but cannot edit codes.</p>
-                )}
-                <div className="interviews-side-block interviews-passage-audit">
-                  <CodingAuditPanel
-                    projectId={projectId}
-                    passageId={active.passage_id}
-                    title="Passage log"
-                    subtitle="Who changed this passage, and from what to what"
-                    refreshKey={auditTick}
-                  />
-                </div>
-              </>
-            ) : (
-              <p className="flow-muted">Select a passage.</p>
-            )}
-            {error ? <p className="flow-error">{error}</p> : null}
-          </div>
-          <div className="interviews-side-actions">
-            {canEdit ? (
-              <Button className="flow-btn" type="button" onClick={saveCode} disabled={!active}>
-                Recode
-              </Button>
-            ) : null}
-            <Button className="flow-btn" type="button" disabled title="Clips are coming soon">
-              Play clip
+            <Button
+              type="button"
+              data-active={sideMode === 'privacy'}
+              onClick={() => setSideMode('privacy')}
+            >
+              Privacy
             </Button>
-            {canEdit ? (
-              <Button
-                className="flow-btn primary"
-                type="button"
-                disabled={!active || citing}
-                onClick={citeInReport}
-              >
-                {citing ? 'Citing…' : 'Cite in report'}
-              </Button>
-            ) : (
-              <Link className="flow-btn" href={`/flow/p/${projectId}/report`}>
-                Open report
-              </Link>
-            )}
+            <Button
+              type="button"
+              data-active={sideMode === 'evidence'}
+              onClick={() => setSideMode('evidence')}
+            >
+              Evidence
+            </Button>
           </div>
+          {sideMode === 'privacy' ? (
+            <InterviewsPrivacyPanel privacy={privacy} onToggle={patchPrivacy} />
+          ) : (
+            <>
+              <div className="interviews-side-body">
+                {active ? (
+                  <>
+                    <div className="interviews-side-block">
+                      <span className="flow-muted">
+                        Selected passage{activeCodes[0] ? ` · ${activeCodes[0]}` : ''}
+                      </span>
+                      <div className="interviews-big">
+                        <strong>{activeCodes[0] ? codedHere(activeCodes[0]) : 0}</strong>
+                        <span>
+                          {activeCodes[0]
+                            ? `passage${codedHere(activeCodes[0]) === 1 ? '' : 's'} in this interview have this code`
+                            : 'This passage has no code yet'}
+                        </span>
+                      </div>
+                      <p className="interviews-note">
+                        Interviews are a count. They are not added to survey percentages.
+                      </p>
+                    </div>
+                    <div className="interviews-side-block">
+                      <span className="flow-muted">This passage</span>
+                      <dl className="interviews-kv">
+                        <dt>Time</dt>
+                        <dd>
+                          {active.start || '—'}
+                          {active.end ? ` – ${active.end}` : ''}
+                        </dd>
+                        <dt>Speaker</dt>
+                        <dd>{active.speaker || '—'}</dd>
+                        <dt>Codes</dt>
+                        <dd>{activeCodes.join(', ') || 'None'}</dd>
+                      </dl>
+                    </div>
+                    {canEdit ? (
+                      <div className="interviews-side-block">
+                        <span className="flow-muted">Code this passage</span>
+                        <Input
+                          value={code}
+                          onChange={event => setCode(event.target.value)}
+                          aria-label="Code"
+                          placeholder="Theme name"
+                        />
+                      </div>
+                    ) : (
+                      <p className="flow-muted">
+                        Can ask can read interviews but cannot edit codes.
+                      </p>
+                    )}
+                    <div className="interviews-side-block interviews-passage-audit">
+                      <CodingAuditPanel
+                        projectId={projectId}
+                        passageId={active.passage_id}
+                        title="Passage log"
+                        subtitle="Who changed this passage, and from what to what"
+                        refreshKey={auditTick}
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <p className="flow-muted">Select a passage.</p>
+                )}
+                {error ? <p className="flow-error">{error}</p> : null}
+              </div>
+              <div className="interviews-side-actions">
+                {canEdit ? (
+                  <Button className="flow-btn" type="button" onClick={saveCode} disabled={!active}>
+                    Recode
+                  </Button>
+                ) : null}
+                <Button className="flow-btn" type="button" disabled title="Clips are coming soon">
+                  Play clip
+                </Button>
+                {canEdit ? (
+                  <Button
+                    className="flow-btn primary"
+                    type="button"
+                    disabled={!active || citing}
+                    onClick={citeInReport}
+                  >
+                    {citing ? 'Citing…' : 'Cite in report'}
+                  </Button>
+                ) : (
+                  <Link className="flow-btn" href={`/flow/p/${projectId}/report`}>
+                    Open report
+                  </Link>
+                )}
+              </div>
+            </>
+          )}
         </SidePanel>
       )}
       <InterviewExportDialog
@@ -775,6 +1171,23 @@ export function InterviewsScreen({
         open={addOpen}
         onOpenChange={setAddOpen}
         onAdded={() => load()}
+      />
+      <TranscribeOptionsDialog
+        open={txOptionsOpen}
+        onOpenChange={open => {
+          setTxOptionsOpen(open);
+          if (!open) {
+            setPendingMedia([]);
+            setRedoSourceIds([]);
+          }
+        }}
+        projectId={projectId}
+        fileCount={txOptionsMode === 'redo' ? redoSourceIds.length : pendingMedia.length}
+        mode={txOptionsMode}
+        privacyTranslateOn
+        privacyRedactOn={privacy.settings?.redact_names_phones_emails !== false}
+        privacyFileCodesOn={privacy.settings?.anonymise_from_file_codes === true}
+        onConfirm={confirmTranscribeOptions}
       />
     </section>
   );

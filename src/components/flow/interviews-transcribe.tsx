@@ -1,0 +1,242 @@
+'use client';
+import { Button } from '@/components/ui/button';
+
+import './interviews-transcribe.css';
+
+export type TranscriptViewMode = 'original' | 'side_by_side' | 'english';
+
+export type TranscriptionStage = {
+  id: string;
+  label: string;
+  done?: boolean;
+};
+
+export type TranscriptionProgress = {
+  job_id?: string | null;
+  status?: string;
+  phase?: string;
+  progress_pct?: number;
+  message?: string;
+  region?: string;
+  stages?: TranscriptionStage[];
+  speakers_found?: number | null;
+  language?: string;
+};
+
+export type DualPassage = {
+  passage_id: string;
+  speaker?: string;
+  start?: string | null;
+  text?: string;
+  text_en?: string | null;
+};
+
+export function languageLabel(code?: string | null): string {
+  const raw = (code || '').trim().toLowerCase();
+  if (!raw || raw === 'en' || raw === 'eng' || raw === 'english') return 'English';
+  if (raw === 'fr' || raw === 'fra' || raw === 'french') return 'French';
+  if (raw === 'es' || raw === 'spa' || raw === 'spanish') return 'Spanish';
+  if (raw === 'de' || raw === 'deu' || raw === 'german') return 'German';
+  if (raw === 'und') return 'Original';
+  return raw.toUpperCase();
+}
+
+export function isMediaFilename(name: string): boolean {
+  return /\.(mp3|wav|m4a|aac|flac|ogg|wma|aiff|aif|mp4|mov|webm|mkv|avi|m4v|mpeg|mpg)$/i.test(name);
+}
+
+export function isTranscriptFilename(name: string): boolean {
+  return /\.(txt|vtt|docx)$/i.test(name);
+}
+
+export function progressHeadline(progress: TranscriptionProgress | null | undefined): string {
+  if (!progress) return '';
+  const pct = Math.max(0, Math.min(100, Number(progress.progress_pct) || 0));
+  const speakers =
+    progress.speakers_found != null ? ` · speakers found: ${progress.speakers_found}` : '';
+  const region = progress.region || 'EU';
+  if (progress.status === 'complete') {
+    return `Ready · ${region} region${speakers}`;
+  }
+  const phase =
+    progress.phase === 'translate'
+      ? 'Translating'
+      : progress.message?.toLowerCase().includes('upload')
+        ? 'Uploading'
+        : 'Transcribing';
+  return `${phase} ${pct}% · ${region} region${speakers}`;
+}
+
+export function stageState(
+  stages: TranscriptionStage[] | undefined,
+  progress: TranscriptionProgress | null | undefined
+): Array<TranscriptionStage & { active: boolean }> {
+  const list =
+    stages && stages.length
+      ? stages
+      : [
+          { id: 'uploaded', label: 'Uploaded', done: true },
+          { id: 'transcribe', label: 'Transcribe', done: false },
+          { id: 'translate', label: 'Translate to English', done: false },
+        ];
+  const phase = progress?.phase || '';
+  return list.map(stage => ({
+    ...stage,
+    active:
+      !stage.done &&
+      ((phase === 'transcribe' && stage.id === 'transcribe') ||
+        (phase === 'translate' && stage.id === 'translate') ||
+        (phase === 'uploaded' && stage.id === 'uploaded')),
+  }));
+}
+
+export function TranscriptionProgressBar({
+  progress,
+}: {
+  progress: TranscriptionProgress | null | undefined;
+}) {
+  if (!progress) return null;
+  const pct = Math.max(0, Math.min(100, Number(progress.progress_pct) || 0));
+  const stages = stageState(progress.stages, progress);
+  return (
+    <div className="interviews-tx-progress" data-testid="interviews-tx-progress">
+      <div className="interviews-tx-progress-top">
+        <span>{progressHeadline(progress)}</span>
+        <span>{progress.status === 'complete' ? 'Saved' : progress.message || ''}</span>
+      </div>
+      <div className="interviews-tx-bar" aria-hidden>
+        <i style={{ width: `${pct}%` }} />
+      </div>
+      <div className="interviews-tx-stages">
+        {stages.map(stage => (
+          <span
+            key={stage.id}
+            data-done={stage.done || undefined}
+            data-active={stage.active || undefined}
+          >
+            {stage.done ? '✓' : stage.active ? '●' : '○'} {stage.label}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function LanguageToggle({
+  language,
+  mode,
+  onChange,
+}: {
+  language?: string | null;
+  mode: TranscriptViewMode;
+  onChange: (mode: TranscriptViewMode) => void;
+}) {
+  const original = languageLabel(language);
+  return (
+    <div className="interviews-lang-toggle" role="tablist" aria-label="Transcript language">
+      <Button
+        type="button"
+        role="tab"
+        data-active={mode === 'original'}
+        aria-selected={mode === 'original'}
+        onClick={() => onChange('original')}
+      >
+        {original}
+      </Button>
+      <Button
+        type="button"
+        role="tab"
+        data-active={mode === 'side_by_side'}
+        aria-selected={mode === 'side_by_side'}
+        onClick={() => onChange('side_by_side')}
+      >
+        Side by side
+      </Button>
+      <Button
+        type="button"
+        role="tab"
+        data-active={mode === 'english'}
+        aria-selected={mode === 'english'}
+        onClick={() => onChange('english')}
+      >
+        English
+      </Button>
+    </div>
+  );
+}
+
+export function SideBySidePassages({
+  passages,
+  language,
+  mode,
+  activeId,
+  onSelect,
+}: {
+  passages: DualPassage[];
+  language?: string | null;
+  mode: TranscriptViewMode;
+  activeId?: string;
+  onSelect: (id: string) => void;
+}) {
+  const originalLabel = `Original · ${languageLabel(language)}`;
+  if (mode !== 'side_by_side') {
+    return (
+      <div className="interviews-side-by-side" data-testid="interviews-transcript-view">
+        {passages.map(row => {
+          const text =
+            mode === 'english' ? row.text_en || row.text || '' : row.text || row.text_en || '';
+          return (
+            <Button
+              key={row.passage_id}
+              type="button"
+              className="interviews-side-by-side-row"
+              data-active={row.passage_id === activeId}
+              onClick={() => onSelect(row.passage_id)}
+            >
+              <span className="interviews-sbs-time">{row.start || '—'}</span>
+              <span className="interviews-sbs-col">
+                <span className="interviews-sbs-speaker">{row.speaker || 'Speaker'}</span>
+                <span className="interviews-sbs-text">{text}</span>
+              </span>
+            </Button>
+          );
+        })}
+      </div>
+    );
+  }
+  return (
+    <div className="interviews-side-by-side" data-testid="interviews-side-by-side">
+      <div className="interviews-side-by-side-head">
+        <span className="interviews-sbs-time">Time</span>
+        <span className="interviews-sbs-col">{originalLabel}</span>
+        <span className="interviews-sbs-gap" />
+        <span className="interviews-sbs-col">English · machine translated</span>
+      </div>
+      {passages.map((row, index) => (
+        <Button
+          key={row.passage_id}
+          type="button"
+          className="interviews-side-by-side-row"
+          data-active={row.passage_id === activeId}
+          onClick={() => onSelect(row.passage_id)}
+        >
+          <span className="interviews-sbs-time">{row.start || '—'}</span>
+          <span className="interviews-sbs-col">
+            <span className="interviews-sbs-speaker">{row.speaker || 'Speaker'}</span>
+            <span className="interviews-sbs-text">{row.text || ''}</span>
+          </span>
+          <span className="interviews-sbs-gap" />
+          <span className="interviews-sbs-col">
+            <span className="interviews-sbs-speaker">{row.speaker || 'Speaker'}</span>
+            <span className="interviews-sbs-text">{row.text_en || row.text || ''}</span>
+            {index === 1 ? (
+              <span className="interviews-sbs-note">
+                Quotes show the {languageLabel(language)} with this English beneath
+              </span>
+            ) : null}
+          </span>
+        </Button>
+      ))}
+    </div>
+  );
+}

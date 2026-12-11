@@ -41,6 +41,10 @@ import {
   LeadCasesDialog,
 } from '@/components/templates/transform/lag-lead-variables';
 import { DataQualityReportDialog } from '@/components/templates/data/data-quality-report';
+import {
+  BulkTranscribePaletteDialog,
+  BulkTranslatePaletteDialog,
+} from '@/components/flow/markets-bulk-palette-dialog';
 import { FindOutliersDialog } from '@/components/templates/data/find-outliers';
 import { HandleOutliersDialog } from '@/components/templates/data/handle-outliers';
 import { FixDataTypesDialog } from '@/components/templates/data/fix-data-types';
@@ -146,6 +150,8 @@ const DIALOG_MENU: Record<string, AnalysisComponent> = {
   'Lead Cases': LeadCasesDialog,
   'Rank Cases': RankCasesDialog,
   'Data Quality Report': DataQualityReportDialog,
+  'Bulk translate to English': BulkTranslatePaletteDialog,
+  'Bulk transcribe': BulkTranscribePaletteDialog,
   'WinCross Job Import': WincrossJobImportDialog,
   'Qualtrics Definition': QualtricsDefinitionDialog,
   'QPack Ingest': QPackIngestDialog,
