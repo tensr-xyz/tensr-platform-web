@@ -1,0 +1,61 @@
+import {
+  chosenIndependentTtest,
+  metricsWithChosenTtest,
+  writeUpWithChosenTtest,
+} from '@/lib/independent-ttest';
+
+const equalAssumed = {
+  test: 'independent_samples_t',
+  t_statistic: 1.721,
+  p_value: 0.086,
+  degrees_of_freedom: 599.9,
+  levene_test: { statistic: 0.4, p_value: 0.52 },
+  ttest_equal_variances: { t_statistic: 1.754, p_value: 0.08, degrees_of_freedom: 798 },
+  ttest_unequal_variances: { t_statistic: 1.721, p_value: 0.086, degrees_of_freedom: 599.9 },
+};
+
+const welchNeeded = {
+  ...equalAssumed,
+  levene_test: { statistic: 12, p_value: 0.001 },
+  t_statistic: 2.1,
+  p_value: 0.041,
+  degrees_of_freedom: 88.4,
+  ttest_equal_variances: { t_statistic: 1.9, p_value: 0.06, degrees_of_freedom: 120 },
+  ttest_unequal_variances: { t_statistic: 2.1, p_value: 0.041, degrees_of_freedom: 88.4 },
+};
+
+describe('chosen independent t-test (TEN-251:C3)', () => {
+  it.each([
+    ['equal assumed', equalAssumed, 1.754, 798, false],
+    ['welch needed', welchNeeded, 2.1, 88.4, true],
+    ['flag only', { ...welchNeeded, equal_variances_assumed: false }, 2.1, 88.4, true],
+  ] as const)('%s matches the table row', (_name, raw, t, df, welch) => {
+    const chosen = chosenIndependentTtest(raw);
+    expect(chosen.tStatistic).toBe(t);
+    expect(chosen.degreesOfFreedom).toBe(df);
+    expect(chosen.useWelch).toBe(welch);
+  });
+
+  it('rewrites metrics so the lead agrees with the table', () => {
+    const metrics = [
+      { label: 't statistic (Welch)', value: '1.721' },
+      { label: 'p-value (Welch)', value: '0.086' },
+      { label: 'df (Welch)', value: '599.9' },
+    ];
+    const next = metricsWithChosenTtest(metrics, equalAssumed)!;
+    expect(next[0].value).toBe('1.754');
+    expect(next[0].label).toBe('t statistic');
+    expect(next[2].value).toBe('798');
+  });
+
+  it('rewrites write-up figures the same way', () => {
+    const writeUp = {
+      test: 'Welch t test',
+      statistic: { symbol: 't', value: 1.721, df: [599.9], p: 0.086, effects: [] },
+    };
+    const next = writeUpWithChosenTtest(writeUp, equalAssumed)!;
+    expect(next.test).toBe('independent-samples t test');
+    expect(next.statistic.value).toBe(1.754);
+    expect(next.statistic.df).toEqual([798]);
+  });
+});

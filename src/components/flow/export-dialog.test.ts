@@ -92,6 +92,11 @@ describe('pipelineExportPayload', () => {
     expect(body.project_id).toBe('');
   });
 
+  it('defaults a single-result export to compact (no Methods appendix) (TEN-251:C4)', () => {
+    const body = JSON.parse(pipelineExportPayload({ runIds: ['run-1'], style: 'apa7' }));
+    expect(body.include_methods).toBe(false);
+  });
+
   it.each([0, 1, 3])(
     'sends decimals=%i so Word matches the preview override (TEN-251:C4/C5)',
     places => {

@@ -617,13 +617,29 @@ export function pipelineExportRequest(args: {
   runId?: string;
   relatedRunIds?: string[];
   toolTrace?: Array<Record<string, unknown>>;
-}): { run_id?: string; run_ids?: string[]; tool_trace?: Array<Record<string, unknown>> } {
+  style?: string;
+  decimals?: number | null;
+  /** Single-result academic exports omit Methods / How to read / R script (TEN-251 C4). */
+  includeMethods?: boolean;
+}): Record<string, unknown> {
   const ids = [args.runId, ...(args.relatedRunIds ?? [])].filter((id): id is string => Boolean(id));
   const unique = [...new Set(ids)];
-  if (unique.length > 1) return { run_ids: unique };
-  if (unique.length === 1) return { run_id: unique[0] };
-  if (args.toolTrace?.length) return { tool_trace: args.toolTrace };
-  throw new Error('Nothing saved to export');
+  const body: Record<string, unknown> = {};
+  if (unique.length > 1) body.run_ids = unique;
+  else if (unique.length === 1) body.run_id = unique[0];
+  else if (args.toolTrace?.length) body.tool_trace = args.toolTrace;
+  else throw new Error('Nothing saved to export');
+  if (args.style) body.style = args.style;
+  // One result → compact academic Word/PDF by default (no Survey report wrapper).
+  if (unique.length <= 1) {
+    body.include_methods = args.includeMethods === true;
+  } else if (args.includeMethods != null) {
+    body.include_methods = args.includeMethods;
+  }
+  if (typeof args.decimals === 'number' && Number.isFinite(args.decimals)) {
+    body.decimals = Math.max(0, Math.min(6, Math.round(args.decimals)));
+  }
+  return body;
 }
 
 /** One saved step so a report that was never stored as a run can still be exported. */
@@ -663,7 +679,7 @@ export function bannerSpecId(
 
 export async function downloadPipelineReport(
   format: 'docx' | 'pdf' | 'html',
-  body: { run_id?: string; run_ids?: string[]; tool_trace?: Array<Record<string, unknown>> }
+  body: Record<string, unknown>
 ): Promise<void> {
   const { tensrApiUrl } = await import('@/lib/tensr-api-url');
   const { getStytchBearerForTensrApi } = await import('@/utils/auth');

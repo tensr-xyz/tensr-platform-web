@@ -69,6 +69,8 @@ export function ReportExportMenu({
         runId: analysisRunId,
         relatedRunIds,
         toolTrace: savedRun ? undefined : toolTraceFromReport(report),
+        style: 'apa7',
+        includeMethods: false,
       });
       return downloadPipelineReport(format, body);
     });
