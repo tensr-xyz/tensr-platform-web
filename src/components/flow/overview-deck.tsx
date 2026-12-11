@@ -289,6 +289,8 @@ export type MarketDeckRow = {
   group_column_label?: string | null;
   new_data?: boolean;
   export_id?: string | null;
+  /** PDF sibling of export_id — same overview card (TEN-206 C9). */
+  pdf_export_id?: string | null;
   /** True for any saved audience overview, including a single copy. */
   overview?: boolean;
   n_versions?: number;
@@ -308,8 +310,8 @@ export function MarketDecksPanel({
 }: {
   decks: MarketDeckRow[];
   busy?: boolean;
-  /** Download the latest built file for a deck (single copies have no other card). */
-  onDownload?: (deck: MarketDeckRow) => Promise<void> | void;
+  /** Download PPTX or PDF for a deck — both live on the same card (TEN-206 C9). */
+  onDownload?: (deck: MarketDeckRow, format: 'pptx' | 'pdf') => Promise<void> | void;
   /** Label for the wave that just landed, when known (e.g. "Q4"). */
   newWaveLabel?: string;
   onRefresh: () => Promise<void> | void;
@@ -359,10 +361,23 @@ export function MarketDecksPanel({
                     <Button
                       type="button"
                       className="flow-link"
-                      aria-label={`Download ${deck.group_label || deck.name}`}
-                      onClick={() => void onDownload(deck)}
+                      aria-label={`Download PowerPoint for ${deck.group_label || deck.name}`}
+                      onClick={() => void onDownload(deck, 'pptx')}
                     >
-                      Download
+                      PPTX
+                    </Button>
+                  </>
+                ) : null}
+                {onDownload && deck.pdf_export_id ? (
+                  <>
+                    {' · '}
+                    <Button
+                      type="button"
+                      className="flow-link"
+                      aria-label={`Download PDF for ${deck.group_label || deck.name}`}
+                      onClick={() => void onDownload(deck, 'pdf')}
+                    >
+                      PDF
                     </Button>
                   </>
                 ) : null}

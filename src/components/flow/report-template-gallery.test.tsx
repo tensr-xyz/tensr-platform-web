@@ -139,6 +139,70 @@ describe('ReportTemplateGallery', () => {
       })
     );
   });
+
+  it.each([
+    {
+      label: 'Woman',
+      name: 'seg:gender:1',
+      filter: { combine: 'and', filters: [{ column: 'gender', op: '=', value: '1' }] },
+    },
+    {
+      label: 'Man',
+      name: 'seg:gender:2',
+      filter: { combine: 'and', filters: [{ column: 'gender', op: '=', value: '2' }] },
+    },
+    {
+      label: 'Leaders [NET]',
+      name: 'seg:c_suite:1',
+      filter: { combine: 'and', filters: [{ column: 'c_suite', op: '=', value: '1' }] },
+    },
+  ])('builds Audience profile from segment group $label', async ({ label, name, filter }) => {
+    flowJson
+      .mockResolvedValueOnce({
+        templates: [
+          {
+            id: 'audience_profile',
+            name: 'Audience profile',
+            description: 'Pick a segment.',
+            available: true,
+            reason: '',
+            audiences: [{ name, label, kind: 'segment', filter }],
+          },
+          {
+            id: 'comparison',
+            name: 'Comparison',
+            description: 'Pick groups.',
+            available: false,
+            reason: 'Needs 2–4 groups (saved audiences, segments or filters).',
+            audiences: [{ name, label, kind: 'segment', filter }],
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ pages_added: 2, section: `Audience profile · ${label}` });
+    const onBuilt = jest.fn();
+    render(
+      <ReportTemplateGallery
+        open
+        onOpenChange={() => undefined}
+        datasetId="ds-1"
+        onBuilt={onBuilt}
+      />
+    );
+    const cards = await screen.findAllByRole('listitem');
+    expect(cards[0]).not.toHaveAttribute('disabled');
+    fireEvent.click(cards[0]!);
+    fireEvent.click(screen.getByRole('button', { name: /^Continue$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: label }));
+    fireEvent.click(screen.getByRole('button', { name: /Build pages/i }));
+    await waitFor(() => expect(onBuilt).toHaveBeenCalled());
+    expect(flowJson).toHaveBeenLastCalledWith(
+      '/datasets/ds-1/report/templates/audience-profile',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ filter, filter_label: label }),
+      })
+    );
+  });
 });
 
 describe('ReportTemplateEntry', () => {
