@@ -1089,7 +1089,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
                   <Link
                     key={key}
                     href={`/flow/p/${projectId}/${key}`}
-                    data-active={page === key || (key === 'sources' && section === 'interviews')}
+                    data-active={page === key}
                     onMouseEnter={() =>
                       prefetchTab(key, {
                         projectId,
@@ -1241,6 +1241,19 @@ export function FlowApp({ slug }: { slug: string[] }) {
                     />
                   </div>
                 ) : null}
+                {visitedTabs.has('interviews') ? (
+                  <div
+                    className="project-tab-pane"
+                    hidden={page !== 'interviews'}
+                    data-project-tab="interviews"
+                  >
+                    <InterviewsScreen
+                      projectId={projectId}
+                      datasetId={openDatasetId || activeDatasetId}
+                      canEdit={myRole !== 'asker' && myRole !== 'viewer'}
+                    />
+                  </div>
+                ) : null}
                 {visitedTabs.has('tables') ? (
                   <div
                     className="project-tab-pane"
@@ -1286,13 +1299,6 @@ export function FlowApp({ slug }: { slug: string[] }) {
                         }))}
                     />
                   </div>
-                ) : null}
-                {section === 'interviews' ? (
-                  <InterviewsScreen
-                    projectId={projectId}
-                    datasetId={openDatasetId || activeDatasetId}
-                    canEdit={myRole !== 'asker' && myRole !== 'viewer'}
-                  />
                 ) : null}
                 {section === 'clips' ? (
                   <section className="flow-panel">

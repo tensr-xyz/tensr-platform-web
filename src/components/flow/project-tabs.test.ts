@@ -8,16 +8,24 @@ import {
 } from './project-tabs';
 
 describe('project tabs', () => {
-  it('shows Chat, Sources, Details, Responses, Tables, Report and Apps', () => {
+  it('shows Chat, Sources, Details, Responses, Interviews, Tables, Report and Apps', () => {
     expect(PROJECT_TABS.map(([, label]) => label)).toEqual([
       'Chat',
       'Sources',
       'Details',
       'Responses',
+      'Interviews',
       'Tables',
       'Report',
       'Apps',
     ]);
+  });
+
+  it('places Interviews between Responses and Tables (TEN-301 C96 / TEN-298)', () => {
+    const keys = PROJECT_TABS.map(([key]) => key);
+    expect(keys.indexOf('interviews')).toBe(keys.indexOf('responses') + 1);
+    expect(keys.indexOf('tables')).toBe(keys.indexOf('interviews') + 1);
+    expect(projectSectionPath('study-1', 'interviews')).toBe('/flow/p/study-1/interviews');
   });
 
   it('opens Details on the details page', () => {
@@ -37,12 +45,13 @@ describe('project tabs', () => {
   it('tracks visited tabs without remounting on a repeat visit', () => {
     expect(isProjectTabKey('report')).toBe(true);
     expect(isProjectTabKey('asker-questions')).toBe(false);
-    expect(isProjectTabKey('interviews')).toBe(false);
+    expect(isProjectTabKey('interviews')).toBe(true);
     const first = markVisitedProjectTab(new Set(), 'chat');
     expect([...first]).toEqual(['chat']);
     const second = markVisitedProjectTab(first, 'report');
     expect([...second].sort()).toEqual(['chat', 'report']);
     expect(markVisitedProjectTab(second, 'report')).toBe(second);
-    expect(markVisitedProjectTab(second, 'interviews')).toBe(second);
+    const withInterviews = markVisitedProjectTab(second, 'interviews');
+    expect([...withInterviews].sort()).toEqual(['chat', 'interviews', 'report']);
   });
 });
