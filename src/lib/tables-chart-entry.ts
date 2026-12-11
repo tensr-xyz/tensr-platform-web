@@ -8,12 +8,16 @@ import { chartSeriesFromBook } from '@/lib/flow-survey';
 
 /**
  * True when Chart should stay on the banner-table chart (type picker), not scatter.
- * Any open stub or book with cells keeps the researcher on that path.
+ * Any open stub, saved-table id, or book with cells keeps the researcher on that path
+ * — including while a rail open is still loading (book briefly null).
  */
 export function tablesChartUsesBanner(opts: {
   book?: Record<string, unknown> | null;
   stub?: string | null;
+  /** Saved table id currently open or opening (TEN-146 Chart entry). */
+  openSpecId?: string | null;
 }): boolean {
+  if (String(opts.openSpecId || '').trim()) return true;
   if (String(opts.stub || '').trim()) return true;
   if (chartSeriesFromBook(opts.book ?? null).length > 0) return true;
   const rows = opts.book && Array.isArray(opts.book.rows) ? opts.book.rows : [];

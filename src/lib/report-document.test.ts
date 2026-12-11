@@ -97,6 +97,7 @@ import {
   setDefaultLabels,
   setDocumentTheme,
   setObjectHidden,
+  setObjectParagraphList,
   setObjectText,
   setObjectTextStyle,
   setPageHidden,
@@ -483,6 +484,66 @@ describe('report document page model', () => {
       'Alpha finding',
       'Beta finding',
     ]);
+  });
+
+  // Failed before the fix: selection used only caret start → line 0 (QA 10 Dec C10).
+  it.each([
+    {
+      name: 'Cmd-A style range bullets every line',
+      indexes: [0, 1, 2],
+      patch: { listStyle: 'bullet' as const },
+      expectStyles: ['bullet', 'bullet', 'bullet'],
+      expectIndents: [0, 0, 0],
+    },
+    {
+      name: 'indent delta on selected lines only',
+      indexes: [1, 2],
+      patch: { listIndentDelta: 1 },
+      expectStyles: ['bullet', 'bullet', 'bullet'],
+      expectIndents: [0, 1, 1],
+    },
+    {
+      name: 'numbering on a middle span',
+      indexes: [1],
+      patch: { listStyle: 'number' as const },
+      expectStyles: ['bullet', 'number', 'bullet'],
+      expectIndents: [0, 0, 0],
+    },
+  ])('setObjectParagraphList: $name', ({ indexes, patch, expectStyles, expectIndents }) => {
+    let doc = documentFromPins(pins.slice(0, 1));
+    const pageId = doc.pages[0]!.id;
+    doc = insertTextBox(doc, pageId, {
+      text: 'Level one\nLevel two\nLevel three',
+      frame: { x: 0.2, y: 0.2, w: 0.4, h: 0.08 },
+      textStyle: { fontSizePt: 22, listStyle: 'none', listIndent: 0 },
+    });
+    const box = doc.pages[0]!.objects.find(
+      obj => obj.kind === 'text' && obj.text.includes('Level')
+    )!;
+    doc = setObjectTextStyle(doc, pageId, box.id, { listStyle: 'bullet', listIndent: 0 });
+    const listed = setObjectParagraphList(doc, pageId, box.id, indexes, patch);
+    const next = listed.pages[0]!.objects.find(obj => obj.id === box.id)!;
+    expect(next.paragraphs?.map(p => p.listStyle)).toEqual(expectStyles);
+    expect(next.paragraphs?.map(p => p.listIndent)).toEqual(expectIndents);
+    // Box grows so the third line is not clipped under a short frame.
+    expect(next.frame.h).toBeGreaterThan(0.08);
+  });
+
+  it('grows a short frame when multi-line text is set (TEN-143 C10)', () => {
+    let doc = documentFromPins(pins.slice(0, 1));
+    const pageId = doc.pages[0]!.id;
+    doc = insertTextBox(doc, pageId, {
+      text: 'One',
+      frame: { x: 0.2, y: 0.2, w: 0.45, h: 0.06 },
+      textStyle: { fontSizePt: 18, lineSpacing: 1.4 },
+    });
+    const box = doc.pages[0]!.objects.find(obj => obj.text === 'One')!;
+    const grown = setObjectText(doc, pageId, box.id, {
+      text: 'Level one\nLevel two\nLevel three\nLevel four',
+    });
+    const next = grown.pages[0]!.objects.find(obj => obj.id === box.id)!;
+    expect(next.frame.h).toBeGreaterThan(box.frame.h);
+    expect(next.paragraphs).toHaveLength(4);
   });
 
   it('formats text boxes, paints styles, and renames default labels', () => {
@@ -2279,6 +2340,45 @@ describe('TEN-149 inspector typing and cross-page sources', () => {
       table_spec_id: 'spec-aware',
     });
     expect(liveValueFromLabel(linked, [], { document: doc })).toBe('T1 · Awareness by age');
+  });
+
+  it.each([
+    {
+      pages: [
+        { id: 'p1', title: 'Reach is 90.6%', tables: 1 },
+        { id: 'p2', title: 'Monthly spend', tables: 1 },
+      ],
+      labels: ['T1 · Reach is 90.6%', 'T2 · Monthly spend'],
+    },
+    {
+      pages: [
+        { id: 'p1', title: 'Awareness', tables: 2 },
+        { id: 'p2', title: 'Satisfaction', tables: 1 },
+      ],
+      labels: ['T1 · Awareness', 'T2 · Awareness', 'T3 · Satisfaction'],
+    },
+    {
+      pages: [
+        { id: 'p1', title: 'Heard of brand', tables: 1 },
+        { id: 'p2', title: 'Region', tables: 1 },
+        { id: 'p3', title: 'Age band', tables: 1 },
+      ],
+      labels: ['T1 · Heard of brand', 'T2 · Region', 'T3 · Age band'],
+    },
+  ])('From / Written from numbers tables across the report: $labels', ({ pages, labels }) => {
+    let doc = normalizeReportDocument({
+      pages: pages.map(page => ({ id: page.id, title: page.title, objects: [] })),
+    });
+    for (const page of pages) {
+      for (let i = 0; i < page.tables; i += 1) {
+        doc = insertTable(doc, page.id, { tableSpecId: `spec-${page.id}-${i}` });
+      }
+    }
+    const listed = listReportTables(doc);
+    expect(listed.map(entry => reportTableOptionLabel(entry))).toEqual(labels);
+    // No two options share the same T{n} prefix.
+    const prefixes = labels.map(label => label.match(/^T\d+/)?.[0]);
+    expect(new Set(prefixes).size).toBe(prefixes.length);
   });
 
   it.each([

@@ -26,6 +26,7 @@ import {
 } from '@/lib/report-image-file';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
+import { LiveValueChip } from '@/components/flow/report-editor-live-chip';
 import { Textarea } from '@/components/ui/textarea';
 import {
   OUTPUT_LANGUAGES,
@@ -161,6 +162,7 @@ import {
   type VerticalAlign,
 } from '@/lib/report-document';
 import { fitText, frameToPt } from '@/lib/text-fit';
+import { lineIndexesInRange } from '@/lib/report-text-paragraphs';
 import {
   HOUSE_STYLE_OPTIONS,
   TABLE_RULE_CATALOG,
@@ -234,11 +236,14 @@ import {
   slidesChartPaletteMode,
 } from '@/lib/slides-chart-settings';
 import '@/components/flow/report-editor-chart-settings.css';
+import '@/components/flow/report-editor-list.css';
 import '@/components/flow/report-editor-live-value.css';
 import '@/components/flow/report-editor-load-states.css';
 import '@/components/flow/report-editor-page-size.css';
 import '@/components/flow/report-editor-pyramid.css';
 import '@/components/flow/report-editor-table-fit.css';
+import '@/components/flow/report-overlap-banner.css';
+import { pageHasSevereOverlap, tidyDocumentPage } from '@/lib/report-page-layout';
 import { pyramidSeriesFromBannerBook } from '@/lib/report-pyramid';
 import {
   fitTableToFrame,
@@ -1563,6 +1568,7 @@ function InlineTextEditor({
   onCancel,
   onRange,
   onDraft,
+  onIndentDelta,
 }: {
   obj: ReportObject;
   frame: ReportFrame;
@@ -1574,6 +1580,8 @@ function InlineTextEditor({
   onRange?: (start: number, end: number) => void;
   /** Live draft while typing, so + Live value can insert into unsaved words. */
   onDraft?: (text: string) => void;
+  /** Tab / Shift+Tab change the level of the selected line(s) (TEN-143 C10). */
+  onIndentDelta?: (delta: number) => void;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const finished = useRef(false);
@@ -1638,6 +1646,10 @@ function InlineTextEditor({
         } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
           event.preventDefault();
           finish(event.currentTarget.value);
+        } else if (event.key === 'Tab' && onIndentDelta) {
+          event.preventDefault();
+          onRange?.(event.currentTarget.selectionStart, event.currentTarget.selectionEnd);
+          onIndentDelta(event.shiftKey ? -1 : 1);
         }
       }}
       onPointerDown={event => event.stopPropagation()}
@@ -1842,20 +1854,19 @@ function CanvasObjectView({
             <span>
               {obj.runs.map((run, index) =>
                 run.binding ? (
-                  <span
+                  <LiveValueChip
                     key={`${obj.id}-run-${index}`}
-                    className="report-editor-live-value"
-                    data-stale={run.binding.stale ? 'true' : undefined}
-                    data-source-tip={
+                    stale={Boolean(run.binding.stale)}
+                    tip={
                       liveValueSourceTooltip(run.binding, {
                         document: reportDocument,
                         pageObjects,
                         pageTitle,
-                      }) || undefined
+                      }) || ''
                     }
                   >
                     {shownRunText(run.text || '') || '—'}
-                  </span>
+                  </LiveValueChip>
                 ) : (
                   <span
                     key={`${obj.id}-run-${index}`}
@@ -1881,19 +1892,18 @@ function CanvasObjectView({
               )}
             </span>
           ) : binding ? (
-            <span
-              className="report-editor-live-value"
-              data-stale={binding.stale ? 'true' : undefined}
-              data-source-tip={
+            <LiveValueChip
+              stale={Boolean(binding.stale)}
+              tip={
                 liveValueSourceTooltip(binding, {
                   document: reportDocument,
                   pageObjects,
                   pageTitle,
-                }) || undefined
+                }) || ''
               }
             >
               {shownText}
-            </span>
+            </LiveValueChip>
           ) : hasList ? (
             paragraphs.map((para, index) => {
               const line = shownRunText(para.text);
@@ -2106,6 +2116,7 @@ export function ReportEditor({
     () => document.pages.find(item => item.id === pageId) || document.pages[0] || null,
     [document, pageId]
   );
+  const pageNeedsTidy = useMemo(() => pageHasSevereOverlap(page), [page]);
   const selected = useMemo(
     () => page?.objects.find(obj => obj.id === selectedId) || null,
     [page, selectedId]
@@ -2448,17 +2459,40 @@ export function ReportEditor({
     commit(setObjectTextStyle(document, page.id, selected.id, patch));
   };
 
-  /** List / indent on the caret line when editing, else the whole box (TEN-143 C10). */
-  const patchListOnLine = (patch: { listStyle?: ListStyle; listIndent?: number }) => {
+  /**
+   * List / indent on every paragraph covered by the selection (Cmd-A → all lines).
+   * Collapsed caret → that line only; no selection → whole box (TEN-143 C10).
+   */
+  const patchListOnLine = (patch: {
+    listStyle?: ListStyle;
+    listIndent?: number;
+    listIndentDelta?: number;
+  }) => {
     if (!page || !selected || selected.kind !== 'text') return;
-    const caret =
-      editing?.id === selected.id ? (liveCaretRef.current?.start ?? 0) : (textRange?.start ?? 0);
-    const lineIndex =
-      String(selected.text || '')
-        .slice(0, Math.max(0, caret))
-        .split('\n').length - 1;
-    if (editing?.id === selected.id || textRange) {
-      commit(setObjectParagraphList(document, page.id, selected.id, lineIndex, patch));
+    const live = liveCaretRef.current;
+    const range =
+      editing?.id === selected.id && live
+        ? { start: live.start, end: live.end, text: live.text }
+        : textRange && textRange.id === selected.id
+          ? {
+              start: textRange.start,
+              end: textRange.end,
+              text: objectPlainText(selected),
+            }
+          : null;
+    if (range) {
+      const indexes = lineIndexesInRange(range.text, range.start, range.end);
+      commit(setObjectParagraphList(document, page.id, selected.id, indexes, patch));
+      return;
+    }
+    if (patch.listIndentDelta !== undefined) {
+      // Whole box: bump every paragraph from its own level.
+      const indexes = (selected.paragraphs || selected.text.split('\n')).map((_, i) => i);
+      commit(
+        setObjectParagraphList(document, page.id, selected.id, indexes, {
+          listIndentDelta: patch.listIndentDelta,
+        })
+      );
       return;
     }
     patchStyle({
@@ -2928,8 +2962,10 @@ export function ReportEditor({
         runId: table?.runId || null,
         pinId: table?.pinId || null,
         tableSpecId: table?.tableSpecId || null,
-        frame: { x: 0.18, y: 0.22, w: 0.28, h: 0.1 },
+        // Free space below existing objects — never the fixed chart slot (TEN-149 C4).
+        frame: nextFreeTextFrame(page, { w: 0.28, h: 0.1 }),
         textStyle: { fontSizePt: 14, color: '#1E6B58', bold: true },
+        source: cachedBook(table),
       }),
       before
     );
@@ -4024,22 +4060,10 @@ export function ReportEditor({
                 {option.label}
               </DropdownMenuItem>
             ))}
-            <DropdownMenuItem
-              onSelect={() =>
-                patchListOnLine({
-                  listIndent: Math.min(8, (selected?.textStyle.listIndent || 0) + 1),
-                })
-              }
-            >
+            <DropdownMenuItem onSelect={() => patchListOnLine({ listIndentDelta: 1 })}>
               Increase indent
             </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={() =>
-                patchListOnLine({
-                  listIndent: Math.max(0, (selected?.textStyle.listIndent || 0) - 1),
-                })
-              }
-            >
+            <DropdownMenuItem onSelect={() => patchListOnLine({ listIndentDelta: -1 })}>
               Decrease indent
             </DropdownMenuItem>
           </DropdownMenuContent>
@@ -4707,6 +4731,7 @@ export function ReportEditor({
                         end: liveCaretRef.current?.end ?? text.length,
                       };
                     }}
+                    onIndentDelta={delta => patchListOnLine({ listIndentDelta: delta })}
                   />
                 ) : null}
                 {selectedObjects.length === 1 && selectedObjects[0] ? (
@@ -4878,6 +4903,23 @@ export function ReportEditor({
                 onClick={toggleFullScreen}
               >
                 {fullScreen ? 'Exit full screen' : 'Full screen'}
+              </Button>
+            </div>
+          ) : null}
+          {pageNeedsTidy && page ? (
+            <div
+              className="report-overlap-banner"
+              role="status"
+              data-testid="report-overlap-banner"
+            >
+              <p className="report-overlap-banner-label">Objects overlap.</p>
+              <Button
+                type="button"
+                className="report-overlap-banner-action"
+                data-testid="report-tidy-layout"
+                onClick={() => commit(tidyDocumentPage(document, page.id))}
+              >
+                Tidy layout
               </Button>
             </div>
           ) : null}
@@ -5343,6 +5385,8 @@ export function ReportEditor({
                 <ChoiceSelect
                   className="report-editor-select"
                   aria-label="Commentary table"
+                  noun="table"
+                  searchable
                   value={selectedLive.sourceObjectId || ''}
                   onValueChange={nextId => {
                     if (!page) return;
@@ -5351,6 +5395,7 @@ export function ReportEditor({
                       bindCommentary(document, page.id, selected.id, {
                         sourceObjectId: resolved.table?.id || null,
                         auto: selectedLive.auto,
+                        source: cachedBook(resolved.table),
                       })
                     );
                   }}
@@ -5496,6 +5541,8 @@ export function ReportEditor({
                   <ChoiceSelect
                     className="report-editor-select"
                     aria-label="Source table"
+                    noun="table"
+                    searchable
                     value={
                       selectedLive.sourceObjectId ||
                       reportTables.find(
@@ -5558,9 +5605,10 @@ export function ReportEditor({
               <h3>Text</h3>
               <label className="report-editor-field">
                 <span>Content</span>
-                <Input
+                <Textarea
                   aria-label="Content"
                   data-inspector-text="true"
+                  className="report-editor-content-field min-h-[4.5rem]"
                   value={objectPlainText(selected)}
                   onChange={event => {
                     if (!page) return;
@@ -5575,6 +5623,11 @@ export function ReportEditor({
                       start: field.selectionStart ?? field.value.length,
                       end: field.selectionEnd ?? field.value.length,
                     };
+                    setTextRange({
+                      id: selected.id,
+                      start: field.selectionStart ?? 0,
+                      end: field.selectionEnd ?? 0,
+                    });
                   }}
                   onKeyUp={event => {
                     const field = event.currentTarget;
@@ -5584,8 +5637,104 @@ export function ReportEditor({
                       end: field.selectionEnd ?? field.value.length,
                     };
                   }}
+                  onKeyDown={event => {
+                    if (event.key !== 'Tab') return;
+                    event.preventDefault();
+                    const field = event.currentTarget;
+                    liveCaretRef.current = {
+                      text: field.value,
+                      start: field.selectionStart ?? 0,
+                      end: field.selectionEnd ?? 0,
+                    };
+                    setTextRange({
+                      id: selected.id,
+                      start: field.selectionStart ?? 0,
+                      end: field.selectionEnd ?? 0,
+                    });
+                    patchListOnLine({ listIndentDelta: event.shiftKey ? -1 : 1 });
+                  }}
                 />
               </label>
+              <div className="report-editor-list-panel" data-testid="report-list-panel">
+                <h3>List · this line</h3>
+                <div className="report-editor-row" role="group" aria-label="List type">
+                  {(
+                    [
+                      { value: 'bullet', label: '• Bullets' },
+                      { value: 'number', label: '1. Numbers' },
+                      { value: 'none', label: 'None' },
+                    ] as { value: ListStyle; label: string }[]
+                  ).map(option => {
+                    const caretLine =
+                      liveCaretRef.current &&
+                      (editing?.id === selected.id || textRange?.id === selected.id)
+                        ? (lineIndexesInRange(
+                            liveCaretRef.current.text || objectPlainText(selected),
+                            liveCaretRef.current.start,
+                            liveCaretRef.current.end
+                          )[0] ?? 0)
+                        : 0;
+                    const lineStyle =
+                      (selected.paragraphs || [])[caretLine]?.listStyle ||
+                      selected.textStyle.listStyle;
+                    return (
+                      <Button
+                        key={option.value}
+                        type="button"
+                        className="report-editor-pill"
+                        data-active={lineStyle === option.value}
+                        onClick={() => patchListOnLine({ listStyle: option.value })}
+                      >
+                        {option.label}
+                      </Button>
+                    );
+                  })}
+                </div>
+                <div
+                  className="report-editor-row report-editor-list-level"
+                  role="group"
+                  aria-label="List level"
+                >
+                  <Button
+                    type="button"
+                    className="report-editor-pill"
+                    aria-label="Decrease indent"
+                    onClick={() => patchListOnLine({ listIndentDelta: -1 })}
+                  >
+                    ←
+                  </Button>
+                  <span className="report-editor-list-level-label">
+                    {(() => {
+                      const caretLine =
+                        liveCaretRef.current &&
+                        (editing?.id === selected.id || textRange?.id === selected.id)
+                          ? (lineIndexesInRange(
+                              liveCaretRef.current.text || objectPlainText(selected),
+                              liveCaretRef.current.start,
+                              liveCaretRef.current.end
+                            )[0] ?? 0)
+                          : 0;
+                      const level =
+                        ((selected.paragraphs || [])[caretLine]?.listIndent ??
+                          selected.textStyle.listIndent) + 1;
+                      return `${level} of 3`;
+                    })()}
+                  </span>
+                  <Button
+                    type="button"
+                    className="report-editor-pill"
+                    aria-label="Increase indent"
+                    onClick={() => patchListOnLine({ listIndentDelta: 1 })}
+                  >
+                    →
+                  </Button>
+                </div>
+                <p className="report-editor-list-hint">
+                  Tab / Shift+Tab change the level of the line you&apos;re on. The box grows to fit
+                  its text.
+                </p>
+              </div>
+              <h3>Align and spacing · whole box</h3>
               <div className="report-editor-row">
                 {(
                   [
@@ -5646,6 +5795,8 @@ export function ReportEditor({
                     <ChoiceSelect
                       className="report-editor-select"
                       aria-label="Commentary table"
+                      noun="table"
+                      searchable
                       value=""
                       onValueChange={nextId => {
                         if (!page || !nextId) return;
@@ -5654,6 +5805,7 @@ export function ReportEditor({
                         commit(
                           bindCommentary(document, page.id, selected.id, {
                             sourceObjectId: resolved.table.id,
+                            source: cachedBook(resolved.table),
                           })
                         );
                       }}

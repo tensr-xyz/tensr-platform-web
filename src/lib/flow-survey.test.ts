@@ -1507,9 +1507,59 @@ describe('banner chart families, styling and small multiples', () => {
 
   it('offers no small multiples when there is nothing to split', () => {
     expect(smallMultipleSeries([])).toEqual([]);
-    expect(smallMultipleSeries(make(['Only'], ['a', 'b'], () => 1))).toEqual([]);
     expect(smallMultipleSeries(make(['a', 'b'], ['Only'], () => 1))).toEqual([]);
   });
+
+  it.each([
+    {
+      name: 'means spend by region',
+      series: [
+        {
+          label: 'Monthly spend',
+          valueKind: 'mean' as const,
+          values: [
+            { name: 'North', value: 33.7, sd: 12 },
+            { name: 'Midlands', value: 31.6, sd: 11 },
+            { name: 'London', value: 40.2, sd: 14 },
+          ],
+        },
+      ],
+      panels: ['North', 'Midlands', 'London'],
+    },
+    {
+      name: 'single share row by age',
+      series: make(['Top 2'], ['18-34', '35-54', '55+'], (r, c) => 40 + c * 5),
+      panels: ['18-34', '35-54', '55+'],
+    },
+    {
+      name: 'weighted score by wave',
+      series: [
+        {
+          label: 'Score',
+          valueKind: 'mean' as const,
+          values: [
+            { name: 'Wave 1', value: 4.1, sd: 0.8, n: 200 },
+            { name: 'Wave 2', value: 4.4, sd: 0.7, n: 210 },
+          ],
+        },
+      ],
+      panels: ['Wave 1', 'Wave 2'],
+    },
+  ])(
+    'splits a single-row series into small multiples for $name (TEN-146 C14)',
+    ({ series, panels }) => {
+      const split = smallMultipleSeries(series);
+      expect(split.map(panel => panel.label)).toEqual(panels);
+      expect(split.every(panel => panel.series.length === 1)).toBe(true);
+      expect(split.every(panel => panel.series[0]!.values.length === 1)).toBe(true);
+      const box = chartFromBannerSeries(split[0]!.series, 'box', { title: panels[0] });
+      const hist = chartFromBannerSeries(split[0]!.series, 'histogram', { title: panels[0] });
+      if (series[0]?.valueKind === 'mean') {
+        expect(box?.kind).toBe('boxplot');
+        expect(hist?.kind).toBe('histogram');
+      }
+    }
+  );
 });
 
 describe('single-column and ranked charts', () => {

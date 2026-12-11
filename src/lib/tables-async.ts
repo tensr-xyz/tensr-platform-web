@@ -1,13 +1,63 @@
 import { waitForAnalysisRun } from '@/lib/analysis-runs';
 
+const PENDING_STATUSES = new Set(['pending', 'queued', 'running', 'accepted']);
+
 /** True when a Tables POST/GET queued the 180s worker (TEN-274). */
 export function isPendingTablePayload(
   body: Record<string, unknown> | null | undefined
 ): body is Record<string, unknown> & { status: string; run_id: string } {
   if (!body || typeof body !== 'object') return false;
   const status = String(body.status || '').toLowerCase();
-  const runId = String(body.run_id || '').trim();
-  return status === 'pending' && Boolean(runId);
+  const runId = String(body.run_id || body.id || '').trim();
+  return PENDING_STATUSES.has(status) && Boolean(runId);
+}
+
+/**
+ * Normalize a gateway 202 (or thin pending JSON) into a pollable envelope.
+ * Some gateways return 202 with only `run_id`; treat that as pending too (TEN-253 C11).
+ */
+export function asPendingTablePayload(
+  body: Record<string, unknown> | null | undefined,
+  httpStatus?: number
+): (Record<string, unknown> & { status: string; run_id: string }) | null {
+  if (isPendingTablePayload(body)) {
+    return {
+      ...body,
+      status: 'pending',
+      run_id: String(body.run_id || body.id || '').trim(),
+    };
+  }
+  if (!body || typeof body !== 'object') return null;
+  const runId = String(body.run_id || body.id || '').trim();
+  if (!runId) return null;
+  const status = String(body.status || '').toLowerCase();
+  if (httpStatus === 202 || PENDING_STATUSES.has(status) || (!status && httpStatus === 202)) {
+    return { ...body, status: 'pending', run_id: runId };
+  }
+  return null;
+}
+
+/**
+ * A book the Tables builder can adopt: has a stub and/or banner columns/rows.
+ * Pending envelopes, offload stubs, and empty `{}` must not become the open table.
+ */
+export function isUsableTableBook(body: Record<string, unknown> | null | undefined): boolean {
+  if (!body || typeof body !== 'object') return false;
+  if (isPendingTablePayload(body) || isExternalTablePayload(body)) return false;
+  if (body.result_offloaded === true) return false;
+  const spec =
+    body.spec && typeof body.spec === 'object'
+      ? (body.spec as {
+          stubs?: { column?: string }[];
+          banners?: unknown[];
+        })
+      : undefined;
+  if (String(spec?.stubs?.[0]?.column || '').trim()) return true;
+  if (Array.isArray(spec?.banners) && spec.banners.length > 0) return true;
+  if (Array.isArray(body.banner_columns) && body.banner_columns.length > 0) return true;
+  if (Array.isArray(body.rows) && body.rows.length > 0) return true;
+  if (Array.isArray(body.cells) && body.cells.length > 0) return true;
+  return false;
 }
 
 /**
@@ -70,15 +120,19 @@ export async function fetchExternalTableBook(
  */
 export async function resolveTablePayload(
   body: Record<string, unknown>,
-  opts?: { signal?: AbortSignal }
+  opts?: { signal?: AbortSignal; httpStatus?: number }
 ): Promise<Record<string, unknown>> {
   if (isExternalTablePayload(body)) {
     return fetchExternalTableBook(body, opts);
   }
-  if (!isPendingTablePayload(body)) return body;
-  const run = await waitForAnalysisRun(String(body.run_id), { signal: opts?.signal });
+  const pending = asPendingTablePayload(body, opts?.httpStatus);
+  if (!pending) {
+    // Finished inline / cached book — caller (fetchTableBook) rejects empty shells.
+    return body;
+  }
+  const run = await waitForAnalysisRun(String(pending.run_id), { signal: opts?.signal });
   const status = String(run?.status || '').toLowerCase();
-  if (!run || status === 'failed' || status === 'pending') {
+  if (!run || status === 'failed' || status === 'pending' || status === 'running') {
     const err = new Error(
       status === 'failed'
         ? 'Tensr could not build that table. Try again in a moment.'
@@ -93,7 +147,13 @@ export async function resolveTablePayload(
     if (isExternalTablePayload(nested)) {
       return fetchExternalTableBook(nested, opts);
     }
-    return nested;
+    // Offload stub / title-only shell is not a table the builder can open (TEN-253 C11).
+    if (isUsableTableBook(nested)) return nested;
+    const err = new Error('Tensr could not open that saved table. Try again in a moment.');
+    (err as Error & { status?: number }).status = 202;
+    throw err;
   }
-  return { ok: true, run_id: run.id };
+  const err = new Error('Tensr could not open that saved table. Try again in a moment.');
+  (err as Error & { status?: number }).status = 202;
+  throw err;
 }

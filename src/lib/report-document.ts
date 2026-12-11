@@ -12,6 +12,7 @@ import {
   type ReportTheme,
 } from '@/lib/report-theme';
 import { nextFreeFrame } from '@/lib/report-free-frame';
+import { placeBaseLineUnderTable } from '@/lib/report-page-layout';
 import { normalizePageSize, type PageAspectId } from '@/lib/report-page-size';
 import { normalizeSlidesChartPalette, normalizeSlidesChartType } from '@/lib/slides-chart-settings';
 import { fitText, frameToPt } from '@/lib/text-fit';
@@ -815,28 +816,37 @@ export function looksLikeDeckRequestBrief(text: string): boolean {
   return /\b(10|fifteen|15)\s+to\s+(15|20)\b/i.test(brief) && /\bslide/i.test(brief);
 }
 
+/** Grow a text frame so every paragraph stays inside (TEN-143 C10 / C11). */
+export function frameTallEnoughForParagraphs(
+  frame: ReportFrame,
+  text: string,
+  textStyle: TextBoxStyle,
+  options?: { minFraction?: number }
+): ReportFrame {
+  const sizePt = Math.max(8, Number(textStyle.fontSizePt) || DEFAULT_TEXT_STYLE.fontSizePt);
+  const lineSpacing = Math.max(1, Number(textStyle.lineSpacing) || DEFAULT_TEXT_STYLE.lineSpacing);
+  const widthIn = Math.max(0.4, frame.w * PAGE_WIDTH_IN - 0.12);
+  const emWidth = textStyle.bold || sizePt >= 18 ? 0.78 : 0.7;
+  const charsPerLine = Math.max(14, Math.floor((widthIn * 72) / (sizePt * emWidth)));
+  let lines = 0;
+  const source = String(text || '');
+  for (const paragraph of source.split(/\n/) || [source]) {
+    lines += Math.max(1, Math.ceil(Math.max(1, paragraph.length) / charsPerLine));
+  }
+  // List markers need a little extra room so the last line is not clipped.
+  const listBoost = textStyle.listStyle !== 'none' || textStyle.listIndent > 0 ? 0.02 : 0;
+  const heightIn = ((lines + 0.35) * sizePt * lineSpacing) / 72 + 0.2 + listBoost;
+  const needed = Math.min(
+    0.85,
+    Math.max(options?.minFraction ?? 0, frame.h, heightIn / PAGE_HEIGHT_IN)
+  );
+  return needed > frame.h + 0.001 ? { ...frame, h: needed } : frame;
+}
+
 function estimateTextHeightFraction(obj: ReportObject): number {
   const text = objectPlainTextForFit(obj);
   if (!text) return obj.frame.h;
-  const sizePt = Math.max(8, Number(obj.textStyle.fontSizePt) || DEFAULT_TEXT_STYLE.fontSizePt);
-  const lineSpacing = Math.max(
-    1,
-    Number(obj.textStyle.lineSpacing) || DEFAULT_TEXT_STYLE.lineSpacing
-  );
-  // Canvas objects pad 4px; subtract so wrap estimate matches what the browser paints.
-  const widthIn = Math.max(0.4, obj.frame.w * PAGE_WIDTH_IN - 0.12);
-  // Bold / display sizes wrap sooner; keep the estimate conservative so frames
-  // reserve room rather than painting over the object below.
-  const emWidth = obj.textStyle.bold || sizePt >= 18 ? 0.78 : 0.7;
-  const charsPerLine = Math.max(14, Math.floor((widthIn * 72) / (sizePt * emWidth)));
-  let lines = 0;
-  for (const paragraph of text.split(/\n/) || [text]) {
-    lines += Math.max(1, Math.ceil(Math.max(1, paragraph.length) / charsPerLine));
-  }
-  // Object padding + selection border + one spare line so the last glyph never
-  // sits on the table question title below.
-  const heightIn = ((lines + 0.35) * sizePt * lineSpacing) / 72 + 0.2;
-  return Math.min(0.85, Math.max(obj.frame.h, heightIn / PAGE_HEIGHT_IN));
+  return frameTallEnoughForParagraphs(obj.frame, text, obj.textStyle).h;
 }
 
 /**
@@ -879,10 +889,26 @@ function pushObjectsBelow(objects: ReportObject[], source: ReportObject, floorY:
     if (!framesOverlapHorizontally(source.frame, other.frame)) continue;
     if (other.frame.y + other.frame.h <= source.frame.y + 0.005) continue;
     if (other.frame.y >= floorY - 0.001) continue;
-    // Prefer the reserved gap; shrink the pushed object if it would fall off-page.
-    other.frame.y = Math.min(0.88, floorY);
-    if (other.frame.y + other.frame.h > 0.96) {
-      other.frame.h = Math.max(0.12, 0.96 - other.frame.y);
+    // TEN-299: never Math.min(0.88, floorY) — that crushed every pushed object into
+    // one footer strip (top 88%, height 12%). Push to floorY when there is room;
+    // otherwise shrink the source so the page stays readable, and leave others put.
+    const minH =
+      other.kind === 'table' || other.kind === 'chart'
+        ? 0.2
+        : other.binding?.kind === 'sample_size'
+          ? 0.04
+          : 0.08;
+    const maxY = 0.98 - minH;
+    if (floorY > maxY) {
+      const maxSourceBottom = maxY - TEXT_STACK_GAP;
+      if (maxSourceBottom > source.frame.y + 0.04) {
+        source.frame.h = Math.max(0.04, maxSourceBottom - source.frame.y);
+      }
+      continue;
+    }
+    other.frame.y = floorY;
+    if (other.frame.y + other.frame.h > 0.98) {
+      other.frame.h = Math.max(minH, 0.98 - other.frame.y);
     }
   }
 }
@@ -2881,17 +2907,37 @@ export function insertSampleSizeDescription(
     table_spec_id: options?.tableSpecId,
     fingerprint,
   });
+  const page = doc.pages.find(item => item.id === String(pageId));
   const linkedTable =
     options?.sourceObjectId &&
-    doc.pages
-      .find(page => page.id === String(pageId))
-      ?.objects.find(obj => obj.id === options.sourceObjectId && obj.kind === 'table');
+    page?.objects.find(obj => obj.id === options.sourceObjectId && obj.kind === 'table');
   const language = linkedTable ? tableOutputLanguage(doc, linkedTable) : doc.outputLanguage;
   const text =
     options?.source != null ? sampleSizeDescriptionText(options.source, { language }) : '';
-  return insertTextBox(doc, pageId, {
+  // TEN-299: default under the linked table (shrink table if needed), never y=0.88.
+  let nextDoc = doc;
+  let frame = options?.frame;
+  if (!frame && linkedTable) {
+    const placed = placeBaseLineUnderTable(linkedTable.frame);
+    if (Math.abs(placed.tableFrame.h - linkedTable.frame.h) > 0.001) {
+      nextDoc = {
+        ...doc,
+        pages: doc.pages.map(item => {
+          if (item.id !== String(pageId)) return item;
+          return {
+            ...item,
+            objects: item.objects.map(obj =>
+              obj.id === linkedTable.id ? { ...obj, frame: placed.tableFrame } : obj
+            ),
+          };
+        }),
+      };
+    }
+    frame = placed.baseFrame;
+  }
+  return insertTextBox(nextDoc, pageId, {
     text: text || 'Sample size',
-    frame: options?.frame || { x: 0.06, y: 0.88, w: 0.88, h: 0.08 },
+    frame: frame || { x: 0.06, y: 0.88, w: 0.88, h: 0.08 },
     textStyle: { fontSizePt: 12, color: '#6A6B66', ...(options?.textStyle || {}) },
     binding,
   });
@@ -3260,6 +3306,8 @@ export function listReportTables(document: ReportDocument | unknown): Array<{
   pageId: string;
   pageTitle: string;
   indexOnPage: number;
+  /** 0-based index across the whole report — unique T{n} for From / Written from. */
+  reportIndex: number;
 }> {
   const doc = normalizeReportDocument(document);
   const out: Array<{
@@ -3267,7 +3315,9 @@ export function listReportTables(document: ReportDocument | unknown): Array<{
     pageId: string;
     pageTitle: string;
     indexOnPage: number;
+    reportIndex: number;
   }> = [];
+  let reportIndex = 0;
   for (const page of doc.pages) {
     let indexOnPage = 0;
     for (const obj of page.objects) {
@@ -3277,8 +3327,10 @@ export function listReportTables(document: ReportDocument | unknown): Array<{
         pageId: page.id,
         pageTitle: String(page.title || '').trim(),
         indexOnPage,
+        reportIndex,
       });
       indexOnPage += 1;
+      reportIndex += 1;
     }
   }
   return out;
@@ -3286,10 +3338,16 @@ export function listReportTables(document: ReportDocument | unknown): Array<{
 
 /** Label for a From / Written from option: "T1 · Awareness" with the page name. */
 export function reportTableOptionLabel(
-  entry: { indexOnPage: number; pageTitle: string },
+  entry: { indexOnPage?: number; reportIndex?: number; pageTitle: string },
   fallbackIndex = 0
 ): string {
-  const n = entry.indexOnPage + 1 || fallbackIndex + 1;
+  // Prefer the report-wide index so two tables on different pages are never both T1.
+  const n =
+    (entry.reportIndex != null
+      ? entry.reportIndex
+      : entry.indexOnPage != null
+        ? entry.indexOnPage
+        : -1) + 1 || fallbackIndex + 1;
   const title = String(entry.pageTitle || '').trim();
   if (title) return `T${n} · ${title}`;
   return `Table ${n}`;
@@ -3363,13 +3421,16 @@ export function liveValueFromLabel(
     null;
   if (linkedEntry) return reportTableOptionLabel(linkedEntry);
   if (linked) {
+    const entry = reportTables.find(item => item.table.id === linked.id);
+    if (entry) return reportTableOptionLabel(entry);
     const index = tables.findIndex(obj => obj.id === linked.id);
     const pageTitle = String(options?.pageTitle || '').trim();
     if (pageTitle) return `T${index + 1} · ${pageTitle}`;
     return `Table ${index + 1}`;
   }
   if (tables.length === 1) {
-    const pageTitle = String(reportTables[0]?.pageTitle || options?.pageTitle || '').trim();
+    if (reportTables[0]) return reportTableOptionLabel(reportTables[0]);
+    const pageTitle = String(options?.pageTitle || '').trim();
     return pageTitle ? `T1 · ${pageTitle}` : 'Table 1';
   }
   if (tables.length) return 'Choose a table';
@@ -3552,13 +3613,17 @@ export function setPageFooter(
  * With the report-wide base line on, give every page that holds a table one live base
  * line under it. A table that already has a sample-size line keeps its own. Returns the
  * same document when nothing needs adding.
+ *
+ * TEN-299: place the line directly under the table; shrink the table when the page has
+ * no room. Never clamp the base (or other objects) into a shared footer strip.
  */
 export function ensureAutoBaseLines(document: ReportDocument | unknown): ReportDocument {
   const doc = normalizeReportDocument(document);
   if (!doc.pageFooter.baseLine) return doc;
   let next: ReportDocument = doc;
   for (const page of doc.pages) {
-    const tables = page.objects.filter(
+    const currentPage = next.pages.find(item => item.id === page.id) || page;
+    const tables = currentPage.objects.filter(
       obj => obj.kind === 'table' && (obj.runId || obj.pinId || obj.tableSpecId)
     );
     for (const table of tables) {
@@ -3569,15 +3634,29 @@ export function ensureAutoBaseLines(document: ReportDocument | unknown): ReportD
           (!obj.binding.sourceObjectId || obj.binding.sourceObjectId === table.id)
       );
       if (covered) continue;
+      const liveTable = current.objects.find(obj => obj.id === table.id) || table;
+      const placed = placeBaseLineUnderTable(liveTable.frame);
+      if (
+        Math.abs(placed.tableFrame.h - liveTable.frame.h) > 0.001 ||
+        Math.abs(placed.tableFrame.y - liveTable.frame.y) > 0.001
+      ) {
+        next = {
+          ...next,
+          pages: next.pages.map(item => {
+            if (item.id !== page.id) return item;
+            return {
+              ...item,
+              objects: item.objects.map(obj =>
+                obj.id === liveTable.id ? { ...obj, frame: placed.tableFrame } : obj
+              ),
+            };
+          }),
+        };
+      }
       next = insertObject(next, page.id, {
         kind: 'text',
         text: 'Sample size',
-        frame: {
-          x: table.frame.x || 0.06,
-          y: Math.min(0.9, (table.frame.y || 0.2) + (table.frame.h || 0.6) + 0.01),
-          w: table.frame.w || 0.88,
-          h: 0.05,
-        },
+        frame: placed.baseFrame,
         text_style: { font_size_pt: 10, color: '#6A6B66' },
         binding: {
           kind: 'sample_size',
@@ -4107,7 +4186,9 @@ export function setObjectText(
               : para;
           }
         );
-        return { ...obj, text, runs, paragraphs };
+        // Grow with multi-line copy so line 3 is not hidden under the frame (TEN-143 C10).
+        const frame = frameTallEnoughForParagraphs(obj.frame, text, obj.textStyle);
+        return { ...obj, text, runs, paragraphs, frame };
       });
       return titleFromSlot ? { ...page, title: titleFromSlot, objects } : { ...page, objects };
     }),
@@ -4154,18 +4235,15 @@ export function setObjectTextStyle(
             }));
           }
           let frame = obj.frame;
-          if ('lineSpacing' in patch || 'line_spacing' in patch || 'fontSizePt' in patch) {
-            // Grow the box with line spacing so spacing 2 does not clip (TEN-143 C11).
-            const lineCount = Math.max(1, String(obj.text || '').split('\n').length);
-            const heightIn =
-              ((lineCount + 0.35) * textStyle.fontSizePt * textStyle.lineSpacing) /
-                72 /
-                PAGE_HEIGHT_IN +
-              0.02;
-            frame = {
-              ...frame,
-              h: Math.min(1, Math.max(frame.h, heightIn)),
-            };
+          if (
+            'lineSpacing' in patch ||
+            'line_spacing' in patch ||
+            'fontSizePt' in patch ||
+            'listStyle' in patch ||
+            'list_style' in patch
+          ) {
+            // Grow the box with spacing / list so lines are not clipped (TEN-143 C10/C11).
+            frame = frameTallEnoughForParagraphs(frame, obj.text, textStyle);
           }
           return {
             ...obj,
@@ -4179,15 +4257,19 @@ export function setObjectTextStyle(
   };
 }
 
-/** Set list style / indent on one paragraph line (cursor line), not the whole box. */
+/**
+ * Set list style / indent on one or more paragraph lines (selection), not only the
+ * caret line. Pass every index covered by Cmd-A / a multi-line selection (TEN-143 C10).
+ */
 export function setObjectParagraphList(
   document: ReportDocument | unknown,
   pageId: string,
   objectId: string,
-  lineIndex: number,
-  patch: { listStyle?: ListStyle; listIndent?: number }
+  lineIndex: number | number[],
+  patch: { listStyle?: ListStyle; listIndent?: number; listIndentDelta?: number }
 ): ReportDocument {
   const doc = normalizeReportDocument(document);
+  const indexes = Array.isArray(lineIndex) ? lineIndex : [lineIndex];
   return {
     ...doc,
     pages: doc.pages.map(page => {
@@ -4196,32 +4278,42 @@ export function setObjectParagraphList(
         ...page,
         objects: page.objects.map(obj => {
           if (obj.id !== String(objectId) || obj.kind !== 'text') return obj;
-          const paragraphs = normalizeTextParagraphsLocal(
-            obj.paragraphs,
-            obj.text,
-            obj.textStyle
-          ).map((para, index) => {
-            if (index !== lineIndex) return para;
+          // Derive lines from text when paragraphs are empty, then patch the selection.
+          const base = normalizeTextParagraphsLocal(obj.paragraphs, obj.text, obj.textStyle);
+          const targetSet = new Set(
+            (indexes.length ? indexes : [0]).map(i => Math.max(0, Math.min(base.length - 1, i)))
+          );
+          const paragraphs = base.map((para, index) => {
+            if (!targetSet.has(index)) return para;
+            let listIndent = para.listIndent;
+            if (patch.listIndentDelta !== undefined) {
+              listIndent = Math.max(
+                0,
+                Math.min(MAX_LIST_INDENT, para.listIndent + patch.listIndentDelta)
+              );
+            } else if (patch.listIndent !== undefined) {
+              listIndent = Math.max(0, Math.min(MAX_LIST_INDENT, patch.listIndent));
+            }
             return {
               ...para,
               listStyle: patch.listStyle ?? para.listStyle,
-              listIndent:
-                patch.listIndent !== undefined
-                  ? Math.max(0, Math.min(MAX_LIST_INDENT, patch.listIndent))
-                  : para.listIndent,
+              listIndent,
             };
           });
+          const text = paragraphs.map(p => p.text).join('\n');
           const boxList = paragraphs[0]?.listStyle || 'none';
           const boxIndent = paragraphs[0]?.listIndent || 0;
+          const textStyle = normalizeTextStyle({
+            ...obj.textStyle,
+            listStyle: boxList,
+            listIndent: boxIndent,
+          });
           return {
             ...obj,
             paragraphs,
-            text: paragraphs.map(p => p.text).join('\n'),
-            textStyle: normalizeTextStyle({
-              ...obj.textStyle,
-              listStyle: boxList,
-              listIndent: boxIndent,
-            }),
+            text,
+            textStyle,
+            frame: frameTallEnoughForParagraphs(obj.frame, text, textStyle),
           };
         }),
       };

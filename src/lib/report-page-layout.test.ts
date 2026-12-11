@@ -1,0 +1,329 @@
+/**
+ * TEN-299: base lines stay under their tables; collapsed pages tidy without
+ * clamping every object into the footer strip. Synthetic pages only.
+ */
+
+import {
+  ensureAutoBaseLines,
+  fitDocumentTextFrames,
+  insertTable,
+  normalizeReportDocument,
+  setPageFooter,
+} from '@/lib/report-document';
+import {
+  dropDuplicateTables,
+  frameOverlapRatio,
+  pageHasSevereOverlap,
+  placeBaseLineUnderTable,
+  tidyDocumentPage,
+  tidyPageLayout,
+} from '@/lib/report-page-layout';
+
+function collapsedReachOverviewPage() {
+  return normalizeReportDocument({
+    pages: [
+      {
+        id: 'reach',
+        title: 'Reach overview',
+        objects: [
+          {
+            id: 'title',
+            kind: 'text',
+            text: 'Reach overview',
+            text_style: { font_size_pt: 22, bold: true },
+            frame: { x: 0.06, y: 0.06, w: 0.88, h: 0.1 },
+            z_index: 1,
+          },
+          {
+            id: 'table-a',
+            kind: 'table',
+            table_spec_id: 'spec-ft-country',
+            frame: { x: 0.08, y: 0.88, w: 0.84, h: 0.12 },
+            z_index: 2,
+          },
+          {
+            id: 'table-b',
+            kind: 'table',
+            table_spec_id: 'spec-ft-country',
+            frame: { x: 0.08, y: 0.88, w: 0.84, h: 0.12 },
+            z_index: 3,
+          },
+          {
+            id: 'live',
+            kind: 'text',
+            text: 'Reach is 42% in the largest market.',
+            text_style: { font_size_pt: 14 },
+            frame: { x: 0.08, y: 0.88, w: 0.84, h: 0.12 },
+            binding: {
+              kind: 'cell_value',
+              row_key: 'r1',
+              col_key: 'total',
+              source_object_id: 'table-a',
+            },
+            z_index: 4,
+          },
+          {
+            id: 'note',
+            kind: 'shape',
+            shape_type: 'callout',
+            text: 'Add a note',
+            frame: { x: 0.08, y: 0.88, w: 0.84, h: 0.12 },
+            z_index: 5,
+          },
+          {
+            id: 'base-a',
+            kind: 'text',
+            text: 'Sample size',
+            text_style: { font_size_pt: 10, color: '#6A6B66' },
+            frame: { x: 0.08, y: 0.9, w: 0.84, h: 0.055 },
+            binding: { kind: 'sample_size', auto: true, source_object_id: 'table-a' },
+            z_index: 6,
+          },
+          {
+            id: 'base-b',
+            kind: 'text',
+            text: 'Sample size',
+            text_style: { font_size_pt: 10, color: '#6A6B66' },
+            frame: { x: 0.08, y: 0.9, w: 0.84, h: 0.055 },
+            binding: { kind: 'sample_size', auto: true, source_object_id: 'table-b' },
+            z_index: 7,
+          },
+        ],
+      },
+    ],
+  });
+}
+
+describe('TEN-299 placeBaseLineUnderTable', () => {
+  it.each([
+    {
+      name: 'short table leaves room below',
+      table: { x: 0.06, y: 0.2, w: 0.88, h: 0.4 },
+      expectShrink: false,
+    },
+    {
+      name: 'full-height table shrinks instead of clamping the base to 0.9',
+      table: { x: 0.06, y: 0.12, w: 0.88, h: 0.82 },
+      expectShrink: true,
+    },
+    {
+      name: 'two stacked full-height frames still get a base under the shrunk table',
+      table: { x: 0.04, y: 0.08, w: 0.44, h: 0.9 },
+      expectShrink: true,
+    },
+  ])('$name', ({ table, expectShrink }) => {
+    const placed = placeBaseLineUnderTable(table);
+    expect(placed.baseFrame.y).toBeGreaterThanOrEqual(
+      placed.tableFrame.y + placed.tableFrame.h + 0.005
+    );
+    expect(placed.baseFrame.y + placed.baseFrame.h).toBeLessThanOrEqual(0.99);
+    expect(placed.baseFrame.y).toBeLessThan(0.95);
+    if (expectShrink) {
+      expect(placed.tableFrame.h).toBeLessThan(table.h);
+      expect(placed.tableFrame.h).toBeGreaterThanOrEqual(0.2);
+    } else {
+      expect(placed.tableFrame.h).toBeCloseTo(table.h, 5);
+      expect(placed.overflow).toBe(false);
+    }
+  });
+});
+
+describe('TEN-299 ensureAutoBaseLines with two full-height tables', () => {
+  it.each([
+    { wording: 'brand share by market', left: 0.04, right: 0.52 },
+    { wording: 'weighted reach grid', left: 0.06, right: 0.5 },
+    { wording: 'unweighted crosstab', left: 0.02, right: 0.5 },
+  ])('does not clamp objects into one footer strip ($wording)', ({ left, right }) => {
+    let doc = normalizeReportDocument({
+      pages: [
+        {
+          id: 'p1',
+          title: 'Two tables',
+          objects: [
+            {
+              id: 't-left',
+              kind: 'table',
+              table_spec_id: 'spec-left',
+              frame: { x: left, y: 0.1, w: 0.44, h: 0.82 },
+            },
+            {
+              id: 't-right',
+              kind: 'table',
+              table_spec_id: 'spec-right',
+              frame: { x: right, y: 0.1, w: 0.44, h: 0.82 },
+            },
+          ],
+        },
+      ],
+      page_footer: { base_line: true, page_numbers: false },
+    });
+    doc = ensureAutoBaseLines(doc);
+    const page = doc.pages[0]!;
+    const tables = page.objects.filter(obj => obj.kind === 'table');
+    const bases = page.objects.filter(obj => obj.binding?.kind === 'sample_size');
+    expect(bases).toHaveLength(2);
+
+    for (const table of tables) {
+      expect(table.frame.y).toBeLessThan(0.5);
+      expect(table.frame.h).toBeGreaterThanOrEqual(0.2);
+      expect(table.frame.y).not.toBeCloseTo(0.88, 2);
+    }
+
+    const ys = new Set(bases.map(obj => Number(obj.frame.y.toFixed(3))));
+    // Bases sit under their own tables — not every object at the same footer y.
+    expect(ys.size).toBeGreaterThanOrEqual(1);
+    for (const base of bases) {
+      const sourceId = base.binding?.sourceObjectId;
+      const table = tables.find(obj => obj.id === sourceId)!;
+      expect(base.frame.y).toBeGreaterThanOrEqual(table.frame.y + table.frame.h - 0.001);
+      expect(base.frame.y).toBeLessThan(0.95);
+    }
+
+    // Fitting text must not crush the tables into the 0.88 / 0.12 strip.
+    const fitted = fitDocumentTextFrames(doc);
+    for (const table of fitted.pages[0]!.objects.filter(obj => obj.kind === 'table')) {
+      expect(table.frame.y + table.frame.h).toBeGreaterThan(0.35);
+      expect(table.frame.h).toBeGreaterThan(0.15);
+    }
+  });
+});
+
+describe('TEN-299 overlap detection and tidy layout', () => {
+  it('flags pages where objects overlap by more than half', () => {
+    const page = collapsedReachOverviewPage().pages[0]!;
+    expect(frameOverlapRatio(page.objects[1]!.frame, page.objects[2]!.frame)).toBeGreaterThan(0.5);
+    expect(pageHasSevereOverlap(page)).toBe(true);
+    expect(
+      pageHasSevereOverlap({
+        ...page,
+        objects: [
+          { ...page.objects[0]!, frame: { x: 0.06, y: 0.06, w: 0.4, h: 0.1 } },
+          { ...page.objects[1]!, frame: { x: 0.06, y: 0.3, w: 0.8, h: 0.4 } },
+        ],
+      })
+    ).toBe(false);
+  });
+
+  it('drops a duplicate table copy when both share a source and sit on the same spot', () => {
+    const page = collapsedReachOverviewPage().pages[0]!;
+    const tables = dropDuplicateTables(page.objects).filter(obj => obj.kind === 'table');
+    expect(tables).toHaveLength(1);
+    expect(tables[0]!.tableSpecId).toBe('spec-ft-country');
+  });
+
+  it.each([
+    { label: 'reach overview collapse', build: () => collapsedReachOverviewPage() },
+    {
+      label: 'three-way stack of notes and a table',
+      build: () =>
+        normalizeReportDocument({
+          pages: [
+            {
+              id: 'stack',
+              title: 'Stacked',
+              objects: [
+                {
+                  id: 'hd',
+                  kind: 'text',
+                  text: 'Market snapshot',
+                  text_style: { font_size_pt: 20, bold: true },
+                  frame: { x: 0.08, y: 0.88, w: 0.84, h: 0.12 },
+                },
+                {
+                  id: 'grid',
+                  kind: 'table',
+                  table_spec_id: 'spec-grid',
+                  frame: { x: 0.08, y: 0.88, w: 0.84, h: 0.12 },
+                },
+                {
+                  id: 'note',
+                  kind: 'text',
+                  text: 'Younger readers lead.',
+                  frame: { x: 0.08, y: 0.88, w: 0.84, h: 0.12 },
+                },
+                {
+                  id: 'base',
+                  kind: 'text',
+                  text: 'Sample size',
+                  binding: { kind: 'sample_size', auto: true, source_object_id: 'grid' },
+                  frame: { x: 0.08, y: 0.9, w: 0.84, h: 0.055 },
+                },
+              ],
+            },
+          ],
+        }),
+    },
+    {
+      label: 'weighted page with a callout and live value',
+      build: () =>
+        normalizeReportDocument({
+          pages: [
+            {
+              id: 'w',
+              title: 'Weighted',
+              objects: [
+                {
+                  id: 't',
+                  kind: 'text',
+                  text: 'Weighted reach',
+                  text_style: { bold: true, font_size_pt: 22 },
+                  frame: { x: 0.08, y: 0.88, w: 0.84, h: 0.12 },
+                },
+                {
+                  id: 'tbl',
+                  kind: 'table',
+                  table_spec_id: 'spec-w',
+                  frame: { x: 0.08, y: 0.88, w: 0.84, h: 0.12 },
+                },
+                {
+                  id: 'lv',
+                  kind: 'text',
+                  text: '18%',
+                  binding: { kind: 'cell_value', row_key: 'a', col_key: 'b' },
+                  frame: { x: 0.08, y: 0.88, w: 0.84, h: 0.12 },
+                },
+                {
+                  id: 'call',
+                  kind: 'shape',
+                  shape_type: 'callout',
+                  text: 'Add a note',
+                  frame: { x: 0.08, y: 0.88, w: 0.84, h: 0.12 },
+                },
+              ],
+            },
+          ],
+        }),
+    },
+  ])('tidy reflows $label into a readable page', ({ build }) => {
+    const before = build();
+    expect(pageHasSevereOverlap(before.pages[0]!)).toBe(true);
+    const tidied = tidyDocumentPage(before, before.pages[0]!.id);
+    const page = tidied.pages[0]!;
+    const tables = page.objects.filter(obj => obj.kind === 'table');
+    expect(tables.length).toBeGreaterThanOrEqual(1);
+    const primary = tables[0]!;
+    expect(primary.frame.y).toBeLessThan(0.4);
+    expect(primary.frame.h).toBeGreaterThan(0.25);
+    expect(pageHasSevereOverlap(page)).toBe(false);
+
+    const base = page.objects.find(obj => obj.binding?.kind === 'sample_size');
+    if (base) {
+      expect(base.frame.y).toBeGreaterThanOrEqual(primary.frame.y + primary.frame.h - 0.001);
+    }
+    const title = page.objects.find(
+      obj => obj.kind === 'text' && (obj.textStyle.bold || (obj.textStyle.fontSizePt || 0) >= 18)
+    );
+    if (title) {
+      expect(title.frame.y).toBeLessThan(primary.frame.y);
+    }
+  });
+
+  it('tidyPageLayout is idempotent on an already tidy page', () => {
+    let doc = normalizeReportDocument({ pages: [{ id: 'p1', objects: [] }] });
+    doc = insertTable(doc, 'p1', { tableSpecId: 'spec-1' });
+    doc = setPageFooter(doc, { baseLine: true });
+    const once = tidyPageLayout(doc.pages[0]!);
+    const twice = tidyPageLayout(once);
+    expect(twice.objects.map(obj => obj.frame)).toEqual(once.objects.map(obj => obj.frame));
+  });
+});

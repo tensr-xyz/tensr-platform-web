@@ -37,7 +37,7 @@ import {
   useOptionalQueryClient,
 } from '@/hooks/api/use-project-data';
 import { invalidateDatasetColumnReads, invalidateDatasetTables } from '@/lib/project-query-cache';
-import { resolveTablePayload } from '@/lib/tables-async';
+import { isUsableTableBook, resolveTablePayload } from '@/lib/tables-async';
 import {
   bannerBookRailLabel,
   tableLabelForBannerBook,
@@ -2600,11 +2600,17 @@ export function TablesBuilder({
       if (firstHere?.stale && !pendingOpen && !firstId) {
         setError(firstHere.detail || 'Rebuild this table on the current file.');
       } else if (firstId) {
+        // Same generation token as rail clicks so a late first-open cannot overwrite T8 (TEN-253 C11).
+        tableRequest.current = nextGeneration(tableRequest.current);
+        const token = nextGeneration(openGeneration.current);
+        openGeneration.current = token;
+        openSpecIdRef.current = firstId;
         setOpening(true);
         const opened = await fetchTableBook(queryClient, datasetId, firstId).catch(() => null);
         if (!live) return;
-        if (opened) remember(opened);
-        setOpening(false);
+        if (!generationIsCurrent(token, openGeneration.current)) return;
+        if (opened && isUsableTableBook(opened)) remember(opened);
+        if (generationIsCurrent(token, openGeneration.current)) setOpening(false);
       }
     });
     void fetchDatasetMetadata<{
@@ -3392,11 +3398,23 @@ export function TablesBuilder({
     const token = nextGeneration(openGeneration.current);
     openGeneration.current = token;
     openSpecIdRef.current = id;
+    // Drop the previous book immediately so the header cannot keep saying T6 while T8 loads.
+    loadingSaved.current = true;
+    bookRef.current = null;
+    setBook(null);
+    setStub('');
+    setBanners([]);
+    setDirty(false);
     setOpening(true);
     setError('');
     void fetchTableBook(queryClient, datasetId, id)
       .then(body => {
         if (!generationIsCurrent(token, openGeneration.current)) return;
+        // Never adopt a pending/empty shell — that painted "no banner columns yet" (TEN-253 C11).
+        if (!isUsableTableBook(body)) {
+          setError('Tensr could not open that saved table. Try again in a moment.');
+          return;
+        }
         remember(body);
       })
       .catch(err => {
@@ -3412,11 +3430,19 @@ export function TablesBuilder({
         if (generationIsCurrent(token, openGeneration.current)) setOpening(false);
       });
   }
-  const title = book
-    ? `${selectedNumber ? `T${selectedNumber} · ` : ''}${labelFor(stub)}${
-        banners.length ? ` by ${banners.map(ref => bannerRefLabel(ref, labelFor)).join(', ')}` : ''
-      }`
-    : 'Save a table';
+  const openingSaved = opening
+    ? specs.find(item => (item.spec_id || item.id) === openSpecIdRef.current)
+    : undefined;
+  const title =
+    opening && openingSaved
+      ? `${openingSaved.number ? `T${openingSaved.number} · ` : ''}${railLabel(openingSaved)}`
+      : book
+        ? `${selectedNumber ? `T${selectedNumber} · ` : ''}${labelFor(stub)}${
+            banners.length
+              ? ` by ${banners.map(ref => bannerRefLabel(ref, labelFor)).join(', ')}`
+              : ''
+          }`
+        : 'Save a table';
   const baseCopy = tableBaseCopy(
     book
       ? {
@@ -3605,7 +3631,8 @@ export function TablesBuilder({
           <p className="flow-muted">{firstRun ? 'None yet' : 'No banner books yet'}</p>
         )}
       </aside>
-      {view === 'chart' && !tablesChartUsesBanner({ book, stub }) ? (
+      {view === 'chart' &&
+      !tablesChartUsesBanner({ book, stub, openSpecId: openSpecIdRef.current }) ? (
         <TableChart
           datasetId={datasetId}
           projectId={projectId}
@@ -4240,8 +4267,8 @@ export function TablesBuilder({
                         </Button>
                       </div>
                     </div>
-                    {!railReady || (opening && !book) ? (
-                      <div aria-busy="true">
+                    {!railReady || opening ? (
+                      <div aria-busy="true" data-testid="tables-opening">
                         <Skeleton className="mb-2 h-8 w-full" />
                         <Skeleton className="mb-2 h-8 w-full" />
                         <Skeleton className="h-48 w-full" />

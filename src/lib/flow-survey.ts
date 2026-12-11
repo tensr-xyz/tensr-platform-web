@@ -642,7 +642,22 @@ export function chartSeriesFromBook(book: Record<string, unknown> | null): Banne
 
   if (meanRows.length) {
     const sdLookup = sdLookupFromBook(allRows);
-    return meanRows
+    // Chart only the stubs the table asked for. Extra mean rows (e.g. a log
+    // transform sitting beside spend) must not become a second series when the
+    // open table's stub list names one column (TEN-146 C15).
+    const specStubs = ((book.spec as { stubs?: { column?: string }[] } | undefined)?.stubs || [])
+      .map(item => String(item?.column || '').trim())
+      .filter(Boolean);
+    const allowed =
+      specStubs.length > 0
+        ? new Set(specStubs)
+        : new Set([String(meanRows[0]?.column || '').trim()].filter(Boolean));
+    const focusedMeans = meanRows.filter(row => {
+      const column = String(row.column || '').trim();
+      return !allowed.size || allowed.has(column);
+    });
+    const rowsToChart = focusedMeans.length ? focusedMeans : meanRows.slice(0, 1);
+    return rowsToChart
       .map(row => {
         const stub = String(row.column || '').trim();
         const sdForStub = stub ? sdLookup.get(stub) : undefined;
@@ -867,7 +882,10 @@ export const BANNER_CHART_SORTS: { value: BannerChartSort; label: string }[] = [
 export function smallMultipleSeries(
   series: BannerChartSeries[]
 ): { label: string; series: BannerChartSeries[] }[] {
-  if (series.length < 2) return [];
+  // Means tables are often one metric row × many banner columns (TEN-146 C14
+  // box/histogram small multiples). Split whenever there are 2+ groups, even
+  // with a single series row.
+  if (!series.length) return [];
   const names: string[] = [];
   for (const row of series) {
     for (const item of row.values) if (!names.includes(item.name)) names.push(item.name);
@@ -881,8 +899,10 @@ export function smallMultipleSeries(
       const cell = row.values.find(item => item.name === name);
       const letter = cell?.letter?.trim();
       const n = cell?.n;
+      const valueKind = (row as BannerChartSeries & { valueKind?: BannerChartValueKind }).valueKind;
       return {
         label: row.label,
+        ...(valueKind ? { valueKind } : {}),
         values: [
           {
             name,
@@ -896,6 +916,7 @@ export function smallMultipleSeries(
               ? { effectiveBase: cell.effectiveBase }
               : {}),
             ...(typeof cell?.columnBase === 'number' ? { columnBase: cell.columnBase } : {}),
+            ...(typeof cell?.sd === 'number' ? { sd: cell.sd } : {}),
           },
         ],
       };
@@ -1010,6 +1031,8 @@ export function chartFromBannerSeries(
     muted?: string;
     /** Names the answers axis (the question) on single-column charts. */
     axisLabel?: string;
+    /** Pictograph layout: single icon, repeated icons, or pictograph bar. */
+    pictographStyle?: 'single' | 'repeated' | 'bar';
     /** Crosstab map: which stub answer shades the regions. */
     focusLabel?: string;
   }
@@ -1166,6 +1189,7 @@ export function chartFromBannerSeries(
     return pictographChartFromBannerSeries(series, kind, {
       title,
       significanceNote: significance_note,
+      pictographStyle: opts?.pictographStyle,
     });
   }
 

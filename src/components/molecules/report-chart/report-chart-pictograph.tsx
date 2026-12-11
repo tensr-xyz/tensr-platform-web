@@ -62,9 +62,18 @@ export function renderPictographChart(
       ) : null}
       {chart.rows.map((row, ri) => {
         const y = layout.padT + ri * rowH;
-        const valueText = formatChartPercent(row.value);
+        const valueText =
+          chart.value_format === 'plain'
+            ? String(Math.round(row.value * 10) / 10)
+            : formatChartPercent(row.value);
+        const style = chart.pictograph_style || 'bar';
+        const maxAbs = Math.max(...chart.rows.map(item => Math.abs(item.value)), 1);
+        const scale =
+          style === 'single'
+            ? Math.max(0.55, Math.min(1.6, Math.abs(row.value) / maxAbs + 0.4))
+            : 1;
         return (
-          <g key={row.label} data-pictograph-row={row.label}>
+          <g key={row.label} data-pictograph-row={row.label} data-pictograph-style={style}>
             <text
               x={layout.padL}
               y={y + rowH * 0.55}
@@ -73,16 +82,22 @@ export function renderPictographChart(
             >
               {row.label}
             </text>
-            {Array.from({ length: row.total }, (_, i) =>
-              personIcon(
-                layout.padL + labelW + i * iconGap,
-                y + 4,
-                i < row.filled,
-                `${row.label}-${i}`
+            {style === 'single' ? (
+              <g transform={`translate(${layout.padL + labelW} ${y + 2}) scale(${scale})`}>
+                {personIcon(0, 0, row.filled > 0, `${row.label}-single`)}
+              </g>
+            ) : (
+              Array.from({ length: row.total }, (_, i) =>
+                personIcon(
+                  layout.padL + labelW + i * iconGap,
+                  y + 4,
+                  i < row.filled,
+                  `${row.label}-${i}`
+                )
               )
             )}
             <text
-              x={layout.padL + labelW + row.total * iconGap + 8}
+              x={layout.padL + labelW + (style === 'single' ? 28 : row.total * iconGap) + 8}
               y={y + rowH * 0.55}
               fill="#1E6B58"
               style={{ fontSize: layout.fontSize, fontWeight: 600 }}
@@ -100,7 +115,9 @@ export function renderPictographChart(
         style={{ fontSize: Math.max(10, layout.fontSize - 1) }}
         data-pictograph-legend
       >
-        {`1 icon = ${iconValue % 1 === 0 ? Math.round(iconValue) : iconValue.toFixed(1)}${chart.value_format === 'plain' ? '' : '%'}`}
+        {chart.pictograph_style === 'single'
+          ? 'Icon size follows the value · arrows / letters from the table’s test'
+          : `1 icon = ${iconValue % 1 === 0 ? Math.round(iconValue) : iconValue.toFixed(1)}${chart.value_format === 'plain' ? '' : '%'}`}
       </text>
     </svg>
   );

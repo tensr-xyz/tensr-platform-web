@@ -144,9 +144,10 @@ export function ChoiceSelect({
         aria-label={ariaLabel}
         className={cn('h-9 rounded-[8px] text-[13px]', className)}
       >
-        <SelectValue placeholder={placeholder} />
+        {/* Explicit label so the trigger never lags a controlled value (TEN-149 C4). */}
+        <SelectValue placeholder={placeholder}>{selectedLabel}</SelectValue>
       </SelectTrigger>
-      <SelectContent className={PORTAL_LAYER}>
+      <SelectContent className={PORTAL_LAYER} position="popper" sideOffset={4}>
         {listed.map(item => (
           <SelectItem key={item.value} value={item.value}>
             {item.label}

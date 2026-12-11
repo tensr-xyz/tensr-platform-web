@@ -801,12 +801,15 @@ describe('TableBars small multiples', () => {
     }
   );
 
-  it('keeps Small multiples off until there are two rows and two groups', () => {
-    const { rerender } = render(
+  it('keeps Small multiples off until there are two groups (single-row means can split)', () => {
+    const { unmount } = render(
       <TableBars series={banner([['Only', [10, 20]]], ['East', 'West'])} />
     );
-    expect(screen.getByRole('button', { name: 'Small multiples' })).toBeDisabled();
-    rerender(
+    // One metric × two banner columns (means-table shape) can split (TEN-146 C14).
+    expect(screen.getByRole('button', { name: 'Small multiples' })).not.toBeDisabled();
+    unmount();
+
+    const oneCol = render(
       <TableBars
         series={banner(
           [
@@ -818,7 +821,9 @@ describe('TableBars small multiples', () => {
       />
     );
     expect(screen.getByRole('button', { name: 'Small multiples' })).toBeDisabled();
-    rerender(
+    oneCol.unmount();
+
+    render(
       <TableBars
         series={banner(
           [
@@ -1021,7 +1026,7 @@ describe('TableBars error bars and trend line', () => {
     saveChartViewSettings(key, { trendLine: 'linear' });
     const { container, unmount } = render(<TableBars series={series} settingsKey={key} />);
     pick('Line');
-    expect(await screen.findByRole('combobox', { name: 'Trend line' })).toHaveTextContent('Linear');
+    expect(await screen.findByRole('combobox', { name: 'Trend test' })).toHaveTextContent('Linear');
     await waitFor(() => {
       expect(container.querySelector('svg[data-chart-kind]')?.getAttribute('data-trend-line')).toBe(
         'on'
@@ -1048,7 +1053,7 @@ describe('TableBars error bars and trend line', () => {
       );
     });
     pick('Line');
-    expect(await screen.findByRole('combobox', { name: 'Trend line' })).toHaveTextContent(
+    expect(await screen.findByRole('combobox', { name: 'Trend test' })).toHaveTextContent(
       'Moving avg'
     );
     await waitFor(() => {
@@ -1066,7 +1071,7 @@ describe('TableBars error bars and trend line', () => {
     expect(screen.getByRole('combobox', { name: 'Error bars' })).toBeTruthy();
     pick('Pie');
     expect(screen.queryByRole('combobox', { name: 'Error bars' })).toBeNull();
-    expect(screen.queryByRole('combobox', { name: 'Trend line' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Trend test' })).toBeNull();
   });
 
   it.each([
@@ -1534,6 +1539,146 @@ describe('TableBars density legend, pie block and map shade-by', () => {
       }
       expect(container.querySelectorAll('[data-map-matched="1"]').length).toBeGreaterThan(0);
     });
+    unmount();
+  });
+});
+
+describe('TableBars TEN-146 C14 families', () => {
+  const meansByRegion: BannerChartSeries[] = [
+    {
+      label: 'Monthly spend',
+      valueKind: 'mean',
+      values: [
+        { name: 'North', value: 33.7, sd: 12, n: 154 },
+        { name: 'Midlands', value: 31.6, sd: 11, n: 131 },
+        { name: 'London', value: 40.2, sd: 14, n: 249 },
+      ],
+    },
+  ];
+
+  const shareByGender: BannerChartSeries[] = [
+    {
+      label: 'Coffee quality',
+      values: [
+        { name: 'Women', value: 62, letter: 'A', n: 80 },
+        { name: 'Men', value: 48, n: 70 },
+      ],
+    },
+    {
+      label: 'Friendly staff',
+      values: [
+        { name: 'Women', value: 55, n: 80 },
+        { name: 'Men', value: 51, n: 70 },
+      ],
+    },
+    {
+      label: 'Value for money',
+      values: [
+        { name: 'Women', value: 41, n: 80 },
+        { name: 'Men', value: 44, letter: 'B', n: 70 },
+      ],
+    },
+  ];
+
+  it.each([
+    { name: 'means spend', series: meansByRegion },
+    {
+      name: 'score by age',
+      series: [
+        {
+          label: 'Score',
+          valueKind: 'mean' as const,
+          values: [
+            { name: '18-34', value: 3.2, sd: 0.9 },
+            { name: '35-54', value: 3.8, sd: 1.1 },
+            { name: '55+', value: 4.1, sd: 0.8 },
+          ],
+        },
+      ],
+    },
+    {
+      name: 'weighted currency',
+      series: [
+        {
+          label: 'Spend',
+          valueKind: 'mean' as const,
+          values: [
+            { name: 'A', value: 12.5, sd: 3 },
+            { name: 'B', value: 18, sd: 4 },
+          ],
+        },
+      ],
+    },
+  ])('offers Histogram and Box and splits small multiples for $name', ({ series }) => {
+    const { container, unmount } = render(<TableBars series={series} />);
+    expect(screen.getByRole('button', { name: 'Histogram' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Box' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Pie' })).toBeDisabled();
+    pick('Box');
+    expect(container.querySelector('[data-chart-kind="boxplot"]')).toBeTruthy();
+    const multiples = screen.getByRole('button', { name: 'Small multiples' });
+    expect(multiples).not.toBeDisabled();
+    fireEvent.click(multiples);
+    expect(container.querySelector('[data-small-multiples]')).toBeTruthy();
+    unmount();
+  });
+
+  it.each([
+    { name: 'attributes by gender', series: shareByGender },
+    {
+      name: 'visit frequency',
+      series: [
+        {
+          label: 'Weekly+',
+          values: [
+            { name: 'London', value: 62, letter: 'A' },
+            { name: 'North', value: 41 },
+          ],
+        },
+        {
+          label: 'Monthly',
+          values: [
+            { name: 'London', value: 28 },
+            { name: 'North', value: 35, letter: 'B' },
+          ],
+        },
+      ],
+    },
+    {
+      name: 'theme shares',
+      series: [
+        {
+          label: 'Price',
+          values: [
+            { name: 'Yes', value: 22 },
+            { name: 'No', value: 18 },
+          ],
+        },
+        {
+          label: 'Taste',
+          values: [
+            { name: 'Yes', value: 40 },
+            { name: 'No', value: 33 },
+          ],
+        },
+      ],
+    },
+  ])('offers Pictograph, Dot and Snake with tests for $name', async ({ series }) => {
+    const { container, unmount } = render(<TableBars series={series} />);
+    pick('Pictograph');
+    expect(container.querySelector('[data-chart-kind="pictograph"]')).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Pictograph style' })).toBeTruthy();
+    pick('Dot');
+    expect(container.querySelector('[data-chart-kind="dot"]')).toBeTruthy();
+    pick('Snake');
+    expect(container.querySelector('[data-chart-kind="snake"]')).toBeTruthy();
+    unmount();
+  });
+
+  it('shows Trend test on a line chart', async () => {
+    const { unmount } = render(<TableBars series={shareByGender} />);
+    pick('Line');
+    expect(await screen.findByRole('combobox', { name: 'Trend test' })).toBeTruthy();
     unmount();
   });
 });
