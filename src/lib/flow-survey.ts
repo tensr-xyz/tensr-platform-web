@@ -121,6 +121,8 @@ export type SurveyCell = {
   bitset: string;
   textColumn: string;
   claim: string;
+  /** Stub/code label only (no percent) — used for Also in interviews (TEN-303 C8). */
+  label?: string;
   base: string;
   weight: string;
   percent: string;
@@ -406,6 +408,7 @@ export function selectionFromCell(
     bitset,
     textColumn: row.source_text_column || row.column || '',
     claim: [row.label, percent, count ? `n ${count}` : ''].filter(Boolean).join(' · '),
+    label: String(row.label || '').trim(),
     base: cell.column_unweighted_n != null ? String(cell.column_unweighted_n) : '',
     weight: weight ? String(weight) : '',
     percent,

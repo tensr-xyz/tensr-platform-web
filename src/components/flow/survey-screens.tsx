@@ -3,6 +3,7 @@
 import { ScoreAnswersDialog } from '@/components/flow/score-answers-dialog';
 import { CodeThemesDialog } from '@/components/flow/code-themes-dialog';
 import { CodeframeRefinePanel } from '@/components/flow/codeframe-refine-panel';
+import { AlsoInInterviews } from '@/components/flow/also-in-interviews';
 import { TextAdvancedDialog } from '@/components/flow/text-advanced-dialog';
 import { TextExtrasDialog } from '@/components/flow/text-extras-dialog';
 import { TableSourcePicker } from '@/components/flow/table-source-picker';
@@ -1597,6 +1598,7 @@ export function EvidencePanel({
           <span>Column</span>
           <span>{cell.textColumn || '—'}</span>
         </p>
+        <AlsoInInterviews projectId={projectId} codeLabel={cell.label || cell.claim} />
       </div>
       {error ? <p className="flow-error">{error}</p> : null}
       <div className="evidence-said">
