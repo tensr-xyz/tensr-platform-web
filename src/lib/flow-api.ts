@@ -16,6 +16,10 @@ export type FlowProject = {
   output_style?: string;
   /** TEN-307 C94: interviews attached to the project (Projects home). */
   interview_count?: number;
+  /** TEN-306 C25: values keyed by field id. */
+  field_values?: Record<string, string | string[]>;
+  /** TEN-306 C25: labels keyed by field name for the Projects table. */
+  fields?: Record<string, string | string[]>;
 };
 
 export async function flowFetch(path: string, init?: RequestInit): Promise<Response> {

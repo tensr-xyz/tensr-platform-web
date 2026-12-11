@@ -248,6 +248,15 @@ import { FlowNotFound } from '@/components/flow/flow-not-found';
 import { DatasetsScreen, uploadTotal } from '@/components/flow/datasets-screen';
 import { FolderView } from '@/components/flow/folder-view';
 import { ArchivedProjects } from '@/components/flow/archived-projects';
+import {
+  clientColumnLabel,
+  primaryFieldColumnName,
+  ProjectFieldsFilterBar,
+  ProjectsFieldsHomeControls,
+  useFilteredProjects,
+  useProjectFieldDefinitions,
+  type FieldFilter,
+} from '@/components/flow/project-fields-panel';
 import { TeamTemplatesScreen } from '@/components/flow/team-templates-screen';
 import { PluginDetail } from '@/components/flow/plugin-detail';
 import { MyPlugins } from '@/components/flow/my-plugins';
@@ -1470,6 +1479,8 @@ function ProjectsScreen({
   };
   const [mode, setMode] = useState<'cards' | 'table'>('cards');
   const [filter, setFilter] = useState<'active' | 'mine' | 'archived' | 'templates'>('active');
+  const { definitions, setDefinitions } = useProjectFieldDefinitions();
+  const [fieldFilters, setFieldFilters] = useState<FieldFilter[]>([]);
   useEffect(() => {
     const view = new URLSearchParams(window.location.search).get('view');
     if (view === 'archived') setFilter('archived');
@@ -1478,22 +1489,23 @@ function ProjectsScreen({
   const [query, setQuery] = useState('');
   const [newestFirst, setNewestFirst] = useState(true);
   const [interviewsOnly, setInterviewsOnly] = useState(false);
-  const shown = projects
-    .filter(project => {
-      const status = project.status || 'active';
-      if (folderName && (project.folder || '') !== folderName) return false;
-      if (filter === 'templates') return false;
-      if (filter === 'archived') return status === 'archived';
-      if (status === 'archived') return false;
-      if (query && !project.name.toLowerCase().includes(query.toLowerCase())) return false;
-      if (interviewsOnly && !(Number(project.interview_count) > 0)) return false;
-      return true;
-    })
-    .sort((left, right) => {
+  const scoped = projects.filter(project => {
+    const status = project.status || 'active';
+    if (folderName && (project.folder || '') !== folderName) return false;
+    if (filter === 'templates') return false;
+    if (filter === 'archived') return status === 'archived';
+    if (status === 'archived') return false;
+    if (interviewsOnly && !(Number(project.interview_count) > 0)) return false;
+    return true;
+  });
+  const shown = useFilteredProjects(scoped, definitions, fieldFilters, query).sort(
+    (left, right) => {
       const a = new Date(left.updated_at || 0).getTime();
       const b = new Date(right.updated_at || 0).getTime();
       return newestFirst ? b - a : a - b;
-    });
+    }
+  );
+  const fieldColumn = primaryFieldColumnName(definitions);
   return (
     <div className="home-page">
       <div className="home-head">
@@ -1513,6 +1525,7 @@ function ProjectsScreen({
               />
             </label>
           )}
+          <ProjectsFieldsHomeControls onDefinitionsChange={setDefinitions} />
           <Button className="home-new" type="button" onClick={onCreate}>
             + New project
           </Button>
@@ -1562,6 +1575,13 @@ function ProjectsScreen({
           With interviews
         </Button>
       </div>
+      {filter === 'templates' || filter === 'archived' ? null : (
+        <ProjectFieldsFilterBar
+          definitions={definitions}
+          filters={fieldFilters}
+          onChange={setFieldFilters}
+        />
+      )}
       {filter === 'templates' ? (
         <TeamTemplatesScreen />
       ) : filter === 'archived' ? (
@@ -1617,6 +1637,7 @@ function ProjectsScreen({
                 <tr>
                   <th>Project</th>
                   <th>Folder</th>
+                  {definitions.length ? <th>{fieldColumn}</th> : null}
                   <th>Status</th>
                   <th>Responses</th>
                   <th>People</th>
@@ -1659,6 +1680,11 @@ function ProjectsScreen({
                           ]}
                         />
                       </td>
+                      {definitions.length ? (
+                        <td className="project-fields-col">
+                          {clientColumnLabel(project, definitions)}
+                        </td>
+                      ) : null}
                       <td>
                         <Badge tone={status === 'archived' || draft ? 'draft' : 'active'}>
                           {status === 'archived' ? 'Archived' : draft ? 'Draft' : 'Active'}

@@ -29,6 +29,11 @@ import {
   TooltipTrigger,
 } from '@/components/atoms/tooltip';
 import { moveDatasetToProject } from '@/components/flow/move-dataset';
+import {
+  ProjectFieldValueEditors,
+  useProjectFieldDefinitions,
+} from '@/components/flow/project-fields-panel';
+import type { ProjectFieldValues } from '@/components/flow/project-fields';
 import { UploadPrepCard } from '@/components/flow/upload-prep-card';
 import type { PrepProposal } from '@/components/flow/upload-prep';
 import { SaveTemplateDialog } from '@/components/flow/save-template-dialog';
@@ -755,6 +760,8 @@ export function NewProjectDialog({
   const [step, setStep] = useState<1 | 2>(1);
   const [name, setName] = useState('');
   const [folder, setFolder] = useState(defaultFolder || '');
+  const [fieldValues, setFieldValues] = useState<ProjectFieldValues>({});
+  const { definitions: projectFields, reload: reloadProjectFields } = useProjectFieldDefinitions();
   const [choice, setChoice] = useState<DataChoice>('upload');
   const [file, setFile] = useState<File | null>(null);
   const [existing, setExisting] = useState('');
@@ -832,15 +839,17 @@ export function NewProjectDialog({
           setThenNote('');
         }
       });
+    void reloadProjectFields().catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [open]);
+  }, [open, reloadProjectFields]);
 
   const reset = () => {
     setStep(1);
     setName('');
     setFolder(defaultFolder || '');
+    setFieldValues({});
     setChoice('upload');
     setFile(null);
     setExisting('');
@@ -873,6 +882,7 @@ export function NewProjectDialog({
           keep_empty: true,
           source_kind,
           source_id,
+          field_values: fieldValues,
         }),
       });
       id = page.project?.id || null;
@@ -1080,6 +1090,11 @@ export function NewProjectDialog({
                     ]}
                   />
                 </label>
+                <ProjectFieldValueEditors
+                  definitions={projectFields}
+                  values={fieldValues}
+                  onChange={setFieldValues}
+                />
                 <div className="new-project-start">
                   <p className="new-project-start-label">Start from</p>
                   <div className="new-project-start-list" role="radiogroup" aria-label="Start from">
