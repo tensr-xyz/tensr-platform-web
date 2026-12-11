@@ -1,0 +1,518 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import { flowFetch, flowJson } from '@/lib/flow-api';
+import './interview-grids-screen.css';
+
+export type GridListItem = {
+  id: string;
+  title?: string;
+  column_count?: number;
+  row_count?: number;
+  updated_at?: string;
+};
+
+export type GridBreakdown = { label: string; count: number; percent: number };
+
+export type GridCellView = {
+  column_id: string;
+  type?: string;
+  display?: string;
+  skipped?: boolean;
+  n?: number;
+  breakdown?: GridBreakdown[];
+};
+
+export type GridRowView = {
+  id: string;
+  kind?: string;
+  label?: string;
+  people_count?: number;
+  cells?: GridCellView[];
+};
+
+export type GridColumn = {
+  id: string;
+  title?: string;
+  type?: string;
+  one_label_only?: boolean;
+  labels?: { label?: string; criteria?: string }[];
+  skip_overview?: boolean;
+  section_filter?: string;
+};
+
+export type GridView = {
+  id?: string;
+  title?: string;
+  columns?: GridColumn[];
+  rows?: GridRowView[];
+  filtered_count?: number;
+  guide_columns?: {
+    suggested_count?: number;
+    word_for_word_count?: number;
+  };
+  display?: Record<string, boolean>;
+  filter?: { column_id?: string; value?: string } | null;
+  sort?: { column_id?: string; desc?: boolean } | null;
+};
+
+export type CellPanel = {
+  row_id?: string;
+  row_label?: string;
+  column_id?: string;
+  column_title?: string;
+  type?: string;
+  n?: number;
+  groups?: {
+    label: string;
+    count: number;
+    percent: number;
+    people?: { id: string; label: string }[];
+    criteria?: string;
+  }[];
+  criteria_hint?: string;
+};
+
+const BAR_COLORS = ['#2F8A6B', '#7FB8A2', '#C9C9C2', '#A8C5B8', '#8A8A82'];
+
+export function columnTypeLabel(column: GridColumn): string {
+  const type = column.type || 'synthesis';
+  if (type === 'category') {
+    const count = (column.labels || []).length;
+    const one = column.one_label_only ? 'one label' : 'multi';
+    return `Category · ${one}${count ? ` · ${count} labels with criteria` : ''}`;
+  }
+  if (type === 'yes_no') return 'Yes / No';
+  if (type === 'number') return 'Number';
+  if (type === 'quotes_only') {
+    return column.section_filter
+      ? `Quotes only · section ${column.section_filter} only`
+      : 'Quotes only';
+  }
+  return 'Synthesis';
+}
+
+export function overviewPercentsMatchPanel(
+  breakdown: GridBreakdown[] | undefined,
+  panel: CellPanel | null
+): boolean {
+  if (!breakdown || !panel?.groups) return false;
+  const left = Object.fromEntries(
+    breakdown.filter(b => b.count).map(b => [b.label, `${b.count}:${b.percent}`])
+  );
+  const right = Object.fromEntries(
+    panel.groups.filter(g => g.count).map(g => [g.label, `${g.count}:${g.percent}`])
+  );
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+  for (const key of keys) {
+    if (left[key] !== right[key]) return false;
+  }
+  return true;
+}
+
+type Props = {
+  projectId: string;
+  guideText?: string;
+};
+
+export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
+  const [grids, setGrids] = useState<GridListItem[] | null>(null);
+  const [gridId, setGridId] = useState('');
+  const [view, setView] = useState<GridView | null>(null);
+  const [panel, setPanel] = useState<CellPanel | null>(null);
+  const [selected, setSelected] = useState<{ rowId: string; columnId: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [showDisplay, setShowDisplay] = useState(false);
+  const [creating, setCreating] = useState(false);
+
+  const loadList = () => {
+    void flowJson<{ grids?: GridListItem[] }>(`/api/projects/${projectId}/interview-grids`)
+      .then(page => {
+        const rows = page.grids || [];
+        setGrids(rows);
+        setGridId(current => (rows.some(row => row.id === current) ? current : rows[0]?.id || ''));
+      })
+      .catch(err => {
+        setGrids([]);
+        setError(err instanceof Error ? err.message : 'Could not load grids');
+      });
+  };
+
+  useEffect(() => {
+    loadList();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId]);
+
+  useEffect(() => {
+    if (!gridId) {
+      setView(null);
+      setPanel(null);
+      return;
+    }
+    void flowJson<{ view?: GridView }>(`/api/projects/${projectId}/interview-grids/${gridId}`)
+      .then(page => {
+        setView(page.view || null);
+        setSelected(null);
+        setPanel(null);
+      })
+      .catch(err => {
+        setError(err instanceof Error ? err.message : 'Could not load grid');
+      });
+  }, [projectId, gridId]);
+
+  const openCell = (rowId: string, columnId: string) => {
+    setSelected({ rowId, columnId });
+    void flowJson<{ panel?: CellPanel }>(
+      `/api/projects/${projectId}/interview-grids/${gridId}/cell-panel`,
+      { method: 'POST', body: JSON.stringify({ row_id: rowId, column_id: columnId }) }
+    )
+      .then(page => setPanel(page.panel || null))
+      .catch(err => setError(err instanceof Error ? err.message : 'Could not open cell'));
+  };
+
+  const createGrid = async () => {
+    setCreating(true);
+    setError(null);
+    try {
+      const page = await flowJson<{ grid?: GridListItem; view?: GridView }>(
+        `/api/projects/${projectId}/interview-grids`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            title: 'Untitled grid',
+            guide_text: guideText,
+            rows: [{ kind: 'overview', label: 'Overview' }],
+            columns: [],
+            participants: [],
+          }),
+        }
+      );
+      if (page.grid?.id) {
+        setGridId(page.grid.id);
+        setView(page.view || null);
+        loadList();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create grid');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const patchDisplay = async (key: string, value: boolean) => {
+    if (!gridId || !view) return;
+    const display = { ...(view.display || {}), [key]: value };
+    const page = await flowJson<{ view?: GridView }>(
+      `/api/projects/${projectId}/interview-grids/${gridId}`,
+      { method: 'PATCH', body: JSON.stringify({ display }) }
+    );
+    setView(page.view || view);
+  };
+
+  const clearFilter = async () => {
+    if (!gridId) return;
+    const page = await flowJson<{ view?: GridView }>(
+      `/api/projects/${projectId}/interview-grids/${gridId}`,
+      { method: 'PATCH', body: JSON.stringify({ filter: null }) }
+    );
+    setView(page.view || null);
+  };
+
+  const exportFile = async (kind: 'xlsx' | 'pptx') => {
+    if (!gridId) return;
+    const res = await flowFetch(
+      `/api/projects/${projectId}/interview-grids/${gridId}/export.${kind}`
+    );
+    if (!res.ok) {
+      setError(`Could not export .${kind}`);
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `${view?.title || 'grid'}.${kind}`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const guideHint = useMemo(() => {
+    const suggested = view?.guide_columns?.suggested_count ?? 0;
+    const exact = view?.guide_columns?.word_for_word_count ?? 0;
+    if (!suggested && !exact) return 'from guide';
+    return `from guide: ${suggested} suggested, ${exact} word for word`;
+  }, [view]);
+
+  const selectedBreakdown = useMemo(() => {
+    if (!selected || !view) return undefined;
+    const row = (view.rows || []).find(r => r.id === selected.rowId);
+    const cell = (row?.cells || []).find(c => c.column_id === selected.columnId);
+    return cell?.breakdown;
+  }, [selected, view]);
+
+  const percentsMatch = overviewPercentsMatchPanel(selectedBreakdown, panel);
+
+  if (grids === null) {
+    return (
+      <section className="interview-grids" data-testid="interview-grids">
+        <p className="interview-grids-empty">Loading grids…</p>
+      </section>
+    );
+  }
+
+  if (!grids.length && !view) {
+    return (
+      <section className="interview-grids" data-testid="interview-grids">
+        <div className="interview-grids-empty">
+          <p>No grids yet. Build one from the discussion guide or add columns by hand.</p>
+          <button
+            type="button"
+            className="interview-grids-chip-accent interview-grids-chip"
+            onClick={() => void createGrid()}
+            disabled={creating}
+          >
+            {creating ? 'Creating…' : 'New grid'}
+          </button>
+          {error ? <p>{error}</p> : null}
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="interview-grids" data-testid="interview-grids">
+      <div className="interview-grids-shell">
+        <div className="interview-grids-main">
+          <div className="interview-grids-toolbar interview-grids-toolbar-wrap">
+            <span className="interview-grids-crumb">Grids /</span>
+            <select
+              className="interview-grids-title"
+              aria-label="Grid"
+              value={gridId}
+              onChange={event => setGridId(event.target.value)}
+              data-testid="interview-grids-picker"
+            >
+              {grids.map(grid => (
+                <option key={grid.id} value={grid.id}>
+                  {grid.title || 'Untitled grid'}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="interview-grids-chip"
+              onClick={() => void createGrid()}
+            >
+              New
+            </button>
+            <div className="interview-grids-spacer" />
+            <div className="interview-grids-tools">
+              {view?.sort?.column_id ? (
+                <span className="interview-grids-chip">
+                  Sort: {view.sort.column_id} {view.sort.desc === false ? '↑' : '↓'}
+                </span>
+              ) : null}
+              {view?.filter?.column_id ? (
+                <button
+                  type="button"
+                  className="interview-grids-chip"
+                  onClick={() => void clearFilter()}
+                >
+                  Filter: {view.filter.column_id} = {view.filter.value} ×
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="interview-grids-chip"
+                data-active={showDisplay}
+                onClick={() => setShowDisplay(open => !open)}
+              >
+                Display
+              </button>
+              <button
+                type="button"
+                className="interview-grids-chip"
+                onClick={() => void exportFile('xlsx')}
+              >
+                Copy Excel
+              </button>
+              <button
+                type="button"
+                className="interview-grids-chip"
+                onClick={() => void exportFile('pptx')}
+              >
+                Copy slides
+              </button>
+            </div>
+            {showDisplay && view ? (
+              <div className="interview-grids-display" data-testid="interview-grids-display">
+                {(
+                  [
+                    ['show_overview', 'Show overview'],
+                    ['show_participant_rows', 'Show participants'],
+                    ['show_percentages', 'Show percentages'],
+                    ['show_counts', 'Show counts'],
+                    ['compact_cells', 'Compact cells'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(view.display?.[key] ?? true)}
+                      onChange={event => void patchDisplay(key, event.target.checked)}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          {view ? (
+            <>
+              <div className="interview-grids-table" data-testid="interview-grids-table">
+                <div className="interview-grids-row" data-kind="header">
+                  <div className="interview-grids-cell interview-grids-cell-rowhead">
+                    <span className="interview-grids-muted">Rows</span>
+                  </div>
+                  {(view.columns || []).map(column => (
+                    <div
+                      key={column.id}
+                      className="interview-grids-cell interview-grids-cell-col"
+                      data-wide={column.type === 'category' || undefined}
+                    >
+                      <div className="interview-grids-value">{column.title}</div>
+                      <div className="interview-grids-muted">{columnTypeLabel(column)}</div>
+                    </div>
+                  ))}
+                </div>
+                {(view.rows || []).map(row => (
+                  <div
+                    key={row.id}
+                    className="interview-grids-row"
+                    data-kind={row.kind}
+                    data-selected={selected?.rowId === row.id || undefined}
+                    data-testid={row.kind === 'overview' ? 'interview-grids-overview' : undefined}
+                  >
+                    <div className="interview-grids-cell interview-grids-cell-rowhead">
+                      <div
+                        className={
+                          row.kind === 'overview'
+                            ? 'interview-grids-strong'
+                            : 'interview-grids-value'
+                        }
+                      >
+                        {row.label}
+                      </div>
+                      <div className="interview-grids-muted">
+                        {row.kind === 'custom' ? 'Custom row · ' : ''}
+                        {row.people_count ?? 0} people
+                      </div>
+                    </div>
+                    {(row.cells || []).map(cell => {
+                      const active =
+                        selected?.rowId === row.id && selected?.columnId === cell.column_id;
+                      return (
+                        <button
+                          type="button"
+                          key={cell.column_id}
+                          className="interview-grids-cell interview-grids-cell-col"
+                          data-wide={
+                            (view.columns || []).find(c => c.id === cell.column_id)?.type ===
+                              'category' || undefined
+                          }
+                          data-selected={active || undefined}
+                          data-testid={
+                            row.kind === 'overview' && cell.type === 'category'
+                              ? 'interview-grids-overview-category'
+                              : undefined
+                          }
+                          onClick={() => openCell(row.id, cell.column_id)}
+                        >
+                          {cell.type === 'category' &&
+                          row.kind === 'overview' &&
+                          cell.breakdown?.length ? (
+                            <>
+                              <div className="interview-grids-bars" aria-hidden>
+                                {cell.breakdown.map((part, index) => (
+                                  <span
+                                    key={part.label}
+                                    className="interview-grids-bar"
+                                    style={{
+                                      width: `${Math.max(part.percent, 0)}%`,
+                                      background: BAR_COLORS[index % BAR_COLORS.length],
+                                    }}
+                                  />
+                                ))}
+                              </div>
+                              <div className="interview-grids-muted">{cell.display}</div>
+                            </>
+                          ) : (
+                            <div className="interview-grids-value">{cell.display || '—'}</div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+
+              <div className="interview-grids-add">
+                <button type="button" className="interview-grids-add-btn">
+                  + Row (participants, segments, AND/OR)
+                </button>
+                <button type="button" className="interview-grids-add-btn">
+                  + Column ⌘K · {guideHint}
+                </button>
+              </div>
+
+              {panel ? (
+                <div className="interview-grids-panel" data-testid="interview-grids-cell-panel">
+                  <div className="interview-grids-panel-groups">
+                    <div className="interview-grids-muted">
+                      Cell · {panel.row_label} × {panel.column_title}
+                    </div>
+                    {(panel.groups || []).map(group => (
+                      <div key={group.label} className="interview-grids-panel-group">
+                        <span>{group.label}</span>
+                        <span>
+                          {group.count}
+                          {group.people?.length
+                            ? ` · ${group.people.map(p => p.label).join(', ')}`
+                            : ''}
+                        </span>
+                      </div>
+                    ))}
+                    {percentsMatch ? (
+                      <div
+                        className="interview-grids-muted"
+                        data-testid="interview-grids-percents-match"
+                      >
+                        Overview percentages match these counts
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className="interview-grids-panel-hint">
+                    {panel.criteria_hint
+                      ? `Label criteria · ${panel.criteria_hint}`
+                      : 'Select a Category cell to see the people behind each label.'}{' '}
+                    ← ↑ → ↓ to move between cells.
+                  </div>
+                </div>
+              ) : null}
+            </>
+          ) : (
+            <p className="interview-grids-empty">Pick a grid.</p>
+          )}
+          {error ? <p className="interview-grids-empty">{error}</p> : null}
+        </div>
+        <aside className="interview-grids-side" aria-label="Grid chat">
+          <div className="interview-grids-side-head">Ask AI about this grid</div>
+          <div className="interview-grids-side-body">
+            Grid chat lands with C43. Counts in answers will match the overview row.
+          </div>
+        </aside>
+      </div>
+    </section>
+  );
+}
