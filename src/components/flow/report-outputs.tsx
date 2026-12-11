@@ -237,7 +237,12 @@ export function ReportOutputs({
     setExportError('');
     void downloadExport(`/datasets/reports/pipeline/export?format=${format}`, filename, {
       method: 'POST',
-      body: JSON.stringify({ run_id: selectedId, style: outputStyle }),
+      body: JSON.stringify({
+        run_id: selectedId,
+        style: outputStyle,
+        // Single-result academic Word/PDF: Table N + sentence + refs (TEN-251 C4).
+        include_methods: false,
+      }),
     }).catch(err =>
       setExportError(err instanceof Error ? err.message : 'Could not export this analysis')
     );

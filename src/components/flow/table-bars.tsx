@@ -34,6 +34,7 @@ import { chartSupportsErrorBars, chartSupportsTrendLine } from '@/lib/chart-bann
 import { distributionKindsBlockedReason } from '@/lib/chart-banner-distribution';
 import {
   densityKindsBlockedReason,
+  mapKindsBlockedReason,
   pieKindsBlockedReason,
   shareKindsBlockedReason,
 } from '@/lib/chart-banner-special';
@@ -50,6 +51,7 @@ import './table-bars.css';
 
 const PIE_KINDS = new Set<BannerChartKind>(['pie', 'donut', 'clustered_pie']);
 const SHARE_KINDS = new Set<BannerChartKind>(['funnel', 'word_cloud']);
+const MAP_KINDS = new Set<BannerChartKind>(['map']);
 const DENSITY_KINDS = new Set<BannerChartKind>(['density', 'violin']);
 const DISTRIBUTION_KINDS = new Set<BannerChartKind>(['histogram', 'box']);
 
@@ -203,6 +205,7 @@ export function TableBars({
       : undefined;
   const pieBlocked = useMemo(() => pieKindsBlockedReason(series), [series]);
   const shareBlocked = useMemo(() => shareKindsBlockedReason(series), [series]);
+  const mapBlocked = useMemo(() => mapKindsBlockedReason(series), [series]);
   const densityBlocked = useMemo(() => densityKindsBlockedReason(series), [series]);
   const distributionBlocked = useMemo(() => distributionKindsBlockedReason(series), [series]);
   const labelsOn = dataLabels ?? (kind === 'ranked' || kind === 'funnel' || kind === 'heatmap');
@@ -212,6 +215,9 @@ export function TableBars({
   useEffect(() => {
     if (shareBlocked && SHARE_KINDS.has(kind)) setKind('bar');
   }, [shareBlocked, kind]);
+  useEffect(() => {
+    if (mapBlocked && MAP_KINDS.has(kind)) setKind('bar');
+  }, [mapBlocked, kind]);
   useEffect(() => {
     if (densityBlocked && DENSITY_KINDS.has(kind)) setKind('bar');
   }, [densityBlocked, kind]);
@@ -404,20 +410,23 @@ export function TableBars({
           {BANNER_CHART_KINDS.map(option => {
             const pieOff = Boolean(pieBlocked && PIE_KINDS.has(option.value));
             const shareOff = Boolean(shareBlocked && SHARE_KINDS.has(option.value));
+            const mapOff = Boolean(mapBlocked && MAP_KINDS.has(option.value));
             const densityOff = Boolean(densityBlocked && DENSITY_KINDS.has(option.value));
             const distributionOff = Boolean(
               distributionBlocked && DISTRIBUTION_KINDS.has(option.value)
             );
-            const blocked = pieOff || shareOff || densityOff || distributionOff;
+            const blocked = pieOff || shareOff || mapOff || densityOff || distributionOff;
             const blockedReason = pieOff
               ? pieBlocked
               : shareOff
                 ? shareBlocked
-                : densityOff
-                  ? densityBlocked
-                  : distributionOff
-                    ? distributionBlocked
-                    : null;
+                : mapOff
+                  ? mapBlocked
+                  : densityOff
+                    ? densityBlocked
+                    : distributionOff
+                      ? distributionBlocked
+                      : null;
             return (
               <Button
                 key={option.value}

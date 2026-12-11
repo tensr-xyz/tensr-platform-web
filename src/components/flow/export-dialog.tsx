@@ -99,7 +99,13 @@ export function pipelineExportPayload(args: {
   const body: Record<string, unknown> = {
     run_ids: args.runIds,
     style: args.style || 'apa7',
-    include_methods: args.includeMethods !== false,
+    // One academic result → compact file (Table N + sentence + refs). Multi-run keeps Methods.
+    include_methods:
+      args.includeMethods === true
+        ? true
+        : args.includeMethods === false
+          ? false
+          : args.runIds.length > 1,
     live_link: args.liveLink || '',
     project_id: args.projectId || '',
   };
@@ -1138,7 +1144,8 @@ export function ExportDialog({
   const [number, setNumber] = useState('1');
   const [italics, setItalics] = useState(true);
   const [withNote, setWithNote] = useState(kind === 'chart' || Boolean(document.summary));
-  const [methodsOn, setMethodsOn] = useState(true);
+  // Single-result academic Word/PDF stays compact unless the person turns Methods on (TEN-251 C4).
+  const [methodsOn, setMethodsOn] = useState(kind === 'report');
   const [liveOn, setLiveOn] = useState(false);
   const [reportFormat, setReportFormat] = useState('docx');
   const [excel, setExcel] = useState<ExcelExportOptions>(DEFAULT_EXCEL_OPTIONS);

@@ -41,10 +41,11 @@ const collapsedDocument = {
             frame: { x: 0.08, y: 0.88, w: 0.84, h: 0.12 },
             z_index: 2,
           },
+          // Distinct source key (QA class): previous tidy kept both and left overlap.
           {
             id: 'table-b',
             kind: 'table',
-            table_spec_id: 'spec-live',
+            table_spec_id: 'spec-reach-compare',
             frame: { x: 0.08, y: 0.88, w: 0.84, h: 0.12 },
             z_index: 3,
           },
@@ -70,6 +71,14 @@ const collapsedDocument = {
             frame: { x: 0.08, y: 0.9, w: 0.84, h: 0.055 },
             binding: { kind: 'sample_size', auto: true, source_object_id: 'table-a' },
             z_index: 6,
+          },
+          {
+            id: 'base-b',
+            kind: 'text',
+            text: 'Sample size',
+            frame: { x: 0.08, y: 0.9, w: 0.84, h: 0.055 },
+            binding: { kind: 'sample_size', auto: true, source_object_id: 'table-b' },
+            z_index: 7,
           },
         ],
       },

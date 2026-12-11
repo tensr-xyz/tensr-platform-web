@@ -399,23 +399,41 @@ export function fetchTableBook(
         return resolveTablePayload(body, { httpStatus: response.status });
       };
 
-      // Worker may finish into the table-book cache while the analysis-run result stays thin.
-      // Retry the GET once so a warm cache hit opens the table (TEN-253 C11 / QA T1 empty).
+      // Worker may finish into the table-book cache while the analysis-run result stays thin
+      // or the run row is marked failed after a cache write (TEN-253 C11 / QA coded stubs).
+      // Retry the GET so a warm cache hit opens the table; keep fingerprint 409 for rebuild.
       let book: Record<string, unknown>;
+      let lastErr: unknown;
       try {
         book = await loadOnce();
       } catch (err) {
+        lastErr = err;
         const status = (err as Error & { status?: number })?.status;
+        if (status === 409) throw err;
         if (status === 202 || status === 500) {
-          book = await loadOnce();
+          try {
+            book = await loadOnce();
+          } catch (retryErr) {
+            lastErr = retryErr;
+            const retryStatus = (retryErr as Error & { status?: number })?.status;
+            if (retryStatus === 409) throw retryErr;
+            throw retryErr;
+          }
         } else {
           throw err;
         }
       }
       if (!isUsableTableBook(book)) {
-        book = await loadOnce();
+        try {
+          book = await loadOnce();
+        } catch (retryErr) {
+          lastErr = retryErr;
+          const retryStatus = (retryErr as Error & { status?: number })?.status;
+          if (retryStatus === 409) throw retryErr;
+        }
       }
       if (!isUsableTableBook(book)) {
+        if (lastErr instanceof Error) throw lastErr;
         const err = new Error('Tensr could not open that saved table. Try again in a moment.');
         (err as Error & { status?: number }).status = 202;
         throw err;

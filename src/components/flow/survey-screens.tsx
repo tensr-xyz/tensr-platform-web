@@ -2535,6 +2535,8 @@ export function TablesBuilder({
   const openSpecIdRef = useRef('');
   /** Drops late fetchTableBook / remember from an older rail click. */
   const openGeneration = useRef(0);
+  /** True once the user picks a rail row — skips the default first-table auto-open (TEN-253 C11 / L22). */
+  const railUserPicked = useRef(false);
   const lastOptions = useRef('');
   const lastShape = useRef('');
   const fileIdsRef = useRef<string[]>([]);
@@ -2547,6 +2549,7 @@ export function TablesBuilder({
       return;
     }
     setRailReady(false);
+    railUserPicked.current = false;
     setUnmatchedQuestions([]);
     let live = true;
     // Questions a carry-over could not find in this version (a new wave, applied labels, a re-rake).
@@ -2581,6 +2584,30 @@ export function TablesBuilder({
       .catch(() => {
         if (live) setBooks([]);
       });
+    // Paint the file's own list as soon as it arrives so a click during the slower
+    // project merge opens the clicked table, not the eventual default (TEN-253 C11 / L22).
+    void firstPage.then(page => {
+      if (!live || pendingOpen) return;
+      const early: SavedSpec[] = (page.specs || []).map(row => {
+        const raw = row as SavedSpec & { table_number?: number | null };
+        const id = String(raw.spec_id || raw.id || '');
+        return {
+          spec_id: id,
+          id,
+          label: String(raw.label || raw.name || ''),
+          dataset_id: String(raw.dataset_id || datasetId),
+          filename: String(raw.filename || ''),
+          number: Number(raw.table_number || raw.number || 0) || undefined,
+          stale: Boolean(raw.stale),
+          detail: String(raw.detail || ''),
+          parked: Boolean(raw.parked),
+          hidden: Boolean(raw.hidden),
+        };
+      });
+      if (!early.some(item => item.spec_id || item.id)) return;
+      setSpecs(early);
+      setRailReady(true);
+    });
     void Promise.all([
       firstPage,
       // The open file's list and the project list; the file page is not fetched twice.
@@ -2609,6 +2636,8 @@ export function TablesBuilder({
       const firstHere = saved.find(item => !item.dataset_id || item.dataset_id === datasetId);
       const firstId = pendingOpen || liveHere[0]?.spec_id || liveHere[0]?.id;
       setRailReady(true);
+      // User already clicked a row while the project list was still loading — keep that open.
+      if (railUserPicked.current && !pendingOpen) return;
       if (firstHere?.stale && !pendingOpen && !firstId) {
         setError(firstHere.detail || 'Rebuild this table on the current file.');
       } else if (firstId) {
@@ -2621,6 +2650,7 @@ export function TablesBuilder({
         const opened = await fetchTableBook(queryClient, datasetId, firstId).catch(() => null);
         if (!live) return;
         if (!generationIsCurrent(token, openGeneration.current)) return;
+        if (railUserPicked.current && !pendingOpen) return;
         if (opened && isUsableTableBook(opened)) remember(opened);
         if (generationIsCurrent(token, openGeneration.current)) setOpening(false);
       }
@@ -3400,12 +3430,14 @@ export function TablesBuilder({
       return;
     }
     if (spec.stale) {
+      railUserPicked.current = true;
       setOpening(true);
       void rebuildSavedTable(id).finally(() => setOpening(false));
       return;
     }
     if (!datasetId) return;
     // Cancel in-flight previews and ignore a slower open of another table (TEN-253 C11).
+    railUserPicked.current = true;
     tableRequest.current = nextGeneration(tableRequest.current);
     const token = nextGeneration(openGeneration.current);
     openGeneration.current = token;
@@ -3442,12 +3474,12 @@ export function TablesBuilder({
         if (generationIsCurrent(token, openGeneration.current)) setOpening(false);
       });
   }
-  const openingSaved = opening
+  const focusSaved = openSpecIdRef.current
     ? specs.find(item => (item.spec_id || item.id) === openSpecIdRef.current)
     : undefined;
   const title =
-    opening && openingSaved
-      ? `${openingSaved.number ? `T${openingSaved.number} · ` : ''}${railLabel(openingSaved)}`
+    (opening || (Boolean(error) && !book)) && focusSaved
+      ? `${focusSaved.number ? `T${focusSaved.number} · ` : ''}${railLabel(focusSaved)}`
       : book
         ? `${selectedNumber ? `T${selectedNumber} · ` : ''}${labelFor(stub)}${
             banners.length

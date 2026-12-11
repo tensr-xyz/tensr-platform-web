@@ -48,15 +48,21 @@ export function isUsableTableBook(body: Record<string, unknown> | null | undefin
   const spec =
     body.spec && typeof body.spec === 'object'
       ? (body.spec as {
-          stubs?: { column?: string }[];
+          stubs?: { column?: string; columns?: string[] }[];
           banners?: unknown[];
         })
       : undefined;
-  if (String(spec?.stubs?.[0]?.column || '').trim()) return true;
+  const stub0 = spec?.stubs?.[0];
+  if (String(stub0?.column || '').trim()) return true;
+  // Multi / coded stubs sometimes list members under columns[] only.
+  if (Array.isArray(stub0?.columns) && stub0.columns.some(c => String(c || '').trim())) {
+    return true;
+  }
   if (Array.isArray(spec?.banners) && spec.banners.length > 0) return true;
   if (Array.isArray(body.banner_columns) && body.banner_columns.length > 0) return true;
   if (Array.isArray(body.rows) && body.rows.length > 0) return true;
   if (Array.isArray(body.cells) && body.cells.length > 0) return true;
+  if (Array.isArray(body.stubs) && body.stubs.length > 0) return true;
   return false;
 }
 
@@ -113,6 +119,30 @@ export async function fetchExternalTableBook(
 }
 
 /**
+ * Map a failed tables worker run to the client error openSavedSpec already handles.
+ * Fingerprint drift must surface as 409 so Tables rebuilds; other failures use 202 so
+ * fetchTableBook re-GETs (worker may have filled the table-book cache) (TEN-253 C11).
+ */
+export function tableOpenErrorFromFailedRun(
+  run: {
+    error?: string;
+    result?: unknown;
+  } | null
+): Error {
+  const book =
+    run?.result && typeof run.result === 'object' && !Array.isArray(run.result)
+      ? (run.result as Record<string, unknown>)
+      : {};
+  const detail = String(run?.error || book.error || book.message || '').trim();
+  const fingerprint =
+    /fingerprint|built against|stored spec was not mutated/i.test(detail) ||
+    /fingerprint|built against|stored spec was not mutated/i.test(String(book.detail || ''));
+  const err = new Error(detail || 'Tensr could not build that table. Try again in a moment.');
+  (err as Error & { status?: number }).status = fingerprint ? 409 : 202;
+  return err;
+}
+
+/**
  * When the gateway returns 202 `{ status: pending, run_id }`, poll until the
  * worker writes the slim book onto that analysis run. When it returns
  * `{ status: external, book_url }`, fetch the full book from that URL.
@@ -132,13 +162,12 @@ export async function resolveTablePayload(
   }
   const run = await waitForAnalysisRun(String(pending.run_id), { signal: opts?.signal });
   const status = String(run?.status || '').toLowerCase();
-  if (!run || status === 'failed' || status === 'pending' || status === 'running') {
-    const err = new Error(
-      status === 'failed'
-        ? 'Tensr could not build that table. Try again in a moment.'
-        : 'Tensr is still building that table. Try again in a moment.'
-    );
-    (err as Error & { status?: number }).status = status === 'failed' ? 500 : 202;
+  if (status === 'failed') {
+    throw tableOpenErrorFromFailedRun(run);
+  }
+  if (!run || status === 'pending' || status === 'running') {
+    const err = new Error('Tensr is still building that table. Try again in a moment.');
+    (err as Error & { status?: number }).status = 202;
     throw err;
   }
   const result = run.result;
@@ -149,6 +178,7 @@ export async function resolveTablePayload(
     }
     // Offload stub / title-only shell is not a table the builder can open (TEN-253 C11).
     if (isUsableTableBook(nested)) return nested;
+    // Dynamo pointer without hydration: re-GET may hit the warm table-book cache.
     const err = new Error('Tensr could not open that saved table. Try again in a moment.');
     (err as Error & { status?: number }).status = 202;
     throw err;

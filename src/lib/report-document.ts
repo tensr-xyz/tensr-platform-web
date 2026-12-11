@@ -15,7 +15,7 @@ import { nextFreeFrame } from '@/lib/report-free-frame';
 import { placeBaseLineUnderTable } from '@/lib/report-page-layout';
 import { normalizePageSize, type PageAspectId } from '@/lib/report-page-size';
 import { normalizeSlidesChartPalette, normalizeSlidesChartType } from '@/lib/slides-chart-settings';
-import { fitText, frameToPt } from '@/lib/text-fit';
+import { fitText, frameToPt, wrapTextLines } from '@/lib/text-fit';
 import {
   applyTablePresentation,
   normalizeTableEdits,
@@ -816,29 +816,35 @@ export function looksLikeDeckRequestBrief(text: string): boolean {
   return /\b(10|fifteen|15)\s+to\s+(15|20)\b/i.test(brief) && /\bslide/i.test(brief);
 }
 
-/** Grow a text frame so every paragraph stays inside (TEN-143 C10 / C11). */
+/**
+ * Grow a text frame so every paragraph stays inside the painted box (TEN-143 C10 / C11 / L10).
+ * Matches canvas chrome: object padding + border (~12pt) and the same wrap as fitText.
+ */
 export function frameTallEnoughForParagraphs(
   frame: ReportFrame,
   text: string,
   textStyle: TextBoxStyle,
-  options?: { minFraction?: number }
+  options?: { minFraction?: number; paragraphs?: TextParagraph[] }
 ): ReportFrame {
   const sizePt = Math.max(8, Number(textStyle.fontSizePt) || DEFAULT_TEXT_STYLE.fontSizePt);
   const lineSpacing = Math.max(1, Number(textStyle.lineSpacing) || DEFAULT_TEXT_STYLE.lineSpacing);
-  const widthIn = Math.max(0.4, frame.w * PAGE_WIDTH_IN - 0.12);
-  const emWidth = textStyle.bold || sizePt >= 18 ? 0.78 : 0.7;
-  const charsPerLine = Math.max(14, Math.floor((widthIn * 72) / (sizePt * emWidth)));
-  let lines = 0;
+  // .report-editor-object uses padding 4px + border 1.5px each side.
+  const chromePt = 12;
+  const widthPt = Math.max(40, frame.w * PAGE_WIDTH_IN * 72 - chromePt);
   const source = String(text || '');
-  for (const paragraph of source.split(/\n/) || [source]) {
-    lines += Math.max(1, Math.ceil(Math.max(1, paragraph.length) / charsPerLine));
-  }
-  // List markers need a little extra room so the last line is not clipped.
-  const listBoost = textStyle.listStyle !== 'none' || textStyle.listIndent > 0 ? 0.02 : 0;
-  const heightIn = ((lines + 0.35) * sizePt * lineSpacing) / 72 + 0.2 + listBoost;
+  const wrapped = wrapTextLines(source, sizePt, widthPt, Boolean(textStyle.bold));
+  const lineCount = Math.max(1, wrapped.length || source.split(/\n/).length || 1);
+  const paras = options?.paragraphs;
+  const hasList =
+    textStyle.listStyle !== 'none' ||
+    textStyle.listIndent > 0 ||
+    Boolean(paras?.some(p => p.listStyle !== 'none' || p.listIndent > 0));
+  // Spare fraction of a line so the last glyph never sits under the clip edge.
+  const heightPt =
+    lineCount * sizePt * lineSpacing + chromePt + sizePt * 0.5 + (hasList ? sizePt * 0.35 : 0);
   const needed = Math.min(
     0.85,
-    Math.max(options?.minFraction ?? 0, frame.h, heightIn / PAGE_HEIGHT_IN)
+    Math.max(options?.minFraction ?? 0, frame.h, heightPt / (PAGE_HEIGHT_IN * 72))
   );
   return needed > frame.h + 0.001 ? { ...frame, h: needed } : frame;
 }
@@ -4187,7 +4193,9 @@ export function setObjectText(
           }
         );
         // Grow with multi-line copy so line 3 is not hidden under the frame (TEN-143 C10).
-        const frame = frameTallEnoughForParagraphs(obj.frame, text, obj.textStyle);
+        const frame = frameTallEnoughForParagraphs(obj.frame, text, obj.textStyle, {
+          paragraphs,
+        });
         return { ...obj, text, runs, paragraphs, frame };
       });
       return titleFromSlot ? { ...page, title: titleFromSlot, objects } : { ...page, objects };
@@ -4243,7 +4251,9 @@ export function setObjectTextStyle(
             'list_style' in patch
           ) {
             // Grow the box with spacing / list so lines are not clipped (TEN-143 C10/C11).
-            frame = frameTallEnoughForParagraphs(frame, obj.text, textStyle);
+            frame = frameTallEnoughForParagraphs(frame, obj.text, textStyle, {
+              paragraphs,
+            });
           }
           return {
             ...obj,
@@ -4313,7 +4323,7 @@ export function setObjectParagraphList(
             paragraphs,
             text,
             textStyle,
-            frame: frameTallEnoughForParagraphs(obj.frame, text, textStyle),
+            frame: frameTallEnoughForParagraphs(obj.frame, text, textStyle, { paragraphs }),
           };
         }),
       };

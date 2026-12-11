@@ -33,6 +33,7 @@ import {
   upsertPinPage,
   fitDocumentTextFrames,
   fitPageTextFrames,
+  frameTallEnoughForParagraphs,
   looksLikeDeckRequestBrief,
   stripTrailingBaseFootnote,
   frameForSlot,
@@ -111,6 +112,7 @@ import {
   tablePreviewFootnote,
   tablePreviewTitle,
 } from './report-document';
+import { fitText, frameToPt } from './text-fit';
 
 const pins = [
   {
@@ -545,6 +547,53 @@ describe('report document page model', () => {
     expect(next.frame.h).toBeGreaterThan(box.frame.h);
     expect(next.paragraphs).toHaveLength(4);
   });
+
+  it.each([
+    {
+      name: 'headline 22pt bold three lines',
+      text: 'Level one\nLevel two\nLevel three',
+      style: { fontSizePt: 22, bold: true, lineSpacing: 1.15, listStyle: 'none' as const },
+      startH: 0.08,
+    },
+    {
+      name: 'body 18pt with bullets',
+      text: 'Depth on markets\nStrongest abroad\nMostly decision makers',
+      style: { fontSizePt: 18, bold: false, lineSpacing: 1.4, listStyle: 'bullet' as const },
+      startH: 0.07,
+    },
+    {
+      name: 'title 28pt spaced',
+      text: 'Alpha\nBeta\nGamma\nDelta',
+      style: { fontSizePt: 28, bold: true, lineSpacing: 1.5, listStyle: 'none' as const },
+      startH: 0.1,
+    },
+  ])(
+    'frameTallEnoughForParagraphs keeps full font for $name (TEN-143 C10)',
+    ({ text, style, startH }) => {
+      const frame = frameTallEnoughForParagraphs({ x: 0.12, y: 0.22, w: 0.55, h: startH }, text, {
+        ...DEFAULT_TEXT_STYLE,
+        ...style,
+      });
+      expect(frame.h).toBeGreaterThan(startH);
+      const { widthPt, heightPt } = frameToPt(frame, {
+        pageWidthIn: PAGE_WIDTH_IN,
+        pageHeightIn: PAGE_HEIGHT_IN,
+        padPt: 12,
+      });
+      const fitted = fitText(text, {
+        widthPt,
+        heightPt,
+        maxFontPt: style.fontSizePt,
+        minFontPt: 8,
+        lineSpacing: style.lineSpacing,
+        bold: style.bold,
+      });
+      // Grown frame must hold the author's size — not shrink / truncate line 3.
+      expect(fitted.fontSizePt).toBe(style.fontSizePt);
+      expect(fitted.truncated).toBe(false);
+      expect(fitted.lines.length).toBe(text.split('\n').length);
+    }
+  );
 
   it('formats text boxes, paints styles, and renames default labels', () => {
     const doc = documentFromPins(pins.slice(0, 1));

@@ -9,6 +9,7 @@ import {
   formatProjectedThousands,
   formatUniverseThousands,
 } from '@/lib/flow-survey';
+import { metricsWithChosenTtest, writeUpWithChosenTtest } from '@/lib/independent-ttest';
 import { parseWriteUp, reportedResultFromMetrics, type WriteUpFigures } from '@/lib/output-styles';
 
 export type ResultView = {
@@ -2183,8 +2184,23 @@ export function resultViewFromToolResults(results: unknown): ResultView {
     add(postHocTable(record.post_hoc, groupLabels(record.group_descriptives)));
     const levene = record.levene_test;
     if (levene && typeof levene === 'object') {
-      const p = shownP((levene as { p_value?: unknown }).p_value);
-      if (p) notes([p.startsWith('<') ? `Levene p ${p}` : `Levene p = ${p}`]);
+      const lev = levene as { p_value?: unknown; statistic?: unknown };
+      const p = shownP(lev.p_value);
+      const f = cell(lev.statistic);
+      const independentT =
+        record.test === 'independent_samples_t' ||
+        record.ttest_equal_variances != null ||
+        record.ttest_unequal_variances != null;
+      if (independentT && (f || p)) {
+        // Properly titled Levene block with a row label (TEN-251 C3) — not a bare "Test".
+        add({
+          title: "Levene's Test for Equality of Variances",
+          columns: ['', 'F', 'Sig.'],
+          rows: [['Equal variances', f || '—', p || '—']],
+        });
+      } else if (p) {
+        notes([p.startsWith('<') ? `Levene p ${p}` : `Levene p = ${p}`]);
+      }
     }
     if (typeof record.exclusion_note === 'string' && record.exclusion_note.trim()) {
       notes([record.exclusion_note.trim()]);
@@ -2223,7 +2239,11 @@ export function resultViewFromToolResults(results: unknown): ResultView {
     );
     add(recordTable(record.correlations, 'Correlations', ['column', 'with', 'r', 'p_value']));
     add(recordTable(record.descriptives, 'Descriptives', ['column', 'n', 'mean', 'std']));
-    add(statRow(record, 'Test', ['statistic', 'df', 'p_value', 'effect_size']));
+    // Independent t already has Independent Samples Test + Levene; a bare "Test"
+    // row (df + p only) had no row label and disagreed with the chosen variant.
+    if (record.t_statistic == null && record.test !== 'independent_samples_t') {
+      add(statRow(record, 'Test', ['statistic', 'df', 'p_value', 'effect_size']));
+    }
     add(recordTable(record.loadings, 'Loadings', ['variable', 'factor', 'loading']));
     // Item statistics are objects. A bare list of item names is not a reliability table.
     if (
@@ -2261,6 +2281,13 @@ export function resultViewFromToolResults(results: unknown): ResultView {
       if (reportedResultFromMetrics(figures, 'apa7') || (figures.length && !view.metrics)) {
         view.metrics = figures;
       }
+    }
+    // Lead numbers match the Levene-chosen Independent Samples row (TEN-251 C3 / L5).
+    if (view.metrics?.length) {
+      view.metrics = metricsWithChosenTtest(view.metrics, record) || view.metrics;
+    }
+    if (view.writeUp) {
+      view.writeUp = writeUpWithChosenTtest(view.writeUp, record) || view.writeUp;
     }
     const mark = record.r_syntax_verification;
     if (mark && typeof mark === 'object') {

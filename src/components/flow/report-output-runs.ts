@@ -1,5 +1,6 @@
 import { analysisDisplayName } from '@/lib/analysis-definitions';
 import { shownMetric } from '@/components/flow/result-tables';
+import { metricsWithChosenTtest } from '@/lib/independent-ttest';
 
 export type OutputRun = {
   id: string;
@@ -213,7 +214,14 @@ export function metricLines(run: Record<string, unknown>): { label: string; valu
     if (!label || !shown || shown === '—' || shown === '-' || shown === 'None') continue;
     lines.push({ label, value: shownMetric(label, shown) });
   }
-  return lines;
+  const raw =
+    run.result && typeof run.result === 'object' && !Array.isArray(run.result)
+      ? (run.result as { result?: unknown }).result &&
+        typeof (run.result as { result?: unknown }).result === 'object'
+        ? ((run.result as { result: Record<string, unknown> }).result as Record<string, unknown>)
+        : (run.result as Record<string, unknown>)
+      : null;
+  return metricsWithChosenTtest(lines, raw) || lines;
 }
 
 /** One count per status from one de-duplicated list, so All always equals Saved plus Draft. */
