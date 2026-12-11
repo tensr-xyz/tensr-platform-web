@@ -1,0 +1,149 @@
+.merge-code-dialog {
+  width: min(500px, calc(100vw - 32px));
+  max-width: 500px;
+  padding: 0;
+  gap: 0;
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.merge-code-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 20px 22px 12px;
+  border-bottom: 1px solid var(--color-line, #e7e6e1);
+}
+
+.merge-code-eyebrow {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted, #6a6b66);
+}
+
+.merge-code-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  color: #000;
+}
+
+.merge-code-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 22px;
+}
+
+.merge-code-search {
+  border: 1px solid var(--color-line, #e7e6e1);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.merge-code-targets {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 180px;
+  overflow: auto;
+}
+
+.merge-code-target {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--color-line, #e7e6e1);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: #000;
+}
+
+.merge-code-target[data-selected='true'] {
+  background: var(--color-accent-soft, #e8f1ed);
+  border-color: var(--color-accent, #1e6b58);
+}
+
+.merge-code-target-label {
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.merge-code-target-counts {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-muted, #6a6b66);
+  flex-shrink: 0;
+}
+
+.merge-code-effect {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--color-well, #f6f6f3);
+}
+
+.merge-code-effect strong {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 17px;
+}
+
+.merge-code-effect p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 17px;
+  color: #000;
+}
+
+.merge-code-toggle {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.merge-code-toggle-state {
+  color: var(--color-muted, #6a6b66);
+}
+
+.merge-code-error {
+  margin: 0;
+  font-size: 13px;
+  color: #a12c2c;
+}
+
+.merge-code-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 22px 18px;
+}
+
+.merge-code-secondary {
+  border: 1px solid var(--color-line, #e7e6e1);
+  border-radius: 7px;
+  background: #fff;
+}
+
+.merge-code-primary {
+  border-radius: 7px;
+  background: #1b1c1a;
+  color: #fff;
+}
+
+.merge-code-primary:disabled {
+  opacity: 0.45;
+}
