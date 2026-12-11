@@ -94,4 +94,61 @@ describe('fetchTableBook pending open (TEN-253 C11)', () => {
     expect(book.banner_columns).toHaveLength(3);
     expect((book.spec as { id?: string }).id).toBe('spec-wide');
   });
+
+  it.each([
+    {
+      name: 'coded multi stub',
+      rich: {
+        ...RICH,
+        spec: {
+          id: 'spec-coded',
+          stubs: [{ column: 'reason_codes', multiple_response: true, value_delimiter: '|' }],
+          banners: [{ column: 'region' }],
+        },
+      },
+    },
+    {
+      name: 'set stub with columns only',
+      rich: {
+        ...RICH,
+        spec: {
+          id: 'spec-set',
+          stubs: [{ columns: ['brand_a', 'brand_b'] }],
+          banners: [{ column: 'age' }],
+        },
+      },
+    },
+    {
+      name: 'wide weighted banner',
+      rich: RICH,
+    },
+  ])('re-GETs after a failed worker run and opens the warm cache ($name)', async ({ rich }) => {
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse({ status: 'pending', run_id: 'run-fail' }, 202))
+      .mockResolvedValueOnce(jsonResponse(rich, 200));
+    mockWait.mockResolvedValue({
+      id: 'run-fail',
+      status: 'failed',
+      error: 'Could not open that saved table.',
+      result: {},
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const book = await fetchTableBook(client, 'd', String((rich.spec as { id: string }).id));
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(book.spec).toEqual(rich.spec);
+  });
+
+  it('surfaces fingerprint failures as 409 so Tables can rebuild', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ status: 'pending', run_id: 'run-fp' }, 202));
+    mockWait.mockResolvedValue({
+      id: 'run-fp',
+      status: 'failed',
+      error:
+        'This table was built against dataset ds-a (fingerprint aaa). The current data no longer matches.',
+      result: {},
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await expect(fetchTableBook(client, 'd', 'spec-fp')).rejects.toMatchObject({ status: 409 });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
 });

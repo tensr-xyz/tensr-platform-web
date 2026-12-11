@@ -118,11 +118,43 @@ describe('tables-async (TEN-274 / TEN-154 C5)', () => {
     expect(out.rows).toHaveLength(1);
   });
 
-  it('throws when the worker marks the run failed', async () => {
+  it('throws 202 when the worker marks the run failed so the client can re-GET the cache', async () => {
     wait.mockResolvedValue({ id: 'run-9', status: 'failed', result: {} });
-    await expect(resolveTablePayload({ status: 'pending', run_id: 'run-9' })).rejects.toThrow(
-      /could not build/i
+    await expect(resolveTablePayload({ status: 'pending', run_id: 'run-9' })).rejects.toMatchObject(
+      {
+        message: expect.stringMatching(/could not build/i),
+        status: 202,
+      }
     );
+  });
+
+  it.each([
+    {
+      name: 'fingerprint in error',
+      error:
+        'This table was built against dataset ds-a (fingerprint aaa). The current data no longer matches (fingerprint bbb).',
+    },
+    {
+      name: 'built against in result.detail',
+      error: '',
+      result: {
+        detail: 'The stored spec was not mutated. Rebuild against the current dataset version.',
+      },
+    },
+    {
+      name: 'fingerprint phrase only',
+      error: 'fingerprint mismatch on open',
+    },
+  ])('maps fingerprint worker failures to 409 for rebuild ($name)', async ({ error, result }) => {
+    wait.mockResolvedValue({
+      id: 'run-fp',
+      status: 'failed',
+      error,
+      result: result || {},
+    });
+    await expect(
+      resolveTablePayload({ status: 'pending', run_id: 'run-fp' })
+    ).rejects.toMatchObject({ status: 409 });
   });
 
   it('throws when the poll ends still pending', async () => {

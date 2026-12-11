@@ -415,4 +415,118 @@ describe('TablesBuilder C11 rail open and banner rebuild', () => {
     await waitFor(() => expect(screen.getByText(/T8 ·/)).toBeTruthy());
     expect(screen.queryByText(/T1 ·/)).toBeNull();
   });
+
+  it.each([
+    { click: 'T1', clickId: 'spec-t1', defaultId: 'spec-t9', clickLabel: /T1 ·/, defaultNum: 'T9' },
+    { click: 'T6', clickId: 'spec-t6', defaultId: 'spec-t9', clickLabel: /T6 ·/, defaultNum: 'T9' },
+    { click: 'T8', clickId: 'spec-t8', defaultId: 'spec-t9', clickLabel: /T8 ·/, defaultNum: 'T9' },
+  ])(
+    'clicking $click while the project list is still loading opens $click, not $defaultNum',
+    async ({ click, clickId, defaultId, clickLabel, defaultNum }) => {
+      const books: Record<string, ReturnType<typeof book>> = {
+        'spec-t1': book('spec-t1', 'spend', ['region'], 'Monthly spend', 1),
+        'spec-t6': book('spec-t6', 'spend', ['age'], 'Monthly spend', 6),
+        'spec-t8': book('spec-t8', 'sat_reason', ['age'], 'Satisfaction reason', 8),
+        'spec-t9': book('spec-t9', 'spend', ['gender'], 'Needs rebuild', 9),
+      };
+      let releaseProject: (value: unknown) => void = () => undefined;
+      fetchDatasetTableList.mockResolvedValue({
+        specs: [
+          {
+            spec_id: 'spec-t1',
+            label: 'Monthly spend',
+            dataset_id: 'ds-coffee',
+            table_number: 1,
+          },
+          {
+            spec_id: 'spec-t6',
+            label: 'Monthly spend',
+            dataset_id: 'ds-coffee',
+            table_number: 6,
+          },
+          {
+            spec_id: 'spec-t8',
+            label: 'Satisfaction reason',
+            dataset_id: 'ds-coffee',
+            table_number: 8,
+          },
+        ],
+        saved_work_unmatched: [],
+      });
+      loadProjectTables.mockImplementation(
+        () =>
+          new Promise(resolve => {
+            releaseProject = resolve;
+          })
+      );
+      fetchTableBook.mockImplementation((_qc: unknown, _ds: string, id: string) =>
+        Promise.resolve(books[id] || books['spec-t1'])
+      );
+      flowJson.mockResolvedValue({});
+
+      renderBuilder();
+      // File list paints before the project merge finishes.
+      await waitFor(() => expect(screen.getByText(click)).toBeTruthy());
+      fireEvent.click(screen.getByText(click).closest('button') || screen.getByText(click));
+      await waitFor(() => expect(screen.getByText(clickLabel)).toBeTruthy());
+
+      await act(async () => {
+        releaseProject([
+          {
+            id: defaultId,
+            label: 'Needs rebuild',
+            datasetId: 'ds-coffee',
+            filename: 'coffee.sav',
+            number: 9,
+          },
+          {
+            id: clickId,
+            label: books[clickId].spec.label,
+            datasetId: 'ds-coffee',
+            filename: 'coffee.sav',
+            number: Number(click.replace('T', '')),
+          },
+        ]);
+      });
+      await waitFor(() => expect(screen.getByText(clickLabel)).toBeTruthy());
+      expect(screen.queryByText(new RegExp(`${defaultNum} ·`))).toBeNull();
+      expect(fetchTableBook.mock.calls.some(([, , id]) => id === clickId)).toBe(true);
+    }
+  );
+
+  it('clicking A then B then A shows A again (no stale previous table)', async () => {
+    const t1 = book('spec-t1', 'spend', ['region'], 'Monthly spend', 1);
+    const t6 = book('spec-t6', 'spend', ['age'], 'Monthly spend', 6);
+    loadProjectTables.mockResolvedValue([
+      {
+        id: 'spec-t1',
+        label: 'Monthly spend',
+        datasetId: 'ds-coffee',
+        filename: 'coffee.sav',
+        number: 1,
+      },
+      {
+        id: 'spec-t6',
+        label: 'Monthly spend',
+        datasetId: 'ds-coffee',
+        filename: 'coffee.sav',
+        number: 6,
+      },
+    ]);
+    fetchTableBook.mockImplementation((_qc: unknown, _ds: string, id: string) =>
+      Promise.resolve(id === 'spec-t6' ? t6 : t1)
+    );
+    flowJson.mockResolvedValue({});
+
+    renderBuilder();
+    await waitFor(() => expect(screen.getByText('T1')).toBeTruthy());
+    fireEvent.click(screen.getByText('T1').closest('button') || screen.getByText('T1'));
+    await waitFor(() => expect(screen.getByText(/T1 ·/)).toBeTruthy());
+    fireEvent.click(screen.getByText('T6').closest('button') || screen.getByText('T6'));
+    await waitFor(() => expect(screen.getByText(/T6 ·/)).toBeTruthy());
+    expect(screen.queryByText(/T1 ·/)).toBeNull();
+    fireEvent.click(screen.getByText('T1').closest('button') || screen.getByText('T1'));
+    await waitFor(() => expect(screen.getByText(/T1 ·/)).toBeTruthy());
+    expect(screen.queryByText(/T6 ·/)).toBeNull();
+  });
 });
