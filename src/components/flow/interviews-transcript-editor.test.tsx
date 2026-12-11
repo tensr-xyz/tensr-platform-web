@@ -5,8 +5,10 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
   InterviewsTranscriptEditor,
   activePassageAt,
+  correctionKindLabel,
   formatPlayhead,
   parseClock,
+  renderQualityHtml,
 } from './interviews-transcript-editor';
 
 jest.mock('@/lib/flow-api', () => ({
@@ -110,6 +112,19 @@ describe('TEN-302 C29 transcript editor (J11)', () => {
       if (String(path).endsWith('/highlights') && init?.method === 'POST') {
         return { highlight: { id: 'n1', quote: 'x', note: 'y' } };
       }
+      if (String(path).endsWith('/quality') && (!init || !init.method || init.method === 'GET')) {
+        return {
+          low_confidence_words: [{ text: 'brnd', confidence: 0.4, passage_id: 'p2' }],
+          low_confidence_count: 1,
+          corrections: [],
+          correction_count: 0,
+          keyterms: ['BrandX'],
+          legend: {
+            low_confidence: 'Underlined = low confidence, check it',
+            corrected: 'Green = fixed by the correction pass, see log',
+          },
+        };
+      }
       return {};
     });
   });
@@ -202,12 +217,152 @@ describe('TEN-302 C29 transcript editor (J11)', () => {
   });
 });
 
+describe('TEN-302 C63 transcript quality (L2)', () => {
+  beforeEach(() => {
+    mockedFlowJson.mockReset();
+    mockedFlowFetch.mockReset();
+    mockedDownload.mockReset();
+    mockedFlowJson.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (String(path).endsWith('/editor')) {
+        return { highlights: [], scrub: { segments: [] } };
+      }
+      if (String(path).endsWith('/quality') && (!init || !init.method || init.method === 'GET')) {
+        return {
+          low_confidence_words: [
+            { text: 'brnd', confidence: 0.3, passage_id: 'p2' },
+            { text: 'noize', confidence: 0.2, passage_id: 'p2' },
+          ],
+          low_confidence_count: 2,
+          corrections: [
+            {
+              id: 'c1',
+              kind: 'keyterm',
+              before: 'north gate',
+              after: 'Northgate',
+              passage_id: 'p2',
+              clock: '08:19',
+              undone: false,
+            },
+            {
+              id: 'c2',
+              kind: 'acronym',
+              before: 'kilo watt hours',
+              after: 'kWh',
+              passage_id: 'p2',
+              clock: '08:19',
+              undone: false,
+            },
+          ],
+          correction_count: 2,
+          keyterms: ['Northgate', 'kWh'],
+        };
+      }
+      if (String(path).endsWith('/quality/correct') && init?.method === 'POST') {
+        return {
+          corrections: [
+            {
+              id: 'c9',
+              kind: 'keyterm',
+              before: 'mega brand',
+              after: 'MegaBrand',
+              passage_id: 'p2',
+              undone: false,
+            },
+          ],
+          correction_count: 1,
+          message: '1 correction logged',
+        };
+      }
+      if (String(path).endsWith('/quality/undo') && init?.method === 'POST') {
+        return {
+          restored: 'north gate',
+          quality: {
+            low_confidence_words: [],
+            corrections: [
+              {
+                id: 'c1',
+                kind: 'keyterm',
+                before: 'north gate',
+                after: 'Northgate',
+                undone: true,
+              },
+            ],
+            correction_count: 0,
+          },
+        };
+      }
+      return {};
+    });
+  });
+
+  it('marks low-confidence and corrected spans in three synthetic wordings', () => {
+    expect(correctionKindLabel('keyterm')).toBe('keyterm');
+    expect(correctionKindLabel('acronym')).toBe('acronym');
+    expect(correctionKindLabel('repeated')).toBe('repeated text');
+    const a = renderQualityHtml('The brnd works well', {
+      lowWords: ['brnd'],
+      fixedPhrases: [],
+    });
+    expect(a).toContain('tx-low-conf');
+    expect(a).toContain('brnd');
+    const b = renderQualityHtml('Northgate is ready', {
+      lowWords: [],
+      fixedPhrases: ['Northgate'],
+    });
+    expect(b).toContain('tx-fixed');
+    const c = renderQualityHtml('Alpha and beta', { lowWords: ['Alpha'], fixedPhrases: ['beta'] });
+    expect(c).toContain('tx-low-conf');
+    expect(c).toContain('tx-fixed');
+  });
+
+  it('shows words-to-check, correction log, and undo restores via quality routes', async () => {
+    render(
+      <InterviewsTranscriptEditor
+        projectId="proj-1"
+        interviewId="iv-q"
+        title="FR03"
+        passages={passages}
+      />
+    );
+    await waitFor(() => expect(screen.getByTestId('tx-correction-log')).toBeInTheDocument());
+    expect(screen.getByTestId('tx-words-to-check')).toHaveTextContent(/2 words to check/);
+    expect(screen.getByTestId('tx-correction-log')).toHaveTextContent(/north gate/);
+    expect(screen.getByTestId('tx-correction-log')).toHaveTextContent(/kWh/);
+    expect(screen.getByTestId('tx-quality-legend')).toHaveTextContent(/low confidence/i);
+    fireEvent.click(screen.getByTestId('tx-run-correction'));
+    await waitFor(() => {
+      expect(mockedFlowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-1/interviews/iv-q/quality/correct',
+        expect.objectContaining({ method: 'POST' })
+      );
+    });
+    fireEvent.click(screen.getAllByText('Undo')[0]!);
+    await waitFor(() => {
+      expect(mockedFlowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-1/interviews/iv-q/quality/undo',
+        expect.objectContaining({ method: 'POST' })
+      );
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('tx-editor-message')).toHaveTextContent(/restored/i);
+    });
+  });
+});
+
 describe('TEN-302 C30 transcript exports (J11)', () => {
   beforeEach(() => {
     mockedFlowJson.mockReset();
     mockedFlowFetch.mockReset();
     mockedDownload.mockReset();
-    mockedFlowJson.mockResolvedValue({ highlights: [], scrub: { segments: [] } });
+    mockedFlowJson.mockImplementation(async (path: string) => {
+      if (String(path).endsWith('/editor')) {
+        return { highlights: [], scrub: { segments: [] } };
+      }
+      if (String(path).endsWith('/quality')) {
+        return { low_confidence_words: [], corrections: [], correction_count: 0 };
+      }
+      return {};
+    });
     Object.assign(navigator, {
       clipboard: { writeText: jest.fn(async () => undefined) },
     });

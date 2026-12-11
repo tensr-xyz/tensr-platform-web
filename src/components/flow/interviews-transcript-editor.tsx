@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { downloadExport } from '@/components/flow/survey-screens';
 import { flowFetch, flowJson } from '@/lib/flow-api';
 import './interviews-transcript-editor.css';
+import './interviews-transcript-quality.css';
 
 export type EditorPassage = {
   passage_id: string;
@@ -13,6 +14,32 @@ export type EditorPassage = {
   end?: string | null;
   text?: string;
   text_en?: string | null;
+};
+
+export type QualityWord = {
+  text: string;
+  confidence?: number;
+  passage_id?: string;
+  index?: number;
+};
+
+export type QualityCorrection = {
+  id: string;
+  kind?: string;
+  before?: string;
+  after?: string;
+  passage_id?: string;
+  clock?: string | null;
+  undone?: boolean;
+};
+
+export type QualityPayload = {
+  low_confidence_words?: QualityWord[];
+  low_confidence_count?: number;
+  corrections?: QualityCorrection[];
+  correction_count?: number;
+  keyterms?: string[];
+  legend?: { low_confidence?: string; corrected?: string };
 };
 
 export type ScrubSegment = {
@@ -86,6 +113,49 @@ function isResearcherLabel(speaker: string): boolean {
   );
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/** Mark low-confidence and corrected spans for the L2 transcript review view. */
+export function renderQualityHtml(
+  text: string,
+  opts: { lowWords?: string[]; fixedPhrases?: string[] }
+): string {
+  let html = escapeHtml(text || '');
+  const fixed = [...new Set((opts.fixedPhrases || []).filter(Boolean))].sort(
+    (a, b) => b.length - a.length
+  );
+  for (const phrase of fixed) {
+    const needle = escapeHtml(phrase);
+    if (!needle) continue;
+    html = html.split(needle).join(`<mark class="tx-fixed">${needle}</mark>`);
+  }
+  const lows = [...new Set((opts.lowWords || []).filter(Boolean))].sort(
+    (a, b) => b.length - a.length
+  );
+  for (const word of lows) {
+    const needle = escapeHtml(word);
+    if (!needle) continue;
+    const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(`(^|[^\\w])(${escaped})(?![\\w])`, 'gi');
+    html = html.replace(pattern, '$1<mark class="tx-low-conf">$2</mark>');
+  }
+  return html;
+}
+
+export function correctionKindLabel(kind?: string): string {
+  const value = (kind || '').toLowerCase();
+  if (value === 'keyterm') return 'keyterm';
+  if (value === 'acronym') return 'acronym';
+  if (value === 'repeated') return 'repeated text';
+  return value || 'correction';
+}
+
 export function InterviewsTranscriptEditor({
   projectId,
   interviewId,
@@ -117,6 +187,8 @@ export function InterviewsTranscriptEditor({
   const [selection, setSelection] = useState('');
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteText, setNoteText] = useState('');
+  const [quality, setQuality] = useState<QualityPayload | null>(null);
+  const [qualityBusy, setQualityBusy] = useState(false);
 
   useEffect(() => {
     const nextText: Record<string, string> = {};
@@ -138,8 +210,15 @@ export function InterviewsTranscriptEditor({
       .catch(() => setPayload({ highlights: [], scrub: { segments: [] } }));
   };
 
+  const loadQuality = () => {
+    void flowJson<QualityPayload>(`/api/projects/${projectId}/interviews/${interviewId}/quality`)
+      .then(page => setQuality(page))
+      .catch(() => setQuality({ low_confidence_words: [], corrections: [], correction_count: 0 }));
+  };
+
   useEffect(() => {
     loadEditor();
+    loadQuality();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, interviewId]);
 
@@ -147,6 +226,29 @@ export function InterviewsTranscriptEditor({
   const highlights = payload?.highlights || [];
   const duration = payload?.scrub?.duration_seconds || 0;
   const activeSpeaker = useMemo(() => activePassageAt(passages, playhead), [passages, playhead]);
+  const lowWords = quality?.low_confidence_words || [];
+  const corrections = quality?.corrections || [];
+  const activeCorrections = corrections.filter(row => !row.undone);
+  const fixedByPassage = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    for (const row of activeCorrections) {
+      const pid = row.passage_id || '';
+      if (!pid || !row.after) continue;
+      if (!map[pid]) map[pid] = [];
+      map[pid]!.push(row.after);
+    }
+    return map;
+  }, [activeCorrections]);
+  const lowByPassage = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    for (const row of lowWords) {
+      const pid = row.passage_id || '';
+      if (!pid || !row.text) continue;
+      if (!map[pid]) map[pid] = [];
+      map[pid]!.push(row.text);
+    }
+    return map;
+  }, [lowWords]);
 
   const markDirty = () => {
     setDirty(true);
@@ -304,6 +406,55 @@ export function InterviewsTranscriptEditor({
     }
   };
 
+  const runCorrection = async () => {
+    setQualityBusy(true);
+    setError(null);
+    try {
+      const result = await flowJson<QualityPayload & { message?: string }>(
+        `/api/projects/${projectId}/interviews/${interviewId}/quality/correct`,
+        { method: 'POST' }
+      );
+      setQuality(prev => ({
+        ...(prev || {}),
+        ...result,
+        corrections: result.corrections?.length
+          ? [...(result.corrections || []), ...(prev?.corrections || []).filter(row => row.undone)]
+          : result.corrections || prev?.corrections || [],
+      }));
+      loadQuality();
+      setMessage(result.message || 'Correction pass finished');
+      onSaved?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Correction pass failed.');
+    } finally {
+      setQualityBusy(false);
+    }
+  };
+
+  const undoOne = async (correctionId: string) => {
+    setQualityBusy(true);
+    setError(null);
+    try {
+      const result = await flowJson<{
+        restored?: string;
+        quality?: QualityPayload;
+      }>(`/api/projects/${projectId}/interviews/${interviewId}/quality/undo`, {
+        method: 'POST',
+        body: JSON.stringify({ correction_id: correctionId }),
+      });
+      if (result.quality) setQuality(result.quality);
+      else loadQuality();
+      setMessage(
+        result.restored ? `Undid correction · restored “${result.restored}”` : 'Undid correction'
+      );
+      onSaved?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Undo failed.');
+    } finally {
+      setQualityBusy(false);
+    }
+  };
+
   return (
     <div className="tx-editor" data-testid="transcript-editor">
       <aside className="tx-editor-media">
@@ -439,11 +590,35 @@ export function InterviewsTranscriptEditor({
                 </>
               ) : null}
             </span>
+            <div className="tx-editor-quality-bar" data-testid="tx-editor-quality-bar">
+              <button
+                type="button"
+                className="tx-editor-quality-btn"
+                data-tone="warn"
+                data-testid="tx-words-to-check"
+              >
+                {lowWords.length} word{lowWords.length === 1 ? '' : 's'} to check
+              </button>
+              <button
+                type="button"
+                className="tx-editor-quality-btn"
+                data-tone="accent"
+                data-testid="tx-run-correction"
+                disabled={qualityBusy}
+                onClick={() => void runCorrection()}
+              >
+                {qualityBusy ? 'Correcting…' : 'Run AI correction'}
+              </button>
+            </div>
           </div>
           <div className="tx-editor-turns">
             {passages.map(row => {
               const speaker = speakers[row.passage_id] || row.speaker || 'Speaker';
               const changedText = (drafts[row.passage_id] || '') !== (row.text || '');
+              const richHtml = renderQualityHtml(drafts[row.passage_id] || '', {
+                lowWords: lowByPassage[row.passage_id] || [],
+                fixedPhrases: fixedByPassage[row.passage_id] || [],
+              });
               return (
                 <div
                   key={row.passage_id}
@@ -496,6 +671,15 @@ export function InterviewsTranscriptEditor({
                         </span>
                       ) : null}
                     </div>
+                    {(lowByPassage[row.passage_id]?.length ||
+                      fixedByPassage[row.passage_id]?.length) &&
+                    !changedText ? (
+                      <div
+                        className="tx-editor-rich"
+                        data-testid={`tx-rich-${row.passage_id}`}
+                        dangerouslySetInnerHTML={{ __html: richHtml }}
+                      />
+                    ) : null}
                     <textarea
                       className="tx-editor-text"
                       aria-label={`Passage text ${row.start || row.passage_id}`}
@@ -519,6 +703,17 @@ export function InterviewsTranscriptEditor({
                 </div>
               );
             })}
+          </div>
+          <div className="tx-editor-quality-legend" data-testid="tx-quality-legend">
+            <span>
+              {quality?.legend?.low_confidence || 'Underlined = low confidence, check it'}
+            </span>
+            <span>
+              {quality?.legend?.corrected || 'Green = fixed by the correction pass, see log'}
+            </span>
+            {quality?.keyterms?.length ? (
+              <span>Keyterms used: {quality.keyterms.join(', ')}</span>
+            ) : null}
           </div>
           {selection ? (
             <div className="tx-editor-selection" data-testid="tx-editor-selection">
@@ -586,6 +781,47 @@ export function InterviewsTranscriptEditor({
           </button>
         ) : null}
       </div>
+      <aside className="tx-editor-log" data-testid="tx-correction-log">
+        <div className="tx-editor-log-head">
+          Correction log · {activeCorrections.length || corrections.length}
+        </div>
+        <p className="tx-editor-log-intro">
+          Every change the correction pass made. Undo puts the original word back.
+        </p>
+        {corrections.length ? (
+          corrections.map(row => (
+            <div
+              key={row.id}
+              className="tx-editor-log-row"
+              data-undone={row.undone ? 'true' : 'false'}
+              data-testid={`tx-correction-${row.id}`}
+            >
+              <div className="tx-editor-log-change">
+                {row.kind === 'repeated'
+                  ? row.before || 'Repeated line removed'
+                  : `“${row.before || ''}” → “${row.after || ''}”`}
+              </div>
+              <div className="tx-editor-log-meta">
+                <span>
+                  {correctionKindLabel(row.kind)}
+                  {row.clock ? ` · ${row.clock}` : ''}
+                  {row.undone ? ' · undone' : ''}
+                </span>
+                <button
+                  type="button"
+                  className="tx-editor-log-undo"
+                  disabled={Boolean(row.undone) || qualityBusy}
+                  onClick={() => void undoOne(row.id)}
+                >
+                  Undo
+                </button>
+              </div>
+            </div>
+          ))
+        ) : (
+          <p className="tx-editor-log-intro">Run AI correction to populate the log.</p>
+        )}
+      </aside>
     </div>
   );
 }
