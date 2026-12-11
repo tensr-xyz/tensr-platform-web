@@ -1,0 +1,133 @@
+'use client';
+
+/**
+ * I13 · Export interviews (TEN-307 C94). Pseudonyms on; coded passages + quote deck.
+ */
+import { useMemo, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { flowFetch } from '@/lib/flow-api';
+import './interview-export-dialog.css';
+
+export type InterviewExportKind = 'coded_passages' | 'quotes_deck';
+
+const OPTIONS: { id: InterviewExportKind; title: string; detail: string }[] = [
+  {
+    id: 'coded_passages',
+    title: 'Coded passages · .xlsx',
+    detail: 'One row per passage, codes, time, link back',
+  },
+  {
+    id: 'quotes_deck',
+    title: 'Quotes · .pptx',
+    detail: 'One slide per quote, pseudonyms only',
+  },
+];
+
+export function interviewExportFilename(kinds: InterviewExportKind[]): string {
+  if (kinds.length === 1 && kinds[0] === 'coded_passages') return 'interview-passages.xlsx';
+  if (kinds.length === 1 && kinds[0] === 'quotes_deck') return 'interview-quotes.pptx';
+  return 'interview-export.zip';
+}
+
+export function InterviewExportDialog({
+  open,
+  onOpenChange,
+  projectId,
+  interviewCount = 0,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  projectId: string;
+  interviewCount?: number;
+}) {
+  const [kinds, setKinds] = useState<InterviewExportKind[]>(['coded_passages', 'quotes_deck']);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const selectedCount = kinds.length;
+  const subtitle = useMemo(
+    () => `${interviewCount || 0} interview${interviewCount === 1 ? '' : 's'} · pseudonyms on`,
+    [interviewCount]
+  );
+
+  const toggle = (id: InterviewExportKind) => {
+    setKinds(current =>
+      current.includes(id) ? current.filter(item => item !== id) : [...current, id]
+    );
+  };
+
+  const runExport = async () => {
+    if (!kinds.length) {
+      setError('Pick at least one file.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await flowFetch(`/api/projects/${projectId}/interviews/export`, {
+        method: 'POST',
+        body: JSON.stringify({ kinds }),
+      });
+      if (!response.ok) {
+        throw new Error((await response.text()) || 'Export failed');
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = interviewExportFilename(kinds);
+      anchor.click();
+      URL.revokeObjectURL(url);
+      onOpenChange(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Export failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="interview-export-dialog" aria-describedby="interview-export-desc">
+        <DialogTitle>Export interviews</DialogTitle>
+        <DialogDescription id="interview-export-desc">{subtitle}</DialogDescription>
+        <ul className="interview-export-list">
+          {OPTIONS.map(option => {
+            const checked = kinds.includes(option.id);
+            return (
+              <li key={option.id}>
+                <label className="interview-export-row">
+                  <Checkbox
+                    checked={checked}
+                    onCheckedChange={() => toggle(option.id)}
+                    aria-label={option.title}
+                  />
+                  <span>
+                    <strong>{option.title}</strong>
+                    <span className="flow-muted">{option.detail}</span>
+                  </span>
+                </label>
+              </li>
+            );
+          })}
+        </ul>
+        {error ? <p className="flow-error">{error}</p> : null}
+        <div className="interview-export-foot">
+          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            className="flow-btn primary"
+            disabled={busy || selectedCount === 0}
+            onClick={() => void runExport()}
+          >
+            {busy ? 'Exporting…' : `Export ${selectedCount} file${selectedCount === 1 ? '' : 's'}`}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -14,6 +14,8 @@ export type FlowProject = {
   /** TEN-206: the answer every chart and deck shows in the accent colour. */
   highlight?: { answer?: string; comparator?: string };
   output_style?: string;
+  /** TEN-307 C94: interviews attached to the project (Projects home). */
+  interview_count?: number;
 };
 
 export async function flowFetch(path: string, init?: RequestInit): Promise<Response> {

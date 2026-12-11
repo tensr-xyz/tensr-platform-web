@@ -1,6 +1,19 @@
-import { passageCodes } from './interviews-screen';
+import { interviewListLabel, passageCodes } from './interviews-screen';
 
 describe('interviews', () => {
+  it('prefers pseudonym display labels over filenames', () => {
+    expect(
+      interviewListLabel({
+        id: '1',
+        filename: 'p01_alex_depth.txt',
+        display_label: 'P01',
+        pseudonym: 'P01',
+      })
+    ).toBe('P01');
+    expect(interviewListLabel({ id: '2', filename: 'raw.txt' })).toBe('raw.txt');
+    expect(interviewListLabel({ id: '3', pseudonym: 'P07' })).toBe('P07');
+  });
+
   it('lists the codes stored on a passage', () => {
     expect(
       passageCodes(

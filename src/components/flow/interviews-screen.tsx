@@ -13,6 +13,7 @@ import { CodingAuditPanel } from '@/components/flow/coding-audit-panel';
 import { FrameVersionsPanel } from '@/components/flow/frame-versions-panel';
 import { InterviewGridsScreen } from '@/components/flow/interview-grids-screen';
 import { InterviewContentReportScreen } from '@/components/flow/interview-content-report-screen';
+import { InterviewExportDialog } from '@/components/flow/interview-export-dialog';
 import './interviews-coding-audit.css';
 
 type PassageIndex = {
@@ -27,6 +28,8 @@ type InterviewCode = { passage_id?: string; code?: string };
 export type InterviewRow = {
   id: string;
   filename?: string;
+  display_label?: string;
+  pseudonym?: string;
   passage_count?: number;
   passages_index?: PassageIndex[];
   codes?: InterviewCode[];
@@ -41,7 +44,20 @@ export function passageCodes(codes: InterviewCode[] | undefined, passageId: stri
     .map(row => String(row.code));
 }
 
-export function InterviewsScreen({ projectId }: { projectId: string }) {
+export function interviewListLabel(row: InterviewRow): string {
+  return row.display_label || row.pseudonym || row.filename || row.id;
+}
+
+export function InterviewsScreen({
+  projectId,
+  datasetId,
+  canEdit = true,
+}: {
+  projectId: string;
+  datasetId?: string | null;
+  /** False for Can ask / viewers — they read with pseudonyms, never edit codes. */
+  canEdit?: boolean;
+}) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState<InterviewRow[] | null>(null);
   const [themes, setThemes] = useState<string[]>([]);
@@ -62,6 +78,8 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [citing, setCiting] = useState(false);
 
   const load = (nextTheme = theme) => {
     const search = nextTheme ? `?theme=${encodeURIComponent(nextTheme)}` : '';
@@ -137,8 +155,26 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
   const active = shown.find(item => item.passage_id === passageId) || shown[0];
   const activeCodes = active ? passageCodes(selected?.codes, active.passage_id) : [];
   const filtered = (rows || []).filter(row =>
-    (row.filename || '').toLowerCase().includes(query.trim().toLowerCase())
+    interviewListLabel(row).toLowerCase().includes(query.trim().toLowerCase())
   );
+
+  const citeInReport = () => {
+    if (!selected || !active || !datasetId) {
+      setError('Open a survey file in this project before citing a quote.');
+      return;
+    }
+    setCiting(true);
+    setError(null);
+    void flowJson(`/api/projects/${projectId}/interviews/${selected.id}/cite`, {
+      method: 'POST',
+      body: JSON.stringify({ passage_id: active.passage_id, dataset_id: datasetId }),
+    })
+      .then(() => {
+        window.location.href = `/flow/p/${projectId}/report`;
+      })
+      .catch(err => setError(err instanceof Error ? err.message : 'Could not cite this quote.'))
+      .finally(() => setCiting(false));
+  };
 
   const upload = (file: File) => {
     const name = file.name.toLowerCase();
@@ -236,7 +272,7 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
             >
               <span className="interviews-item-top">
                 <span className="interviews-item-name">
-                  {twoDigits(index + 1)} · {(row.filename || 'Transcript').replace(/\.[^.]+$/, '')}
+                  {twoDigits(index + 1)} · {interviewListLabel(row)}
                 </span>
                 <span className="flow-muted">{row.passage_count || 0}p</span>
               </span>
@@ -252,27 +288,39 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
         ) : (
           <p className="flow-muted">No transcripts yet.</p>
         )}
+        {canEdit ? (
+          <Button
+            className="interviews-add"
+            type="button"
+            disabled={uploading}
+            onClick={() => fileInput.current?.click()}
+          >
+            <span>{uploading ? 'Uploading…' : '+ Add transcripts'}</span>
+            <span className="flow-muted">.docx .txt .vtt. Audio is coming soon.</span>
+          </Button>
+        ) : null}
+        {canEdit ? (
+          <Input
+            ref={fileInput}
+            className="sources-file-input"
+            type="file"
+            accept=".txt,.vtt,.docx"
+            aria-label="Upload transcript"
+            onChange={event => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              if (file) upload(file);
+            }}
+          />
+        ) : null}
         <Button
-          className="interviews-add"
+          className="flow-btn"
           type="button"
-          disabled={uploading}
-          onClick={() => fileInput.current?.click()}
+          onClick={() => setExportOpen(true)}
+          title="Export interviews"
         >
-          <span>{uploading ? 'Uploading…' : '+ Add transcripts'}</span>
-          <span className="flow-muted">.docx .txt .vtt. Audio is coming soon.</span>
+          Export interviews
         </Button>
-        <Input
-          ref={fileInput}
-          className="sources-file-input"
-          type="file"
-          accept=".txt,.vtt,.docx"
-          aria-label="Upload transcript"
-          onChange={event => {
-            const file = event.target.files?.[0];
-            event.target.value = '';
-            if (file) upload(file);
-          }}
-        />
         {themes.length ? (
           <ChoiceSelect
             aria-label="Theme"
@@ -492,15 +540,19 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
                     <dd>{activeCodes.join(', ') || 'None'}</dd>
                   </dl>
                 </div>
-                <div className="interviews-side-block">
-                  <span className="flow-muted">Code this passage</span>
-                  <Input
-                    value={code}
-                    onChange={event => setCode(event.target.value)}
-                    aria-label="Code"
-                    placeholder="Theme name"
-                  />
-                </div>
+                {canEdit ? (
+                  <div className="interviews-side-block">
+                    <span className="flow-muted">Code this passage</span>
+                    <Input
+                      value={code}
+                      onChange={event => setCode(event.target.value)}
+                      aria-label="Code"
+                      placeholder="Theme name"
+                    />
+                  </div>
+                ) : (
+                  <p className="flow-muted">Can ask can read interviews but cannot edit codes.</p>
+                )}
                 <div className="interviews-side-block interviews-passage-audit">
                   <CodingAuditPanel
                     projectId={projectId}
@@ -517,18 +569,37 @@ export function InterviewsScreen({ projectId }: { projectId: string }) {
             {error ? <p className="flow-error">{error}</p> : null}
           </div>
           <div className="interviews-side-actions">
-            <Button className="flow-btn" type="button" onClick={saveCode} disabled={!active}>
-              Recode
-            </Button>
+            {canEdit ? (
+              <Button className="flow-btn" type="button" onClick={saveCode} disabled={!active}>
+                Recode
+              </Button>
+            ) : null}
             <Button className="flow-btn" type="button" disabled title="Clips are coming soon">
               Play clip
             </Button>
-            <Link className="flow-btn primary" href={`/flow/p/${projectId}/report`}>
-              Cite in report
-            </Link>
+            {canEdit ? (
+              <Button
+                className="flow-btn primary"
+                type="button"
+                disabled={!active || citing}
+                onClick={citeInReport}
+              >
+                {citing ? 'Citing…' : 'Cite in report'}
+              </Button>
+            ) : (
+              <Link className="flow-btn" href={`/flow/p/${projectId}/report`}>
+                Open report
+              </Link>
+            )}
           </div>
         </SidePanel>
       )}
+      <InterviewExportDialog
+        open={exportOpen}
+        onOpenChange={setExportOpen}
+        projectId={projectId}
+        interviewCount={rows.length}
+      />
     </section>
   );
 }
