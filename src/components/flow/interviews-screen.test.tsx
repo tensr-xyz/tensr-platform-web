@@ -1,0 +1,351 @@
+/**
+ * TEN-301 C4: Interviews tab Age band filter (check line).
+ * TEN-301 C96: K1 empty / bad-file / no-survey-match edge states.
+ */
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { InterviewsScreen, interviewsAgeBandOptions, passageCodes } from './interviews-screen';
+
+const flowJson = jest.fn();
+const flowFetch = jest.fn();
+
+jest.mock('@/lib/flow-api', () => ({
+  flowJson: (...args: unknown[]) => flowJson(...args),
+  flowFetch: (...args: unknown[]) => flowFetch(...args),
+}));
+
+jest.mock('@/components/flow/add-interviews-dialog', () => ({
+  AddInterviewsDialog: ({ open }: { open: boolean }) =>
+    open ? <div data-testid="add-interviews-open">Add interviews</div> : null,
+}));
+
+jest.mock('next/link', () => ({
+  __esModule: true,
+  default: ({ children, href }: { children: React.ReactNode; href: string }) => (
+    <a href={href}>{children}</a>
+  ),
+}));
+
+jest.mock('@/components/ui/select', () => ({
+  ChoiceSelect: ({
+    value,
+    onValueChange,
+    options,
+    'aria-label': ariaLabel,
+  }: {
+    value: string;
+    onValueChange: (value: string) => void;
+    options: { value: string; label: string }[];
+    'aria-label'?: string;
+  }) => (
+    <select
+      aria-label={ariaLabel}
+      value={value}
+      onChange={event => onValueChange(event.target.value)}
+    >
+      {options.map(option => (
+        <option key={option.value || 'all'} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  ),
+}));
+
+describe('interviews helpers', () => {
+  it('lists the codes stored on a passage', () => {
+    expect(
+      passageCodes(
+        [
+          { passage_id: 'a', code: 'Price' },
+          { passage_id: 'b', code: 'Trust' },
+          { passage_id: 'a', code: '' },
+        ],
+        'a'
+      )
+    ).toEqual(['Price']);
+  });
+
+  it('builds Age band filter options', () => {
+    expect(interviewsAgeBandOptions(['18-34', '55+'])).toEqual([
+      { value: '', label: 'Age band' },
+      { value: '18-34', label: '18-34' },
+      { value: '55+', label: '55+' },
+    ]);
+  });
+});
+
+describe('InterviewsScreen Age band filter (TEN-301 C4)', () => {
+  beforeEach(() => {
+    flowJson.mockReset();
+    flowFetch.mockReset();
+  });
+
+  it('requests segment=Age band when the filter changes', async () => {
+    flowJson.mockImplementation(async (path: string) => {
+      if (String(path).includes('segment=')) {
+        return {
+          interviews: [
+            {
+              id: 'iv-young',
+              filename: 'young.txt',
+              passage_count: 2,
+              passages_index: [],
+              segments_summary: '18-34',
+            },
+          ],
+          themes: [],
+          count_label: '1 of 2 interviews',
+          segment_values: { 'Age band': ['18-34', '35-54'] },
+        };
+      }
+      return {
+        interviews: [
+          {
+            id: 'iv-young',
+            filename: 'young.txt',
+            passage_count: 2,
+            passages_index: [],
+            segments_summary: '18-34',
+          },
+          {
+            id: 'iv-mid',
+            filename: 'mid.txt',
+            passage_count: 1,
+            passages_index: [],
+            segments_summary: '35-54',
+          },
+        ],
+        themes: [],
+        count_label: '2 of 2 interviews',
+        segment_values: { 'Age band': ['18-34', '35-54'] },
+      };
+    });
+
+    render(<InterviewsScreen projectId="proj-1" />);
+
+    await waitFor(() => expect(screen.getByLabelText('Age band')).toBeInTheDocument());
+    expect(flowJson).toHaveBeenCalledWith('/api/projects/proj-1/interviews');
+    fireEvent.change(screen.getByLabelText('Age band'), { target: { value: '18-34' } });
+
+    await waitFor(() =>
+      expect(
+        flowJson.mock.calls.some(call =>
+          /\/api\/projects\/proj-1\/interviews\?.*segment=Age(\+|%20)band&value=18-34/.test(
+            String(call[0])
+          )
+        )
+      ).toBe(true)
+    );
+  });
+
+  it('shows How each file was read (TEN-301 C64 / L2)', async () => {
+    flowJson.mockResolvedValue({
+      interviews: [
+        {
+          id: 'iv-mr',
+          filename: 'UK05.docx',
+          passage_count: 2,
+          passages_index: [],
+          label_style: 'mr',
+          label_style_label: 'M: / R: labels',
+          read_status: '2 speakers · roles set',
+          read_status_tone: 'ok',
+        },
+        {
+          id: 'iv-group',
+          filename: 'Group2.docx',
+          passage_count: 4,
+          passages_index: [],
+          label_style: 'no_speaker_ids',
+          label_style_label: 'No speaker IDs for participants',
+          read_status: 'counted as 1 voice · counts unreliable',
+          read_status_tone: 'warn',
+          counts_unreliable: true,
+        },
+      ],
+      themes: [],
+      count_label: '2 of 2 interviews',
+      segment_values: { 'Age band': [] },
+    });
+
+    render(<InterviewsScreen projectId="proj-1" />);
+    expect(
+      await screen.findByRole('region', { name: 'How each file was read' })
+    ).toBeInTheDocument();
+    expect(screen.getByText('M: / R: labels')).toBeInTheDocument();
+    expect(screen.getByText('No speaker IDs for participants')).toBeInTheDocument();
+    expect(screen.getByText(/audio up to 5 GB/)).toBeInTheDocument();
+  });
+
+  it('opens Participants and segments (TEN-301 C31 / J3)', async () => {
+    flowJson.mockImplementation(async (path: string) => {
+      if (String(path).includes('interview-participants')) {
+        return {
+          summary: '2 speakers · 2 files · only confirmed speakers are analysed',
+          speaker_count: 2,
+          file_count: 2,
+          participants: [
+            {
+              person_id: 'p1',
+              name: 'Ava',
+              role: 'participant',
+              role_label: 'Participant',
+              confirmed: true,
+              confirmation_status: 'Confirmed',
+              files_label: 'P01',
+              voices: [{ interview_id: 'iv-young', speaker_id: 'v1' }],
+            },
+          ],
+        };
+      }
+      return {
+        interviews: [
+          {
+            id: 'iv-young',
+            filename: 'young.txt',
+            passage_count: 2,
+            passages_index: [],
+          },
+        ],
+        themes: [],
+        count_label: '1 of 1 interviews',
+        segment_values: { 'Age band': [] },
+      };
+    });
+
+    render(<InterviewsScreen projectId="proj-1" />);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Participants and segments' })).toBeInTheDocument()
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Participants and segments' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Participants and segments' })
+    ).toBeInTheDocument();
+    expect(await screen.findByText('Ava')).toBeInTheDocument();
+  });
+});
+
+describe('InterviewsScreen edge states (TEN-301 C96)', () => {
+  beforeEach(() => {
+    flowJson.mockReset();
+    flowFetch.mockReset();
+  });
+
+  it('shows the K1 empty Interviews tab when there are no interviews', async () => {
+    flowJson.mockResolvedValue({
+      interviews: [],
+      themes: [],
+      count_label: '0 of 0 interviews',
+      segment_values: { 'Age band': [] },
+      empty_edge: {
+        kind: 'empty_interviews',
+        eyebrow: 'Interviews tab · no interviews yet',
+        title: 'Add interviews to sit next to your survey',
+        body: 'Upload transcripts or recordings.',
+        cards: [
+          { id: 'upload', title: 'Upload', body: '.docx .txt', enabled: true },
+          { id: 'record', title: 'Record calls', body: 'Zoom', enabled: false },
+          { id: 'import', title: 'Import', body: 'Later', enabled: false },
+        ],
+        hint: 'No guide yet? Add one in Details so answers follow your questions',
+      },
+      edge_failures: [],
+    });
+
+    render(<InterviewsScreen projectId="proj-empty" />);
+    expect(await screen.findByTestId('interview-edge-empty')).toBeTruthy();
+    expect(screen.getByText(/sit next to your survey/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Upload/i }));
+    expect(await screen.findByTestId('add-interviews-open')).toBeTruthy();
+  });
+
+  it('shows the K1 no-survey-match failure from the interviews list', async () => {
+    flowJson.mockImplementation(async (path: string) => {
+      if (String(path).includes('/passages/')) {
+        return { passage: { passage_id: 'p1', speaker: 'Ava', text: 'Hi', start: '0:01' } };
+      }
+      return {
+        interviews: [
+          {
+            id: 'iv-1',
+            filename: 'solo.txt',
+            passage_count: 1,
+            passages_index: [{ passage_id: 'p1', speaker: 'Ava', start: '0:01' }],
+            speakers: [{ id: 'v1', name: 'Ava', role: 'participant' }],
+          },
+        ],
+        themes: [],
+        count_label: '1 of 1 interviews',
+        segment_values: { 'Age band': [] },
+        edge_failures: [
+          {
+            kind: 'no_survey_match',
+            tone: 'warn',
+            title: 'No survey respondents matched these 4 people',
+            body: 'No IDs or emails in the files. Link them by hand, or upload a sheet of name → respondent ID.',
+            unmatched_count: 4,
+            actions: [
+              { id: 'link_by_hand', label: 'Link by hand' },
+              { id: 'upload_sheet', label: 'Upload sheet' },
+              { id: 'leave_unlinked', label: 'Leave unlinked' },
+            ],
+          },
+        ],
+      };
+    });
+
+    render(<InterviewsScreen projectId="proj-unmatched" />);
+    expect(await screen.findByTestId('interview-edge-failures')).toBeTruthy();
+    expect(screen.getByText(/matched these 4 people/i)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Link by hand' })).toBeTruthy();
+  });
+});
+
+describe('InterviewsScreen Transcript tools (TEN-301 C85)', () => {
+  beforeEach(() => {
+    flowJson.mockReset();
+    flowFetch.mockReset();
+  });
+
+  it('opens the M4 Transcript tools panel from Interviews', async () => {
+    flowJson.mockImplementation(async (path: string) => {
+      if (String(path).includes('transcript-actions')) {
+        return {
+          file_label: 'young',
+          has_baseline: true,
+          reset_hint: 'undoes translation, speaker labels and annotations',
+          retranscribe_warning: null,
+          duplicate_merge_count: 0,
+          ambiguous_names: [],
+        };
+      }
+      if (String(path).includes('/passages/')) {
+        return { passage: { passage_id: 'p1', speaker: 'Ava', text: 'Hello', start: '0:01' } };
+      }
+      return {
+        interviews: [
+          {
+            id: 'iv-1',
+            filename: 'young.txt',
+            passage_count: 1,
+            passages_index: [{ passage_id: 'p1', speaker: 'Ava', start: '0:01' }],
+            speakers: [{ id: 'v1', name: 'Ava', role: 'participant' }],
+          },
+        ],
+        themes: [],
+        count_label: '1 of 1 interviews',
+        segment_values: { 'Age band': [] },
+      };
+    });
+
+    render(<InterviewsScreen projectId="proj-c85" />);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Transcript tools' })).toBeInTheDocument()
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Transcript tools' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Find and replace across transcripts' })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Transcript actions · young/)).toBeInTheDocument();
+  });
+});

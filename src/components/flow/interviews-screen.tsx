@@ -14,6 +14,18 @@ import { FrameVersionsPanel } from '@/components/flow/frame-versions-panel';
 import { InterviewGridsScreen } from '@/components/flow/interview-grids-screen';
 import { InterviewContentReportScreen } from '@/components/flow/interview-content-report-screen';
 import { InterviewExportDialog } from '@/components/flow/interview-export-dialog';
+import { ParticipantsSegmentsScreen } from '@/components/flow/participants-segments-screen';
+import { ImportFormatsPanel } from '@/components/flow/import-formats-panel';
+import { TranscriptToolsPanel } from '@/components/flow/transcript-tools-panel';
+import { AddInterviewsDialog } from '@/components/flow/add-interviews-dialog';
+import {
+  EmptyInterviewsState,
+  InterviewEdgeFailures,
+  parseInterviewUploadError,
+  unsupportedFileEdge,
+  type EmptyInterviewsEdge,
+  type InterviewEdgeFailure,
+} from '@/components/flow/interview-edge-states';
 import './interviews-coding-audit.css';
 
 type PassageIndex = {
@@ -34,7 +46,25 @@ export type InterviewRow = {
   passages_index?: PassageIndex[];
   codes?: InterviewCode[];
   updated_at?: string;
+  speakers?: Array<{
+    name?: string;
+    role?: string;
+    segments?: Record<string, string>;
+    survey_label?: string;
+  }>;
+  survey_summary?: string;
+  segments_summary?: string;
+  label_style?: string;
+  label_style_label?: string;
+  read_status?: string;
+  read_status_tone?: string;
+  counts_unreliable?: boolean;
+  media_kind?: string;
 };
+
+export function interviewsAgeBandOptions(values: string[]): { value: string; label: string }[] {
+  return [{ value: '', label: 'Age band' }, ...values.map(value => ({ value, label: value }))];
+}
 
 type Passage = PassageIndex & { text?: string };
 
@@ -64,6 +94,8 @@ export function InterviewsScreen({
   const [countLabel, setCountLabel] = useState('');
   const [query, setQuery] = useState('');
   const [theme, setTheme] = useState('');
+  const [ageBand, setAgeBand] = useState('');
+  const [ageBandOptions, setAgeBandOptions] = useState<string[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [passages, setPassages] = useState<Passage[] | null>(null);
   const [passageId, setPassageId] = useState('');
@@ -80,15 +112,31 @@ export function InterviewsScreen({
   const [uploading, setUploading] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [citing, setCiting] = useState(false);
+  const [view, setView] = useState<'interviews' | 'participants'>('interviews');
+  const [showTools, setShowTools] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [emptyEdge, setEmptyEdge] = useState<EmptyInterviewsEdge | null>(null);
+  const [edgeFailures, setEdgeFailures] = useState<InterviewEdgeFailure[]>([]);
+  const [localFailures, setLocalFailures] = useState<InterviewEdgeFailure[]>([]);
+  const [dismissedKinds, setDismissedKinds] = useState<Set<string>>(() => new Set());
 
-  const load = (nextTheme = theme) => {
-    const search = nextTheme ? `?theme=${encodeURIComponent(nextTheme)}` : '';
+  const load = (nextTheme = theme, nextAge = ageBand) => {
+    const params = new URLSearchParams();
+    if (nextTheme) params.set('theme', nextTheme);
+    if (nextAge) {
+      params.set('segment', 'Age band');
+      params.set('value', nextAge);
+    }
+    const search = params.toString() ? `?${params.toString()}` : '';
     void flowJson<{
       interviews?: InterviewRow[];
       themes?: string[];
       count_label?: string;
       interview_count?: number;
       y?: number;
+      segment_values?: { 'Age band'?: string[] };
+      edge_failures?: InterviewEdgeFailure[];
+      empty_edge?: EmptyInterviewsEdge;
     }>(`/api/projects/${projectId}/interviews${search}`)
       .then(page => {
         const interviews = page.interviews || [];
@@ -102,21 +150,27 @@ export function InterviewsScreen({
               ? page.interview_count
               : interviews.length
         );
+        setEdgeFailures(page.edge_failures || []);
+        setEmptyEdge(page.empty_edge || null);
+        const ages = page.segment_values?.['Age band'] || [];
+        if (ages.length) setAgeBandOptions(ages);
         setSelectedId(current =>
           interviews.some(row => row.id === current) ? current : interviews[0]?.id || ''
         );
       })
       .catch(err => {
         setRows([]);
+        setEdgeFailures([]);
+        setEmptyEdge(null);
         setError(err instanceof Error ? err.message : 'Could not load interviews');
       });
   };
 
   useEffect(() => {
-    load(theme);
-    // Reload when the theme filter changes. load closes over projectId.
+    load(theme, ageBand);
+    // Reload when theme or Age band filter changes. load closes over projectId.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, theme]);
+  }, [projectId, theme, ageBand]);
 
   const selected = (rows || []).find(row => row.id === selectedId);
 
@@ -176,10 +230,31 @@ export function InterviewsScreen({
       .finally(() => setCiting(false));
   };
 
+  const pushLocalFailure = (failure: InterviewEdgeFailure) => {
+    setLocalFailures(current => {
+      const without = current.filter(
+        row => !(row.kind === failure.kind && row.title === failure.title)
+      );
+      return [...without, failure];
+    });
+    setDismissedKinds(current => {
+      const next = new Set(current);
+      next.delete(failure.kind);
+      return next;
+    });
+  };
+
   const upload = (file: File) => {
     const name = file.name.toLowerCase();
-    if (!name.endsWith('.txt') && !name.endsWith('.vtt') && !name.endsWith('.docx')) {
-      setError('Upload a .txt, .vtt, or .docx transcript. Audio is coming soon.');
+    const transcript =
+      name.endsWith('.txt') ||
+      name.endsWith('.vtt') ||
+      name.endsWith('.srt') ||
+      name.endsWith('.docx');
+    const media = /\.(mp3|wav|m4a|aac|flac|ogg|mp4|mov|webm|mkv|avi|m4v)$/i.test(name);
+    if (!transcript && !media) {
+      pushLocalFailure(unsupportedFileEdge(file.name));
+      setError(null);
       return;
     }
     const body = new FormData();
@@ -188,7 +263,15 @@ export function InterviewsScreen({
     setError(null);
     void flowFetch(`/api/projects/${projectId}/interviews`, { method: 'POST', body })
       .then(async response => {
-        if (!response.ok) throw new Error(await response.text());
+        if (!response.ok) {
+          const text = await response.text();
+          const edge = parseInterviewUploadError(response.status, text, file.name);
+          if (edge) {
+            pushLocalFailure(edge);
+            return;
+          }
+          throw new Error(text || 'Upload failed');
+        }
         const bodyJson = (await response.json().catch(() => null)) as {
           y?: number;
           interview_count?: number;
@@ -205,6 +288,10 @@ export function InterviewsScreen({
       .finally(() => setUploading(false));
   };
 
+  const visibleFailures = [...edgeFailures, ...localFailures].filter(
+    failure => !dismissedKinds.has(failure.kind)
+  );
+
   const saveCode = () => {
     if (!selected || !active || !code.trim()) return;
     void flowJson(`/api/projects/${projectId}/interviews/${selected.id}/codes`, {
@@ -219,12 +306,54 @@ export function InterviewsScreen({
       .catch(err => setError(err instanceof Error ? err.message : 'The code did not save.'));
   };
 
+  if (view === 'participants') {
+    return (
+      <section className="interviews-page">
+        <ParticipantsSegmentsScreen
+          projectId={projectId}
+          interviewCount={(rows || []).length}
+          onBackToInterviews={() => setView('interviews')}
+        />
+      </section>
+    );
+  }
+
   if (rows === null) {
     return (
       <section className="interviews-page">
         <Skeleton className="h-full w-60" />
         <Skeleton className="h-full flex-1" />
         <Skeleton className="h-full w-80" />
+      </section>
+    );
+  }
+
+  if (!rows.length) {
+    return (
+      <section className="interviews-page interviews-page-empty">
+        <div className="interviews-edge-layout">
+          <EmptyInterviewsState edge={emptyEdge} onUpload={() => setAddOpen(true)} />
+          {visibleFailures.length ? (
+            <InterviewEdgeFailures
+              failures={visibleFailures}
+              onAction={(failure, actionId) => {
+                if (actionId === 'leave_unlinked') {
+                  setDismissedKinds(current => new Set(current).add(failure.kind));
+                  return;
+                }
+                if (actionId === 'link_by_hand' || actionId === 'upload_sheet') {
+                  setView('participants');
+                }
+              }}
+            />
+          ) : null}
+        </div>
+        <AddInterviewsDialog
+          projectId={projectId}
+          open={addOpen}
+          onOpenChange={setAddOpen}
+          onAdded={() => load()}
+        />
       </section>
     );
   }
@@ -257,6 +386,17 @@ export function InterviewsScreen({
           <span className="flow-muted">Depth interviews</span>
           <span className="flow-muted">{rows.length}</span>
         </div>
+        <Button className="interviews-chip" type="button" onClick={() => setView('participants')}>
+          Participants and segments
+        </Button>
+        <Button
+          className="interviews-chip"
+          type="button"
+          data-active={showTools}
+          onClick={() => setShowTools(current => !current)}
+        >
+          Transcript tools
+        </Button>
         {filtered.length ? (
           filtered.map((row, index) => (
             <Button
@@ -296,7 +436,7 @@ export function InterviewsScreen({
             onClick={() => fileInput.current?.click()}
           >
             <span>{uploading ? 'Uploading…' : '+ Add transcripts'}</span>
-            <span className="flow-muted">.docx .txt .vtt. Audio is coming soon.</span>
+            <span className="flow-muted">.docx .txt .vtt .srt · audio ≤5 GB · video ≤8 GB</span>
           </Button>
         ) : null}
         {canEdit ? (
@@ -304,7 +444,7 @@ export function InterviewsScreen({
             ref={fileInput}
             className="sources-file-input"
             type="file"
-            accept=".txt,.vtt,.docx"
+            accept=".txt,.vtt,.srt,.docx,.mp3,.wav,.m4a,.mp4,.mov,.webm"
             aria-label="Upload transcript"
             onChange={event => {
               const file = event.target.files?.[0];
@@ -332,6 +472,12 @@ export function InterviewsScreen({
             ]}
           />
         ) : null}
+        <ChoiceSelect
+          aria-label="Age band"
+          value={ageBand}
+          onValueChange={setAgeBand}
+          options={interviewsAgeBandOptions(ageBandOptions)}
+        />
       </aside>
       <div className="interviews-main">
         <div className="interviews-toolbar">
@@ -476,10 +622,34 @@ export function InterviewsScreen({
               </span>
               <p>Interview summaries are coming soon.</p>
             </div>
+            <ImportFormatsPanel rows={rows} />
+            {showTools ? (
+              <TranscriptToolsPanel
+                projectId={projectId}
+                interviewId={selected.id}
+                onChanged={() => load()}
+              />
+            ) : null}
           </div>
         ) : (
           <p className="flow-muted interviews-empty">Upload a transcript to read it here.</p>
         )}
+        {visibleFailures.length ? (
+          <div className="interviews-edge-inline">
+            <InterviewEdgeFailures
+              failures={visibleFailures}
+              onAction={(failure, actionId) => {
+                if (actionId === 'leave_unlinked') {
+                  setDismissedKinds(current => new Set(current).add(failure.kind));
+                  return;
+                }
+                if (actionId === 'link_by_hand' || actionId === 'upload_sheet') {
+                  setView('participants');
+                }
+              }}
+            />
+          </div>
+        ) : null}
         {mainView !== 'grids' && mainView !== 'content-report' ? (
           <div className="interviews-foot">
             <span data-testid="interview-grid-y">
@@ -599,6 +769,12 @@ export function InterviewsScreen({
         onOpenChange={setExportOpen}
         projectId={projectId}
         interviewCount={rows.length}
+      />
+      <AddInterviewsDialog
+        projectId={projectId}
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        onAdded={() => load()}
       />
     </section>
   );

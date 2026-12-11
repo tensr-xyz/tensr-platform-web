@@ -1,0 +1,82 @@
+.import-formats {
+  margin-top: 16px;
+  border: 1px solid var(--line, #e7e6e1);
+  border-radius: 10px;
+  background: #fff;
+  overflow: hidden;
+}
+
+.import-formats-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line, #e7e6e1);
+}
+
+.import-formats-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--ink, #1b1c1a);
+}
+
+.import-formats-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted, #6a6b66);
+  flex-shrink: 0;
+}
+
+.import-formats-table {
+  display: flex;
+  flex-direction: column;
+}
+
+.import-formats-row {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--line, #e7e6e1);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink, #1b1c1a);
+}
+
+.import-formats-row:last-child {
+  border-bottom: 0;
+}
+
+.import-formats-row[data-tone='warn'] {
+  background: #fbf6ef;
+}
+
+.import-formats-file {
+  width: 200px;
+  flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.import-formats-style {
+  width: 300px;
+  flex-shrink: 0;
+}
+
+.import-formats-status {
+  flex: 1;
+  min-width: 0;
+}
+
+.import-formats-status.ok {
+  color: var(--accent, #1e6b58);
+}
+
+.import-formats-status.warn {
+  color: var(--warn, #a15c12);
+}

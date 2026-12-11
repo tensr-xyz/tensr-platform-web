@@ -1,0 +1,410 @@
+/**
+ * TEN-301 C31/C32: Participants and segments (J3).
+ * C31: confirm, merge, fix names. C32: sheet upload, hand/chat segments, filter.
+ */
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  ParticipantsSegmentsScreen,
+  availableSegmentLabels,
+  participantRoleLabel,
+  participantStatusLabel,
+  segmentFilterChoices,
+  selectedChangeCount,
+} from './participants-segments-screen';
+
+const flowJson = jest.fn();
+
+jest.mock('@/lib/flow-api', () => ({
+  flowJson: (...args: unknown[]) => flowJson(...args),
+}));
+
+jest.mock('@/components/ui/select', () => ({
+  ChoiceSelect: ({
+    value,
+    onValueChange,
+    options,
+    'aria-label': ariaLabel,
+    disabled,
+  }: {
+    value: string;
+    onValueChange: (value: string) => void;
+    options: { value: string; label: string }[];
+    'aria-label'?: string;
+    disabled?: boolean;
+  }) => (
+    <select
+      aria-label={ariaLabel}
+      value={value}
+      disabled={disabled}
+      onChange={event => onValueChange(event.target.value)}
+    >
+      {options.map(option => (
+        <option key={option.value || 'all'} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  ),
+}));
+
+const page = {
+  summary: '5 speakers · 3 files · only confirmed speakers are analysed',
+  speaker_count: 5,
+  file_count: 3,
+  duplicate_merge_count: 2,
+  segment_values: {
+    Intent: ['High', 'Mid', 'Low'],
+    Age: ['18–34'],
+  },
+  participants: [
+    {
+      person_id: 'p1',
+      name: 'Priya',
+      role: 'participant',
+      role_label: 'Participant',
+      confirmed: true,
+      confirmation_status: 'Confirmed',
+      files_label: 'P07',
+      segments: { Age: '18–34', Intent: 'High' },
+      segment_chips: ['Age: 18–34', 'Intent: High'],
+      voices: [{ interview_id: 'i1', speaker_id: 'v1' }],
+    },
+    {
+      person_id: 'p2',
+      name: 'Speaker C',
+      role: 'unknown',
+      role_label: 'Unknown',
+      confirmed: false,
+      confirmation_status: 'Unconfirmed',
+      files_label: 'P14',
+      segments_label: 'Suggested: Marc (file name)',
+      name_suggestion: 'Marc',
+      voices: [{ interview_id: 'i2', speaker_id: 'v9' }],
+    },
+    {
+      person_id: 'p3',
+      name: 'Jess',
+      role: 'participant',
+      role_label: 'Participant',
+      confirmed: true,
+      confirmation_status: 'Confirmed',
+      files_label: 'P03',
+      segments: { Intent: 'Mid' },
+      segment_chips: ['Intent: Mid'],
+      merge_hint: 'Also "Jess" in G02 · merge?',
+      voices: [{ interview_id: 'i3', speaker_id: 'v2' }],
+    },
+  ],
+};
+
+describe('ParticipantsSegmentsScreen helpers', () => {
+  it('labels roles and confirmation for the grid', () => {
+    expect(participantRoleLabel({ person_id: 'x', role: 'interviewer' })).toBe('Researcher');
+    expect(participantRoleLabel({ person_id: 'x', role: 'unknown' })).toBe('Unknown');
+    expect(participantStatusLabel({ person_id: 'x', confirmed: false })).toBe('Unconfirmed');
+    expect(
+      selectedChangeCount([
+        { id: 'a', interview_id: 'i', speaker_id: 's', filename: 'a.txt', selected: true },
+        { id: 'b', interview_id: 'i', speaker_id: 's', filename: 'a.txt', selected: false },
+      ])
+    ).toBe(1);
+  });
+
+  it('builds segment filter choices from segment_values', () => {
+    expect(availableSegmentLabels(page.segment_values)).toEqual(['Intent', 'Age']);
+    expect(segmentFilterChoices(page.segment_values, 'Intent')).toEqual([
+      { value: '', label: 'Intent' },
+      { value: 'High', label: 'High' },
+      { value: 'Mid', label: 'Mid' },
+      { value: 'Low', label: 'Low' },
+    ]);
+  });
+});
+
+describe('ParticipantsSegmentsScreen', () => {
+  beforeEach(() => {
+    flowJson.mockReset();
+    flowJson.mockResolvedValue(page);
+  });
+
+  it('loads the participants grid with Unknown and Unconfirmed states', async () => {
+    render(<ParticipantsSegmentsScreen projectId="proj-1" interviewCount={3} />);
+    expect(await screen.findByText('Speaker C')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Participants and segments' })).toBeInTheDocument();
+    expect(screen.getByText(/only confirmed speakers are analysed/i)).toBeInTheDocument();
+    expect(screen.getByText('Unknown')).toBeInTheDocument();
+    expect(screen.getByText('Unconfirmed')).toBeInTheDocument();
+    expect(screen.getByText(/Suggested: Marc/)).toBeInTheDocument();
+    expect(screen.getByText(/Also "Jess" in G02/)).toBeInTheDocument();
+  });
+
+  it('previews fix-names instruction and applies only ticked changes', async () => {
+    const preview = {
+      preview_label: 'Preview · 3 files · nothing is written until you apply',
+      change_count: 3,
+      changes: [
+        {
+          id: 'c1',
+          interview_id: 'i1',
+          speaker_id: 'm',
+          filename: 'F01.txt',
+          from_name: 'Moderator',
+          to_name: 'Dana Frost',
+          to_role_label: 'Researcher',
+          selected: true,
+        },
+        {
+          id: 'c2',
+          interview_id: 'i2',
+          speaker_id: 'm',
+          filename: 'F02.txt',
+          from_name: 'Moderator',
+          to_name: 'Dana Frost',
+          to_role_label: 'Researcher',
+          selected: true,
+        },
+        {
+          id: 'c3',
+          interview_id: 'i3',
+          speaker_id: 'm',
+          filename: 'F03.txt',
+          from_name: 'Moderator',
+          to_name: 'Dana Frost',
+          to_role_label: 'Researcher',
+          selected: true,
+        },
+      ],
+    };
+    flowJson
+      .mockResolvedValueOnce(page)
+      .mockResolvedValueOnce(preview)
+      .mockResolvedValueOnce({ applied_count: 2 })
+      .mockResolvedValueOnce(page);
+
+    render(<ParticipantsSegmentsScreen projectId="proj-1" />);
+    await screen.findByRole('heading', { name: 'Participants and segments' });
+    fireEvent.click(screen.getByRole('button', { name: 'Fix names or roles' }));
+    expect(screen.getByLabelText('Fix names or roles')).toBeInTheDocument();
+
+    const instruction = screen.getByLabelText('Fix names instruction');
+    fireEvent.change(instruction, {
+      target: { value: 'The host is Dana Frost in every transcript' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }));
+
+    await waitFor(() =>
+      expect(flowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-1/interview-speakers/fix-preview',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ instruction: 'The host is Dana Frost in every transcript' }),
+        })
+      )
+    );
+
+    await screen.findByText('F01.txt');
+    // Untick the third change.
+    const boxes = screen.getAllByRole('checkbox');
+    // First three are row selects on the table... panel checkboxes come after load.
+    const panelBoxes = boxes.filter(
+      box => box.getAttribute('aria-checked') === 'true' && box.closest('.participants-fix-panel')
+    );
+    expect(panelBoxes.length).toBeGreaterThanOrEqual(3);
+    fireEvent.click(panelBoxes[2]!);
+
+    fireEvent.click(screen.getByRole('button', { name: /Apply 2 changes/i }));
+    await waitFor(() =>
+      expect(flowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-1/interview-speakers/fix-apply',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.stringContaining('"selected_ids":["c1","c2"]'),
+        })
+      )
+    );
+  });
+
+  it('bulk confirms selected speakers', async () => {
+    flowJson
+      .mockResolvedValueOnce(page)
+      .mockResolvedValueOnce({ ok: true, participants: page })
+      .mockResolvedValueOnce(page);
+    render(<ParticipantsSegmentsScreen projectId="proj-1" />);
+    await screen.findByText('Speaker C');
+    fireEvent.click(screen.getByLabelText('Select Speaker C'));
+    expect(screen.getByLabelText('Bulk speaker actions')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() =>
+      expect(flowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-1/interview-speakers/confirm',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            voices: [{ interview_id: 'i2', speaker_id: 'v9' }],
+            confirmed: true,
+          }),
+        })
+      )
+    );
+  });
+
+  it('merges two selected people', async () => {
+    flowJson
+      .mockResolvedValueOnce(page)
+      .mockResolvedValueOnce({ ok: true, person_id: 'p1', participants: page })
+      .mockResolvedValueOnce(page);
+    render(<ParticipantsSegmentsScreen projectId="proj-1" />);
+    await screen.findByText('Priya');
+    fireEvent.click(screen.getByLabelText('Select Priya'));
+    fireEvent.click(screen.getByLabelText('Select Jess'));
+    fireEvent.click(screen.getByRole('button', { name: 'Merge M' }));
+    await waitFor(() =>
+      expect(flowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-1/interview-speakers/merge',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ person_ids: ['p1', 'p3'] }),
+        })
+      )
+    );
+  });
+
+  it('uploads a 2-column sheet and filters the grid by the new segment (C32)', async () => {
+    const filteredPage = {
+      ...page,
+      segment_values: { Intent: ['High', 'Mid', 'Low'] },
+      participants: page.participants.filter(row => row.name === 'Priya'),
+    };
+    flowJson.mockImplementation((path: string, init?: RequestInit) => {
+      if (typeof path === 'string' && path.includes('segments-from-sheet')) {
+        return Promise.resolve({
+          updated_count: 2,
+          segment_labels: ['Intent'],
+          participants: {
+            ...page,
+            segment_values: { Intent: ['High', 'Mid', 'Low'] },
+          },
+        });
+      }
+      if (typeof path === 'string' && path.includes('segment=Intent&value=High')) {
+        return Promise.resolve(filteredPage);
+      }
+      return Promise.resolve(page);
+    });
+
+    render(<ParticipantsSegmentsScreen projectId="proj-1" />);
+    await screen.findByText('Priya');
+    fireEvent.click(screen.getByRole('button', { name: 'Segments from sheet' }));
+    expect(screen.getByLabelText('Segments from sheet')).toBeInTheDocument();
+
+    const fileInput = screen.getByLabelText('Segment sheet file');
+    const file = new File(['Name,Intent\nPriya,High\nJess,Mid\n'], 'intent.csv', {
+      type: 'text/csv',
+    });
+    fireEvent.change(fileInput, { target: { files: [file] } });
+
+    await waitFor(() =>
+      expect(flowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-1/interview-participants/segments-from-sheet',
+        expect.objectContaining({ method: 'POST', body: expect.any(FormData) })
+      )
+    );
+
+    fireEvent.change(screen.getByLabelText('Segment'), { target: { value: 'Intent' } });
+    await waitFor(() => expect(screen.getByLabelText('Intent')).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText('Intent'), { target: { value: 'High' } });
+
+    await waitFor(() =>
+      expect(flowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-1/interview-participants?segment=Intent&value=High'
+      )
+    );
+    expect(await screen.findByText('Priya')).toBeInTheDocument();
+    expect(screen.queryByText('Jess')).not.toBeInTheDocument();
+  });
+
+  it('adds segments by hand for selected people (C32)', async () => {
+    flowJson.mockImplementation((path: string) => {
+      if (typeof path === 'string' && path.endsWith('/segments')) {
+        return Promise.resolve({ updated_count: 1, participants: page });
+      }
+      return Promise.resolve(page);
+    });
+    render(<ParticipantsSegmentsScreen projectId="proj-1" />);
+    await screen.findByText('Priya');
+    fireEvent.click(screen.getByLabelText('Select Priya'));
+    fireEvent.click(screen.getByRole('button', { name: 'Segments S' }));
+    fireEvent.change(screen.getByLabelText('Hand segment label'), {
+      target: { value: 'Region' },
+    });
+    fireEvent.change(screen.getByLabelText('Hand segment value'), {
+      target: { value: 'North' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save segments' }));
+    await waitFor(() =>
+      expect(flowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-1/interview-participants/segments',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            updates: [{ person_id: 'p1', segments: { Region: 'North' } }],
+          }),
+        })
+      )
+    );
+  });
+
+  it('accepts AI-suggested segments from a chat answer (C32)', async () => {
+    flowJson.mockImplementation((path: string, init?: RequestInit) => {
+      if (typeof path === 'string' && path.includes('segments-from-chat')) {
+        const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
+        if (body.apply) {
+          return Promise.resolve({
+            updated_count: 2,
+            segment_labels: ['Cohort'],
+            participants: page,
+          });
+        }
+        return Promise.resolve({
+          suggestions: [
+            { match: 'Priya', segments: { Cohort: 'A' } },
+            { match: 'Jess', segments: { Cohort: 'B' } },
+          ],
+          preview_label: 'Preview · 2 suggested segment assignments',
+        });
+      }
+      return Promise.resolve(page);
+    });
+    render(<ParticipantsSegmentsScreen projectId="proj-1" />);
+    await screen.findByText('Priya');
+    fireEvent.click(screen.getByRole('button', { name: 'Accept segments from chat' }));
+    const panel = screen.getByLabelText('Accept segments from chat');
+    fireEvent.change(screen.getByLabelText('Chat answer with segment suggestions'), {
+      target: {
+        value: 'Set Cohort to A for Priya; set Cohort to B for Jess.',
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview suggestions' }));
+    await waitFor(() =>
+      expect(flowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-1/interview-participants/segments-from-chat',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.stringContaining('"apply":false'),
+        })
+      )
+    );
+    expect(await screen.findByText(/Cohort: A/)).toBeInTheDocument();
+    expect(panel).toHaveTextContent('Cohort: B');
+    fireEvent.click(screen.getByRole('button', { name: /Apply 2 suggestions/i }));
+    await waitFor(() =>
+      expect(flowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-1/interview-participants/segments-from-chat',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.stringContaining('"apply":true'),
+        })
+      )
+    );
+  });
+});

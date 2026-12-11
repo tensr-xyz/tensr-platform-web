@@ -77,6 +77,11 @@ import { ConnectSurveyDialog } from '@/components/flow/connect-survey-dialog';
 import { RefreshSurveyDialog } from '@/components/flow/refresh-survey-dialog';
 import { SavedConnectorLogins } from '@/components/flow/saved-connector-logins';
 import { TeamFilesPanel } from '@/components/flow/team-files-panel';
+import { AddInterviewsDialog } from '@/components/flow/add-interviews-dialog';
+import {
+  SourcesInterviewsConnectedCard,
+  SourcesInterviewsConnectTile,
+} from '@/components/flow/sources-interviews';
 import { connectorLabel } from '@/lib/survey-connectors';
 import { refreshLinkedDataset } from '@/lib/data-import';
 import { markTeamFile } from '@/lib/data-sources';
@@ -461,6 +466,8 @@ export function SourcesScreen({
   const [connectOpen, setConnectOpen] = useState(false);
   const [connectMode, setConnectMode] = useState<'platform' | 'request'>('platform');
   const [connectPlatform, setConnectPlatform] = useState('qualtrics');
+  const [interviewsOpen, setInterviewsOpen] = useState(false);
+  const [interviewCount, setInterviewCount] = useState(0);
   const [savedLoginsKey, setSavedLoginsKey] = useState(0);
   const [refreshing, setRefreshing] = useState<{
     id: string;
@@ -523,6 +530,21 @@ export function SourcesScreen({
       cancelled = true;
     };
   }, [activeId, proposal]);
+
+  useEffect(() => {
+    if (!projectId) return;
+    let cancelled = false;
+    void flowJson<{ interviews?: unknown[] }>(`/api/projects/${projectId}/interviews`)
+      .then(page => {
+        if (!cancelled) setInterviewCount((page.interviews || []).length);
+      })
+      .catch(() => {
+        if (!cancelled) setInterviewCount(0);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, interviewsOpen]);
 
   const openFile = (id: string, name = '', stay = false) => {
     setError(null);
@@ -1047,6 +1069,11 @@ export function SourcesScreen({
               Files you uploaded. Open one to analyse it; the agent and Tables use the file in use.
             </p>
           </div>
+          <SourcesInterviewsConnectedCard
+            projectId={projectId}
+            count={interviewCount}
+            onOpen={() => setInterviewsOpen(true)}
+          />
           {uploads.length || fusedNames.length ? (
             <div className="sources-datasets">
               {uploads.map(file =>
@@ -1373,6 +1400,7 @@ export function SourcesScreen({
               {connectorLabel(id)}
             </Button>
           ))}
+          <SourcesInterviewsConnectTile onOpen={() => setInterviewsOpen(true)} />
           <Button
             type="button"
             className="sources-soon-more"
@@ -1393,6 +1421,18 @@ export function SourcesScreen({
           onChanged={() => setSavedLoginsKey(key => key + 1)}
         />
       </div>
+
+      <AddInterviewsDialog
+        projectId={projectId}
+        open={interviewsOpen}
+        onOpenChange={setInterviewsOpen}
+        onAdded={() => {
+          void flowJson<{ interviews?: unknown[] }>(`/api/projects/${projectId}/interviews`)
+            .then(page => setInterviewCount((page.interviews || []).length))
+            .catch(() => undefined);
+          onChanged();
+        }}
+      />
 
       <ConnectSurveyDialog
         key={`${connectMode}:${connectPlatform}`}
