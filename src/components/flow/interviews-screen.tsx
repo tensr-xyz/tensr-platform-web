@@ -27,6 +27,11 @@ import {
   type InterviewEdgeFailure,
 } from '@/components/flow/interview-edge-states';
 import { ConceptScorecardHost } from '@/components/flow/concept-scorecard-host';
+import {
+  InterviewSummaryLead,
+  InterviewSummaryPanel,
+  type InterviewSummary,
+} from '@/components/flow/interview-summary-panel';
 import './interviews-coding-audit.css';
 import {
   LanguageToggle,
@@ -113,11 +118,13 @@ export function InterviewsScreen({
   projectId,
   datasetId,
   canEdit = true,
+  guideText: guideTextProp = '',
 }: {
   projectId: string;
   datasetId?: string | null;
   /** False for Can ask / viewers — they read with pseudonyms, never edit codes. */
   canEdit?: boolean;
+  guideText?: string;
 }) {
   const searchParams = useSearchParams();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -142,6 +149,8 @@ export function InterviewsScreen({
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [guideText, setGuideText] = useState(guideTextProp);
+  const [summary, setSummary] = useState<InterviewSummary | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [citing, setCiting] = useState(false);
   const [view, setView] = useState<'interviews' | 'participants'>('interviews');
@@ -262,7 +271,78 @@ export function InterviewsScreen({
       .catch(err => setError(err instanceof Error ? err.message : 'Privacy setting did not save.'));
   };
 
+  useEffect(() => {
+    setGuideText(guideTextProp);
+  }, [guideTextProp]);
+
+  useEffect(() => {
+    if (guideTextProp.trim()) return;
+    let cancelled = false;
+    void Promise.all([
+      flowJson<{ grids?: { id?: string; guide_text?: string }[] }>(
+        `/api/projects/${projectId}/interview-grids`
+      ).catch(() => ({ grids: [] as { id?: string; guide_text?: string }[] })),
+      flowJson<{ reports?: { id?: string }[] }>(
+        `/api/projects/${projectId}/interview-content-report`
+      ).catch(() => ({ reports: [] as { id?: string }[] })),
+    ]).then(async ([gridsPage, reportsPage]) => {
+      if (cancelled) return;
+      const gridId = gridsPage.grids?.[0]?.id;
+      if (gridId) {
+        const grid = await flowJson<{ grid?: { guide_text?: string }; view?: unknown }>(
+          `/api/projects/${projectId}/interview-grids/${gridId}`
+        ).catch(() => null);
+        const guide = grid?.grid?.guide_text || '';
+        if (guide && !cancelled) {
+          setGuideText(guide);
+          return;
+        }
+      }
+      const reportId = reportsPage.reports?.[0]?.id;
+      if (!reportId) return;
+      const report = await flowJson<{ view?: { guide_text?: string } }>(
+        `/api/projects/${projectId}/interview-content-report/${reportId}`
+      ).catch(() => null);
+      const guide = report?.view?.guide_text || '';
+      if (guide && !cancelled) setGuideText(guide);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, guideTextProp]);
+
   const selected = (rows || []).find(row => row.id === selectedId);
+
+  useEffect(() => {
+    if (!selectedId || !guideText.trim()) {
+      setSummary(null);
+      return;
+    }
+    let cancelled = false;
+    void flowJson<{ summary?: InterviewSummary }>(
+      `/api/projects/${projectId}/interviews/${selectedId}/summary`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          guide_text: guideText,
+          interviewer_names: ['Interviewer', 'Sarah', 'Moderator', 'Host'],
+          interview_label: (selected?.filename || selected?.display_label || 'Interview').replace(
+            /\.[^.]+$/,
+            ''
+          ),
+        }),
+      }
+    )
+      .then(page => {
+        if (!cancelled) setSummary(page.summary || null);
+      })
+      .catch(() => {
+        if (!cancelled) setSummary(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, selectedId, guideText, selected?.filename, selected?.display_label]);
 
   useEffect(() => {
     if (!selected) {
@@ -982,12 +1062,7 @@ export function InterviewsScreen({
                   );
                 })
               )}
-              <div className="interviews-summary" data-soon>
-                <span className="interviews-summary-label">
-                  <i /> Agent summary of this interview
-                </span>
-                <p>Interview summaries are coming soon.</p>
-              </div>
+              <InterviewSummaryLead lead={summary?.lead} />
               <ImportFormatsPanel rows={rows} />
               {showTools ? (
                 <TranscriptToolsPanel
@@ -1082,6 +1157,14 @@ export function InterviewsScreen({
           {sideMode === 'privacy' ? (
             <InterviewsPrivacyPanel privacy={privacy} onToggle={patchPrivacy} />
           ) : (
+            <InterviewSummaryPanel
+              summary={summary}
+              guideText={guideText}
+              onGuideTextChange={setGuideText}
+              onJumpToPassages={ids => {
+                if (ids[0]) setPassageId(ids[0]);
+              }}
+              codesPanel={
             <>
               <div className="interviews-side-body">
                 {active ? (
@@ -1171,6 +1254,8 @@ export function InterviewsScreen({
                 )}
               </div>
             </>
+              }
+            />
           )}
         </SidePanel>
       )}
