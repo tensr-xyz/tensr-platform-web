@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { describeUploadProgress, limitTitle, splitLimitMessage } from '@/lib/upload-progress';
+import './upload-progress-card.css';
 
 /** Where a file is while it goes up: sending, carried on after a drop, or being read. */
 export function UploadProgressCard({
@@ -11,14 +12,18 @@ export function UploadProgressCard({
   size,
   pct,
   resumedFraction,
+  stalled,
+  onRetry,
 }: {
   fileName: string;
   mark: string;
   size: number;
   pct: number;
   resumedFraction?: number;
+  stalled?: boolean;
+  onRetry?: () => void;
 }) {
-  const view = describeUploadProgress({ size, pct, resumedFraction });
+  const view = describeUploadProgress({ size, pct, resumedFraction, stalled });
   return (
     <section
       className="upload-card"
@@ -35,6 +40,13 @@ export function UploadProgressCard({
         <span className="upload-card-percent">
           {view.percent === null ? 'Preparing…' : `${view.percent}%`}
         </span>
+        {view.phase === 'stalled' && onRetry ? (
+          <span className="upload-card-actions">
+            <Button className="flow-btn primary" type="button" onClick={onRetry}>
+              Retry
+            </Button>
+          </span>
+        ) : null}
       </div>
       <div
         className="upload-card-bar"

@@ -32,6 +32,27 @@ describe('UploadProgressCard', () => {
     render(<UploadProgressCard fileName="w.sav" mark="SAV" size={900 * MB} pct={94} />);
     expect(screen.getByText('Preparing…')).toBeTruthy();
   });
+
+  it.each([
+    ['panel.zsav', 43 * MB],
+    ['wave.csv', 12 * MB],
+    ['big.sav', 200 * MB],
+  ])('shows Retry when %s is stalled', (name, size) => {
+    const onRetry = jest.fn();
+    render(
+      <UploadProgressCard
+        fileName={name}
+        mark="SAV"
+        size={size}
+        pct={18}
+        stalled
+        onRetry={onRetry}
+      />
+    );
+    expect(screen.getByText('Connection lost, retrying…')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalled();
+  });
 });
 
 describe('UploadLimitCard', () => {

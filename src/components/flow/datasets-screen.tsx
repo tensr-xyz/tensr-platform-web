@@ -204,6 +204,8 @@ export function DatasetsScreen({
     size: number;
     pct: number;
     resumedFraction?: number;
+    stalled?: boolean;
+    onRetry?: () => void;
   } | null>(null);
   const [overLimit, setOverLimit] = useState<{ name: string; message: string } | null>(null);
   const [error, setError] = useState('');
@@ -370,8 +372,10 @@ export function DatasetsScreen({
       setProgress(prev => ({
         name: file.name,
         size: file.size,
-        pct: Math.max(prev?.pct ?? 0, pct),
+        pct: info?.stalled ? (prev?.pct ?? pct) : Math.max(prev?.pct ?? 0, pct),
         resumedFraction: info?.resumedFraction ?? prev?.resumedFraction,
+        stalled: info?.stalled,
+        onRetry: info?.onRetry,
       }))
     )
       .then(result => {
@@ -568,6 +572,8 @@ export function DatasetsScreen({
           size={progress.size}
           pct={progress.pct}
           resumedFraction={progress.resumedFraction}
+          stalled={progress.stalled}
+          onRetry={progress.onRetry}
         />
       ) : null}
       {overLimit ? (

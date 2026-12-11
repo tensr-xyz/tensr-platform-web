@@ -239,6 +239,10 @@ export async function resumeMultipartPlan(
 export type UploadProgressInfo = {
   /** Share of the file storage already held when a dropped upload was picked up, 0-1. */
   resumedFraction?: number;
+  /** True while no bytes have moved and we are waiting for online / Retry. */
+  stalled?: boolean;
+  /** Call to resume after a stall without waiting for the online event. */
+  onRetry?: () => void;
 };
 
 type UploadEntitlements = { max_upload_bytes?: number; plan_code?: string } | null;
@@ -354,10 +358,18 @@ export async function uploadDatasetFile(
       const plan = presign as MultipartPlan;
       rememberMultipart(file, scope, plan);
       const heldBytes = (plan.uploaded || []).reduce((sum, part) => sum + part.size, 0);
-      const info: UploadProgressInfo =
-        heldBytes > 0 && file.size > 0
-          ? { resumedFraction: Math.min(1, heldBytes / file.size) }
-          : {};
+      const resumedFraction =
+        heldBytes > 0 && file.size > 0 ? Math.min(1, heldBytes / file.size) : undefined;
+      let retryTrigger: (() => void) | null = null;
+      const emit = (fraction: number, stalled: boolean) => {
+        const info: UploadProgressInfo = {
+          ...(resumedFraction != null ? { resumedFraction } : {}),
+          stalled,
+          onRetry: () => retryTrigger?.(),
+        };
+        onProgress?.(5 + Math.round(fraction * 85), info);
+      };
+      let lastFraction = heldBytes > 0 && file.size > 0 ? heldBytes / file.size : 0;
       await uploadParts({
         file,
         plan,
@@ -367,7 +379,28 @@ export async function uploadDatasetFile(
           if (!next) throw new Error('The upload is no longer available.');
           return next;
         },
-        onProgress: fraction => onProgress?.(5 + Math.round(fraction * 85), info),
+        onProgress: fraction => {
+          lastFraction = fraction;
+          emit(fraction, false);
+        },
+        onStall: stalled => emit(lastFraction, stalled),
+        waitForReconnect: () =>
+          new Promise<void>(resolve => {
+            let done = false;
+            const finish = () => {
+              if (done) return;
+              done = true;
+              retryTrigger = null;
+              if (typeof window !== 'undefined') {
+                window.removeEventListener('online', finish);
+              }
+              resolve();
+            };
+            retryTrigger = finish;
+            if (typeof window !== 'undefined') {
+              window.addEventListener('online', finish);
+            }
+          }),
       });
     } else {
       await new Promise<void>((resolve, reject) => {

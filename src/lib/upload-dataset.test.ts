@@ -211,14 +211,15 @@ describe('uploadDatasetFile in parts', () => {
       text: async () => JSON.stringify(body),
     }) as unknown as Response;
 
+  const PART = 8 * MB;
   const partPlan = (count: number, held: number[] = []) => ({
     mode: 's3_multipart',
     dataset_id: 'd9',
     s3_key: 'incoming/d9/wave.sav',
     upload_id: 'u9',
-    part_size: 64 * MB,
+    part_size: PART,
     part_count: count,
-    uploaded: held.map(n => ({ part_number: n, size: 64 * MB })),
+    uploaded: held.map(n => ({ part_number: n, size: PART })),
     parts: Array.from({ length: count }, (_, i) => i + 1)
       .filter(n => !held.includes(n))
       .map(n => ({ part_number: n, url: `https://s3/p${n}` })),
@@ -230,9 +231,10 @@ describe('uploadDatasetFile in parts', () => {
   });
 
   it.each([
-    ['wave.sav', 130 * MB, 3],
-    ['big wave.csv', 700 * MB, 11],
-    ['x.zsav', 2048 * MB, 32],
+    ['stress.zsav', 43 * MB, 6],
+    ['wave.sav', 130 * MB, 17],
+    ['big wave.csv', 700 * MB, 88],
+    ['x.zsav', 2048 * MB, 256],
   ])(
     'declares the size, sends %s in parts, and joins them on finish',
     async (name, size, count) => {
@@ -270,7 +272,7 @@ describe('uploadDatasetFile in parts', () => {
       '/multipart/resume': () => json(partPlan(4, attempt === 0 ? [] : [1, 2, 3])),
       '/complete-upload': () => json({ dataset_id: 'd9' }),
     });
-    const file = bigFile('wave.sav', 4 * 64 * MB);
+    const file = bigFile('wave.sav', 4 * PART);
     const failing = async (url: string, body: Blob, onProgress: (n: number) => void) => {
       if (!url.endsWith('p4')) {
         onProgress(body.size);
@@ -430,7 +432,7 @@ describe('uploadDatasetFile in parts', () => {
       });
       const infos: (number | undefined)[] = [];
       await uploadDatasetFile(
-        bigFile('wave.sav', count * 64 * MB),
+        bigFile('wave.sav', count * PART),
         'tok',
         'personal',
         (_pct, info) => infos.push(info?.resumedFraction),

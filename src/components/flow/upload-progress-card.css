@@ -1,0 +1,9 @@
+/* Stall / Retry state for the upload card (TEN-270 C2). Base card styles live in flow.css. */
+
+.upload-card[data-phase='stalled'] {
+  border-color: var(--color-warn);
+}
+
+.upload-card[data-phase='stalled'] .upload-card-note {
+  color: var(--color-warn);
+}

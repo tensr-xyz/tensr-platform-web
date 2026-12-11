@@ -44,7 +44,22 @@ describe('describeUploadProgress', () => {
     expect(describeUploadProgress({ size: 700 * MB, pct: 20 }).note).toMatch(
       /choose the same file again/
     );
+    expect(describeUploadProgress({ size: 43 * MB, pct: 20 }).note).toMatch(
+      /choose the same file again/
+    );
+    expect(describeUploadProgress({ size: 8 * MB, pct: 20 }).note).toMatch(/in parts/);
     expect(describeUploadProgress({ size: 6 * MB, pct: 20 }).note).not.toMatch(/same file again/);
+  });
+
+  it.each([
+    [43 * MB, 18],
+    [12 * MB, 40],
+    [900 * MB, 55],
+  ])('a stalled %d-byte upload says connection lost at pct %d', (size, pct) => {
+    const view = describeUploadProgress({ size, pct, stalled: true });
+    expect(view.phase).toBe('stalled');
+    expect(view.note).toBe('Connection lost, retrying…');
+    expect(view.percent).not.toBeNull();
   });
 
   it.each([
@@ -74,6 +89,7 @@ describe('describeUploadProgress', () => {
 
   it('warns a large file takes a few minutes to read, and a small one does not', () => {
     expect(describeUploadProgress({ size: 900 * MB, pct: 93 }).note).toMatch(/few minutes/);
+    expect(describeUploadProgress({ size: 43 * MB, pct: 93 }).note).toMatch(/few minutes/);
     expect(describeUploadProgress({ size: 5 * MB, pct: 93 }).note).not.toMatch(/few minutes/);
   });
 

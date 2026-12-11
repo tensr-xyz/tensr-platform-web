@@ -5,7 +5,7 @@
  * sent, 92 once they are all in, then 92-99 while the file is read, 100 done.
  */
 
-export type UploadPhase = 'sending' | 'resumed' | 'preparing';
+export type UploadPhase = 'sending' | 'resumed' | 'stalled' | 'preparing';
 
 export type UploadProgressView = {
   phase: UploadPhase;
@@ -40,9 +40,12 @@ export function sentFraction(pct: number): number {
   return Math.min(1, Math.max(0, (pct - SEND_START) / SEND_SPAN));
 }
 
+/** Files at or above the multipart floor go up in parts (matches server MULTIPART_MIN_BYTES). */
+export const MULTIPART_UPLOAD_BYTES = 8 * 1024 * 1024;
+
 /** Big files go up in parts; below this the bar alone is enough. */
 export function isLargeUpload(size: number): boolean {
-  return size >= 100 * 1024 * 1024;
+  return size >= MULTIPART_UPLOAD_BYTES;
 }
 
 export function describeUploadProgress(input: {
@@ -50,6 +53,8 @@ export function describeUploadProgress(input: {
   pct: number;
   /** Share of the file storage already held when this upload started, 0-1. */
   resumedFraction?: number;
+  /** No bytes moved; waiting for online or Retry. */
+  stalled?: boolean;
 }): UploadProgressView {
   const { size, pct } = input;
   const resumed = Math.min(1, Math.max(0, input.resumedFraction ?? 0));
@@ -69,6 +74,15 @@ export function describeUploadProgress(input: {
   const fraction = sentFraction(pct);
   const percent = Math.round(fraction * 100);
   const sizeLine = size > 0 ? `${formatBytes(fraction * size)} of ${formatBytes(size)}` : '';
+  if (input.stalled) {
+    return {
+      phase: 'stalled',
+      percent,
+      bar: percent,
+      note: 'Connection lost, retrying…',
+      sizeLine,
+    };
+  }
   if (resumed > 0) {
     return {
       phase: 'resumed',
