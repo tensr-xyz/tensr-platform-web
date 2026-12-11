@@ -154,6 +154,7 @@ import {
   type ReportDocument,
   type ReportFrame,
   type ReportObject,
+  type ReportPage,
   type ReportShapeType,
   type TextAlign,
   type TextBinding,
@@ -2104,6 +2105,9 @@ export function ReportEditor({
   const dirtyRef = useRef(false);
   const editSeq = useRef(0);
   const flushSave = useRef<(() => void) | null>(null);
+  /** One PUT at a time; a later edit queues another send of documentRef (TEN-144 C12). */
+  const saveInFlight = useRef(false);
+  const saveAgain = useRef(false);
   /** Own PUT just settled the cache; boot must not rematerialize and re-run live-text effects. */
   const skipBootFromOwnSave = useRef(false);
   /** Local undo of canvas / inspector edits (Cmd+Z). Version history remains separate. */
@@ -2122,42 +2126,63 @@ export function ReportEditor({
     [page, selectedId]
   );
 
-  const persist = useCallback(
-    (next: ReportDocument) => {
-      if (!datasetId) return;
-      if (saveTimer.current) clearTimeout(saveTimer.current);
+  /** Latest page for inserts — never the render closure, so rapid Adds accumulate. */
+  const latestPage = useCallback((): ReportPage | null => {
+    const doc = documentRef.current;
+    return doc.pages.find(item => item.id === pageId) || doc.pages[0] || null;
+  }, [pageId]);
+
+  const persist = useCallback(() => {
+    if (!datasetId) return;
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    const key = projectQueryKeys.reportDocument(datasetId);
+    void queryClient.cancelQueries({ queryKey: key });
+
+    const sendLatest = () => {
+      flushSave.current = null;
+      if (saveInFlight.current) {
+        // A PUT is already on the wire. Send documentRef again when it finishes —
+        // never start a second PUT that could finish out of order and wipe edits.
+        saveAgain.current = true;
+        return;
+      }
+      saveAgain.current = false;
       const seq = editSeq.current;
-      const key = projectQueryKeys.reportDocument(datasetId);
+      const snapshot = documentRef.current;
+      const payload = { document: reportDocumentForApi(snapshot), has_document: true };
+      saveInFlight.current = true;
       void queryClient.cancelQueries({ queryKey: key });
-      const send = () => {
-        flushSave.current = null;
-        const payload = { document: reportDocumentForApi(next), has_document: true };
-        // A read that started before this edit would come back with the old copy.
-        void queryClient.cancelQueries({ queryKey: key });
-        void flowJson(`/datasets/${datasetId}/report/document`, {
-          method: 'PUT',
-          body: JSON.stringify({ document: payload.document }),
-        })
-          .then(() => {
-            // Only the newest save may settle the cache; an older one is already out of date.
-            if (seq !== editSeq.current) return;
+      void flowJson(`/datasets/${datasetId}/report/document`, {
+        method: 'PUT',
+        body: JSON.stringify({ document: payload.document }),
+      })
+        .then(() => {
+          if (seq === editSeq.current) {
             dirtyRef.current = false;
             // The editor already holds this document. Rematerializing from the cache
             // re-runs live-text / auto-base-line effects and stalls the suite under load.
             skipBootFromOwnSave.current = true;
             queryClient.setQueryData(key, payload);
             setSaveNote('Saved');
-          })
-          .catch(() => setSaveNote('Could not save'));
-      };
-      flushSave.current = send;
-      saveTimer.current = setTimeout(() => {
-        saveTimer.current = null;
-        send();
-      }, 400);
-    },
-    [datasetId, queryClient]
-  );
+          }
+        })
+        .catch(() => setSaveNote('Could not save'))
+        .finally(() => {
+          saveInFlight.current = false;
+          // Only re-send when a newer edit landed (or was queued). A failed PUT with
+          // no newer edit stays dirty for the next user action — never tight-loop.
+          const newer = saveAgain.current || editSeq.current !== seq;
+          saveAgain.current = false;
+          if (newer) sendLatest();
+        });
+    };
+
+    flushSave.current = sendLatest;
+    saveTimer.current = setTimeout(() => {
+      saveTimer.current = null;
+      sendLatest();
+    }, 400);
+  }, [datasetId, queryClient]);
 
   const commit = useCallback(
     (next: ReportDocument, options?: { recordHistory?: boolean }) => {
@@ -2167,6 +2192,8 @@ export function ReportEditor({
         if (undoStack.current.length > 40) undoStack.current.shift();
         redoStack.current = [];
       }
+      // Sync before setState so a second Add in the same tick sees this document.
+      documentRef.current = ensured;
       setDocument(ensured);
       if (!ensured.pages.some(item => item.id === pageId)) {
         setPageId(ensured.pages[0]?.id || '');
@@ -2178,7 +2205,7 @@ export function ReportEditor({
         skipSave.current = false;
         editSeq.current += 1;
         dirtyRef.current = true;
-        persist(ensured);
+        persist();
       }
     },
     [pageId, persist, setSelectedId]
@@ -2189,11 +2216,12 @@ export function ReportEditor({
     if (!previous) return;
     redoStack.current.push(documentRef.current);
     const ensured = ensurePages(normalizeReportDocument(previous));
+    documentRef.current = ensured;
     setDocument(ensured);
     skipSave.current = false;
     editSeq.current += 1;
     dirtyRef.current = true;
-    persist(ensured);
+    persist();
   }, [persist]);
 
   const redoEdit = useCallback(() => {
@@ -2201,11 +2229,12 @@ export function ReportEditor({
     if (!next) return;
     undoStack.current.push(documentRef.current);
     const ensured = ensurePages(normalizeReportDocument(next));
+    documentRef.current = ensured;
     setDocument(ensured);
     skipSave.current = false;
     editSeq.current += 1;
     dirtyRef.current = true;
-    persist(ensured);
+    persist();
   }, [persist]);
 
   useEffect(() => {
@@ -2664,30 +2693,32 @@ export function ReportEditor({
   }, [pageMenu]);
 
   const addText = () => {
-    if (!page) return;
-    const before = new Set(page.objects.map(obj => obj.id));
-    const next = insertTextBox(document, page.id, {
+    const host = latestPage();
+    if (!host) return;
+    const before = new Set(host.objects.map(obj => obj.id));
+    const next = insertTextBox(documentRef.current, host.id, {
       text: 'New text',
-      frame: nextFreeTextFrame(page),
+      frame: nextFreeTextFrame(host),
       textStyle: STYLE_PRESETS[0]?.style,
     });
     const created = next.pages
-      .find(item => item.id === page.id)
+      .find(item => item.id === host.id)
       ?.objects.find(obj => !before.has(obj.id));
     commit(next);
     if (created) setSelectedId(created.id);
   };
 
   const addTable = () => {
-    if (!page) return;
+    const host = latestPage();
+    if (!host) return;
     const size = { w: 0.84, h: 0.52 };
-    const before = new Set(page.objects.map(obj => obj.id));
-    const next = insertTable(document, page.id, {
-      frame: nextFreeFrame(page, size, { x: 0.08, y: 0.28 }),
+    const before = new Set(host.objects.map(obj => obj.id));
+    const next = insertTable(documentRef.current, host.id, {
+      frame: nextFreeFrame(host, size, { x: 0.08, y: 0.28 }),
       tableStyle: { preset: 'default' },
     });
     const created = next.pages
-      .find(item => item.id === page.id)
+      .find(item => item.id === host.id)
       ?.objects.find(obj => !before.has(obj.id));
     commit(next);
     if (created) {
@@ -2698,26 +2729,28 @@ export function ReportEditor({
   };
 
   const addChart = (chartType: string | null = 'pyramid') => {
-    if (!page) return;
+    const host = latestPage();
+    if (!host) return;
     selectCreated(
-      insertChart(document, page.id, {
+      insertChart(documentRef.current, host.id, {
         chartType,
-        frame: nextFreeFrame(page, { w: 0.72, h: 0.52 }, { x: 0.14, y: 0.24 }),
+        frame: nextFreeFrame(host, { w: 0.72, h: 0.52 }, { x: 0.14, y: 0.24 }),
       })
     );
   };
 
   /** Add a saved table to the page, centred on a drop point when there is one. */
   const addSavedTable = (specId: string, point?: { x: number; y: number }) => {
-    if (!page || !specId) return;
+    const host = latestPage();
+    if (!host || !specId) return;
     const size = { w: 0.84, h: 0.52 };
-    const before = new Set(page.objects.map(obj => obj.id));
-    const next = insertTable(document, page.id, {
+    const before = new Set(host.objects.map(obj => obj.id));
+    const next = insertTable(documentRef.current, host.id, {
       tableSpecId: specId,
-      frame: point ? frameAtDrop(point, size) : nextFreeFrame(page, size, { x: 0.08, y: 0.28 }),
+      frame: point ? frameAtDrop(point, size) : nextFreeFrame(host, size, { x: 0.08, y: 0.28 }),
       tableStyle: { preset: 'default' },
     });
-    const pageAfter = next.pages.find(item => item.id === page.id);
+    const pageAfter = next.pages.find(item => item.id === host.id);
     // Filling an empty layout slot reuses that object's id — still select it so
     // the preview and inspector follow the linked table, not a previous selection.
     const created =
@@ -2740,16 +2773,17 @@ export function ReportEditor({
     pin: { id: string; runId: string },
     point?: { x: number; y: number }
   ) => {
-    if (!page || !pin.runId) return;
+    const host = latestPage();
+    if (!host || !pin.runId) return;
     const size = { w: 0.84, h: 0.52 };
-    const before = new Set(page.objects.map(obj => obj.id));
-    const next = insertTable(document, page.id, {
+    const before = new Set(host.objects.map(obj => obj.id));
+    const next = insertTable(documentRef.current, host.id, {
       runId: pin.runId,
       pinId: pin.id,
-      frame: point ? frameAtDrop(point, size) : nextFreeFrame(page, size, { x: 0.08, y: 0.28 }),
+      frame: point ? frameAtDrop(point, size) : nextFreeFrame(host, size, { x: 0.08, y: 0.28 }),
       tableStyle: { preset: 'default' },
     });
-    const pageAfter = next.pages.find(item => item.id === page.id);
+    const pageAfter = next.pages.find(item => item.id === host.id);
     const created =
       pageAfter?.objects.find(obj => !before.has(obj.id)) ||
       pageAfter?.objects.find(
@@ -2764,7 +2798,6 @@ export function ReportEditor({
       setSelectedRowIds([]);
     }
   };
-
   const draggedSpecId = (event: ReactDragEvent<HTMLElement>): string =>
     event.dataTransfer?.getData(SAVED_TABLE_DRAG_TYPE) ||
     (draggingTray?.kind === 'saved_table' ? draggingTray.id : '') ||
@@ -2804,9 +2837,10 @@ export function ReportEditor({
   };
 
   const selectCreatedOnPage = (next: ReportDocument, before: Set<string>) => {
-    if (!page) return;
+    const host = latestPage();
+    if (!host) return;
     const created = next.pages
-      .find(item => item.id === page.id)
+      .find(item => item.id === host.id)
       ?.objects.find(obj => !before.has(obj.id));
     commit(next);
     if (created) setSelectedId(created.id);
@@ -3547,10 +3581,11 @@ export function ReportEditor({
   };
 
   const selectCreated = (next: ReportDocument) => {
-    const before = new Set((page?.objects || []).map(obj => obj.id));
+    const host = latestPage();
+    const before = new Set((host?.objects || []).map(obj => obj.id));
     const created =
       next.pages
-        .find(item => item.id === page?.id)
+        .find(item => item.id === host?.id)
         ?.objects.filter(obj => !before.has(obj.id))
         .map(obj => obj.id) || [];
     commit(next);
@@ -3558,7 +3593,8 @@ export function ReportEditor({
   };
 
   const addShape = (shapeType: ReportShapeType) => {
-    if (!page) return;
+    const host = latestPage();
+    if (!host) return;
     const lineLike = shapeType === 'line' || shapeType === 'arrow';
     const size = lineLike
       ? { w: 0.3, h: 0.06 }
@@ -3571,25 +3607,26 @@ export function ReportEditor({
         ? { x: 0.3, y: 0.3 }
         : { x: 0.35, y: 0.35 };
     selectCreated(
-      insertShape(document, page.id, {
+      insertShape(documentRef.current, host.id, {
         shapeType,
-        frame: nextFreeFrame(page, size, preferred),
+        frame: nextFreeFrame(host, size, preferred),
         text: shapeType === 'callout' ? 'Add a note' : '',
       })
     );
   };
 
   const addImageFromAddress = () => {
-    if (!page) return;
+    const host = latestPage();
+    if (!host) return;
     const url = normalizeImageAddress(imageDraft);
     if (!url) {
       setImageError('Enter a web address that starts with https://');
       return;
     }
     selectCreated(
-      insertImage(document, page.id, {
+      insertImage(documentRef.current, host.id, {
         imageUrl: url,
-        frame: nextFreeFrame(page, { w: 0.5, h: 0.4 }, { x: 0.25, y: 0.25 }),
+        frame: nextFreeFrame(host, { w: 0.5, h: 0.4 }, { x: 0.25, y: 0.25 }),
       })
     );
     setImageDraft('');
@@ -3598,7 +3635,8 @@ export function ReportEditor({
   };
 
   const addImageFromFile = async (file: File) => {
-    if (!page) return;
+    const host = latestPage();
+    if (!host) return;
     if (!isAcceptedImageType(file.type)) {
       setImageError('Choose a PNG, JPEG, GIF or WebP picture.');
       return;
@@ -3616,15 +3654,14 @@ export function ReportEditor({
     }
     const pictured = frameForPicture(stored.width, stored.height);
     selectCreated(
-      insertImage(document, page.id, {
+      insertImage(documentRef.current, host.id, {
         imageUrl: stored.dataUrl,
-        frame: nextFreeFrame(page, { w: pictured.w, h: pictured.h }, pictured),
+        frame: nextFreeFrame(host, { w: pictured.w, h: pictured.h }, pictured),
       })
     );
     setImageDraft('');
     setImageOpen(false);
   };
-
   const runAction = (id: LayoutActionId) => {
     if (!page) return;
     const ids = activeIds;

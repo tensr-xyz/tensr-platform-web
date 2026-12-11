@@ -1611,6 +1611,68 @@ describe('ReportEditor formatting', () => {
       expect(new Set(origins).size).toBe(3);
     });
 
+    it('three rapid Adds on a blank page keep distinct origins and all three tables', async () => {
+      const blankDoc = {
+        ok: true,
+        has_document: true,
+        document: {
+          pages: [{ id: 'blank-1', title: 'Blank', layout_id: 'blank', objects: [] }],
+          default_labels: { net: 'NET', total: 'Total' },
+        },
+      };
+      const putBodies: string[] = [];
+      mockedFlowJson.mockImplementation((async (
+        path: string,
+        init?: { method?: string; body?: string }
+      ) => {
+        if (/\/datasets\/[^/]+\/tables(\?.*)?$/.test(String(path))) {
+          return {
+            ok: true,
+            specs: [
+              { spec_id: 'spec-t3', label: 'Gender split', number: 3 },
+              { spec_id: 'spec-t5', label: 'Age band', number: 5 },
+              { spec_id: 'spec-t7', label: 'Region', number: 7 },
+            ],
+          };
+        }
+        if (String(path).includes('/report/document') && init?.method === 'PUT') {
+          putBodies.push(String(init.body || ''));
+          return { ok: true };
+        }
+        if (String(path).includes('/report/document') && (!init?.method || init.method === 'GET')) {
+          return blankDoc;
+        }
+        return defaultFlowJson(path, init);
+      }) as typeof flowJson);
+
+      renderEditor(<ReportEditor datasetId="ds-rapid" pins={[]} />);
+      expect(await screen.findByRole('toolbar', { name: 'Report formatting' })).toBeTruthy();
+      const page = screen.getByLabelText('Blank') as HTMLElement;
+      await screen.findAllByTestId('saved-table-item');
+      const labels = ['Gender split', 'Age band', 'Region'];
+      // No await between clicks — same path as QA clicking T3, T5, T7 in a row.
+      for (const label of labels) {
+        fireEvent.click(screen.getByRole('button', { name: new RegExp(`Add .*${label}`) }));
+      }
+      await waitFor(() =>
+        expect(page.querySelectorAll('.report-editor-object[data-kind="table"]').length).toBe(3)
+      );
+      const origins = [...page.querySelectorAll('.report-editor-object[data-kind="table"]')].map(
+        el => `${(el as HTMLElement).style.left}|${(el as HTMLElement).style.top}`
+      );
+      expect(new Set(origins).size).toBe(3);
+      // Saved payload must keep every table (C12): a stale same-tick snapshot would save 1.
+      await waitFor(() => expect(putBodies.length).toBeGreaterThanOrEqual(1));
+      const last = JSON.parse(putBodies[putBodies.length - 1]!);
+      const specs = (last.document?.pages?.[0]?.objects || [])
+        .filter((obj: { kind?: string }) => obj.kind === 'table')
+        .map(
+          (obj: { table_spec_id?: string; tableSpecId?: string }) =>
+            obj.table_spec_id || obj.tableSpecId
+        );
+      expect(new Set(specs)).toEqual(new Set(['spec-t3', 'spec-t5', 'spec-t7']));
+    });
+
     function dataTransfer() {
       const store: Record<string, string> = {};
       return {
@@ -2157,6 +2219,165 @@ function renderWithClient(ui: ReactElement) {
   render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
   return client;
 }
+
+describe('report saves never lose rapid edits (TEN-144 C12)', () => {
+  it.each([
+    {
+      name: 'three saved tables on a blank page',
+      specs: [
+        { spec_id: 'spec-a', label: 'First table', number: 1 },
+        { spec_id: 'spec-b', label: 'Second table', number: 2 },
+        { spec_id: 'spec-c', label: 'Third table', number: 3 },
+      ],
+    },
+    {
+      name: 'mixed labels and numbers',
+      specs: [
+        { spec_id: 'spec-x', label: 'Brand funnel', number: 10 },
+        { spec_id: 'spec-y', label: 'Drivers', number: 11 },
+        { spec_id: 'spec-z', label: 'Open ends', number: 12 },
+      ],
+    },
+  ])(
+    'keeps every table after rapid Adds when a slow PUT is in flight: $name',
+    async ({ specs }) => {
+      const blankDoc = documentWith(1);
+      const puts: Array<{ body: string; release: () => void }> = [];
+      mockedFlowJson.mockImplementation((async (
+        path: string,
+        init?: { method?: string; body?: string }
+      ) => {
+        if (/\/datasets\/[^/]+\/tables(\?.*)?$/.test(String(path))) {
+          return { ok: true, specs };
+        }
+        if (init?.method === 'PUT' && String(path).includes('/report/document')) {
+          let release!: () => void;
+          const gate = new Promise<void>(resolve => {
+            release = resolve;
+          });
+          puts.push({ body: String(init.body || ''), release });
+          await gate;
+          return { ok: true };
+        }
+        if (String(path).includes('/report/document')) return blankDoc;
+        return defaultFlowJson(path, init);
+      }) as typeof flowJson);
+
+      renderWithClient(<ReportEditor datasetId="ds-save-race" pins={[]} />);
+      expect(await screen.findByRole('toolbar', { name: 'Report formatting' })).toBeTruthy();
+      const page = screen.getByLabelText('Slide 1') as HTMLElement;
+      await screen.findAllByTestId('saved-table-item');
+
+      for (const spec of specs) {
+        fireEvent.click(screen.getByRole('button', { name: new RegExp(`Add .*${spec.label}`) }));
+      }
+      await waitFor(() =>
+        expect(page.querySelectorAll('.report-editor-object[data-kind="table"]').length).toBe(3)
+      );
+
+      await waitFor(() => expect(puts.length).toBeGreaterThanOrEqual(1));
+      for (let i = 0; i < 8; i++) {
+        for (const put of puts) put.release();
+        if (screen.queryByText('Saved')) break;
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      await waitFor(() => expect(screen.getByText('Saved')).toBeTruthy());
+
+      const lastBody = JSON.parse(puts[puts.length - 1]!.body);
+      const tables = (lastBody.document?.pages?.[0]?.objects || []).filter(
+        (obj: { kind?: string; table_spec_id?: string; tableSpecId?: string }) =>
+          obj.kind === 'table' && (obj.table_spec_id || obj.tableSpecId)
+      );
+      expect(tables.length).toBe(3);
+      const ids = new Set(
+        tables.map(
+          (obj: { table_spec_id?: string; tableSpecId?: string }) =>
+            obj.table_spec_id || obj.tableSpecId
+        )
+      );
+      expect(ids.size).toBe(3);
+      for (const spec of specs) expect(ids.has(spec.spec_id)).toBe(true);
+    }
+  );
+
+  it('a slow earlier PUT cannot wipe a later Add that already flushed', async () => {
+    const blankDoc = documentWith(1);
+    type Gate = { body: string; release: () => void };
+    const puts: Gate[] = [];
+    /** Last PUT that finishes wins on the server (out-of-order completions). */
+    let serverBody: string | null = null;
+    mockedFlowJson.mockImplementation((async (
+      path: string,
+      init?: { method?: string; body?: string }
+    ) => {
+      if (/\/datasets\/[^/]+\/tables(\?.*)?$/.test(String(path))) {
+        return {
+          ok: true,
+          specs: [
+            { spec_id: 'spec-early', label: 'Early table', number: 1 },
+            { spec_id: 'spec-late', label: 'Late table', number: 2 },
+          ],
+        };
+      }
+      if (init?.method === 'PUT' && String(path).includes('/report/document')) {
+        const body = String(init.body || '');
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => {
+          release = resolve;
+        });
+        puts.push({ body, release });
+        await gate;
+        serverBody = body;
+        return { ok: true };
+      }
+      if (String(path).includes('/report/document')) return blankDoc;
+      return defaultFlowJson(path, init);
+    }) as typeof flowJson);
+
+    renderWithClient(<ReportEditor datasetId="ds-stale-put" pins={[]} />);
+    const page = (await screen.findByLabelText('Slide 1')) as HTMLElement;
+    await screen.findAllByTestId('saved-table-item');
+
+    fireEvent.click(screen.getByRole('button', { name: /Add .*Early table/ }));
+    await waitFor(() =>
+      expect(page.querySelectorAll('.report-editor-object[data-kind="table"]').length).toBe(1)
+    );
+    await waitFor(() => expect(puts.length).toBe(1));
+
+    fireEvent.click(screen.getByRole('button', { name: /Add .*Late table/ }));
+    await waitFor(() =>
+      expect(page.querySelectorAll('.report-editor-object[data-kind="table"]').length).toBe(2)
+    );
+    // Without a save queue, a second PUT starts while the first is open; finishing
+    // the first after the second would leave the server on the 1-table body.
+    await waitFor(() => expect(puts.length).toBeGreaterThanOrEqual(1));
+    const first = puts[0]!;
+    // Let the follow-up PUT be scheduled, then complete the early PUT last.
+    await new Promise(resolve => setTimeout(resolve, 450));
+    if (puts.length >= 2) {
+      puts[1]!.release();
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    first.release();
+    for (let i = 2; i < puts.length; i++) puts[i]!.release();
+    // Drain any queued re-send from the save queue.
+    for (let i = 0; i < 12; i++) {
+      for (const put of puts) put.release();
+      if (serverBody && JSON.parse(serverBody).document?.pages?.[0]?.objects?.length >= 2) break;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    await waitFor(() => expect(serverBody).toBeTruthy());
+
+    const stored = JSON.parse(serverBody!);
+    const specIds = (stored.document?.pages?.[0]?.objects || [])
+      .filter((obj: { kind?: string }) => obj.kind === 'table')
+      .map(
+        (obj: { table_spec_id?: string; tableSpecId?: string }) =>
+          obj.table_spec_id || obj.tableSpecId
+      );
+    expect(specIds.sort()).toEqual(['spec-early', 'spec-late']);
+  });
+});
 
 describe('a background read never overwrites fresh edits (TEN-144)', () => {
   it.each([

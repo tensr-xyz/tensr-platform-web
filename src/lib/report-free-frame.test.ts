@@ -114,4 +114,23 @@ describe('nextFreeFrame (TEN-144 C11)', () => {
     }
     expect(placed).toHaveLength(3);
   });
+
+  it.each([
+    { w: 0.84, h: 0.52, label: 'wide table' },
+    { w: 0.9, h: 0.7, label: 'near-full slide' },
+    { w: 0.72, h: 0.6, label: 'chart-sized' },
+  ])('cascades a $label when clear space is gone', ({ w, h }) => {
+    let page = pageWith([]);
+    const placed: Array<{ x: number; y: number; w: number; h: number }> = [];
+    for (let i = 0; i < 3; i++) {
+      const frame = nextFreeFrame(page, { w, h }, { x: 0.08, y: 0.28 });
+      for (const earlier of placed) {
+        expect(framesStackExactly(frame, earlier)).toBe(false);
+      }
+      placed.push(frame);
+      page = pageWith(placed);
+    }
+    const origins = new Set(placed.map(f => `${f.x.toFixed(3)}|${f.y.toFixed(3)}`));
+    expect(origins.size).toBe(3);
+  });
 });
