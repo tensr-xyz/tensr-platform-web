@@ -408,11 +408,7 @@ export function InterviewsScreen({
 
   const upload = (file: File) => {
     const name = file.name;
-    if (
-      !isTranscriptFilename(name) &&
-      !/\.srt$/i.test(name) &&
-      !isMediaFilename(name)
-    ) {
+    if (!isTranscriptFilename(name) && !/\.srt$/i.test(name) && !isMediaFilename(name)) {
       pushLocalFailure(unsupportedFileEdge(file.name));
       setError(null);
       return;
@@ -1117,7 +1113,9 @@ export function InterviewsScreen({
                         />
                       </div>
                     ) : (
-                      <p className="flow-muted">Can ask can read interviews but cannot edit codes.</p>
+                      <p className="flow-muted">
+                        Can ask can read interviews but cannot edit codes.
+                      </p>
                     )}
                     <div className="interviews-side-block interviews-passage-audit">
                       <CodingAuditPanel
