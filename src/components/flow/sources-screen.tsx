@@ -127,6 +127,10 @@ export type SourceFile = {
   offer_switch_back?: boolean;
   created_at?: string | null;
   updated_at?: string | null;
+  /** Organisation vs personal owner — Team files only apply to organisation files. */
+  owner_type?: string | null;
+  /** Shared in Sources → Team files for the organisation (TEN-160 C7). */
+  team_library?: boolean;
   /** Efficiency / ESS / min–max for a weight version (Sources row). */
   weight_summary?: WeightVersionSummary | null;
   survey_connector?: {
@@ -138,6 +142,13 @@ export type SourceFile = {
   /** A file brought in from a link or cloud drive; Refresh fetches it again. */
   linked_source?: { label?: string; provider?: string } | null;
 };
+
+/** True when the open workspace is a team organisation (not personal). */
+export function organisationWorkspaceOpen(): boolean {
+  if (typeof window === 'undefined') return false;
+  const orgId = localStorage.getItem('activeOrganizationId');
+  return Boolean(orgId && orgId !== PERSONAL_ACCOUNT_KEY);
+}
 
 /** Newest version first. The list is every version of one upload, not only the latest edit. */
 export function orderedVersionGroup(files: SourceFile[]): SourceFile[] {
@@ -473,6 +484,7 @@ export function SourcesScreen({
   const [interviewsOpen, setInterviewsOpen] = useState(false);
   const [interviewCount, setInterviewCount] = useState(0);
   const [savedLoginsKey, setSavedLoginsKey] = useState(0);
+  const [teamFilesKey, setTeamFilesKey] = useState(0);
   const [refreshing, setRefreshing] = useState<{
     id: string;
     platform: string;
@@ -870,6 +882,34 @@ export function SourcesScreen({
               Attach the answers
             </DropdownMenuItem>
           ) : null}
+          {file.team_library ? (
+            <DropdownMenuItem disabled>In Team files</DropdownMenuItem>
+          ) : organisationWorkspaceOpen() ? (
+            <DropdownMenuItem
+              onSelect={() => {
+                const token = getStytchBearerForTensrApi();
+                if (!token) {
+                  setError('Sign in again.');
+                  return;
+                }
+                setError(null);
+                void markTeamFile(token, id)
+                  .then(() => {
+                    setTeamFilesKey(key => key + 1);
+                    onChanged();
+                  })
+                  .catch(err =>
+                    setError(err instanceof Error ? err.message : 'Could not mark as a Team file.')
+                  );
+              }}
+            >
+              Mark as a Team file
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem disabled>
+              Mark as a Team file (organisation workspace only)
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem
             onSelect={() => exportFile(file, () => exportDatasetSavAndSps(id, stem))}
           >
@@ -1398,7 +1438,11 @@ export function SourcesScreen({
           )}
         </div>
 
-        <TeamFilesPanel projectId={projectId} onUsed={() => onChanged()} />
+        <TeamFilesPanel
+          projectId={projectId}
+          reloadToken={teamFilesKey}
+          onUsed={() => onChanged()}
+        />
 
         <div className="sources-block">
           <div className="sources-block-head">
