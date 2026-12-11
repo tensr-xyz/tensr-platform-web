@@ -45,6 +45,7 @@ import {
   TranscribeOptionsDialog,
   type TranscribeOptionsConfirm,
 } from '@/components/flow/interviews-transcribe-options';
+import { InterviewsTranscriptEditor } from '@/components/flow/interviews-transcript-editor';
 
 type PassageIndex = {
   passage_id: string;
@@ -150,6 +151,7 @@ export function InterviewsScreen({
   const [txOptionsMode, setTxOptionsMode] = useState<'transcribe' | 'redo'>('transcribe');
   const [pendingMedia, setPendingMedia] = useState<File[]>([]);
   const [redoSourceIds, setRedoSourceIds] = useState<string[]>([]);
+  const [editingTranscript, setEditingTranscript] = useState(false);
 
   const loadPrivacy = () => {
     void flowJson<InterviewPrivacyPayload>(`/api/projects/${projectId}/interview-privacy`)
@@ -580,6 +582,7 @@ export function InterviewsScreen({
                 setSelectedId(row.id);
                 setPassageId('');
                 setSpeaker('');
+                setEditingTranscript(false);
               }}
             >
               <span className="interviews-item-top">
@@ -778,106 +781,136 @@ export function InterviewsScreen({
             refreshKey={auditTick}
           />
         ) : selected ? (
-          <div className="interviews-read">
-            <p className="interviews-eyebrow">
-              Depth interview {twoDigits(selectedIndex + 1)} of {twoDigits(rows.length)}
-              {uploaded(selected.updated_at) ? ` · ${uploaded(selected.updated_at)}` : ''} ·
-              {selected.media_kind || 'transcript'}
-              {selected.language ? ` · ${selected.language}` : ''}
-            </p>
-            <h1 className="interviews-title">
-              {(selected.filename || 'Transcript').replace(/\.[^.]+$/, '')}
-            </h1>
-            <div className="interviews-tags">
-              <span>
-                {selected.passage_count || 0}{' '}
-                {(selected.passage_count || 0) === 1 ? 'passage' : 'passages'}
-              </span>
-              <span>Counts only, not a survey share</span>
-              {selected.speakers_found ? (
-                <span>{selected.speakers_found} speakers</span>
-              ) : speakers.length ? (
-                <span>{speakers.length} speakers</span>
+          editingTranscript && passages && passages.length ? (
+            <InterviewsTranscriptEditor
+              projectId={projectId}
+              interviewId={selected.id}
+              title={(selected.filename || 'Transcript').replace(/\.[^.]+$/, '')}
+              language={selected.language || 'English'}
+              passages={passages}
+              onClose={() => setEditingTranscript(false)}
+              onSaved={() => {
+                load();
+                setEditingTranscript(false);
+              }}
+              onRedo={
+                isMediaFilename(selected.filename || '')
+                  ? () => openRedoDialog([selected.id])
+                  : undefined
+              }
+            />
+          ) : (
+            <div className="interviews-read">
+              <p className="interviews-eyebrow">
+                Depth interview {twoDigits(selectedIndex + 1)} of {twoDigits(rows.length)}
+                {uploaded(selected.updated_at) ? ` · ${uploaded(selected.updated_at)}` : ''} ·
+                {selected.media_kind || 'transcript'}
+                {selected.language ? ` · ${selected.language}` : ''}
+              </p>
+              <h1 className="interviews-title">
+                {(selected.filename || 'Transcript').replace(/\.[^.]+$/, '')}
+              </h1>
+              <div className="interviews-tags">
+                <span>
+                  {selected.passage_count || 0}{' '}
+                  {(selected.passage_count || 0) === 1 ? 'passage' : 'passages'}
+                </span>
+                <span>Counts only, not a survey share</span>
+                {selected.speakers_found ? (
+                  <span>{selected.speakers_found} speakers</span>
+                ) : speakers.length ? (
+                  <span>{speakers.length} speakers</span>
+                ) : null}
+                {passages && passages.length ? (
+                  <Button
+                    className="interviews-chip"
+                    type="button"
+                    data-testid="open-transcript-editor"
+                    onClick={() => setEditingTranscript(true)}
+                  >
+                    Edit transcript
+                  </Button>
+                ) : null}
+                {isMediaFilename(selected.filename || '') ? (
+                  <Button
+                    className="interviews-chip"
+                    type="button"
+                    disabled={uploading}
+                    onClick={() => openRedoDialog([selected.id])}
+                  >
+                    Redo transcription
+                  </Button>
+                ) : null}
+                {showDual ? (
+                  <LanguageToggle
+                    language={selected.language}
+                    mode={viewMode}
+                    onChange={setViewMode}
+                  />
+                ) : null}
+              </div>
+              {txProgress && txProgress.status !== 'failed' ? (
+                <TranscriptionProgressBar progress={txProgress} />
               ) : null}
-              {isMediaFilename(selected.filename || '') ? (
-                <Button
-                  className="interviews-chip"
-                  type="button"
-                  disabled={uploading}
-                  onClick={() => openRedoDialog([selected.id])}
-                >
-                  Redo transcription
-                </Button>
-              ) : null}
-              {showDual ? (
-                <LanguageToggle
+              {passages === null ? (
+                <Skeleton className="h-40 w-full" />
+              ) : showDual ? (
+                <SideBySidePassages
+                  passages={shown}
                   language={selected.language}
                   mode={viewMode}
-                  onChange={setViewMode}
+                  activeId={active?.passage_id}
+                  onSelect={setPassageId}
+                />
+              ) : (
+                shown.map(item => {
+                  const codes = passageCodes(selected.codes, item.passage_id);
+                  const coded = showCodes && codes.length > 0;
+                  return (
+                    <Button
+                      key={item.passage_id}
+                      className="interviews-passage"
+                      type="button"
+                      data-active={item.passage_id === active?.passage_id}
+                      data-coded={coded || undefined}
+                      onClick={() => setPassageId(item.passage_id)}
+                    >
+                      <span className="interviews-stamp">{item.start || '—'}</span>
+                      <span className="interviews-passage-body">
+                        <span className="interviews-speaker">{item.speaker || 'Speaker'}</span>
+                        <span className="interviews-quote">
+                          <span>{item.text || 'Passage text is not stored on this index.'}</span>
+                          {coded ? (
+                            <span className="interviews-codes">
+                              {codes.map(itemCode => (
+                                <span key={itemCode} className="interviews-code">
+                                  {itemCode}
+                                </span>
+                              ))}
+                            </span>
+                          ) : null}
+                        </span>
+                      </span>
+                    </Button>
+                  );
+                })
+              )}
+              <div className="interviews-summary" data-soon>
+                <span className="interviews-summary-label">
+                  <i /> Agent summary of this interview
+                </span>
+                <p>Interview summaries are coming soon.</p>
+              </div>
+              <ImportFormatsPanel rows={rows} />
+              {showTools ? (
+                <TranscriptToolsPanel
+                  projectId={projectId}
+                  interviewId={selected.id}
+                  onChanged={() => load()}
                 />
               ) : null}
             </div>
-            {txProgress && txProgress.status !== 'failed' ? (
-              <TranscriptionProgressBar progress={txProgress} />
-            ) : null}
-            {passages === null ? (
-              <Skeleton className="h-40 w-full" />
-            ) : showDual ? (
-              <SideBySidePassages
-                passages={shown}
-                language={selected.language}
-                mode={viewMode}
-                activeId={active?.passage_id}
-                onSelect={setPassageId}
-              />
-            ) : (
-              shown.map(item => {
-                const codes = passageCodes(selected.codes, item.passage_id);
-                const coded = showCodes && codes.length > 0;
-                return (
-                  <Button
-                    key={item.passage_id}
-                    className="interviews-passage"
-                    type="button"
-                    data-active={item.passage_id === active?.passage_id}
-                    data-coded={coded || undefined}
-                    onClick={() => setPassageId(item.passage_id)}
-                  >
-                    <span className="interviews-stamp">{item.start || '—'}</span>
-                    <span className="interviews-passage-body">
-                      <span className="interviews-speaker">{item.speaker || 'Speaker'}</span>
-                      <span className="interviews-quote">
-                        <span>{item.text || 'Passage text is not stored on this index.'}</span>
-                        {coded ? (
-                          <span className="interviews-codes">
-                            {codes.map(itemCode => (
-                              <span key={itemCode} className="interviews-code">
-                                {itemCode}
-                              </span>
-                            ))}
-                          </span>
-                        ) : null}
-                      </span>
-                    </span>
-                  </Button>
-                );
-              })
-            )}
-            <div className="interviews-summary" data-soon>
-              <span className="interviews-summary-label">
-                <i /> Agent summary of this interview
-              </span>
-              <p>Interview summaries are coming soon.</p>
-            </div>
-            <ImportFormatsPanel rows={rows} />
-            {showTools ? (
-              <TranscriptToolsPanel
-                projectId={projectId}
-                interviewId={selected.id}
-                onChanged={() => load()}
-              />
-            ) : null}
-          </div>
+          )
         ) : (
           <p className="flow-muted interviews-empty">
             Upload a transcript or recording to read it here.

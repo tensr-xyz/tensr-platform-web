@@ -1,0 +1,504 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { flowJson } from '@/lib/flow-api';
+import './interviews-transcript-editor.css';
+
+export type EditorPassage = {
+  passage_id: string;
+  speaker?: string;
+  start?: string | null;
+  end?: string | null;
+  text?: string;
+  text_en?: string | null;
+};
+
+export type ScrubSegment = {
+  section_id?: string | null;
+  title: string;
+  start_frac: number;
+  end_frac: number;
+  start_seconds?: number;
+  passage_ids?: string[];
+};
+
+export type EditorHighlight = {
+  id?: string;
+  passage_id: string;
+  quote?: string;
+  note?: string;
+  author?: string;
+};
+
+export type EditorPayload = {
+  codes?: Array<{ passage_id?: string; code?: string; text_hash?: string }>;
+  highlights?: EditorHighlight[];
+  scrub?: { duration_seconds?: number; segments?: ScrubSegment[] };
+  speakers?: string[];
+};
+
+export function formatPlayhead(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds || 0));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+export function parseClock(value?: string | null): number | null {
+  if (!value) return null;
+  const parts = String(value).split(':').map(Number);
+  if (parts.some(n => Number.isNaN(n))) return null;
+  if (parts.length === 3) return parts[0]! * 3600 + parts[1]! * 60 + parts[2]!;
+  if (parts.length === 2) return parts[0]! * 60 + parts[1]!;
+  return null;
+}
+
+export function activePassageAt(
+  passages: EditorPassage[],
+  seconds: number
+): EditorPassage | undefined {
+  let best: EditorPassage | undefined;
+  let bestStart = -1;
+  for (const row of passages) {
+    const start = parseClock(row.start);
+    const end = parseClock(row.end);
+    if (start == null) continue;
+    if (end != null) {
+      if (start <= seconds && seconds <= end) return row;
+    } else if (start <= seconds && start >= bestStart) {
+      bestStart = start;
+      best = row;
+    }
+  }
+  return best;
+}
+
+function isResearcherLabel(speaker: string): boolean {
+  const lower = speaker.toLowerCase();
+  return (
+    lower.includes('researcher') || lower.includes('moderator') || lower.includes('interviewer')
+  );
+}
+
+export function InterviewsTranscriptEditor({
+  projectId,
+  interviewId,
+  title,
+  language,
+  passages,
+  onSaved,
+  onClose,
+  onRedo,
+}: {
+  projectId: string;
+  interviewId: string;
+  title: string;
+  language?: string;
+  passages: EditorPassage[];
+  onSaved?: () => void;
+  onClose?: () => void;
+  onRedo?: () => void;
+}) {
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [speakers, setSpeakers] = useState<Record<string, string>>({});
+  const [activeId, setActiveId] = useState(passages[0]?.passage_id || '');
+  const [playhead, setPlayhead] = useState(0);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState('');
+  const [payload, setPayload] = useState<EditorPayload | null>(null);
+  const [selection, setSelection] = useState('');
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [noteText, setNoteText] = useState('');
+
+  useEffect(() => {
+    const nextText: Record<string, string> = {};
+    const nextSpeakers: Record<string, string> = {};
+    for (const row of passages) {
+      nextText[row.passage_id] = row.text || '';
+      nextSpeakers[row.passage_id] = row.speaker || 'Speaker';
+    }
+    setDrafts(nextText);
+    setSpeakers(nextSpeakers);
+    setActiveId(passages[0]?.passage_id || '');
+    setDirty(false);
+    setMessage('');
+  }, [passages]);
+
+  const loadEditor = () => {
+    void flowJson<EditorPayload>(`/api/projects/${projectId}/interviews/${interviewId}/editor`)
+      .then(page => setPayload(page))
+      .catch(() => setPayload({ highlights: [], scrub: { segments: [] } }));
+  };
+
+  useEffect(() => {
+    loadEditor();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, interviewId]);
+
+  const scrub = payload?.scrub?.segments || [];
+  const highlights = payload?.highlights || [];
+  const duration = payload?.scrub?.duration_seconds || 0;
+  const activeSpeaker = useMemo(() => activePassageAt(passages, playhead), [passages, playhead]);
+
+  const markDirty = () => {
+    setDirty(true);
+    setMessage('');
+  };
+
+  const jumpToSpeaker = () => {
+    if (!activeSpeaker) return;
+    setActiveId(activeSpeaker.passage_id);
+    const start = parseClock(activeSpeaker.start);
+    if (start != null) setPlayhead(start);
+  };
+
+  const hoverPlay = (row: EditorPassage) => {
+    setActiveId(row.passage_id);
+    const start = parseClock(row.start);
+    if (start != null) setPlayhead(start);
+  };
+
+  const changeSpeaker = (passageId: string, scope: 'turn' | 'file') => {
+    const current = speakers[passageId] || 'Speaker';
+    const next = window.prompt(
+      scope === 'file'
+        ? 'Rename this speaker across the whole file'
+        : 'Rename speaker for this turn',
+      current
+    );
+    if (!next || !next.trim() || next.trim() === current) return;
+    if (scope === 'file') {
+      setSpeakers(prev => {
+        const out = { ...prev };
+        for (const [id, name] of Object.entries(out)) {
+          if (name === current) out[id] = next.trim();
+        }
+        return out;
+      });
+    } else {
+      setSpeakers(prev => ({ ...prev, [passageId]: next.trim() }));
+    }
+    markDirty();
+  };
+
+  const saveEdits = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      const text_edits = passages
+        .filter(row => (drafts[row.passage_id] || '') !== (row.text || ''))
+        .map(row => ({ passage_id: row.passage_id, text: drafts[row.passage_id] || '' }));
+      const speaker_edits = passages
+        .filter(row => (speakers[row.passage_id] || '') !== (row.speaker || 'Speaker'))
+        .map(row => ({
+          passage_id: row.passage_id,
+          speaker: speakers[row.passage_id] || 'Speaker',
+          scope: 'turn' as const,
+        }));
+      const result = await flowJson<{
+        message?: string;
+        rechecked_passage_ids?: string[];
+      }>(`/api/projects/${projectId}/interviews/${interviewId}/edits`, {
+        method: 'PATCH',
+        body: JSON.stringify({ text_edits, speaker_edits }),
+      });
+      setDirty(false);
+      setMessage(
+        result.message ||
+          (result.rechecked_passage_ids?.length
+            ? `${result.rechecked_passage_ids.length} passage re-checked · others untouched`
+            : 'Saved')
+      );
+      loadEditor();
+      onSaved?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Edits did not save.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const discard = () => {
+    const nextText: Record<string, string> = {};
+    const nextSpeakers: Record<string, string> = {};
+    for (const row of passages) {
+      nextText[row.passage_id] = row.text || '';
+      nextSpeakers[row.passage_id] = row.speaker || 'Speaker';
+    }
+    setDrafts(nextText);
+    setSpeakers(nextSpeakers);
+    setDirty(false);
+    setMessage('');
+    onClose?.();
+  };
+
+  const addHighlight = async () => {
+    if (!activeId || !selection.trim()) return;
+    try {
+      await flowJson(`/api/projects/${projectId}/interviews/${interviewId}/highlights`, {
+        method: 'POST',
+        body: JSON.stringify({
+          passage_id: activeId,
+          quote: selection.trim(),
+          note: noteText.trim() || 'Highlight',
+          author: 'You',
+        }),
+      });
+      setNoteOpen(false);
+      setNoteText('');
+      setSelection('');
+      loadEditor();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Highlight did not save.');
+    }
+  };
+
+  return (
+    <div className="tx-editor" data-testid="transcript-editor">
+      <aside className="tx-editor-media">
+        <div className="tx-editor-player" data-testid="tx-editor-player">
+          {title} · {formatPlayhead(playhead)}
+          {duration ? ` / ${formatPlayhead(duration)}` : ''}
+        </div>
+        <div>
+          <div className="tx-editor-scrub-label">Scrub bar · split by guide section</div>
+          <div
+            className="tx-editor-scrub"
+            data-testid="tx-editor-scrub"
+            role="group"
+            aria-label="Scrub by guide section"
+          >
+            {(scrub.length ? scrub : [{ title: 'Transcript', start_frac: 0, end_frac: 1 }]).map(
+              (seg, index) => {
+                const width = Math.max(
+                  6,
+                  Math.round(((seg.end_frac || 0) - (seg.start_frac || 0)) * 100)
+                );
+                return (
+                  <button
+                    key={`${seg.title}-${index}`}
+                    type="button"
+                    className="tx-editor-scrub-seg"
+                    style={{ flexGrow: Math.max(1, width) }}
+                    title={seg.title}
+                    onClick={() => {
+                      const firstId = seg.passage_ids?.[0];
+                      const first = firstId
+                        ? passages.find(row => row.passage_id === firstId)
+                        : undefined;
+                      const fromPassage = first ? parseClock(first.start) : null;
+                      const seconds =
+                        fromPassage ?? seg.start_seconds ?? (seg.start_frac || 0) * (duration || 1);
+                      setPlayhead(seconds);
+                      if (firstId) setActiveId(firstId);
+                      else {
+                        const hit = activePassageAt(passages, seconds);
+                        if (hit) setActiveId(hit.passage_id);
+                      }
+                    }}
+                  />
+                );
+              }
+            )}
+          </div>
+          <div className="tx-editor-scrub-titles">
+            {(scrub.length ? scrub : [{ title: 'Transcript' }]).map((seg, index) => (
+              <span key={`t-${seg.title}-${index}`}>{seg.title}</span>
+            ))}
+          </div>
+        </div>
+        <div className="tx-editor-highlights" data-testid="tx-editor-highlights">
+          <div className="tx-editor-highlights-head">
+            Highlights and notes · {highlights.length}
+          </div>
+          {highlights.length ? (
+            highlights.map(row => (
+              <div key={row.id || `${row.passage_id}-${row.quote}`} className="tx-editor-highlight">
+                <q>{row.quote || '…'}</q>
+                <span>
+                  {row.author || 'You'} · {row.note || ''}
+                </span>
+              </div>
+            ))
+          ) : (
+            <p className="tx-editor-scrub-label">Select text in a turn, then Add note.</p>
+          )}
+        </div>
+      </aside>
+      <div className="tx-editor-main-wrap">
+        <div className="tx-editor-main">
+          <div className="tx-editor-toolbar">
+            <button type="button" className="tx-editor-scrub-label" onClick={onClose}>
+              ← Interviews
+            </button>
+            <span className="tx-editor-toolbar-title">{title}</span>
+            {dirty ? <span className="tx-editor-badge">Editing</span> : null}
+            <span className="tx-editor-toolbar-meta">
+              Language: {language || 'English'}
+              {onRedo ? (
+                <>
+                  {' '}
+                  ·{' '}
+                  <button type="button" onClick={onRedo}>
+                    Redo transcription
+                  </button>
+                </>
+              ) : null}
+            </span>
+          </div>
+          <div className="tx-editor-turns">
+            {passages.map(row => {
+              const speaker = speakers[row.passage_id] || row.speaker || 'Speaker';
+              const changedText = (drafts[row.passage_id] || '') !== (row.text || '');
+              return (
+                <div
+                  key={row.passage_id}
+                  className="tx-editor-turn"
+                  data-active={row.passage_id === activeId}
+                  data-testid={`tx-turn-${row.passage_id}`}
+                  onMouseEnter={() => hoverPlay(row)}
+                  onClick={() => setActiveId(row.passage_id)}
+                >
+                  <div className="tx-editor-stamp">
+                    <span>{row.start || '—'}</span>
+                    <span className="tx-editor-play" aria-hidden>
+                      ▶ play
+                    </span>
+                  </div>
+                  <div className="tx-editor-turn-body">
+                    <div className="tx-editor-speaker-row">
+                      <button
+                        type="button"
+                        className="tx-editor-speaker"
+                        data-role={isResearcherLabel(speaker) ? 'researcher' : 'participant'}
+                        onClick={event => {
+                          event.stopPropagation();
+                          changeSpeaker(row.passage_id, 'turn');
+                        }}
+                      >
+                        {speaker} ▾
+                      </button>
+                      {row.passage_id === activeId ? (
+                        <span className="tx-editor-speaker-scope">
+                          <button
+                            type="button"
+                            onClick={event => {
+                              event.stopPropagation();
+                              changeSpeaker(row.passage_id, 'turn');
+                            }}
+                          >
+                            This turn only
+                          </button>
+                          {' / '}
+                          <button
+                            type="button"
+                            onClick={event => {
+                              event.stopPropagation();
+                              changeSpeaker(row.passage_id, 'file');
+                            }}
+                          >
+                            Whole file
+                          </button>
+                        </span>
+                      ) : null}
+                    </div>
+                    <textarea
+                      className="tx-editor-text"
+                      aria-label={`Passage text ${row.start || row.passage_id}`}
+                      value={drafts[row.passage_id] || ''}
+                      onChange={event => {
+                        setDrafts(prev => ({ ...prev, [row.passage_id]: event.target.value }));
+                        markDirty();
+                      }}
+                      onSelect={event => {
+                        const el = event.currentTarget;
+                        const selected = el.value.slice(el.selectionStart, el.selectionEnd);
+                        if (selected.trim()) setSelection(selected.trim());
+                      }}
+                    />
+                    {changedText ? (
+                      <div className="tx-editor-hint">
+                        Text changed · codes on this passage re-checked on save, others untouched
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {selection ? (
+            <div className="tx-editor-selection" data-testid="tx-editor-selection">
+              <span>Selected text:</span>
+              <button type="button" onClick={() => setNoteOpen(true)}>
+                Highlight
+              </button>
+              <button type="button" onClick={() => setNoteOpen(true)}>
+                Add note
+              </button>
+            </div>
+          ) : null}
+          {noteOpen ? (
+            <div className="tx-editor-selection" style={{ background: '#333' }}>
+              <input
+                aria-label="Highlight note"
+                value={noteText}
+                onChange={event => setNoteText(event.target.value)}
+                placeholder="Note for this highlight"
+                style={{ flex: 1, background: 'transparent', border: 0, color: '#fff' }}
+              />
+              <button type="button" onClick={() => void addHighlight()}>
+                Save note
+              </button>
+            </div>
+          ) : null}
+          {message ? (
+            <p
+              className="tx-editor-hint"
+              style={{ padding: '0 18px' }}
+              data-testid="tx-editor-message"
+            >
+              {message}
+            </p>
+          ) : null}
+          {error ? (
+            <p className="flow-error" style={{ padding: '0 18px' }}>
+              {error}
+            </p>
+          ) : null}
+          <div className="tx-editor-foot">
+            <Button className="flow-btn" type="button" onClick={discard}>
+              Discard
+            </Button>
+            <Button
+              className="flow-btn primary"
+              type="button"
+              disabled={!dirty || saving}
+              onClick={() => void saveEdits()}
+              data-testid="tx-editor-save"
+            >
+              {saving ? 'Saving…' : 'Save edits'}
+            </Button>
+          </div>
+        </div>
+        {activeSpeaker ? (
+          <button
+            type="button"
+            className="tx-editor-active-chip"
+            data-testid="tx-editor-active-speaker"
+            onClick={jumpToSpeaker}
+          >
+            ↓ Speaking now:{' '}
+            {activeSpeaker.speaker || speakers[activeSpeaker.passage_id] || 'Speaker'}
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
