@@ -589,6 +589,8 @@ const CORRECTION_MARKS = [
   'that was incorrect',
   'in my last reply',
   'correction:',
+  // TEN-205 C3 / L7: internal model prompt text must never reach the asker view.
+  'corrected sentence:',
 ];
 
 /** One pass for every sentence a person reads. Drops a promise, a retry, and raw stderr. */
