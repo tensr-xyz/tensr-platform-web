@@ -32,6 +32,7 @@ import {
   InterviewSummaryPanel,
   type InterviewSummary,
 } from '@/components/flow/interview-summary-panel';
+import { DeleteInterviewDialog } from '@/components/flow/delete-interview-dialog';
 import './interviews-coding-audit.css';
 import {
   LanguageToggle,
@@ -58,6 +59,7 @@ import {
   InterviewsEdgeStatesPanel,
   type InterviewEdgeState,
 } from '@/components/flow/interviews-edge-states';
+import './delete-interview-dialog.css';
 
 type PassageIndex = {
   passage_id: string;
@@ -175,6 +177,7 @@ export function InterviewsScreen({
   const [marketCount, setMarketCount] = useState(0);
   const [edgeStates, setEdgeStates] = useState<InterviewEdgeState[]>([]);
   const [edgeHeading, setEdgeHeading] = useState('When things go wrong');
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   useEffect(() => {
     if (searchParams?.get('section') === 'markets') setSection('markets');
@@ -926,6 +929,16 @@ export function InterviewsScreen({
               <span className="interviews-player" title="Audio playback is coming soon">
                 ▶ {active?.start || '0:00'} / audio soon
               </span>
+              <Button
+                className="interviews-chip"
+                type="button"
+                data-testid="delete-interview-toolbar"
+                title="Delete interview"
+                disabled={!selected}
+                onClick={() => setDeleteOpen(true)}
+              >
+                Delete
+              </Button>
             </>
           ) : null}
         </div>
@@ -1247,6 +1260,16 @@ export function InterviewsScreen({
                   >
                     {citing ? 'Citing…' : 'Cite in report'}
                   </Button>
+                  <Button
+                    className="flow-btn"
+                    type="button"
+                    data-testid="delete-interview-open"
+                    title="Delete interview"
+                    disabled={!selected || !canEdit}
+                    onClick={() => setDeleteOpen(true)}
+                  >
+                    Delete
+                  </Button>
                 ) : (
                   <Link className="flow-btn" href={`/flow/p/${projectId}/report`}>
                     Open report
@@ -1288,6 +1311,23 @@ export function InterviewsScreen({
         privacyFileCodesOn={privacy.settings?.anonymise_from_file_codes === true}
         onConfirm={confirmTranscribeOptions}
       />
+      {selected ? (
+        <DeleteInterviewDialog
+          open={deleteOpen}
+          onOpenChange={setDeleteOpen}
+          projectId={projectId}
+          interviewId={selected.id}
+          onDeleted={result => {
+            if (typeof result.y === 'number') setGridY(result.y);
+            else if (typeof result.interview_count === 'number') {
+              setGridY(result.interview_count);
+            }
+            setDeleteOpen(false);
+            setAuditTick(tick => tick + 1);
+            load();
+          }}
+        />
+      ) : null}
     </section>
   );
 }
