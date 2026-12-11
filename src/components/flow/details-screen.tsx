@@ -45,6 +45,7 @@ import { ProjectHighlightPanel } from '@/components/flow/project-highlight';
 import { ProjectOutputStylePanel } from '@/components/flow/project-output-style';
 import { highlightAnswerChoices } from '@/lib/project-highlight';
 import { StudyBrief } from '@/components/flow/study-brief';
+import { DetailsDiscussionGuide } from '@/components/flow/details-discussion-guide';
 import { isAiEnabled } from '@/lib/ai-controls';
 import { SaveTemplateDialog } from '@/components/flow/save-template-dialog';
 import { formatApiErrorMessage } from '@/lib/api-error';
@@ -760,6 +761,7 @@ export function DetailsScreen({
             )}
           </div>
           {error ? <p className="flow-error">{error}</p> : null}
+          {projectId ? <DetailsDiscussionGuide projectId={projectId} /> : null}
           <div>
             <div className="details-q-head">
               <div className="flow-muted details-label">
