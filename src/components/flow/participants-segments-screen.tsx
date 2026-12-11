@@ -2,6 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { ChoiceSelect } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import { flowJson } from '@/lib/flow-api';
 import './participants-segments-screen.css';
 
@@ -361,7 +365,7 @@ export function ParticipantsSegmentsScreen({
   return (
     <div className="participants-shell">
       <aside className="participants-nav" aria-label="Interviews sections">
-        <button
+        <Button
           type="button"
           className="participants-nav-item"
           data-active="false"
@@ -369,23 +373,23 @@ export function ParticipantsSegmentsScreen({
         >
           <span>Interviews</span>
           <span className="participants-nav-count">{interviewCount || page?.file_count || 0}</span>
-        </button>
-        <button type="button" className="participants-nav-item" data-active="true">
+        </Button>
+        <Button type="button" className="participants-nav-item" data-active="true">
           <span>Participants</span>
           <span className="participants-nav-count">{page?.speaker_count || rows.length}</span>
-        </button>
-        <button type="button" className="participants-nav-item" disabled>
+        </Button>
+        <Button type="button" className="participants-nav-item" disabled>
           <span>Concepts</span>
-        </button>
-        <button type="button" className="participants-nav-item" disabled>
+        </Button>
+        <Button type="button" className="participants-nav-item" disabled>
           <span>Grids</span>
-        </button>
-        <button type="button" className="participants-nav-item" disabled>
+        </Button>
+        <Button type="button" className="participants-nav-item" disabled>
           <span>Content report</span>
-        </button>
-        <button type="button" className="participants-nav-item" disabled>
+        </Button>
+        <Button type="button" className="participants-nav-item" disabled>
           <span>Quote Finder</span>
-        </button>
+        </Button>
       </aside>
 
       <div className="participants-main">
@@ -426,36 +430,33 @@ export function ParticipantsSegmentsScreen({
         <div className="participants-filters">
           <label className="participants-filter">
             <span className="participants-head-muted">Segment</span>
-            <select
+            <ChoiceSelect
               aria-label="Segment"
               value={segmentLabel}
-              onChange={event => {
-                setSegmentLabel(event.target.value);
+              onValueChange={value => {
+                setSegmentLabel(value);
                 setSegmentValue('');
               }}
-            >
-              <option value="">All segments</option>
-              {segmentLabels.map(label => (
-                <option key={label} value={label}>
-                  {label}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: '', label: 'All segments' },
+                ...segmentLabels.map(label => ({ value: label, label })),
+              ]}
+              noun="segment"
+            />
           </label>
           <label className="participants-filter">
             <span className="participants-head-muted">Value</span>
-            <select
+            <ChoiceSelect
               aria-label={segmentLabel || 'Segment value'}
               value={segmentValue}
               disabled={!segmentLabel}
-              onChange={event => setSegmentValue(event.target.value)}
-            >
-              {valueChoices.map(choice => (
-                <option key={choice.value || 'all'} value={choice.value}>
-                  {choice.value ? choice.label : 'All values'}
-                </option>
-              ))}
-            </select>
+              onValueChange={setSegmentValue}
+              options={valueChoices.map(choice => ({
+                value: choice.value,
+                label: choice.value ? choice.label : 'All values',
+              }))}
+              noun="value"
+            />
           </label>
           {sheetStatus ? <p className="participants-kicker">{sheetStatus}</p> : null}
         </div>
@@ -483,11 +484,10 @@ export function ParticipantsSegmentsScreen({
                 data-selected={selected.has(row.person_id) ? 'true' : 'false'}
               >
                 <div className="participants-check">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     aria-label={`Select ${row.name || 'speaker'}`}
                     checked={selected.has(row.person_id)}
-                    onChange={() => toggle(row.person_id)}
+                    onCheckedChange={() => toggle(row.person_id)}
                   />
                 </div>
                 <div className="participants-col-speaker">
@@ -528,7 +528,7 @@ export function ParticipantsSegmentsScreen({
           <div className="participants-bulk" aria-label="Bulk speaker actions">
             <span>{selected.size} selected</span>
             <div className="participants-bulk-actions">
-              <button
+              <Button
                 type="button"
                 onClick={() => {
                   setHandOpen(true);
@@ -538,14 +538,14 @@ export function ParticipantsSegmentsScreen({
                 }}
               >
                 Segments S
-              </button>
-              <button type="button" onClick={confirmSelected} disabled={busy}>
+              </Button>
+              <Button type="button" onClick={confirmSelected} disabled={busy}>
                 Confirm
-              </button>
-              <button type="button" onClick={mergeSelected} disabled={busy || selected.size < 2}>
+              </Button>
+              <Button type="button" onClick={mergeSelected} disabled={busy || selected.size < 2}>
                 Merge M
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 data-accent="true"
                 onClick={() => {
@@ -553,7 +553,7 @@ export function ParticipantsSegmentsScreen({
                 }}
               >
                 Fix names with AI…
-              </button>
+              </Button>
             </div>
           </div>
         ) : (
@@ -585,7 +585,7 @@ export function ParticipantsSegmentsScreen({
               Upload a 2-column sheet: speaker name and the segment value. The header of the value
               column becomes the segment label.
             </p>
-            <input
+            <Input
               ref={fileRef}
               type="file"
               accept=".csv,.tsv,.xlsx,.xlsm,text/csv"
@@ -605,9 +605,9 @@ export function ParticipantsSegmentsScreen({
             </Button>
           </div>
           <div className="participants-fix-foot">
-            <button type="button" className="participants-chip" onClick={() => setSheetOpen(false)}>
+            <Button type="button" className="participants-chip" onClick={() => setSheetOpen(false)}>
               Back
-            </button>
+            </Button>
           </div>
         </aside>
       ) : null}
@@ -621,7 +621,7 @@ export function ParticipantsSegmentsScreen({
             </p>
             <label className="participants-filter">
               <span className="participants-head-muted">Segment label</span>
-              <input
+              <Input
                 aria-label="Hand segment label"
                 value={handLabel}
                 onChange={event => setHandLabel(event.target.value)}
@@ -630,7 +630,7 @@ export function ParticipantsSegmentsScreen({
             </label>
             <label className="participants-filter">
               <span className="participants-head-muted">Value</span>
-              <input
+              <Input
                 aria-label="Hand segment value"
                 value={handValue}
                 onChange={event => setHandValue(event.target.value)}
@@ -639,17 +639,17 @@ export function ParticipantsSegmentsScreen({
             </label>
           </div>
           <div className="participants-fix-foot">
-            <button type="button" className="participants-chip" onClick={() => setHandOpen(false)}>
+            <Button type="button" className="participants-chip" onClick={() => setHandOpen(false)}>
               Back
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               className="participants-fix-apply"
               disabled={busy || !handLabel.trim() || !handValue.trim()}
               onClick={saveHandSegments}
             >
               Save segments
-            </button>
+            </Button>
           </div>
         </aside>
       ) : null}
@@ -658,7 +658,7 @@ export function ParticipantsSegmentsScreen({
         <aside className="participants-fix-panel" aria-label="Accept segments from chat">
           <div className="participants-fix-head">
             <h3 className="participants-fix-title">Accept segments from chat</h3>
-            <textarea
+            <Textarea
               className="participants-fix-input"
               aria-label="Chat answer with segment suggestions"
               value={chatAnswer}
@@ -681,10 +681,9 @@ export function ParticipantsSegmentsScreen({
           <div className="participants-fix-body">
             {chatSuggestions.map(row => (
               <label key={row.match} className="participants-fix-change">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={row.selected !== false}
-                  onChange={() => {
+                  onCheckedChange={() => {
                     setChatSuggestions(current =>
                       current.map(item =>
                         item.match === row.match
@@ -705,10 +704,10 @@ export function ParticipantsSegmentsScreen({
             ))}
           </div>
           <div className="participants-fix-foot">
-            <button type="button" className="participants-chip" onClick={() => setChatOpen(false)}>
+            <Button type="button" className="participants-chip" onClick={() => setChatOpen(false)}>
               Back
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               className="participants-fix-apply"
               disabled={busy || chatSuggestions.filter(s => s.selected !== false).length === 0}
@@ -716,7 +715,7 @@ export function ParticipantsSegmentsScreen({
             >
               Apply {chatSuggestions.filter(s => s.selected !== false).length} suggestion
               {chatSuggestions.filter(s => s.selected !== false).length === 1 ? '' : 's'}
-            </button>
+            </Button>
           </div>
         </aside>
       ) : null}
@@ -725,7 +724,7 @@ export function ParticipantsSegmentsScreen({
         <aside className="participants-fix-panel" aria-label="Fix names or roles">
           <div className="participants-fix-head">
             <h3 className="participants-fix-title">Fix names or roles</h3>
-            <textarea
+            <Textarea
               className="participants-fix-input"
               aria-label="Fix names instruction"
               value={instruction}
@@ -750,10 +749,9 @@ export function ParticipantsSegmentsScreen({
                 <div className="participants-fix-file">{filename}</div>
                 {fileChanges.map(change => (
                   <label key={change.id} className="participants-fix-change">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={change.selected !== false}
-                      onChange={() => {
+                      onCheckedChange={() => {
                         setChanges(current =>
                           current.map(row =>
                             row.id === change.id
@@ -777,17 +775,17 @@ export function ParticipantsSegmentsScreen({
             ) : null}
           </div>
           <div className="participants-fix-foot">
-            <button type="button" className="participants-chip" onClick={() => setFixOpen(false)}>
+            <Button type="button" className="participants-chip" onClick={() => setFixOpen(false)}>
               Back
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               className="participants-fix-apply"
               disabled={busy || tickCount === 0}
               onClick={applySelected}
             >
               Apply {tickCount} change{tickCount === 1 ? '' : 's'}
-            </button>
+            </Button>
           </div>
         </aside>
       ) : null}

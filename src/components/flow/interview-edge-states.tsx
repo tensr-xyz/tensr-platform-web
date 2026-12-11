@@ -1,5 +1,6 @@
 'use client';
 
+import { Button } from '@/components/ui/button';
 import './interview-edge-states.css';
 
 export type InterviewEdgeAction = {
@@ -129,7 +130,7 @@ export function EmptyInterviewsState({
         {(cards || []).map(card => {
           const enabled = card.enabled !== false;
           return (
-            <button
+            <Button
               key={card.id}
               type="button"
               className="interview-edge-empty-card"
@@ -141,7 +142,7 @@ export function EmptyInterviewsState({
             >
               <strong>{card.title}</strong>
               <span>{card.body}</span>
-            </button>
+            </Button>
           );
         })}
       </div>
@@ -188,7 +189,7 @@ export function InterviewEdgeFailures({
               {(failure.actions || []).length ? (
                 <div className="interview-edge-failure-actions">
                   {(failure.actions || []).map(action => (
-                    <button
+                    <Button
                       key={action.id}
                       type="button"
                       className={
@@ -199,7 +200,7 @@ export function InterviewEdgeFailures({
                       onClick={() => onAction?.(failure, action.id)}
                     >
                       {action.label}
-                    </button>
+                    </Button>
                   ))}
                 </div>
               ) : null}

@@ -2,7 +2,9 @@
 
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { flowFetch } from '@/lib/flow-api';
 import {
   ConversationImportPanel,
@@ -371,7 +373,7 @@ export function AddInterviewsDialog({
             >
               Choose files
             </Button>
-            <input
+            <Input
               ref={input}
               className="add-interviews-file"
               type="file"
@@ -482,7 +484,7 @@ export function AddInterviewsDialog({
                     <span role="cell">
                       <span className="flow-muted">{interviewSurveyCell(row).primary}</span>
                       {!row.error ? (
-                        <button
+                        <Button
                           type="button"
                           className="add-interviews-link"
                           onClick={() =>
@@ -501,7 +503,7 @@ export function AddInterviewsDialog({
                           }
                         >
                           {interviewSurveyCell(row).action}
-                        </button>
+                        </Button>
                       ) : null}
                     </span>
                     <span role="cell" className="flow-muted">
@@ -509,7 +511,7 @@ export function AddInterviewsDialog({
                     </span>
                     <span role="cell" className="add-interviews-status-cell">
                       {row.status === 'check_speakers' && !row.error ? (
-                        <button
+                        <Button
                           type="button"
                           className="add-interviews-badge warn add-interviews-check-btn"
                           onClick={() =>
@@ -528,7 +530,7 @@ export function AddInterviewsDialog({
                           }
                         >
                           {interviewRowStatusLabel(row)}
-                        </button>
+                        </Button>
                       ) : (
                         <span
                           className={
@@ -553,10 +555,9 @@ export function AddInterviewsDialog({
                   Discussion guide sections. Passages become codes you can count.
                 </span>
               </span>
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={codeFrames}
-                onChange={event => setCodeFrames(event.target.checked)}
+                onCheckedChange={checked => setCodeFrames(checked === true)}
                 aria-label="Code with the project's frames"
               />
             </label>
@@ -568,10 +569,9 @@ export function AddInterviewsDialog({
                   quoted.
                 </span>
               </span>
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={redact}
-                onChange={event => setRedact(event.target.checked)}
+                onCheckedChange={checked => setRedact(checked === true)}
                 aria-label="Redact names and contact details"
               />
             </label>

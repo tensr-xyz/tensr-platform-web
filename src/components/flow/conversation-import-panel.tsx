@@ -71,7 +71,7 @@ export function ConversationImportPanel({
           const canSelect = Boolean(sheet.ready);
           const isOn = selected.has(sheet.name);
           return (
-            <button
+            <Button
               key={sheet.name}
               type="button"
               className={`conversation-import-sheet${isOn && canSelect ? ' is-selected' : ''}`}
@@ -90,7 +90,7 @@ export function ConversationImportPanel({
                 </span>
               </div>
               <p className="conversation-import-sheet-map">{sheet.mapping || ''}</p>
-            </button>
+            </Button>
           );
         })}
       </div>

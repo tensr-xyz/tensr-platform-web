@@ -18,6 +18,35 @@ jest.mock('@/lib/flow-api', () => ({
   flowJson: (...args: unknown[]) => flowJson(...args),
 }));
 
+jest.mock('@/components/ui/select', () => ({
+  ChoiceSelect: ({
+    value,
+    onValueChange,
+    options,
+    'aria-label': ariaLabel,
+    disabled,
+  }: {
+    value: string;
+    onValueChange: (value: string) => void;
+    options: { value: string; label: string }[];
+    'aria-label'?: string;
+    disabled?: boolean;
+  }) => (
+    <select
+      aria-label={ariaLabel}
+      value={value}
+      disabled={disabled}
+      onChange={event => onValueChange(event.target.value)}
+    >
+      {options.map(option => (
+        <option key={option.value || 'all'} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  ),
+}));
+
 const page = {
   summary: '5 speakers · 3 files · only confirmed speakers are analysed',
   speaker_count: 5,
@@ -178,7 +207,7 @@ describe('ParticipantsSegmentsScreen', () => {
     const boxes = screen.getAllByRole('checkbox');
     // First three are row selects on the table... panel checkboxes come after load.
     const panelBoxes = boxes.filter(
-      box => (box as HTMLInputElement).checked && box.closest('.participants-fix-panel')
+      box => box.getAttribute('aria-checked') === 'true' && box.closest('.participants-fix-panel')
     );
     expect(panelBoxes.length).toBeGreaterThanOrEqual(3);
     fireEvent.click(panelBoxes[2]!);

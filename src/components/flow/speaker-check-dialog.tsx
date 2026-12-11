@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { flowFetch } from '@/lib/flow-api';
 import './speaker-check-dialog.css';
@@ -297,7 +298,7 @@ export function SpeakerCheckDialog({
                   {row.sample_line ? `“${row.sample_line}”` : '—'}
                 </span>
                 <span role="cell">
-                  <input
+                  <Input
                     className={flagged ? 'speaker-check-name warn' : 'speaker-check-name'}
                     value={row.name}
                     aria-label={`Name for ${row.voiceLabel}`}
@@ -356,7 +357,7 @@ export function SpeakerCheckDialog({
                     'Not counted'
                   ) : row.editingSurvey ? (
                     <span className="speaker-check-survey-edit">
-                      <input
+                      <Input
                         className="speaker-check-name"
                         value={row.linkRespondentId}
                         placeholder="Respondent ID"
@@ -370,7 +371,7 @@ export function SpeakerCheckDialog({
                           );
                         }}
                       />
-                      <input
+                      <Input
                         className="speaker-check-name"
                         value={row.email}
                         placeholder="Email"
@@ -400,7 +401,7 @@ export function SpeakerCheckDialog({
                       />
                     </span>
                   ) : (
-                    <button
+                    <Button
                       type="button"
                       className={
                         String(survey).startsWith('Pick') || String(survey).startsWith('Segments')
@@ -416,7 +417,7 @@ export function SpeakerCheckDialog({
                       }
                     >
                       {survey}
-                    </button>
+                    </Button>
                   )}
                 </span>
                 <span role="cell" className="speaker-check-talk">

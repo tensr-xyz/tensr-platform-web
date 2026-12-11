@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
 import { flowJson } from '@/lib/flow-api';
 import './transcript-tools-panel.css';
 
@@ -222,7 +224,7 @@ export function TranscriptToolsPanel({
       <div className="transcript-tools-find">
         <h3 className="transcript-tools-title">Find and replace across transcripts</h3>
         <div className="transcript-tools-fields">
-          <input
+          <Input
             className="transcript-tools-input"
             aria-label="Find"
             placeholder="Find"
@@ -232,7 +234,7 @@ export function TranscriptToolsPanel({
               if (event.key === 'Enter') runFind();
             }}
           />
-          <input
+          <Input
             className="transcript-tools-input"
             aria-label="Replace"
             placeholder="Replace"
@@ -262,10 +264,9 @@ export function TranscriptToolsPanel({
                 return (
                   <li key={hit.id} className="transcript-tools-hit">
                     <label>
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={on}
-                        onChange={() => toggleHit(hit.id)}
+                        onCheckedChange={() => toggleHit(hit.id)}
                         aria-label={formatHitLine(hit)}
                       />
                       <span>{formatHitLine(hit)}</span>
