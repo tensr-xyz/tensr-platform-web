@@ -203,18 +203,89 @@
 }
 
 .interview-grids-side-head {
-  padding: 12px 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--color-line, #e7e6e1);
   font-size: 13px;
   font-weight: 600;
+  line-height: 18px;
 }
 
 .interview-grids-side-body {
   flex: 1;
-  padding: 14px;
-  color: var(--color-muted, #6a6b66);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  overflow: auto;
   font-size: 13px;
   line-height: 18px;
+  color: var(--color-ink, #1b1c1a);
+}
+
+.interview-grids-chat-user {
+  align-self: end;
+  max-width: 260px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--color-well, #f6f6f3);
+  color: #000;
+}
+
+.interview-grids-chat-assistant {
+  color: #000;
+}
+
+.interview-grids-chat-propose {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-line, #e7e6e1);
+  border-radius: 10px;
+}
+
+.interview-grids-chat-propose-title {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.interview-grids-chat-propose-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.interview-grids-chat-confirm {
+  border: none;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  line-height: 16px;
+  background: #1b1c1a;
+  color: #fff;
+  cursor: pointer;
+}
+
+.interview-grids-chat-compose {
+  display: flex;
+  gap: 8px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--color-line, #e7e6e1);
+}
+
+.interview-grids-chat-input {
+  flex: 1;
+  border: 1px solid var(--color-line, #e7e6e1);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 18px;
+  font-family: inherit;
 }
 
 .interview-grids-list {

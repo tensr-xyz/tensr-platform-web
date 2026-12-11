@@ -196,3 +196,209 @@ describe('interview grids C42', () => {
     );
   });
 });
+
+describe('interview grids C43 chat', () => {
+  beforeEach(() => {
+    flowJsonMock.mockReset();
+    flowFetchMock.mockReset();
+  });
+
+  it('sends ask, shows propose card, confirms add column and refreshes table', async () => {
+    const overviewId = 'row_overview';
+    let columns = [{ id: 'col_a', title: 'Topic A', type: 'yes_no' as const }];
+    let history: Array<{ id: string; role: string; content: string }> = [];
+    let pending: {
+      action: string;
+      summary: string;
+      title: string;
+      detail: string;
+      confirm_label: string;
+    } | null = null;
+
+    flowJsonMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const method = (init?.method || 'GET').toUpperCase();
+      if (url.endsWith('/interview-grids') && method === 'GET') {
+        return { grids: [{ id: 'g1', title: 'Switching drivers' }] };
+      }
+      if (url.endsWith('/interview-grids/g1') && method === 'GET') {
+        return {
+          view: {
+            id: 'g1',
+            title: 'Switching drivers',
+            columns,
+            rows: [
+              {
+                id: overviewId,
+                kind: 'overview',
+                label: 'Overview',
+                people_count: 4,
+                cells: columns.map(col => ({
+                  column_id: col.id,
+                  type: col.type,
+                  display: col.id === 'col_a' ? 'Yes 3 · 75%' : '—',
+                  n: 4,
+                })),
+              },
+            ],
+          },
+        };
+      }
+      if (url.endsWith('/interview-grids/g1/chat') && method === 'GET') {
+        return { history, pending_action: pending };
+      }
+      if (url.endsWith('/interview-grids/g1/chat') && method === 'POST') {
+        const body = JSON.parse(String(init?.body || '{}')) as { message?: string };
+        history = [
+          ...history,
+          { id: 'u1', role: 'user', content: body.message || '' },
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: "I'll add a column Price objection. Confirm to apply.",
+          },
+        ];
+        pending = {
+          action: 'add_column',
+          summary: "I'll add 1 column · uses 1 question",
+          title: 'Price objection',
+          detail: 'Category: Strong · Moderate · Weak · None',
+          confirm_label: 'Add column',
+        };
+        return {
+          kind: 'propose',
+          reply: history[history.length - 1].content,
+          pending_action: pending,
+          history,
+        };
+      }
+      if (url.endsWith('/interview-grids/g1/chat/confirm') && method === 'POST') {
+        columns = [
+          ...columns,
+          { id: 'col_price', title: 'Price objection', type: 'category' as const },
+        ];
+        pending = null;
+        history = [
+          ...history,
+          { id: 'a2', role: 'assistant', content: 'Added column Price objection.' },
+        ];
+        return {
+          applied: true,
+          pending_action: null,
+          history,
+          view: {
+            id: 'g1',
+            title: 'Switching drivers',
+            columns,
+            rows: [
+              {
+                id: overviewId,
+                kind: 'overview',
+                label: 'Overview',
+                people_count: 4,
+                cells: columns.map(col => ({
+                  column_id: col.id,
+                  type: col.type,
+                  display: '—',
+                  n: 4,
+                })),
+              },
+            ],
+          },
+        };
+      }
+      return {};
+    });
+
+    render(<InterviewGridsScreen projectId="proj1" />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('interview-grids-chat')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByTestId('interview-grids-chat-input'), {
+      target: { value: 'add a column on price objections for each segment' },
+    });
+    fireEvent.click(screen.getByTestId('interview-grids-chat-send'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('interview-grids-chat-propose')).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('interview-grids-chat-propose')).toHaveTextContent('Price objection');
+    expect(screen.getByTestId('interview-grids-chat-history')).toHaveTextContent(
+      'add a column on price objections'
+    );
+
+    fireEvent.click(screen.getByTestId('interview-grids-chat-confirm'));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('interview-grids-chat-propose')).not.toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('interview-grids-table')).toHaveTextContent('Price objection');
+    });
+  });
+
+  it.each([
+    'Who is most frustrated on Topic A?',
+    'Summarise Topic A across people',
+    'What does the overview show for Topic A?',
+  ])('posts varied ask wordings through the chat input: %s', async wording => {
+    const posts: string[] = [];
+    flowJsonMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const method = (init?.method || 'GET').toUpperCase();
+      if (url.endsWith('/interview-grids') && method === 'GET') {
+        return { grids: [{ id: 'g1', title: 'Grid' }] };
+      }
+      if (url.endsWith('/interview-grids/g1') && method === 'GET') {
+        return {
+          view: {
+            id: 'g1',
+            columns: [{ id: 'col_a', title: 'Topic A', type: 'yes_no' }],
+            rows: [
+              {
+                id: 'ov',
+                kind: 'overview',
+                label: 'Overview',
+                people_count: 3,
+                cells: [{ column_id: 'col_a', type: 'yes_no', display: 'Yes 2 · 67%', n: 3 }],
+              },
+            ],
+          },
+        };
+      }
+      if (url.endsWith('/chat') && method === 'GET') {
+        return { history: [], pending_action: null };
+      }
+      if (url.includes('/chat') && method === 'POST') {
+        const body = JSON.parse(String(init?.body || '{}')) as { message?: string };
+        posts.push(body.message || '');
+        return {
+          kind: 'answer',
+          reply: 'Topic A shows Yes 2 · 67% across the overview [3 people].',
+          history: [
+            { id: 'u', role: 'user', content: body.message || '' },
+            {
+              id: 'a',
+              role: 'assistant',
+              content: 'Topic A shows Yes 2 · 67% across the overview [3 people].',
+            },
+          ],
+          pending_action: null,
+          citations: [{ people_count: 3 }],
+        };
+      }
+      return {};
+    });
+
+    render(<InterviewGridsScreen projectId="proj1" />);
+    await waitFor(() => expect(screen.getByTestId('interview-grids-chat-input')).toBeEnabled());
+    fireEvent.change(screen.getByTestId('interview-grids-chat-input'), {
+      target: { value: wording },
+    });
+    fireEvent.click(screen.getByTestId('interview-grids-chat-send'));
+    await waitFor(() => expect(posts).toContain(wording));
+    await waitFor(() => {
+      expect(screen.getByTestId('interview-grids-chat-history')).toHaveTextContent('[3 people]');
+    });
+  });
+});

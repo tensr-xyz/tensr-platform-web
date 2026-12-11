@@ -73,6 +73,34 @@ export type CellPanel = {
   criteria_hint?: string;
 };
 
+export type GridChatPending = {
+  id?: string;
+  action?: string;
+  summary?: string;
+  title?: string;
+  detail?: string;
+  confirm_label?: string;
+};
+
+export type GridChatMessage = {
+  id?: string;
+  role?: string;
+  content?: string;
+  kind?: string;
+  pending_action?: GridChatPending;
+  citations?: { people_count?: number; column_title?: string; row_label?: string }[];
+};
+
+export type GridChatResponse = {
+  kind?: string;
+  reply?: string;
+  pending_action?: GridChatPending | null;
+  history?: GridChatMessage[];
+  view?: GridView;
+  citations?: GridChatMessage['citations'];
+  applied?: boolean;
+};
+
 const BAR_COLORS = ['#2F8A6B', '#7FB8A2', '#C9C9C2', '#A8C5B8', '#8A8A82'];
 
 export function columnTypeLabel(column: GridColumn): string {
@@ -124,6 +152,10 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [showDisplay, setShowDisplay] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [chatHistory, setChatHistory] = useState<GridChatMessage[]>([]);
+  const [pendingAction, setPendingAction] = useState<GridChatPending | null>(null);
+  const [chatDraft, setChatDraft] = useState('');
+  const [chatBusy, setChatBusy] = useState(false);
 
   const loadList = () => {
     void flowJson<{ grids?: GridListItem[] }>(`/api/projects/${projectId}/interview-grids`)
@@ -147,6 +179,8 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
     if (!gridId) {
       setView(null);
       setPanel(null);
+      setChatHistory([]);
+      setPendingAction(null);
       return;
     }
     void flowJson<{ view?: GridView }>(`/api/projects/${projectId}/interview-grids/${gridId}`)
@@ -158,7 +192,60 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
       .catch(err => {
         setError(err instanceof Error ? err.message : 'Could not load grid');
       });
+    void flowJson<{ history?: GridChatMessage[]; pending_action?: GridChatPending | null }>(
+      `/api/projects/${projectId}/interview-grids/${gridId}/chat`
+    )
+      .then(page => {
+        setChatHistory(page.history || []);
+        setPendingAction(page.pending_action || null);
+      })
+      .catch(() => {
+        setChatHistory([]);
+        setPendingAction(null);
+      });
   }, [projectId, gridId]);
+
+  const applyChatResult = (page: GridChatResponse) => {
+    if (page.history) setChatHistory(page.history);
+    setPendingAction(page.pending_action || null);
+    if (page.view) setView(page.view);
+  };
+
+  const sendChat = async (message: string) => {
+    if (!gridId || !message.trim() || chatBusy) return;
+    setChatBusy(true);
+    setError(null);
+    try {
+      const page = await flowJson<GridChatResponse>(
+        `/api/projects/${projectId}/interview-grids/${gridId}/chat`,
+        { method: 'POST', body: JSON.stringify({ message: message.trim() }) }
+      );
+      applyChatResult(page);
+      setChatDraft('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send chat');
+    } finally {
+      setChatBusy(false);
+    }
+  };
+
+  const confirmChat = async (confirm: boolean) => {
+    if (!gridId || chatBusy) return;
+    setChatBusy(true);
+    setError(null);
+    try {
+      const page = await flowJson<GridChatResponse>(
+        `/api/projects/${projectId}/interview-grids/${gridId}/chat/confirm`,
+        { method: 'POST', body: JSON.stringify({ confirm }) }
+      );
+      applyChatResult(page);
+      if (confirm) loadList();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not confirm');
+    } finally {
+      setChatBusy(false);
+    }
+  };
 
   const openCell = (rowId: string, columnId: string) => {
     setSelected({ rowId, columnId });
@@ -506,11 +593,93 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
           )}
           {error ? <p className="interview-grids-empty">{error}</p> : null}
         </div>
-        <aside className="interview-grids-side" aria-label="Grid chat">
-          <div className="interview-grids-side-head">Ask AI about this grid</div>
-          <div className="interview-grids-side-body">
-            Grid chat lands with C43. Counts in answers will match the overview row.
+        <aside
+          className="interview-grids-side"
+          aria-label="Grid chat"
+          data-testid="interview-grids-chat"
+        >
+          <div className="interview-grids-side-head">
+            <span>Ask AI about this grid</span>
+            <span className="interview-grids-muted">History · {chatHistory.length}</span>
           </div>
+          <div className="interview-grids-side-body" data-testid="interview-grids-chat-history">
+            {!chatHistory.length ? (
+              <p className="interview-grids-muted">
+                Ask across columns with citations, or describe a change. Counts in answers match the
+                overview row.
+              </p>
+            ) : (
+              chatHistory.map(msg => (
+                <div
+                  key={msg.id || `${msg.role}-${msg.content?.slice(0, 24)}`}
+                  className={
+                    msg.role === 'user'
+                      ? 'interview-grids-chat-user'
+                      : 'interview-grids-chat-assistant'
+                  }
+                  data-role={msg.role}
+                >
+                  {msg.content}
+                </div>
+              ))
+            )}
+            {pendingAction ? (
+              <div
+                className="interview-grids-chat-propose"
+                data-testid="interview-grids-chat-propose"
+              >
+                <div className="interview-grids-muted">{pendingAction.summary}</div>
+                <div className="interview-grids-chat-propose-title">{pendingAction.title}</div>
+                <div className="interview-grids-muted">{pendingAction.detail}</div>
+                <div className="interview-grids-chat-propose-actions">
+                  <button
+                    type="button"
+                    className="interview-grids-chat-confirm"
+                    data-testid="interview-grids-chat-confirm"
+                    disabled={chatBusy}
+                    onClick={() => void confirmChat(true)}
+                  >
+                    {pendingAction.confirm_label || 'Confirm'}
+                  </button>
+                  <button
+                    type="button"
+                    className="interview-grids-chip"
+                    data-testid="interview-grids-chat-cancel"
+                    disabled={chatBusy}
+                    onClick={() => void confirmChat(false)}
+                  >
+                    Edit first
+                  </button>
+                </div>
+              </div>
+            ) : null}
+            <p className="interview-grids-muted">Counts in answers match the overview row.</p>
+          </div>
+          <form
+            className="interview-grids-chat-compose"
+            onSubmit={event => {
+              event.preventDefault();
+              void sendChat(chatDraft);
+            }}
+          >
+            <input
+              className="interview-grids-chat-input"
+              aria-label="Ask about this grid"
+              placeholder="Ask, or describe a change…"
+              value={chatDraft}
+              disabled={chatBusy || !gridId}
+              onChange={event => setChatDraft(event.target.value)}
+              data-testid="interview-grids-chat-input"
+            />
+            <button
+              type="submit"
+              className="interview-grids-chip"
+              disabled={chatBusy || !chatDraft.trim()}
+              data-testid="interview-grids-chat-send"
+            >
+              Send
+            </button>
+          </form>
         </aside>
       </div>
     </section>
