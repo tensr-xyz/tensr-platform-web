@@ -888,3 +888,102 @@ describe('TEN-149 inspector fields keep spaces and insert live values', () => {
     await waitFor(() => expect(screen.getAllByText('Original words').length).toBeGreaterThan(0));
   });
 });
+
+describe('text box grows with typed lines (TEN-143 C10 / L10)', () => {
+  // Failed before the fix: short Headline frame stayed ~2 lines while typing; line 3
+  // clipped in the inline editor and after Bullets (QA 11 Dec after 16n).
+  it.each([
+    {
+      name: 'market depth lines',
+      lines: 'Depth on markets\nStrongest in Germany\nMostly decision makers',
+    },
+    {
+      name: 'level labels',
+      lines: 'Level one\nLevel two\nLevel three',
+    },
+    {
+      name: 'short alpha lines',
+      lines: 'Alpha lead\nBeta follow\nGamma close',
+    },
+  ])('inline editor frame grows while typing ($name)', async ({ lines }) => {
+    const saved = useServer([
+      textBox('text-grow', 'New text', {
+        frame: { x: 0.12, y: 0.22, w: 0.55, h: 0.08 },
+        text_style: { font_family: 'Inter', font_size_pt: 22, bold: true },
+      }),
+    ]);
+    renderEditor(<ReportEditor datasetId="ds-grow" pins={[]} />);
+    fireEvent.doubleClick(await screen.findByText('New text'));
+    const box = (await screen.findByTestId('report-inline-text')) as HTMLTextAreaElement;
+    const heightBefore = Number.parseFloat(box.style.height);
+    expect(heightBefore).toBeGreaterThan(0);
+
+    fireEvent.change(box, { target: { value: lines } });
+
+    await waitFor(() => {
+      const live = screen.getByTestId('report-inline-text') as HTMLTextAreaElement;
+      expect(Number.parseFloat(live.style.height)).toBeGreaterThan(heightBefore);
+    });
+
+    fireEvent.blur(box);
+    await waitFor(() => expect(screen.queryByTestId('report-inline-text')).toBeNull());
+    await waitFor(() => expect(saved.length).toBeGreaterThan(0));
+    const last = saved[saved.length - 1] as {
+      pages: Array<{ objects: Array<{ id: string; frame?: { h?: number }; text?: string }> }>;
+    };
+    const obj = last.pages[0]!.objects.find(item => item.id === 'text-grow');
+    expect(obj?.text).toBe(lines);
+    expect(Number(obj?.frame?.h || 0)).toBeGreaterThan(0.08);
+  });
+
+  it('after typing, List → Bullets on all lines keeps the taller frame', async () => {
+    const saved = useServer([
+      textBox('text-list-grow', 'Seed', {
+        frame: { x: 0.1, y: 0.2, w: 0.5, h: 0.07 },
+        text_style: { font_family: 'Inter', font_size_pt: 20, bold: true, list_style: 'none' },
+      }),
+    ]);
+    renderEditor(<ReportEditor datasetId="ds-list-grow" pins={[]} />);
+    fireEvent.doubleClick(await screen.findByText('Seed'));
+    const box = (await screen.findByTestId('report-inline-text')) as HTMLTextAreaElement;
+    const three = 'First point\nSecond point\nThird point';
+    const heightBefore = Number.parseFloat(box.style.height);
+    fireEvent.change(box, { target: { value: three } });
+    await waitFor(() => {
+      const live = screen.getByTestId('report-inline-text') as HTMLTextAreaElement;
+      expect(Number.parseFloat(live.style.height)).toBeGreaterThan(heightBefore);
+    });
+    fireEvent.blur(screen.getByTestId('report-inline-text'));
+    await waitFor(() => expect(screen.queryByTestId('report-inline-text')).toBeNull());
+
+    // Same path as the C10 panel test: Content select-all → • Bullets.
+    const content = (await screen.findByLabelText('Content')) as HTMLTextAreaElement;
+    expect(content.value).toBe(three);
+    content.focus();
+    content.setSelectionRange(0, three.length);
+    fireEvent.select(content);
+    const panel = await screen.findByTestId('report-list-panel');
+    fireEvent.click(within(panel).getByRole('button', { name: '• Bullets' }));
+
+    await waitFor(() => {
+      const last = saved[saved.length - 1] as {
+        pages: Array<{
+          objects: Array<{
+            id: string;
+            frame?: { h?: number };
+            paragraphs?: Array<{ list_style?: string; listStyle?: string }>;
+            text?: string;
+          }>;
+        }>;
+      };
+      const obj = last.pages
+        .flatMap(page => page.objects)
+        .find(item => item.id === 'text-list-grow');
+      expect(obj?.text).toBe(three);
+      const paras = obj?.paragraphs || [];
+      expect(paras.length).toBe(3);
+      expect(paras.every(p => (p.list_style || p.listStyle) === 'bullet')).toBe(true);
+      expect(Number(obj?.frame?.h || 0)).toBeGreaterThan(0.07);
+    });
+  });
+});

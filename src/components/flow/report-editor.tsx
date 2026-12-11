@@ -107,7 +107,9 @@ import {
   reportTableOptionLabel,
   setDocumentPageSize,
   moveObject,
+  frameTallEnoughForParagraphs,
   normalizeReportDocument,
+  resizeObject,
   hrefOfRange,
   pageHref,
   PAGE_NAV_HREFS,
@@ -2469,36 +2471,66 @@ export function ReportEditor({
     listIndentDelta?: number;
   }) => {
     if (!page || !selected || selected.kind !== 'text') return;
+    // Prefer the latest committed doc (draft sync / blur may have just run).
+    const baseDoc = documentRef.current;
+    const baseObj =
+      baseDoc.pages
+        .find(item => item.id === page.id)
+        ?.objects.find(item => item.id === selected.id) || selected;
+    if (baseObj.kind !== 'text') return;
     const live = liveCaretRef.current;
+    const plain = objectPlainText(baseObj);
+    // While the inline editor still holds newer lines, flush them first so list
+    // / indent see every paragraph (QA 11 Dec: Bullets on a draft).
+    let doc = baseDoc;
+    let obj = baseObj;
+    if (live && live.text !== plain) {
+      doc = setObjectText(
+        baseDoc,
+        page.id,
+        selected.id,
+        baseObj.runs.length
+          ? { text: live.text, runs: replaceRunsText(baseObj.runs, live.text) }
+          : { text: live.text }
+      );
+      obj =
+        doc.pages
+          .find(item => item.id === page.id)
+          ?.objects.find(item => item.id === selected.id) || baseObj;
+      if (obj.kind !== 'text') return;
+    }
+    const rangeText = live?.text ?? objectPlainText(obj);
     const range =
-      editing?.id === selected.id && live
-        ? { start: live.start, end: live.end, text: live.text }
+      live && (editing?.id === selected.id || textRange?.id === selected.id)
+        ? { start: live.start, end: live.end, text: rangeText }
         : textRange && textRange.id === selected.id
           ? {
               start: textRange.start,
               end: textRange.end,
-              text: objectPlainText(selected),
+              text: objectPlainText(obj),
             }
           : null;
     if (range) {
       const indexes = lineIndexesInRange(range.text, range.start, range.end);
-      commit(setObjectParagraphList(document, page.id, selected.id, indexes, patch));
+      commit(setObjectParagraphList(doc, page.id, selected.id, indexes, patch));
       return;
     }
     if (patch.listIndentDelta !== undefined) {
       // Whole box: bump every paragraph from its own level.
-      const indexes = (selected.paragraphs || selected.text.split('\n')).map((_, i) => i);
+      const indexes = (obj.paragraphs || obj.text.split('\n')).map((_, i) => i);
       commit(
-        setObjectParagraphList(document, page.id, selected.id, indexes, {
+        setObjectParagraphList(doc, page.id, selected.id, indexes, {
           listIndentDelta: patch.listIndentDelta,
         })
       );
       return;
     }
-    patchStyle({
-      ...(patch.listStyle !== undefined ? { listStyle: patch.listStyle } : {}),
-      ...(patch.listIndent !== undefined ? { listIndent: patch.listIndent } : {}),
-    });
+    commit(
+      setObjectTextStyle(doc, page.id, selected.id, {
+        ...(patch.listStyle !== undefined ? { listStyle: patch.listStyle } : {}),
+        ...(patch.listIndent !== undefined ? { listIndent: patch.listIndent } : {}),
+      })
+    );
   };
 
   const selectedTable = selected?.kind === 'table' ? selected : null;
@@ -4055,15 +4087,22 @@ export function ReportEditor({
             ).map(option => (
               <DropdownMenuItem
                 key={option.value}
+                onPointerDown={event => event.preventDefault()}
                 onSelect={() => patchListOnLine({ listStyle: option.value })}
               >
                 {option.label}
               </DropdownMenuItem>
             ))}
-            <DropdownMenuItem onSelect={() => patchListOnLine({ listIndentDelta: 1 })}>
+            <DropdownMenuItem
+              onPointerDown={event => event.preventDefault()}
+              onSelect={() => patchListOnLine({ listIndentDelta: 1 })}
+            >
               Increase indent
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => patchListOnLine({ listIndentDelta: -1 })}>
+            <DropdownMenuItem
+              onPointerDown={event => event.preventDefault()}
+              onSelect={() => patchListOnLine({ listIndentDelta: -1 })}
+            >
               Decrease indent
             </DropdownMenuItem>
           </DropdownMenuContent>
@@ -4730,6 +4769,25 @@ export function ReportEditor({
                         start: liveCaretRef.current?.start ?? text.length,
                         end: liveCaretRef.current?.end ?? text.length,
                       };
+                      // Grow the frame as lines are typed so line 3 is never clipped
+                      // under a short Headline box (TEN-143 C10 / L10; QA 11 Dec).
+                      // Text stays in the editor until blur; only height updates here
+                      // so Cmd+Z still undoes the finished edit as one step.
+                      if (!page || !editingObject) return;
+                      const needed = frameTallEnoughForParagraphs(
+                        editingObject.frame,
+                        text,
+                        editingObject.textStyle,
+                        { paragraphs: editingObject.paragraphs }
+                      );
+                      if (needed.h > editingObject.frame.h + 0.001) {
+                        commit(
+                          resizeObject(documentRef.current, page.id, editingObject.id, {
+                            height: needed.h,
+                          }),
+                          { recordHistory: false }
+                        );
+                      }
                     }}
                     onIndentDelta={delta => patchListOnLine({ listIndentDelta: delta })}
                   />
@@ -5683,6 +5741,7 @@ export function ReportEditor({
                         type="button"
                         className="report-editor-pill"
                         data-active={lineStyle === option.value}
+                        onMouseDown={event => event.preventDefault()}
                         onClick={() => patchListOnLine({ listStyle: option.value })}
                       >
                         {option.label}
@@ -5699,6 +5758,7 @@ export function ReportEditor({
                     type="button"
                     className="report-editor-pill"
                     aria-label="Decrease indent"
+                    onMouseDown={event => event.preventDefault()}
                     onClick={() => patchListOnLine({ listIndentDelta: -1 })}
                   >
                     ←
@@ -5724,6 +5784,7 @@ export function ReportEditor({
                     type="button"
                     className="report-editor-pill"
                     aria-label="Increase indent"
+                    onMouseDown={event => event.preventDefault()}
                     onClick={() => patchListOnLine({ listIndentDelta: 1 })}
                   >
                     →
