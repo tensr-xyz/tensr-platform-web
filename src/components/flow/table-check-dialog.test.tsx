@@ -187,9 +187,11 @@ describe('TableCheckDialog', () => {
         datasetName="wave.sav"
       />
     );
-    expect(screen.getByText(/PowerPoint deck, or a Word report/)).toBeTruthy();
+    expect(screen.getByText(/Tables → Check someone else's tables/)).toBeTruthy();
+    expect(screen.getByText(/PowerPoint or PDF deck, or a Word report/)).toBeTruthy();
     const input = container.ownerDocument.querySelector('input[type="file"]') as HTMLInputElement;
     expect(input.accept).toContain('.pptx');
+    expect(input.accept).toContain('.pdf');
     expect(input.accept).toContain('.docx');
     const file = new File(['x'], 'their_tables.xlsx');
     fireEvent.change(input, { target: { files: [file] } });

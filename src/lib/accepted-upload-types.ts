@@ -70,17 +70,17 @@ export function isAcceptedUploadExtension(name: string): boolean {
 }
 
 /**
- * Chat also takes finished tables: a PowerPoint deck or a Word report to check against the
+ * Chat also takes finished tables: a PowerPoint/PDF deck or a Word report to check against the
  * open data. They are never uploaded as datasets, so the upload allowlist above is unchanged.
  */
-export const CHAT_TABLE_DOCUMENT_EXTENSIONS = ['pptx', 'docx'] as const;
+export const CHAT_TABLE_DOCUMENT_EXTENSIONS = ['pptx', 'pdf', 'docx'] as const;
 
 export const CHAT_ATTACHMENT_ACCEPT = [
   ACCEPTED_UPLOAD_ACCEPT,
   ...CHAT_TABLE_DOCUMENT_EXTENSIONS.map(ext => `.${ext}`),
 ].join(',');
 
-export const CHAT_ATTACHMENT_HELP = `${ACCEPTED_UPLOAD_HELP.replace(/\.$/, '')}, or a PowerPoint (.pptx) or Word (.docx) file of tables to check.`;
+export const CHAT_ATTACHMENT_HELP = `${ACCEPTED_UPLOAD_HELP.replace(/\.$/, '')}, or a PowerPoint (.pptx), PDF, or Word (.docx) file of tables to check.`;
 
 export function isAcceptedChatAttachment(name: string): boolean {
   const ext = name.split('.').pop()?.toLowerCase() || '';

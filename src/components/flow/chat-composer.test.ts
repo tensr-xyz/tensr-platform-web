@@ -24,12 +24,14 @@ describe('chat composer', () => {
     const deck = new File(['deck'], 'client deck.pptx');
     const report = new File(['doc'], 'findings.docx');
     const pdf = new File(['pdf'], 'slides.pdf');
-    const result = await readChatAttachments([deck, report, pdf]);
+    const exe = new File(['x'], 'run.exe');
+    const result = await readChatAttachments([deck, report, pdf, exe]);
     expect(result.accepted.map(item => item.filename)).toEqual([
       'client deck.pptx',
       'findings.docx',
+      'slides.pdf',
     ]);
     expect(result.rejected).toHaveLength(1);
-    expect(result.rejected[0]).toMatch(/^slides\.pdf must be .*PowerPoint \(\.pptx\)/);
+    expect(result.rejected[0]).toMatch(/^run\.exe must be /);
   });
 });
