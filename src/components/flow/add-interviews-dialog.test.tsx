@@ -97,13 +97,40 @@ describe('AddInterviewsDialog (TEN-301 C2 Q1 table)', () => {
     flowFetch.mockReset();
   });
 
-  it('uploads a transcript and shows speakers found + Ready status', async () => {
-    flowFetch.mockResolvedValue({
+  /** Live FileList that empties when input.value is cleared (browser behaviour). */
+  function mountLiveFileList(input: HTMLInputElement, files: File[]) {
+    let live = [...files];
+    const list = {
+      get length() {
+        return live.length;
+      },
+      item(index: number) {
+        return live[index] ?? null;
+      },
+      *[Symbol.iterator]() {
+        yield* live;
+      },
+    } as FileList;
+    Object.defineProperty(input, 'files', {
+      configurable: true,
+      get: () => list,
+    });
+    Object.defineProperty(input, 'value', {
+      configurable: true,
+      get: () => (live.length ? 'C:\\fakepath\\chosen' : ''),
+      set(next: string) {
+        if (next === '') live = [];
+      },
+    });
+  }
+
+  function mockInterviewUpload(id: string, filename: string) {
+    return {
       ok: true,
       json: async () => ({
         interview: {
-          id: 'iv-1',
-          filename: 'pair.txt',
+          id,
+          filename,
           speakers_found: 'Interviewer · Sam Reed',
           status: 'ready',
           status_label: 'Ready',
@@ -115,11 +142,15 @@ describe('AddInterviewsDialog (TEN-301 C2 Q1 table)', () => {
           passage_count: 2,
         },
       }),
-    });
+    };
+  }
+
+  it('uploads a transcript and shows speakers found + Ready status', async () => {
+    flowFetch.mockResolvedValue(mockInterviewUpload('iv-1', 'pair.txt'));
 
     render(<AddInterviewsDialog projectId="proj-1" open onOpenChange={() => undefined} />);
 
-    const input = screen.getByLabelText('Choose interview files');
+    const input = screen.getByLabelText('Choose interview files') as HTMLInputElement;
     const file = new File(['Moderator: Hi?\nSam Reed: Yes.\n'], 'pair.txt', {
       type: 'text/plain',
     });
@@ -133,6 +164,103 @@ describe('AddInterviewsDialog (TEN-301 C2 Q1 table)', () => {
       '/api/projects/proj-1/interviews',
       expect.objectContaining({ method: 'POST' })
     );
+  });
+
+  it.each([
+    {
+      label: 'two plain transcripts',
+      files: [
+        new File(['Moderator: Hi?\nSam Reed: Yes.\n'], 'session-north.txt', {
+          type: 'text/plain',
+        }),
+        new File(['Moderator: Ready?\nSam Reed: Go.\n'], 'session-south.txt', {
+          type: 'text/plain',
+        }),
+      ],
+    },
+    {
+      label: 'vtt then srt captions',
+      files: [
+        new File(['WEBVTT\n\n00:00.000 --> 00:01.000\nModerator: Hi'], 'captions.vtt', {
+          type: 'text/vtt',
+        }),
+        new File(['1\n00:00:00,000 --> 00:00:01,000\nModerator: Hi'], 'captions.srt', {
+          type: 'application/x-subrip',
+        }),
+      ],
+    },
+    {
+      label: 'docx plus otter-style txt',
+      files: [
+        new File(['Moderator: Open.\nJordan: Reply.'], 'rev-export.docx', {
+          type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        }),
+        new File(['Unknown Speaker 0\nHello\nUnknown Speaker 1\nHi'], 'otter-notes.TXT', {
+          type: 'text/plain',
+        }),
+      ],
+    },
+  ])(
+    'copies a live FileList before clearing so choose-files still uploads ($label)',
+    async ({ files }) => {
+      flowFetch
+        .mockResolvedValueOnce(mockInterviewUpload('iv-a', files[0].name))
+        .mockResolvedValueOnce(mockInterviewUpload('iv-b', files[1].name));
+
+      render(<AddInterviewsDialog projectId="proj-1" open onOpenChange={() => undefined} />);
+      const input = screen.getByLabelText('Choose interview files') as HTMLInputElement;
+      mountLiveFileList(input, files);
+      fireEvent.change(input);
+
+      await waitFor(() => {
+        expect(flowFetch).toHaveBeenCalledTimes(2);
+      });
+      expect(flowFetch).toHaveBeenNthCalledWith(
+        1,
+        '/api/projects/proj-1/interviews',
+        expect.objectContaining({ method: 'POST' })
+      );
+      expect(flowFetch).toHaveBeenNthCalledWith(
+        2,
+        '/api/projects/proj-1/interviews',
+        expect.objectContaining({ method: 'POST' })
+      );
+      expect(await screen.findAllByText('Interviewer · Sam Reed')).toHaveLength(2);
+      expect(input.value).toBe('');
+    }
+  );
+
+  it.each([
+    {
+      label: 'drop two text transcripts',
+      names: ['dropped-a.txt', 'dropped-b.txt'],
+    },
+    {
+      label: 'drop vtt and srt',
+      names: ['drop-captions.vtt', 'drop-captions.srt'],
+    },
+    {
+      label: 'drop docx and otter txt',
+      names: ['drop-rev.docx', 'drop-otter.txt'],
+    },
+  ])('drop zone uploads files on drop ($label)', async ({ names }) => {
+    flowFetch
+      .mockResolvedValueOnce(mockInterviewUpload('iv-d1', names[0]))
+      .mockResolvedValueOnce(mockInterviewUpload('iv-d2', names[1]));
+
+    render(<AddInterviewsDialog projectId="proj-1" open onOpenChange={() => undefined} />);
+    const zone = screen.getByTestId('add-interviews-drop');
+    const dropped = names.map(
+      name => new File([`Moderator: Hi\nGuest: Hello`], name, { type: 'text/plain' })
+    );
+    fireEvent.drop(zone, {
+      dataTransfer: { files: dropped },
+    });
+
+    await waitFor(() => {
+      expect(flowFetch).toHaveBeenCalledTimes(2);
+    });
+    expect(await screen.findAllByText('Interviewer · Sam Reed')).toHaveLength(2);
   });
 
   it('shows Check speakers when an unnamed speaker is returned', async () => {

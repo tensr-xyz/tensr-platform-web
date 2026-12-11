@@ -357,7 +357,24 @@ export function AddInterviewsDialog({
             </div>
           </div>
 
-          <div className="add-interviews-drop">
+          <div
+            className="add-interviews-drop"
+            data-testid="add-interviews-drop"
+            onDragEnter={event => {
+              event.preventDefault();
+              event.stopPropagation();
+            }}
+            onDragOver={event => {
+              event.preventDefault();
+              event.stopPropagation();
+            }}
+            onDrop={event => {
+              event.preventDefault();
+              event.stopPropagation();
+              const files = Array.from(event.dataTransfer?.files ?? []);
+              if (files.length) void uploadFiles(files);
+            }}
+          >
             <div>
               <strong>Drop files or choose from your computer</strong>
               <p className="flow-muted">
@@ -381,9 +398,10 @@ export function AddInterviewsDialog({
               accept={ACCEPT}
               aria-label="Choose interview files"
               onChange={event => {
-                const files = event.target.files;
+                // Copy before clearing: input.value = '' empties the live FileList.
+                const files = Array.from(event.target.files ?? []);
                 event.target.value = '';
-                if (files) void uploadFiles(files);
+                if (files.length) void uploadFiles(files);
               }}
             />
           </div>
