@@ -48,6 +48,10 @@ import {
 } from '@/components/flow/interviews-transcribe-options';
 import { InterviewsTranscriptEditor } from '@/components/flow/interviews-transcript-editor';
 import { InterviewsMarketsPanel } from '@/components/flow/interviews-markets';
+import {
+  InterviewsEdgeStatesPanel,
+  type InterviewEdgeState,
+} from '@/components/flow/interviews-edge-states';
 
 type PassageIndex = {
   passage_id: string;
@@ -159,6 +163,8 @@ export function InterviewsScreen({
     searchParams?.get('section') === 'markets' ? 'markets' : 'interviews'
   );
   const [marketCount, setMarketCount] = useState(0);
+  const [edgeStates, setEdgeStates] = useState<InterviewEdgeState[]>([]);
+  const [edgeHeading, setEdgeHeading] = useState('When things go wrong');
 
   useEffect(() => {
     if (searchParams?.get('section') === 'markets') setSection('markets');
@@ -168,6 +174,17 @@ export function InterviewsScreen({
     void flowJson<InterviewPrivacyPayload>(`/api/projects/${projectId}/interview-privacy`)
       .then(page => setPrivacy({ ...defaultPrivacyPayload(), ...page }))
       .catch(() => setPrivacy(defaultPrivacyPayload()));
+  };
+
+  const loadEdgeStates = () => {
+    void flowJson<{ heading?: string; edge_states?: InterviewEdgeState[] }>(
+      `/api/projects/${projectId}/interviews/edge-states`
+    )
+      .then(page => {
+        setEdgeHeading(page.heading || 'When things go wrong');
+        setEdgeStates(page.edge_states || []);
+      })
+      .catch(() => setEdgeStates([]));
   };
 
   const load = (nextTheme = theme, nextAge = ageBand) => {
@@ -207,6 +224,7 @@ export function InterviewsScreen({
         setSelectedId(current =>
           interviews.some(row => row.id === current) ? current : interviews[0]?.id || ''
         );
+        loadEdgeStates();
       })
       .catch(err => {
         setRows([]);
@@ -219,6 +237,7 @@ export function InterviewsScreen({
   useEffect(() => {
     load(theme, ageBand);
     loadPrivacy();
+    loadEdgeStates();
     void flowJson<{ market_count?: number }>(`/api/projects/${projectId}/markets`)
       .then(page => setMarketCount(page.market_count || 0))
       .catch(() => setMarketCount(0));
@@ -235,7 +254,10 @@ export function InterviewsScreen({
       method: 'PATCH',
       body: JSON.stringify({ [key]: value }),
     })
-      .then(page => setPrivacy({ ...defaultPrivacyPayload(), ...page }))
+      .then(page => {
+        setPrivacy({ ...defaultPrivacyPayload(), ...page });
+        loadEdgeStates();
+      })
       .catch(err => setError(err instanceof Error ? err.message : 'Privacy setting did not save.'));
   };
 
@@ -1011,6 +1033,26 @@ export function InterviewsScreen({
         </SidePanel>
       ) : (
         <SidePanel id="interviews" defaultWidth={320} className="interviews-side">
+          <InterviewsEdgeStatesPanel
+            heading={edgeHeading}
+            edgeStates={edgeStates}
+            onAction={(action, edge) => {
+              if (action === 'Retry' && edge.source_id) {
+                openRedoDialog([edge.source_id]);
+              }
+              if (action === 'Replace file') {
+                fileInput.current?.click();
+              }
+              if (action === 'Remove' && edge.source_id) {
+                setRows(current => (current || []).filter(row => row.id !== edge.source_id));
+                setEdgeStates(current =>
+                  current.filter(
+                    item => !(item.kind === edge.kind && item.source_id === edge.source_id)
+                  )
+                );
+              }
+            }}
+          />
           <div className="interviews-side-tabs">
             <Button
               type="button"
