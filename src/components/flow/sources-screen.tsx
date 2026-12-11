@@ -1226,7 +1226,7 @@ export function SourcesScreen({
                     </Button>
                     {mergeSourceChoices(projectNames, projectId).length ? (
                       <Button className="flow-btn" type="button" onClick={() => setCopyOpen(true)}>
-                        Copy from another project
+                        Bring in from another project
                       </Button>
                     ) : null}
                   </>

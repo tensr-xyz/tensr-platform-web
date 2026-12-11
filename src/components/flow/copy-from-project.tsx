@@ -23,7 +23,7 @@ import {
   type MergeReport,
 } from '@/lib/project-merge';
 
-/** TEN-196 (Paper "TEN-196 · Sources · Copy from another project"): pull variables and tables from another project. */
+/** TEN-196 (Paper "TEN-196 · Sources · Copy from another project"): Bring in variables and tables. */
 export function CopyFromProject({
   projectId,
   projectName,
@@ -141,7 +141,7 @@ export function CopyFromProject({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Copy from another project</DialogTitle>
+        <DialogTitle>Bring in from another project</DialogTitle>
         <DialogDescription>
           Bring variables and tables from another project into {projectName || 'this project'},
           matched on respondent. Saved as a new version, so nothing here is overwritten.
