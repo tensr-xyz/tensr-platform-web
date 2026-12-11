@@ -28,15 +28,32 @@ export type RefineTheme = {
   codes: RefineCode[];
 };
 
+type IterationInfo = {
+  index?: number;
+  summary?: string;
+  changed_code_ids?: string[];
+  sample_size?: number;
+  sample_total?: number;
+  counts?: Record<string, number>;
+};
+
 type FrameTreeResponse = {
   tree?: RefineTheme[];
   codes?: RefineCode[];
   source_text_column?: string;
+  iteration?: IterationInfo | null;
+  iteration_count?: number;
+  history_label?: string;
+  can_step_back?: boolean;
+  can_step_forward?: boolean;
+  changed_code_ids?: string[];
+  counts?: Record<string, number>;
+  finalised_index?: number | null;
 };
 
 /**
- * M1 · Codeframe criteria + refine (TEN-303 C79).
- * Themes → Edit code frame. AI Expand stays inside one theme.
+ * M1 · Codeframe criteria + refine (C79) + iteration bar (C80).
+ * Themes → Edit code frame.
  */
 export function CodeframeRefinePanel({
   open,
@@ -61,11 +78,27 @@ export function CodeframeRefinePanel({
   const [draftInclude, setDraftInclude] = useState('');
   const [draftExclude, setDraftExclude] = useState('');
   const [dragCode, setDragCode] = useState<{ theme: string; codeId: string } | null>(null);
+  const [iteration, setIteration] = useState<IterationInfo | null>(null);
+  const [iterationCount, setIterationCount] = useState(0);
+  const [historyLabel, setHistoryLabel] = useState('');
+  const [canStepBack, setCanStepBack] = useState(false);
+  const [canStepForward, setCanStepForward] = useState(false);
+  const [changedIds, setChangedIds] = useState<Set<string>>(new Set());
+  const [counts, setCounts] = useState<Record<string, number>>({});
 
   const applyTree = useCallback((body: FrameTreeResponse) => {
     const next = Array.isArray(body.tree) ? body.tree : [];
     setTree(next);
     setSourceColumn(String(body.source_text_column || ''));
+    const iter = body.iteration || null;
+    setIteration(iter);
+    setIterationCount(Number(body.iteration_count || 0));
+    setHistoryLabel(String(body.history_label || ''));
+    setCanStepBack(Boolean(body.can_step_back));
+    setCanStepForward(Boolean(body.can_step_forward));
+    const changed = body.changed_code_ids || iter?.changed_code_ids || [];
+    setChangedIds(new Set(changed.map(String)));
+    setCounts({ ...(body.counts || iter?.counts || {}) });
     const firstTheme = next[0];
     const firstCode = firstTheme?.codes?.[0];
     if (firstTheme && firstCode) {
@@ -159,6 +192,12 @@ export function CodeframeRefinePanel({
     });
   }
 
+  const iterIndex = Number(iteration?.index || 0);
+  const sampleSize = Number(iteration?.sample_size || 0);
+  const sampleTotal = Number(iteration?.sample_total || 0);
+  const draftLabel =
+    sampleTotal > 0 ? ` · drafted from ${sampleSize || sampleTotal} of ${sampleTotal}` : '';
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="codeframe-refine-dialog max-w-5xl">
@@ -177,8 +216,11 @@ export function CodeframeRefinePanel({
                 <strong>
                   Code frame
                   {sourceColumn ? ` · ${sourceColumn}` : ''}
+                  {draftLabel}
                 </strong>
-                <span className="codeframe-refine-muted">{tree.length} themes</span>
+                <span className="codeframe-refine-muted">
+                  {iterationCount ? `Iteration ${iterIndex || 1}` : `${tree.length} themes`}
+                </span>
               </div>
               <textarea
                 className="codeframe-refine-instruction"
@@ -242,40 +284,60 @@ export function CodeframeRefinePanel({
                       </button>
                     </div>
                   </div>
-                  {theme.codes.map(code => (
-                    <button
-                      key={code.id}
-                      type="button"
-                      className="codeframe-refine-code"
-                      data-active={
-                        selected?.theme === theme.label && selected.codeId === code.id
-                          ? 'true'
-                          : 'false'
-                      }
-                      draggable
-                      onDragStart={() => setDragCode({ theme: theme.label, codeId: code.id })}
-                      onDragOver={event => event.preventDefault()}
-                      onDrop={event => {
-                        event.preventDefault();
-                        onDropCode(theme.label, code.id);
-                      }}
-                      onClick={() => {
-                        setSelected({ theme: theme.label, codeId: code.id });
-                        setEditing(false);
-                      }}
-                    >
-                      <span>
-                        <span className="codeframe-refine-handle" aria-hidden>
-                          ⋮⋮
+                  {theme.codes.map(code => {
+                    const changed = changedIds.has(code.id);
+                    const count = counts[code.id];
+                    return (
+                      <button
+                        key={code.id}
+                        type="button"
+                        className="codeframe-refine-code"
+                        data-active={
+                          selected?.theme === theme.label && selected.codeId === code.id
+                            ? 'true'
+                            : 'false'
+                        }
+                        data-changed={changed ? 'true' : 'false'}
+                        draggable
+                        onDragStart={() => setDragCode({ theme: theme.label, codeId: code.id })}
+                        onDragOver={event => event.preventDefault()}
+                        onDrop={event => {
+                          event.preventDefault();
+                          onDropCode(theme.label, code.id);
+                        }}
+                        onClick={() => {
+                          setSelected({ theme: theme.label, codeId: code.id });
+                          setEditing(false);
+                        }}
+                      >
+                        <span>
+                          <span className="codeframe-refine-handle" aria-hidden>
+                            ⋮⋮
+                          </span>
+                          {changed ? (
+                            <span
+                              className="codeframe-refine-dot"
+                              title="Changed in this iteration"
+                            />
+                          ) : null}
+                          {code.label}
+                          {changed ? (
+                            <span className="codeframe-refine-new">
+                              new in {iterIndex || iterationCount}
+                            </span>
+                          ) : null}
                         </span>
-                        {code.label}
-                      </span>
-                    </button>
-                  ))}
+                        {typeof count === 'number' ? (
+                          <span className="codeframe-refine-count">{count}</span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
                 </div>
               ))}
               <p className="codeframe-refine-legend">
-                Drag ⋮⋮ to move a code between themes · AI Expand adds codes only inside that theme
+                ● changed in this iteration · drag ⋮⋮ to move a code between themes · AI Expand adds
+                codes only inside that theme
               </p>
             </div>
             <div className="codeframe-refine-detail">
@@ -283,7 +345,11 @@ export function CodeframeRefinePanel({
                 <>
                   <div className="codeframe-refine-head">
                     <strong>{selectedCode.label}</strong>
-                    <span className="codeframe-refine-muted">{selected?.theme}</span>
+                    <span className="codeframe-refine-muted">
+                      {typeof counts[selectedCode.id] === 'number'
+                        ? `${counts[selectedCode.id]} answers`
+                        : selected?.theme}
+                    </span>
                   </div>
                   {editing ? (
                     <div className="codeframe-refine-edit">
@@ -391,6 +457,55 @@ export function CodeframeRefinePanel({
                   Select a code to see inclusion, exclusion and sample answers.
                 </p>
               )}
+            </div>
+          </div>
+          <div className="codeframe-refine-iter" role="toolbar" aria-label="Codeframe iterations">
+            <div className="codeframe-refine-iter-nav">
+              <button
+                type="button"
+                aria-label="Previous iteration"
+                disabled={busy || !canStepBack}
+                onClick={() => void runAction({ action: 'step_back' })}
+              >
+                ‹
+              </button>
+              <span className="codeframe-refine-iter-label">
+                Iteration {iterIndex || 1}
+                {iterationCount ? ` of ${iterationCount}` : ''}
+              </span>
+              <button
+                type="button"
+                aria-label="Next iteration"
+                disabled={busy || !canStepForward}
+                onClick={() => void runAction({ action: 'step_forward' })}
+              >
+                ›
+              </button>
+              {historyLabel ? <span className="codeframe-refine-muted">{historyLabel}</span> : null}
+            </div>
+            <div className="codeframe-refine-iter-actions">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void runAction({ action: 'rotate_sample' })}
+              >
+                Rotate sample
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void runAction({ action: 'auto_enhance' })}
+              >
+                Auto-enhance
+              </button>
+              <Button
+                type="button"
+                className="flow-btn primary codeframe-refine-finalise"
+                disabled={busy || !iterIndex}
+                onClick={() => void runAction({ action: 'finalise' })}
+              >
+                Finalise iteration {iterIndex || 1}
+              </Button>
             </div>
           </div>
           {error ? <p className="codeframe-refine-error">{error}</p> : null}

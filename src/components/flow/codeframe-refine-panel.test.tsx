@@ -9,6 +9,20 @@ jest.mock('@/lib/flow-api', () => ({
 
 const tree = {
   source_text_column: 'why_score',
+  iteration: {
+    index: 1,
+    summary: 'Draft from sample of 12 of 40',
+    changed_code_ids: [],
+    sample_size: 12,
+    sample_total: 40,
+    counts: { price_high: 8, price_value: 3, staff_friendly: 5 },
+  },
+  iteration_count: 1,
+  history_label: '1: Draft from sample',
+  can_step_back: false,
+  can_step_forward: false,
+  changed_code_ids: [],
+  counts: { price_high: 8, price_value: 3, staff_friendly: 5 },
   tree: [
     {
       id: 'price',
@@ -177,5 +191,110 @@ describe('CodeframeRefinePanel (M1 / TEN-303 C79)', () => {
       expect(screen.getAllByRole('button', { name: 'AI Modify' }).length).toBe(2)
     );
     expect(screen.getAllByRole('button', { name: 'Rename' }).length).toBe(2);
+  });
+
+  it('iteration bar steps back, rotates, auto-enhances and finalises (C80)', async () => {
+    const iter2 = {
+      ...tree,
+      iteration: {
+        index: 2,
+        summary: 'expanded Price',
+        changed_code_ids: ['price_deal'],
+        sample_size: 12,
+        sample_total: 40,
+        counts: { price_high: 8, price_value: 3, staff_friendly: 5, price_deal: 2 },
+      },
+      iteration_count: 3,
+      history_label: '2: expanded Price · 3: expanded Staff',
+      can_step_back: true,
+      can_step_forward: true,
+      changed_code_ids: ['price_deal'],
+      counts: { price_high: 8, price_value: 3, staff_friendly: 5, price_deal: 2 },
+      tree: [
+        {
+          ...tree.tree[0],
+          codes: [
+            ...tree.tree[0]!.codes,
+            {
+              id: 'price_deal',
+              label: 'Wants a deal',
+              inclusion_criteria: 'Asks for discounts',
+              exclusion_criteria: '',
+              examples: [],
+            },
+          ],
+        },
+        tree.tree[1],
+      ],
+    };
+    flowJson
+      .mockResolvedValueOnce(iter2)
+      .mockResolvedValueOnce({
+        ...iter2,
+        can_step_forward: true,
+        iteration: { ...iter2.iteration, index: 2 },
+      })
+      .mockResolvedValueOnce(iter2)
+      .mockResolvedValueOnce(iter2)
+      .mockResolvedValueOnce({
+        ...iter2,
+        finalised_index: 2,
+        counts: iter2.counts,
+      });
+
+    render(
+      <CodeframeRefinePanel
+        open
+        onOpenChange={() => undefined}
+        datasetId="ds-1"
+        codeColumn="why_score_codes"
+      />
+    );
+
+    await waitFor(() => expect(screen.getByText(/Iteration 2 of 3/)).toBeInTheDocument());
+    expect(screen.getByText(/new in 2/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Rotate sample' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Auto-enhance' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Finalise iteration 2/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('Previous iteration'));
+    await waitFor(() => {
+      expect(flowJson).toHaveBeenCalledWith(
+        '/datasets/ds-1/open-end/frame-refine',
+        expect.objectContaining({
+          body: JSON.stringify({ code_column: 'why_score_codes', action: 'step_back' }),
+        })
+      );
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate sample' }));
+    await waitFor(() => {
+      expect(flowJson).toHaveBeenCalledWith(
+        '/datasets/ds-1/open-end/frame-refine',
+        expect.objectContaining({
+          body: JSON.stringify({ code_column: 'why_score_codes', action: 'rotate_sample' }),
+        })
+      );
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Auto-enhance' }));
+    await waitFor(() => {
+      expect(flowJson).toHaveBeenCalledWith(
+        '/datasets/ds-1/open-end/frame-refine',
+        expect.objectContaining({
+          body: JSON.stringify({ code_column: 'why_score_codes', action: 'auto_enhance' }),
+        })
+      );
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Finalise iteration/ }));
+    await waitFor(() => {
+      expect(flowJson).toHaveBeenCalledWith(
+        '/datasets/ds-1/open-end/frame-refine',
+        expect.objectContaining({
+          body: JSON.stringify({ code_column: 'why_score_codes', action: 'finalise' }),
+        })
+      );
+    });
   });
 });
