@@ -273,5 +273,18 @@ describe('PublicShareDrill', () => {
     });
     expect(scroll.querySelector('.pv-drill-scroll, .pv-drill-grid')).toBeTruthy();
     expect(getComputedStyle(scroll).overflowX === 'auto' || scroll.className).toBeTruthy();
+    // Specificity must beat .flow-table { width:100%; border-collapse:collapse }.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const css = require('fs').readFileSync(
+      require('path').join(__dirname, 'public-share-drill.css'),
+      'utf8'
+    ) as string;
+    expect(css).toMatch(/\.pv-drill\s+\.pv-drill-grid\.flow-table\s*\{[^}]*width:\s*max-content/s);
+    expect(css).toMatch(
+      /\.pv-drill\s+\.pv-drill-grid\.flow-table\s*\{[^}]*border-collapse:\s*separate/s
+    );
+    expect(css).toMatch(
+      /\.pv-drill\s+\.pv-drill-grid\.flow-table\s+\.pv-drill-stub\s*\{[^}]*position:\s*sticky/s
+    );
   });
 });

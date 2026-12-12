@@ -70,6 +70,24 @@ function pageRunIds(page: PublicShareReportPage | undefined): string[] {
   return ids;
 }
 
+function isPublicCanvasTable(table: { title: string; columns: string[] }): boolean {
+  const title = String(table.title || '')
+    .trim()
+    .toLowerCase();
+  if (title === 'stub' || title === 'stubs') return false;
+  if (
+    title.includes('syntax') &&
+    (title.includes('r') || title.includes('spss') || title.includes('equivalent'))
+  ) {
+    return false;
+  }
+  const first = String(table.columns[0] || '')
+    .trim()
+    .toLowerCase();
+  if (first === 'stub' || first === 'stubs') return false;
+  return true;
+}
+
 export function RunBlock({ run }: { run: Record<string, unknown> }) {
   const bannerBook = bannerBookFromPublicRun(run);
   // Banner books: clickable number drill-down (TEN-171 / Paper TEN-171 · Number drill-down).
@@ -79,10 +97,12 @@ export function RunBlock({ run }: { run: Record<string, unknown> }) {
     return <PublicShareDrill book={bannerBook} pageBaseN={pageBaseFromRun(run, bannerBook)} />;
   }
   const document = runDocument(run);
+  // All view without a book: never dump the analysis sentence, Stub/idx/DEFF grid,
+  // or Equivalent R/SPSS syntax (TEN-171 C9 QA 12 Dec).
+  const tables = (document?.tables || []).filter(isPublicCanvasTable);
   return (
     <>
-      {document?.summary ? <p className="pv-insight">{document.summary}</p> : null}
-      {(document?.tables || []).map(table => (
+      {tables.map(table => (
         <section key={table.title} className="output-section">
           <h2>{table.title}</h2>
           <Table className="flow-table output-grid">

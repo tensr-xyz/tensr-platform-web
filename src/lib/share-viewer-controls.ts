@@ -158,7 +158,12 @@ export function normalizeControl(raw: unknown): ViewerControl | null {
   if (!CONTROL_TYPES.has(kind as ViewerControlType)) return null;
   let column = cleanText(source.column || source.variable || source.field, 120);
   const choices = asStringList(source.values || source.options);
-  if (!column && kind !== 'weight' && kind !== 'visualization') return null;
+  const hasOptionFilters = Boolean(
+    (source.option_filters && typeof source.option_filters === 'object') ||
+    (source.optionFilters && typeof source.optionFilters === 'object')
+  );
+  // Compound Groups (market × role) have option_filters and no single column.
+  if (!column && kind !== 'weight' && kind !== 'visualization' && !hasOptionFilters) return null;
   // A swap or weighting switch is only useful with the choices a viewer may pick.
   if ((kind === 'variable' || kind === 'weight') && choices.length === 0) return null;
   if (kind === 'weight' || kind === 'visualization') column = '';

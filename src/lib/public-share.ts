@@ -3,10 +3,12 @@ import { readableApiError } from '@/lib/flow-api';
 import type { PublicViewerControl, SavedViewerView } from '@/lib/share-viewer-controls';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
 import type { AppGraph, AppWidget } from '@/lib/client-apps';
+import { refreshPublicReportLiveText } from '@/lib/public-share-live-text';
 
 export type PublicShareTextRun = {
   text?: string;
   href?: string | null;
+  binding?: Record<string, unknown> | null;
 };
 
 export type PublicSharePageObject = {
@@ -14,6 +16,7 @@ export type PublicSharePageObject = {
   kind?: string;
   text?: string;
   href?: string | null;
+  binding?: Record<string, unknown> | null;
   runs?: PublicShareTextRun[];
   run_id?: string | null;
   frame?: { x?: number; y?: number; w?: number; h?: number };
@@ -388,6 +391,7 @@ export function formatShareUpdated(iso?: string | null): string {
  * Fold a published-report refilter into the report the page is showing.
  * Refiltered outputs replace the originals. An output that was hidden (too few
  * respondents) is removed so its unfiltered numbers never show under a filter.
+ * Live text with bindings re-resolves from the new run books (TEN-152 C2).
  */
 export function applyReportRefilter(
   report: NonNullable<PublicSharePayload['report']>,
@@ -403,7 +407,8 @@ export function applyReportRefilter(
     if (runId in hidden) continue;
     next[runId] = run;
   }
-  return { report: { ...report, runs: next }, hidden };
+  const pages = refreshPublicReportLiveText(report.pages, next);
+  return { report: { ...report, runs: next, pages }, hidden };
 }
 
 export type HiddenRunNotice = { title: string; reason: string };

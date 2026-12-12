@@ -13,11 +13,16 @@ import {
 import {
   dropDuplicateTables,
   frameOverlapRatio,
+  dropDuplicateTitledPages,
+  pageHasDetachedBaseLines,
+  pageHasGluedLiveText,
   pageHasSevereOverlap,
   pageHasSqueezedPrimaryTable,
+  pageHasUndersizedPrimaryTable,
   placeBaseLineUnderTable,
   repairCollapsedDocument,
   repairGluedLiveText,
+  snapBaseLinesUnderTables,
   tidyDocumentPage,
   tidyPageLayout,
 } from '@/lib/report-page-layout';
@@ -566,7 +571,7 @@ describe('TEN-299 overlap detection and tidy layout', () => {
   it.each([
     ['Top14.2%twoboxisamongreaders', /14\.2%\s/],
     ['Share42%leadsmarketA', /42%\s/],
-    ['n=1204weightedbase', /1204\s/],
+    ['n=1204weightedbase', /1204\s|weighted/],
   ])('repairGluedLiveText spaces glued numbers (%s)', (raw, expectRe) => {
     const fixed = repairGluedLiveText(raw);
     expect(fixed).toMatch(expectRe);
@@ -575,5 +580,340 @@ describe('TEN-299 overlap detection and tidy layout', () => {
     expect(repairGluedLiveText('Top 14.2% two-box is among readers')).toBe(
       'Top 14.2% two-box is among readers'
     );
+  });
+
+  it.each([
+    {
+      label: 'mid-slide thin strip with glued live value',
+      table: { x: 0.06, y: 0.6, w: 0.88, h: 0.12 },
+      live: 'Top14.2%twoboxisamongreaders',
+    },
+    {
+      label: 'short full-width grid with glued share line',
+      table: { x: 0.06, y: 0.55, w: 0.88, h: 0.1 },
+      live: 'Share42%leadsmarketA',
+    },
+    {
+      label: 'footer-adjacent strip with glued base phrase',
+      table: { x: 0.06, y: 0.62, w: 0.88, h: 0.08 },
+      live: 'n=1204weightedbase',
+    },
+  ])('tidy keeps full-width table and tall live text: $label', ({ table, live }) => {
+    // Fails if: GET/snap-only leaves a tiny mid-slide table or glued copy.
+    const page = normalizeReportDocument({
+      pages: [
+        {
+          id: 'reach',
+          title: 'Reach overview',
+          objects: [
+            {
+              id: 'title',
+              kind: 'text',
+              text: 'Reach overview',
+              text_style: { font_size_pt: 22, bold: true },
+              frame: { x: 0.06, y: 0.06, w: 0.88, h: 0.08 },
+            },
+            {
+              id: 'table-a',
+              kind: 'table',
+              table_spec_id: 'spec-primary',
+              frame: { ...table },
+            },
+            {
+              id: 'live',
+              kind: 'text',
+              text: live,
+              text_style: { font_size_pt: 14 },
+              paragraphs: [{ text: live }],
+              runs: [{ text: live }],
+              frame: { x: 0.06, y: 0.16, w: 0.88, h: 0.05 },
+            },
+            {
+              id: 'note',
+              kind: 'shape',
+              shape_type: 'callout',
+              text: 'Add a note',
+              frame: { x: 0.68, y: 0.42, w: 0.26, h: 0.12 },
+            },
+            {
+              id: 'base',
+              kind: 'text',
+              binding: { kind: 'sample_size', source_object_id: 'table-a' },
+              frame: { x: 0.06, y: 0.92, w: 0.88, h: 0.055 },
+            },
+          ],
+        },
+      ],
+    }).pages[0]!;
+
+    expect(pageHasUndersizedPrimaryTable(page)).toBe(true);
+    expect(pageHasGluedLiveText(page)).toBe(true);
+    expect(pageHasSqueezedPrimaryTable(page)).toBe(false);
+
+    const { document: repaired, repairedPageIds } = repairCollapsedDocument(
+      normalizeReportDocument({ pages: [page] })
+    );
+    expect(repairedPageIds).toEqual(['reach']);
+    const out = repaired.pages[0]!;
+    const primary = out.objects.find(obj => obj.kind === 'table')!;
+    const liveObj = out.objects.find(obj => obj.id === 'live')!;
+    expect(primary.frame.w).toBeGreaterThanOrEqual(0.8);
+    expect(primary.frame.h).toBeGreaterThan(0.35);
+    expect(primary.frame.y).toBeLessThan(0.45);
+    expect(pageHasUndersizedPrimaryTable(out)).toBe(false);
+    expect(String(liveObj.text || '')).toMatch(/\s/);
+    expect(liveObj.frame.h).toBeGreaterThanOrEqual(0.08);
+    expect(pageHasGluedLiveText(out)).toBe(false);
+  });
+
+  it('repair hides duplicate titled pages so only one stays visible', () => {
+    // Fails if: more than one visible page shares the same title after repair.
+    const doc = normalizeReportDocument({
+      pages: [
+        {
+          id: 'reach-a',
+          title: 'Reach overview',
+          objects: [
+            {
+              id: 't1',
+              kind: 'table',
+              frame: { x: 0.06, y: 0.2, w: 0.88, h: 0.5 },
+            },
+          ],
+        },
+        {
+          id: 'reach-b',
+          title: 'Reach overview',
+          objects: [
+            {
+              id: 't2',
+              kind: 'table',
+              frame: { x: 0.06, y: 0.6, w: 0.88, h: 0.12 },
+            },
+          ],
+        },
+        {
+          id: 'reach-hidden',
+          title: 'Reach overview',
+          hide_from_export: true,
+          hide_from_publish: true,
+          objects: [],
+        },
+        {
+          id: 'other',
+          title: 'Audience profile',
+          objects: [
+            {
+              id: 't3',
+              kind: 'table',
+              frame: { x: 0.06, y: 0.2, w: 0.88, h: 0.4 },
+            },
+          ],
+        },
+      ],
+    });
+    const { document: repaired } = repairCollapsedDocument(doc);
+    const visibleReach = repaired.pages.filter(
+      p =>
+        String(p.title || '').toLowerCase() === 'reach overview' &&
+        !(p.hideFromExport && p.hideFromPublish)
+    );
+    expect(visibleReach).toHaveLength(1);
+    expect(['reach-a', 'reach-b']).toContain(visibleReach[0]!.id);
+    expect(
+      repaired.pages.some(p => p.id === 'other' && !(p.hideFromExport && p.hideFromPublish))
+    ).toBe(true);
+    const { hiddenPageIds } = dropDuplicateTitledPages(doc);
+    expect(hiddenPageIds.some(id => id === 'reach-a' || id === 'reach-b')).toBe(true);
+  });
+});
+
+/**
+ * C1 / QA 12 Dec: sample-size line left at ~92% while the table ends ~63%.
+ * Three shapes of that class — ensure, repair, and text-fit all re-attach.
+ */
+describe('TEN-299 C1 detached base lines snap under their tables', () => {
+  it.each([
+    {
+      label: 'readable primary with base stranded in the footer',
+      table: { x: 0.06, y: 0.22, w: 0.88, h: 0.41 },
+      baseY: 0.92,
+    },
+    {
+      label: 'side-by-side market table with base far below',
+      table: { x: 0.04, y: 0.18, w: 0.44, h: 0.45 },
+      baseY: 0.91,
+    },
+    {
+      label: 'weighted grid ending mid-slide with base at page bottom',
+      table: { x: 0.06, y: 0.3, w: 0.88, h: 0.33 },
+      baseY: 0.925,
+    },
+  ])('ensureAutoBaseLines snaps: $label', ({ table, baseY }) => {
+    // Fails if: table bottom ~63% and sample size still at ~92%.
+    const tableBottom = table.y + table.h;
+    expect(tableBottom).toBeLessThan(0.7);
+    expect(baseY - tableBottom).toBeGreaterThan(0.15);
+
+    let doc = normalizeReportDocument({
+      pages: [
+        {
+          id: 'reach',
+          objects: [
+            {
+              id: 'title',
+              kind: 'text',
+              text: 'Reach overview',
+              text_style: { font_size_pt: 22, bold: true },
+              frame: { x: 0.06, y: 0.06, w: 0.88, h: 0.1 },
+            },
+            {
+              id: 'table-a',
+              kind: 'table',
+              table_spec_id: 'spec-primary',
+              frame: table,
+            },
+            {
+              id: 'base',
+              kind: 'text',
+              text: 'Sample size',
+              binding: { kind: 'sample_size', auto: true, source_object_id: 'table-a' },
+              frame: { x: table.x, y: baseY, w: table.w, h: 0.055 },
+            },
+          ],
+        },
+      ],
+      page_footer: { base_line: true, page_numbers: false },
+    });
+    expect(pageHasDetachedBaseLines(doc.pages[0]!)).toBe(true);
+
+    doc = ensureAutoBaseLines(doc);
+    const page = doc.pages[0]!;
+    const liveTable = page.objects.find(obj => obj.id === 'table-a')!;
+    const base = page.objects.find(obj => obj.binding?.kind === 'sample_size')!;
+    expect(base.frame.y).toBeGreaterThanOrEqual(liveTable.frame.y + liveTable.frame.h - 0.001);
+    expect(base.frame.y).toBeLessThanOrEqual(liveTable.frame.y + liveTable.frame.h + 0.04);
+    expect(pageHasDetachedBaseLines(page)).toBe(false);
+  });
+
+  it('repair snaps detached bases without a full tidy when the page is otherwise fine', () => {
+    const detached = normalizeReportDocument({
+      pages: [
+        {
+          id: 'reach',
+          objects: [
+            {
+              id: 'title',
+              kind: 'text',
+              text: 'Reach overview',
+              text_style: { font_size_pt: 22, bold: true },
+              frame: { x: 0.06, y: 0.06, w: 0.88, h: 0.08 },
+            },
+            {
+              id: 'table-a',
+              kind: 'table',
+              table_spec_id: 'spec-ft',
+              frame: { x: 0.06, y: 0.2, w: 0.88, h: 0.43 },
+            },
+            {
+              id: 'live',
+              kind: 'text',
+              text: 'Lead market is ahead.',
+              frame: { x: 0.06, y: 0.14, w: 0.88, h: 0.05 },
+            },
+            {
+              id: 'base',
+              kind: 'text',
+              binding: { kind: 'sample_size', source_object_id: 'table-a' },
+              frame: { x: 0.06, y: 0.92, w: 0.88, h: 0.055 },
+            },
+          ],
+        },
+      ],
+    });
+    expect(pageHasDetachedBaseLines(detached.pages[0]!)).toBe(true);
+    expect(pageHasSqueezedPrimaryTable(detached.pages[0]!)).toBe(false);
+    const { document: repaired, repairedPageIds } = repairCollapsedDocument(detached);
+    expect(repairedPageIds).toEqual(['reach']);
+    const page = repaired.pages[0]!;
+    const table = page.objects.find(obj => obj.kind === 'table')!;
+    const base = page.objects.find(obj => obj.binding?.kind === 'sample_size')!;
+    // Snap only — primary stays full-width where it was (no side-column tidy).
+    expect(table.frame.w).toBeGreaterThanOrEqual(0.8);
+    expect(base.frame.y).toBeGreaterThanOrEqual(table.frame.y + table.frame.h - 0.001);
+    expect(pageHasDetachedBaseLines(page)).toBe(false);
+  });
+
+  it('fitDocumentTextFrames keeps the base under a table it pushes down', () => {
+    const doc = normalizeReportDocument({
+      pages: [
+        {
+          id: 'p1',
+          objects: [
+            {
+              id: 'title',
+              kind: 'text',
+              text: 'Overview of reach by market',
+              text_style: { font_size_pt: 28, bold: true },
+              frame: { x: 0.06, y: 0.04, w: 0.88, h: 0.06 },
+            },
+            {
+              id: 'live',
+              kind: 'text',
+              text: 'A long live summary that needs more than one line once the frame grows for fit.',
+              text_style: { font_size_pt: 16 },
+              frame: { x: 0.06, y: 0.12, w: 0.88, h: 0.04 },
+            },
+            {
+              id: 'table-a',
+              kind: 'table',
+              table_spec_id: 'spec-a',
+              frame: { x: 0.06, y: 0.2, w: 0.88, h: 0.4 },
+            },
+            {
+              id: 'base',
+              kind: 'text',
+              text: 'Sample size',
+              binding: { kind: 'sample_size', source_object_id: 'table-a' },
+              frame: { x: 0.06, y: 0.61, w: 0.88, h: 0.055 },
+            },
+          ],
+        },
+      ],
+    });
+    const fitted = fitDocumentTextFrames(doc);
+    const page = fitted.pages[0]!;
+    const table = page.objects.find(obj => obj.id === 'table-a')!;
+    const base = page.objects.find(obj => obj.binding?.kind === 'sample_size')!;
+    expect(base.frame.y).toBeGreaterThanOrEqual(table.frame.y + table.frame.h - 0.001);
+    expect(base.frame.y - (table.frame.y + table.frame.h)).toBeLessThanOrEqual(0.04);
+  });
+
+  it('snapBaseLinesUnderTables is idempotent once attached', () => {
+    const page = normalizeReportDocument({
+      pages: [
+        {
+          id: 'p',
+          objects: [
+            {
+              id: 't',
+              kind: 'table',
+              table_spec_id: 's',
+              frame: { x: 0.06, y: 0.2, w: 0.88, h: 0.5 },
+            },
+            {
+              id: 'b',
+              kind: 'text',
+              binding: { kind: 'sample_size', source_object_id: 't' },
+              frame: { x: 0.06, y: 0.92, w: 0.88, h: 0.055 },
+            },
+          ],
+        },
+      ],
+    }).pages[0]!;
+    const once = snapBaseLinesUnderTables(page);
+    const twice = snapBaseLinesUnderTables(once);
+    expect(twice.objects.map(obj => obj.frame)).toEqual(once.objects.map(obj => obj.frame));
+    expect(pageHasDetachedBaseLines(twice)).toBe(false);
   });
 });

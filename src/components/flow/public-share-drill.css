@@ -3,17 +3,25 @@
 
 .pv-drill {
   margin-top: 12px;
-}
-
-.pv-drill-scroll {
-  overflow-x: auto;
+  min-width: 0;
   max-width: 100%;
 }
 
-.pv-drill-grid {
+.pv-drill-scroll {
+  display: block;
+  overflow-x: auto;
+  overflow-y: visible;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Beat .flow-table { width:100%; border-collapse:collapse } so wide banners
+   scroll sideways and the stub can stick (TEN-171 C1 QA: table wrapped). */
+.pv-drill .pv-drill-grid.flow-table {
   table-layout: auto;
   width: max-content;
   min-width: 100%;
+  max-width: none;
   border-collapse: separate;
   border-spacing: 0;
 }
@@ -45,15 +53,19 @@
 }
 
 /* Freeze the stub/label column when the banner scrolls sideways (TEN-171 C1). */
-.pv-drill-grid .pv-drill-stub {
+.pv-drill .pv-drill-grid.flow-table .pv-drill-stub {
   position: sticky;
   left: 0;
-  z-index: 2;
+  z-index: 3;
   background: var(--color-canvas, #fff);
   min-width: 7.5rem;
   max-width: 14rem;
   text-align: left;
   box-shadow: 1px 0 0 var(--color-line, #e7e6e1);
+}
+
+.pv-drill .pv-drill-grid.flow-table thead .pv-drill-stub {
+  z-index: 4;
 }
 
 .number-trace-breakdown {

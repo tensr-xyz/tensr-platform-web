@@ -142,10 +142,14 @@ export function ShareViewerPickerDialog({
       const exploreHiddenColumns = previous.exploreHiddenColumns.filter(
         name => name !== column || on
       );
+      const groupColumns = on
+        ? previous.groupColumns
+        : previous.groupColumns.filter(name => name !== column);
       return {
         ...previous,
         filters,
         exploreHiddenColumns,
+        groupColumns: groupColumns.length >= 2 ? groupColumns : [],
         variableSwapColumn:
           previous.variableSwapColumn === column && !on ? '' : previous.variableSwapColumn,
       };
@@ -297,6 +301,71 @@ export function ShareViewerPickerDialog({
                   <span>{weightingSummary(options.weights)}</span>
                 </span>
               </div>
+            </section>
+          ) : null}
+          {options &&
+          Object.keys(selection.filters).filter(column => {
+            const filter = options.filters.find(row => row.column === column);
+            return filter && filter.type !== 'date';
+          }).length >= 2 ? (
+            <section aria-label="Groups on the published link" className="share-picker-section">
+              <span className="share-label">Groups on the published link</span>
+              <div className="share-picker-row">
+                <Checkbox
+                  checked={selection.groupColumns.length >= 2}
+                  onCheckedChange={value =>
+                    setSelection(previous => {
+                      if (value !== true) return { ...previous, groupColumns: [] };
+                      const picked = options.filters
+                        .filter(
+                          filter =>
+                            filter.type !== 'date' && Boolean(previous.filters[filter.column])
+                        )
+                        .map(filter => filter.column)
+                        .slice(0, 3);
+                      return { ...previous, groupColumns: picked.length >= 2 ? picked : [] };
+                    })
+                  }
+                  aria-label="Combine filters into Groups"
+                />
+                <span className="share-who">
+                  <strong>Combine filters into Groups</strong>
+                  <span>One left-rail list of combinations (for example market × role)</span>
+                </span>
+              </div>
+              {selection.groupColumns.length >= 2
+                ? options.filters
+                    .filter(
+                      filter => filter.type !== 'date' && Boolean(selection.filters[filter.column])
+                    )
+                    .map(filter => {
+                      const on = selection.groupColumns.includes(filter.column);
+                      return (
+                        <div key={`group-${filter.column}`} className="share-picker-row">
+                          <Checkbox
+                            checked={on}
+                            onCheckedChange={value =>
+                              setSelection(previous => {
+                                const set = new Set(previous.groupColumns);
+                                if (value === true) set.add(filter.column);
+                                else set.delete(filter.column);
+                                const next = [...set];
+                                return {
+                                  ...previous,
+                                  groupColumns: next.length >= 2 ? next : [],
+                                };
+                              })
+                            }
+                            aria-label={`Include ${filter.label} in Groups`}
+                          />
+                          <span className="share-who">
+                            <strong>{filter.label}</strong>
+                            <span>{on ? 'In the Groups list' : 'Not in Groups'}</span>
+                          </span>
+                        </div>
+                      );
+                    })
+                : null}
             </section>
           ) : null}
           {options && options.filters.filter(filter => filter.type !== 'date').length >= 2 ? (

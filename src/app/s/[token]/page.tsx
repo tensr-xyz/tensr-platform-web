@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/rest';
@@ -23,6 +23,10 @@ import {
   unlockPublicShare,
   type PublicSharePayload,
 } from '@/lib/public-share';
+import {
+  publicRunNeedsViewBootstrap,
+  publicRunsNeedViewBootstrap,
+} from '@/lib/public-share-banner-book';
 import type { PublicViewerControl, SavedViewerView } from '@/lib/share-viewer-controls';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
 import '../../invite/invite.css';
@@ -81,6 +85,11 @@ export default function PublicSharePage() {
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [passwordError, setPasswordError] = useState('');
   const [embedded, setEmbedded] = useState(false);
+  const allViewBootstrapped = useRef(false);
+
+  useEffect(() => {
+    allViewBootstrapped.current = false;
+  }, [token]);
 
   useEffect(() => {
     if (!token) {
@@ -198,6 +207,22 @@ export default function PublicSharePage() {
       })
       .finally(() => setFilterBusy(false));
   };
+
+  // TEN-171 C1: All (unfiltered) must use the same /view path as a group pick when
+  // GET left a thin banner shell — otherwise cells are plain text and C9 dumps show.
+  useEffect(() => {
+    if (phase !== 'ready' || !payload || allViewBootstrapped.current) return;
+    const reportRuns = payload.report?.runs;
+    const needsReport = Boolean(reportRuns) && publicRunsNeedViewBootstrap(reportRuns || undefined);
+    const needsOutput = payload.share.kind === 'output' && publicRunNeedsViewBootstrap(payload.run);
+    if (!needsReport && !needsOutput) {
+      allViewBootstrapped.current = true;
+      return;
+    }
+    allViewBootstrapped.current = true;
+    applyFilters(filterValues);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot All bootstrap
+  }, [phase, payload]);
 
   const saveView = (name: string, values: Record<string, unknown>) => {
     setFilterBusy(true);

@@ -1,4 +1,8 @@
-import { bannerBookFromPublicRun } from './public-share-banner-book';
+import {
+  bannerBookFromPublicRun,
+  publicRunNeedsViewBootstrap,
+  publicRunsNeedViewBootstrap,
+} from './public-share-banner-book';
 
 const book = {
   banner_columns: [
@@ -65,5 +69,49 @@ describe('bannerBookFromPublicRun', () => {
       result: book,
     });
     expect(found?.rows[0]).toMatchObject({ id: 'outer' });
+  });
+});
+
+describe('publicRunsNeedViewBootstrap (TEN-171 C1 All view)', () => {
+  it('asks for /view when a banner shell has columns but no rows', () => {
+    expect(
+      publicRunsNeedViewBootstrap({
+        thin: {
+          id: 'thin',
+          op: 'banner_table',
+          result: { banner_columns: [{ id: 'us', label: 'United States' }], rows: [] },
+        },
+      })
+    ).toBe(true);
+  });
+
+  it('skips bootstrap when every run already has a drillable book', () => {
+    expect(
+      publicRunsNeedViewBootstrap({
+        full: { id: 'full', op: 'banner_table', result: book },
+      })
+    ).toBe(false);
+  });
+
+  it('flags a Stub-dump report without a book (means stay false)', () => {
+    expect(
+      publicRunNeedsViewBootstrap({
+        id: 'dump',
+        op: 'banner_table',
+        report: {
+          tables: [{ title: 'Stub', columns: ['Stub', 'US'], rows: [['Selected', '37.1%']] }],
+        },
+      })
+    ).toBe(true);
+    expect(
+      publicRunNeedsViewBootstrap({
+        id: 'means',
+        op: 'means',
+        report: {
+          meta: { analysis_key: 'means' },
+          tables: [{ title: 'By region', columns: ['Region', 'Mean'], rows: [['North', '12']] }],
+        },
+      })
+    ).toBe(false);
   });
 });
