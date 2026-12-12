@@ -284,12 +284,13 @@ export function controlsFromSelection(
     if (key) saved.set(key, item);
   }
   const out: Array<Record<string, unknown>> = [];
-  const groupSet = new Set(selection.groupColumns.map(text).filter(Boolean));
+  const groupColumns = Array.isArray(selection.groupColumns) ? selection.groupColumns : [];
+  const groupSet = new Set(groupColumns.map(text).filter(Boolean));
   const combined =
     groupSet.size >= 2
       ? buildCombinedGroupControl(
           options,
-          selection.groupColumns.filter(column => Boolean(selection.filters[column]))
+          groupColumns.filter(column => Boolean(selection.filters[column]))
         )
       : null;
   if (combined) {
