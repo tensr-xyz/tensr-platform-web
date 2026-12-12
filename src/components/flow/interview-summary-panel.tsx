@@ -40,10 +40,48 @@ export type InterviewSummary = {
 
 type SideTab = 'summary' | 'qa' | 'codes';
 
+export type GuideSectionInput = {
+  index?: number;
+  title?: string;
+  blurb?: string;
+  questions?: string[];
+  objectives?: string[];
+};
+
+/** Turn a stored discussion-guide payload into pasteable markdown for summaries. */
+export function guideMarkdownFromSections(
+  sections: GuideSectionInput[] | undefined | null
+): string {
+  const rows = sections || [];
+  if (!rows.length) return '';
+  const lines = ['# Discussion guide', ''];
+  rows.forEach((section, i) => {
+    const index = Number(section.index) > 0 ? Number(section.index) : i + 1;
+    const title = String(section.title || `Section ${index}`).trim() || `Section ${index}`;
+    lines.push(`## Section ${index}: ${title}`);
+    const blurb = String(section.blurb || '').trim();
+    if (blurb) lines.push(blurb);
+    const objectives = (section.objectives || []).map(o => String(o).trim()).filter(Boolean);
+    if (objectives.length) {
+      lines.push('Objectives:');
+      objectives.forEach(o => lines.push(`- ${o}`));
+    }
+    const questions = (section.questions || []).map(q => String(q).trim()).filter(Boolean);
+    if (questions.length) {
+      lines.push('Questions:');
+      questions.forEach(q => lines.push(`- ${q}`));
+    }
+    lines.push('');
+  });
+  return `${lines.join('\n').trim()}\n`;
+}
+
 type Props = {
   summary: InterviewSummary | null;
   loading?: boolean;
   error?: string | null;
+  /** True when the project already has an uploaded discussion guide (Details). */
+  hasGuide?: boolean;
   guideText?: string;
   onGuideTextChange?: (value: string) => void;
   codesPanel: ReactNode;
@@ -67,6 +105,7 @@ export function InterviewSummaryPanel({
   summary,
   loading = false,
   error = null,
+  hasGuide = false,
   guideText = '',
   onGuideTextChange,
   codesPanel,
@@ -102,20 +141,28 @@ export function InterviewSummaryPanel({
         <p className="flow-error">{error}</p>
       ) : !summary ? (
         <div className="interview-summary-empty">
-          <p className="flow-muted">
-            Paste the discussion guide to summarise this interview by section.
-          </p>
-          {onGuideTextChange ? (
-            <Textarea
-              className="interview-summary-guide"
-              aria-label="Discussion guide"
-              data-testid="interview-summary-guide"
-              placeholder={'## 1 Warm-up\nDaily habits.\n\n## 2 Drivers\nWhat they choose.'}
-              value={guideText}
-              onChange={event => onGuideTextChange(event.target.value)}
-              rows={8}
-            />
-          ) : null}
+          {hasGuide ? (
+            <p className="flow-muted" data-testid="interview-summary-waiting">
+              Building summary from the project discussion guide…
+            </p>
+          ) : (
+            <>
+              <p className="flow-muted">
+                Paste the discussion guide to summarise this interview by section.
+              </p>
+              {onGuideTextChange ? (
+                <Textarea
+                  className="interview-summary-guide"
+                  aria-label="Discussion guide"
+                  data-testid="interview-summary-guide"
+                  placeholder={'## 1 Warm-up\nDaily habits.\n\n## 2 Drivers\nWhat they choose.'}
+                  value={guideText}
+                  onChange={event => onGuideTextChange(event.target.value)}
+                  rows={8}
+                />
+              ) : null}
+            </>
+          )}
         </div>
       ) : tab === 'summary' ? (
         <div className="interview-summary-body" data-testid="interview-summary-sections">
@@ -191,23 +238,42 @@ export function InterviewSummaryPanel({
 }
 
 /** Lead card under the transcript (I2 "Agent summary of this interview"). */
-export function InterviewSummaryLead({ lead }: { lead?: string | null }) {
-  if (!lead) {
+export function InterviewSummaryLead({
+  lead,
+  hasGuide = false,
+  loading = false,
+}: {
+  lead?: string | null;
+  /** When true, never ask the user to add a guide (Details already has one). */
+  hasGuide?: boolean;
+  loading?: boolean;
+}) {
+  if (lead) {
     return (
-      <div className="interviews-summary" data-soon data-testid="interview-summary-lead-empty">
+      <div className="interviews-summary" data-testid="interview-summary-lead">
         <span className="interviews-summary-label">
           <i /> Agent summary of this interview
         </span>
-        <p>Add a discussion guide to summarise this interview.</p>
+        <p>{lead}</p>
+      </div>
+    );
+  }
+  if (loading || hasGuide) {
+    return (
+      <div className="interviews-summary" data-testid="interview-summary-lead-waiting">
+        <span className="interviews-summary-label">
+          <i /> Agent summary of this interview
+        </span>
+        <p>Building summary from the project discussion guide…</p>
       </div>
     );
   }
   return (
-    <div className="interviews-summary" data-testid="interview-summary-lead">
+    <div className="interviews-summary" data-soon data-testid="interview-summary-lead-empty">
       <span className="interviews-summary-label">
         <i /> Agent summary of this interview
       </span>
-      <p>{lead}</p>
+      <p>Add a discussion guide to summarise this interview.</p>
     </div>
   );
 }

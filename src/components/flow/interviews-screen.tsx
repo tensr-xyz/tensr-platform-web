@@ -36,6 +36,7 @@ import { ParticipantQualityScreen } from '@/components/flow/participant-quality-
 import {
   InterviewSummaryLead,
   InterviewSummaryPanel,
+  guideMarkdownFromSections,
   type InterviewSummary,
 } from '@/components/flow/interview-summary-panel';
 import { DeleteInterviewDialog } from '@/components/flow/delete-interview-dialog';
@@ -166,7 +167,9 @@ export function InterviewsScreen({
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [guideText, setGuideText] = useState(guideTextProp);
+  const [hasProjectGuide, setHasProjectGuide] = useState(Boolean(guideTextProp.trim()));
   const [summary, setSummary] = useState<InterviewSummary | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [citing, setCiting] = useState(false);
   const [view, setView] = useState<'interviews' | 'participants'>('interviews');
@@ -330,19 +333,42 @@ export function InterviewsScreen({
 
   useEffect(() => {
     setGuideText(guideTextProp);
+    if (guideTextProp.trim()) setHasProjectGuide(true);
   }, [guideTextProp]);
 
   useEffect(() => {
     if (guideTextProp.trim()) return;
     let cancelled = false;
-    void Promise.all([
-      flowJson<{ grids?: { id?: string; guide_text?: string }[] }>(
-        `/api/projects/${projectId}/interview-grids`
-      ).catch(() => ({ grids: [] as { id?: string; guide_text?: string }[] })),
-      flowJson<{ reports?: { id?: string }[] }>(
-        `/api/projects/${projectId}/interview-content-report`
-      ).catch(() => ({ reports: [] as { id?: string }[] })),
-    ]).then(async ([gridsPage, reportsPage]) => {
+    void (async () => {
+      // Prefer the project discussion guide (Details upload) over grid paste text.
+      const discussion = await flowJson<{
+        guide?: {
+          sections?: {
+            index?: number;
+            title?: string;
+            blurb?: string;
+            questions?: string[];
+            objectives?: string[];
+          }[];
+        } | null;
+      }>(`/api/projects/${projectId}/discussion-guide`).catch(() => null);
+      if (cancelled) return;
+      const fromUpload = guideMarkdownFromSections(discussion?.guide?.sections);
+      if (fromUpload.trim()) {
+        setHasProjectGuide(true);
+        setGuideText(fromUpload);
+        return;
+      }
+      setHasProjectGuide(false);
+
+      const [gridsPage, reportsPage] = await Promise.all([
+        flowJson<{ grids?: { id?: string; guide_text?: string }[] }>(
+          `/api/projects/${projectId}/interview-grids`
+        ).catch(() => ({ grids: [] as { id?: string; guide_text?: string }[] })),
+        flowJson<{ reports?: { id?: string }[] }>(
+          `/api/projects/${projectId}/interview-content-report`
+        ).catch(() => ({ reports: [] as { id?: string }[] })),
+      ]);
       if (cancelled) return;
       const gridId = gridsPage.grids?.[0]?.id;
       if (gridId) {
@@ -362,7 +388,7 @@ export function InterviewsScreen({
       ).catch(() => null);
       const guide = report?.view?.guide_text || '';
       if (guide && !cancelled) setGuideText(guide);
-    });
+    })();
     return () => {
       cancelled = true;
     };
@@ -371,12 +397,16 @@ export function InterviewsScreen({
   const selected = (rows || []).find(row => row.id === selectedId);
 
   useEffect(() => {
-    if (!selectedId || !guideText.trim()) {
+    if (!selectedId) {
       setSummary(null);
+      setSummaryLoading(false);
       return;
     }
+    // Always hit the summary route: empty guide_text still resolves the
+    // project's uploaded discussion guide on the API (QA 12 Dec C19).
     let cancelled = false;
-    void flowJson<{ summary?: InterviewSummary }>(
+    setSummaryLoading(true);
+    void flowJson<{ summary?: InterviewSummary | null; guide_missing?: boolean }>(
       `/api/projects/${projectId}/interviews/${selectedId}/summary`,
       {
         method: 'POST',
@@ -391,10 +421,16 @@ export function InterviewsScreen({
       }
     )
       .then(page => {
-        if (!cancelled) setSummary(page.summary || null);
+        if (cancelled) return;
+        if (page.guide_missing === false) setHasProjectGuide(true);
+        if (page.guide_missing === true) setHasProjectGuide(Boolean(guideText.trim()));
+        setSummary(page.summary || null);
       })
       .catch(() => {
         if (!cancelled) setSummary(null);
+      })
+      .finally(() => {
+        if (!cancelled) setSummaryLoading(false);
       });
     return () => {
       cancelled = true;
@@ -1216,7 +1252,11 @@ export function InterviewsScreen({
                   );
                 })
               )}
-              <InterviewSummaryLead lead={summary?.lead} />
+              <InterviewSummaryLead
+                lead={summary?.lead}
+                hasGuide={hasProjectGuide || Boolean(guideText.trim())}
+                loading={summaryLoading}
+              />
               <ImportFormatsPanel rows={rows} />
               {showTools ? (
                 <TranscriptToolsPanel
@@ -1343,8 +1383,13 @@ export function InterviewsScreen({
           ) : (
             <InterviewSummaryPanel
               summary={summary}
+              loading={summaryLoading}
+              hasGuide={hasProjectGuide || Boolean(guideText.trim())}
               guideText={guideText}
-              onGuideTextChange={setGuideText}
+              onGuideTextChange={value => {
+                setGuideText(value);
+                if (value.trim()) setHasProjectGuide(true);
+              }}
               onJumpToPassages={ids => {
                 if (ids[0]) setPassageId(ids[0]);
               }}

@@ -5,6 +5,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import {
   InterviewSummaryLead,
   InterviewSummaryPanel,
+  guideMarkdownFromSections,
   sectionHeading,
   sideTabLabel,
   type InterviewSummary,
@@ -132,5 +133,54 @@ describe('interview summary panel (I2 / C19)', () => {
     expect(screen.getByTestId('interview-summary-lead-empty').textContent).toMatch(
       /discussion guide/i
     );
+  });
+
+  it('does not ask for a guide when the project already has one (QA C19)', () => {
+    render(<InterviewSummaryLead lead={null} hasGuide />);
+    expect(screen.queryByTestId('interview-summary-lead-empty')).toBeNull();
+    expect(screen.queryByText(/Add a discussion guide/i)).toBeNull();
+    expect(screen.getByTestId('interview-summary-lead-waiting').textContent).toMatch(
+      /Building summary/i
+    );
+  });
+
+  it('side panel does not show paste box when a guide is already uploaded', () => {
+    render(
+      <InterviewSummaryPanel
+        summary={null}
+        hasGuide
+        codesPanel={<div>codes</div>}
+        onGuideTextChange={() => undefined}
+      />
+    );
+    expect(screen.queryByTestId('interview-summary-guide')).toBeNull();
+    expect(screen.queryByText(/Paste the discussion guide/i)).toBeNull();
+    expect(screen.getByTestId('interview-summary-waiting')).toBeTruthy();
+  });
+
+  it('builds markdown from three shapes of stored guide sections', () => {
+    const shapes = [
+      [
+        { index: 1, title: 'Kickoff', questions: ['How are you?'] },
+        { index: 2, title: 'Middle', questions: ['Why stay?'] },
+        { index: 3, title: 'End', questions: ['Anything else?'] },
+      ],
+      [
+        { index: 1, title: 'Warm', blurb: 'Settle in.' },
+        { index: 2, title: 'Core', questions: ['What matters?'] },
+        { index: 3, title: 'Exit', objectives: ['Close cleanly'] },
+      ],
+      [
+        { title: 'A', questions: ['Q A1', 'Q A2'] },
+        { title: 'B', questions: ['Q B1'] },
+        { title: 'C', questions: ['Q C1'] },
+      ],
+    ];
+    for (const sections of shapes) {
+      const md = guideMarkdownFromSections(sections);
+      expect(md).toMatch(/Discussion guide/);
+      expect(md).toContain(sections[0]!.title!);
+      expect(md).toContain(sections[2]!.title!);
+    }
   });
 });

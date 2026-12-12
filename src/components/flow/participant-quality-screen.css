@@ -123,6 +123,10 @@
 .pq-col-person {
   width: 90px;
   flex-shrink: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 13px;
   font-weight: 600;
   line-height: 16px;
@@ -132,6 +136,10 @@
 .pq-col-source {
   width: 110px;
   flex-shrink: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 13px;
   line-height: 16px;
   color: var(--flow-muted, #6a6b66);
@@ -140,6 +148,9 @@
 .pq-col-why {
   flex: 1 1 0;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 13px;
   line-height: 16px;
   color: #1b1c1a;

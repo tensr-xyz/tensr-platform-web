@@ -173,7 +173,11 @@ export function EmptyInterviewsState({
           );
         })}
       </div>
-      <p className="interview-edge-empty-hint">{copy.hint}</p>
+      {copy.hint ? (
+        <p className="interview-edge-empty-hint" data-testid="interview-edge-empty-hint">
+          {copy.hint}
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -84,16 +84,37 @@ describe('TEN-302 C7 details discussion guide (Q3)', () => {
         guide: {
           filename: 'new_guide.md',
           sections: [
-            { id: 's1', index: 1, title: 'One' },
-            { id: 's2', index: 2, title: 'Two' },
-            { id: 's3', index: 3, title: 'Three' },
+            { id: 's1', index: 1, title: 'Warm-up' },
+            { id: 's2', index: 2, title: 'Drivers' },
+            { id: 's3', index: 3, title: 'Concept Alpha' },
+            { id: 's4', index: 4, title: 'Concept Beta' },
+            { id: 's5', index: 5, title: 'Close' },
           ],
-          concepts: [],
+          concepts: [
+            {
+              id: 'c1',
+              name: 'Concept Alpha',
+              synonyms: ['calm seating'],
+              description: 'Quiet offer',
+            },
+            { id: 'c2', name: 'Concept Beta', synonyms: ['speed lane'], description: 'Fast offer' },
+          ],
         },
+        concepts: [
+          {
+            id: 'c1',
+            name: 'Concept Alpha',
+            synonyms: ['calm seating'],
+            description: 'Quiet offer',
+          },
+          { id: 'c2', name: 'Concept Beta', synonyms: ['speed lane'], description: 'Fast offer' },
+        ],
         coverage: [
           { index: 1, coverage_label: 'no interviews yet' },
           { index: 2, coverage_label: 'no interviews yet' },
-          { index: 3, coverage_label: 'no interviews yet' },
+          { index: 3, coverage_label: 'skipped in 2 interviews' },
+          { index: 4, coverage_label: 'no interviews yet' },
+          { index: 5, coverage_label: 'no interviews yet' },
         ],
       }),
     } as Response);
@@ -101,7 +122,7 @@ describe('TEN-302 C7 details discussion guide (Q3)', () => {
     render(<DetailsDiscussionGuide projectId="proj-1" />);
     await waitFor(() => expect(screen.getByLabelText('Discussion guide file')).toBeInTheDocument());
 
-    const file = new File(['# Guide\n## Section 1: One\nHi'], 'new_guide.md', {
+    const file = new File(['# Guide\n## Section 3: Concept Alpha\nHi'], 'new_guide.md', {
       type: 'text/markdown',
     });
     fireEvent.change(screen.getByLabelText('Discussion guide file'), {
@@ -111,6 +132,12 @@ describe('TEN-302 C7 details discussion guide (Q3)', () => {
     await waitFor(() => {
       expect(flowFetchMock).toHaveBeenCalled();
       expect(screen.getByText(/new_guide.md/)).toBeInTheDocument();
+      // Concepts tested fills from Concept/Offer section titles (API), not empty copy.
+      const cards = screen.getAllByTestId('guide-concept');
+      expect(cards).toHaveLength(2);
+      expect(cards[0]).toHaveTextContent('Concept Alpha');
+      expect(cards[1]).toHaveTextContent('Concept Beta');
+      expect(screen.getByText(/skipped in 2 interviews/)).toBeInTheDocument();
     });
   });
 

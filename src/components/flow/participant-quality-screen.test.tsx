@@ -148,4 +148,47 @@ describe('ParticipantQualityScreen (M5 / TEN-306 C95)', () => {
     expect(qualityWhy(shapes[1]!)).toContain('·');
     expect(qualityWhy(shapes[2]!)).toBe('No quality flags');
   });
+
+  it('shows To review count matching flagged rows awaiting a decision', async () => {
+    render(<ParticipantQualityScreen projectId="proj-1" />);
+    await waitFor(() => {
+      expect(screen.getByText('Participant quality')).toBeInTheDocument();
+    });
+    const reviewLabel = screen
+      .getAllByText('To review')
+      .find(node => node.classList.contains('pq-stat-label'));
+    expect(reviewLabel).toBeTruthy();
+    expect(reviewLabel?.parentElement?.textContent).toMatch(/To review\s*3/);
+    expect(screen.getByTestId('pq-row-p-bot')).toBeInTheDocument();
+    expect(screen.getByTestId('pq-row-p-ai')).toBeInTheDocument();
+    expect(screen.getByTestId('pq-row-p-tx')).toBeInTheDocument();
+  });
+
+  it('keeps Source as its own column when the person label is a long filename', async () => {
+    const longName = 'p02_sam_name_line_very_long_transcript_filename.txt';
+    flowJson.mockImplementation(async () => ({
+      rows: [
+        {
+          person_id: 'long-1',
+          label: longName,
+          source_kind: 'transcript',
+          source_label: 'Transcript',
+          flags: ['off_topic'],
+          reasons: ['Off-topic answers'],
+          decision: 'review',
+        },
+      ],
+      summary: { checked: 1, flagged: 1, review: 1, removed: 0, keep: 0 },
+    }));
+    const { container } = render(<ParticipantQualityScreen projectId="proj-1" />);
+    await waitFor(() => expect(screen.getByTestId('pq-row-long-1')).toBeInTheDocument());
+    const person = container.querySelector('.pq-row .pq-col-person') as HTMLElement;
+    const source = screen.getByTestId('pq-source-long-1');
+    expect(person).toHaveAttribute('title', longName);
+    expect(person.className).toContain('pq-col-person');
+    expect(source.textContent).toBe('Transcript');
+    // Source cell is a sibling column, not concatenated into the person cell.
+    expect(person.textContent).not.toContain('Transcript');
+    expect(person.nextElementSibling).toBe(source);
+  });
 });
