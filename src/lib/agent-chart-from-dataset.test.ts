@@ -213,11 +213,22 @@ describe('agent chart from dataset', () => {
       'sankey',
       'bump',
       'stream',
+      'sparkline',
+      'time_window',
       'venn',
       'palm',
       'parallel',
       'labelled_scatter',
       'labelled_bubble',
+      'pyramid',
+      'mekko',
+      'diverging_bar',
+      'bar_skews',
+      'bean',
+      'histogram_2d',
+      'categorised_histogram',
+      'bar_crosstab',
+      'bar_race',
     ]);
   });
 
