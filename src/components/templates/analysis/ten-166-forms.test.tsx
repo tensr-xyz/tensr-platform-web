@@ -61,9 +61,9 @@ describe('TEN-166 C1–C4 forms and shared diagnostic charts', () => {
       'Scale-location',
       'Residuals vs leverage',
       "Cook's distance",
-      "Cook's distance vs leverage",
-      'Influence index: standardised residuals',
-      'Normal Q-Q plot of residuals',
+      "Cook's vs leverage",
+      'Influence index',
+      'Normal Q-Q',
       'Observed vs fitted',
     ];
     const { container } = render(
@@ -89,6 +89,27 @@ describe('TEN-166 C1–C4 forms and shared diagnostic charts', () => {
     for (const title of titles) {
       expect(container.textContent).toContain(title);
     }
-    expect(container.querySelectorAll('[data-chart-kind]').length).toBeGreaterThanOrEqual(8);
+    expect(container.querySelectorAll('[data-chart-kind]').length).toBe(8);
+  });
+
+  it('GLM form exposes an HC0–HC3 robust SE picker with plain labels', () => {
+    render(
+      <>
+        {renderAnalysisForm('generalized_linear_model', {
+          form: formFor('generalized_linear_model'),
+          setForm: () => undefined,
+          schema: SCHEMA as never,
+          allNames: SCHEMA.map(c => c.name),
+          errors: {},
+        })}
+      </>
+    );
+    expect(screen.getByTestId('glm-robust-se')).toBeTruthy();
+    expect(screen.getByLabelText('Robust standard errors')).toBeTruthy();
+    expect(screen.getByText('Off')).toBeTruthy();
+    expect(screen.getByText('HC0')).toBeTruthy();
+    expect(screen.getByText('HC1')).toBeTruthy();
+    expect(screen.getByText('HC2')).toBeTruthy();
+    expect(screen.getByText('HC3')).toBeTruthy();
   });
 });

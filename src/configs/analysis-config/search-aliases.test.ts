@@ -58,4 +58,15 @@ describe('⌘K search aliases', () => {
   it('still finds nothing for nonsense', () => {
     expect(names('zzqqxx')).toEqual([]);
   });
+
+  it.each(['generalized', 'glm', 'generalised'])(
+    '"%s" finds Generalized Linear Model ahead of GLMM',
+    query => {
+      const found = names(query);
+      expect(found).toContain('Generalized Linear Model');
+      const glmIdx = found.indexOf('Generalized Linear Model');
+      const glmmIdx = found.indexOf('Generalized Linear Mixed Model (GLMM)');
+      if (glmmIdx >= 0) expect(glmIdx).toBeLessThan(glmmIdx);
+    }
+  );
 });

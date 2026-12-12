@@ -299,6 +299,19 @@ export const ANALYSIS_SEARCH_ALIASES: Partial<Record<AnalysisKey, string[]>> = {
   partial_correlation: ['correlation', 'partial corr', 'pearson'],
   linear_regression: ['regression', 'ols', 'linear model', 'lm', 'least squares', 'predict'],
   stepwise_regression: ['regression', 'stepwise', 'ols'],
+  generalized_linear_model: [
+    'glm',
+    'generalized',
+    'generalised',
+    'family',
+    'gaussian',
+    'binomial',
+    'poisson',
+    'quasi-poisson',
+    'gamma',
+    'multinomial',
+    'regression',
+  ],
   logistic_regression: ['regression', 'logit', 'logistic', 'binary outcome', 'glm'],
   multinomial_logit: [
     'regression',
@@ -401,7 +414,12 @@ export function rankAnalysisItems(items: AnalysisItem[], query: string): Analysi
     return 3;
   };
   return [...items].sort(
-    (left, right) => score(left) - score(right) || left.name.localeCompare(right.name)
+    (left, right) =>
+      score(left) - score(right) ||
+      // Prefer the shorter menu name on a tie so "Generalized Linear Model"
+      // ranks above "Generalized Linear Mixed Model (GLMM)" for "generalized".
+      left.name.length - right.name.length ||
+      left.name.localeCompare(right.name)
   );
 }
 

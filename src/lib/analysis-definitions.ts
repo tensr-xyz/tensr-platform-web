@@ -1212,7 +1212,9 @@ export function buildBodyFromForm(form: AnalysisFormState): Record<string, unkno
       collinearity_diagnostics: regressionCollinearity,
       ...(removeOutliers ? { remove_outliers: true } : {}),
       ...(clusterByCol.trim() ? { cluster_by: clusterByCol } : {}),
-      ...(regressionRobustSe && !clusterByCol.trim() ? { robust_se: 'HC3' } : {}),
+      ...(regressionRobustSe !== 'none' && !clusterByCol.trim()
+        ? { robust_se: regressionRobustSe }
+        : {}),
       ...savedVariablesPayload(saveModelVariables, ['fitted', 'predicted', 'residuals']),
       weight: form.weightCol.trim() || 'none',
     };
@@ -1246,7 +1248,9 @@ export function buildBodyFromForm(form: AnalysisFormState): Record<string, unkno
       include_constant: logisticIncludeConstant,
       hosmer_lemeshow: logisticHosmerLemeshow,
       ...(clusterByCol.trim() ? { cluster_by: clusterByCol } : {}),
-      ...(regressionRobustSe && !clusterByCol.trim() ? { robust_se: 'HC3' } : {}),
+      ...(regressionRobustSe !== 'none' && !clusterByCol.trim()
+        ? { robust_se: regressionRobustSe }
+        : {}),
       ...savedVariablesPayload(saveModelVariables, ['probability', 'predicted_class', 'residuals']),
       ...deriveBinaryPayload(form),
       ...requestedWeight(form.weightCol),
@@ -1260,7 +1264,7 @@ export function buildBodyFromForm(form: AnalysisFormState): Record<string, unkno
       family: form.glmFamily || 'gaussian',
       confidence_level: confidenceLevelNumber(confidenceLevel),
       include_constant: regressionIncludeConstant,
-      ...(regressionRobustSe ? { robust_se: 'HC3' } : {}),
+      ...(regressionRobustSe !== 'none' ? { robust_se: regressionRobustSe } : {}),
     };
   }
   if (analysis === 'compare_models' || analysis === 'ensemble_models') {
@@ -1981,7 +1985,7 @@ export function defaultFormFieldsFromSchema(
     regressionMissingValues: 'listwise',
     removeOutliers: false,
     regressionResidualPlots: 'none',
-    regressionRobustSe: false,
+    regressionRobustSe: 'none' as RobustSeKey,
     saveModelVariables: [] as SaveModelVariableKey[],
     glmFamily: 'gaussian' as GlmFamilyKey,
     simulatorValueA: '0',
@@ -2105,7 +2109,7 @@ export type AnalysisFormState = {
   regressionMissingValues: 'listwise' | 'pairwise' | 'multiple_imputation' | 'dummy_adjustment';
   removeOutliers: boolean;
   regressionResidualPlots: RegressionResidualPlotsKey;
-  regressionRobustSe: boolean;
+  regressionRobustSe: RobustSeKey;
   saveModelVariables: SaveModelVariableKey[];
   glmFamily: GlmFamilyKey;
   simulatorValueA: string;
@@ -2849,6 +2853,7 @@ export type AnovaHomogeneityKey = 'levene' | 'brown_forsythe' | 'none';
 export type AnovaOutputChartKey = 'boxplot' | 'means_plot' | 'none';
 export type RegressionMethodKey = 'enter' | 'stepwise' | 'backward' | 'forward';
 export type RegressionResidualPlotsKey = 'none' | 'residuals_fitted' | 'qq' | 'both' | 'all';
+export type RobustSeKey = 'none' | 'HC0' | 'HC1' | 'HC2' | 'HC3';
 /** Variables a regression can save on a copy of the file. */
 export type SaveModelVariableKey =
   | 'fitted'
