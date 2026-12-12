@@ -187,6 +187,128 @@ describe('PublicShareViewer group switcher', () => {
   });
 });
 
+describe('PublicShareViewer page time (TEN-171 C7)', () => {
+  function multiPagePayload(): PublicSharePayload {
+    return {
+      share: { id: 's', token: 't', kind: 'project_link', access: 'anonymous' },
+      project: { id: 'p', name: 'Tracker' },
+      report: {
+        pages: [
+          {
+            id: 'pg1',
+            title: 'Intro',
+            objects: [{ id: 'o-a', kind: 'output', run_id: 'a' }],
+          },
+          {
+            id: 'pg2',
+            title: 'Tables',
+            objects: [{ id: 'o-b', kind: 'output', run_id: 'b' }],
+          },
+          {
+            id: 'pg3',
+            title: 'Summary',
+            objects: [{ id: 'o-c', kind: 'output', run_id: 'c' }],
+          },
+        ],
+        runs: {
+          a: { id: 'a', title: 'First' },
+          b: { id: 'b', title: 'Second' },
+          c: { id: 'c', title: 'Third' },
+        },
+        shared_count: 3,
+        total_count: 3,
+      },
+    };
+  }
+
+  it('heartbeats 1s on open and flushes on page change', () => {
+    const onPageTime = jest.fn();
+    render(
+      <PublicShareViewer
+        token="t"
+        payload={multiPagePayload()}
+        controls={[]}
+        savedViews={[]}
+        filterValues={{}}
+        filterBusy={false}
+        filterError=""
+        onFilterChange={() => undefined}
+        onSaveView={() => undefined}
+        onApplyView={() => undefined}
+        onPageTime={onPageTime}
+      />
+    );
+    expect(onPageTime).toHaveBeenCalledWith('pg1', 1);
+    onPageTime.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: /2 · Tables/ }));
+    expect(onPageTime).toHaveBeenCalled();
+    const flushed = onPageTime.mock.calls.some(
+      (call: unknown[]) => call[0] === 'pg1' && Number(call[1]) >= 1
+    );
+    expect(flushed).toBe(true);
+    expect(onPageTime).toHaveBeenCalledWith('pg2', 1);
+  });
+
+  it('flushes with unload on pagehide after browsing pages', () => {
+    const onPageTime = jest.fn();
+    render(
+      <PublicShareViewer
+        token="t"
+        payload={multiPagePayload()}
+        controls={[]}
+        savedViews={[]}
+        filterValues={{}}
+        filterBusy={false}
+        filterError=""
+        onFilterChange={() => undefined}
+        onSaveView={() => undefined}
+        onApplyView={() => undefined}
+        onPageTime={onPageTime}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /2 · Tables/ }));
+    fireEvent.click(screen.getByRole('button', { name: /3 · Summary/ }));
+    onPageTime.mockClear();
+    fireEvent(window, new Event('pagehide'));
+    expect(onPageTime).toHaveBeenCalled();
+    const unload = onPageTime.mock.calls.find(
+      (call: unknown[]) =>
+        call[0] === 'pg3' && Number(call[1]) >= 1 && (call[2] as { unload?: boolean })?.unload
+    );
+    expect(unload).toBeTruthy();
+  });
+
+  it('flushes with unload when the tab becomes hidden', () => {
+    const onPageTime = jest.fn();
+    render(
+      <PublicShareViewer
+        token="t"
+        payload={multiPagePayload()}
+        controls={[]}
+        savedViews={[]}
+        filterValues={{}}
+        filterBusy={false}
+        filterError=""
+        onFilterChange={() => undefined}
+        onSaveView={() => undefined}
+        onApplyView={() => undefined}
+        onPageTime={onPageTime}
+      />
+    );
+    onPageTime.mockClear();
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'hidden',
+    });
+    fireEvent(document, new Event('visibilitychange'));
+    expect(onPageTime).toHaveBeenCalledWith(
+      'pg1',
+      expect.any(Number),
+      expect.objectContaining({ unload: true })
+    );
+  });
+});
+
 describe('PublicShareViewer number drill-down (TEN-171)', () => {
   it('lets a viewer open number detail from a published report table', () => {
     view(

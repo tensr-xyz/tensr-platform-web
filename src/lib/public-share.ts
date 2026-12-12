@@ -206,12 +206,37 @@ export async function recordPublicSharePageTime(
   token: string,
   pageId: string,
   seconds: number,
-  password?: string
+  password?: string,
+  options?: { preferBeacon?: boolean }
 ): Promise<void> {
   const amount = Math.max(0, Math.floor(Number(seconds) || 0));
   if (amount <= 0) return;
+  const url = tensrApiUrl(`/api/public/shares/${encodeURIComponent(token)}/page-time`);
+  const cleanedPassword = (password || '').trim();
+  // Password in the body so sendBeacon (no custom headers) still unlocks time writes.
+  const payload: { page_id: string; seconds: number; password?: string } = {
+    page_id: pageId,
+    seconds: amount,
+  };
+  if (cleanedPassword) payload.password = cleanedPassword;
+  const body = JSON.stringify(payload);
+
+  // pagehide / tab close: sendBeacon survives better than fetch (TEN-171 C7).
+  if (
+    options?.preferBeacon !== false &&
+    typeof navigator !== 'undefined' &&
+    typeof navigator.sendBeacon === 'function'
+  ) {
+    try {
+      const blob = new Blob([body], { type: 'application/json' });
+      if (navigator.sendBeacon(url, blob)) return;
+    } catch {
+      // Fall through to fetch.
+    }
+  }
+
   try {
-    await fetch(tensrApiUrl(`/api/public/shares/${encodeURIComponent(token)}/page-time`), {
+    await fetch(url, {
       method: 'POST',
       headers: {
         Accept: 'application/json',
@@ -219,7 +244,7 @@ export async function recordPublicSharePageTime(
         ...passwordHeaders(password),
         ...viewerKeyHeaders(),
       },
-      body: JSON.stringify({ page_id: pageId, seconds: amount }),
+      body,
       keepalive: true,
     });
   } catch {

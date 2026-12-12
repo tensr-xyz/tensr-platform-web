@@ -5,6 +5,7 @@ import {
   isEmbeddedOpen,
   viewerBaseLabel,
   relativeTimeLabel,
+  recordPublicSharePageTime,
   shareUsageLabel,
   shareUsageOwnerNote,
   shareUsagePageTimeRows,
@@ -222,5 +223,81 @@ describe('viewerBaseLabel', () => {
     [undefined, ''],
   ])('reads the base from %j', (run, expected) => {
     expect(viewerBaseLabel(run as Record<string, unknown> | undefined)).toBe(expected);
+  });
+});
+
+describe('recordPublicSharePageTime (TEN-171 C7)', () => {
+  const originalFetch = global.fetch;
+  const originalBeacon = navigator.sendBeacon;
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    Object.defineProperty(navigator, 'sendBeacon', {
+      configurable: true,
+      value: originalBeacon,
+    });
+  });
+
+  it.each([
+    ['page-1', 12, undefined as string | undefined],
+    ['overview', 3, 'secret'],
+    ['tables', 90, ''],
+  ])('sendBeacon posts page %s for %s seconds', async (pageId, seconds, password) => {
+    const bodies: string[] = [];
+    const OriginalBlob = global.Blob;
+    global.Blob = class extends OriginalBlob {
+      constructor(parts?: BlobPart[], options?: BlobPropertyBag) {
+        super(parts, options);
+        bodies.push(String(parts?.[0] ?? ''));
+      }
+    } as typeof Blob;
+    const urls: string[] = [];
+    Object.defineProperty(navigator, 'sendBeacon', {
+      configurable: true,
+      value: (url: string) => {
+        urls.push(String(url));
+        return true;
+      },
+    });
+    global.fetch = jest.fn();
+
+    try {
+      await recordPublicSharePageTime('tok-a', pageId, seconds, password || undefined);
+    } finally {
+      global.Blob = OriginalBlob;
+    }
+
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toMatch(/page-time/);
+    expect(bodies).toHaveLength(1);
+    const parsed = JSON.parse(bodies[0]) as {
+      page_id: string;
+      seconds: number;
+      password?: string;
+    };
+    expect(parsed.page_id).toBe(pageId);
+    expect(parsed.seconds).toBe(seconds);
+    if (password) expect(parsed.password).toBe(password);
+    else expect(parsed.password).toBeUndefined();
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('falls back to fetch when sendBeacon is unavailable', async () => {
+    Object.defineProperty(navigator, 'sendBeacon', {
+      configurable: true,
+      value: undefined,
+    });
+    const fetchMock = jest.fn().mockResolvedValue({ ok: true });
+    global.fetch = fetchMock;
+
+    await recordPublicSharePageTime('tok-b', 'intro', 7, 'pw');
+
+    expect(fetchMock).toHaveBeenCalled();
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      page_id: 'intro',
+      seconds: 7,
+      password: 'pw',
+    });
   });
 });
