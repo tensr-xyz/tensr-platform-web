@@ -384,6 +384,49 @@ describe('ShareDialog', () => {
     expect(screen.getByRole('button', { name: 'Duplicate' })).toBeInTheDocument();
   });
 
+  it('always shows a Time per page section even before any timed open', async () => {
+    const { flowJson } = jest.requireMock('@/lib/flow-api') as {
+      flowJson: jest.Mock;
+    };
+    flowJson.mockImplementation((path: string) => {
+      if (path === '/api/me') {
+        return Promise.resolve({ active_organization: { id: 'org-1' } });
+      }
+      if (path.includes('/members') && path.includes('/projects/')) {
+        return Promise.resolve({ members: [] });
+      }
+      if (path.includes('/organizations/')) {
+        return Promise.resolve({ members: [], invitations: [] });
+      }
+      if (path.includes('/shares')) {
+        return Promise.resolve({
+          shares: [
+            {
+              id: 'share-1',
+              token: 'tok-abc',
+              kind: 'project_link',
+              usage: {
+                opens: 5,
+                unique_viewers: 0,
+                last_opened_at: new Date().toISOString(),
+              },
+            },
+          ],
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    renderShare(
+      <ShareDialog projectId="p1" projectName="Brand tracker" onClose={() => undefined} />
+    );
+    expect(await screen.findByLabelText('Link usage')).toHaveTextContent(
+      /Opened 5 times · 0 unique viewers/
+    );
+    expect(screen.getByLabelText('Time per page')).toBeInTheDocument();
+    expect(screen.getByText(/No page time yet/i)).toBeInTheDocument();
+  });
+
   it('lists time per page and unique viewers on the usage line', async () => {
     const { flowJson } = jest.requireMock('@/lib/flow-api') as {
       flowJson: jest.Mock;

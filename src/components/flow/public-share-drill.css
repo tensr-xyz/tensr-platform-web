@@ -5,6 +5,19 @@
   margin-top: 12px;
 }
 
+.pv-drill-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.pv-drill-grid {
+  table-layout: auto;
+  width: max-content;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
 .pv-drill-grid th,
 .pv-drill-grid td {
   padding: 6px 10px;
@@ -27,6 +40,58 @@
 
 .pv-drill-grid td {
   text-align: right;
+  min-width: 4.5rem;
+  white-space: nowrap;
+}
+
+/* Freeze the stub/label column when the banner scrolls sideways (TEN-171 C1). */
+.pv-drill-grid .pv-drill-stub {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--color-canvas, #fff);
+  min-width: 7.5rem;
+  max-width: 14rem;
+  text-align: left;
+  box-shadow: 1px 0 0 var(--color-line, #e7e6e1);
+}
+
+.number-trace-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.number-trace-breakdown-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.number-trace-breakdown-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.number-trace-breakdown-table th,
+.number-trace-breakdown-table td {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--color-line, #e7e6e1);
+  text-align: right;
+}
+
+.number-trace-breakdown-table th[scope='row'],
+.number-trace-breakdown-table thead th:first-child {
+  text-align: left;
+  font-weight: 400;
+  color: var(--color-muted);
+}
+
+.number-trace-breakdown-table tbody tr:last-child th,
+.number-trace-breakdown-table tbody tr:last-child td {
+  border-bottom: none;
 }
 
 .pv-drill-cell {

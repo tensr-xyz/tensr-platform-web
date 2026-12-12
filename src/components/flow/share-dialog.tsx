@@ -873,10 +873,10 @@ export function ShareDialog({
                   <p className="share-published-hint" aria-label="Usage note">
                     {shareUsageOwnerNote()}
                   </p>
-                  {shareUsagePageTimeRows(settingsShare.usage).length ? (
-                    <div className="share-published-stack" aria-label="Time per page">
-                      <span className="share-label">Time per page</span>
-                      {shareUsagePageTimeRows(settingsShare.usage).map(row => (
+                  <div className="share-published-stack" aria-label="Time per page">
+                    <span className="share-label">Time per page</span>
+                    {shareUsagePageTimeRows(settingsShare.usage).length ? (
+                      shareUsagePageTimeRows(settingsShare.usage).map(row => (
                         <div key={row.pageId} className="share-published-line">
                           <span>{row.label}</span>
                           <strong>
@@ -885,9 +885,13 @@ export function ShareDialog({
                               : `${Math.floor(row.seconds / 60)}m ${row.seconds % 60}s`}
                           </strong>
                         </div>
-                      ))}
-                    </div>
-                  ) : null}
+                      ))
+                    ) : (
+                      <p className="share-published-hint">
+                        No page time yet — open the public link in a private window.
+                      </p>
+                    )}
+                  </div>
                   {settingsShare.kind === 'project_link' ? (
                     <div className="share-published-line">
                       <span>Duplicate for another market</span>
