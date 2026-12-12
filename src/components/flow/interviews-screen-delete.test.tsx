@@ -49,6 +49,18 @@ describe('InterviewsScreen delete entry (I13 / C22)', () => {
           y: 1,
         };
       }
+      if (/\/passages$/.test(url) || url.endsWith('/passages')) {
+        return {
+          passages: [
+            {
+              passage_id: 'p1',
+              speaker: 'Tom',
+              start: '0:01',
+              text: 'The bill was unclear.',
+            },
+          ],
+        };
+      }
       if (url.includes('/passages/')) {
         return {
           passage: {

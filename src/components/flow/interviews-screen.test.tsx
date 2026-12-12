@@ -315,7 +315,12 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
 
   it('shows the K1 no-survey-match failure from the interviews list', async () => {
     flowJson.mockImplementation(async (path: string) => {
-      if (String(path).includes('/passages/')) {
+      if (String(path).includes('/passages')) {
+        if (String(path).endsWith('/passages') || /\/passages$/.test(String(path))) {
+          return {
+            passages: [{ passage_id: 'p1', speaker: 'Ava', text: 'Hi', start: '0:01' }],
+          };
+        }
         return { passage: { passage_id: 'p1', speaker: 'Ava', text: 'Hi', start: '0:01' } };
       }
       return {
@@ -355,6 +360,82 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
   });
 });
 
+describe('InterviewsScreen transcript passages (TEN-302 C29)', () => {
+  beforeEach(() => {
+    flowJson.mockReset();
+    flowFetch.mockReset();
+  });
+
+  it('loads every turn from the bulk passages route with text visible', async () => {
+    const bulkPassages = [
+      {
+        passage_id: 't1',
+        speaker: 'Host',
+        start: '0:01',
+        text: 'Opening question here',
+        text_en: 'Opening question here',
+      },
+      {
+        passage_id: 't2',
+        speaker: 'Guest',
+        start: '0:02',
+        text: 'Answer about concept check',
+        text_en: 'Answer about concept check',
+      },
+      {
+        passage_id: 't3',
+        speaker: 'Host',
+        start: '0:03',
+        text: 'Follow-up stays visible',
+        text_en: 'Follow-up stays visible',
+      },
+    ];
+    flowJson.mockImplementation(async (path: string) => {
+      const url = String(path);
+      if (/\/interviews\/[^/]+\/passages\/[^/]+/.test(url)) {
+        const pid = url.split('/passages/')[1];
+        const row = bulkPassages.find(item => item.passage_id === pid) || bulkPassages[0];
+        return { passage: row };
+      }
+      if (/\/interviews\/[^/]+\/passages$/.test(url)) {
+        return { passages: bulkPassages, count: bulkPassages.length };
+      }
+      if (url.includes('/interviews') && !url.includes('/passages')) {
+        return {
+          interviews: [
+            {
+              id: 'iv-fr',
+              filename: 'session_fr.docx',
+              language: 'fr',
+              passage_count: 3,
+              passages_index: [
+                { passage_id: 't1', speaker: 'Host', start: '0:01' },
+                { passage_id: 't2', speaker: 'Guest', start: '0:02' },
+                { passage_id: 't3', speaker: 'Host', start: '0:03' },
+              ],
+              speakers: [
+                { id: 'v1', name: 'Host', role: 'interviewer' },
+                { id: 'v2', name: 'Guest', role: 'participant' },
+              ],
+            },
+          ],
+          themes: [],
+          count_label: '1 of 1 interviews',
+          segment_values: { 'Age band': [] },
+        };
+      }
+      return {};
+    });
+
+    render(<InterviewsScreen projectId="proj-c29" />);
+    expect(await screen.findByTestId('interviews-side-by-side')).toBeTruthy();
+    expect(screen.getAllByText('Opening question here').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Answer about concept check').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Follow-up stays visible').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Passage text is not stored on this index.')).toBeNull();
+  });
+});
+
 describe('InterviewsScreen Transcript tools (TEN-301 C85)', () => {
   beforeEach(() => {
     flowJson.mockReset();
@@ -373,7 +454,12 @@ describe('InterviewsScreen Transcript tools (TEN-301 C85)', () => {
           ambiguous_names: [],
         };
       }
-      if (String(path).includes('/passages/')) {
+      if (String(path).includes('/passages/') || /\/passages$/.test(String(path))) {
+        if (String(path).endsWith('/passages') || /\/passages$/.test(String(path))) {
+          return {
+            passages: [{ passage_id: 'p1', speaker: 'Ava', text: 'Hello', start: '0:01' }],
+          };
+        }
         return { passage: { passage_id: 'p1', speaker: 'Ava', text: 'Hello', start: '0:01' } };
       }
       return {

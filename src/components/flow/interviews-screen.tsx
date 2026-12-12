@@ -413,17 +413,38 @@ export function InterviewsScreen({
     }
     let cancelled = false;
     setPassages(null);
-    void Promise.all(
-      index.map(item =>
-        flowJson<{ passage?: Passage }>(
-          `/api/projects/${projectId}/interviews/${selected.id}/passages/${item.passage_id}`
+    // Bulk load keeps every turn's text even when a later Lambda lost /tmp parquet
+    // (TEN-302 C29). Fall back to per-passage GETs only if the list route is old.
+    void flowJson<{ passages?: Passage[] }>(
+      `/api/projects/${projectId}/interviews/${selected.id}/passages`
+    )
+      .then(page => {
+        const rows = page.passages || [];
+        if (rows.length) return rows;
+        return Promise.all(
+          index.map(item =>
+            flowJson<{ passage?: Passage }>(
+              `/api/projects/${projectId}/interviews/${selected.id}/passages/${item.passage_id}`
+            )
+              .then(one => one.passage || item)
+              .catch(() => item)
+          )
+        );
+      })
+      .catch(() =>
+        Promise.all(
+          index.map(item =>
+            flowJson<{ passage?: Passage }>(
+              `/api/projects/${projectId}/interviews/${selected.id}/passages/${item.passage_id}`
+            )
+              .then(one => one.passage || item)
+              .catch(() => item)
+          )
         )
-          .then(page => page.passage || item)
-          .catch(() => item)
       )
-    ).then(loaded => {
-      if (!cancelled) setPassages(loaded);
-    });
+      .then(loaded => {
+        if (!cancelled) setPassages(loaded);
+      });
     return () => {
       cancelled = true;
     };
