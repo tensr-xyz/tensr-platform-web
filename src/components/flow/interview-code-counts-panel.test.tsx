@@ -126,4 +126,69 @@ describe('InterviewCodeCountsPanel (3c / TEN-303 C8)', () => {
     });
     expect(screen.queryByText(/\{"detail"/)).not.toBeInTheDocument();
   });
+
+  it.each([
+    {
+      dataset_id: 'ds-vars-a',
+      message:
+        'Interview code variables are ready. Switch to them when you want Tables and Themes to use that file.',
+    },
+    {
+      dataset_id: 'ds-vars-b',
+      message: 'Interview code variables are ready. Switch when you want Tables to use them.',
+    },
+    { dataset_id: 'ds-vars-c', message: undefined },
+  ])(
+    'after coding shows Use newer and confirms before switching ($dataset_id)',
+    async ({ dataset_id, message }) => {
+      flowJson
+        .mockResolvedValueOnce({ interview_count: 1, codes: [] })
+        .mockResolvedValueOnce({
+          interview_count: 1,
+          codes: [{ label: 'Trust', person_count: 1, also_in_interviews: '1 of 1' }],
+        })
+        .mockResolvedValueOnce({});
+      runCodeWithFrameAndWait.mockResolvedValue({
+        ok: true,
+        interview_count: 1,
+        respondent_variables: {
+          ok: true,
+          activated: false,
+          dataset_id,
+          message,
+        },
+      });
+      const onUseNewer = jest.fn();
+      render(<InterviewCodeCountsPanel projectId="proj-switch" onUseNewer={onUseNewer} />);
+      await waitFor(() => {
+        expect(
+          screen.getByRole('button', { name: /Code with project frame/i })
+        ).toBeInTheDocument();
+      });
+      fireEvent.click(screen.getByRole('button', { name: /Code with project frame/i }));
+      await waitFor(() => {
+        expect(screen.getByTestId('interview-code-vars-ready')).toBeInTheDocument();
+      });
+      expect(onUseNewer).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: /^Use newer$/i }));
+      expect(onUseNewer).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: /Switch to newer/i }));
+      expect(onUseNewer).toHaveBeenCalledWith(dataset_id);
+    }
+  );
+
+  it('does not offer Use newer when coding activated nothing', async () => {
+    flowJson.mockResolvedValue({ interview_count: 0, codes: [] });
+    runCodeWithFrameAndWait.mockResolvedValue({
+      ok: true,
+      interview_count: 2,
+      respondent_variables: { ok: true, activated: true, dataset_id: 'ds-already' },
+    });
+    render(<InterviewCodeCountsPanel projectId="proj-active" />);
+    fireEvent.click(screen.getByRole('button', { name: /Code with project frame/i }));
+    await waitFor(() => {
+      expect(runCodeWithFrameAndWait).toHaveBeenCalled();
+    });
+    expect(screen.queryByTestId('interview-code-vars-ready')).not.toBeInTheDocument();
+  });
 });

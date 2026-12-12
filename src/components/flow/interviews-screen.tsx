@@ -1347,6 +1347,15 @@ export function InterviewsScreen({
               setFrameTick(value => value + 1);
               load();
             }}
+            onUseNewer={nextId => {
+              void flowJson(`/api/projects/${projectId}`, {
+                method: 'PATCH',
+                body: JSON.stringify({ active_dataset_id: nextId }),
+              }).then(() => {
+                setFrameTick(value => value + 1);
+                load();
+              });
+            }}
           />
           <InterviewsEdgeStatesPanel
             heading={edgeHeading}

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { flowJson } from '@/lib/flow-api';
 import { runCodeWithFrameAndWait } from './interview-code-with-frame-job';
+import { UseNewerConfirm } from './use-newer-confirm';
 import './interview-code-counts-panel.css';
 
 export type InterviewCodeCount = {
@@ -17,19 +18,41 @@ export type InterviewCodeCountsPayload = {
   codes?: InterviewCodeCount[];
 };
 
+type PendingVariables = {
+  datasetId: string;
+  message?: string;
+};
+
+function pendingVariablesFromCodingResult(
+  result: Record<string, unknown> | null | undefined
+): PendingVariables | null {
+  const vars = result?.respondent_variables;
+  if (!vars || typeof vars !== 'object') return null;
+  const row = vars as Record<string, unknown>;
+  if (row.activated === true) return null;
+  const datasetId = String(row.dataset_id || '').trim();
+  if (!datasetId) return null;
+  const message = String(row.message || '').trim();
+  return { datasetId, message: message || undefined };
+}
+
 export function InterviewCodeCountsPanel({
   projectId,
   refreshKey = 0,
   onCoded,
+  onUseNewer,
 }: {
   projectId: string;
   refreshKey?: number;
   onCoded?: () => void;
+  onUseNewer?: (datasetId: string) => void;
 }) {
   const [page, setPage] = useState<InterviewCodeCountsPayload | null>(null);
   const [error, setError] = useState('');
   const [coding, setCoding] = useState(false);
   const [progress, setProgress] = useState('');
+  const [pendingVars, setPendingVars] = useState<PendingVariables | null>(null);
+  const [confirmNewerId, setConfirmNewerId] = useState<string | null>(null);
 
   const load = useCallback(() => {
     if (!projectId) return;
@@ -45,6 +68,30 @@ export function InterviewCodeCountsPanel({
   useEffect(() => {
     load();
   }, [load, refreshKey]);
+
+  const switchToNewer = useCallback(
+    (datasetId: string) => {
+      if (onUseNewer) {
+        onUseNewer(datasetId);
+        setPendingVars(null);
+        setConfirmNewerId(null);
+        return;
+      }
+      void flowJson(`/api/projects/${projectId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ active_dataset_id: datasetId }),
+      })
+        .then(() => {
+          setPendingVars(null);
+          setConfirmNewerId(null);
+          onCoded?.();
+        })
+        .catch(err => {
+          setError(err instanceof Error ? err.message : 'Could not switch dataset');
+        });
+    },
+    [onUseNewer, onCoded, projectId]
+  );
 
   const interviewCount = page?.interview_count ?? 0;
   const codes = page?.codes || [];
@@ -64,6 +111,26 @@ export function InterviewCodeCountsPanel({
         <p className="flow-muted" data-testid="interview-code-progress">
           {progress}
         </p>
+      ) : null}
+      {pendingVars && !confirmNewerId ? (
+        <p className="flow-banner warn" role="status" data-testid="interview-code-vars-ready">
+          {pendingVars.message ||
+            'Interview code variables are ready. Switch when you want Tables to use them.'}
+          <Button
+            className="flow-btn"
+            type="button"
+            onClick={() => setConfirmNewerId(pendingVars.datasetId)}
+          >
+            Use newer
+          </Button>
+        </p>
+      ) : null}
+      {confirmNewerId ? (
+        <UseNewerConfirm
+          newerId={confirmNewerId}
+          onCancel={() => setConfirmNewerId(null)}
+          onConfirm={nextId => switchToNewer(nextId)}
+        />
       ) : null}
       {codes.length ? (
         <ul className="interview-code-counts-list">
@@ -87,12 +154,15 @@ export function InterviewCodeCountsPanel({
           setCoding(true);
           setError('');
           setProgress('Starting interview coding');
+          setPendingVars(null);
+          setConfirmNewerId(null);
           void runCodeWithFrameAndWait(projectId, {
             onProgress: setProgress,
           })
-            .then(() => {
+            .then(result => {
               setCoding(false);
               setProgress('');
+              setPendingVars(pendingVariablesFromCodingResult(result));
               load();
               onCoded?.();
             })

@@ -149,6 +149,28 @@ describe('ParticipantQualityScreen (M5 / TEN-306 C95)', () => {
     expect(qualityWhy(shapes[2]!)).toBe('No quality flags');
   });
 
+  it('shows Flagged in survey linked count from summary.survey_linked', async () => {
+    flowJson.mockImplementation(async (path: string) => {
+      if (path.endsWith('/participant-quality')) {
+        return {
+          rows: sampleRows,
+          summary: {
+            checked: 4,
+            flagged: 2,
+            review: 2,
+            survey_linked: 4,
+          },
+        };
+      }
+      return {};
+    });
+    render(<ParticipantQualityScreen projectId="proj-1" />);
+    await waitFor(() => {
+      expect(screen.getByText('Flagged in survey')).toBeInTheDocument();
+    });
+    expect(screen.getByText('4 linked')).toBeInTheDocument();
+  });
+
   it('shows To review count matching flagged rows awaiting a decision', async () => {
     render(<ParticipantQualityScreen projectId="proj-1" />);
     await waitFor(() => {
