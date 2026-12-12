@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { flowJson } from '@/lib/flow-api';
+import { runCodeWithFrameAndWait } from './interview-code-with-frame-job';
 import './interview-code-counts-panel.css';
 
 export type InterviewCodeCount = {
@@ -28,6 +29,7 @@ export function InterviewCodeCountsPanel({
   const [page, setPage] = useState<InterviewCodeCountsPayload | null>(null);
   const [error, setError] = useState('');
   const [coding, setCoding] = useState(false);
+  const [progress, setProgress] = useState('');
 
   const load = useCallback(() => {
     if (!projectId) return;
@@ -58,6 +60,11 @@ export function InterviewCodeCountsPanel({
         </p>
       </div>
       {error ? <p className="flow-error">{error}</p> : null}
+      {coding && progress ? (
+        <p className="flow-muted" data-testid="interview-code-progress">
+          {progress}
+        </p>
+      ) : null}
       {codes.length ? (
         <ul className="interview-code-counts-list">
           {codes.map(row => (
@@ -79,17 +86,19 @@ export function InterviewCodeCountsPanel({
         onClick={() => {
           setCoding(true);
           setError('');
-          void flowJson(`/api/projects/${projectId}/interviews/code-with-frame`, {
-            method: 'POST',
-            body: JSON.stringify({}),
+          setProgress('Starting interview coding');
+          void runCodeWithFrameAndWait(projectId, {
+            onProgress: setProgress,
           })
             .then(() => {
               setCoding(false);
+              setProgress('');
               load();
               onCoded?.();
             })
             .catch(err => {
               setCoding(false);
+              setProgress('');
               setError(err instanceof Error ? err.message : 'Could not code interviews');
             });
         }}

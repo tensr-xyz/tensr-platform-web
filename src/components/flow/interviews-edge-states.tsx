@@ -15,6 +15,7 @@ export type InterviewEdgeState = {
   waiting_count?: number;
   language?: string;
   language_label?: string;
+  unmatched_count?: number;
 };
 
 export type InterviewEdgeStatesPayload = {
