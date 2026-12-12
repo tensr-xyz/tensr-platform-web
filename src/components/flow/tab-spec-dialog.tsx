@@ -452,18 +452,43 @@ export function TabSpecDialog({
         }),
       });
       let bookFile = '';
+      const bookFiles: string[] = [];
       const builtIds = (result.built || []).map(item => String(item.spec_id || '')).filter(Boolean);
       if (exportBook && builtIds.length) {
         try {
-          // The banner book is just these tables, in the order the plan lists them.
-          const { bannerBookFromTables, bannerBookFileStem } =
-            await import('@/components/flow/export-dialog');
-          const ready = await bannerBookFromTables(
-            targetId,
-            bannerBookFileStem(planFile?.name?.replace(/\.[^.]+$/, '') || report.filename),
-            { specIds: builtIds, onProgress: setProgress }
+          // One book from these tables, then Excel + Word + PowerPoint (TEN-156 C6).
+          const { bannerBookFileStem } = await import('@/components/flow/export-dialog');
+          const { flowJson } = await import('@/lib/flow-api');
+          const { exportBannerBookAndDownload } = await import('@/lib/banner-book-job');
+          const stem = bannerBookFileStem(
+            planFile?.name?.replace(/\.[^.]+$/, '') || report.filename
           );
-          bookFile = ready.filename;
+          setProgress('Preparing the banner book');
+          const saved = await flowJson<{ book?: { id?: string } }>(
+            `/datasets/${targetId}/banner-books`,
+            {
+              method: 'POST',
+              body: JSON.stringify({ name: 'Banner book', spec_ids: builtIds }),
+            }
+          );
+          const bookId = String(saved.book?.id || '').trim();
+          if (!bookId) throw new Error('The banner book did not build. Try again.');
+          const body = { target_dataset_id: targetId, mapping: {} };
+          for (const format of ['xlsx', 'docx', 'pptx'] as const) {
+            setProgress(
+              format === 'xlsx'
+                ? 'Building Excel…'
+                : format === 'docx'
+                  ? 'Building Word…'
+                  : 'Building PowerPoint…'
+            );
+            const ready = await exportBannerBookAndDownload(targetId, bookId, stem, body, {
+              onProgress: setProgress,
+              format,
+            });
+            bookFiles.push(ready.filename);
+            if (format === 'xlsx') bookFile = ready.filename;
+          }
         } catch (err) {
           // The tables are saved; say the book did not build rather than losing them.
           setError(
@@ -477,6 +502,7 @@ export function TabSpecDialog({
         ...result,
         ...(applyLabels ? { labels_applied: labelCount } : {}),
         ...(bookFile ? { banner_book_file: bookFile } : {}),
+        ...(bookFiles.length ? { banner_book_files: bookFiles } : {}),
       });
       onOpenChange(false);
     } catch (err) {
@@ -699,7 +725,7 @@ export function TabSpecDialog({
                     disabled={building}
                     onCheckedChange={checked => setExportBook(checked === true)}
                   />
-                  <span>Also build the banner book (Excel) from these tables</span>
+                  <span>Also export Excel, Word and PowerPoint from these tables</span>
                 </label>
               ) : null}
               {building && progress ? (

@@ -23,9 +23,16 @@ import {
   inviteCreatedToast,
   mapApiInvitation,
 } from '@/lib/organization-invitations';
-import { publicShareEmbedSnippet, shareUsageLabel, type ShareUsage } from '@/lib/public-share';
+import {
+  publicShareEmbedSnippet,
+  shareUsageLabel,
+  shareUsageOwnerNote,
+  shareUsagePageTimeRows,
+  type ShareUsage,
+} from '@/lib/public-share';
 import { outputKindLabel, outputRuns, type OutputRun } from '@/components/flow/report-output-runs';
 import { SharePagesDialog } from '@/components/flow/share-pages-dialog';
+import { ShareDuplicateMarketDialog } from '@/components/flow/share-duplicate-market-dialog';
 import { ShareViewerPickerDialog } from '@/components/flow/share-viewer-picker-dialog';
 import { pagesSharedLabel } from '@/lib/report-page-sharing';
 
@@ -41,17 +48,19 @@ type Invite = {
   email_error?: string | null;
 };
 type Share = {
-  embed_revision?: number;
   id: string;
   token: string;
   kind: 'project_link' | 'output';
   role?: string;
   access?: 'signed_in' | 'anonymous';
+  embed_revision?: number;
   run_id?: string | null;
   dataset_id?: string | null;
   title?: string | null;
   password_required?: boolean;
   viewer_controls?: { label?: string; column?: string; type?: string }[] | null;
+  calculators?: unknown;
+  small_base_message?: string | null;
   usage?: ShareUsage;
 };
 
@@ -100,6 +109,7 @@ export function ShareDialog({
   const [pageCounts, setPageCounts] = useState<{ shared: number; total: number } | null>(null);
   const [pagesOpen, setPagesOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [duplicateOpen, setDuplicateOpen] = useState(false);
 
   const projectShare = shares.find(share => share.kind === 'project_link');
   const outputShare = shares.find(share => share.kind === 'output');
@@ -860,6 +870,36 @@ export function ShareDialog({
                   <p className="share-published-usage" aria-label="Link usage">
                     {shareUsageLabel(settingsShare.usage)}
                   </p>
+                  <p className="share-published-hint" aria-label="Usage note">
+                    {shareUsageOwnerNote()}
+                  </p>
+                  {shareUsagePageTimeRows(settingsShare.usage).length ? (
+                    <div className="share-published-stack" aria-label="Time per page">
+                      <span className="share-label">Time per page</span>
+                      {shareUsagePageTimeRows(settingsShare.usage).map(row => (
+                        <div key={row.pageId} className="share-published-line">
+                          <span>{row.label}</span>
+                          <strong>
+                            {row.seconds < 60
+                              ? `${row.seconds}s`
+                              : `${Math.floor(row.seconds / 60)}m ${row.seconds % 60}s`}
+                          </strong>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                  {settingsShare.kind === 'project_link' ? (
+                    <div className="share-published-line">
+                      <span>Duplicate for another market</span>
+                      <Button
+                        className="share-picker-open"
+                        type="button"
+                        onClick={() => setDuplicateOpen(true)}
+                      >
+                        Duplicate
+                      </Button>
+                    </div>
+                  ) : null}
                   <div className="share-published-foot">
                     <Button
                       className="share-unpublish"
@@ -903,11 +943,22 @@ export function ShareDialog({
           shareId={settingsShare.id}
           datasetId={settingsShare.kind === 'output' ? settingsShare.dataset_id : null}
           currentControls={settingsShare.viewer_controls}
+          currentCalculators={settingsShare.calculators}
+          currentSmallBaseMessage={settingsShare.small_base_message}
           onClose={() => setFiltersOpen(false)}
           onSaved={count => {
             setNote(count ? 'Viewer filters saved.' : 'Viewers can no longer change filters.');
             void loadShares();
           }}
+        />
+      ) : null}
+      {duplicateOpen ? (
+        <ShareDuplicateMarketDialog
+          projectId={projectId}
+          projectName={projectName}
+          activeDatasetId={datasetId}
+          onClose={() => setDuplicateOpen(false)}
+          onDone={() => setNote('Duplicated with the new file. Open the copy to publish it.')}
         />
       ) : null}
       {pagesOpen && datasetId ? (

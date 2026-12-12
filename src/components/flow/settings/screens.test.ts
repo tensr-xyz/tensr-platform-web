@@ -13,6 +13,7 @@ describe('settings sections', () => {
     expect(settingsSection('members')).toBe('organisation');
     expect(settingsSection('teams')).toBe('teams');
     expect(settingsSection('alerts')).toBe('alerts');
+    expect(settingsSection('templates')).toBe('templates');
     expect(settingsSection('nope')).toBe('general');
     expect(settingsSection()).toBe('general');
   });

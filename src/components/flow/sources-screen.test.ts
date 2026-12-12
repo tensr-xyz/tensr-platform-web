@@ -286,6 +286,32 @@ describe('sources screen', () => {
     expect(sourceFileMark(parent, [parent, raked])).toBe('SAV');
   });
 
+  it('marks a Triple-S zip as SSS from member names, not FILE', () => {
+    expect(
+      sourceFileMark({
+        id: 'zip-1',
+        dataset_id: 'zip-1',
+        original_filename: 'brands_triples.zip',
+        source_filenames: ['brands.sss', 'brands.asc'],
+      })
+    ).toBe('SSS');
+    expect(
+      sourceFileMark({
+        id: 'zip-2',
+        dataset_id: 'zip-2',
+        original_filename: 'wave.zip',
+        source_filenames: ['wave.mdd', 'wave.ddf'],
+      })
+    ).toBe('MDD');
+    expect(
+      sourceFileMark({
+        id: 'zip-3',
+        dataset_id: 'zip-3',
+        original_filename: 'plain.zip',
+      })
+    ).toBe('FILE');
+  });
+
   it('shows the file name and never the id', () => {
     expect(
       sourceFileName({

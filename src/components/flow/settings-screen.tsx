@@ -13,6 +13,7 @@ import {
 import { prefetchBillingAndUsage } from '@/components/flow/settings/billing-load';
 import { SettingsTeams } from '@/components/flow/settings/teams';
 import { SettingsUsage } from '@/components/flow/settings/usage';
+import { TeamTemplatesScreen } from '@/components/flow/team-templates-screen';
 import { workspaceHeading } from '@/components/flow/settings/settings-data';
 import '@/components/flow/settings/settings.css';
 
@@ -23,6 +24,8 @@ const SECTIONS = {
   organisation: 'Organisation',
   teams: 'Teams',
   alerts: 'Alerts',
+  // TEN-196 C2: org templates also live under Settings → Templates (same list as Projects).
+  templates: 'Templates',
 } as const;
 
 export type SettingsSection = keyof typeof SECTIONS;
@@ -65,6 +68,7 @@ export function SettingsScreen({ section }: { section?: string }) {
     );
   else if (current === 'teams') body = <SettingsTeams />;
   else if (current === 'alerts') body = <SettingsAlerts />;
+  else if (current === 'templates') body = <TeamTemplatesScreen />;
   else body = <SettingsGeneral />;
 
   return (

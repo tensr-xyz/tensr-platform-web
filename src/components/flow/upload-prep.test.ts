@@ -84,14 +84,10 @@ describe('upload prep', () => {
     expect(flags?.before).not.toContain('short open');
   });
 
-  it('says when no NPS scale and no quality flags were found', () => {
-    const parts = prepParts({ quality: { flagged: 0, checked: 3 } });
-    expect(parts.map(part => part.label)).toEqual(['No NPS scale found', 'No quality flags']);
-    expect(parts.every(part => !part.after)).toBe(true);
-    expect(prepParts({}).map(part => part.label)).toEqual([
-      'No NPS scale found',
-      'No quality flags',
-    ]);
+  it('omits empty NPS and quality rows when nothing was found', () => {
+    expect(prepParts({ quality: { flagged: 0, checked: 3 } })).toEqual([]);
+    expect(prepParts({})).toEqual([]);
+    expect(prepParts({ weight_label: 'Design weight' }).map(part => part.id)).toEqual(['weight']);
   });
 
   it('leads the quality row with the count that would be removed', () => {

@@ -91,22 +91,20 @@ export function AskerAnswerActions({
   return (
     <>
       <div className="chat-result-actions asker-answer-actions">
-        <Button
-          className="flow-btn"
-          type="button"
-          disabled={!runId && !hasTable}
-          onClick={downloadSlide}
-        >
-          Download slide
-        </Button>
-        <Button
-          className="flow-btn"
-          type="button"
-          disabled={!hasTable}
-          onClick={() => void navigator.clipboard?.writeText(tablesAsText(tables))}
-        >
-          Copy table
-        </Button>
+        {runId || hasTable ? (
+          <Button className="flow-btn" type="button" onClick={downloadSlide}>
+            Download slide
+          </Button>
+        ) : null}
+        {hasTable ? (
+          <Button
+            className="flow-btn"
+            type="button"
+            onClick={() => void navigator.clipboard?.writeText(tablesAsText(tables))}
+          >
+            Copy table
+          </Button>
+        ) : null}
         <Button
           className="flow-btn"
           type="button"

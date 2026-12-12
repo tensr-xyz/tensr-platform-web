@@ -42,16 +42,6 @@ export const EXPORT_GUIDES: ExportGuide[] = [
       ADD_FILE,
     ],
   },
-  {
-    id: 'dynata',
-    label: 'Dynata',
-    best: 'The detailed data set',
-    steps: [
-      'Download the detailed data set Dynata delivered for the project. SPSS (.sav) keeps the labels.',
-      'If it came as CSV or Excel with a separate data map, upload the data file and tell the assistant what the codes mean.',
-      ADD_FILE,
-    ],
-  },
 ];
 
 const BY_ID = new Map(EXPORT_GUIDES.map(guide => [guide.id, guide]));

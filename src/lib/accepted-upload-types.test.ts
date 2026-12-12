@@ -57,16 +57,23 @@ describe('accepted upload types', () => {
   });
 
   it('lets chat take a deck or a Word report of tables, but never uploads one as a dataset', () => {
-    for (const name of ['client.pptx', 'Report FINAL.docx', 'tables.xlsx', 'wave.sav']) {
+    for (const name of [
+      'client.pptx',
+      'slides.pdf',
+      'Report FINAL.docx',
+      'tables.xlsx',
+      'wave.sav',
+    ]) {
       expect(isAcceptedChatAttachment(name)).toBe(true);
     }
-    for (const name of ['client.pptx', 'report.docx']) {
+    for (const name of ['client.pptx', 'slides.pdf', 'report.docx']) {
       expect(isAcceptedUploadExtension(name)).toBe(false);
     }
-    for (const name of ['slides.pdf', 'run.exe', 'noextension']) {
+    for (const name of ['run.exe', 'noextension']) {
       expect(isAcceptedChatAttachment(name)).toBe(false);
     }
     expect(CHAT_ATTACHMENT_ACCEPT).toContain('.pptx');
+    expect(CHAT_ATTACHMENT_ACCEPT).toContain('.pdf');
     expect(CHAT_ATTACHMENT_ACCEPT).toContain('.docx');
     expect(CHAT_ATTACHMENT_ACCEPT).toContain('.sav');
     expect(ACCEPTED_UPLOAD_ACCEPT).not.toContain('.pptx');

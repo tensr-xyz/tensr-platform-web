@@ -33,6 +33,11 @@ import {
   type SavedConnectorCredential,
   type SurveyConnector,
 } from '@/lib/survey-connectors';
+import {
+  ACCEPTED_UPLOAD_SHORT_LABEL,
+  IMPORT_UPLOAD_SHORT_LABEL,
+} from '@/lib/accepted-upload-types';
+import './connect-survey-dialog.css';
 
 export type ConnectMode = 'platform' | 'request';
 
@@ -57,6 +62,7 @@ export function ConnectSurveyDialog({
   /** Extra actions under the dialog (e.g. Paste SPSS syntax from project Import). */
   footerSlot?: ReactNode;
 }) {
+  const isImport = title.trim().toLowerCase() === 'import';
   const [mode, setMode] = useState<ConnectMode>(initialMode);
   const [place, setPlace] = useState<OtherPlaceId | null>(null);
   const [guideId, setGuideId] = useState('');
@@ -278,10 +284,28 @@ export function ConnectSurveyDialog({
           <DialogTitle>{mode === 'platform' ? title : 'Ask for another connector'}</DialogTitle>
           <DialogDescription>
             {mode === 'platform'
-              ? 'Labels, codes and question structure come across intact. You can save the login encrypted for this workspace.'
+              ? isImport
+                ? 'One place for every format: data files, setup scripts, Triple-S, Dimensions, and Q packages.'
+                : 'Labels, codes and question structure come across intact. You can save the login encrypted for this workspace.'
               : 'Tell us which survey platform to add next. We email hello@tensr.xyz and use these to decide the order.'}
           </DialogDescription>
         </DialogHeader>
+
+        {mode === 'platform' && onChooseFile ? (
+          <Button
+            type="button"
+            className="sources-connect-drop"
+            data-testid="import-drop-zone"
+            onClick={() => {
+              onOpenChange(false);
+              reset();
+              onChooseFile();
+            }}
+          >
+            <strong>Drop a file or browse</strong>
+            <span>{isImport ? IMPORT_UPLOAD_SHORT_LABEL : ACCEPTED_UPLOAD_SHORT_LABEL}</span>
+          </Button>
+        ) : null}
 
         <div className="sources-connect-tabs">
           <Button
@@ -542,7 +566,7 @@ export function ConnectSurveyDialog({
                 value={requestPlatform}
                 onChange={event => setRequestPlatform(event.target.value)}
                 aria-label="Survey platform to request"
-                placeholder="UNICOM Intelligence, Dynata, QuestionPro…"
+                placeholder="QuestionPro, Alida Sparq…"
               />
             </label>
             <label className="new-project-field">

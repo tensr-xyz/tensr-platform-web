@@ -89,6 +89,23 @@ export function mergedChipLabel(options: TableSourceOption[]): string {
   return `All ${options.length} merged`;
 }
 
+/**
+ * Tables offer a by-source (Side by side) banner by default on a stacked file
+ * (TEN-257 C4 / Paper "TEN-257 · Tables · Source picker"): when the file has
+ * 2+ sources and the new table has no banners yet, put the source column first.
+ */
+export function defaultBannersForStacked(
+  banners: TableBannerRef[],
+  sourceColumn: string | null | undefined,
+  stub: string,
+  sourceCount: number
+): TableBannerRef[] {
+  if (banners.length || !sourceColumn || sourceColumn === stub || sourceCount < 2) {
+    return banners;
+  }
+  return [{ kind: 'column', column: sourceColumn }];
+}
+
 /** What the table ran on, in words: "Rows from cars_EN and cars_DE (600 of 900)". */
 export function tableSourceCaption(options: TableSourceOption[], sideBySide: boolean): string {
   const picked = options.filter(option => option.active);

@@ -12,3 +12,15 @@ export function answerIsNotInData(answer: string | undefined | null): boolean {
 export function stripNotInDataLead(answer: string): string {
   return String(answer || '').replace(/^(that is )?not in this data\.?\s*/i, '');
 }
+
+/** Plain Can ask write refusal — no Download slide / Copy table chrome (TEN-205 C3). */
+export function answerIsAskerWriteRefusal(answer: string | undefined | null): boolean {
+  const text = String(answer || '')
+    .trim()
+    .toLowerCase();
+  if (!text) return false;
+  return (
+    text.includes('can ask lets you ask') ||
+    (text.includes('can ask') && text.includes('ask the owner'))
+  );
+}

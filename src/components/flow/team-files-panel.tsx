@@ -3,23 +3,42 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
+import { PERSONAL_ACCOUNT_KEY } from '@/lib/active-organisation';
 import { listTeamFiles, useTeamFile, type TeamFileRow } from '@/lib/data-sources';
 import './team-files-panel.css';
 
+function organisationWorkspaceOpen(): boolean {
+  if (typeof window === 'undefined') return false;
+  const orgId = localStorage.getItem('activeOrganizationId');
+  return Boolean(orgId && orgId !== PERSONAL_ACCOUNT_KEY);
+}
+
 /** Sources → Team files: org uploads reusable in any project (TEN-160 C7). */
-export function TeamFilesPanel({ projectId, onUsed }: { projectId: string; onUsed: () => void }) {
+export function TeamFilesPanel({
+  projectId,
+  onUsed,
+  reloadToken = 0,
+}: {
+  projectId: string;
+  onUsed: () => void;
+  /** Bump after Mark as a Team file so the list reloads. */
+  reloadToken?: number;
+}) {
   const [files, setFiles] = useState<TeamFileRow[]>([]);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState('');
   const [loaded, setLoaded] = useState(false);
+  const orgOpen = organisationWorkspaceOpen();
 
   useEffect(() => {
     const token = getStytchBearerForTensrApi();
-    if (!token) {
+    if (!token || !orgOpen) {
+      setFiles([]);
       setLoaded(true);
       return;
     }
     let cancelled = false;
+    setLoaded(false);
     void listTeamFiles(token)
       .then(rows => {
         if (!cancelled) setFiles(rows);
@@ -33,7 +52,7 @@ export function TeamFilesPanel({ projectId, onUsed }: { projectId: string; onUse
     return () => {
       cancelled = true;
     };
-  }, [projectId]);
+  }, [projectId, reloadToken, orgOpen]);
 
   if (!loaded) {
     return (
@@ -54,10 +73,15 @@ export function TeamFilesPanel({ projectId, onUsed }: { projectId: string; onUse
           Uploads shared across this organisation. Use one here without uploading it again.
         </p>
       </div>
-      {files.length === 0 ? (
+      {!orgOpen ? (
         <p className="flow-muted sources-none">
-          None yet. Upload a file with the organisation workspace open, then mark it as a Team file
-          from the file menu — or ask a teammate to share one.
+          Team files need an organisation workspace. Switch to a team, then open a file&apos;s ···
+          menu and choose Mark as a Team file.
+        </p>
+      ) : files.length === 0 ? (
+        <p className="flow-muted sources-none">
+          None yet. Open any file&apos;s ··· menu and choose Mark as a Team file — or upload with
+          this organisation workspace open.
         </p>
       ) : (
         <ul className="team-files-list">

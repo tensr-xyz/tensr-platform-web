@@ -59,6 +59,8 @@ import {
   type MentionPerson,
 } from '@/lib/comment-mentions';
 import { recipeStampFromRun } from '@/lib/live-recipe-pin';
+import { ProvenanceInspectorPanel } from '@/components/flow/provenance-inspector-panel';
+import type { ProvenanceInspector } from '@/lib/number-trace';
 import './live-recipe-pin.css';
 
 function storedReport(run: Record<string, unknown>): AnalysisReport | null {
@@ -171,8 +173,9 @@ export function OutputPage({
     return saved === undefined ? null : saved;
   });
   const [rerunNote, setRerunNote] = useState('');
-  const [panel, setPanel] = useState<'info' | 'comments'>('info');
+  const [panel, setPanel] = useState<'info' | 'comments' | 'provenance'>('info');
   const [cellAnchor, setCellAnchor] = useState('');
+  const [cellInspector, setCellInspector] = useState<ProvenanceInspector | null>(null);
   const [people, setPeople] = useState<MentionPerson[]>([]);
   const [myMentions, setMyMentions] = useState<MentionNotice[]>([]);
   const draftRef = useRef<HTMLTextAreaElement | null>(null);
@@ -498,10 +501,40 @@ export function OutputPage({
                                     onClick={() => {
                                       const rowLabel = row[0] || 'row';
                                       const columnLabel = table.columns[cellIndex] || 'column';
-                                      setCellAnchor(
-                                        `${table.title} / ${rowLabel} / ${columnLabel}`
-                                      );
-                                      setPanel('comments');
+                                      const anchor = `${table.title} / ${rowLabel} / ${columnLabel}`;
+                                      setCellAnchor(anchor);
+                                      const base =
+                                        typeof run.base === 'number'
+                                          ? run.base
+                                          : typeof document.base === 'number'
+                                            ? document.base
+                                            : null;
+                                      setCellInspector({
+                                        value: String(cell),
+                                        context: `${rowLabel} · ${columnLabel}`,
+                                        question: document.title || table.title,
+                                        countsAs: rowLabel,
+                                        group: columnLabel,
+                                        filter: 'None',
+                                        weight: 'None',
+                                        people:
+                                          base != null ? `${base} respondents on this run` : '—',
+                                        test: 'None',
+                                        run: analysisDisplayName(
+                                          String(run.op || run.analysis_type || 'Analysis')
+                                        ),
+                                        respondentCount: base,
+                                        showRespondentsLabel:
+                                          base != null
+                                            ? `See the ${base} people`
+                                            : 'See the people',
+                                        rChecked: Boolean(
+                                          run.r_check === 'verified' ||
+                                          (run.provenance as { r_verified?: boolean } | undefined)
+                                            ?.r_verified
+                                        ),
+                                      });
+                                      setPanel('provenance');
                                     }}
                                   >
                                     {cell}
@@ -530,7 +563,16 @@ export function OutputPage({
           ) : null}
           {rerunNote ? <p className="flow-muted">{rerunNote}</p> : null}
         </article>
-        {panel === 'info' ? (
+        {panel === 'provenance' && cellInspector ? (
+          <ProvenanceInspectorPanel
+            inspector={cellInspector}
+            onClose={() => {
+              setCellInspector(null);
+              setPanel('info');
+            }}
+            onComment={() => setPanel('comments')}
+          />
+        ) : panel === 'info' ? (
           <SidePanel id="output-info" defaultWidth={260} className="output-side">
             <div className="output-card">
               <span className="output-card-label">Used in</span>

@@ -79,6 +79,7 @@ import { runAgentLoop, type AgentLoopAttachment } from '@/lib/run-agent-loop';
 import { FlowComposer } from '@/components/flow/chat-composer';
 import { SidePanel as FlowSidePanel } from '@/components/flow/side-panel';
 import { datasetFileLabel } from '@/components/flow/survey-screens';
+import { chatLead } from '@/lib/chat-file-lead';
 import {
   analysisReportHref,
   analysisSlideHref,
@@ -186,6 +187,7 @@ import {
 import { DataChecksDialog } from '@/components/flow/data-checks-dialog';
 import { NewVariableDialog } from '@/components/flow/new-variable-dialog';
 import { ReportEditor } from '@/components/flow/report-editor';
+import { AnalysisHistoryScreen } from '@/components/flow/analysis-history-screen';
 import { ReportOutputs, ReportPaneSwitch } from '@/components/flow/report-outputs';
 import { ConceptScorecardHost } from '@/components/flow/concept-scorecard-host';
 import {
@@ -241,6 +243,9 @@ import { ReportFilterBanner, ReportFilterControl } from '@/components/flow/repor
 import { reportFilterErrorText, reportFilterKey, tableBookPath } from '@/lib/report-filter';
 import { useReportFilter } from '@/stores/report-filter-store';
 import { SourceStrip } from '@/components/flow/source-strip';
+import { TableLevelPicker } from '@/components/flow/table-level-picker';
+import { fetchLoopMetadata } from '@/lib/custom-tables/api';
+import type { LoopDefinition } from '@/lib/custom-tables/loops';
 import { findSourceColumn } from '@/components/flow/source-strip-logic';
 import { describeFilters } from '@/components/flow/filters-panel-logic';
 import { CodingReview } from '@/components/flow/coding-review';
@@ -3025,16 +3030,6 @@ function chatFile(
   return files.find(row => datasetRowId(row) === project.active_dataset_id) || files[0];
 }
 
-function chatLead(file?: DatasetRow): string {
-  if (!file) return 'This project has no file yet. Add one on Sources, then ask about it.';
-  const name = file.original_filename || 'this file';
-  const parts = [
-    file.n_rows ? `${file.n_rows.toLocaleString('en-GB')} rows` : '',
-    file.n_cols ? `${file.n_cols.toLocaleString('en-GB')} variables` : '',
-  ].filter(Boolean);
-  return parts.length ? `I've read ${name}: ${parts.join(', ')}.` : `I've read ${name}.`;
-}
-
 const STARTER_ICONS = [
   'M2 3h10v8H2zM2 6h10M6 3v8',
   'M3 3.5h8M3 7h8M3 10.5h5',
@@ -3271,7 +3266,13 @@ function ChatScreen({
 }) {
   const router = useRouter();
   const datasetId =
-    project?.active_dataset_id || datasets.find(row => row.project_id === project?.id)?.dataset_id;
+    project?.active_dataset_id ||
+    (() => {
+      const row =
+        datasets.find(item => item.project_id === project?.id) ||
+        datasets.find(item => Boolean(datasetRowId(item)));
+      return row ? datasetRowId(row) : undefined;
+    })();
   const columnsQuery = useDatasetColumns(datasetId);
   const columns = useMemo(() => {
     if (!datasetId) return [] as string[];
@@ -4417,6 +4418,8 @@ function ResponsesScreen({
   const [preview, setPreview] = useState<unknown[][]>([]);
   const [pageOffset, setPageOffset] = useState(0);
   const [rowTotal, setRowTotal] = useState(0);
+  const [confirmedLoops, setConfirmedLoops] = useState<LoopDefinition[]>([]);
+  const [sheetLevel, setSheetLevel] = useState('respondent');
   const pageSize = 50;
   const [query, setQuery] = useState('');
   const [hiddenCols, setHiddenCols] = useState<string[]>([]);
@@ -4710,6 +4713,31 @@ function ResponsesScreen({
       .catch(err => setSheetNote(err instanceof Error ? err.message : 'The row was not deleted.'));
   };
   const sourceColumn = findSourceColumn(columns);
+  useEffect(() => {
+    if (!datasetId) {
+      setConfirmedLoops([]);
+      setSheetLevel('respondent');
+      return;
+    }
+    let live = true;
+    void fetchLoopMetadata(datasetId)
+      .then(meta => {
+        if (!live) return;
+        const loops = (meta.loops || []).filter((loop): loop is LoopDefinition =>
+          Boolean(loop && loop.id)
+        );
+        setConfirmedLoops(loops);
+        setSheetLevel(current =>
+          loops.some(loop => loop.id === current) ? current : 'respondent'
+        );
+      })
+      .catch(() => {
+        if (live) setConfirmedLoops([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [datasetId]);
   const columnMeta = (name: string) =>
     columns.find(column => column.name === name || column.label === name);
   const fieldAt = (index: number, header: string) =>
@@ -5295,6 +5323,26 @@ function ResponsesScreen({
             onChange={next => {
               setFilters(next);
               setPageOffset(0);
+            }}
+          />
+        ) : null}
+        {tab === 'sheet' ? (
+          <TableLevelPicker
+            className="sheet-level-line"
+            loops={confirmedLoops}
+            respondentCount={
+              datasets.find(row => datasetRowId(row) === datasetId)?.n_rows || rowTotal || null
+            }
+            level={sheetLevel}
+            onChange={next => {
+              setSheetLevel(next);
+              try {
+                if (datasetId) {
+                  window.sessionStorage.setItem(`tensr-data-level:${datasetId}`, next);
+                }
+              } catch {
+                // sessionStorage is optional
+              }
             }}
           />
         ) : null}
@@ -6477,6 +6525,7 @@ function TablesScreen({
       datasetId={datasetId}
       projectId={project?.id}
       projectHighlight={projectHighlight || undefined}
+      projectTableSettings={project?.table_settings}
       initialStub={initialStub}
       initialBanner={initialBanner}
       ready={ready}
@@ -7545,6 +7594,25 @@ function ReportScreen({
           refreshKey={lastRun?.nonce || 0}
           ready={ready}
           findings={findings.map(finding => ({ id: finding.id, label: finding.eyebrow }))}
+          files={datasets
+            .filter(row => row.project_id === projectId)
+            .map(row => ({
+              id: datasetRowId(row),
+              name: datasetFileLabel(row),
+            }))
+            .filter(file => file.id)}
+        />
+      </section>
+    );
+  }
+
+  if (pane === 'history') {
+    return (
+      <section className="report-page" data-testid="report-history-pane">
+        <AnalysisHistoryScreen
+          lead={<ReportPaneSwitch pane={pane} onChange={setView} />}
+          projectId={projectId}
+          ready={ready}
           files={datasets
             .filter(row => row.project_id === projectId)
             .map(row => ({

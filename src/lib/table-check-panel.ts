@@ -5,10 +5,10 @@ import type { TableCheckReport } from '@/lib/dataset-data-ops';
 export type CheckedTable = TableCheckReport['tables'][number];
 export type CheckedCell = CheckedTable['cells'][number];
 
-/** Files the check reads: workbook or CSV exports, a PowerPoint deck, a Word report. */
-export const TABLE_CHECK_ACCEPT = '.xlsx,.xlsm,.xls,.csv,.tsv,.pptx,.docx';
+/** Files the check reads: workbook or CSV exports, a PowerPoint/PDF deck, a Word report. */
+export const TABLE_CHECK_ACCEPT = '.xlsx,.xlsm,.xls,.csv,.tsv,.pptx,.pdf,.docx';
 export const TABLE_CHECK_FILE_HELP =
-  'An Excel or CSV table export from Displayr, Q, SPSS or WinCross, a PowerPoint deck, or a Word report.';
+  'An Excel or CSV table export from Displayr, Q, SPSS or WinCross, a PowerPoint or PDF deck, or a Word report.';
 
 const CAUSE_SHORT: Record<string, string> = {
   weight_not_applied: 'weight not applied',

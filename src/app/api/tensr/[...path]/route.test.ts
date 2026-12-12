@@ -455,6 +455,51 @@ describe('TEN-277: proxied body never claims to be gzipped after Node decompress
   );
 
   it.each([
+    {
+      path: ['public', 'shares', 'tok-a'],
+      password: 'secret-a',
+      viewer: 'v-browser-a',
+    },
+    {
+      path: ['public', 'shares', 'tok-b', 'unlock'],
+      password: 'secret-b',
+      viewer: 'v-browser-b',
+    },
+    {
+      path: ['public', 'shares', 'tok-c', 'view'],
+      password: '',
+      viewer: 'v-browser-c',
+    },
+  ])(
+    'forwards share password and viewer key on public share GETs (TEN-171 C7)',
+    async ({ path, password, viewer }) => {
+      const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+      const incoming: Record<string, string> = {
+        authorization: 'Bearer guest',
+        'x-share-viewer-key': viewer,
+      };
+      if (password) incoming['x-share-password'] = password;
+      const req = new NextRequest(`http://localhost/api/tensr/${path.join('/')}`, {
+        headers: incoming,
+      });
+      await GET(req, { params: Promise.resolve({ path }) });
+      const init = fetchSpy.mock.calls[0]?.[1] as RequestInit | undefined;
+      const headers = new Headers(init?.headers);
+      expect(headers.get('X-Share-Viewer-Key')).toBe(viewer);
+      if (password) {
+        expect(headers.get('X-Share-Password')).toBe(password);
+      } else {
+        expect(headers.get('X-Share-Password')).toBeNull();
+      }
+    }
+  );
+
+  it.each([
     [': keepalive\n\ndata: {"type":"progress"}\n\n'],
     ['data: {"type":"result","response":{"status":"ok","answer_markdown":"Lead."}}\n\n'],
     ['event: ping\ndata: {}\n\n'],

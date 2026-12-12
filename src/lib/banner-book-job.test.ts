@@ -79,10 +79,41 @@ describe('exportBannerBookAndDownload', () => {
       { onProgress: line => progress.push(line) }
     );
     expect(downloadExport).toHaveBeenCalledWith('/exports/exp-ready', 'study-banner-book.xlsx');
+    expect(flowJson).toHaveBeenCalledWith(
+      '/datasets/ds-1/banner-books/book-1/export.xlsx',
+      expect.any(Object)
+    );
     expect(progress[0]).toBe('Preparing the banner book');
     expect(progress.some(line => /Ready ·/.test(line))).toBe(true);
     expect(ready).toEqual({ exportId: 'exp-ready', filename: 'study-banner-book.xlsx' });
   });
+
+  it.each([
+    ['docx', 'plan-banner-book.docx'],
+    ['pptx', 'plan-banner-book.pptx'],
+    ['xlsx', 'plan-banner-book.xlsx'],
+  ] as const)(
+    'posts export.%s for Word/PowerPoint/Excel from the same book',
+    async (format, filename) => {
+      flowJson.mockResolvedValueOnce({
+        status: 'complete',
+        export_id: `exp-${format}`,
+        filename,
+      });
+      const ready = await exportBannerBookAndDownload(
+        'ds-1',
+        'book-1',
+        'plan',
+        { target_dataset_id: 'ds-1', mapping: {} },
+        { format, download: false }
+      );
+      expect(flowJson).toHaveBeenCalledWith(
+        `/datasets/ds-1/banner-books/book-1/export.${format}`,
+        expect.any(Object)
+      );
+      expect(ready).toEqual({ exportId: `exp-${format}`, filename });
+    }
+  );
 
   it('polls a pending job then downloads the finished export', async () => {
     flowJson

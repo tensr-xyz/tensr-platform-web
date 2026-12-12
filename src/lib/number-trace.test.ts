@@ -1,4 +1,9 @@
-import { formatTraceP, numberTraceFromCell, significanceTrace } from './number-trace';
+import {
+  formatTraceP,
+  numberTraceFromCell,
+  provenanceInspectorFromCell,
+  significanceTrace,
+} from './number-trace';
 
 const book = {
   weight: { column: 'design_weight', label: 'Design weight', weight_aware: true },
@@ -101,5 +106,51 @@ describe('formatTraceP', () => {
     expect(formatTraceP(0.03)).toBe('p < 0.05');
     expect(formatTraceP(0.12)).toBe('p = 0.12');
     expect(formatTraceP(null)).toBe('');
+  });
+});
+
+describe('provenanceInspectorFromCell', () => {
+  it('keeps the table figure and names question/group/people from the same cell', () => {
+    const inspector = provenanceInspectorFromCell(book, row, column, cell, 'C', {
+      digits: 1,
+      columnLabels: [
+        { name: 'prompted', label: 'Prompted awareness' },
+        { name: 'age', label: 'Age band' },
+      ],
+    });
+    expect(inspector?.value).toBe('71.2%');
+    expect(inspector?.question).toBe('Prompted awareness');
+    expect(inspector?.countsAs).toBe('Aware');
+    expect(inspector?.people).toContain('286 of 402');
+    expect(inspector?.people).toContain('weighted');
+    expect(inspector?.weight).toBe('Design weight');
+    expect(inspector?.test).toContain('Higher than 55+');
+    expect(inspector?.filter).toBe('None');
+  });
+
+  it('works unweighted, with a filter, and for a mean figure', () => {
+    const plain = {
+      ...book,
+      weight: { weight_aware: false },
+      filter_ref: { filters: [{ column: 'region', value: 'North' }] },
+      r_check: 'verified',
+      r_statement: 'Matches',
+    };
+    const filtered = provenanceInspectorFromCell(plain, row, column, cell, '', {
+      columnLabels: [{ name: 'region', label: 'Region' }],
+    });
+    expect(filtered?.filter).toBe('Region = North');
+    expect(filtered?.weight).toBe('None');
+    expect(filtered?.rChecked).toBe(true);
+
+    const meanCell = { ...cell, mean: 4.2, percent: undefined };
+    const mean = provenanceInspectorFromCell(book, row, column, meanCell, '', {
+      figure: 'mean',
+      digits: 1,
+    });
+    expect(mean?.value).toBe('4.2');
+
+    const count = provenanceInspectorFromCell(book, row, column, cell, '', { figure: 'count' });
+    expect(count?.value).toMatch(/291|286/);
   });
 });

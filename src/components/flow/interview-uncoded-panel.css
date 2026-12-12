@@ -1,0 +1,115 @@
+.interview-uncoded {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--flow-line, #e7e6e1);
+}
+
+.interview-uncoded-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.interview-uncoded-muted {
+  color: var(--flow-muted, #6a6b66);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.interview-uncoded-warn {
+  color: var(--flow-warn, #a15c12);
+  font-size: 12px;
+  line-height: 16px;
+  flex-shrink: 0;
+}
+
+.interview-uncoded-note {
+  margin: 0;
+  color: var(--flow-ink, #1b1c1a);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.interview-uncoded-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.interview-uncoded-suggestions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.interview-uncoded-suggestions > li {
+  border: 1px solid var(--flow-line, #e7e6e1);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.interview-uncoded-suggestion-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.interview-uncoded-suggestion-top strong {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--flow-ink, #1b1c1a);
+}
+
+.interview-uncoded-quote {
+  margin: 0;
+  color: var(--flow-muted, #6a6b66);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.interview-uncoded-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.interview-uncoded-foot {
+  margin: 0;
+}
+
+.interview-uncoded-local {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.interview-uncoded-local > li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 13px;
+  color: var(--flow-ink, #1b1c1a);
+}
+
+.interview-uncoded-local .flow-btn.link {
+  color: var(--flow-accent, #1e6b58);
+  background: transparent;
+  border: none;
+  padding: 0;
+  box-shadow: none;
+}

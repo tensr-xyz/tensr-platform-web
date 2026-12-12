@@ -159,4 +159,121 @@ describe('ShareViewerPickerDialog', () => {
     expect(await screen.findByText('Could not load the filters')).toBeInTheDocument();
     expect(screen.queryByTestId('share-picker-loading')).not.toBeInTheDocument();
   });
+
+  // TEN-152 C4 — failed before explore/hide checkboxes were wired into the PATCH body.
+  it.each([
+    {
+      name: 'Age group via explore mode',
+      label: 'Age group',
+      explore: true,
+      hideInView: false,
+    },
+    {
+      name: 'Store format via explore mode',
+      label: 'Store format',
+      explore: true,
+      hideInView: false,
+    },
+    {
+      name: 'Age group hidden in view mode',
+      label: 'Age group',
+      explore: false,
+      hideInView: true,
+    },
+  ])(
+    'C4: hide $name is saved so the published link does not offer it',
+    async ({ label, explore, hideInView }) => {
+      serve({
+        dataset_id: 'd1',
+        filters: [
+          {
+            column: 'c1',
+            label: 'Store format',
+            type: 'dropdown',
+            option_count: 2,
+            options: [
+              { value: '1', label: 'Kiosk' },
+              { value: '2', label: 'Mall' },
+            ],
+          },
+          {
+            column: 'c_age',
+            label: 'Age group',
+            type: 'listbox',
+            option_count: 3,
+            options: [
+              { value: '1', label: '18–34' },
+              { value: '2', label: '35–54' },
+              { value: '3', label: '55+' },
+            ],
+          },
+        ],
+        weights: [],
+      });
+      const onSaved = jest.fn();
+      render(
+        <ShareViewerPickerDialog
+          projectId="p1"
+          shareId="s1"
+          onClose={() => undefined}
+          onSaved={onSaved}
+        />
+      );
+      await screen.findByText('Store format');
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Store format' }));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Age group' }));
+      if (explore) {
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Explore mode' }));
+        fireEvent.click(screen.getByRole('checkbox', { name: `Hide ${label} from viewers` }));
+      }
+      if (hideInView) {
+        fireEvent.click(screen.getByRole('checkbox', { name: `Hide ${label} in view mode` }));
+      }
+      fireEvent.click(screen.getByRole('button', { name: 'Save filters' }));
+      await waitFor(() => expect(onSaved).toHaveBeenCalled());
+      const patch = flowJson.mock.calls.find(call => String(call[0]).includes('viewer-controls'));
+      const body = JSON.parse(String(patch?.[1]?.body || '{}'));
+      if (explore) {
+        expect(body.explore_mode).toBe(true);
+        const ageCol = label === 'Age group' ? 'c_age' : 'c1';
+        expect(body.explore_hidden_columns).toContain(ageCol);
+      }
+      if (hideInView) {
+        const row = (body.viewer_controls || []).find(
+          (item: { label?: string }) => item.label === label
+        );
+        expect(row?.hide_from_viewers).toBe(true);
+      }
+    }
+  );
+
+  it.each([
+    ['Not enough people in this group', 'price * (1 + uplift)'],
+    ['Too few respondents after that filter', 'a + b'],
+    ['Sample too small — widen the audience', 'reach / base'],
+  ])('saves calculator and small-base message %j', async (message, formula) => {
+    serve(twoFilters);
+    const onSaved = jest.fn();
+    render(
+      <ShareViewerPickerDialog
+        projectId="p1"
+        shareId="s1"
+        onClose={() => undefined}
+        onSaved={onSaved}
+      />
+    );
+    await screen.findByText('Store format');
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'Offer a calculator on the published link' })
+    );
+    fireEvent.change(screen.getByLabelText('Calculator formula'), { target: { value: formula } });
+    fireEvent.change(screen.getByLabelText('Small base message'), { target: { value: message } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save filters' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    const patch = flowJson.mock.calls.find(call => String(call[0]).includes('viewer-controls'));
+    const body = JSON.parse(patch?.[1].body);
+    expect(body.small_base_message).toBe(message);
+    expect(body.calculators).toHaveLength(1);
+    expect(body.calculators[0].formula).toBe(formula);
+  });
 });

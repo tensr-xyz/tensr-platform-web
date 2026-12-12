@@ -124,17 +124,23 @@ describe('which recipe was used', () => {
 
 describe('recipe picker in the chat box', () => {
   const step = { op: 'analysis', analysis_type: 'frequencies' };
+  const starterNames = [
+    'Brand funnel and awareness',
+    'Net Promoter Score',
+    'Satisfaction drivers',
+    'Tracker wave update',
+  ];
 
   it('lists recipes that have instructions or steps, by name, without the house style', () => {
     const cases: Array<[Parameters<typeof composerRecipeOptions>[0], string[]]> = [
-      [null, []],
+      [null, starterNames],
       [
         [
           { recipe_id: 'b', name: 'Zed pack', instructions: 'Be brief.', when_to_use: 'Waves' },
           { recipe_id: 'a', name: 'Alpha', ops: [step], description: 'Tables' },
           { recipe_id: 'c', name: 'Empty', instructions: ' ' },
         ],
-        ['Alpha', 'Zed pack'],
+        ['Alpha', ...starterNames, 'Zed pack'],
       ],
       [
         [
@@ -148,7 +154,13 @@ describe('recipe picker in the chat box', () => {
           { recipe_id: 'n', name: ' ', instructions: 'x' },
           { recipe_id: 'k', name: 'Kept', instructions: 'x' },
         ],
-        ['Kept'],
+        [
+          'Brand funnel and awareness',
+          'Kept',
+          'Net Promoter Score',
+          'Satisfaction drivers',
+          'Tracker wave update',
+        ],
       ],
     ];
     for (const [recipes, names] of cases) {
@@ -157,12 +169,13 @@ describe('recipe picker in the chat box', () => {
   });
 
   it('uses when to use, then the description, as the hint', () => {
-    const [first, second, third] = composerRecipeOptions([
+    const options = composerRecipeOptions([
       { recipe_id: '1', name: 'A', instructions: 'x', when_to_use: 'Any rating', description: 'd' },
       { recipe_id: '2', name: 'B', instructions: 'x', description: 'Only a description' },
       { recipe_id: '3', name: 'C', instructions: 'x' },
     ]);
-    expect([first.hint, second.hint, third.hint]).toEqual(['Any rating', 'Only a description', '']);
+    const byName = Object.fromEntries(options.map(item => [item.name, item.hint]));
+    expect([byName.A, byName.B, byName.C]).toEqual(['Any rating', 'Only a description', '']);
   });
 
   it('lists starters that are not yet saved, and skips ones already added by name', () => {
@@ -183,15 +196,24 @@ describe('recipe picker in the chat box', () => {
       'Brand funnel and awareness',
       'Net Promoter Score',
       'Satisfaction drivers',
+      'Tracker wave update',
     ]);
     expect(withStarter.find(item => item.name === 'Net Promoter Score')?.id).toBe('saved');
     expect(withStarter.find(item => item.name === 'Satisfaction drivers')?.id).toBe(
       'starter:satisfaction_drivers'
     );
+    // Fallbacks keep every starter in the menu even when the API list is empty.
+    expect(composerRecipeOptions([]).map(item => item.id)).toEqual([
+      'starter:brand_funnel',
+      'starter:nps',
+      'starter:satisfaction_drivers',
+      'starter:tracker_wave_update',
+    ]);
     expect(composerRecipeOptions([], starters).map(item => item.id)).toEqual([
       'starter:brand_funnel',
       'starter:nps',
       'starter:satisfaction_drivers',
+      'starter:tracker_wave_update',
     ]);
   });
 
@@ -212,6 +234,9 @@ describe('recipe picker in the chat box', () => {
     ]);
     expect(recipeSentLabels(recipes, 'gone')).toEqual(['House style · Agency voice']);
     expect(recipeSentLabels([], 'n')).toEqual([]);
+    expect(recipeSentLabels([], 'starter:satisfaction_drivers')).toEqual([
+      'Recipe · Satisfaction drivers',
+    ]);
     expect(recipeSentLabels(undefined, null)).toEqual([]);
   });
 
@@ -248,7 +273,11 @@ describe('recipe picker in the chat box', () => {
     ];
     expect(composerRecipeOptions(recipes).map(option => option.name)).toEqual([
       'Bases on',
+      'Brand funnel and awareness',
+      'Net Promoter Score',
       'Plain numbers',
+      'Satisfaction drivers',
+      'Tracker wave update',
     ]);
   });
 });

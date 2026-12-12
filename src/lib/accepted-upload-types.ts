@@ -32,6 +32,10 @@ export const ACCEPTED_UPLOAD_HELP =
 export const ACCEPTED_UPLOAD_SHORT_LABEL =
   '.sav .zsav .csv .tsv .xlsx .xlsb .dta .sss .parquet .json · Excel tables can come in as tables';
 
+/** Project header → Import drop zone (Paper TEN-158 · Import). */
+export const IMPORT_UPLOAD_SHORT_LABEL =
+  '.sav .sss+.asc .job .sps .mdd+.dzf .qpack .xlsx · or paste SPSS syntax';
+
 /**
  * Setup files from other tools hold table definitions, not responses. They are not datasets,
  * so they are not in the upload allowlist. Sources reads them against the open file instead.
@@ -70,17 +74,17 @@ export function isAcceptedUploadExtension(name: string): boolean {
 }
 
 /**
- * Chat also takes finished tables: a PowerPoint deck or a Word report to check against the
+ * Chat also takes finished tables: a PowerPoint/PDF deck or a Word report to check against the
  * open data. They are never uploaded as datasets, so the upload allowlist above is unchanged.
  */
-export const CHAT_TABLE_DOCUMENT_EXTENSIONS = ['pptx', 'docx'] as const;
+export const CHAT_TABLE_DOCUMENT_EXTENSIONS = ['pptx', 'pdf', 'docx'] as const;
 
 export const CHAT_ATTACHMENT_ACCEPT = [
   ACCEPTED_UPLOAD_ACCEPT,
   ...CHAT_TABLE_DOCUMENT_EXTENSIONS.map(ext => `.${ext}`),
 ].join(',');
 
-export const CHAT_ATTACHMENT_HELP = `${ACCEPTED_UPLOAD_HELP.replace(/\.$/, '')}, or a PowerPoint (.pptx) or Word (.docx) file of tables to check.`;
+export const CHAT_ATTACHMENT_HELP = `${ACCEPTED_UPLOAD_HELP.replace(/\.$/, '')}, or a PowerPoint (.pptx), PDF, or Word (.docx) file of tables to check.`;
 
 export function isAcceptedChatAttachment(name: string): boolean {
   const ext = name.split('.').pop()?.toLowerCase() || '';

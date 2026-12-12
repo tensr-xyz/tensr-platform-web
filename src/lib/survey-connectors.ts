@@ -104,38 +104,35 @@ export const FALLBACK_CONNECTORS: SurveyConnector[] = [
       { key: 'region', label: 'Region (US, EU or CA)', placeholder: 'US', optional: true },
     ],
   },
-  {
-    id: 'unicom',
-    label: 'UNICOM Intelligence',
-    status: 'available',
-    fields: [
-      {
-        key: 'base_url',
-        label: 'Base URL',
-        placeholder: 'https://cloud.unicomsi.com/SPSSMR/WebApi',
-        optional: true,
-      },
-      {
-        key: 'api_key',
-        label: 'API key',
-        secret: true,
-        placeholder: 'Paste your UNICOM API key',
-      },
-    ],
-  },
 ];
+
+/** Platforms decided out of Tensr (7 Dec) — never show on Import / Add data. */
+export const RETIRED_CONNECTOR_IDS = new Set(['unicom', 'dynata']);
+
+/** Labels for pulls that still exist on older files after a platform was retired. */
+const RETIRED_CONNECTOR_LABELS: Record<string, string> = {
+  unicom: 'UNICOM Intelligence',
+  dynata: 'Dynata',
+};
 
 /** The name a customer sees for a platform id. Falls back to the id with a capital. */
 export function connectorLabel(id: string): string {
   const known = FALLBACK_CONNECTORS.find(row => row.id === id);
   if (known) return known.label;
+  const retired = RETIRED_CONNECTOR_LABELS[String(id || '').toLowerCase()];
+  if (retired) return retired;
   const text = String(id || '').trim();
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : 'Survey platform';
 }
 
 /** Platforms a customer can pull from today, with the form fields each one needs. */
 export function pullableConnectors(rows: SurveyConnector[] | null | undefined): SurveyConnector[] {
-  const live = (rows || []).filter(row => row.status === 'available' && (row.fields || []).length);
+  const live = (rows || []).filter(
+    row =>
+      row.status === 'available' &&
+      (row.fields || []).length &&
+      !RETIRED_CONNECTOR_IDS.has(String(row.id || '').toLowerCase())
+  );
   return live.length ? live : FALLBACK_CONNECTORS;
 }
 

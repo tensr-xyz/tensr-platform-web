@@ -102,6 +102,13 @@ describe('NewProjectDialog upload cards (TEN-270)', () => {
       expectSize: /\d+(\.\d)? MB of 6 MB/,
     },
     {
+      name: 'igi_stress.zsav',
+      size: 43 * MB,
+      pct: 5 + Math.round(0.15 * 85),
+      expectNote: /Uploading 43 MB in parts/,
+      expectSize: /\d+(\.\d)? MB of 43 MB/,
+    },
+    {
       name: 'interviews.zsav',
       size: 220 * MB,
       pct: 5 + Math.round(0.1 * 85),
@@ -174,6 +181,51 @@ describe('NewProjectDialog upload cards (TEN-270)', () => {
     expect(card).toHaveAttribute('data-phase', 'resumed');
     expect(card.textContent).toMatch(/Carrying on from where it stopped/);
     expect(card.textContent).toMatch(/41% was already saved/);
+  });
+
+  it.each([
+    ['igi_stress.zsav', 43 * MB],
+    ['panel.csv', 12 * MB],
+    ['tracker.sav', 90 * MB],
+  ])('shows Connection lost + Retry for a stalled %s upload', async (name, size) => {
+    let report:
+      | ((
+          n: number,
+          info?: { resumedFraction?: number; stalled?: boolean; onRetry?: () => void }
+        ) => void)
+      | undefined;
+    const onRetry = jest.fn();
+    uploadDatasetFile.mockImplementation(
+      async (
+        _file: File,
+        _token: string,
+        _scope: string,
+        onProgress?: (
+          n: number,
+          info?: { resumedFraction?: number; stalled?: boolean; onRetry?: () => void }
+        ) => void
+      ) => {
+        report = onProgress;
+        await new Promise(() => undefined);
+      }
+    );
+
+    await openAddDataStep();
+    const chosen = new File([new Uint8Array(8)], name);
+    Object.defineProperty(chosen, 'size', { value: size });
+    fireEvent.change(screen.getByLabelText('Upload file'), { target: { files: [chosen] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create and open' }));
+
+    await waitFor(() => expect(uploadDatasetFile).toHaveBeenCalled());
+    await act(async () => {
+      report?.(5 + Math.round(0.15 * 85), { stalled: true, onRetry });
+    });
+
+    const card = await screen.findByLabelText(`Uploading ${name}`);
+    expect(card).toHaveAttribute('data-phase', 'stalled');
+    expect(card.textContent).toMatch(/Connection lost, retrying/);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalled();
   });
 
   it('switches to Preparing after the last byte for a large file', async () => {

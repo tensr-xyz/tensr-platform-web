@@ -48,6 +48,7 @@ import { importNoteFrom, type ImportNote } from '@/lib/import-note';
 import { shouldSkipUploadPrepForNote, structureCanAttachAnswers } from '@/lib/attach-answers';
 import { ImportNoteCard } from '@/components/flow/import-note-card';
 import { AttachAnswersDialog } from '@/components/flow/attach-answers-dialog';
+import { resolveUploadSelection } from '@/lib/pair-structure-upload';
 import { flowJson, type FlowProject } from '@/lib/flow-api';
 import {
   applyUploadPrep,
@@ -771,6 +772,8 @@ export function NewProjectDialog({
     size: number;
     pct: number;
     resumedFraction?: number;
+    stalled?: boolean;
+    onRetry?: () => void;
   } | null>(null);
   const [overLimit, setOverLimit] = useState<{ name: string; message: string } | null>(null);
   const [error, setError] = useState('');
@@ -975,8 +978,10 @@ export function NewProjectDialog({
             setProgress(prev => ({
               name: file.name,
               size: file.size,
-              pct: Math.max(prev?.pct ?? 0, pct),
+              pct: info?.stalled ? (prev?.pct ?? pct) : Math.max(prev?.pct ?? 0, pct),
               resumedFraction: info?.resumedFraction ?? prev?.resumedFraction,
+              stalled: info?.stalled,
+              onRetry: info?.onRetry,
             }))
           );
           datasetId = uploaded.dataset_id;
@@ -1389,11 +1394,27 @@ export function NewProjectDialog({
                       ref={fileInput}
                       className="sources-file-input"
                       type="file"
-                      accept={ACCEPTED_UPLOAD_ACCEPT}
+                      multiple
+                      accept={`${ACCEPTED_UPLOAD_ACCEPT},.asc,.sss,.mdd,.ddf,.dzf`}
                       aria-label="Upload file"
                       onChange={event => {
-                        setFile(event.target.files?.[0] || null);
+                        // Snapshot before clearing — FileList is live and empties with value=''.
+                        const list = event.target.files ? Array.from(event.target.files) : [];
                         event.target.value = '';
+                        if (list.length === 1) {
+                          setFile(list[0]);
+                          return;
+                        }
+                        void (async () => {
+                          const resolved = await resolveUploadSelection(list);
+                          if (resolved.kind === 'paired' || resolved.kind === 'single') {
+                            setFile(resolved.file);
+                            return;
+                          }
+                          if (resolved.kind === 'many' && resolved.files[0]) {
+                            setFile(resolved.files[0]);
+                          }
+                        })();
                       }}
                     />
                   </div>
@@ -1419,6 +1440,8 @@ export function NewProjectDialog({
                 size={progress.size}
                 pct={progress.pct}
                 resumedFraction={progress.resumedFraction}
+                stalled={progress.stalled}
+                onRetry={progress.onRetry}
               />
             ) : null}
             {overLimit ? (

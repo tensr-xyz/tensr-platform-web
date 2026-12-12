@@ -12,7 +12,6 @@ import {
   TABLE_CHECK_FILE_HELP,
   canUseCorrected,
   checkTitleLine,
-  correctedTablesCsv,
   downloadTextFile,
   fileStem,
   fixAllLabel,
@@ -26,6 +25,7 @@ import {
   tableListLine,
   tablesNeedingALook,
 } from '@/lib/table-check-panel';
+import { downloadCorrectedTablesXlsx } from '@/lib/table-check-xlsx';
 
 const COMMENTARY_ENTRY = -1;
 
@@ -88,12 +88,12 @@ export function TableCheckReportView({
             type="button"
             className="table-check-primary"
             disabled={fixable.length === 0}
-            onClick={() =>
-              downloadTextFile(
-                `${stem}-corrected.csv`,
-                correctedTablesCsv(fixable.map(index => report.tables[index]))
-              )
-            }
+            onClick={() => {
+              void downloadCorrectedTablesXlsx(
+                `${stem}-corrected.xlsx`,
+                fixable.map(index => report.tables[index])
+              );
+            }}
           >
             {fixAllLabel(fixable.length)}
           </Button>
@@ -232,12 +232,12 @@ export function TableCheckReportView({
                     type="button"
                     className="table-check-primary"
                     disabled={!canUseCorrected(table)}
-                    onClick={() =>
-                      downloadTextFile(
-                        `${stem}-${(table.location || table.title).replace(/[^\w]+/g, '-')}-corrected.csv`,
-                        correctedTablesCsv([table])
-                      )
-                    }
+                    onClick={() => {
+                      void downloadCorrectedTablesXlsx(
+                        `${stem}-${(table.location || table.title).replace(/[^\w]+/g, '-')}-corrected.xlsx`,
+                        [table]
+                      );
+                    }}
                   >
                     Use corrected table
                   </Button>

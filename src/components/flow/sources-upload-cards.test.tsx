@@ -175,4 +175,31 @@ describe('SourcesScreen upload cards (TEN-270)', () => {
     expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
     expect(alert.textContent).not.toMatch(/\[Upgrade\]/);
   });
+
+  it.each([
+    ['wave.sss', 'wave.asc'],
+    ['spend.mdd', 'spend.ddf'],
+    ['notes.SSS', 'notes.dat'],
+  ])(
+    'pairs a multi-file %s+%s pick into one zip before upload (TEN-158 C1)',
+    async (structureName, answersName) => {
+      uploadDatasetFile.mockResolvedValue({
+        dataset_id: 'ds-paired',
+        name: 'paired.zip',
+        n_rows: 10,
+        n_cols: 2,
+      });
+      renderSources();
+      const structure = new File(['<sss/>'], structureName, { type: 'application/octet-stream' });
+      const answers = new File(['11\n'], answersName, { type: 'application/octet-stream' });
+      fireEvent.change(screen.getByLabelText('Upload file'), {
+        target: { files: [structure, answers] },
+      });
+
+      await waitFor(() => expect(uploadDatasetFile).toHaveBeenCalled());
+      const uploaded = uploadDatasetFile.mock.calls[0][0] as File;
+      expect(uploaded.name).toMatch(/\.zip$/i);
+      expect(uploaded.type).toBe('application/zip');
+    }
+  );
 });

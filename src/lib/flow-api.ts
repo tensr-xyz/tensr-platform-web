@@ -13,6 +13,8 @@ export type FlowProject = {
   ai_settings?: Record<string, unknown>;
   /** TEN-206: the answer every chart and deck shows in the accent colour. */
   highlight?: { answer?: string; comparator?: string };
+  /** TEN-196 C1: house testing, decimals, styles, label text and rules for Tables. */
+  table_settings?: Record<string, unknown>;
   output_style?: string;
   /** TEN-307 C94: interviews attached to the project (Projects home). */
   interview_count?: number;

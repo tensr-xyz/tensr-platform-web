@@ -1,6 +1,7 @@
 import { attachStoredRuns, type StoredAnalysisRun } from '@/lib/analysis-runs';
 import {
   answerResultTables,
+  dataLevelLine,
   formatDecimalText,
   funnelHeadline,
   resultFootnote,
@@ -358,6 +359,63 @@ describe('result tables', () => {
     });
     const foot = resultFootnote(view, '', 'Banner');
     expect(foot).toContain('Source: early_field.sav, late_field.sav');
+  });
+
+  it.each([
+    {
+      sources: [
+        { label: 'wave_early', rows: 200 },
+        { label: 'wave_late', rows: 220 },
+      ],
+      expect: 'wave_early, wave_late',
+    },
+    {
+      sources: [
+        { label: 'cars_EN', rows: 300 },
+        { label: 'cars_DE', rows: 300 },
+        { label: 'cars_FR', rows: 300 },
+      ],
+      expect: 'cars_EN, cars_DE, cars_FR',
+    },
+    {
+      sources: [
+        { label: 'panel_A', rows: 50 },
+        { label: 'panel_B', rows: 50 },
+      ],
+      expect: 'panel_A, panel_B',
+    },
+  ])(
+    'prefers source_scope labels over filenames on the Source line ($expect)',
+    ({ sources, expect: named }) => {
+      const view = resultViewFromToolResults({
+        result: {
+          source_label: 'merged_stack.sav',
+          source_scope: { sources, label: 'Source file', total_rows: 100 },
+        },
+      });
+      const foot = resultFootnote(view, '', 'Frequencies');
+      expect(foot).toContain(`Source: ${named}`);
+      expect(foot).not.toContain('merged_stack.sav');
+    }
+  );
+
+  it.each([
+    [
+      { level: 'loop', item_title: 'Brand', rows: 1200, respondents: 400 },
+      'Level: one row per respondent per brand (1,200 rows from 400 respondents).',
+    ],
+    [
+      { level: 'loop', item_title: 'Store', rows: 10, respondents: 5 },
+      'Level: one row per respondent per store (10 rows from 5 respondents).',
+    ],
+    [
+      { level: 'respondent', rows: 300, respondents: 300 },
+      'Level: respondents, one row each (300).',
+    ],
+  ])('names the data level rollup on the footnote (%j)', (payload, expectLine) => {
+    expect(dataLevelLine(payload)).toBe(expectLine);
+    const view = resultViewFromToolResults({ result: { data_level: payload } });
+    expect(resultFootnote(view, '', 'Crosstab')).toContain(expectLine);
   });
 
   it('does not name an audience the table did not filter to', () => {

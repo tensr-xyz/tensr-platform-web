@@ -46,6 +46,12 @@ import {
   structureCanAttachAnswers,
   structureFileCanAttachAnswers,
 } from '@/lib/attach-answers';
+import {
+  STRUCTURE_PAIR_ACCEPT,
+  canUploadAlone,
+  isCaseDataFileName,
+  resolveUploadSelection,
+} from '@/lib/pair-structure-upload';
 import { ImportNoteCard } from '@/components/flow/import-note-card';
 import { AttachAnswersDialog } from '@/components/flow/attach-answers-dialog';
 import {
@@ -65,11 +71,11 @@ import {
 import { UploadPrepCard } from '@/components/flow/upload-prep-card';
 import { UploadLimitCard, UploadProgressCard } from '@/components/flow/upload-progress-card';
 import { TextEncodingPicker } from '@/components/flow/text-encoding-picker';
-import { fileMark } from '@/lib/upload-file-mark';
+import { fileMark, fileMarkFromSources } from '@/lib/upload-file-mark';
 import { detectTextEncoding, needsEncodingPicker, readFileHead } from '@/lib/text-encoding';
 import type { PrepProposal } from '@/components/flow/upload-prep';
 
-export { fileMark };
+export { fileMark, fileMarkFromSources };
 import { ResponseQualityPanel } from '@/components/flow/response-quality-panel';
 import { TabSpecDialog } from '@/components/flow/tab-spec-dialog';
 import type { TabSpecBuildResult } from '@/lib/tab-spec-panel';
@@ -121,6 +127,10 @@ export type SourceFile = {
   offer_switch_back?: boolean;
   created_at?: string | null;
   updated_at?: string | null;
+  /** Organisation vs personal owner — Team files only apply to organisation files. */
+  owner_type?: string | null;
+  /** Shared in Sources → Team files for the organisation (TEN-160 C7). */
+  team_library?: boolean;
   /** Efficiency / ESS / min–max for a weight version (Sources row). */
   weight_summary?: WeightVersionSummary | null;
   survey_connector?: {
@@ -132,6 +142,13 @@ export type SourceFile = {
   /** A file brought in from a link or cloud drive; Refresh fetches it again. */
   linked_source?: { label?: string; provider?: string } | null;
 };
+
+/** True when the open workspace is a team organisation (not personal). */
+export function organisationWorkspaceOpen(): boolean {
+  if (typeof window === 'undefined') return false;
+  const orgId = localStorage.getItem('activeOrganizationId');
+  return Boolean(orgId && orgId !== PERSONAL_ACCOUNT_KEY);
+}
 
 /** Newest version first. The list is every version of one upload, not only the latest edit. */
 export function orderedVersionGroup(files: SourceFile[]): SourceFile[] {
@@ -399,21 +416,17 @@ export function weightVersionSummaryNote(file: SourceFile): string {
 
 /** Kind badge for a Sources row. A raked copy keeps the parent's .sav mark, not FILE. */
 export function sourceFileMark(file: SourceFile, datasets: SourceFile[] = []): string {
-  for (const name of [file.original_filename, ...(file.source_filenames || [])]) {
-    const text = String(name || '').trim();
-    if (!text) continue;
-    const mark = fileMark(text);
-    if (mark !== 'FILE') return mark;
-  }
+  const own = fileMarkFromSources(String(file.original_filename || ''), [
+    ...(file.source_filenames || []),
+    file.original_filename,
+  ]);
+  if (own !== 'FILE') return own;
   const parent = datasets.find(row => datasetRowId(row) === file.parent_dataset_id);
   if (parent) {
-    for (const name of [parent.original_filename, ...(parent.source_filenames || [])]) {
-      const text = String(name || '').trim();
-      if (!text) continue;
-      const mark = fileMark(text);
-      if (mark !== 'FILE') return mark;
-    }
-    const fromParent = fileMark(sourceFileName(parent));
+    const fromParent = fileMarkFromSources(sourceFileName(parent), [
+      ...(parent.source_filenames || []),
+      parent.original_filename,
+    ]);
     if (fromParent !== 'FILE') return fromParent;
   }
   return fileMark(sourceFileName(file));
@@ -460,6 +473,8 @@ export function SourcesScreen({
     size: number;
     pct: number;
     resumedFraction?: number;
+    stalled?: boolean;
+    onRetry?: () => void;
   } | null>(null);
   const [overLimit, setOverLimit] = useState<{ name: string; message: string } | null>(null);
   const [olderOpen, setOlderOpen] = useState(false);
@@ -469,6 +484,7 @@ export function SourcesScreen({
   const [interviewsOpen, setInterviewsOpen] = useState(false);
   const [interviewCount, setInterviewCount] = useState(0);
   const [savedLoginsKey, setSavedLoginsKey] = useState(0);
+  const [teamFilesKey, setTeamFilesKey] = useState(0);
   const [refreshing, setRefreshing] = useState<{
     id: string;
     platform: string;
@@ -601,8 +617,10 @@ export function SourcesScreen({
         setProgress(prev => ({
           name: file.name,
           size: file.size,
-          pct: Math.max(prev?.pct ?? 0, pct),
+          pct: info?.stalled ? (prev?.pct ?? pct) : Math.max(prev?.pct ?? 0, pct),
           resumedFraction: info?.resumedFraction ?? prev?.resumedFraction,
+          stalled: info?.stalled,
+          onRetry: info?.onRetry,
         })),
       undefined,
       encoding,
@@ -668,7 +686,11 @@ export function SourcesScreen({
       return;
     }
     if (!isAcceptedUploadExtension(file.name)) {
-      setError(uploadRejectionMessage(file.name));
+      setError(
+        isCaseDataFileName(file.name)
+          ? 'Pick the matching .sss or .mdd with this answers file in one go, or zip them first.'
+          : uploadRejectionMessage(file.name)
+      );
       return;
     }
     void (async () => {
@@ -684,6 +706,33 @@ export function SourcesScreen({
         return;
       }
       runUpload(file);
+    })();
+  };
+
+  /** Multi-file picks pair .sss/.mdd with answers by stem into a zip (TEN-158 C1). */
+  const pickUploadFiles = (list: FileList | null) => {
+    void (async () => {
+      const resolved = await resolveUploadSelection(list);
+      if (resolved.kind === 'empty') return;
+      if (resolved.kind === 'paired' || resolved.kind === 'single') {
+        upload(resolved.file);
+        return;
+      }
+      const uploadable = resolved.files.filter(
+        file => canUploadAlone(file) || file.name.toLowerCase().endsWith('.zip')
+      );
+      if (!uploadable.length) {
+        setError(
+          'Pick a structure file (.sss or .mdd) together with its answers (.asc / .dat / .ddf), or one data file.'
+        );
+        return;
+      }
+      if (uploadable.length < resolved.files.length) {
+        setError(
+          'Some files need a matching structure or answers file. Uploading the ones that can go in alone.'
+        );
+      }
+      upload(uploadable[0]);
     })();
   };
 
@@ -833,6 +882,34 @@ export function SourcesScreen({
               Attach the answers
             </DropdownMenuItem>
           ) : null}
+          {file.team_library ? (
+            <DropdownMenuItem disabled>In Team files</DropdownMenuItem>
+          ) : organisationWorkspaceOpen() ? (
+            <DropdownMenuItem
+              onSelect={() => {
+                const token = getStytchBearerForTensrApi();
+                if (!token) {
+                  setError('Sign in again.');
+                  return;
+                }
+                setError(null);
+                void markTeamFile(token, id)
+                  .then(() => {
+                    setTeamFilesKey(key => key + 1);
+                    onChanged();
+                  })
+                  .catch(err =>
+                    setError(err instanceof Error ? err.message : 'Could not mark as a Team file.')
+                  );
+              }}
+            >
+              Mark as a Team file
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem disabled>
+              Mark as a Team file (organisation workspace only)
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem
             onSelect={() => exportFile(file, () => exportDatasetSavAndSps(id, stem))}
           >
@@ -913,12 +990,13 @@ export function SourcesScreen({
             ref={fileInput}
             className="sources-file-input"
             type="file"
-            accept={`${ACCEPTED_UPLOAD_ACCEPT},${SETUP_FILE_ACCEPT}`}
+            multiple
+            accept={`${ACCEPTED_UPLOAD_ACCEPT},${SETUP_FILE_ACCEPT},${STRUCTURE_PAIR_ACCEPT}`}
             aria-label="Upload file"
             onChange={event => {
-              const file = event.target.files?.[0];
+              const list = event.target.files;
               event.target.value = '';
-              if (file) upload(file);
+              pickUploadFiles(list);
             }}
           />
         </div>
@@ -1051,6 +1129,8 @@ export function SourcesScreen({
             size={progress.size}
             pct={progress.pct}
             resumedFraction={progress.resumedFraction}
+            stalled={progress.stalled}
+            onRetry={progress.onRetry}
           />
         ) : null}
         {overLimit ? (
@@ -1165,12 +1245,13 @@ export function SourcesScreen({
             ref={fileInput}
             className="sources-file-input"
             type="file"
-            accept={`${ACCEPTED_UPLOAD_ACCEPT},${SETUP_FILE_ACCEPT}`}
+            multiple
+            accept={`${ACCEPTED_UPLOAD_ACCEPT},${SETUP_FILE_ACCEPT},${STRUCTURE_PAIR_ACCEPT}`}
             aria-label="Upload file"
             onChange={event => {
-              const file = event.target.files?.[0];
+              const list = event.target.files;
               event.target.value = '';
-              if (file) upload(file);
+              pickUploadFiles(list);
             }}
           />
         </div>
@@ -1220,7 +1301,7 @@ export function SourcesScreen({
                     </Button>
                     {mergeSourceChoices(projectNames, projectId).length ? (
                       <Button className="flow-btn" type="button" onClick={() => setCopyOpen(true)}>
-                        Copy from another project
+                        Bring in from another project
                       </Button>
                     ) : null}
                   </>
@@ -1357,7 +1438,11 @@ export function SourcesScreen({
           )}
         </div>
 
-        <TeamFilesPanel projectId={projectId} onUsed={() => onChanged()} />
+        <TeamFilesPanel
+          projectId={projectId}
+          reloadToken={teamFilesKey}
+          onUsed={() => onChanged()}
+        />
 
         <div className="sources-block">
           <div className="sources-block-head">
@@ -1605,6 +1690,9 @@ export function SourcesScreen({
           onClose={() => setAttachAnswersOpen(false)}
           onAttached={async result => {
             setAttachAnswersOpen(false);
+            // Drop any stale prep card from the structure-only upload (QA: header stayed on
+            // "brands.sss is in · 4 respondents").
+            setProposal(null);
             const note = importNoteFrom(result.import_note);
             if (note) {
               setImportNote({

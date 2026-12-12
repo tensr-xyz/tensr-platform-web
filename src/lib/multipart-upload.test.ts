@@ -1,11 +1,14 @@
 import {
   MultipartInterrupted,
+  PartStallError,
   forgetMultipart,
   partRange,
   partsStillToSend,
   recallMultipart,
   rememberMultipart,
   uploadParts,
+  waitForOnlineEvent,
+  watchPutForStall,
   type MultipartPlan,
   type PutPart,
 } from './multipart-upload';
@@ -200,6 +203,96 @@ describe('uploadParts', () => {
     });
     expect(peak).toBeLessThanOrEqual(4);
     expect(peak).toBeGreaterThan(1);
+  });
+
+  it.each([
+    ['stall then Retry', 'retry'],
+    ['stall then online', 'online'],
+    ['PartStallError then Retry', 'throw'],
+  ])('resumes after a %s without restarting held parts', async (_label, mode) => {
+    const sent = new Map<string, number>();
+    const stalls: boolean[] = [];
+    let resume: (() => void) | null = null;
+    let first = true;
+    const put: PutPart = async (url, body, onProgress) => {
+      if (mode === 'throw' && first && url.endsWith('/2')) {
+        first = false;
+        throw new PartStallError();
+      }
+      if (mode !== 'throw' && first && url.endsWith('/2')) {
+        first = false;
+        onProgress(1);
+        await new Promise<never>(() => {});
+      }
+      onProgress(body.size);
+      sent.set(url, body.size);
+    };
+    const run = uploadParts({
+      file: fakeFile(40),
+      plan: planFor(40, 10, [1]),
+      put,
+      refresh: async () => planFor(40, 10, [1]),
+      onStall: flag => stalls.push(flag),
+      waitForReconnect: () =>
+        new Promise<void>(resolve => {
+          resume = resolve;
+          if (mode === 'online') {
+            setTimeout(() => resume?.(), 0);
+          }
+        }),
+      stallMs: mode === 'throw' ? undefined : 20,
+      attempts: 2,
+      rounds: 2,
+      concurrency: 1,
+      sleep: noSleep,
+    });
+    if (mode === 'retry' || mode === 'throw') {
+      await new Promise(r => setTimeout(r, 40));
+      resume?.();
+    }
+    await run;
+    expect(stalls).toContain(true);
+    expect(stalls.at(-1)).toBe(false);
+    expect(sent.has('https://s3/1')).toBe(false);
+    expect([...sent.keys()].sort()).toEqual(['https://s3/2', 'https://s3/3', 'https://s3/4']);
+  });
+});
+
+describe('waitForOnlineEvent', () => {
+  it('resolves at once when already online', async () => {
+    await expect(
+      waitForOnlineEvent(
+        () => {},
+        () => {},
+        () => true
+      )
+    ).resolves.toBeUndefined();
+  });
+
+  it('waits for the online listener when offline', async () => {
+    let handler: (() => void) | null = null;
+    const pending = waitForOnlineEvent(
+      (_type, listener) => {
+        handler = listener;
+      },
+      () => {},
+      () => false
+    );
+    expect(handler).toBeTruthy();
+    handler!();
+    await expect(pending).resolves.toBeUndefined();
+  });
+});
+
+describe('watchPutForStall', () => {
+  it('turns a silent hang into PartStallError', async () => {
+    const hanging: PutPart = async (_url, _body, onProgress) => {
+      onProgress(1);
+      await new Promise(() => {});
+    };
+    await expect(
+      watchPutForStall(hanging, 15)('https://s3/1', { size: 10 } as Blob, () => {})
+    ).rejects.toBeInstanceOf(PartStallError);
   });
 });
 

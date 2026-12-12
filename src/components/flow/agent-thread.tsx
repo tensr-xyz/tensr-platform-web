@@ -53,7 +53,11 @@ import {
   publishLiveChatRun,
   subscribeLiveChatRun,
 } from '@/components/flow/chat-live-run';
-import { answerIsNotInData, stripNotInDataLead } from '@/components/flow/asker-answer';
+import {
+  answerIsAskerWriteRefusal,
+  answerIsNotInData,
+  stripNotInDataLead,
+} from '@/components/flow/asker-answer';
 import { AskerAnswerActions } from '@/components/flow/asker-answer-actions';
 import { clarificationOffersAskerModeSwitch } from '@/components/flow/asker-mode-switch';
 import { FlowComposer, readChatAttachments } from '@/components/flow/chat-composer';
@@ -2018,9 +2022,15 @@ export function AgentThreadColumn({
   const liveChanges = chatTurnChangesFromToolResults(thread.toolResults);
   const showLiveChanges = liveChanges.length > 0 && Boolean(thread.projectId) && !thread.plan;
 
+  const askerWriteRefusal = asker && answerIsAskerWriteRefusal(thread.answer);
   const askerAnswerReady =
-    asker && Boolean(thread.answer) && (!thread.plan || thread.approving) && !notInData;
+    asker &&
+    Boolean(thread.answer) &&
+    (!thread.plan || thread.approving) &&
+    !notInData &&
+    !askerWriteRefusal;
   // Can ask answer actions (Paper 10i). Nothing here changes the project.
+  // Write refusals stay as plain text — no greyed Download slide / Copy table.
   const askerActions = askerAnswerReady ? (
     <AskerAnswerActions
       answer={thread.answer}

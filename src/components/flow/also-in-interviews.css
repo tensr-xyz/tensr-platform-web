@@ -1,0 +1,17 @@
+.also-in-interviews {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--ink, #1b1c1a);
+}
+
+.also-in-interviews span:first-child {
+  color: var(--muted, #6a6b66);
+}
+
+.also-in-interviews span:last-child {
+  font-variant-numeric: tabular-nums;
+}

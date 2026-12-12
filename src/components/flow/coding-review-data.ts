@@ -198,7 +198,21 @@ export function reviewRowsFromPreview(
       confidence,
     });
   }
-  return out;
+  // Low-confidence answers come first in 4h (TEN-303 C11).
+  return sortReviewRowsLowConfidenceFirst(out);
+}
+
+/** Lowest confidence first; rows without a score stay after scored ones. */
+export function sortReviewRowsLowConfidenceFirst(rows: ReviewRow[]): ReviewRow[] {
+  return [...rows].sort((a, b) => {
+    const aScore = a.confidence;
+    const bScore = b.confidence;
+    if (aScore == null && bScore == null) return a.row - b.row;
+    if (aScore == null) return 1;
+    if (bScore == null) return -1;
+    if (aScore !== bScore) return aScore - bScore;
+    return a.row - b.row;
+  });
 }
 
 /** A model match that fell under the bar to apply on its own. */

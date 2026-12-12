@@ -21,6 +21,12 @@ import {
 } from '@/lib/accepted-upload-types';
 import { importNoteFrom, type ImportNote } from '@/lib/import-note';
 import { structureCanAttachAnswers, structureFileCanAttachAnswers } from '@/lib/attach-answers';
+import {
+  STRUCTURE_PAIR_ACCEPT,
+  canUploadAlone,
+  isCaseDataFileName,
+  resolveUploadSelection,
+} from '@/lib/pair-structure-upload';
 import { ImportNoteCard } from '@/components/flow/import-note-card';
 import { AttachAnswersDialog } from '@/components/flow/attach-answers-dialog';
 import {
@@ -204,6 +210,8 @@ export function DatasetsScreen({
     size: number;
     pct: number;
     resumedFraction?: number;
+    stalled?: boolean;
+    onRetry?: () => void;
   } | null>(null);
   const [overLimit, setOverLimit] = useState<{ name: string; message: string } | null>(null);
   const [error, setError] = useState('');
@@ -353,7 +361,11 @@ export function DatasetsScreen({
 
   const upload = (file: File) => {
     if (!isAcceptedUploadExtension(file.name)) {
-      setError(uploadRejectionMessage(file.name));
+      setError(
+        isCaseDataFileName(file.name)
+          ? 'Pick the matching .sss or .mdd with this answers file in one go, or zip them first.'
+          : uploadRejectionMessage(file.name)
+      );
       return;
     }
     const token = getStytchBearerForTensrApi();
@@ -370,8 +382,10 @@ export function DatasetsScreen({
       setProgress(prev => ({
         name: file.name,
         size: file.size,
-        pct: Math.max(prev?.pct ?? 0, pct),
+        pct: info?.stalled ? (prev?.pct ?? pct) : Math.max(prev?.pct ?? 0, pct),
         resumedFraction: info?.resumedFraction ?? prev?.resumedFraction,
+        stalled: info?.stalled,
+        onRetry: info?.onRetry,
       }))
     )
       .then(result => {
@@ -550,12 +564,29 @@ export function DatasetsScreen({
             ref={fileInput}
             className="ds-file-input"
             type="file"
-            accept={ACCEPTED_UPLOAD_ACCEPT}
+            multiple
+            accept={`${ACCEPTED_UPLOAD_ACCEPT},${STRUCTURE_PAIR_ACCEPT}`}
             aria-label="Upload file"
             onChange={event => {
-              const file = event.target.files?.[0];
+              const list = event.target.files;
               event.target.value = '';
-              if (file) upload(file);
+              void (async () => {
+                const resolved = await resolveUploadSelection(list);
+                if (resolved.kind === 'empty') return;
+                if (resolved.kind === 'paired' || resolved.kind === 'single') {
+                  upload(resolved.file);
+                  return;
+                }
+                const next = resolved.files.find(
+                  file => canUploadAlone(file) || file.name.toLowerCase().endsWith('.zip')
+                );
+                if (next) upload(next);
+                else if (resolved.files.some(file => isCaseDataFileName(file.name))) {
+                  setError(
+                    'Pick the matching .sss or .mdd with this answers file in one go, or zip them first.'
+                  );
+                }
+              })();
             }}
           />
         </div>
@@ -568,6 +599,8 @@ export function DatasetsScreen({
           size={progress.size}
           pct={progress.pct}
           resumedFraction={progress.resumedFraction}
+          stalled={progress.stalled}
+          onRetry={progress.onRetry}
         />
       ) : null}
       {overLimit ? (

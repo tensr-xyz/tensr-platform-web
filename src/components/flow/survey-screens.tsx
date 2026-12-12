@@ -3,9 +3,15 @@
 import { ScoreAnswersDialog } from '@/components/flow/score-answers-dialog';
 import { CodeThemesDialog } from '@/components/flow/code-themes-dialog';
 import { CodeframeRefinePanel } from '@/components/flow/codeframe-refine-panel';
+import { AlsoInInterviews } from '@/components/flow/also-in-interviews';
+import { InterviewCodeVariablesPanel } from '@/components/flow/interview-code-variables-panel';
 import { TextAdvancedDialog } from '@/components/flow/text-advanced-dialog';
 import { TextExtrasDialog } from '@/components/flow/text-extras-dialog';
 import { TableSourcePicker } from '@/components/flow/table-source-picker';
+import { TableLevelPicker } from '@/components/flow/table-level-picker';
+import { tableLevelForRequest } from '@/components/flow/table-level-logic';
+import { fetchLoopMetadata } from '@/lib/custom-tables/api';
+import type { LoopDefinition } from '@/lib/custom-tables/loops';
 import { findSourceColumn } from '@/components/flow/source-strip-logic';
 import { useEffect, useRef, useState } from 'react';
 import { Quote } from 'lucide-react';
@@ -107,7 +113,21 @@ import {
   significanceToolbarLabel,
   type TableSignificanceSettings,
 } from '@/lib/table-significance';
-import { numberTraceFromCell } from '@/lib/number-trace';
+import {
+  digitsFromTableSettings,
+  normalizeProjectTableSettings,
+  significanceFromTableSettings,
+  tableSettingsPatchFromDigits,
+  tableSettingsPatchFromSignificance,
+} from '@/lib/project-table-settings';
+import {
+  numberTraceFromCell,
+  provenanceInspectorFromCell,
+  type ProvenanceInspector,
+} from '@/lib/number-trace';
+import { ProvenanceInspectorPanel } from '@/components/flow/provenance-inspector-panel';
+import { CellCommentDock } from '@/components/flow/cell-comment-dock';
+import './cell-comment-dock.css';
 import {
   bannerColumns,
   bannerFootnote,
@@ -628,6 +648,8 @@ export function BannerGrid({
   book,
   onSelectCell,
   onCommentCell,
+  onInspectCell,
+  commentedCellKeys,
   baseAtEnd = false,
   showQuotes = false,
   showNets = false,
@@ -644,6 +666,14 @@ export function BannerGrid({
   onSelectCell: (cell: SurveyCell) => void;
   /** Optional Paper 9f Comment action when the host screen can open comments. */
   onCommentCell?: (cell: SurveyCell) => void;
+  /** TEN-100 C2: open the full provenance side panel instead of only the 9f popover. */
+  onInspectCell?: (payload: {
+    inspector: ProvenanceInspector;
+    selected: SurveyCell | null;
+    cellKey: string;
+  }) => void;
+  /** Cell keys (`rowId:bannerId`) that already have a comment (orange dot). */
+  commentedCellKeys?: Set<string>;
   baseAtEnd?: boolean;
   showQuotes?: boolean;
   showNets?: boolean;
@@ -801,23 +831,38 @@ export function BannerGrid({
                     const cellKey = `${row.id}:${column.id}`;
                     const shownForRow = figuresForTableRow(row, cell, shownFigures);
                     const selected = selectionFromCell(book, row, cell, letter);
-                    const trace = numberTraceFromCell(book, row, column, cell, letter, {
-                      digits,
-                      figure:
-                        shownForRow[0] === 'mean'
-                          ? 'mean'
-                          : shownForRow[0] === 'count'
-                            ? 'count'
-                            : 'percent',
-                      columnLabels,
-                    });
+                    const figureKind: 'percent' | 'count' | 'mean' =
+                      shownForRow[0] === 'mean'
+                        ? 'mean'
+                        : shownForRow[0] === 'count'
+                          ? 'count'
+                          : 'percent';
+                    const traceOpts = { digits, figure: figureKind, columnLabels };
+                    const trace = numberTraceFromCell(book, row, column, cell, letter, traceOpts);
+                    const inspector = provenanceInspectorFromCell(
+                      book,
+                      row,
+                      column,
+                      cell,
+                      letter,
+                      traceOpts
+                    );
+                    const hasComment = Boolean(commentedCellKeys?.has(cellKey));
                     return (
                       <td key={column.id}>
                         <Popover
-                          open={picked === cellKey}
+                          open={!onInspectCell && picked === cellKey}
                           onOpenChange={open => {
-                            if (open) setPicked(cellKey);
-                            else if (picked === cellKey) setPicked('');
+                            if (open) {
+                              setPicked(cellKey);
+                              if (onInspectCell && inspector) {
+                                onInspectCell({
+                                  inspector,
+                                  selected: selected || null,
+                                  cellKey,
+                                });
+                              }
+                            } else if (picked === cellKey) setPicked('');
                           }}
                         >
                           <PopoverTrigger asChild>
@@ -825,7 +870,20 @@ export function BannerGrid({
                               className="flow-cell"
                               type="button"
                               data-active={picked === cellKey}
+                              data-commented={hasComment ? 'true' : undefined}
+                              onClick={() => {
+                                if (!onInspectCell || !inspector) return;
+                                setPicked(cellKey);
+                                onInspectCell({
+                                  inspector,
+                                  selected: selected || null,
+                                  cellKey,
+                                });
+                              }}
                             >
+                              {hasComment ? (
+                                <span className="flow-cell-comment-dot" aria-hidden />
+                              ) : null}
                               <StackedCellFigures
                                 cell={cell}
                                 figures={shownForRow}
@@ -846,7 +904,7 @@ export function BannerGrid({
                                 : null}
                             </Button>
                           </PopoverTrigger>
-                          {trace ? (
+                          {!onInspectCell && trace ? (
                             <PopoverContent
                               align="start"
                               sideOffset={8}
@@ -1597,6 +1655,7 @@ export function EvidencePanel({
           <span>Column</span>
           <span>{cell.textColumn || '—'}</span>
         </p>
+        <AlsoInInterviews projectId={projectId} codeLabel={cell.label || cell.claim} />
       </div>
       {error ? <p className="flow-error">{error}</p> : null}
       <div className="evidence-said">
@@ -2410,6 +2469,7 @@ export function TablesBuilder({
   datasetId,
   projectId,
   projectHighlight,
+  projectTableSettings,
   files = [],
   datasets = [],
   onFile,
@@ -2422,6 +2482,8 @@ export function TablesBuilder({
   projectId?: string;
   /** The project's highlighted answer (TEN-206): charts default to it. */
   projectHighlight?: string;
+  /** TEN-196 C1: house testing / decimals from a template or Details. */
+  projectTableSettings?: Record<string, unknown> | null;
   ready?: boolean;
   files?: { id: string; name: string; inUse?: boolean }[];
   datasets?: {
@@ -2472,21 +2534,43 @@ export function TablesBuilder({
       // A filter handed over from Responses is optional.
     }
   }, [datasetId]);
+  const houseSettings = normalizeProjectTableSettings(projectTableSettings);
   useEffect(() => {
-    const saved = loadProjectSignificance(projectId);
-    if (saved) setSignificance(saved);
-  }, [projectId]);
-
-  function applySignificance(next: TableSignificanceSettings) {
-    setSignificance(next);
-    if (next.asProjectDefault && projectId) {
-      saveProjectSignificance(projectId, next);
+    if (!datasetId) {
+      setConfirmedLoops([]);
+      setTableLevel('respondent');
       return;
     }
-    if (!next.asProjectDefault && projectId) clearProjectSignificance(projectId);
-  }
+    let live = true;
+    void fetchLoopMetadata(datasetId)
+      .then(meta => {
+        if (!live) return;
+        const loops = (meta.loops || []).filter((loop): loop is LoopDefinition =>
+          Boolean(loop && loop.id)
+        );
+        setConfirmedLoops(loops);
+        let preferred = 'respondent';
+        try {
+          preferred =
+            window.sessionStorage.getItem(`tensr-data-level:${datasetId}`) || 'respondent';
+        } catch {
+          preferred = 'respondent';
+        }
+        const allowed = preferred === 'respondent' || loops.some(loop => loop.id === preferred);
+        setTableLevel(allowed ? preferred : 'respondent');
+      })
+      .catch(() => {
+        if (live) setConfirmedLoops([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [datasetId]);
+
   const [columns, setColumns] = useState<TableColumn[]>([]);
   const sourceColumn = findSourceColumn(columns);
+  const [confirmedLoops, setConfirmedLoops] = useState<LoopDefinition[]>([]);
+  const [tableLevel, setTableLevel] = useState('respondent');
   const [variableSets, setVariableSets] = useState<OutlineSetWithStructure[]>([]);
   const [weightColumns, setWeightColumns] = useState<string[]>([]);
   const [weightNeedsRefresh, setWeightNeedsRefresh] = useState(false);
@@ -2505,12 +2589,51 @@ export function TablesBuilder({
   const [cellStatsOpen, setCellStatsOpen] = useState(false);
   const [selectedSpecIds, setSelectedSpecIds] = useState<string[]>([]);
   const [batchBusy, setBatchBusy] = useState(false);
-  const [digits, setDigits] = useState(0);
+  const [digits, setDigits] = useState(() => digitsFromTableSettings(houseSettings, 0));
   const [significance, setSignificance] = useState<TableSignificanceSettings>(() => {
+    const fromProject = significanceFromTableSettings(houseSettings);
+    if (fromProject) return fromProject;
     const saved = loadProjectSignificance(projectId);
     return saved || { ...DEFAULT_TABLE_SIGNIFICANCE };
   });
   const [sigPanelOpen, setSigPanelOpen] = useState(false);
+  const [provenanceInspect, setProvenanceInspect] = useState<{
+    inspector: ProvenanceInspector;
+    selected: SurveyCell | null;
+    cellKey: string;
+  } | null>(null);
+  const [cellCommentAnchor, setCellCommentAnchor] = useState('');
+  const [commentedCellKeys, setCommentedCellKeys] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    // Project settings (from a template) win over a browser-local cache so a new
+    // Coffee project started from an FT template shows the same decimals and testing.
+    const fromProject = significanceFromTableSettings(
+      normalizeProjectTableSettings(projectTableSettings)
+    );
+    const saved = loadProjectSignificance(projectId);
+    if (fromProject) setSignificance(fromProject);
+    else if (saved) setSignificance(saved);
+    const places = digitsFromTableSettings(
+      normalizeProjectTableSettings(projectTableSettings),
+      Number.NaN
+    );
+    if (Number.isFinite(places)) setDigits(places);
+  }, [projectId, projectTableSettings]);
+
+  function applySignificance(next: TableSignificanceSettings) {
+    setSignificance(next);
+    if (next.asProjectDefault && projectId) {
+      saveProjectSignificance(projectId, next);
+      void flowJson(`/api/projects/${projectId}`, {
+        method: 'PATCH',
+        body: JSON.stringify(tableSettingsPatchFromSignificance(next)),
+      }).catch(() => undefined);
+      return;
+    }
+    if (!next.asProjectDefault && projectId) clearProjectSignificance(projectId);
+  }
+
   const [nest, setNest] = useState(false);
   const [lowBase, setLowBase] = useState(true);
   const [basePopulation, setBasePopulation] = useState<TableBasePopulation>(
@@ -3124,6 +3247,7 @@ export function TablesBuilder({
         ...(summaryColumns.length ? { summary_columns: summaryColumns } : {}),
         ...(openId ? { spec_id: openId } : {}),
         ...(tableFilter?.filters.length ? { filter_ref: tableFilter } : {}),
+        ...(tableLevelForRequest(tableLevel) ? { level: tableLevelForRequest(tableLevel) } : {}),
         save,
       }),
     })
@@ -3176,6 +3300,7 @@ export function TablesBuilder({
     meanOn,
     JSON.stringify(customNets),
     JSON.stringify(tableFilter),
+    tableLevel,
   ].join('|');
   useEffect(() => {
     if (lastOptions.current === optionsKey) return;
@@ -3674,6 +3799,7 @@ export function TablesBuilder({
         ) : (
           <p className="flow-muted">{firstRun ? 'None yet' : 'No banner books yet'}</p>
         )}
+        {projectId ? <InterviewCodeVariablesPanel projectId={projectId} /> : null}
       </aside>
       {view === 'chart' &&
       !tablesChartUsesBanner({ book, stub, openSpecId: openSpecIdRef.current }) ? (
@@ -3827,6 +3953,25 @@ export function TablesBuilder({
                     onBanners={setBanners}
                   />
                 ) : null}
+                <TableLevelPicker
+                  loops={confirmedLoops}
+                  respondentCount={
+                    datasets.find(row => (row.dataset_id || row.id) === datasetId)?.n_rows ??
+                    columns.find(column => typeof column.n_rows === 'number')?.n_rows ??
+                    null
+                  }
+                  level={tableLevel}
+                  onChange={next => {
+                    setTableLevel(next);
+                    try {
+                      if (datasetId) {
+                        window.sessionStorage.setItem(`tensr-data-level:${datasetId}`, next);
+                      }
+                    } catch {
+                      // sessionStorage is optional
+                    }
+                  }}
+                />
                 {files.length ? (
                   <div className="tables-line">
                     <span>File</span>
@@ -4041,6 +4186,12 @@ export function TablesBuilder({
                       setDigits(current => {
                         const next = (current + 1) % 7;
                         saveOutputPreferences({ ...loadOutputPreferences(), decimalPlaces: next });
+                        if (projectId) {
+                          void flowJson(`/api/projects/${projectId}`, {
+                            method: 'PATCH',
+                            body: JSON.stringify(tableSettingsPatchFromDigits(next)),
+                          }).catch(() => undefined);
+                        }
                         return next;
                       })
                     }
@@ -4411,6 +4562,16 @@ export function TablesBuilder({
                           <BannerGrid
                             book={book}
                             onSelectCell={openCell}
+                            onInspectCell={payload => {
+                              setSigPanelOpen(false);
+                              setProvenanceInspect(payload);
+                            }}
+                            onCommentCell={cell => {
+                              const key = `${cell.stubRowId || ''}:${cell.bannerId || ''}`;
+                              setCellCommentAnchor(cell.claim || cell.label || 'cell');
+                              setCommentedCellKeys(prev => new Set(prev).add(key));
+                            }}
+                            commentedCellKeys={commentedCellKeys}
                             muted={Boolean(openSaved?.stale)}
                             baseAtEnd
                             showNets={
@@ -4456,9 +4617,37 @@ export function TablesBuilder({
               </>
             ) : null}
           </section>
-          {/* Paper 9b: significance is the right column (360px). Hide the agent while it is open
-              so the table is not squeezed between both panels. */}
-          {sigPanelOpen ? (
+          {/* Paper 9b / TEN-100: provenance or significance take the right column; hide agent. */}
+          {provenanceInspect ? (
+            <ProvenanceInspectorPanel
+              inspector={provenanceInspect.inspector}
+              onClose={() => {
+                setProvenanceInspect(null);
+                setCellCommentAnchor('');
+              }}
+              onShowRespondents={
+                provenanceInspect.selected
+                  ? () => {
+                      const cell = provenanceInspect.selected;
+                      setProvenanceInspect(null);
+                      if (cell) openCell(cell);
+                    }
+                  : undefined
+              }
+              onComment={() => {
+                const cell = provenanceInspect.selected;
+                if (!cell) {
+                  setCellCommentAnchor(provenanceInspect.inspector.context);
+                  return;
+                }
+                const key = provenanceInspect.cellKey;
+                setCellCommentAnchor(
+                  `${provenanceInspect.inspector.value} · ${provenanceInspect.inspector.context}`
+                );
+                setCommentedCellKeys(prev => new Set(prev).add(key));
+              }}
+            />
+          ) : sigPanelOpen ? (
             <TableSignificancePanel
               settings={significance}
               onChange={applySignificance}
@@ -4518,6 +4707,24 @@ export function TablesBuilder({
               />
             </SidePanel>
           )}
+          {cellCommentAnchor && projectId && datasetId ? (
+            <CellCommentDock
+              projectId={projectId}
+              datasetId={datasetId}
+              runId={String(
+                book?.run_id || book?.analysis_run_id || `table:${specId || 'preview'}`
+              )}
+              anchorLabel={cellCommentAnchor}
+              onClose={() => setCellCommentAnchor('')}
+              onPosted={key => {
+                if (provenanceInspect?.cellKey) {
+                  setCommentedCellKeys(prev => new Set(prev).add(provenanceInspect.cellKey));
+                } else if (key) {
+                  setCommentedCellKeys(prev => new Set(prev).add(key));
+                }
+              }}
+            />
+          ) : null}
         </>
       )}
       {weightOpen ? (

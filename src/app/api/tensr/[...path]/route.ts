@@ -175,6 +175,12 @@ async function proxyRequest(req: NextRequest, pathSegments: string[]): Promise<N
   if (orgId) headers.set('X-Organization-Id', orgId);
   const contentType = req.headers.get('content-type');
   if (contentType) headers.set('Content-Type', contentType);
+  // Published-link clients send these on /api/public/shares/* (TEN-171 C2/C7).
+  // Dropping them meant unique-viewer counts never rose and password re-fetches failed.
+  const sharePassword = req.headers.get('x-share-password');
+  if (sharePassword) headers.set('X-Share-Password', sharePassword);
+  const shareViewerKey = req.headers.get('x-share-viewer-key');
+  if (shareViewerKey) headers.set('X-Share-Viewer-Key', shareViewerKey);
   const distinctId = req.headers.get('x-tensr-distinct-id');
   if (streamPath) {
     headers.set('Accept', 'text/event-stream');

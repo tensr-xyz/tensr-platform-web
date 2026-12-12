@@ -462,13 +462,41 @@ export function shareUsageLabel(usage?: ShareUsage | null, now: number = Date.no
   const unique = Math.max(0, Math.floor(Number(usage?.unique_viewers) || 0));
   const pageSeconds = Math.max(0, Math.floor(Number(usage?.page_seconds_total) || 0));
   const parts = [`Opened ${opens === 1 ? 'once' : `${opens} times`}`];
-  if (unique) parts.push(`${unique === 1 ? '1 unique viewer' : `${unique} unique viewers`}`);
+  // Always show unique viewers once the link has opens (TEN-171 C7) so a stuck
+  // "Opened once" without uniques is visible to the owner.
+  parts.push(unique === 1 ? '1 unique viewer' : `${unique} unique viewers`);
   if (embedded) parts.push(`${embedded} embedded`);
   if (pageSeconds) {
-    const minutes = Math.round(pageSeconds / 60);
-    parts.push(minutes < 1 ? `${pageSeconds}s on pages` : `${minutes} min on pages`);
+    const minutes = Math.floor(pageSeconds / 60);
+    parts.push(
+      minutes < 1 ? `${pageSeconds}s on pages` : `${pageSeconds}s / ${minutes} min on pages`
+    );
   }
   const last = relativeTimeLabel(usage?.last_opened_at, now);
   if (last) parts.push(`last ${last}`);
   return parts.join(' · ');
+}
+
+/** Hint under the usage line: owner/member previews are excluded from opens. */
+export function shareUsageOwnerNote(): string {
+  return "Opens while you're signed in as the owner aren't counted — check in a private window.";
+}
+
+/** Per-page time rows for the owner usage panel (TEN-171 C7). */
+export function shareUsagePageTimeRows(
+  usage?: ShareUsage | null
+): { pageId: string; seconds: number; label: string }[] {
+  const pages = usage?.page_seconds;
+  if (!pages || typeof pages !== 'object') return [];
+  return Object.entries(pages)
+    .map(([pageId, raw]) => {
+      const seconds = Math.max(0, Math.floor(Number(raw) || 0));
+      return {
+        pageId,
+        seconds,
+        label: pageId.replace(/^page[-_]?/i, 'Page ').trim() || pageId,
+      };
+    })
+    .filter(row => row.seconds > 0)
+    .sort((a, b) => b.seconds - a.seconds);
 }

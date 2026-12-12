@@ -84,14 +84,12 @@ describe('Can ask answer actions', () => {
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('Item\tShare %\nx\t1\ny\t2');
   });
 
-  it('disables table actions when the answer has no table and no saved run', () => {
+  it('hides table actions when the answer has no table and no saved run', () => {
+    // TEN-205 C3 nit: never show greyed Download slide / Copy table after a refusal.
     setup({ tables: [], runId: undefined });
-    expect((screen.getByRole('button', { name: 'Copy table' }) as HTMLButtonElement).disabled).toBe(
-      true
-    );
-    expect(
-      (screen.getByRole('button', { name: 'Download slide' }) as HTMLButtonElement).disabled
-    ).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Copy table' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Download slide' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Copy answer' })).toBeTruthy();
   });
 
   it.each([
