@@ -107,6 +107,7 @@ import {
   setPageLayout,
   setChartPalette,
   setChartType,
+  setTableEdits,
   setTableNote,
   setTableRules,
   setTableStyle,
