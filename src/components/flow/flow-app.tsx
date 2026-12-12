@@ -176,6 +176,7 @@ import {
   unhideAllBody,
 } from '@/lib/responses-hide-reorder';
 import '@/components/flow/responses-hide-reorder.css';
+import '@/components/flow/survey-pass-overview-story.css';
 import {
   RESPONSES_PREP_OPS,
   RESPONSES_REORDER_MOVES,
@@ -238,6 +239,7 @@ import {
   useProjectPins,
 } from '@/components/flow/report-pins';
 import { documentFromPins, reportDocumentForApi } from '@/lib/report-document';
+import { keyFindingsStoryFromDocument } from '@/lib/survey-pass-overview-story';
 import { SettingsScreen } from '@/components/flow/settings-screen';
 import { FiltersPanel, type FlowFilter } from '@/components/flow/filters-panel';
 import { ReportFilterBanner, ReportFilterControl } from '@/components/flow/report-filter-control';
@@ -8217,6 +8219,12 @@ function ReportScreen({
           ) : (
             <>
               {(() => {
+                // TEN-130 C7: story from the survey-pass Key findings page sits above the list.
+                const overviewStory = keyFindingsStoryFromDocument(
+                  bannerReportDocument.data?.has_document
+                    ? bannerReportDocument.data.document
+                    : null
+                );
                 const staleFindings = staleTables.map(table => findingFromStale(table));
                 const { live, outdated } = partitionLiveAndStale(findings, staleFindings);
                 const renderFinding = (
@@ -8322,6 +8330,14 @@ function ReportScreen({
                 };
                 return (
                   <>
+                    {overviewStory ? (
+                      <p
+                        className="report-key-findings-story"
+                        data-testid="report-key-findings-story"
+                      >
+                        {overviewStory}
+                      </p>
+                    ) : null}
                     {placePins(live, reportPins).map((entry, index) => {
                       if (entry.kind === 'pin') {
                         return <OutputPin key={`pin-${entry.item.id}-${index}`} pin={entry.item} />;

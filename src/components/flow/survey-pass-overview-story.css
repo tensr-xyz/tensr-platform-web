@@ -1,0 +1,7 @@
+/* TEN-130 C7: story above Overview Key findings list (from Report Key findings page). */
+.report-key-findings-story {
+  margin: 0 0 1rem;
+  max-width: 42rem;
+  line-height: 1.45;
+  color: var(--flow-ink, #1a1a1a);
+}
