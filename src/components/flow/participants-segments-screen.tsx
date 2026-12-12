@@ -43,9 +43,25 @@ export type FixChange = {
   to_name?: string;
   to_role?: string;
   to_role_label?: string;
+  from_role_label?: string;
   selected?: boolean;
   kind?: string;
+  already_set?: boolean;
+  status_label?: string;
 };
+
+export type MergeOffer = {
+  name?: string;
+  count?: number;
+  person_ids?: string[];
+  label?: string;
+};
+
+/** Example instruction shown as placeholder only — never as the field value. */
+export const FIX_NAMES_PLACEHOLDER =
+  'e.g. The moderator is Dana in every file. Prefix participants with the session code from the file name.';
+
+export const FIX_PREVIEW_VISIBLE = 4;
 
 export type ChatSuggestion = {
   match: string;
@@ -77,7 +93,27 @@ export function participantRoleLabel(row: ParticipantRow): string {
 }
 
 export function selectedChangeCount(changes: FixChange[]): number {
-  return changes.filter(change => change.selected !== false).length;
+  return changes.filter(change => change.selected !== false && !change.already_set).length;
+}
+
+export function groupChangesByFile(changes: FixChange[]): [string, FixChange[]][] {
+  const byFile = new Map<string, FixChange[]>();
+  for (const change of changes) {
+    const key = change.filename || 'File';
+    const rows = byFile.get(key) || [];
+    rows.push(change);
+    byFile.set(key, rows);
+  }
+  return Array.from(byFile.entries());
+}
+
+export function visibleFixFiles(
+  byFile: [string, FixChange[]][],
+  expanded: boolean,
+  limit = FIX_PREVIEW_VISIBLE
+): [string, FixChange[]][] {
+  if (expanded || byFile.length <= limit) return byFile;
+  return byFile.slice(0, limit);
 }
 
 export function segmentFilterChoices(
@@ -113,11 +149,12 @@ export function ParticipantsSegmentsScreen({
   const [sheetOpen, setSheetOpen] = useState(false);
   const [handOpen, setHandOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
-  const [instruction, setInstruction] = useState(
-    'The moderator is Sarah in every file. Prefix participants with the session code from the file name.'
-  );
+  const [instruction, setInstruction] = useState('');
   const [changes, setChanges] = useState<FixChange[]>([]);
   const [previewLabel, setPreviewLabel] = useState('');
+  const [previewExpanded, setPreviewExpanded] = useState(false);
+  const [mergeOffer, setMergeOffer] = useState<MergeOffer | null>(null);
+  const [applySummary, setApplySummary] = useState('');
   const [busy, setBusy] = useState(false);
   const [segmentLabel, setSegmentLabel] = useState('');
   const [segmentValue, setSegmentValue] = useState('');
@@ -169,10 +206,13 @@ export function ParticipantsSegmentsScreen({
 
   const runPreview = () => {
     setBusy(true);
+    setApplySummary('');
+    setPreviewExpanded(false);
     void flowJson<{
       changes?: FixChange[];
       preview_label?: string;
       change_count?: number;
+      merge_offer?: MergeOffer | null;
     }>(`/api/projects/${projectId}/interview-speakers/fix-preview`, {
       method: 'POST',
       body: JSON.stringify({ instruction }),
@@ -181,9 +221,10 @@ export function ParticipantsSegmentsScreen({
         setChanges(
           (body.changes || []).map(change => ({
             ...change,
-            selected: change.selected !== false,
+            selected: change.already_set ? false : change.selected !== false,
           }))
         );
+        setMergeOffer(body.merge_offer || null);
         setPreviewLabel(
           body.preview_label ||
             `Preview · ${body.change_count || 0} changes · nothing is written until you apply`
@@ -195,18 +236,45 @@ export function ParticipantsSegmentsScreen({
   };
 
   const applySelected = () => {
-    const selectedIds = changes.filter(c => c.selected !== false).map(c => c.id);
+    const selectedIds = changes.filter(c => c.selected !== false && !c.already_set).map(c => c.id);
     setBusy(true);
-    void flowJson(`/api/projects/${projectId}/interview-speakers/fix-apply`, {
+    void flowJson<{
+      applied_count?: number;
+      summary?: string;
+      participants?: ParticipantsPage;
+    }>(`/api/projects/${projectId}/interview-speakers/fix-apply`, {
       method: 'POST',
       body: JSON.stringify({ changes, selected_ids: selectedIds }),
     })
-      .then(() => {
-        setFixOpen(false);
+      .then(body => {
+        const summary =
+          body.summary ||
+          `Applied ${body.applied_count || selectedIds.length} change${
+            (body.applied_count || selectedIds.length) === 1 ? '' : 's'
+          }`;
+        setApplySummary(summary);
         setChanges([]);
-        load(segmentLabel || undefined, segmentValue || undefined);
+        setPreviewLabel('');
+        if (body.participants) setPage(body.participants);
+        else load(segmentLabel || undefined, segmentValue || undefined);
       })
       .catch(err => setError(err instanceof Error ? err.message : 'Apply failed'))
+      .finally(() => setBusy(false));
+  };
+
+  const mergeDuplicatesOffer = () => {
+    const ids = mergeOffer?.person_ids || [];
+    if (ids.length < 2) return;
+    setBusy(true);
+    void flowJson(`/api/projects/${projectId}/interview-speakers/merge`, {
+      method: 'POST',
+      body: JSON.stringify({ person_ids: ids }),
+    })
+      .then(() => {
+        setMergeOffer(null);
+        load(segmentLabel || undefined, segmentValue || undefined);
+      })
+      .catch(err => setError(err instanceof Error ? err.message : 'Merge failed'))
       .finally(() => setBusy(false));
   };
 
@@ -347,15 +415,12 @@ export function ParticipantsSegmentsScreen({
       .finally(() => setBusy(false));
   };
 
-  const byFile = useMemo(() => {
-    const map = new Map<string, FixChange[]>();
-    for (const change of changes) {
-      const list = map.get(change.filename) || [];
-      list.push(change);
-      map.set(change.filename, list);
-    }
-    return [...map.entries()];
-  }, [changes]);
+  const byFile = useMemo(() => groupChangesByFile(changes), [changes]);
+  const visibleFiles = useMemo(
+    () => visibleFixFiles(byFile, previewExpanded),
+    [byFile, previewExpanded]
+  );
+  const hiddenFileCount = Math.max(0, byFile.length - FIX_PREVIEW_VISIBLE);
 
   const tickCount = selectedChangeCount(changes);
   const duplicateCount = page?.duplicate_merge_count || 0;
@@ -728,30 +793,48 @@ export function ParticipantsSegmentsScreen({
               className="participants-fix-input"
               aria-label="Fix names instruction"
               value={instruction}
+              placeholder={FIX_NAMES_PLACEHOLDER}
               onChange={event => setInstruction(event.target.value)}
             />
             <p className="participants-kicker">
-              {previewLabel ||
+              {applySummary ||
+                previewLabel ||
                 'Preview · write an instruction, then preview — nothing is written until you apply'}
             </p>
+            {mergeOffer && (mergeOffer.person_ids?.length || 0) >= 2 ? (
+              <Button
+                type="button"
+                className="participants-chip"
+                disabled={busy}
+                onClick={mergeDuplicatesOffer}
+              >
+                {mergeOffer.label || `Merge duplicates · ${mergeOffer.count}`}
+              </Button>
+            ) : null}
             <Button
               type="button"
               className="participants-chip"
-              disabled={busy}
+              disabled={busy || !instruction.trim()}
               onClick={runPreview}
             >
               {busy ? 'Working…' : 'Preview changes'}
             </Button>
           </div>
           <div className="participants-fix-body">
-            {byFile.slice(0, 4).map(([filename, fileChanges]) => (
+            {visibleFiles.map(([filename, fileChanges]) => (
               <div key={filename}>
                 <div className="participants-fix-file">{filename}</div>
                 {fileChanges.map(change => (
-                  <label key={change.id} className="participants-fix-change">
+                  <label
+                    key={change.id}
+                    className="participants-fix-change"
+                    data-already-set={change.already_set ? 'true' : 'false'}
+                  >
                     <Checkbox
-                      checked={change.selected !== false}
+                      checked={change.already_set ? false : change.selected !== false}
+                      disabled={Boolean(change.already_set)}
                       onCheckedChange={() => {
+                        if (change.already_set) return;
                         setChanges(current =>
                           current.map(row =>
                             row.id === change.id
@@ -762,20 +845,46 @@ export function ParticipantsSegmentsScreen({
                       }}
                     />
                     <span className="participants-fix-from">{change.from_name}</span>
-                    <span className="participants-fix-to">
-                      → {change.to_name}
-                      {change.to_role_label ? ` · ${change.to_role_label}` : ''}
-                    </span>
+                    {change.already_set ? (
+                      <span className="participants-fix-already">Already set</span>
+                    ) : (
+                      <span className="participants-fix-to">
+                        → {change.to_name}
+                        {change.to_role_label ? ` · ${change.to_role_label}` : ''}
+                      </span>
+                    )}
                   </label>
                 ))}
               </div>
             ))}
-            {byFile.length > 4 ? (
-              <p className="participants-kicker">+ {byFile.length - 4} more files</p>
+            {!previewExpanded && hiddenFileCount > 0 ? (
+              <Button
+                type="button"
+                className="participants-chip participants-fix-more"
+                onClick={() => setPreviewExpanded(true)}
+              >
+                + {hiddenFileCount} more files
+              </Button>
+            ) : null}
+            {previewExpanded && byFile.length > FIX_PREVIEW_VISIBLE ? (
+              <Button
+                type="button"
+                className="participants-chip participants-fix-more"
+                onClick={() => setPreviewExpanded(false)}
+              >
+                Show fewer files
+              </Button>
             ) : null}
           </div>
           <div className="participants-fix-foot">
-            <Button type="button" className="participants-chip" onClick={() => setFixOpen(false)}>
+            <Button
+              type="button"
+              className="participants-chip"
+              onClick={() => {
+                setFixOpen(false);
+                setApplySummary('');
+              }}
+            >
               Back
             </Button>
             <Button

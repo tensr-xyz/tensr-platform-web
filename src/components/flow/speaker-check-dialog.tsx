@@ -40,6 +40,7 @@ const ROLE_OPTIONS = [
   { value: 'interviewer', label: 'Interviewer' },
   { value: 'participant', label: 'Participant' },
   { value: 'translator', label: 'Translator' },
+  { value: 'unknown', label: 'Unknown' },
 ];
 
 const AGE_OPTIONS = [
