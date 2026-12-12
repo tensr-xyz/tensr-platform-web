@@ -72,14 +72,31 @@ function useServer(objects: Obj[], book: Obj = bookWithRows(2, i => `Word ${i + 
       saved.push(document);
       return { ok: true, document, n_pages: 1 };
     }
-    if (url.includes('/tables/spec-live')) return book;
-    if (/\/datasets\/[^/]+\/tables$/.test(url)) return { ok: true, specs: [] };
+    if (url.includes('/tables/spec-live') || url.includes('/tables/spec-ft')) return book;
+    if (/\/datasets\/[^/]+\/tables/.test(url) && !url.includes('/tables/spec-')) {
+      return {
+        ok: true,
+        specs: [
+          { spec_id: 'spec-live', label: 'Awareness', table_number: 1 },
+          { spec_id: 'spec-ft', label: 'Financial Times × Country', table_number: 6 },
+        ],
+      };
+    }
     if (url.includes('/report/document')) {
       return {
         ok: true,
         has_document: true,
         document: {
-          pages: [{ id: 'page-a', title: 'Finding', layout_id: 'title_and_content', objects }],
+          pages: [
+            {
+              id: 'page-a',
+              title: objects.some(obj => String(obj.table_spec_id || '') === 'spec-ft')
+                ? 'Reach overview'
+                : 'Finding',
+              layout_id: 'title_and_content',
+              objects,
+            },
+          ],
           default_labels: { net: 'NET', total: 'Total' },
         },
       };
@@ -768,41 +785,55 @@ describe('TEN-149 inspector fields keep spaces and insert live values', () => {
       row: 'Prompted awareness',
       col: 'Total',
       tip: 'Source cell: T1 · Prompted awareness · Total',
+      specId: 'spec-live',
+      text: '62%',
     },
     {
       row: 'Bought last 3 months',
       col: '18–34',
       tip: 'Source cell: T1 · Bought last 3 months · 18–34',
+      specId: 'spec-live',
+      text: '62%',
     },
     {
       row: 'Financial Times',
       col: 'Total',
-      tip: 'Source cell: T1 · Financial Times · Total',
+      tip: 'Source cell: T6 · Financial Times · Total',
+      specId: 'spec-ft',
+      text: '14.2%',
     },
-  ])('live value shows source-cell tooltip on hover: $tip', async ({ row, col, tip }) => {
-    useServer([
-      textBox('text-a', '62%', {
-        binding: {
-          kind: 'cell',
-          row_key: row,
-          col_key: col,
-          table_spec_id: 'spec-live',
-          source_object_id: 'table-a',
-        },
-      }),
-      tableObject(),
-    ]);
-    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
-    const live = await screen.findByText('62%');
-    const chip = live.closest('.report-editor-live-value') || live;
-    // Styled tip (Paper TEN-149 artboard), not the slow native title attribute.
-    expect(chip).toHaveAttribute('data-source-tip', tip);
-    expect(chip).not.toHaveAttribute('title');
-    // Portalled tip must appear on hover (overflow:hidden on the object clips ::after).
-    fireEvent.mouseEnter(chip);
-    expect(await screen.findByRole('tooltip')).toHaveTextContent(tip);
-    expect(chip).not.toHaveAttribute('title');
-  });
+  ])(
+    'live value shows source-cell tooltip on hover: $tip',
+    async ({ row, col, tip, specId, text }) => {
+      useServer(
+        [
+          textBox('text-a', text, {
+            binding: {
+              kind: 'cell',
+              // Empty row_key reproduces the QA splice of the page title into the tip.
+              ...(specId === 'spec-ft' ? {} : { row_key: row }),
+              col_key: col,
+              table_spec_id: specId,
+              source_object_id: 'table-a',
+            },
+          }),
+          tableObject({ table_spec_id: specId }),
+        ],
+        bookWithRows(2, i => (i === 0 ? row : 'Other'))
+      );
+      renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+      const live = await screen.findByText(text);
+      const chip = live.closest('.report-editor-live-value') || live;
+      // Styled tip (Paper TEN-149 artboard), not the slow native title attribute.
+      await waitFor(() => expect(chip).toHaveAttribute('data-source-tip', tip));
+      expect(chip).not.toHaveAttribute('title');
+      expect(String(chip.getAttribute('data-source-tip') || '')).not.toContain('Reach overview');
+      // Portalled tip must appear on hover (overflow:hidden on the object clips ::after).
+      fireEvent.mouseEnter(chip);
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(tip);
+      expect(chip).not.toHaveAttribute('title');
+    }
+  );
 
   it.each([{ col: 'United States (B)' }, { col: '18–34 cohort' }, { col: 'Total (A)' }])(
     'types spaces into Column label: $col',

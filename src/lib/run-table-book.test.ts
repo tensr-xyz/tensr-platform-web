@@ -1,4 +1,4 @@
-import { bookFromRunTable } from '@/lib/run-table-book';
+import { analysisRunLiveBook, bookFromRunTable } from '@/lib/run-table-book';
 import { canvasGridForTableObject } from '@/lib/table-canvas-grid';
 import {
   DEFAULT_TABLE_STYLE,
@@ -201,5 +201,17 @@ describe('analysis result tables on the page', () => {
       obj([], { merges: [{ id: 'n', label: 'Either', rowIds: ids, hideMembers: true }] })
     );
     expect(out.rows[1]!.cells[1]!.text).toBe('—');
+  });
+});
+
+describe('analysisRunLiveBook', () => {
+  it.each([
+    { runId: 'run-a', grid: SHARES },
+    { runId: 'run-b', grid: MEANS },
+    { runId: 'run-c', grid: SINGLE },
+  ])('keys the book by run_id for live-text refresh ($runId)', ({ runId, grid }) => {
+    const book = analysisRunLiveBook(runId, grid);
+    expect(book?.run_id).toBe(runId);
+    expect(book?.rows?.length).toBeGreaterThan(0);
   });
 });

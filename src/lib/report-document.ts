@@ -3265,9 +3265,34 @@ export function liveValueShowsLabel(
   return `${rowKey} · ${colKey}`;
 }
 
+/** Project-saved table number used in source-cell tips (T6), never page placement. */
+export type LiveValueSavedTable = {
+  specId?: string | null;
+  runId?: string | null;
+  number?: number | null;
+  label?: string | null;
+};
+
+/** Saved T{n} for a binding, keyed by spec or run — never the page's placement index. */
+export function liveValueSavedTableRef(
+  binding: TextBinding | null | undefined,
+  savedTables?: LiveValueSavedTable[] | null
+): string {
+  if (!binding || !savedTables?.length) return '';
+  const match = savedTables.find(
+    entry =>
+      (binding.tableSpecId &&
+        entry.specId &&
+        String(entry.specId).trim() === binding.tableSpecId) ||
+      (binding.runId && entry.runId && String(entry.runId).trim() === binding.runId)
+  );
+  const n = Number(match?.number);
+  return Number.isFinite(n) && n > 0 ? `T${n}` : '';
+}
+
 /**
- * Hover tip on a live number: table · row · column in labels, never codes and
- * never a fake "Category" stub. Table ref uses the same T{n} wording as From.
+ * Hover tip on a live number: T{n} · row · column in labels, never codes, never a
+ * fake "Category" stub, and never the page title (TEN-149 C3).
  */
 export function liveValueSourceTooltip(
   binding: TextBinding | null | undefined,
@@ -3276,33 +3301,29 @@ export function liveValueSourceTooltip(
     document?: ReportDocument | unknown;
     pageObjects?: ReportObject[];
     pageTitle?: string | null;
+    savedTables?: LiveValueSavedTable[] | null;
   }
 ): string {
   if (!binding) return '';
   if (binding.kind === 'page_number') return 'Page number';
   if (binding.kind === 'sample_size') return 'Sample size (base)';
   if (binding.kind === 'commentary') return '';
-  const cell = liveValueShowsLabel(binding, { source: options?.source });
+  const { rowKey, colKey } = resolvedLiveCellKeys(binding, options?.source);
+  const cell = rowKey ? `${rowKey} · ${colKey}` : colKey;
   if (!cell) return '';
+  // Prefer the project's saved T{n}. Fall back to the From label's T prefix only —
+  // never splice the page-title remainder into the tip (QA: "T1 · Reach overview · Total").
+  const savedRef = liveValueSavedTableRef(binding, options?.savedTables);
   const from = liveValueFromLabel(binding, options?.pageObjects || [], {
     pageTitle: options?.pageTitle,
     document: options?.document,
   });
-  // Prefer "T6 · Financial Times · Total": table number + row + column.
-  const tableRef = String(from || '')
+  const placementRef = String(from || '')
     .trim()
     .match(/^T\d+/i)?.[0];
-  if (tableRef && cell.includes('·')) {
-    return `Source cell: ${tableRef} · ${cell}`;
-  }
-  if (
-    from &&
-    from !== 'Choose a table' &&
-    from !== 'No table in this report' &&
-    !cell.includes(from)
-  ) {
-    return `Source cell: ${from} · ${cell}`;
-  }
+  const tableRef = savedRef || placementRef || '';
+  if (tableRef && rowKey) return `Source cell: ${tableRef} · ${rowKey} · ${colKey}`;
+  if (tableRef) return `Source cell: ${tableRef} · ${cell}`;
   return `Source cell: ${cell}`;
 }
 
@@ -3833,6 +3854,35 @@ export function liveTextSpecIds(document: ReportDocument | unknown): string[] {
         if (!binding || binding.kind === 'page_number') continue;
         const linked = binding.sourceObjectId ? byId.get(binding.sourceObjectId) : undefined;
         for (const candidate of [binding.tableSpecId, linked?.tableSpecId]) {
+          const id = cleanLabel(candidate);
+          if (id && !out.includes(id)) out.push(id);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Pinned analysis run ids that live text reads (TEN-149 C3). A report filter must
+ * re-fetch these the same way it re-fetches saved-table books.
+ */
+export function liveTextRunIds(document: ReportDocument | unknown): string[] {
+  const doc = normalizeReportDocument(document);
+  const byId = new Map<string, ReportObject>();
+  for (const page of doc.pages) {
+    for (const obj of page.objects) byId.set(obj.id, obj);
+  }
+  const out: string[] = [];
+  for (const page of doc.pages) {
+    for (const obj of page.objects) {
+      for (const binding of [obj.binding, ...obj.runs.map(run => run.binding)]) {
+        if (!binding || binding.kind === 'page_number') continue;
+        // A saved-table binding does not need a run fetch.
+        if (cleanLabel(binding.tableSpecId)) continue;
+        const linked = binding.sourceObjectId ? byId.get(binding.sourceObjectId) : undefined;
+        if (linked && cleanLabel(linked.tableSpecId)) continue;
+        for (const candidate of [binding.runId, linked?.runId]) {
           const id = cleanLabel(candidate);
           if (id && !out.includes(id)) out.push(id);
         }

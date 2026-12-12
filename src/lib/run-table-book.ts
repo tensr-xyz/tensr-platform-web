@@ -90,3 +90,18 @@ export function bookFromRunTable(grid: string[][] | null | undefined): BannerBoo
   if (!rows.length) return null;
   return { banner_columns: columns, rows, source: 'analysis_run' };
 }
+
+/**
+ * Book keyed for live-text refresh from a pinned analysis run (TEN-149 C3).
+ * Keeps run_id so sourcesFromBooks can match bindings that point at the pin.
+ */
+export function analysisRunLiveBook(
+  runId: string,
+  grid: string[][] | null | undefined
+): (BannerBookLike & { run_id: string }) | null {
+  const book = bookFromRunTable(grid);
+  if (!book) return null;
+  const id = String(runId || '').trim();
+  if (!id) return null;
+  return { ...book, run_id: id };
+}
