@@ -354,4 +354,35 @@ describe('SpeakerCheckDialog survey link (TEN-301 C4 I4)', () => {
       ])
     );
   });
+
+  it('shows a clear error when the survey has no email column', async () => {
+    flowFetch
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ interview: { ...groupInterview, status: 'ready' } }),
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        text: async () => JSON.stringify({ detail: 'This survey has no email column' }),
+      });
+
+    render(
+      <SpeakerCheckDialog
+        projectId="proj-no-email"
+        interview={groupInterview}
+        open
+        onOpenChange={() => undefined}
+      />
+    );
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Pick a respondent →' })[0]!);
+    fireEvent.change(screen.getByLabelText(/Email for Pat Quinn/i), {
+      target: { value: 'pat@example.test' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save speakers' }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/This survey has no email column/i)).toBeInTheDocument();
+    });
+  });
 });

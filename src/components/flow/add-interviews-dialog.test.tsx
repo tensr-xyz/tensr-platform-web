@@ -485,3 +485,182 @@ describe('AddInterviewsDialog (TEN-301 C2 Q1 table)', () => {
     expect(screen.getByRole('button', { name: 'Link by hand' })).toBeTruthy();
   });
 });
+
+describe('AddInterviewsDialog survey link sheet + duplicates (TEN-301 C4)', () => {
+  beforeEach(() => {
+    flowFetch.mockReset();
+  });
+
+  it('Upload sheet opens the name→ID file picker and posts survey-link-from-sheet', async () => {
+    flowFetch.mockImplementation(async (path: string, init?: { method?: string }) => {
+      if (String(path).includes('survey-link-from-sheet')) {
+        return {
+          ok: true,
+          json: async () => ({ linked_count: 2, message: 'Linked 2 participants.' }),
+        };
+      }
+      if (String(path).endsWith('/interviews') && (!init?.method || init.method === 'GET')) {
+        return {
+          ok: true,
+          json: async () => ({
+            interviews: [
+              {
+                id: 'iv-1',
+                filename: 'solo.txt',
+                speakers_found: 'Interviewer · Pat',
+                status: 'ready',
+                status_label: 'Ready',
+                speakers: [
+                  { name: 'Host', role: 'interviewer' },
+                  {
+                    name: 'Pat',
+                    role: 'participant',
+                    match_method: 'hand',
+                    respondent_id: '201',
+                    survey_label: 'R201 — linked by hand',
+                    segments: { 'Age band': '18-34' },
+                  },
+                ],
+                survey_summary: 'R201 — linked by hand',
+                segments_summary: '18-34',
+              },
+            ],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          interview: {
+            id: 'iv-1',
+            filename: 'solo.txt',
+            speakers_found: 'Interviewer · Pat',
+            status: 'ready',
+            status_label: 'Ready',
+            speakers: [
+              { name: 'Host', role: 'interviewer' },
+              { name: 'Pat', role: 'participant' },
+            ],
+            passage_count: 2,
+          },
+        }),
+      };
+    });
+
+    render(<AddInterviewsDialog projectId="proj-sheet" open onOpenChange={() => undefined} />);
+
+    const choose = screen.getByLabelText('Choose interview files') as HTMLInputElement;
+    fireEvent.change(choose, {
+      target: {
+        files: [new File(['Host: Hi?\nPat: Yes.\n'], 'solo.txt', { type: 'text/plain' })],
+      },
+    });
+    await waitFor(() => expect(screen.getByText('Ready')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Upload sheet' }));
+    const sheetInput = screen.getByTestId('survey-link-sheet-input') as HTMLInputElement;
+    expect(sheetInput).toBeTruthy();
+    expect(screen.queryByText(/Check who/i)).toBeNull();
+
+    fireEvent.change(sheetInput, {
+      target: {
+        files: [new File(['Name,Respondent ID\nPat,201\n'], 'links.csv', { type: 'text/csv' })],
+      },
+    });
+
+    await waitFor(() => {
+      expect(flowFetch).toHaveBeenCalledWith(
+        '/api/projects/proj-sheet/interviews/survey-link-from-sheet',
+        expect.objectContaining({ method: 'POST' })
+      );
+      expect(screen.getByText(/Linked 2 participants/i)).toBeInTheDocument();
+    });
+  });
+
+  it('re-upload of the same file shows Already imported with Skip and Replace', async () => {
+    let call = 0;
+    flowFetch.mockImplementation(async () => {
+      call += 1;
+      if (call === 1) {
+        return {
+          ok: true,
+          json: async () => ({
+            interview: {
+              id: 'iv-1',
+              filename: 'dup.txt',
+              speakers_found: 'Interviewer · Pat',
+              status: 'ready',
+              status_label: 'Ready',
+              speakers: [{ name: 'Pat', role: 'participant' }],
+            },
+          }),
+        };
+      }
+      return {
+        ok: false,
+        status: 409,
+        text: async () =>
+          JSON.stringify({
+            detail: {
+              kind: 'duplicate_filename',
+              filename: 'dup.txt',
+              existing_id: 'iv-1',
+              actions: [
+                { id: 'skip', label: 'Skip' },
+                { id: 'replace', label: 'Replace' },
+              ],
+            },
+          }),
+      };
+    });
+
+    render(<AddInterviewsDialog projectId="proj-dup" open onOpenChange={() => undefined} />);
+    const input = screen.getByLabelText('Choose interview files') as HTMLInputElement;
+    const file = new File(['Host: Q?\nPat: A.\n'], 'dup.txt', { type: 'text/plain' });
+    fireEvent.change(input, { target: { files: [file] } });
+    await waitFor(() => expect(screen.getByText('Ready')).toBeInTheDocument());
+
+    fireEvent.change(input, { target: { files: [file] } });
+    await waitFor(() => {
+      expect(screen.getByText('Already imported')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Skip' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Replace' })).toBeTruthy();
+    });
+  });
+
+  it('keeps Add interviews open while Check speakers is shown', async () => {
+    flowFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        interview: {
+          id: 'iv-1',
+          filename: 'group.txt',
+          speakers_found: 'Moderator + 5',
+          status: 'check_speakers',
+          status_label: 'Check speakers',
+          speakers: [
+            { id: 's1', name: 'Moderator', role: 'interviewer' },
+            { id: 's2', name: 'Speaker 4', role: 'participant', flag: 'unnamed' },
+          ],
+          passage_count: 4,
+        },
+      }),
+    });
+
+    const onOpenChange = jest.fn();
+    render(<AddInterviewsDialog projectId="proj-nest" open onOpenChange={onOpenChange} />);
+    const input = screen.getByLabelText('Choose interview files') as HTMLInputElement;
+    fireEvent.change(input, {
+      target: {
+        files: [
+          new File(['Moderator: Hi?\nSpeaker 4: Yes.\n'], 'group.txt', { type: 'text/plain' }),
+        ],
+      },
+    });
+    await waitFor(() => expect(screen.getByText('Check speakers')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Check speakers' }));
+    await waitFor(() => expect(screen.getByText(/Check who/i)).toBeInTheDocument());
+    expect(screen.getByText('Add interviews')).toBeInTheDocument();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  });
+});

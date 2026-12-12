@@ -348,3 +348,67 @@ describe('InterviewsScreen Transcript tools (TEN-301 C85)', () => {
     expect(screen.getByText(/Transcript actions · young/)).toBeInTheDocument();
   });
 });
+
+describe('InterviewsScreen Upload sheet (TEN-301 C4)', () => {
+  beforeEach(() => {
+    flowJson.mockReset();
+    flowFetch.mockReset();
+  });
+
+  it('Upload sheet opens a file picker and posts survey-link-from-sheet (not Check speakers)', async () => {
+    flowJson.mockImplementation(async (path: string) => {
+      if (String(path).includes('/passages/')) {
+        return { passage: { passage_id: 'p1', speaker: 'Pat', text: 'Hi', start: '0:01' } };
+      }
+      return {
+        interviews: [
+          {
+            id: 'iv-1',
+            filename: 'solo.txt',
+            passage_count: 1,
+            passages_index: [{ passage_id: 'p1', speaker: 'Pat', start: '0:01' }],
+            speakers: [{ id: 'v1', name: 'Pat', role: 'participant' }],
+          },
+        ],
+        themes: [],
+        count_label: '1 of 1 interviews',
+        segment_values: { 'Age band': [] },
+        edge_failures: [
+          {
+            kind: 'no_survey_match',
+            tone: 'warn',
+            title: 'No survey respondents matched these 2 people',
+            body: 'No IDs or emails in the files. Link them by hand, or upload a sheet of name → respondent ID.',
+            unmatched_count: 2,
+            actions: [
+              { id: 'link_by_hand', label: 'Link by hand' },
+              { id: 'upload_sheet', label: 'Upload sheet' },
+              { id: 'leave_unlinked', label: 'Leave unlinked' },
+            ],
+          },
+        ],
+      };
+    });
+    flowFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ linked_count: 2, message: 'Linked 2 participants.' }),
+    });
+
+    render(<InterviewsScreen projectId="proj-sheet-screen" />);
+    expect(await screen.findByRole('button', { name: 'Upload sheet' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Upload sheet' }));
+    expect(screen.queryByText(/Check who/i)).toBeNull();
+    const sheetInput = screen.getByTestId('survey-link-sheet-input') as HTMLInputElement;
+    fireEvent.change(sheetInput, {
+      target: {
+        files: [new File(['Name,Respondent ID\nPat,201\n'], 'links.csv', { type: 'text/csv' })],
+      },
+    });
+    await waitFor(() => {
+      expect(flowFetch).toHaveBeenCalledWith(
+        '/api/projects/proj-sheet-screen/interviews/survey-link-from-sheet',
+        expect.objectContaining({ method: 'POST' })
+      );
+    });
+  });
+});
