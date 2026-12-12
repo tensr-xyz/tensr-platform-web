@@ -893,10 +893,12 @@ export function InterviewsScreen({
             className="interviews-add"
             type="button"
             disabled={uploading}
-            onClick={() => fileInput.current?.click()}
+            onClick={() => setAddOpen(true)}
           >
             <span>{uploading ? 'Uploading…' : '+ Add transcripts'}</span>
-            <span className="flow-muted">.docx .txt .vtt .srt · audio ≤5 GB · video ≤8 GB</span>
+            <span className="flow-muted">
+              .docx .txt .vtt .srt · conversation .xlsx/.csv · audio ≤5 GB · video ≤8 GB
+            </span>
           </Button>
         ) : null}
         {canEdit ? (
