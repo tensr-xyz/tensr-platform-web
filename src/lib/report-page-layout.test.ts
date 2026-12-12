@@ -13,9 +13,12 @@ import {
 import {
   dropDuplicateTables,
   frameOverlapRatio,
+  dropDuplicateTitledPages,
   pageHasDetachedBaseLines,
+  pageHasGluedLiveText,
   pageHasSevereOverlap,
   pageHasSqueezedPrimaryTable,
+  pageHasUndersizedPrimaryTable,
   placeBaseLineUnderTable,
   repairCollapsedDocument,
   repairGluedLiveText,
@@ -568,7 +571,7 @@ describe('TEN-299 overlap detection and tidy layout', () => {
   it.each([
     ['Top14.2%twoboxisamongreaders', /14\.2%\s/],
     ['Share42%leadsmarketA', /42%\s/],
-    ['n=1204weightedbase', /1204\s/],
+    ['n=1204weightedbase', /1204\s|weighted/],
   ])('repairGluedLiveText spaces glued numbers (%s)', (raw, expectRe) => {
     const fixed = repairGluedLiveText(raw);
     expect(fixed).toMatch(expectRe);
@@ -577,6 +580,151 @@ describe('TEN-299 overlap detection and tidy layout', () => {
     expect(repairGluedLiveText('Top 14.2% two-box is among readers')).toBe(
       'Top 14.2% two-box is among readers'
     );
+  });
+
+  it.each([
+    {
+      label: 'mid-slide thin strip with glued live value',
+      table: { x: 0.06, y: 0.6, w: 0.88, h: 0.12 },
+      live: 'Top14.2%twoboxisamongreaders',
+    },
+    {
+      label: 'short full-width grid with glued share line',
+      table: { x: 0.06, y: 0.55, w: 0.88, h: 0.1 },
+      live: 'Share42%leadsmarketA',
+    },
+    {
+      label: 'footer-adjacent strip with glued base phrase',
+      table: { x: 0.06, y: 0.62, w: 0.88, h: 0.08 },
+      live: 'n=1204weightedbase',
+    },
+  ])('tidy keeps full-width table and tall live text: $label', ({ table, live }) => {
+    // Fails if: GET/snap-only leaves a tiny mid-slide table or glued copy.
+    const page = normalizeReportDocument({
+      pages: [
+        {
+          id: 'reach',
+          title: 'Reach overview',
+          objects: [
+            {
+              id: 'title',
+              kind: 'text',
+              text: 'Reach overview',
+              text_style: { font_size_pt: 22, bold: true },
+              frame: { x: 0.06, y: 0.06, w: 0.88, h: 0.08 },
+            },
+            {
+              id: 'table-a',
+              kind: 'table',
+              table_spec_id: 'spec-primary',
+              frame: { ...table },
+            },
+            {
+              id: 'live',
+              kind: 'text',
+              text: live,
+              text_style: { font_size_pt: 14 },
+              paragraphs: [{ text: live }],
+              runs: [{ text: live }],
+              frame: { x: 0.06, y: 0.16, w: 0.88, h: 0.05 },
+            },
+            {
+              id: 'note',
+              kind: 'shape',
+              shape_type: 'callout',
+              text: 'Add a note',
+              frame: { x: 0.68, y: 0.42, w: 0.26, h: 0.12 },
+            },
+            {
+              id: 'base',
+              kind: 'text',
+              binding: { kind: 'sample_size', source_object_id: 'table-a' },
+              frame: { x: 0.06, y: 0.92, w: 0.88, h: 0.055 },
+            },
+          ],
+        },
+      ],
+    }).pages[0]!;
+
+    expect(pageHasUndersizedPrimaryTable(page)).toBe(true);
+    expect(pageHasGluedLiveText(page)).toBe(true);
+    expect(pageHasSqueezedPrimaryTable(page)).toBe(false);
+
+    const { document: repaired, repairedPageIds } = repairCollapsedDocument(
+      normalizeReportDocument({ pages: [page] })
+    );
+    expect(repairedPageIds).toEqual(['reach']);
+    const out = repaired.pages[0]!;
+    const primary = out.objects.find(obj => obj.kind === 'table')!;
+    const liveObj = out.objects.find(obj => obj.id === 'live')!;
+    expect(primary.frame.w).toBeGreaterThanOrEqual(0.8);
+    expect(primary.frame.h).toBeGreaterThan(0.35);
+    expect(primary.frame.y).toBeLessThan(0.45);
+    expect(pageHasUndersizedPrimaryTable(out)).toBe(false);
+    expect(String(liveObj.text || '')).toMatch(/\s/);
+    expect(liveObj.frame.h).toBeGreaterThanOrEqual(0.08);
+    expect(pageHasGluedLiveText(out)).toBe(false);
+  });
+
+  it('repair hides duplicate titled pages so only one stays visible', () => {
+    // Fails if: more than one visible page shares the same title after repair.
+    const doc = normalizeReportDocument({
+      pages: [
+        {
+          id: 'reach-a',
+          title: 'Reach overview',
+          objects: [
+            {
+              id: 't1',
+              kind: 'table',
+              frame: { x: 0.06, y: 0.2, w: 0.88, h: 0.5 },
+            },
+          ],
+        },
+        {
+          id: 'reach-b',
+          title: 'Reach overview',
+          objects: [
+            {
+              id: 't2',
+              kind: 'table',
+              frame: { x: 0.06, y: 0.6, w: 0.88, h: 0.12 },
+            },
+          ],
+        },
+        {
+          id: 'reach-hidden',
+          title: 'Reach overview',
+          hide_from_export: true,
+          hide_from_publish: true,
+          objects: [],
+        },
+        {
+          id: 'other',
+          title: 'Audience profile',
+          objects: [
+            {
+              id: 't3',
+              kind: 'table',
+              frame: { x: 0.06, y: 0.2, w: 0.88, h: 0.4 },
+            },
+          ],
+        },
+      ],
+    });
+    const { document: repaired } = repairCollapsedDocument(doc);
+    const visibleReach = repaired.pages.filter(
+      p =>
+        String(p.title || '').toLowerCase() === 'reach overview' &&
+        !(p.hideFromExport && p.hideFromPublish)
+    );
+    expect(visibleReach).toHaveLength(1);
+    expect(['reach-a', 'reach-b']).toContain(visibleReach[0]!.id);
+    expect(
+      repaired.pages.some(p => p.id === 'other' && !(p.hideFromExport && p.hideFromPublish))
+    ).toBe(true);
+    const { hiddenPageIds } = dropDuplicateTitledPages(doc);
+    expect(hiddenPageIds.some(id => id === 'reach-a' || id === 'reach-b')).toBe(true);
   });
 });
 

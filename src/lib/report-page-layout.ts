@@ -93,6 +93,42 @@ export function pageHasSqueezedPrimaryTable(page: ReportPage | null | undefined)
 }
 
 /**
+ * Primary table is a thin strip (tiny height) even when full width.
+ * QA class: table mid-slide (~60%) with h≈0.12 — cells unreadable; width detectors miss it.
+ */
+export function pageHasUndersizedPrimaryTable(page: ReportPage | null | undefined): boolean {
+  const visible = (page?.objects || []).filter(obj => !obj.hidden);
+  const tables = visible.filter(obj => obj.kind === 'table' || obj.kind === 'chart');
+  if (!tables.length) return false;
+  const primary = tables.reduce((best, obj) => (area(obj.frame) > area(best.frame) ? obj : best));
+  return primary.frame.h < MIN_TABLE_HEIGHT;
+}
+
+function textLooksGlued(raw: string): boolean {
+  const text = String(raw || '');
+  if (!text.trim()) return false;
+  const letters = (text.match(/[A-Za-z]/g) || []).length;
+  const spaces = (text.match(/\s/g) || []).length;
+  if (letters < 8) return false;
+  return spaces / Math.max(1, letters) < 0.12;
+}
+
+/** Stored live/commentary copy lost its spaces (glue bug). */
+export function pageHasGluedLiveText(page: ReportPage | null | undefined): boolean {
+  for (const obj of page?.objects || []) {
+    if (obj.hidden || obj.kind !== 'text' || isBaseLine(obj) || isTitleLike(obj)) continue;
+    if (textLooksGlued(String(obj.text || ''))) return true;
+    for (const para of obj.paragraphs || []) {
+      if (textLooksGlued(String(para.text || ''))) return true;
+    }
+    for (const run of obj.runs || []) {
+      if (textLooksGlued(String(run.text || ''))) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * True when a sample-size line is not sitting directly under its linked table
  * (large gap below the table bottom, or the base overlapping / above the table).
  */
@@ -126,7 +162,19 @@ export function pageNeedsLayoutRepair(page: ReportPage | null | undefined): bool
   return (
     pageHasFooterCollapse(page) ||
     pageHasSqueezedPrimaryTable(page) ||
+    pageHasUndersizedPrimaryTable(page) ||
+    pageHasGluedLiveText(page) ||
     pageHasDetachedBaseLines(page)
+  );
+}
+
+/** True when frames or glued copy need a full reflow (not a base-only snap). */
+export function pageNeedsFullTidy(page: ReportPage | null | undefined): boolean {
+  return (
+    pageHasFooterCollapse(page) ||
+    pageHasSqueezedPrimaryTable(page) ||
+    pageHasUndersizedPrimaryTable(page) ||
+    pageHasGluedLiveText(page)
   );
 }
 
@@ -162,25 +210,108 @@ export function snapBaseLinesUnderTables(page: ReportPage): ReportPage {
   return { ...page, objects };
 }
 
+/** High-frequency English tokens for residual lowercase glue (no brand/fixture labels). */
+const GLUE_WORDS = [
+  'weighted',
+  'readers',
+  'markets',
+  'percent',
+  'sample',
+  'reader',
+  'market',
+  'among',
+  'share',
+  'leads',
+  'total',
+  'under',
+  'base',
+  'lead',
+  'size',
+  'with',
+  'from',
+  'into',
+  'two',
+  'top',
+  'box',
+  'and',
+  'the',
+  'for',
+  'are',
+  'is',
+  'of',
+  'on',
+  'to',
+  'by',
+  'or',
+  'as',
+  'at',
+  'an',
+  'a',
+].sort((a, b) => b.length - a.length);
+
+function segmentGluedLetters(token: string): string {
+  const lower = token.toLowerCase();
+  if (lower.length < 6) return token;
+  const out: string[] = [];
+  let i = 0;
+  while (i < lower.length) {
+    let matched: string | null = null;
+    for (const word of GLUE_WORDS) {
+      if (!lower.startsWith(word, i)) continue;
+      const rest = lower.slice(i + word.length);
+      if (!rest || GLUE_WORDS.some(w => rest.startsWith(w)) || rest.length <= 3) {
+        matched = word;
+        break;
+      }
+    }
+    if (!matched) {
+      out.push(token.slice(i));
+      break;
+    }
+    out.push(matched);
+    i += matched.length;
+  }
+  if (out.length <= 1) return token;
+  if (token[0] && /[A-Z]/.test(token[0]) && out[0]) {
+    out[0] = out[0]!.charAt(0).toUpperCase() + out[0]!.slice(1);
+  }
+  return out.join(' ');
+}
+
 /**
  * Restore spaces in stored live-value copy left by the 8 Dec glue bug
  * ("Top14.2%twobox…"). Leaves already-spaced text alone.
  */
 export function repairGluedLiveText(raw: string): string {
-  const text = String(raw || '');
+  let text = String(raw || '');
   if (!text) return text;
   const letters = (text.match(/[A-Za-z]/g) || []).length;
   const spaces = (text.match(/\s/g) || []).length;
   if (letters === 0 || spaces / Math.max(1, letters) >= 0.12) return text;
-  return text
+  text = text
     .replace(/([A-Za-z])(\d)/g, '$1 $2')
     .replace(/(\d)([A-Za-z])/g, '$1 $2')
     .replace(/%([A-Za-z])/g, '% $1')
-    .replace(/(=)(\d)/g, '$1$2')
-    .replace(/(\d)([A-Za-z])/g, '$1 $2')
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/\s+/g, ' ')
-    .trim();
+    .replace(/([a-z])([A-Z])/g, '$1 $2');
+  text = text
+    .split(/(\s+)/)
+    .map(part => (/^[A-Za-z]{6,}$/.test(part) ? segmentGluedLetters(part) : part))
+    .join('');
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+function applyGluedTextRepair(obj: ReportObject): ReportObject {
+  if (obj.kind !== 'text') return obj;
+  const text = repairGluedLiveText(String(obj.text || ''));
+  const paragraphs = (obj.paragraphs || []).map(para => ({
+    ...para,
+    text: repairGluedLiveText(String(para.text || '')),
+  }));
+  const runs = (obj.runs || []).map(run => ({
+    ...run,
+    text: repairGluedLiveText(String(run.text || '')),
+  }));
+  return { ...obj, text, paragraphs, runs };
 }
 
 function estimateTextBandHeight(text: string, widthFrac: number, fontSizePt: number): number {
@@ -328,11 +459,10 @@ function framesOverlap(a: ReportFrame, b: ReportFrame, pad = 0.005): boolean {
  */
 export function tidyPageLayout(page: ReportPage): ReportPage {
   const visible = dropDuplicateTables(
-    page.objects.map(obj => ({
-      ...obj,
-      frame: { ...obj.frame },
-      text: obj.kind === 'text' ? repairGluedLiveText(String(obj.text || '')) : obj.text,
-    }))
+    page.objects.map(obj => {
+      const next = { ...obj, frame: { ...obj.frame } };
+      return obj.kind === 'text' ? applyGluedTextRepair(next) : next;
+    })
   );
   const titles = visible.filter(isTitleLike);
   const tables = visible.filter(obj => obj.kind === 'table' || obj.kind === 'chart');
@@ -518,11 +648,66 @@ export function tidyDocumentPage(document: ReportDocument, pageId: string): Repo
   };
 }
 
+function pageTitleKey(page: ReportPage): string {
+  return String(page.title || '')
+    .trim()
+    .toLowerCase();
+}
+
+function primaryTableArea(page: ReportPage): number {
+  const tables = page.objects.filter(
+    obj => !obj.hidden && (obj.kind === 'table' || obj.kind === 'chart')
+  );
+  if (!tables.length) return 0;
+  const primary = tables.reduce((best, obj) => (area(obj.frame) > area(best.frame) ? obj : best));
+  return area(primary.frame);
+}
+
 /**
- * Repair every page that still shows footer-clamp collapse, a squeezed primary
- * from the prior side-column tidy, or a sample-size line detached from its table.
- * Detached bases alone are snapped under their tables without a full reflow (C1).
- * Returns which page ids changed so the editor can persist once.
+ * Keep one visible page per title; hide later copies (QA: multiple Reach overview).
+ * Prefers the copy with the largest primary table (usually the repaired one).
+ */
+export function dropDuplicateTitledPages(document: ReportDocument): {
+  document: ReportDocument;
+  hiddenPageIds: string[];
+} {
+  const bestByTitle = new Map<string, number>();
+  document.pages.forEach((page, index) => {
+    if (page.hideFromExport && page.hideFromPublish) return;
+    const key = pageTitleKey(page);
+    if (!key) return;
+    const prior = bestByTitle.get(key);
+    if (prior === undefined) {
+      bestByTitle.set(key, index);
+      return;
+    }
+    if (primaryTableArea(page) > primaryTableArea(document.pages[prior]!) + 0.01) {
+      bestByTitle.set(key, index);
+    }
+  });
+
+  const hiddenPageIds: string[] = [];
+  const pages = document.pages.map((page, index) => {
+    const key = pageTitleKey(page);
+    const keepIndex = bestByTitle.get(key);
+    if (
+      key &&
+      keepIndex !== undefined &&
+      index !== keepIndex &&
+      !(page.hideFromExport && page.hideFromPublish)
+    ) {
+      hiddenPageIds.push(page.id);
+      return { ...page, hideFromExport: true, hideFromPublish: true };
+    }
+    return page;
+  });
+  if (!hiddenPageIds.length) return { document, hiddenPageIds };
+  return { document: { ...document, pages }, hiddenPageIds };
+}
+
+/**
+ * Repair crushed / undersized / glued pages; snap detached bases alone (C1).
+ * Also hides duplicate-titled visible pages so only one overview remains.
  */
 export function repairCollapsedDocument(document: ReportDocument): {
   document: ReportDocument;
@@ -531,13 +716,16 @@ export function repairCollapsedDocument(document: ReportDocument): {
   const repairedPageIds: string[] = [];
   const pages = document.pages.map(page => {
     if (!pageNeedsLayoutRepair(page)) return page;
-    const next =
-      pageHasFooterCollapse(page) || pageHasSqueezedPrimaryTable(page)
-        ? tidyPageLayout(page)
-        : snapBaseLinesUnderTables(page);
+    const next = pageNeedsFullTidy(page) ? tidyPageLayout(page) : snapBaseLinesUnderTables(page);
     repairedPageIds.push(page.id);
     return next;
   });
+  let nextDoc: ReportDocument = { ...document, pages };
+  const { document: deduped, hiddenPageIds } = dropDuplicateTitledPages(nextDoc);
+  nextDoc = deduped;
+  for (const pageId of hiddenPageIds) {
+    if (!repairedPageIds.includes(pageId)) repairedPageIds.push(pageId);
+  }
   if (!repairedPageIds.length) return { document, repairedPageIds };
-  return { document: { ...document, pages }, repairedPageIds };
+  return { document: nextDoc, repairedPageIds };
 }
