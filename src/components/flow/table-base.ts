@@ -1,7 +1,13 @@
 /** Shared table base copy so the pane and the agent read the same book fields. */
 
+import {
+  normalizeTableBasePopulation,
+  type TableBasePopulation,
+} from '@/lib/table-base-population';
+
 export type TableBaseBook = {
   base_label?: string | null;
+  base_population?: string | null;
   answered_n?: number | null;
   respondent_n?: number | null;
   weight?: {
@@ -54,6 +60,40 @@ export function footFromBaseLabel(label: string): string {
   return '';
 }
 
+/** Who-phrase for the chosen population (answered / asked / all respondents). */
+export function basePopulationWho(raw: unknown): string {
+  const mode: TableBasePopulation = normalizeTableBasePopulation(raw);
+  if (mode === 'all') return 'all respondents';
+  return mode;
+}
+
+/**
+ * Short "Base: asked 500 of 800" clause for the table footnote.
+ * Follows base_population (and the engine base_label's who-word) — never hardcodes
+ * "answered" when the Base menu chose Asked or All (TEN-290 / TEN-163 C7).
+ */
+export function bannerBaseClause(book: TableBaseBook | null | undefined): string {
+  if (!book) return '';
+  const mode = normalizeTableBasePopulation(book.base_population);
+  const phrase = basePopulationWho(mode);
+  const nRaw =
+    book.weight?.unweighted_n != null
+      ? Number(book.weight.unweighted_n)
+      : book.answered_n != null
+        ? Number(book.answered_n)
+        : null;
+  if (nRaw == null || !Number.isFinite(nRaw)) return '';
+  const n = formatBase(nRaw);
+  const total =
+    book.respondent_n != null && Number.isFinite(Number(book.respondent_n))
+      ? formatBase(Number(book.respondent_n))
+      : null;
+  if (mode === 'all') {
+    return total ? `Base: ${phrase} ${n} of ${total}` : `Base: ${phrase} (${n})`;
+  }
+  return total ? `Base: ${phrase} ${n} of ${total}` : `Base: ${phrase} ${n}`;
+}
+
 /** Title line and footer from the book the engine already computed. */
 export function tableBaseCopy(book: TableBaseBook | null | undefined): {
   line: string;
@@ -78,9 +118,10 @@ export function tableBaseCopy(book: TableBaseBook | null | undefined): {
     }
     return { line, foot: label };
   }
-  if (book.answered_n != null && book.respondent_n != null) {
+  const clause = bannerBaseClause(book);
+  if (clause && book.respondent_n != null) {
     return {
-      line: `Base: answered ${String(book.answered_n)} of ${String(book.respondent_n)}`,
+      line: clause,
       foot: `${formatBase(Number(book.respondent_n))} respondents`,
     };
   }
