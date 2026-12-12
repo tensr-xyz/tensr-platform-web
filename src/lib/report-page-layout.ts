@@ -23,9 +23,14 @@ export const SQUEEZED_TABLE_MAX_W = 0.65;
 export const SIDE_NOTE_MIN_X = 0.64;
 /**
  * Max gap between a table's bottom and its sample-size line before the base is
- * treated as detached (QA: table ~63%, sample size ~92%).
+ * treated as detached (QA: table ~63%, sample size ~92%). Inclusive so a gap of
+ * exactly 0.04 on float-rounded frames still snaps.
  */
-export const BASE_ATTACH_MAX_GAP = 0.04;
+export const BASE_ATTACH_MAX_GAP = 0.03;
+/** Mid-slide primaries need more height than the absolute shrink floor. */
+export const READABLE_TABLE_HEIGHT = 0.35;
+export const MIDSLIDE_TABLE_Y = 0.45;
+export const FOOTER_BASE_Y = 0.85;
 
 function area(frame: ReportFrame): number {
   return Math.max(0, frame.w) * Math.max(0, frame.h);
@@ -95,13 +100,16 @@ export function pageHasSqueezedPrimaryTable(page: ReportPage | null | undefined)
 /**
  * Primary table is a thin strip (tiny height) even when full width.
  * QA class: table mid-slide (~60%) with h≈0.12 — cells unreadable; width detectors miss it.
+ * Also catches prior tidies that left h just above the absolute floor mid-slide.
  */
 export function pageHasUndersizedPrimaryTable(page: ReportPage | null | undefined): boolean {
   const visible = (page?.objects || []).filter(obj => !obj.hidden);
   const tables = visible.filter(obj => obj.kind === 'table' || obj.kind === 'chart');
   if (!tables.length) return false;
   const primary = tables.reduce((best, obj) => (area(obj.frame) > area(best.frame) ? obj : best));
-  return primary.frame.h < MIN_TABLE_HEIGHT;
+  if (primary.frame.h < MIN_TABLE_HEIGHT) return true;
+  if (primary.frame.y >= MIDSLIDE_TABLE_Y && primary.frame.h < READABLE_TABLE_HEIGHT) return true;
+  return false;
 }
 
 function textLooksGlued(raw: string): boolean {
@@ -138,7 +146,9 @@ export function baseLineDetachedFromTable(base: ReportObject, table: ReportObjec
   const gap = base.frame.y - tableBottom;
   // Expected: base starts just below the table (gap ≈ BASE_LINE_GAP).
   if (gap < -0.005) return true;
-  if (gap > BASE_ATTACH_MAX_GAP) return true;
+  if (gap >= BASE_ATTACH_MAX_GAP) return true;
+  // Footer-strip base while the table ends clearly above it (QA: 92% vs ~63%).
+  if (base.frame.y >= FOOTER_BASE_Y && tableBottom < base.frame.y - 0.02) return true;
   return false;
 }
 
@@ -381,12 +391,19 @@ function tableSourceKey(obj: ReportObject): string {
 
 function isTitleLike(obj: ReportObject): boolean {
   if (obj.kind !== 'text' || obj.hidden || obj.binding) return false;
-  // Titles are bold. Plain 18pt body must stay as commentary so its frame can grow.
-  return Boolean(obj.textStyle?.bold);
+  // Titles are bold and sit in the top band. Bold mid-page live headlines are commentary.
+  if (!obj.textStyle?.bold) return false;
+  return obj.frame.y < 0.15;
 }
 
 function isBaseLine(obj: ReportObject): boolean {
-  return obj.binding?.kind === 'sample_size';
+  if (obj.binding?.kind === 'sample_size') return true;
+  // Legacy / author-placed labels without a binding still sit under tables.
+  if (obj.kind !== 'text') return false;
+  const text = String(obj.text || '')
+    .trim()
+    .toLowerCase();
+  return text.startsWith('sample size') || text.startsWith('base:');
 }
 
 /**
@@ -663,9 +680,25 @@ function primaryTableArea(page: ReportPage): number {
   return area(primary.frame);
 }
 
+function pageKeepScore(page: ReportPage): [number, number] {
+  const objects = page.objects.filter(obj => !obj.hidden);
+  let richness = objects.length;
+  for (const obj of objects) {
+    if (isBaseLine(obj)) richness += 3;
+    else if (obj.kind === 'text' && !isTitleLike(obj)) richness += 2;
+    else if (obj.kind === 'shape') richness += 1.5;
+  }
+  return [richness, primaryTableArea(page)];
+}
+
+function keepScoreBeats(a: [number, number], b: [number, number]): boolean {
+  if (a[0] !== b[0]) return a[0] > b[0];
+  return a[1] > b[1];
+}
+
 /**
  * Keep one visible page per title; hide later copies (QA: multiple Reach overview).
- * Prefers the copy with the largest primary table (usually the repaired one).
+ * Prefers the richer page (live text / base / notes), then the largest primary table.
  */
 export function dropDuplicateTitledPages(document: ReportDocument): {
   document: ReportDocument;
@@ -681,7 +714,7 @@ export function dropDuplicateTitledPages(document: ReportDocument): {
       bestByTitle.set(key, index);
       return;
     }
-    if (primaryTableArea(page) > primaryTableArea(document.pages[prior]!) + 0.01) {
+    if (keepScoreBeats(pageKeepScore(page), pageKeepScore(document.pages[prior]!))) {
       bestByTitle.set(key, index);
     }
   });
@@ -707,25 +740,21 @@ export function dropDuplicateTitledPages(document: ReportDocument): {
 
 /**
  * Repair crushed / undersized / glued pages; snap detached bases alone (C1).
- * Also hides duplicate-titled visible pages so only one overview remains.
+ * Hides duplicate-titled pages before tidy so a sparse twin cannot win on area.
  */
 export function repairCollapsedDocument(document: ReportDocument): {
   document: ReportDocument;
   repairedPageIds: string[];
 } {
-  const repairedPageIds: string[] = [];
-  const pages = document.pages.map(page => {
+  const { document: deduped, hiddenPageIds } = dropDuplicateTitledPages(document);
+  const repairedPageIds: string[] = [...hiddenPageIds];
+  const pages = deduped.pages.map(page => {
+    if (page.hideFromExport && page.hideFromPublish) return page;
     if (!pageNeedsLayoutRepair(page)) return page;
     const next = pageNeedsFullTidy(page) ? tidyPageLayout(page) : snapBaseLinesUnderTables(page);
-    repairedPageIds.push(page.id);
+    if (!repairedPageIds.includes(page.id)) repairedPageIds.push(page.id);
     return next;
   });
-  let nextDoc: ReportDocument = { ...document, pages };
-  const { document: deduped, hiddenPageIds } = dropDuplicateTitledPages(nextDoc);
-  nextDoc = deduped;
-  for (const pageId of hiddenPageIds) {
-    if (!repairedPageIds.includes(pageId)) repairedPageIds.push(pageId);
-  }
   if (!repairedPageIds.length) return { document, repairedPageIds };
-  return { document: nextDoc, repairedPageIds };
+  return { document: { ...deduped, pages }, repairedPageIds };
 }

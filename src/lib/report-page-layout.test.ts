@@ -916,4 +916,127 @@ describe('TEN-299 C1 detached base lines snap under their tables', () => {
     expect(twice.objects.map(obj => obj.frame)).toEqual(once.objects.map(obj => obj.frame));
     expect(pageHasDetachedBaseLines(twice)).toBe(false);
   });
+
+  it.each([
+    { text: 'Sample size', label: 'plain sample size' },
+    { text: 'Sample size · weighted n=1,204', label: 'sample size with n' },
+    { text: 'Base: all respondents', label: 'base colon' },
+  ])('unbound $label snaps under its table', ({ text }) => {
+    // Fails if: Sample size without binding.kind is invisible to snap (QA 12 Dec).
+    const page = normalizeReportDocument({
+      pages: [
+        {
+          id: 'reach',
+          objects: [
+            {
+              id: 'table-a',
+              kind: 'table',
+              frame: { x: 0.06, y: 0.63, w: 0.88, h: 0.22 },
+            },
+            {
+              id: 'base',
+              kind: 'text',
+              text,
+              frame: { x: 0.06, y: 0.92, w: 0.88, h: 0.055 },
+            },
+          ],
+        },
+      ],
+    }).pages[0]!;
+    expect(pageHasDetachedBaseLines(page)).toBe(true);
+    const out = snapBaseLinesUnderTables(page);
+    const table = out.objects.find(obj => obj.kind === 'table')!;
+    const base = out.objects.find(obj => obj.id === 'base')!;
+    expect(base.frame.y).toBeGreaterThanOrEqual(table.frame.y + table.frame.h - 0.001);
+    expect(pageHasDetachedBaseLines(out)).toBe(false);
+  });
+});
+
+describe('TEN-299 C2 mid-slide short primary + bold glued live text', () => {
+  it.each([
+    {
+      label: 'qa page-2 mid-slide',
+      table: { x: 0.06, y: 0.63, w: 0.88, h: 0.22 },
+      live: 'Top14.2%twoboxisamongreaders',
+    },
+    {
+      label: 'just above old min height',
+      table: { x: 0.06, y: 0.6, w: 0.88, h: 0.25 },
+      live: 'Share38%leadsmarketB',
+    },
+    {
+      label: 'short banner primary',
+      table: { x: 0.06, y: 0.55, w: 0.88, h: 0.3 },
+      live: 'n=991weightedbaseamongreaders',
+    },
+  ])('repair reflows $label on full tidy', ({ table, live }) => {
+    // Fails if: h≥0.2 mid-slide + bold glued headline skip tidy (QA 12 Dec 23:10).
+    const page = normalizeReportDocument({
+      pages: [
+        {
+          id: 'reach',
+          title: 'Reach overview',
+          objects: [
+            {
+              id: 'title',
+              kind: 'text',
+              text: 'Reach overview',
+              text_style: { font_size_pt: 22, bold: true },
+              frame: { x: 0.06, y: 0.06, w: 0.88, h: 0.08 },
+            },
+            {
+              id: 'live',
+              kind: 'text',
+              text: live,
+              text_style: { font_size_pt: 18, bold: true },
+              paragraphs: [{ text: live }],
+              runs: [{ text: live }],
+              frame: { x: 0.06, y: 0.16, w: 0.88, h: 0.05 },
+            },
+            {
+              id: 'table-a',
+              kind: 'table',
+              table_spec_id: 'spec-primary',
+              frame: { ...table },
+            },
+            {
+              id: 'note',
+              kind: 'shape',
+              shape_type: 'callout',
+              text: 'Add a note',
+              frame: { x: 0.68, y: 0.4, w: 0.26, h: 0.12 },
+            },
+            {
+              id: 'base',
+              kind: 'text',
+              text: 'Sample size',
+              frame: { x: 0.06, y: 0.92, w: 0.88, h: 0.055 },
+            },
+          ],
+        },
+      ],
+    }).pages[0]!;
+
+    expect(pageHasUndersizedPrimaryTable(page)).toBe(true);
+    expect(pageHasGluedLiveText(page)).toBe(true);
+    expect(pageHasDetachedBaseLines(page)).toBe(true);
+
+    const { document: repaired, repairedPageIds } = repairCollapsedDocument(
+      normalizeReportDocument({ pages: [page] })
+    );
+    expect(repairedPageIds).toContain('reach');
+    const out = repaired.pages[0]!;
+    const primary = out.objects.find(obj => obj.kind === 'table')!;
+    const liveObj = out.objects.find(obj => obj.id === 'live')!;
+    const base = out.objects.find(obj => obj.id === 'base')!;
+    expect(primary.frame.w).toBeGreaterThanOrEqual(0.8);
+    expect(primary.frame.h).toBeGreaterThan(0.35);
+    expect(primary.frame.y).toBeLessThan(0.45);
+    expect(String(liveObj.text || '')).toMatch(/\s/);
+    expect(liveObj.frame.h).toBeGreaterThanOrEqual(0.08);
+    expect(base.frame.y).toBeGreaterThanOrEqual(primary.frame.y + primary.frame.h - 0.001);
+    expect(pageHasUndersizedPrimaryTable(out)).toBe(false);
+    expect(pageHasGluedLiveText(out)).toBe(false);
+    expect(pageHasDetachedBaseLines(out)).toBe(false);
+  });
 });
