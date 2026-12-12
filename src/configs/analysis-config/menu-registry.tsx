@@ -79,6 +79,8 @@ import {
   ConvertAlchemerChoiceDialog,
   VanWestendorpDialog,
 } from '@/components/templates/analysis/agency-dialogs';
+import { InterestingTablesDialog } from '@/components/flow/interesting-tables-dialog';
+import { SummaryTablesMenuDialog } from '@/components/flow/summary-tables-menu-dialog';
 import {
   ClassifierScoreAnswersMenuDialog,
   SentimentScoreAnswersMenuDialog,
@@ -166,6 +168,8 @@ const DIALOG_MENU: Record<string, AnalysisComponent> = {
   'Calibrated purchase intent': CalibratedPurchaseIntentDialog,
   'Share of wallet': ShareOfWalletDialog,
   'Brand Funnel': FunnelDialog,
+  'Summary tables': SummaryTablesMenuDialog,
+  'Interesting tables': InterestingTablesDialog,
   // Legacy alias — production menu keeps a single MaxDiff entry.
   'MaxDiff (counting / MNL)': MaxDiffDialog,
   'Lag Cases': LagCasesDialog,

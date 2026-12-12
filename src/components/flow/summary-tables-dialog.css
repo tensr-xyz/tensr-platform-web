@@ -1,0 +1,28 @@
+.summary-tables-dialog {
+  max-width: 440px;
+}
+
+.summary-tables-copy {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--flow-muted, #6a6b66);
+}
+
+.summary-tables-error {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--flow-warn, #a15c12);
+}
+
+.summary-tables-note {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--flow-ink, #1b1c1a);
+}
+
+.summary-tables-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

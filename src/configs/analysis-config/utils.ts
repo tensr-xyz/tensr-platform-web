@@ -140,6 +140,9 @@ function paletteSearchBlob(menuName: string): string | undefined {
     'Save as recipe': 'save recipe analysis history',
     Recipes: 'recipes run on this dataset export r script',
     'Merge Datasets': 'merge datasets stack append add cases add rows join',
+    'Summary tables': 'summary tables one way frequencies all questions missing',
+    'Interesting tables':
+      'interesting tables identify interesting crosstabs ranked significance',
     Sentiment: 'text analysis sentiment score answers positive neutral negative emotion',
     Classifier: 'text analysis classifier custom labels score answers emotion intent mentions',
     Map: 'text analysis advanced map co-occurrence word map linked words',

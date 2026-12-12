@@ -9,6 +9,7 @@ export const SURVEY_TECHNIQUE_OPS = [
   'van_westendorp',
   'gabor_granger',
   'funnel',
+  'interesting_tables',
   'maxdiff_count',
   'maxdiff_mnl',
   'maxdiff_hb',
