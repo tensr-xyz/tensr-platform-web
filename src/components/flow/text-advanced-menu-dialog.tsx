@@ -2,7 +2,9 @@
 
 import { useMemo, useState, type ReactNode } from 'react';
 import { TextAdvancedDialog } from '@/components/flow/text-advanced-dialog';
+import { Button } from '@/components/ui/button';
 import { useWorkspaceDataset } from '@/hooks/use-workspace-dataset';
+import { openTextOptionsForScoring } from '@/lib/score-answers-open-ends';
 import type { TextAdvancedKind } from '@/lib/text-advanced';
 
 /** Search analyses → Text analysis · Advanced → opens the Advanced text dialog. */
@@ -13,25 +15,20 @@ export function TextAdvancedMenuDialog({
   children: ReactNode;
   initialKind?: TextAdvancedKind;
 }) {
-  const { datasetId, options } = useWorkspaceDataset();
+  const { datasetId, options, schema } = useWorkspaceDataset();
   const [open, setOpen] = useState(false);
   const columns = useMemo(
     () => options.map(column => ({ value: column.name, label: column.label || column.name })),
     [options]
   );
-  // Prefer non-numeric columns for answers (open ends); fall back to every column.
-  const textColumns = useMemo(() => {
-    const openEnds = options
-      .filter(column => !column.numeric)
-      .map(column => ({ value: column.name, label: column.label || column.name }));
-    return openEnds.length ? openEnds : columns;
-  }, [options, columns]);
+  // Open text only when schema is loaded — never Region / Gender / aware_* (TEN-169 C2/L14).
+  const textColumns = useMemo(() => openTextOptionsForScoring(options, schema), [options, schema]);
 
   return (
     <>
-      <button type="button" className="contents" onClick={() => setOpen(true)}>
+      <Button type="button" className="contents" onClick={() => setOpen(true)}>
         {children}
-      </button>
+      </Button>
       <TextAdvancedDialog
         datasetId={datasetId || undefined}
         open={open}

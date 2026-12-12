@@ -1,5 +1,6 @@
 'use client';
 
+import { Button } from '@/components/ui/button';
 import type { TextAdvancedKind } from '@/lib/text-advanced';
 import './text-advanced-result.css';
 
@@ -111,13 +112,13 @@ export function TextAdvancedResult({
             .join(' · ')}
         </p>
         {csv ? (
-          <button
+          <Button
             type="button"
             className="flow-btn text-adv-download"
             onClick={() => downloadCsv(csv, filename)}
           >
             Download CSV
-          </button>
+          </Button>
         ) : null}
       </div>
     );
