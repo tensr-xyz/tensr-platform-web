@@ -140,7 +140,10 @@ describe('choice questionnaire preview and qsf (TEN-167 C9/C10)', () => {
 
       await waitFor(() => expect(run).toHaveBeenCalled());
       expect(run.mock.calls[0][1]).toBe(op);
-      expect(screen.getByTestId('choice-questionnaire-preview')).toBeInTheDocument();
+      // run() resolving is not enough — wait for setPreview / setShowPreview to paint.
+      await waitFor(() =>
+        expect(screen.getByTestId('choice-questionnaire-preview')).toBeInTheDocument()
+      );
       expect(screen.getByText(/^Task 1( ·|$)/)).toBeInTheDocument();
       const previewRoot = screen.getByTestId('choice-questionnaire-preview');
       for (const text of expectText) {
