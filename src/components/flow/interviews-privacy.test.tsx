@@ -79,4 +79,41 @@ describe('TEN-302 C6 interviews privacy panel (I5)', () => {
     fireEvent.click(screen.getByLabelText('Pseudonyms in reports and exports'));
     expect(onToggle).toHaveBeenCalledWith('pseudonyms_in_reports_exports', false);
   });
+
+  it('shows empty copy only when the payload has no participants', () => {
+    // Fails if: Pseudonyms panel says empty copy while speakers are labelled —
+    // that bug is empty API payload; UI must still list rows when API returns them.
+    const { rerender } = render(
+      <InterviewsPrivacyPanel privacy={defaultPrivacyPayload()} onToggle={() => undefined} />
+    );
+    expect(screen.getByText('Pseudonyms appear after speakers are labelled.')).toBeInTheDocument();
+
+    rerender(
+      <InterviewsPrivacyPanel
+        privacy={{
+          ...defaultPrivacyPayload(),
+          participants: [
+            {
+              real_name: 'Host Name',
+              pseudonym: 'Interviewer',
+              display: 'Interviewer',
+              role: 'interviewer',
+            },
+            {
+              real_name: 'River Cole',
+              pseudonym: 'P07',
+              display: 'P07 · "River"',
+              role: 'participant',
+            },
+          ],
+        }}
+        onToggle={() => undefined}
+      />
+    );
+    expect(
+      screen.queryByText('Pseudonyms appear after speakers are labelled.')
+    ).not.toBeInTheDocument();
+    expect(screen.getByText('→ Interviewer')).toBeInTheDocument();
+    expect(screen.getByText('→ P07 · "River"')).toBeInTheDocument();
+  });
 });
