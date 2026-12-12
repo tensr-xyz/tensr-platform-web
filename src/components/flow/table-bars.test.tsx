@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { TableBars } from '@/components/flow/table-bars';
-import type { BannerChartSeries } from '@/lib/flow-survey';
+import { chartSeriesFromBook, type BannerChartSeries } from '@/lib/flow-survey';
 
 jest.mock('@/components/flow/table-chart-panel', () => ({
   TableChartPanel: () => <div data-testid="chart" />,
@@ -1490,6 +1490,70 @@ describe('TableBars density legend, pie block and map shade-by', () => {
     expect(axisBits.join(' ')).not.toMatch(/\bPercent\b/i);
     unmount();
   });
+
+  it.each([
+    {
+      name: 'decimal spend amounts',
+      amounts: [1.7, 2.56, 2.69, 2.93, 5.1, 8.2, 10.5, 12, 14.25, 18, 22.5, 30, 40],
+      columns: [
+        { id: 'north', name: 'North' },
+        { id: 'midlands', name: 'Midlands' },
+        { id: 'london', name: 'London' },
+      ],
+    },
+    {
+      name: 'currency ticks',
+      amounts: [4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52],
+      columns: [
+        { id: 'a', name: 'Group A' },
+        { id: 'b', name: 'Group B' },
+      ],
+      prefix: '£',
+    },
+    {
+      name: 'integer scores',
+      amounts: [10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32],
+      columns: [
+        { id: 'w1', name: 'Wave 1' },
+        { id: 'w2', name: 'Wave 2' },
+      ],
+    },
+  ])(
+    'Charts → Bar from a legacy exploded $name book plots the mean',
+    ({ amounts, columns, prefix }) => {
+      const book = {
+        banner_columns: columns.map(column => ({ id: column.id, label: column.name })),
+        rows: amounts.map((amount, index) => ({
+          id: `v${index}`,
+          label: `${prefix || ''}${amount}`,
+          kind: 'value',
+          cells: columns.map(column => ({
+            banner_id: column.id,
+            percent: 100 / amounts.length,
+            unweighted_n: 5,
+            column_unweighted_n: 100,
+          })),
+        })),
+      };
+      const series = chartSeriesFromBook(book);
+      expect(series).toHaveLength(1);
+      expect(series[0]?.valueKind).toBe('mean');
+      const want = amounts.reduce((a, b) => a + b, 0) / amounts.length;
+      expect(series[0]!.values.every(item => Math.abs(item.value - want) < 1e-6)).toBe(true);
+      expect(series[0]!.values.every(item => item.value !== 100)).toBe(true);
+
+      const { container, unmount } = render(<TableBars series={series} />);
+      pick('Bar');
+      expect(container.querySelector('[data-chart-kind]')).toBeTruthy();
+      const axisBits = Array.from(container.querySelectorAll('text')).map(
+        node => node.textContent || ''
+      );
+      expect(axisBits.join(' ')).not.toMatch(/\bPercent\b/i);
+      expect(screen.getByRole('button', { name: 'Pie' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Density' })).not.toBeDisabled();
+      unmount();
+    }
+  );
 
   it.each([
     {

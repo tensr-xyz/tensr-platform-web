@@ -2665,6 +2665,8 @@ export function TablesBuilder({
   const openGeneration = useRef(0);
   /** True once the user picks a rail row — skips the default first-table auto-open (TEN-253 C11 / L22). */
   const railUserPicked = useRef(false);
+  /** True while an open is in flight — keeps openSpecIdRef across stub clears (TEN-253 C11). */
+  const openingRef = useRef(false);
   const lastOptions = useRef('');
   const lastShape = useRef('');
   const fileIdsRef = useRef<string[]>([]);
@@ -2773,14 +2775,25 @@ export function TablesBuilder({
         tableRequest.current = nextGeneration(tableRequest.current);
         const token = nextGeneration(openGeneration.current);
         openGeneration.current = token;
-        openSpecIdRef.current = firstId;
+        // Session-storage open may claim the heading; default auto-open waits for remember (QA 11 Dec).
+        if (pendingOpen) openSpecIdRef.current = firstId;
+        openingRef.current = true;
         setOpening(true);
         const opened = await fetchTableBook(queryClient, datasetId, firstId).catch(() => null);
         if (!live) return;
         if (!generationIsCurrent(token, openGeneration.current)) return;
-        if (railUserPicked.current && !pendingOpen) return;
+        if (railUserPicked.current && !pendingOpen) {
+          if (generationIsCurrent(token, openGeneration.current)) {
+            openingRef.current = false;
+            setOpening(false);
+          }
+          return;
+        }
         if (opened && isUsableTableBook(opened)) remember(opened);
-        if (generationIsCurrent(token, openGeneration.current)) setOpening(false);
+        if (generationIsCurrent(token, openGeneration.current)) {
+          openingRef.current = false;
+          setOpening(false);
+        }
       }
     });
     void fetchDatasetMetadata<{
@@ -3335,7 +3348,8 @@ export function TablesBuilder({
     lastShape.current = shapeKey;
     if (shouldClearBookOnShapeChange(stub)) {
       setBook(null);
-      openSpecIdRef.current = '';
+      // Keep the target id while a rail open is in flight (TEN-253 C11 / L22).
+      if (!openingRef.current) openSpecIdRef.current = '';
       setDirty(false);
       return;
     }
@@ -3563,8 +3577,13 @@ export function TablesBuilder({
     }
     if (spec.stale) {
       railUserPicked.current = true;
+      openingRef.current = true;
+      openSpecIdRef.current = id;
       setOpening(true);
-      void rebuildSavedTable(id).finally(() => setOpening(false));
+      void rebuildSavedTable(id).finally(() => {
+        openingRef.current = false;
+        setOpening(false);
+      });
       return;
     }
     if (!datasetId) return;
@@ -3576,6 +3595,7 @@ export function TablesBuilder({
     openSpecIdRef.current = id;
     // Drop the previous book immediately so the header cannot keep saying T6 while T8 loads.
     loadingSaved.current = true;
+    openingRef.current = true;
     bookRef.current = null;
     setBook(null);
     setStub('');
@@ -3583,27 +3603,36 @@ export function TablesBuilder({
     setDirty(false);
     setOpening(true);
     setError('');
+    const finishOpen = () => {
+      if (!generationIsCurrent(token, openGeneration.current)) return;
+      openingRef.current = false;
+      setOpening(false);
+    };
+    const rebuildOpen = () => {
+      void rebuildSavedTable(id).finally(finishOpen);
+    };
     void fetchTableBook(queryClient, datasetId, id)
       .then(body => {
         if (!generationIsCurrent(token, openGeneration.current)) return;
         // Never adopt a pending/empty shell — that painted "no banner columns yet" (TEN-253 C11).
         if (!isUsableTableBook(body)) {
-          setError('Tensr could not open that saved table. Try again in a moment.');
+          // Thin/failed worker leaves an empty shell: rebuild once (same as fingerprint 409).
+          rebuildOpen();
           return;
         }
         remember(body);
+        finishOpen();
       })
       .catch(err => {
         if (!generationIsCurrent(token, openGeneration.current)) return;
-        if (isTableSourceChanged(err)) {
-          // Spec fingerprint drifted: rebuild on this file instead of asking the user.
-          void rebuildSavedTable(id);
+        const status = (err as Error & { status?: number })?.status;
+        if (isTableSourceChanged(err) || status === 202 || status === 500) {
+          // Fingerprint drift or thin/failed 202/500: rebuild on this file (TEN-253 C11).
+          rebuildOpen();
           return;
         }
         setError(err instanceof Error ? err.message : 'Could not open that table');
-      })
-      .finally(() => {
-        if (generationIsCurrent(token, openGeneration.current)) setOpening(false);
+        finishOpen();
       });
   }
   const focusSaved = openSpecIdRef.current

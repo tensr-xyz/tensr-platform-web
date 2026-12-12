@@ -14,6 +14,13 @@ export const OVERLAP_TIDY_THRESHOLD = 0.5;
 /** Objects crushed into the footer strip from the clamp bug (y≈0.88 / h≈0.12). */
 export const FOOTER_COLLAPSE_Y = 0.85;
 export const FOOTER_COLLAPSE_MAX_H = 0.15;
+/** Full content slot under the title (matches a fresh Add table). */
+export const FULL_TABLE_WIDTH = 0.88;
+export const CONTENT_X = 0.06;
+/** Prior tidy left the primary at ~0.58 with notes in a side column. */
+export const SQUEEZED_TABLE_MIN_W = 0.45;
+export const SQUEEZED_TABLE_MAX_W = 0.65;
+export const SIDE_NOTE_MIN_X = 0.64;
 
 function area(frame: ReportFrame): number {
   return Math.max(0, frame.w) * Math.max(0, frame.h);
@@ -57,6 +64,64 @@ export function pageHasFooterCollapse(page: ReportPage | null | undefined): bool
   const visible = (page?.objects || []).filter(obj => !obj.hidden);
   const crushed = visible.filter(obj => isFooterCrushed(obj.frame));
   return crushed.length >= 2 && pageHasSevereOverlap(page);
+}
+
+/**
+ * Prior tidy left a ~0.58-wide primary with notes in a side column. That keeps
+ * cells unreadably small; GET must re-tidy even when overlap is gone.
+ */
+export function pageHasSqueezedPrimaryTable(page: ReportPage | null | undefined): boolean {
+  const visible = (page?.objects || []).filter(obj => !obj.hidden);
+  const tables = visible.filter(obj => obj.kind === 'table' || obj.kind === 'chart');
+  if (!tables.length) return false;
+  const primary = tables.reduce((best, obj) => (area(obj.frame) > area(best.frame) ? obj : best));
+  const w = primary.frame.w;
+  if (w < SQUEEZED_TABLE_MIN_W || w > SQUEEZED_TABLE_MAX_W) return false;
+  return visible.some(
+    obj =>
+      obj.id !== primary.id &&
+      obj.kind !== 'table' &&
+      obj.kind !== 'chart' &&
+      !isBaseLine(obj) &&
+      obj.frame.x >= SIDE_NOTE_MIN_X
+  );
+}
+
+export function pageNeedsLayoutRepair(page: ReportPage | null | undefined): boolean {
+  return pageHasFooterCollapse(page) || pageHasSqueezedPrimaryTable(page);
+}
+
+/**
+ * Restore spaces in stored live-value copy left by the 8 Dec glue bug
+ * ("Top14.2%twobox…"). Leaves already-spaced text alone.
+ */
+export function repairGluedLiveText(raw: string): string {
+  const text = String(raw || '');
+  if (!text) return text;
+  const letters = (text.match(/[A-Za-z]/g) || []).length;
+  const spaces = (text.match(/\s/g) || []).length;
+  if (letters === 0 || spaces / Math.max(1, letters) >= 0.12) return text;
+  return text
+    .replace(/([A-Za-z])(\d)/g, '$1 $2')
+    .replace(/(\d)([A-Za-z])/g, '$1 $2')
+    .replace(/%([A-Za-z])/g, '% $1')
+    .replace(/(=)(\d)/g, '$1$2')
+    .replace(/(\d)([A-Za-z])/g, '$1 $2')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function estimateTextBandHeight(text: string, widthFrac: number, fontSizePt: number): number {
+  const cleaned = repairGluedLiveText(text);
+  const explicitLines = cleaned.split(/\n/).filter(Boolean);
+  const charsPerLine = Math.max(18, Math.floor(widthFrac * 95));
+  let lines = 0;
+  for (const line of explicitLines.length ? explicitLines : [cleaned]) {
+    lines += Math.max(1, Math.ceil(line.length / charsPerLine));
+  }
+  const lineH = Math.max(0.032, fontSizePt / 240);
+  return Math.min(0.22, Math.max(0.08, lines * lineH + 0.015));
 }
 
 /**
@@ -114,8 +179,8 @@ function tableSourceKey(obj: ReportObject): string {
 
 function isTitleLike(obj: ReportObject): boolean {
   if (obj.kind !== 'text' || obj.hidden || obj.binding) return false;
-  const size = Number(obj.textStyle?.fontSizePt) || 14;
-  return Boolean(obj.textStyle?.bold) || size >= 18;
+  // Titles are bold. Plain 18pt body must stay as commentary so its frame can grow.
+  return Boolean(obj.textStyle?.bold);
 }
 
 function isBaseLine(obj: ReportObject): boolean {
@@ -186,13 +251,17 @@ function framesOverlap(a: ReportFrame, b: ReportFrame, pad = 0.005): boolean {
 }
 
 /**
- * Re-flow a page: title at top, primary table full size, its base under it,
- * remaining text / notes in free space. Removes duplicate table copies.
+ * Re-flow a page: title at top, commentary/callout in a band under it, then a
+ * full-width primary table with its base underneath. Removes duplicate table copies.
  * After tidy, pageHasSevereOverlap must be false (L24).
  */
 export function tidyPageLayout(page: ReportPage): ReportPage {
   const visible = dropDuplicateTables(
-    page.objects.map(obj => ({ ...obj, frame: { ...obj.frame } }))
+    page.objects.map(obj => ({
+      ...obj,
+      frame: { ...obj.frame },
+      text: obj.kind === 'text' ? repairGluedLiveText(String(obj.text || '')) : obj.text,
+    }))
   );
   const titles = visible.filter(isTitleLike);
   const tables = visible.filter(obj => obj.kind === 'table' || obj.kind === 'chart');
@@ -203,38 +272,76 @@ export function tidyPageLayout(page: ReportPage): ReportPage {
 
   const objects: ReportObject[] = [];
   let cursorY = 0.06;
+  const handled = new Set<string>();
 
   for (const title of titles) {
     const h = Math.max(MIN_TEXT_HEIGHT, Math.min(0.12, title.frame.h || 0.1));
     objects.push({
       ...title,
-      frame: { x: 0.06, y: cursorY, w: Math.min(0.88, title.frame.w || 0.88), h },
+      frame: {
+        x: CONTENT_X,
+        y: cursorY,
+        w: Math.min(FULL_TABLE_WIDTH, title.frame.w || FULL_TABLE_WIDTH),
+        h,
+      },
     });
+    handled.add(title.id);
     cursorY += h + 0.02;
   }
 
+  // Commentary band above the table: live text left, callout on the right of the band.
+  // Keeps the primary full width (QA: ~0.58 side-column squeeze made cells ~3px).
+  const liveNotes = notes.filter(obj => obj.kind === 'text').slice(0, 2);
+  const callouts = notes.filter(obj => obj.kind !== 'text').slice(0, 2);
+  const hasCallout = callouts.length > 0;
+  const liveWidth = hasCallout ? 0.58 : FULL_TABLE_WIDTH;
+
+  if (liveNotes.length || callouts.length) {
+    let bandH = 0.08;
+    for (const live of liveNotes) {
+      const fontPt = Number(live.textStyle?.fontSizePt) || 14;
+      bandH = Math.max(bandH, estimateTextBandHeight(String(live.text || ''), liveWidth, fontPt));
+    }
+    for (const callout of callouts) {
+      bandH = Math.max(bandH, Math.min(0.16, Math.max(0.08, callout.frame.h || 0.1)));
+    }
+    const bandTop = cursorY;
+    let liveX = CONTENT_X;
+    for (const live of liveNotes) {
+      handled.add(live.id);
+      objects.push({
+        ...live,
+        frame: { x: liveX, y: bandTop, w: liveWidth, h: bandH },
+      });
+      liveX += liveWidth + 0.02;
+    }
+    let calloutY = bandTop;
+    for (const callout of callouts) {
+      handled.add(callout.id);
+      const h = Math.min(bandH, Math.max(0.08, callout.frame.h || 0.1));
+      objects.push({
+        ...callout,
+        frame: { x: 0.68, y: calloutY, w: 0.26, h },
+      });
+      calloutY += h + 0.01;
+    }
+    for (const note of notes) handled.add(note.id);
+    cursorY = bandTop + bandH + 0.02;
+  }
+
   const primary = tables[0];
-  // Side column whenever notes exist: stacking them under a full-height table is what
-  // clamped the callout onto the base line (QA 11 Dec).
-  const sideNotes = notes.slice(0, 3);
-  const hasSide = sideNotes.length > 0;
-  const tableX = 0.06;
-  const tableW = hasSide ? 0.58 : 0.88;
   const roomForBase = BASE_LINE_HEIGHT + BASE_LINE_GAP + 0.02;
   const tableTop = cursorY;
-  // Leave a readable primary table; side notes free us from reserving a bottom band.
   const tableH = Math.max(
     MIN_TABLE_HEIGHT,
     Math.min(0.62, PAGE_BOTTOM - tableTop - roomForBase - 0.02)
   );
 
-  const handled = new Set<string>();
-
   if (primary) {
     const placed = placeBaseLineUnderTable({
-      x: tableX,
+      x: CONTENT_X,
       y: tableTop,
-      w: tableW,
+      w: FULL_TABLE_WIDTH,
       h: tableH,
     });
     objects.push({ ...primary, frame: placed.tableFrame });
@@ -245,7 +352,6 @@ export function tidyPageLayout(page: ReportPage): ReportPage {
       objects.push({ ...linkedBase, frame: placed.baseFrame });
       handled.add(linkedBase.id);
     }
-    // Extra auto bases for dropped duplicate tables are discarded with the copy.
     for (const base of bases) handled.add(base.id);
     cursorY = placed.baseFrame.y + placed.baseFrame.h + 0.02;
 
@@ -256,7 +362,7 @@ export function tidyPageLayout(page: ReportPage): ReportPage {
       if (cursorY + h > PAGE_BOTTOM - 0.02) continue;
       objects.push({
         ...extra,
-        frame: { x: 0.06, y: cursorY, w: 0.88, h },
+        frame: { x: CONTENT_X, y: cursorY, w: FULL_TABLE_WIDTH, h },
       });
       cursorY += h + 0.02;
     }
@@ -265,44 +371,16 @@ export function tidyPageLayout(page: ReportPage): ReportPage {
       handled.add(base.id);
       objects.push({
         ...base,
-        frame: { x: 0.06, y: Math.min(0.9, cursorY), w: 0.88, h: BASE_LINE_HEIGHT },
+        frame: {
+          x: CONTENT_X,
+          y: Math.min(0.9, cursorY),
+          w: FULL_TABLE_WIDTH,
+          h: BASE_LINE_HEIGHT,
+        },
       });
       cursorY += BASE_LINE_HEIGHT + 0.02;
     }
   }
-
-  if (hasSide) {
-    let noteY = tableTop;
-    for (const note of sideNotes) {
-      handled.add(note.id);
-      const h = Math.max(MIN_TEXT_HEIGHT, Math.min(0.2, note.frame.h || 0.12));
-      // Keep notes in the side column and above the page bottom — never onto the base.
-      const maxY = PAGE_BOTTOM - h;
-      if (noteY > maxY) noteY = Math.max(tableTop, maxY);
-      objects.push({
-        ...note,
-        frame: { x: 0.68, y: noteY, w: 0.26, h },
-      });
-      noteY += h + 0.02;
-    }
-    for (const note of notes) handled.add(note.id);
-  } else {
-    for (const note of notes) {
-      handled.add(note.id);
-      const h = Math.max(MIN_TEXT_HEIGHT, Math.min(0.14, note.frame.h || 0.1));
-      if (cursorY + h > PAGE_BOTTOM) {
-        // Skip rather than clamp onto the base strip — overflow is better than overlap.
-        continue;
-      }
-      objects.push({
-        ...note,
-        frame: { x: 0.06, y: cursorY, w: Math.min(0.88, note.frame.w || 0.88), h },
-      });
-      cursorY += h + 0.02;
-    }
-  }
-
-  for (const title of titles) handled.add(title.id);
 
   // Preserve leftover images / shapes that were not part of the tidy groups — but only
   // when they do not land on top of a placed object (collapse leftovers stay dropped).
@@ -367,8 +445,9 @@ export function tidyDocumentPage(document: ReportDocument, pageId: string): Repo
 }
 
 /**
- * Repair every page that still shows the footer-clamp collapse. Returns which page
- * ids changed so the editor can persist once (C2: stored page, not only the banner).
+ * Repair every page that still shows footer-clamp collapse or a squeezed primary
+ * from the prior side-column tidy. Returns which page ids changed so the editor
+ * can persist once (C2: stored page, not only the banner).
  */
 export function repairCollapsedDocument(document: ReportDocument): {
   document: ReportDocument;
@@ -376,13 +455,8 @@ export function repairCollapsedDocument(document: ReportDocument): {
 } {
   const repairedPageIds: string[] = [];
   const pages = document.pages.map(page => {
-    if (!pageHasFooterCollapse(page)) return page;
+    if (!pageNeedsLayoutRepair(page)) return page;
     const tidied = tidyPageLayout(page);
-    if (pageHasFooterCollapse(tidied) || pageHasSevereOverlap(tidied)) {
-      // Still broken after tidy — keep the attempt; caller still persists it.
-      repairedPageIds.push(page.id);
-      return tidied;
-    }
     repairedPageIds.push(page.id);
     return tidied;
   });

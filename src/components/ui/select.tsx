@@ -121,6 +121,13 @@ export function ChoiceSelect({
                       onValueChange(item.value === EMPTY ? '' : item.value);
                       setOpen(false);
                     }}
+                    onPointerDown={event => {
+                      // Real mouse / pointer on the option must commit (TEN-149 C4 / L1).
+                      // Do not preventDefault — cmdk also selects on click.
+                      if (event.button !== 0) return;
+                      onValueChange(item.value === EMPTY ? '' : item.value);
+                      setOpen(false);
+                    }}
                   >
                     {item.label}
                   </CommandItem>

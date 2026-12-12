@@ -56,6 +56,7 @@ import {
   cellValueText,
   listReportTables,
   liveTextSignature,
+  liveTextRunIds,
   liveTextSpecIds,
   liveValueFromLabel,
   liveValueReasonText,
@@ -2316,6 +2317,96 @@ describe('TEN-149 inspector typing and cross-page sources', () => {
 
   it.each([
     {
+      tip: 'Source cell: T6 · Financial Times · Total',
+      pageTitle: 'Reach overview',
+      row: 'Financial Times',
+      col: 'Total',
+      number: 6,
+      specId: 'spec-ft-country',
+    },
+    {
+      tip: 'Source cell: T8 · Brand Alpha · Male',
+      pageTitle: 'Board briefing',
+      row: 'Brand Alpha',
+      col: 'Male',
+      number: 8,
+      specId: 'spec-brand-battery',
+    },
+    {
+      tip: 'Source cell: T3 · Selected · Total',
+      pageTitle: 'Yes/No reach',
+      row: 'Selected',
+      col: 'Total',
+      number: 3,
+      specId: 'spec-yes-no',
+    },
+  ])(
+    'liveValueSourceTooltip uses saved T number and row, never the page title: $tip',
+    ({ tip, pageTitle, row, col, number, specId }) => {
+      const doc = normalizeReportDocument({
+        pages: [
+          {
+            id: 'p1',
+            title: pageTitle,
+            layout_id: 'title_and_content',
+            objects: [
+              {
+                id: 'table-a',
+                kind: 'table',
+                table_spec_id: specId,
+                frame: { x: 0.1, y: 0.2, w: 0.8, h: 0.5 },
+              },
+            ],
+          },
+        ],
+      });
+      // Empty row_key reproduces the QA fail that spliced the page title into the tip.
+      const binding = normalizeTextBinding({
+        kind: 'cell',
+        col_key: col,
+        table_spec_id: specId,
+        source_object_id: 'table-a',
+      });
+      const source = {
+        spec_id: specId,
+        banner_columns: [
+          { id: 'total', label: 'Total' },
+          { id: 'male', label: 'Male' },
+        ],
+        rows: [
+          {
+            id: 'r1',
+            label: row,
+            cells: [
+              { banner_id: 'total', percent: 14.2 },
+              { banner_id: 'male', percent: 11.0 },
+            ],
+          },
+          {
+            id: 'r2',
+            label: 'Other',
+            cells: [
+              { banner_id: 'total', percent: 9.1 },
+              { banner_id: 'male', percent: 8.0 },
+            ],
+          },
+        ],
+      };
+      const got = liveValueSourceTooltip(binding, {
+        document: doc,
+        pageObjects: doc.pages[0]!.objects,
+        pageTitle,
+        source,
+        savedTables: [{ specId, number, label: row }],
+      });
+      expect(got).toBe(tip);
+      expect(got).not.toContain(pageTitle);
+      expect(got).not.toMatch(/\bT1\b/);
+    }
+  );
+
+  it.each([
+    {
       name: 'open row resolves from the book',
       rows: [
         { id: 'r1', label: 'Financial Times', cells: [{ banner_id: 'total', percent: 14.2 }] },
@@ -2352,6 +2443,123 @@ describe('TEN-149 inspector typing and cross-page sources', () => {
     };
     expect(liveValueSourceTooltip(binding, { source })).toBe(want);
     expect(liveValueSourceTooltip(binding, { source })).not.toMatch(/Category/i);
+  });
+
+  it.each([
+    {
+      name: 'binding run id',
+      objects: [
+        {
+          id: 'text-a',
+          kind: 'text',
+          text: '14%',
+          binding: { kind: 'cell', run_id: 'run-pin-a', row_key: 'A', col_key: 'Total' },
+          frame: { x: 0.1, y: 0.1, w: 0.4, h: 0.1 },
+        },
+      ],
+      want: ['run-pin-a'],
+    },
+    {
+      name: 'linked table run id',
+      objects: [
+        {
+          id: 'table-pin',
+          kind: 'table',
+          run_id: 'run-pin-b',
+          frame: { x: 0.1, y: 0.3, w: 0.8, h: 0.4 },
+        },
+        {
+          id: 'text-b',
+          kind: 'text',
+          text: '22%',
+          binding: {
+            kind: 'cell',
+            source_object_id: 'table-pin',
+            row_key: 'B',
+            col_key: 'Total',
+          },
+          frame: { x: 0.1, y: 0.1, w: 0.4, h: 0.1 },
+        },
+      ],
+      want: ['run-pin-b'],
+    },
+    {
+      name: 'spec-bound live text is not a run',
+      objects: [
+        {
+          id: 'text-c',
+          kind: 'text',
+          text: '30%',
+          binding: { kind: 'cell', table_spec_id: 'spec-x', row_key: 'C', col_key: 'Total' },
+          frame: { x: 0.1, y: 0.1, w: 0.4, h: 0.1 },
+        },
+      ],
+      want: [] as string[],
+    },
+  ])('liveTextRunIds collects pinned runs ($name)', ({ objects, want }) => {
+    const doc = normalizeReportDocument({
+      pages: [{ id: 'p1', title: 'Finding', layout_id: 'title_and_content', objects }],
+    });
+    expect(liveTextRunIds(doc)).toEqual(want);
+  });
+
+  it.each([
+    {
+      name: 'share moves under a filter',
+      before: 14.2,
+      after: 18.5,
+      row: 'Brand One',
+    },
+    {
+      name: 'second brand under a filter',
+      before: 9.1,
+      after: 12.0,
+      row: 'Brand Two',
+    },
+    {
+      name: 'weighted-looking share',
+      before: 42.0,
+      after: 55.5,
+      row: 'Selected',
+    },
+  ])('refreshLiveText updates a pinned-run live value ($name)', ({ before, after, row }) => {
+    let doc = normalizeReportDocument({
+      pages: [{ id: 'p1', title: 'Finding', layout_id: 'title_and_content', objects: [] }],
+    });
+    doc = insertDynamicText(doc, 'p1', {
+      rowKey: row,
+      colKey: 'Total',
+      runId: 'run-pin-1',
+      source: {
+        run_id: 'run-pin-1',
+        banner_columns: [{ id: 'total', label: 'Total' }],
+        rows: [{ id: 'r1', label: row, cells: [{ banner_id: 'total', percent: before }] }],
+      },
+    });
+    const everyone = refreshLiveText(
+      doc,
+      sourcesFromBooks([
+        {
+          run_id: 'run-pin-1',
+          banner_columns: [{ id: 'total', label: 'Total' }],
+          rows: [{ id: 'r1', label: row, cells: [{ banner_id: 'total', percent: before }] }],
+        },
+      ]),
+      { sourcesComplete: true }
+    );
+    const kept = refreshLiveText(
+      everyone,
+      sourcesFromBooks([
+        {
+          run_id: 'run-pin-1',
+          banner_columns: [{ id: 'total', label: 'Total' }],
+          rows: [{ id: 'r1', label: row, cells: [{ banner_id: 'total', percent: after }] }],
+        },
+      ]),
+      { sourcesComplete: true }
+    );
+    const live = kept.pages[0]!.objects.find(obj => obj.binding?.kind === 'cell');
+    expect(String(live?.text || '')).toContain(String(after).split('.')[0]);
   });
 
   it.each([
@@ -2466,6 +2674,33 @@ describe('TEN-149 inspector typing and cross-page sources', () => {
     expect(binding?.sourceObjectId).toBe(table.id);
     expect(binding?.tableSpecId).toBe('spec-x');
     expect(liveTextSpecIds(linked)).toEqual(['spec-x']);
+  });
+
+  it.each([
+    { specId: 'spec-heard', title: 'Chart + commentary' },
+    { specId: 'spec-sat', title: 'Findings' },
+    { specId: 'spec-spend', title: 'Board note' },
+  ])('bindCommentary links a saved table with no placed object: $specId', ({ specId, title }) => {
+    let doc = normalizeReportDocument({
+      pages: [{ id: 'p-note', title, objects: [] }],
+    });
+    doc = insertTextBox(doc, 'p-note', { text: 'Share is steady.' });
+    const note = doc.pages[0]!.objects.find(obj => obj.kind === 'text')!;
+    const linked = bindCommentary(doc, 'p-note', note.id, {
+      sourceObjectId: null,
+      tableSpecId: specId,
+      auto: false,
+    });
+    const binding = linked.pages[0]!.objects.find(obj => obj.id === note.id)!.binding;
+    expect(binding?.kind).toBe('commentary');
+    expect(binding?.sourceObjectId).toBeNull();
+    expect(binding?.tableSpecId).toBe(specId);
+    expect(liveTextSpecIds(linked)).toEqual([specId]);
+    const cleared = bindCommentary(linked, 'p-note', note.id, {
+      sourceObjectId: null,
+      tableSpecId: null,
+    });
+    expect(cleared.pages[0]!.objects.find(obj => obj.id === note.id)!.binding).toBeNull();
   });
 
   it.each([

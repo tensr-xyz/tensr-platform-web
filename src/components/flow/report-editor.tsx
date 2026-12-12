@@ -54,6 +54,7 @@ import {
   usePageTableBook,
   useReportDocument,
 } from '@/hooks/api/use-project-data';
+import { useLiveTextRuns } from '@/hooks/api/use-live-text-runs';
 import { invalidateReportDocument, projectQueryKeys } from '@/lib/project-query-cache';
 import { useReportFilterParam } from '@/stores/report-filter-store';
 import {
@@ -92,11 +93,13 @@ import {
   ensureAutoBaseLines,
   listReportTables,
   liveTextSignature,
+  liveTextRunIds,
   liveTextSpecIds,
   liveValueSourceTooltip,
   liveValueFromLabel,
   liveValueReasonText,
   liveValueShowsLabel,
+  type LiveValueSavedTable,
   mergeTableRowsIntoNet,
   nextFreeFrame,
   nextFreeTextFrame,
@@ -1683,6 +1686,8 @@ function CanvasObjectView({
   howToReadPage = false,
   pageTitle = '',
   figuresShownSources,
+  savedTables = [],
+  liveSources = {},
   onSelect,
   onFollowPageLink,
   onDoubleClick,
@@ -1715,6 +1720,10 @@ function CanvasObjectView({
   pageTitle?: string;
   /** Table books / statistic codes used to build the Figures shown clause. */
   figuresShownSources?: unknown[];
+  /** Project-saved T{n} list for source-cell tips (TEN-149 C3). */
+  savedTables?: LiveValueSavedTable[];
+  /** Books live text already loaded — tip resolves an open row from them. */
+  liveSources?: Record<string, unknown>;
   onSelect: () => void;
   /** Cmd/Ctrl-click a page: link jumps to that page (TEN-143 C7). */
   onFollowPageLink?: (pageId: string) => void;
@@ -1864,6 +1873,9 @@ function CanvasObjectView({
                         document: reportDocument,
                         pageObjects,
                         pageTitle,
+                        savedTables,
+                        source:
+                          liveSources[String(run.binding.tableSpecId || run.binding.runId || '')],
                       }) || ''
                     }
                   >
@@ -1901,6 +1913,8 @@ function CanvasObjectView({
                   document: reportDocument,
                   pageObjects,
                   pageTitle,
+                  savedTables,
+                  source: liveSources[String(binding.tableSpecId || binding.runId || '')],
                 }) || ''
               }
             >
@@ -2217,35 +2231,43 @@ export function ReportEditor({
   }, [labelsRevision, datasetId, queryClient]);
 
   // Live text follows the tables it reads. A new filter, wave or edit refreshes those
-  // tables, and the numbers, base lines and flags here follow.
+  // tables (and pinned runs), and the numbers, base lines and flags here follow.
   const liveSpecIds = useMemo(() => liveTextSpecIds(document), [document]);
+  const liveRunIds = useMemo(() => liveTextRunIds(document), [document]);
   const liveBooks = useLiveTextBooks(datasetId, liveSpecIds);
+  const liveRuns = useLiveTextRuns(datasetId, liveRunIds);
   // Under a report filter the live numbers show the kept respondents. They are for looking
   // at only: they are never saved into the document, so clearing the filter restores them.
   const reportFilterParam = useReportFilterParam(datasetId);
-  const liveBooksKey = liveBooks
-    .map(query => `${query.status}:${query.dataUpdatedAt}:${query.errorUpdatedAt}`)
-    .join(',');
+  const liveBooksKey = [
+    ...liveBooks.map(query => `${query.status}:${query.dataUpdatedAt}:${query.errorUpdatedAt}`),
+    ...liveRuns.map(query => `${query.status}:${query.dataUpdatedAt}:${query.errorUpdatedAt}`),
+  ].join(',');
   useEffect(() => {
-    if (phase !== 'ready' || !liveSpecIds.length) return;
+    if (phase !== 'ready' || (!liveSpecIds.length && !liveRunIds.length)) return;
     // A table still loading, or one that failed for another reason, is not "removed".
-    const settled = liveBooks.every(
+    const settled = [...liveBooks, ...liveRuns].every(
       query => query.isSuccess || (query.isError && isTableGoneError(query.error))
     );
-    const sources = sourcesFromBooks(
-      liveBooks.map((query, index) =>
+    const sources = sourcesFromBooks([
+      ...liveBooks.map((query, index) =>
         query.data && typeof query.data === 'object'
           ? { ...(query.data as Record<string, unknown>), spec_id: liveSpecIds[index] }
           : null
-      )
-    );
+      ),
+      ...liveRuns.map(query =>
+        query.data && typeof query.data === 'object'
+          ? (query.data as Record<string, unknown>)
+          : null
+      ),
+    ]);
     const refreshed = refreshLiveText(document, sources, { sourcesComplete: settled });
     if (liveTextSignature(refreshed) !== liveTextSignature(document)) {
       if (reportFilterParam) setDocument(ensurePages(normalizeReportDocument(refreshed)));
       else commit(refreshed, { recordHistory: false });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the book versions, not their identity
-  }, [liveBooksKey, document, phase, liveSpecIds, reportFilterParam]);
+  }, [liveBooksKey, document, phase, liveSpecIds, liveRunIds, reportFilterParam]);
 
   // With the report-wide base line on, a table added later gets its base line too.
   // Under a report filter the on-screen document may hold filtered live numbers for
@@ -2557,6 +2579,30 @@ export function ReportEditor({
   );
   const tableList = useDatasetTableList(datasetId, { acrossVersions: true });
   const sourceOptions = useMemo(() => savedTableOptions(tableList.data?.specs), [tableList.data]);
+  const savedTablesForTips = useMemo<LiveValueSavedTable[]>(
+    () =>
+      (tableList.data?.specs || []).map(spec => ({
+        specId: String(spec.spec_id || spec.id || '').trim() || null,
+        number: Number(spec.number ?? spec.table_number) || null,
+        label: String(spec.label || spec.name || '').trim() || null,
+      })),
+    [tableList.data]
+  );
+  const liveSourcesForTips = useMemo(() => {
+    const books = [
+      ...liveBooks.map((query, index) =>
+        query.data && typeof query.data === 'object'
+          ? { ...(query.data as Record<string, unknown>), spec_id: liveSpecIds[index] }
+          : null
+      ),
+      ...liveRuns.map(query =>
+        query.data && typeof query.data === 'object'
+          ? (query.data as Record<string, unknown>)
+          : null
+      ),
+    ];
+    return sourcesFromBooks(books);
+  }, [liveBooks, liveRuns, liveSpecIds]);
   const pinOptions = useMemo(() => pinnedOutputOptions(pins), [pins]);
   const selectedLive = selected?.kind === 'text' ? objectBinding(selected) : null;
   const pageTables = useMemo(
@@ -4729,6 +4775,8 @@ export function ReportEditor({
                       editing={editing?.id === obj.id}
                       howToReadPage={isHowToReadReportPage(page)}
                       pageTitle={page?.title || ''}
+                      savedTables={savedTablesForTips}
+                      liveSources={liveSourcesForTips}
                       onFollowPageLink={nextId => setPageId(nextId)}
                       onDoubleClick={
                         canEditTextInPlace(obj) ? () => startEditing(obj.id, null) : undefined
@@ -5445,13 +5493,26 @@ export function ReportEditor({
                   aria-label="Commentary table"
                   noun="table"
                   searchable
-                  value={selectedLive.sourceObjectId || ''}
+                  value={
+                    selectedLive.sourceObjectId ||
+                    (selectedLive.tableSpecId ? `spec:${selectedLive.tableSpecId}` : '')
+                  }
                   onValueChange={nextId => {
                     if (!page) return;
+                    if (!nextId) {
+                      commit(
+                        bindCommentary(document, page.id, selected.id, {
+                          sourceObjectId: null,
+                          tableSpecId: null,
+                        })
+                      );
+                      return;
+                    }
                     const resolved = resolveFromTable(nextId);
                     commit(
                       bindCommentary(document, page.id, selected.id, {
                         sourceObjectId: resolved.table?.id || null,
+                        tableSpecId: resolved.tableSpecId,
                         auto: selectedLive.auto,
                         source: cachedBook(resolved.table),
                       })
@@ -5509,6 +5570,7 @@ export function ReportEditor({
                     commit(
                       bindCommentary(document, page.id, selected.id, {
                         sourceObjectId: selectedLive.sourceObjectId,
+                        tableSpecId: selectedLive.tableSpecId,
                         auto: checked === true,
                       })
                     );
@@ -5522,7 +5584,12 @@ export function ReportEditor({
                 className="flow-btn linkish"
                 onClick={() =>
                   page &&
-                  commit(bindCommentary(document, page.id, selected.id, { sourceObjectId: null }))
+                  commit(
+                    bindCommentary(document, page.id, selected.id, {
+                      sourceObjectId: null,
+                      tableSpecId: null,
+                    })
+                  )
                 }
               >
                 Unlink from table
@@ -5858,14 +5925,28 @@ export function ReportEditor({
                       aria-label="Commentary table"
                       noun="table"
                       searchable
-                      value=""
+                      value={
+                        selectedLive?.sourceObjectId ||
+                        (selectedLive?.tableSpecId ? `spec:${selectedLive.tableSpecId}` : '')
+                      }
                       onValueChange={nextId => {
-                        if (!page || !nextId) return;
+                        if (!page) return;
+                        if (!nextId) {
+                          commit(
+                            bindCommentary(document, page.id, selected.id, {
+                              sourceObjectId: null,
+                              tableSpecId: null,
+                            })
+                          );
+                          return;
+                        }
                         const resolved = resolveFromTable(nextId);
-                        if (!resolved.table) return;
+                        // Saved tables not yet placed use spec:… — still link (chart + commentary).
+                        if (!resolved.table && !resolved.tableSpecId) return;
                         commit(
                           bindCommentary(document, page.id, selected.id, {
-                            sourceObjectId: resolved.table.id,
+                            sourceObjectId: resolved.table?.id || null,
+                            tableSpecId: resolved.tableSpecId,
                             source: cachedBook(resolved.table),
                           })
                         );

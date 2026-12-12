@@ -1,7 +1,9 @@
 import {
+  bookHasExplodedContinuousValues,
   bookHasMeanRows,
   meanSeriesLabel,
   meansAxisTitle,
+  meansSeriesFromExplodedContinuousBook,
   meansShareKindsBlockedReason,
   seriesIsMeansMetric,
 } from './chart-banner-means';
@@ -14,6 +16,35 @@ import {
   shareKindsBlockedReason,
 } from './chart-banner-special';
 import { mapFromBannerSeries } from './chart-banner-map';
+
+/** Legacy book: one % row per distinct amount (no Mean/SD). */
+function explodedContinuousBook(opts: {
+  amounts: number[];
+  columns: { id: string; name: string }[];
+  /** Per-column percent shares aligned with amounts (sum ~100). */
+  percents: number[][];
+  /** Optional per-column respondent counts aligned with amounts. */
+  ns?: number[][];
+  kind?: string;
+}) {
+  const rows = opts.amounts.map((amount, index) => ({
+    id: `v${index}`,
+    label: String(amount),
+    kind: opts.kind ?? 'value',
+    column: 'metric',
+    cells: opts.columns.map((column, colIndex) => ({
+      banner_id: column.id,
+      percent: opts.percents[colIndex]?.[index] ?? 0,
+      unweighted_n:
+        opts.ns?.[colIndex]?.[index] ?? Math.round((opts.percents[colIndex]?.[index] ?? 0) / 2),
+      column_unweighted_n: 100,
+    })),
+  }));
+  return {
+    banner_columns: opts.columns.map(column => ({ id: column.id, label: column.name })),
+    rows,
+  };
+}
 
 function meansBook(opts: {
   label: string;
@@ -322,5 +353,156 @@ describe('mean label helpers', () => {
     expect(bookHasMeanRows({ rows: [{ kind: 'mean', label: 'Mean' }] })).toBe(true);
     expect(bookHasMeanRows({ rows: [{ kind: 'value', label: 'Yes' }] })).toBe(false);
     expect(meansAxisTitle([{ label: 'Spend', values: [], valueKind: 'mean' }])).toBe('Spend');
+  });
+});
+
+describe('TEN-146 C15 legacy exploded continuous books', () => {
+  const SHAPES = [
+    {
+      name: 'decimal spend amounts',
+      amounts: [1.7, 2.56, 2.69, 2.93, 5.1, 8.2, 10.5, 12, 14.25, 18, 22.5, 30, 40],
+      columns: [
+        { id: 'north', name: 'North' },
+        { id: 'midlands', name: 'Midlands' },
+        { id: 'london', name: 'London' },
+      ],
+      // Equal shares → mean equals average of amounts.
+      percents: [Array(13).fill(100 / 13), Array(13).fill(100 / 13), Array(13).fill(100 / 13)],
+    },
+    {
+      name: 'currency ticks with £ labels',
+      amounts: [4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60],
+      columns: [
+        { id: 'a', name: 'Group A' },
+        { id: 'b', name: 'Group B' },
+      ],
+      percents: [Array(15).fill(100 / 15), Array(15).fill(100 / 15)],
+      labelPrefix: '£' as const,
+    },
+    {
+      name: 'weighted integer scores',
+      amounts: [10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32],
+      columns: [
+        { id: 'wave1', name: 'Wave 1' },
+        { id: 'wave2', name: 'Wave 2' },
+      ],
+      // Heavier weight on higher amounts in wave2.
+      percents: [
+        [20, 15, 15, 10, 10, 8, 6, 5, 4, 3, 2, 2],
+        [2, 2, 3, 4, 5, 6, 8, 10, 10, 15, 15, 20],
+      ],
+      ns: [
+        [20, 15, 15, 10, 10, 8, 6, 5, 4, 3, 2, 2],
+        [2, 2, 3, 4, 5, 6, 8, 10, 10, 15, 15, 20],
+      ],
+    },
+  ] as const;
+
+  function bookFor(shape: (typeof SHAPES)[number]) {
+    const amounts =
+      'labelPrefix' in shape && shape.labelPrefix
+        ? shape.amounts.map(amount => Number(String(amount)))
+        : [...shape.amounts];
+    const book = explodedContinuousBook({
+      amounts,
+      columns: [...shape.columns],
+      percents: shape.percents.map(row => [...row]),
+      ns: 'ns' in shape && shape.ns ? shape.ns.map(row => [...row]) : undefined,
+    });
+    if ('labelPrefix' in shape && shape.labelPrefix) {
+      for (let i = 0; i < book.rows.length; i += 1) {
+        book.rows[i]!.label = `${shape.labelPrefix}${shape.amounts[i]}`;
+      }
+    }
+    return book;
+  }
+
+  function expectedMeans(shape: (typeof SHAPES)[number]): number[] {
+    return shape.columns.map((_, colIndex) => {
+      const weights = 'ns' in shape && shape.ns ? shape.ns[colIndex]! : shape.percents[colIndex]!;
+      let weighted = 0;
+      let weight = 0;
+      for (let i = 0; i < shape.amounts.length; i += 1) {
+        const w = weights[i] ?? 0;
+        weighted += shape.amounts[i]! * w;
+        weight += w;
+      }
+      return weight > 0 ? weighted / weight : 0;
+    });
+  }
+
+  it.each(SHAPES)('detects exploded continuous $name', shape => {
+    expect(bookHasExplodedContinuousValues(bookFor(shape))).toBe(true);
+  });
+
+  it.each([
+    {
+      name: 'short numeric likert',
+      book: {
+        banner_columns: [
+          { id: 'a', label: 'A' },
+          { id: 'b', label: 'B' },
+        ],
+        rows: [1, 2, 3, 4, 5].map(code => ({
+          id: `c${code}`,
+          label: String(code),
+          kind: 'value',
+          cells: [
+            { banner_id: 'a', percent: 20, unweighted_n: 10 },
+            { banner_id: 'b', percent: 20, unweighted_n: 12 },
+          ],
+        })),
+      },
+    },
+    {
+      name: 'labelled categories',
+      book: {
+        banner_columns: [{ id: 'a', label: 'A' }],
+        rows: ['North', 'Midlands', 'South', 'London', 'Scotland'].map((label, i) => ({
+          id: `r${i}`,
+          label,
+          kind: 'value',
+          cells: [{ banner_id: 'a', percent: 20, unweighted_n: 10 }],
+        })),
+      },
+    },
+    {
+      name: 'already mean/sd',
+      book: meansBook({
+        label: 'Mean',
+        means: [
+          { id: 'a', name: 'A', mean: 12, n: 40 },
+          { id: 'b', name: 'B', mean: 15, n: 50 },
+        ],
+      }),
+    },
+  ])('category value books are not exploded continuous ($name)', ({ book }) => {
+    expect(bookHasExplodedContinuousValues(book)).toBe(false);
+    expect(meansSeriesFromExplodedContinuousBook(book)).toEqual([]);
+  });
+
+  it.each(SHAPES)('collapses $name to one mean series (not value frequencies or bases)', shape => {
+    const book = bookFor(shape);
+    const series = chartSeriesFromBook(book);
+    expect(series).toHaveLength(1);
+    expect(seriesIsMeansMetric(series)).toBe(true);
+    expect(series[0]!.label.toLowerCase()).not.toMatch(/standard deviation|percent/);
+    const got = series[0]!.values.map(item => item.value);
+    const want = expectedMeans(shape);
+    expect(got.map(v => Number(v.toFixed(4)))).toEqual(want.map(v => Number(v.toFixed(4))));
+    // Never the column base (~100 in the fixture).
+    expect(got.every(v => v !== 100)).toBe(true);
+    const chart = chartFromBannerSeries(series, 'bar', { title: 'Metric' });
+    expect(chart).toMatchObject({
+      kind: 'bar_grouped',
+      y_label: expect.not.stringMatching(/percent/i),
+      value_format: 'plain',
+    });
+    const map = mapFromBannerSeries(series, { title: 'By place' });
+    expect(map?.kind).toBe('map');
+    expect(map && 'format' in map ? map.format : '').toBe('plain');
+    expect(map && 'regions' in map ? map.regions.map(r => Number(r.value.toFixed(4))) : []).toEqual(
+      want.map(v => Number(v.toFixed(4)))
+    );
   });
 });

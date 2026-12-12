@@ -14,8 +14,10 @@ import {
   dropDuplicateTables,
   frameOverlapRatio,
   pageHasSevereOverlap,
+  pageHasSqueezedPrimaryTable,
   placeBaseLineUnderTable,
   repairCollapsedDocument,
+  repairGluedLiveText,
   tidyDocumentPage,
   tidyPageLayout,
 } from '@/lib/report-page-layout';
@@ -425,5 +427,153 @@ describe('TEN-299 overlap detection and tidy layout', () => {
     expect(table.frame.h).toBeGreaterThan(0.35);
     // Second pass is a no-op once the collapse is gone.
     expect(repairCollapsedDocument(repaired).repairedPageIds).toEqual([]);
+  });
+
+  /**
+   * QA 11 Dec 21:55: tidy must leave a full-width primary (like a fresh Add), not a
+   * ~60% side-column squeeze. Live text must be tall enough to show its second line.
+   * Three wordings / page shapes of that class.
+   */
+  it.each([
+    {
+      label: 'bound live value + callout under a bold title',
+      liveText: 'Top share is ahead in the lead market today.',
+      liveStyle: { font_size_pt: 14 },
+      liveBinding: { kind: 'cell_value', row_key: 'r1', col_key: 'total' },
+      withCallout: true,
+    },
+    {
+      label: 'plain 18pt commentary (not a title) + callout',
+      liveText: 'Readers in the largest region lead on this metric.',
+      liveStyle: { font_size_pt: 18 },
+      liveBinding: undefined,
+      withCallout: true,
+    },
+    {
+      label: 'two-line live value without a callout',
+      liveText: 'First line of the live summary.\nSecond line must stay visible in the box.',
+      liveStyle: { font_size_pt: 14 },
+      liveBinding: { kind: 'cell_value', row_key: 'a', col_key: 'b' },
+      withCallout: false,
+    },
+  ])(
+    'tidy keeps full-width table and tall live text ($label)',
+    ({ liveText, liveStyle, liveBinding, withCallout }) => {
+      const objects: Record<string, unknown>[] = [
+        {
+          id: 'title',
+          kind: 'text',
+          text: 'Reach overview',
+          text_style: { font_size_pt: 22, bold: true },
+          frame: { x: 0.06, y: 0.06, w: 0.88, h: 0.1 },
+        },
+        {
+          id: 'table-a',
+          kind: 'table',
+          table_spec_id: 'spec-primary',
+          frame: { x: 0.08, y: 0.88, w: 0.84, h: 0.12 },
+        },
+        {
+          id: 'live',
+          kind: 'text',
+          text: liveText,
+          text_style: liveStyle,
+          binding: liveBinding,
+          frame: { x: 0.08, y: 0.88, w: 0.84, h: 0.05 },
+        },
+        {
+          id: 'base',
+          kind: 'text',
+          text: 'Sample size',
+          binding: { kind: 'sample_size', auto: true, source_object_id: 'table-a' },
+          frame: { x: 0.08, y: 0.9, w: 0.84, h: 0.055 },
+        },
+      ];
+      if (withCallout) {
+        objects.push({
+          id: 'note',
+          kind: 'shape',
+          shape_type: 'callout',
+          text: 'Add a note',
+          frame: { x: 0.08, y: 0.88, w: 0.84, h: 0.12 },
+        });
+      }
+      const page = normalizeReportDocument({ pages: [{ id: 'p', objects }] }).pages[0]!;
+      const tidied = tidyPageLayout(page);
+      const table = tidied.objects.find(obj => obj.kind === 'table')!;
+      expect(table.frame.w).toBeGreaterThanOrEqual(0.8);
+      expect(table.frame.h).toBeGreaterThan(0.35);
+      const live = tidied.objects.find(obj => obj.id === 'live')!;
+      expect(live.frame.h).toBeGreaterThanOrEqual(0.08);
+      expect(live.frame.y).toBeLessThan(table.frame.y);
+      expect(pageHasSevereOverlap(tidied)).toBe(false);
+    }
+  );
+
+  it('repair reflows a squeezed primary left by the prior side-column tidy', () => {
+    const squeezed = normalizeReportDocument({
+      pages: [
+        {
+          id: 'reach',
+          objects: [
+            {
+              id: 'title',
+              kind: 'text',
+              text: 'Reach overview',
+              text_style: { font_size_pt: 22, bold: true },
+              frame: { x: 0.06, y: 0.06, w: 0.88, h: 0.08 },
+            },
+            {
+              id: 'table-a',
+              kind: 'table',
+              table_spec_id: 'spec-ft',
+              frame: { x: 0.06, y: 0.28, w: 0.58, h: 0.55 },
+            },
+            {
+              id: 'live',
+              kind: 'text',
+              text: 'Lead market is ahead of the pack.',
+              text_style: { font_size_pt: 14 },
+              frame: { x: 0.68, y: 0.28, w: 0.26, h: 0.12 },
+            },
+            {
+              id: 'note',
+              kind: 'shape',
+              shape_type: 'callout',
+              text: 'Add a note',
+              frame: { x: 0.68, y: 0.42, w: 0.26, h: 0.12 },
+            },
+            {
+              id: 'base',
+              kind: 'text',
+              binding: { kind: 'sample_size', source_object_id: 'table-a' },
+              frame: { x: 0.06, y: 0.85, w: 0.58, h: 0.055 },
+            },
+          ],
+        },
+      ],
+    });
+    expect(pageHasSqueezedPrimaryTable(squeezed.pages[0]!)).toBe(true);
+    // Not a footer collapse — GET still must re-tidy this class.
+    expect(pageHasSevereOverlap(squeezed.pages[0]!)).toBe(false);
+    const { document: repaired, repairedPageIds } = repairCollapsedDocument(squeezed);
+    expect(repairedPageIds).toEqual(['reach']);
+    const table = repaired.pages[0]!.objects.find(obj => obj.kind === 'table')!;
+    expect(table.frame.w).toBeGreaterThanOrEqual(0.8);
+    expect(pageHasSqueezedPrimaryTable(repaired.pages[0]!)).toBe(false);
+  });
+
+  it.each([
+    ['Top14.2%twoboxisamongreaders', /14\.2%\s/],
+    ['Share42%leadsmarketA', /42%\s/],
+    ['n=1204weightedbase', /1204\s/],
+  ])('repairGluedLiveText spaces glued numbers (%s)', (raw, expectRe) => {
+    const fixed = repairGluedLiveText(raw);
+    expect(fixed).toMatch(expectRe);
+    expect(fixed).toMatch(/\s/);
+    // Already-spaced copy is left alone.
+    expect(repairGluedLiveText('Top 14.2% two-box is among readers')).toBe(
+      'Top 14.2% two-box is among readers'
+    );
   });
 });

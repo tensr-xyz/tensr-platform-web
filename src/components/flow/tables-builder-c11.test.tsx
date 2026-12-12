@@ -529,4 +529,169 @@ describe('TablesBuilder C11 rail open and banner rebuild', () => {
     await waitFor(() => expect(screen.getByText(/T1 ·/)).toBeTruthy());
     expect(screen.queryByText(/T6 ·/)).toBeNull();
   });
+
+  it.each([
+    { click: 'T8', clickId: 'spec-t8', clickLabel: /T8 ·/, defaultId: 'spec-t9' },
+    { click: 'T6', clickId: 'spec-t6', clickLabel: /T6 ·/, defaultId: 'spec-t9' },
+    { click: 'T1', clickId: 'spec-t1', clickLabel: /T1 ·/, defaultId: 'spec-t9' },
+  ])(
+    'clicking $click while default T9 is opening keeps $click heading when open fails',
+    async ({ click, clickId, clickLabel, defaultId }) => {
+      const books: Record<string, ReturnType<typeof book>> = {
+        'spec-t1': book('spec-t1', 'spend', ['region'], 'Monthly spend', 1),
+        'spec-t6': book('spec-t6', 'spend', ['age'], 'Monthly spend', 6),
+        'spec-t8': book('spec-t8', 'sat_reason', ['age'], 'Satisfaction reason', 8),
+        'spec-t9': book('spec-t9', 'spend', ['gender'], 'Needs rebuild', 9),
+      };
+      let releaseDefault: (value: unknown) => void = () => undefined;
+      loadProjectTables.mockResolvedValue([
+        {
+          id: defaultId,
+          label: 'Needs rebuild',
+          datasetId: 'ds-coffee',
+          filename: 'coffee.sav',
+          number: 9,
+        },
+        {
+          id: 'spec-t1',
+          label: 'Monthly spend',
+          datasetId: 'ds-coffee',
+          filename: 'coffee.sav',
+          number: 1,
+        },
+        {
+          id: 'spec-t6',
+          label: 'Monthly spend',
+          datasetId: 'ds-coffee',
+          filename: 'coffee.sav',
+          number: 6,
+        },
+        {
+          id: 'spec-t8',
+          label: 'Satisfaction reason',
+          datasetId: 'ds-coffee',
+          filename: 'coffee.sav',
+          number: 8,
+        },
+      ]);
+      fetchTableBook.mockImplementation((_qc: unknown, _ds: string, id: string) => {
+        if (id === defaultId) {
+          return new Promise(resolve => {
+            releaseDefault = resolve;
+          });
+        }
+        if (id === clickId) {
+          const err = Object.assign(new Error('Could not open that saved table.'), { status: 202 });
+          return Promise.reject(err);
+        }
+        return Promise.resolve(books[id]);
+      });
+      flowJson.mockImplementation((path: string) => {
+        if (String(path).includes('/rebuild')) {
+          return Promise.resolve({ ok: true, dataset_id: 'ds-coffee' });
+        }
+        return Promise.resolve({});
+      });
+
+      renderBuilder();
+      await waitFor(() => expect(screen.getByText(click)).toBeTruthy());
+      // Default auto-open must not claim T9 in the heading before its book lands.
+      expect(screen.queryByText(/T9 ·/)).toBeNull();
+      fireEvent.click(screen.getByText(click).closest('button') || screen.getByText(click));
+      await waitFor(() => expect(screen.getByText(clickLabel)).toBeTruthy());
+      expect(screen.queryByText(/T9 ·/)).toBeNull();
+      expect(screen.queryByText(/^Save a table$/)).toBeNull();
+
+      await act(async () => {
+        releaseDefault(books[defaultId]);
+      });
+      await waitFor(() => expect(screen.getByText(clickLabel)).toBeTruthy());
+      expect(screen.queryByText(/T9 ·/)).toBeNull();
+      expect(screen.queryByText(/^Save a table$/)).toBeNull();
+    }
+  );
+
+  it.each([
+    {
+      id: 'spec-t8',
+      num: 'T8',
+      label: /T8 ·/,
+      body: book('spec-t8', 'sat_reason', ['age'], 'Satisfaction reason', 8),
+    },
+    {
+      id: 'spec-t1',
+      num: 'T1',
+      label: /T1 ·/,
+      body: book('spec-t1', 'spend', ['region'], 'Monthly spend', 1),
+    },
+    {
+      id: 'spec-t6',
+      num: 'T6',
+      label: /T6 ·/,
+      body: book('spec-t6', 'spend', ['age'], 'Monthly spend', 6),
+    },
+  ])('failed open of $num recovers via rebuild', async ({ id, num, label, body }) => {
+    // Default auto-open targets a different table so the first fail is the user click.
+    loadProjectTables.mockResolvedValue([
+      {
+        id: 'spec-t9',
+        label: 'Needs rebuild',
+        datasetId: 'ds-coffee',
+        filename: 'coffee.sav',
+        number: 9,
+      },
+      {
+        id: 'spec-t1',
+        label: 'Monthly spend',
+        datasetId: 'ds-coffee',
+        filename: 'coffee.sav',
+        number: 1,
+      },
+      {
+        id: 'spec-t6',
+        label: 'Monthly spend',
+        datasetId: 'ds-coffee',
+        filename: 'coffee.sav',
+        number: 6,
+      },
+      {
+        id: 'spec-t8',
+        label: 'Satisfaction reason',
+        datasetId: 'ds-coffee',
+        filename: 'coffee.sav',
+        number: 8,
+      },
+    ]);
+    let opens = 0;
+    fetchTableBook.mockImplementation((_qc: unknown, _ds: string, specId: string) => {
+      if (specId !== id) {
+        return Promise.resolve(
+          book(specId, 'spend', ['region'], 'Other table', Number(specId.replace(/\D/g, '') || 9))
+        );
+      }
+      opens += 1;
+      if (opens === 1) {
+        const err = Object.assign(new Error('Could not open that saved table.'), { status: 202 });
+        return Promise.reject(err);
+      }
+      return Promise.resolve(body);
+    });
+    flowJson.mockImplementation((path: string) => {
+      if (String(path).includes('/rebuild')) {
+        return Promise.resolve({ ok: true, dataset_id: 'ds-coffee' });
+      }
+      return Promise.resolve({});
+    });
+
+    renderBuilder();
+    await waitFor(() => expect(screen.getByText(num)).toBeTruthy());
+    fireEvent.click(screen.getByText(num).closest('button') || screen.getByText(num));
+    await waitFor(() => expect(screen.getByText(label)).toBeTruthy());
+    await waitFor(() =>
+      expect(flowJson.mock.calls.some(([p]) => String(p).includes('/rebuild'))).toBe(true)
+    );
+    await waitFor(() => expect(opens).toBeGreaterThanOrEqual(2));
+    await waitFor(() => expect(screen.getByText(label)).toBeTruthy());
+    expect(screen.queryByText(/^Save a table$/)).toBeNull();
+  });
 });

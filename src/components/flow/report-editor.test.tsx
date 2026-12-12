@@ -3178,6 +3178,186 @@ describe('commentary linked to its table, and footer switches in the editor (TEN
   );
 
   it.each([
+    {
+      query: /T2 · Have you heard/,
+      specId: 'spec-heard',
+      labelBit: 'Have you heard',
+      prose: 'Brand A leads at 60%.',
+    },
+    {
+      query: /T4 · Bean preference/,
+      specId: 'spec-bean',
+      labelBit: 'Bean preference',
+      prose: 'Most people pick the top brand.',
+    },
+    {
+      query: /T6 · Satisfaction by region/,
+      specId: 'spec-sat',
+      labelBit: 'Satisfaction by region',
+      prose: 'Share among young adults is steady.',
+    },
+  ])(
+    'Written from links a saved table with no placed object (chart + commentary): $query',
+    async ({ query, specId, labelBit, prose }) => {
+      Element.prototype.scrollIntoView = jest.fn();
+      mockedFlowJson.mockImplementation((async (
+        path: string,
+        init?: { method?: string; body?: string }
+      ) => {
+        const url = String(path);
+        if (url.includes('/report/document') && (!init?.method || init.method === 'GET')) {
+          return {
+            ok: true,
+            has_document: true,
+            document: {
+              pages: [
+                {
+                  id: 'page-2',
+                  title: 'Chart + commentary',
+                  objects: [
+                    {
+                      id: 'note',
+                      kind: 'text',
+                      frame: { x: 0.55, y: 0.2, w: 0.4, h: 0.4 },
+                      text: prose,
+                      z_index: 1,
+                    },
+                    {
+                      id: 'chart-0',
+                      kind: 'chart',
+                      table_spec_id: 'spec-heard',
+                      frame: { x: 0.08, y: 0.2, w: 0.4, h: 0.5 },
+                      z_index: 2,
+                    },
+                  ],
+                },
+              ],
+              default_labels: { net: 'NET', total: 'Total' },
+            },
+          };
+        }
+        if (/\/datasets\/[^/]+\/tables(\?.*)?$/.test(url)) {
+          return {
+            ok: true,
+            specs: [
+              { spec_id: 'spec-heard', label: 'Have you heard of Brew & Co?', number: 2 },
+              { spec_id: 'spec-bean', label: 'Bean preference', number: 4 },
+              { spec_id: 'spec-sat', label: 'Satisfaction by region', number: 6 },
+            ],
+          };
+        }
+        if (init?.method === 'PUT') {
+          return { ok: true, document: JSON.parse(String(init.body || '{}')).document };
+        }
+        return { ok: true };
+      }) as typeof flowJson);
+      renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+      fireEvent.click(await screen.findByText(prose));
+      const inspector = screen.getByLabelText('Object inspector');
+      const trigger = within(inspector).getByRole('combobox', { name: 'Commentary table' });
+      expect(trigger.textContent || '').toMatch(/Not linked/);
+      fireEvent.click(trigger);
+      const option = await screen.findByRole('option', { name: query });
+      fireEvent.pointerDown(option, { button: 0 });
+      fireEvent.click(option);
+      await waitFor(() => {
+        const put = mockedFlowJson.mock.calls.filter(
+          ([, init]) => (init as { method?: string } | undefined)?.method === 'PUT'
+        );
+        expect(put.length).toBeGreaterThan(0);
+        const body = JSON.parse(String((put.at(-1)![1] as { body: string }).body));
+        const note = body.document.pages[0].objects.find((o: { id: string }) => o.id === 'note');
+        expect(note.binding?.kind).toBe('commentary');
+        expect(note.binding?.table_spec_id).toBe(specId);
+        expect(note.binding?.source_object_id == null).toBe(true);
+      });
+      expect(
+        within(inspector).getByRole('combobox', { name: 'Commentary table' }).textContent || ''
+      ).toContain(labelBit);
+      expect(
+        within(inspector).getByRole('combobox', { name: 'Commentary table' }).textContent || ''
+      ).not.toMatch(/Not linked/);
+    }
+  );
+
+  it.each([
+    { search: 'Bean', specId: 'spec-bean', labelBit: 'Bean preference' },
+    { search: 'Satisfaction', specId: 'spec-sat', labelBit: 'Satisfaction by region' },
+    { search: 'heard', specId: 'spec-heard', labelBit: 'Have you heard' },
+  ])(
+    'Written from keyboard Enter links a saved table with no placed object: $search',
+    async ({ search, specId, labelBit }) => {
+      Element.prototype.scrollIntoView = jest.fn();
+      mockedFlowJson.mockImplementation((async (
+        path: string,
+        init?: { method?: string; body?: string }
+      ) => {
+        const url = String(path);
+        if (url.includes('/report/document') && (!init?.method || init.method === 'GET')) {
+          return {
+            ok: true,
+            has_document: true,
+            document: {
+              pages: [
+                {
+                  id: 'page-2',
+                  title: 'Chart + commentary',
+                  objects: [
+                    {
+                      id: 'note',
+                      kind: 'text',
+                      frame: { x: 0.55, y: 0.2, w: 0.4, h: 0.4 },
+                      text: 'Share looks steady.',
+                      z_index: 1,
+                    },
+                  ],
+                },
+              ],
+              default_labels: { net: 'NET', total: 'Total' },
+            },
+          };
+        }
+        if (/\/datasets\/[^/]+\/tables(\?.*)?$/.test(url)) {
+          return {
+            ok: true,
+            specs: [
+              { spec_id: 'spec-heard', label: 'Have you heard of Brew & Co?', number: 2 },
+              { spec_id: 'spec-bean', label: 'Bean preference', number: 4 },
+              { spec_id: 'spec-sat', label: 'Satisfaction by region', number: 6 },
+            ],
+          };
+        }
+        if (init?.method === 'PUT') {
+          return { ok: true, document: JSON.parse(String(init.body || '{}')).document };
+        }
+        return { ok: true };
+      }) as typeof flowJson);
+      renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+      fireEvent.click(await screen.findByText('Share looks steady.'));
+      const inspector = screen.getByLabelText('Object inspector');
+      const trigger = within(inspector).getByRole('combobox', { name: 'Commentary table' });
+      fireEvent.click(trigger);
+      const input = await screen.findByPlaceholderText(/Search tables/i);
+      fireEvent.change(input, { target: { value: search } });
+      fireEvent.keyDown(input, { key: 'ArrowDown' });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await waitFor(() => {
+        const put = mockedFlowJson.mock.calls.filter(
+          ([, init]) => (init as { method?: string } | undefined)?.method === 'PUT'
+        );
+        expect(put.length).toBeGreaterThan(0);
+        const body = JSON.parse(String((put.at(-1)![1] as { body: string }).body));
+        const note = body.document.pages[0].objects.find((o: { id: string }) => o.id === 'note');
+        expect(note.binding?.kind).toBe('commentary');
+        expect(note.binding?.table_spec_id).toBe(specId);
+      });
+      const linkedTrigger = within(inspector).getByRole('combobox', { name: 'Commentary table' });
+      expect(linkedTrigger.textContent || '').toContain(labelBit);
+      expect(linkedTrigger.textContent || '').not.toMatch(/Not linked/);
+    }
+  );
+
+  it.each([
     { label: 'Page numbers on export', key: 'page_numbers' },
     { label: 'Base line under each table', key: 'base_line' },
   ])('the report-wide switch "$label" is saved with the report', async ({ label, key }) => {
