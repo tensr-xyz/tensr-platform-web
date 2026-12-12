@@ -2040,6 +2040,46 @@ function sanitizePinBars(bars: PinLike['bars']): {
   return { chartBars, baseFooter: clientFooterFromPinBars(bars) };
 }
 
+/** Compact share-bar row as a page fraction (matches API SHARE_BAR_PAGE_FRAC). */
+export const SHARE_BAR_PAGE_FRAC = 0.045;
+const CHART_TABLE_GAP = 0.04;
+const CHART_MIN_H = 0.18;
+const TABLE_MIN_H = 0.18;
+
+/**
+ * Split the content slot so every share bar stays on the slide (TEN-279 C4).
+ * The old fixed 48% chart height clipped after ~4 bars under overflow:hidden.
+ */
+export function chartAndTableFrames(
+  content: { x: number; y: number; w: number; h: number },
+  options?: { nBars?: number; hasCurve?: boolean; hasFooter?: boolean }
+): {
+  chart: { x: number; y: number; w: number; h: number };
+  table: { x: number; y: number; w: number; h: number };
+} {
+  const x = Number(content.x) || 0.06;
+  const y = Number(content.y) || 0.22;
+  const w = Number(content.w) || 0.88;
+  const h = Number(content.h) || 0.68;
+  const nBars = Math.max(0, Math.floor(Number(options?.nBars) || 0));
+  const footerReserve = options?.hasFooter ? 0.08 : 0;
+  const usable = Math.max(CHART_MIN_H + TABLE_MIN_H, h - CHART_TABLE_GAP - footerReserve);
+  let chartH: number;
+  if (options?.hasCurve || nBars <= 0) {
+    chartH = Math.max(CHART_MIN_H, usable * 0.48);
+  } else {
+    const needed = Math.max(CHART_MIN_H, nBars * SHARE_BAR_PAGE_FRAC + 0.02);
+    chartH = Math.max(CHART_MIN_H, Math.min(needed, usable - TABLE_MIN_H));
+  }
+  let tableH = Math.max(TABLE_MIN_H, usable - chartH);
+  const overflow = chartH + CHART_TABLE_GAP + tableH + footerReserve - h;
+  if (overflow > 0) tableH = Math.max(TABLE_MIN_H, tableH - overflow);
+  return {
+    chart: { x, y, w, h: chartH },
+    table: { x, y: y + chartH + CHART_TABLE_GAP, w, h: tableH },
+  };
+}
+
 export type PinLike = {
   id?: string;
   runId?: string;
@@ -2158,22 +2198,27 @@ export function pageFromPin(pin: PinLike, options?: { pageId?: string }): Report
     // Card families keep the chart above the labelled table (TEN-96 C7 / TEN-279 C4).
     const content =
       frameForSlot(plan.layoutId, 'content') || ({ x: 0.06, y: 0.22, w: 0.88, h: 0.68 } as const);
-    const gap = 0.04;
-    let chartH = Math.max(0.22, Number(content.h) * 0.48);
-    let tableH = Math.max(0.22, Number(content.h) - chartH - gap);
-    if (baseFooter) tableH = Math.max(0.18, tableH - 0.08);
+    const { chartBars } = sanitizePinBars(pin.bars);
+    const frames = chartAndTableFrames(
+      {
+        x: Number(content.x),
+        y: Number(content.y),
+        w: Number(content.w),
+        h: Number(content.h),
+      },
+      {
+        nBars: chartBars.length,
+        hasCurve: Boolean(chartType),
+        hasFooter: Boolean(baseFooter),
+      }
+    );
     const chartObj = pinObjectShell(pin, {
       kind: 'chart',
       slotId: null,
       layoutId: plan.layoutId,
       text: '',
       zIndex: 2,
-      frame: {
-        x: Number(content.x),
-        y: Number(content.y),
-        w: Number(content.w),
-        h: chartH,
-      },
+      frame: frames.chart,
     });
     if (chartType) chartObj.chartType = chartType;
     const objects = [
@@ -2191,12 +2236,7 @@ export function pageFromPin(pin: PinLike, options?: { pageId?: string }): Report
         layoutId: plan.layoutId,
         text: '',
         zIndex: 3,
-        frame: {
-          x: Number(content.x),
-          y: Number(content.y) + chartH + gap,
-          w: Number(content.w),
-          h: tableH,
-        },
+        frame: frames.table,
       }),
     ];
     if (baseFooter) {

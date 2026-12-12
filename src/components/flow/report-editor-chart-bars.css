@@ -1,0 +1,25 @@
+/* TEN-279 C4: preference-share charts keep every bar reachable (not top-4 clipped). */
+
+.report-editor-object[data-kind='chart'] {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.report-editor-chart-preview[data-compact='true'] {
+  gap: 4px;
+  justify-content: flex-start;
+  padding: 2px 0;
+}
+
+.report-editor-chart-preview[data-compact='true'] .report-editor-chart-label {
+  font-size: 10px;
+  line-height: 1.2;
+}
+
+.report-editor-chart-preview[data-compact='true'] .report-editor-chart-track {
+  height: 6px;
+}
+
+.report-editor-chart-preview[data-compact='true'] .report-editor-chart-row {
+  gap: 2px;
+}

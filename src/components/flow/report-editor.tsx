@@ -1,5 +1,6 @@
 'use client';
 
+import '@/components/flow/report-editor-chart-bars.css';
 import '@/components/flow/report-editor-notes.css';
 import { shownCount } from '@/components/flow/result-tables';
 import {
@@ -1354,12 +1355,17 @@ function ChartObjectPreview({
   const accentFill =
     (palette && palette.length ? palette[0] : null) || 'var(--color-accent, #1E6B58)';
   const highlightFills = highlightCategoryFills(labels, projectHighlight, accentFill);
+  // Compact rows once a card chart has more than a handful of share bars (TEN-279 C4).
+  const compact = bars.length > 4;
   return (
     <div
       className="report-editor-chart-preview"
       aria-label="Chart"
       data-orientation={orientation}
       data-chart-type={obj.chartType || 'auto'}
+      data-compact={compact ? 'true' : undefined}
+      data-bar-count={bars.length}
+      data-testid="report-share-chart"
       data-chart-highlight={
         highlightFills ? labels.find((_, index) => highlightFills[index] === accentFill) : undefined
       }
@@ -1372,7 +1378,11 @@ function ChartObjectPreview({
             ? palette[index % palette.length] || accentFill
             : accentFill;
         return (
-          <div key={`${bar.label}-${index}`} className="report-editor-chart-row">
+          <div
+            key={`${bar.label}-${index}`}
+            className="report-editor-chart-row"
+            data-testid="report-share-chart-row"
+          >
             <div className="report-editor-chart-label">
               <span>{bar.label}</span>
               <span>{percent.toFixed(1)}%</span>
