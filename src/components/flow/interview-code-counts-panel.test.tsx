@@ -2,14 +2,20 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { InterviewCodeCountsPanel } from './interview-code-counts-panel';
 
 const flowJson = jest.fn();
+const runCodeWithFrameAndWait = jest.fn();
 
 jest.mock('@/lib/flow-api', () => ({
   flowJson: (...args: unknown[]) => flowJson(...args),
 }));
 
+jest.mock('./interview-code-with-frame-job', () => ({
+  runCodeWithFrameAndWait: (...args: unknown[]) => runCodeWithFrameAndWait(...args),
+}));
+
 describe('InterviewCodeCountsPanel (3c / TEN-303 C8)', () => {
   beforeEach(() => {
     flowJson.mockReset();
+    runCodeWithFrameAndWait.mockReset();
   });
 
   it('lists person-once counts as Also in interviews x of N', async () => {
@@ -38,11 +44,16 @@ describe('InterviewCodeCountsPanel (3c / TEN-303 C8)', () => {
         interview_count: 2,
         codes: [{ label: 'Speed / queue', person_count: 1, also_in_interviews: '1 of 2' }],
       })
-      .mockResolvedValueOnce({ ok: true, interview_count: 2 })
       .mockResolvedValueOnce({
         interview_count: 2,
         codes: [{ label: 'Speed / queue', person_count: 2, also_in_interviews: '2 of 2' }],
       });
+    runCodeWithFrameAndWait.mockImplementation(
+      async (_projectId: string, opts?: { onProgress?: (m: string) => void }) => {
+        opts?.onProgress?.('Coding interviews with the shared frame');
+        return { ok: true, interview_count: 2 };
+      }
+    );
 
     const onCoded = jest.fn();
     render(<InterviewCodeCountsPanel projectId="proj-9" onCoded={onCoded} />);
@@ -57,11 +68,46 @@ describe('InterviewCodeCountsPanel (3c / TEN-303 C8)', () => {
     await waitFor(() => {
       expect(screen.getByText('2 of 2')).toBeInTheDocument();
     });
-    expect(flowJson).toHaveBeenCalledWith('/api/projects/proj-9/interviews/code-with-frame', {
-      method: 'POST',
-      body: JSON.stringify({}),
-    });
+    expect(runCodeWithFrameAndWait).toHaveBeenCalledWith(
+      'proj-9',
+      expect.objectContaining({ onProgress: expect.any(Function) })
+    );
     expect(onCoded).toHaveBeenCalled();
+  });
+
+  it('shows progress while a background coding job runs', async () => {
+    flowJson.mockResolvedValue({ interview_count: 0, codes: [] });
+    let resolveCoding: (value: Record<string, unknown>) => void = () => undefined;
+    runCodeWithFrameAndWait.mockImplementation(
+      (_projectId: string, opts?: { onProgress?: (m: string) => void }) => {
+        opts?.onProgress?.('Coding interviews with the shared frame');
+        return new Promise(resolve => {
+          resolveCoding = resolve;
+        });
+      }
+    );
+
+    render(<InterviewCodeCountsPanel projectId="proj-job" />);
+    await waitFor(() => {
+      expect(screen.getByText(/No interview codes yet/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Code with project frame/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId('interview-code-progress')).toHaveTextContent(
+        /Coding interviews with the shared frame/i
+      );
+    });
+    expect(screen.getByRole('button', { name: /Coding…/i })).toBeDisabled();
+
+    flowJson.mockResolvedValueOnce({
+      interview_count: 12,
+      codes: [{ label: 'Value / price', person_count: 4, also_in_interviews: '4 of 12' }],
+    });
+    resolveCoding({ ok: true, interview_count: 12 });
+    await waitFor(() => {
+      expect(screen.getByText('4 of 12')).toBeInTheDocument();
+    });
   });
 
   it('shows empty state when there are no codes yet', async () => {
