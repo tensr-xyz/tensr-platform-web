@@ -45,6 +45,14 @@
   font: 13px/18px var(--font-sans, system-ui, sans-serif);
 }
 
+.interviews-privacy-map-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
 .interviews-privacy-map {
   display: flex;
   flex-direction: column;
