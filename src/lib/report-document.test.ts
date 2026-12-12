@@ -23,6 +23,7 @@ import {
   bringToFront,
   copyObjects,
   copyStyles,
+  paintTableLook,
   deleteObject,
   deletePage,
   distributeObjects,
@@ -106,6 +107,8 @@ import {
   setPageLayout,
   setChartPalette,
   setChartType,
+  setTableEdits,
+  setTableNote,
   setTableRules,
   setTableStyle,
   snapFrameToGrid,
@@ -690,6 +693,93 @@ describe('report document page model', () => {
     expect(Array.isArray(apiBox.runs)).toBe(true);
   });
 
+  it.each([
+    {
+      id: 'banded-freeze-off',
+      style: {
+        preset: 'banded' as const,
+        freezeHeader: false,
+        headerFill: '#E8F1ED',
+        fontFamily: 'Georgia',
+        fontSizePt: 12,
+      },
+      rules: [{ type: 'hide_empty', axis: 'rows' }],
+    },
+    {
+      id: 'compact-thick-border',
+      style: {
+        preset: 'compact' as const,
+        freezeHeader: true,
+        borderWidthPt: 2,
+        borderColor: '#1E6B58',
+        bodyColor: '#6A6B66',
+      },
+      rules: [{ type: 'sort', axis: 'rows', direction: 'desc' }],
+    },
+    {
+      id: 'client-large-type',
+      style: {
+        preset: 'client' as const,
+        fontSizePt: 14,
+        headerColor: '#A15C12',
+        bodyFill: '#F6F6F3',
+      },
+      rules: [],
+    },
+  ])('format painter copies table look and rules between tables ($id)', ({ style, rules }) => {
+    let doc = documentFromPins(pins.slice(0, 1));
+    const pageId = doc.pages[0]!.id;
+    doc = insertTable(doc, pageId, {
+      tableSpecId: 'spec-source',
+      tableStyle: { preset: 'default' },
+    });
+    doc = insertTable(doc, pageId, {
+      tableSpecId: 'spec-target',
+      tableStyle: { preset: 'default' },
+      frame: { x: 0.08, y: 0.55, w: 0.4, h: 0.3 },
+    });
+    const sourceId = doc.pages[0]!.objects.find(obj => obj.tableSpecId === 'spec-source')!.id;
+    const targetId = doc.pages[0]!.objects.find(obj => obj.tableSpecId === 'spec-target')!.id;
+
+    doc = setTableStyle(doc, pageId, sourceId, {
+      ...style,
+      columnWidths: { total: 120 },
+      cellFormats: [{ rowId: 'r1', columnId: 'total', fill: '#FF0000' }],
+    });
+    doc = setTableRules(doc, pageId, sourceId, rules);
+    doc = setTableStyle(doc, pageId, targetId, {
+      columnWidths: { young: 90 },
+      cellFormats: [{ rowId: 'aware', columnId: 'young', bold: true }],
+    });
+    doc = setTableEdits(doc, pageId, targetId, { renames: { aware: 'Kept rename' } });
+
+    const painted = copyStyles(doc, pageId, sourceId, [targetId]);
+    const target = painted.pages[0]!.objects.find(obj => obj.id === targetId)!;
+    const source = painted.pages[0]!.objects.find(obj => obj.id === sourceId)!;
+
+    expect(target.tableStyle.preset).toBe(style.preset);
+    expect(target.tableStyle.freezeHeader).toBe(
+      style.freezeHeader ?? source.tableStyle.freezeHeader
+    );
+    if (style.headerFill) expect(target.tableStyle.headerFill).toBe(style.headerFill);
+    if (style.fontFamily) expect(target.tableStyle.fontFamily).toBe(style.fontFamily);
+    if (style.fontSizePt) expect(target.tableStyle.fontSizePt).toBe(style.fontSizePt);
+    if (style.borderWidthPt) expect(target.tableStyle.borderWidthPt).toBe(style.borderWidthPt);
+    if (style.borderColor) expect(target.tableStyle.borderColor).toBe(style.borderColor);
+    if (style.bodyColor) expect(target.tableStyle.bodyColor).toBe(style.bodyColor);
+    if (style.headerColor) expect(target.tableStyle.headerColor).toBe(style.headerColor);
+    if (style.bodyFill) expect(target.tableStyle.bodyFill).toBe(style.bodyFill);
+    expect(target.tableRules.map(rule => rule.type)).toEqual(rules.map(rule => rule.type));
+    // Target's own sizes, cell formats, and edits stay put.
+    expect(target.tableStyle.columnWidths).toEqual({ young: 90 });
+    expect(target.tableStyle.cellFormats).toEqual([
+      expect.objectContaining({ rowId: 'aware', columnId: 'young', bold: true }),
+    ]);
+    expect(target.tableEdits.renames.aware).toBe('Kept rename');
+    expect(source.tableStyle.columnWidths).toEqual({ total: 120 });
+    expect(paintTableLook(source.tableStyle, target.tableStyle).preset).toBe(style.preset);
+  });
+
   it('stores table style, rules and edits and re-applies them to a live book', () => {
     const doc = documentFromPins(pins.slice(0, 1));
     const pageId = doc.pages[0]!.id;
@@ -708,14 +798,22 @@ describe('report document page model', () => {
       freezeHeader: false,
     });
     const ruled = setTableRules(styled, pageId, table.id, [{ type: 'hide_empty' }]);
-    const renamed = renameTableRow(ruled, pageId, table.id, 'r1', 'Brand One');
+    const noted = setTableNote(ruled, pageId, table.id, 'Fieldwork ran last March.');
+    const renamed = renameTableRow(noted, pageId, table.id, 'r1', 'Brand One');
     const hidden = hideTableRow(renamed, pageId, table.id, 'r3');
     const ordered = reorderTableRows(hidden, pageId, table.id, ['r2', 'r1']);
     const merged = mergeTableRowsIntoNet(ordered, pageId, table.id, ['r1', 'r2'], 'NET Brands');
     const obj = merged.pages[0]!.objects.find(item => item.id === table.id)!;
+    expect(obj.tableNote).toBe('Fieldwork ran last March.');
     expect(obj.tableEdits.renames.r1).toBe('Brand One');
     expect(obj.tableEdits.hiddenRowIds).toContain('r3');
     expect(obj.tableEdits.merges[0]?.label).toBe('NET Brands');
+    const api = reportDocumentForApi(merged) as {
+      pages: Array<{ objects: Array<{ table_note?: string }> }>;
+    };
+    expect(api.pages[0]!.objects.find(item => item.table_note)?.table_note).toBe(
+      'Fieldwork ran last March.'
+    );
 
     const presented = presentTableObject(merged, pageId, table.id, {
       banner_columns: [{ id: 'total', label: 'Total' }],

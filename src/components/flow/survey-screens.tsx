@@ -150,6 +150,14 @@ import {
   type SigLetter,
   type SurveyCell,
 } from '@/lib/flow-survey';
+import {
+  answersFromSelectedCategories,
+  clearSelectedCategories,
+  filterFromSelectedPath,
+  getSelectedCategories,
+  rememberSelectedCategory,
+  subscribeSelectedCategories,
+} from '@/lib/filter-from-selected-categories';
 import { tableBaseCopy } from '@/components/flow/table-base';
 import { TableBaseMenu } from '@/components/flow/table-base-menu';
 import {
@@ -2526,6 +2534,9 @@ export function TablesBuilder({
   const [tableFilter, setTableFilter] = useState<{
     filters: { column: string; op: string; value: string | string[] }[];
   } | null>(null);
+  const [selectedCats, setSelectedCats] = useState(getSelectedCategories);
+  useEffect(() => subscribeSelectedCategories(() => setSelectedCats(getSelectedCategories())), []);
+  const selectedFilter = answersFromSelectedCategories(selectedCats);
   useEffect(() => {
     if (!datasetId) return;
     try {
@@ -2945,6 +2956,11 @@ export function TablesBuilder({
 
   function openCell(cell: SurveyCell) {
     setSurveyCell(cell);
+    const column = String(cell.textColumn || stub || '').trim();
+    const label = String(cell.label || '').trim();
+    if (column && label) {
+      rememberSelectedCategory({ column, label });
+    }
     if (projectId) router.push(`/flow/p/${projectId}/responses`);
   }
 
@@ -3496,7 +3512,11 @@ export function TablesBuilder({
   const activeSpecs = specs.filter(spec => !spec.parked);
   const parkedSpecs = specs.filter(spec => spec.parked);
   const toolTables = activeSpecs
-    .map(spec => ({ id: String(spec.spec_id || spec.id || ''), label: railLabel(spec) || 'Table' }))
+    .map(spec => ({
+      id: String(spec.spec_id || spec.id || ''),
+      label: railLabel(spec) || 'Table',
+      number: Number(spec.number) || null,
+    }))
     .filter(table => table.id);
   const firstRun = isTablesFirstRun({
     railReady,
@@ -3958,6 +3978,44 @@ export function TablesBuilder({
             ) : null}
             {!firstRun ? (
               <div className="tables-tools">
+                {selectedFilter && datasetId ? (
+                  <div className="tables-line">
+                    <span>Selected</span>
+                    <Button
+                      className="tables-chip accent"
+                      type="button"
+                      data-testid="tables-filter-from-selected"
+                      onClick={() => {
+                        const previousId = datasetId;
+                        void flowJson<{ dataset_id?: string; summary?: string; column?: string }>(
+                          filterFromSelectedPath(previousId),
+                          {
+                            method: 'POST',
+                            body: JSON.stringify({
+                              column: selectedFilter.column,
+                              answers: selectedFilter.answers,
+                            }),
+                          }
+                        )
+                          .then(saved => {
+                            const next = String(saved.dataset_id || '');
+                            clearSelectedCategories();
+                            onAdopted?.(next);
+                          })
+                          .catch(() => undefined);
+                      }}
+                    >
+                      Filter ({selectedFilter.answers.join(', ')})
+                    </Button>
+                    <Button
+                      className="tables-chip"
+                      type="button"
+                      onClick={() => clearSelectedCategories()}
+                    >
+                      Clear
+                    </Button>
+                  </div>
+                ) : null}
                 {tableFilter?.filters.length ? (
                   <div className="tables-line">
                     <span>Filter</span>
@@ -4789,12 +4847,24 @@ export function TablesBuilder({
         tables={toolTables}
         open={toolsOpen}
         onOpenChange={setToolsOpen}
+        onSaved={result => {
+          setNote(
+            result.tableNumber
+              ? `Saved as T${result.tableNumber} · ${result.title}`
+              : `Saved as ${result.title}`
+          );
+          reloadSpecs();
+        }}
       />
       <CalcGridDialog
         datasetId={datasetId}
         tables={toolTables}
         open={calcOpen}
         onOpenChange={setCalcOpen}
+        onPlacedOnReport={() => {
+          setNote('Calculation grid placed on the report.');
+          setCalcOpen(false);
+        }}
       />
       <TidyTablesDialog
         datasetId={datasetId}

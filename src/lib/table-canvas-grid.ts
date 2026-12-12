@@ -44,6 +44,10 @@ export function formatPreviewCell(value: unknown, columnKind: string | null | un
     .trim()
     .toLowerCase();
   if (kind === 'rank') return String(Math.round(n));
+  if (kind === 'base') {
+    const rounded = Math.round(n * 10) / 10;
+    return Number.isInteger(rounded) ? String(Math.round(n)) : String(rounded);
+  }
   if (kind === 'difference') {
     const rounded = Math.round(n * 10) / 10;
     if (rounded > 0) return `+${rounded}`;

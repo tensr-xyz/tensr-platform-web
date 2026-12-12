@@ -1,5 +1,6 @@
 import {
   RESPONSES_PREP_OPS,
+  RESPONSES_REORDER_MOVES,
   columnPrepBody,
   filterFromAnswersBody,
   parseFilterAnswerLabels,
@@ -8,14 +9,22 @@ import {
   responsesPrepOpPath,
 } from './responses-prep-ops';
 
-describe('responses prep ops (TEN-161 C3)', () => {
-  it('exposes the five column-menu ops QA expects', () => {
+describe('responses prep ops (TEN-161)', () => {
+  it('exposes C3 + C8–C10 column-menu ops', () => {
     expect(RESPONSES_PREP_OPS.map(op => op.label)).toEqual([
       'Filter',
+      'Filter by question',
       'Set missing',
+      'Exclude from averages',
       'Hide empty',
       'Merge Other',
       'Cut-off',
+      'Hide uninteresting',
+    ]);
+    expect(RESPONSES_REORDER_MOVES.map(item => item.move)).toEqual([
+      'filters_top',
+      'weights_top',
+      'hidden_bottom',
     ]);
   });
 
@@ -24,13 +33,21 @@ describe('responses prep ops (TEN-161 C3)', () => {
     for (const column of columns) {
       for (const op of RESPONSES_PREP_OPS) {
         expect(responsesPrepOpPath('ds-x', op)).toBe(`/datasets/ds-x/${op.pathSegment}`);
-        if (op.promptAnswers) {
+        if (op.wholeFile) {
+          expect(responsesPrepOpBody(op, column)).toEqual({});
+        } else if (op.promptByQuestion) {
+          expect(responsesPrepOpBody(op, column, ['Yes'], 'Aware')).toEqual({
+            column,
+            by: 'Aware',
+            answers: ['Yes'],
+          });
+          expect(responsesPrepOpBody(op, column, ['Yes'])).toBeNull();
+        } else if (op.promptAnswers) {
           expect(responsesPrepOpBody(op, column, ['Yes', 'Weekly'])).toEqual({
             column,
             answers: ['Yes', 'Weekly'],
           });
           expect(responsesPrepOpBody(op, column, [])).toBeNull();
-          expect(responsesPrepOpBody(op, column)).toBeNull();
         } else {
           expect(responsesPrepOpBody(op, column)).toEqual({ columns: [column] });
         }
@@ -58,10 +75,12 @@ describe('responses prep ops (TEN-161 C3)', () => {
     const filter = RESPONSES_PREP_OPS.find(op => op.id === 'filter')!;
     const missing = RESPONSES_PREP_OPS.find(op => op.id === 'set_missing')!;
     const empty = RESPONSES_PREP_OPS.find(op => op.id === 'hide_empty')!;
+    const averages = RESPONSES_PREP_OPS.find(op => op.id === 'exclude_from_averages')!;
     expect(responsesPrepOpNote(filter, 'Added the filter Visit: Yes.')).toBe(
       'Added the filter Visit: Yes.'
     );
     expect(responsesPrepOpNote(missing)).toBe("Don't know marked as missing in a new version.");
     expect(responsesPrepOpNote(empty, '  ')).toBe('Empty end answers hidden in a new version.');
+    expect(responsesPrepOpNote(averages)).toMatch(/averages/i);
   });
 });

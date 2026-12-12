@@ -1,0 +1,4 @@
+/* Live calculation objects on a Report page (TEN-164 C6). */
+.report-calc-object {
+  font-variant-numeric: tabular-nums;
+}

@@ -20,6 +20,12 @@ import { CHART_HIGHLIGHT_ACCENT, CHART_HIGHLIGHT_MUTED } from './chart-theme';
 import { cleanPersonLabel } from './flow-columns';
 import { assignLikertSides, signDivergingValues } from './likert-diverging';
 import { significanceFootnoteLine, type TableSignificanceSettings } from './table-significance';
+import {
+  clientMethodsNotes,
+  formatFooterCount,
+  tableFooterExtras,
+  tableFooterNoteLines,
+} from './table-footer';
 
 export type BannerColumn = {
   id: string;
@@ -487,18 +493,17 @@ export function themeRead(book: Record<string, unknown>): {
   return { text, ...pick };
 }
 
-/** The one line under a banner: base, weight, filter, effective base, and the test. */
+/** The one line under a banner: base, weight, filter, Q018 extras, and the test. */
 export function bannerFootnote(
   book: Record<string, unknown>,
-  settings?: TableSignificanceSettings | null
+  settings?: TableSignificanceSettings | null,
+  options?: { customNote?: string | null }
 ): string {
   const parts: string[] = [];
   if (book.answered_n != null) {
-    parts.push(
-      book.respondent_n != null
-        ? `Base: answered ${book.answered_n} of ${book.respondent_n}`
-        : `Base: ${book.answered_n}`
-    );
+    const answered = formatFooterCount(book.answered_n);
+    const respondents = book.respondent_n != null ? formatFooterCount(book.respondent_n) : '';
+    parts.push(respondents ? `Base: answered ${answered} of ${respondents}` : `Base: ${answered}`);
   }
   const weight = book.weight as
     | { label?: string; column?: string; weight_aware?: boolean }
@@ -514,7 +519,7 @@ export function bannerFootnote(
   const ess = bannerColumns(book)
     .map(column => (column as { kish_effective_base?: number }).kish_effective_base)
     .find(value => typeof value === 'number');
-  if (typeof ess === 'number') parts.push(`Effective base: ${Math.round(ess)}`);
+  if (typeof ess === 'number') parts.push(`Effective base: ${formatFooterCount(ess)}`);
   const sigLine = significanceFootnoteLine(book, settings);
   if (sigLine) parts.push(sigLine);
   else {
@@ -528,10 +533,15 @@ export function bannerFootnote(
       parts.push(named || 'Column proportions test at 95%');
     }
   }
-  // Engine-written reasons where we differ from Displayr/Q on purpose (a default, not a bug).
-  const methods = Array.isArray(book.methods_notes) ? (book.methods_notes as unknown[]) : [];
-  for (const note of methods) {
-    const text = typeof note === 'string' ? note.trim() : '';
+  const extras = tableFooterExtras(book, { customNote: options?.customNote });
+  for (const line of tableFooterNoteLines(extras, { stampedNotes: book.footer_notes })) {
+    if (line && !parts.includes(line)) parts.push(line);
+  }
+  // Client-safe methods only — never Displayr comparison sentences (TEN-147 C6).
+  const methods = Array.isArray(book.client_methods_notes)
+    ? clientMethodsNotes(book.client_methods_notes)
+    : clientMethodsNotes(book.methods_notes);
+  for (const text of methods) {
     if (text && !parts.includes(text)) parts.push(text);
   }
   return parts.join(' · ');

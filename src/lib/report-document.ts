@@ -29,6 +29,8 @@ import {
   type TableRule,
   type TableStyle,
 } from '@/lib/table-presentation';
+import { clientMethodsNotes, tableFooterExtras, tableFooterNoteLines } from '@/lib/table-footer';
+import { calcFnLabel, decodeCalcCells, resolveCalcOnBook } from '@/lib/report-calc-objects';
 
 export type { TableEdits, TableRule, TableStyle } from '@/lib/table-presentation';
 export { applyTablePresentation } from '@/lib/table-presentation';
@@ -70,7 +72,7 @@ export type TextBoxStyle = {
   listIndent: number;
 };
 
-export type TextBindingKind = 'sample_size' | 'page_number' | 'cell' | 'commentary';
+export type TextBindingKind = 'sample_size' | 'page_number' | 'cell' | 'commentary' | 'calc';
 
 /** Why a live text object is flagged, in the words the reader sees. */
 export type TextBindingReason = 'numbers_changed' | 'source_missing' | 'value_missing';
@@ -140,6 +142,8 @@ export type ReportObject = {
   tableStyle: TableStyle;
   tableRules: TableRule[];
   tableEdits: TableEdits;
+  /** Custom client note under the table footer (TEN-147 C6 / Q018). */
+  tableNote: string;
   /** Table-only language override for built-in labels; blank follows the report. */
   outputLanguage?: string;
   /** Chart-only PPTX kind override; null/blank follows the question shape. */
@@ -204,6 +208,8 @@ const TEXT_BINDING_KINDS = new Set<TextBindingKind>([
   'page_number',
   'cell',
   'commentary',
+  // Live Sum / Average / … over several cells (TEN-164 C6).
+  'calc',
 ]);
 const TEXT_BINDING_REASONS = new Set<TextBindingReason>([
   'numbers_changed',
@@ -392,6 +398,7 @@ export function placeholderObjectsForLayout(
       tableStyle: normalizeTableStyle({}),
       tableRules: [],
       tableEdits: normalizeTableEdits({}),
+      tableNote: '',
       keepLive: true,
     });
   }
@@ -650,6 +657,11 @@ export function normalizeTextBinding(raw: unknown): TextBinding | null {
     .toLowerCase() as TextBindingReason;
   const prefix = String(source.prefix ?? '');
   const suffix = String(source.suffix ?? '');
+  const calcFn = String(source.stat || source.fn || source.calc_fn || source.calcFn || 'sum')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  if (kind === 'calc' && !templateRaw) return null;
   return {
     kind,
     sourceObjectId: String(source.source_object_id || source.sourceObjectId || '').trim() || null,
@@ -663,10 +675,17 @@ export function normalizeTextBinding(raw: unknown): TextBinding | null {
         ? String(source.stat || source.statistic || 'percent')
             .trim()
             .toLowerCase() || 'percent'
-        : null,
-    template: kind === 'page_number' ? templateRaw || DEFAULT_PAGE_NUMBER_TEMPLATE : null,
-    prefix: kind === 'cell' ? prefix : null,
-    suffix: kind === 'cell' ? suffix : null,
+        : kind === 'calc'
+          ? calcFn || 'sum'
+          : null,
+    template:
+      kind === 'page_number'
+        ? templateRaw || DEFAULT_PAGE_NUMBER_TEMPLATE
+        : kind === 'calc'
+          ? templateRaw
+          : null,
+    prefix: kind === 'cell' || kind === 'calc' ? prefix : null,
+    suffix: kind === 'cell' || kind === 'calc' ? suffix : null,
     stale: Boolean(source.stale),
     reason: source.stale && TEXT_BINDING_REASONS.has(reasonRaw) ? reasonRaw : null,
     auto: kind === 'commentary' || kind === 'sample_size' ? Boolean(source.auto) : false,
@@ -724,10 +743,14 @@ export function tablePreviewTitle(source: unknown, options?: { language?: string
   return localiseNote(stripped || raw, { language: options?.language });
 }
 
-/** Footer under a live table — base, weight, and letter tests when present. */
+/** Footer under a live table — base, weight, Q018 extras, and letter tests when present. */
 export function tablePreviewFootnote(
   source: unknown,
-  options: { withoutBase?: boolean; language?: string } = {}
+  options: {
+    withoutBase?: boolean;
+    language?: string;
+    customNote?: string | null;
+  } = {}
 ): string {
   if (!source || typeof source !== 'object') return '';
   const book = source as Record<string, unknown>;
@@ -742,7 +765,10 @@ export function tablePreviewFootnote(
     book.weight && typeof book.weight === 'object'
       ? (book.weight as Record<string, unknown>)
       : null;
-  if (weight?.weight_aware) parts.push('Weighted');
+  if (weight?.weight_aware) {
+    const weightLabel = String(weight.label || weight.column || '').trim();
+    parts.push(weightLabel ? `Weight: ${weightLabel}` : 'Weighted');
+  }
   const spec =
     book.spec && typeof book.spec === 'object' ? (book.spec as Record<string, unknown>) : null;
   const display = String(book.significance_display ?? spec?.significance_display ?? '')
@@ -759,6 +785,25 @@ export function tablePreviewFootnote(
     const alpha = Number(book.significance_alpha ?? spec?.significance_alpha ?? 0.05);
     const pct = alpha === 0.01 ? '99%' : alpha === 0.1 ? '90%' : '95%';
     parts.push(`Letters: ${pct} vs column`);
+  } else if (display === 'cell_comparisons') {
+    const alpha = Number(book.significance_alpha ?? spec?.significance_alpha ?? 0.05);
+    const pct = alpha === 0.01 ? '99%' : alpha === 0.1 ? '90%' : '95%';
+    const mcc = String(book.mcc ?? spec?.multiple_comparison ?? 'fdr')
+      .trim()
+      .toLowerCase();
+    const correction =
+      mcc === 'none' ? '' : mcc === 'bonferroni' ? ', Bonferroni-corrected' : ', FDR-corrected';
+    parts.push(`Arrows: higher or lower than the total at ${pct}${correction}`);
+  }
+  const extras = tableFooterExtras(book, { customNote: options.customNote });
+  for (const line of tableFooterNoteLines(extras, { stampedNotes: book.footer_notes })) {
+    if (line && !parts.includes(line)) parts.push(line);
+  }
+  const methods = Array.isArray(book.client_methods_notes)
+    ? clientMethodsNotes(book.client_methods_notes)
+    : clientMethodsNotes(book.methods_notes);
+  for (const text of methods) {
+    if (text && !parts.includes(text)) parts.push(text);
   }
   return localiseNote(parts.join(' · '), { language: options.language });
 }
@@ -1395,6 +1440,15 @@ export function resolveBindingText(
     if (!value) return '';
     return `${binding.prefix || ''}${value}${binding.suffix || ''}`;
   }
+  if (binding.kind === 'calc') {
+    const value = resolveCalcOnBook(options?.source, {
+      fn: binding.stat || 'sum',
+      cells: decodeCalcCells(binding.template),
+      stat: null,
+    });
+    if (!value) return '';
+    return `${binding.prefix || ''}${value}${binding.suffix || ''}`;
+  }
   return '';
 }
 
@@ -1744,6 +1798,10 @@ function normalizeObject(raw: unknown, layoutId: string): ReportObject | null {
     tableStyle: kind === 'table' ? tableStyle : normalizeTableStyle({}),
     tableRules: kind === 'table' ? tableRules : [],
     tableEdits: kind === 'table' ? tableEdits : normalizeTableEdits({}),
+    tableNote:
+      kind === 'table'
+        ? String(source.table_note ?? source.tableNote ?? source.custom_note ?? '').trim()
+        : '',
     outputLanguage:
       kind === 'table'
         ? normalizeOutputLanguage(source.output_language ?? source.outputLanguage, true)
@@ -2063,6 +2121,7 @@ function pinObjectShell(
     tableStyle: normalizeTableStyle({}),
     tableRules: [],
     tableEdits: normalizeTableEdits({}),
+    tableNote: '',
     keepLive,
   };
 }
@@ -2462,6 +2521,7 @@ export function pageAsTemplate(page: ReportPage | unknown): PageTemplate {
         rowOrder: [...obj.tableEdits.rowOrder],
         merges: obj.tableEdits.merges.map(merge => ({ ...merge, rowIds: [...merge.rowIds] })),
       },
+      tableNote: obj.tableNote || '',
       keepLive: false,
     });
   }
@@ -3260,6 +3320,7 @@ export function liveValueShowsLabel(
   if (binding.kind === 'page_number') return 'Page number';
   if (binding.kind === 'sample_size') return 'Sample size';
   if (binding.kind === 'commentary') return 'Commentary';
+  if (binding.kind === 'calc') return calcFnLabel(binding.stat);
   const { rowKey, colKey } = resolvedLiveCellKeys(binding, options?.source);
   if (!rowKey) return colKey;
   return `${rowKey} · ${colKey}`;
@@ -4102,6 +4163,18 @@ export function setTableRules(
   }));
 }
 
+export function setTableNote(
+  document: ReportDocument | unknown,
+  pageId: string,
+  objectId: string,
+  note: string
+): ReportDocument {
+  return patchTableObject(document, pageId, objectId, obj => ({
+    ...obj,
+    tableNote: String(note || '').trim(),
+  }));
+}
+
 export function setTableEdits(
   document: ReportDocument | unknown,
   pageId: string,
@@ -4390,6 +4463,16 @@ export function setObjectParagraphList(
   };
 }
 
+/** Visual table look for format painter: theme fields only, not per-row sizes or cell ids. */
+export function paintTableLook(sourceStyle: TableStyle, targetStyle: TableStyle): TableStyle {
+  return normalizeTableStyle({
+    ...sourceStyle,
+    rowHeights: targetStyle.rowHeights,
+    columnWidths: targetStyle.columnWidths,
+    cellFormats: targetStyle.cellFormats,
+  });
+}
+
 export function copyStyles(
   document: ReportDocument | unknown,
   pageId: string,
@@ -4411,6 +4494,15 @@ export function copyStyles(
         ...item,
         objects: item.objects.map(obj => {
           if (!wanted.has(obj.id)) return obj;
+          // Table → table: house style, fills, fonts, borders, freeze, and rules.
+          // Keep the target's own row/column sizes, cell formats, and edits.
+          if (source.kind === 'table' && obj.kind === 'table') {
+            return {
+              ...obj,
+              tableStyle: paintTableLook(source.tableStyle, obj.tableStyle),
+              tableRules: source.tableRules.map(rule => ({ ...rule })),
+            };
+          }
           let runs = obj.runs;
           if (source.runs.length && obj.runs.length && source.runs.length === obj.runs.length) {
             runs = normalizeTextRuns(
@@ -4973,6 +5065,7 @@ function boardTitlePage(options: {
         tableStyle: normalizeTableStyle(undefined),
         tableRules: [],
         tableEdits: normalizeTableEdits(undefined),
+        tableNote: '',
         keepLive: true,
       },
       {
@@ -4994,6 +5087,7 @@ function boardTitlePage(options: {
         tableStyle: normalizeTableStyle(undefined),
         tableRules: [],
         tableEdits: normalizeTableEdits(undefined),
+        tableNote: '',
         keepLive: true,
       },
     ],
@@ -5050,6 +5144,7 @@ function recommendationsPage(options: {
         tableStyle: normalizeTableStyle(undefined),
         tableRules: [],
         tableEdits: normalizeTableEdits(undefined),
+        tableNote: '',
         keepLive: true,
       },
       {
@@ -5071,6 +5166,7 @@ function recommendationsPage(options: {
         tableStyle: normalizeTableStyle(undefined),
         tableRules: [],
         tableEdits: normalizeTableEdits(undefined),
+        tableNote: '',
         keepLive: true,
       },
     ],
@@ -5435,6 +5531,7 @@ export function reportDocumentForApi(document: ReportDocument | unknown): Record
         table_style: tableStyleForApi(obj.tableStyle),
         table_rules: tableRulesForApi(obj.tableRules),
         table_edits: tableEditsForApi(obj.tableEdits),
+        table_note: obj.kind === 'table' ? obj.tableNote || '' : '',
         output_language: obj.outputLanguage || '',
         chart_type: obj.kind === 'chart' ? obj.chartType || null : null,
         chart_palette:

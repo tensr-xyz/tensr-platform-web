@@ -56,6 +56,9 @@ export type ToolGrid = {
   columns?: string[];
   rows?: ToolGridRow[];
   notes?: string[];
+  saved?: boolean;
+  spec_id?: string;
+  table_number?: number;
 };
 
 /** Add a table to the end of the pick list, or take it out. Order is the order picked. */
@@ -87,7 +90,13 @@ export function pickPrompt(operation: ToolOperation, pickedCount: number): strin
 export function toolRequestBody(
   operation: ToolOperation,
   specIds: string[],
-  options: { rowLabels?: string[]; columnLabels?: string[]; columnLabel?: string } = {}
+  options: {
+    rowLabels?: string[];
+    columnLabels?: string[];
+    columnLabel?: string;
+    save?: boolean;
+    title?: string;
+  } = {}
 ): string {
   const body: Record<string, unknown> = { operation, spec_ids: specIds };
   if (operation === 'select') {
@@ -95,7 +104,23 @@ export function toolRequestBody(
     if (options.columnLabels) body.column_labels = options.columnLabels;
   }
   if (operation === 'stack_by_year' && options.columnLabel) body.column_label = options.columnLabel;
+  if (options.save) {
+    body.save = true;
+    if (options.title) body.title = options.title;
+  }
   return JSON.stringify(body);
+}
+
+/** Label shown in Table tools / Calculation grid pickers: "T3 · Awareness". */
+export function tablePickerLabel(table: {
+  id?: string;
+  label?: string;
+  number?: number | null;
+}): string {
+  const name = String(table.label || table.id || 'Table').trim() || 'Table';
+  const n = Number(table.number);
+  if (Number.isFinite(n) && n > 0) return `T${Math.floor(n)} · ${name}`;
+  return name;
 }
 
 function quoteCsv(value: string): string {

@@ -1,5 +1,6 @@
 'use client';
 
+import '@/components/flow/report-editor-notes.css';
 import { shownCount } from '@/components/flow/result-tables';
 import {
   createContext,
@@ -88,6 +89,7 @@ import {
   insertShape,
   insertTable,
   insertTextBox,
+  normalizeTextBinding,
   bindCommentary,
   commentaryToRewrite,
   ensureAutoBaseLines,
@@ -124,6 +126,7 @@ import {
   reorderTableRows,
   refreshLiveText,
   reportDocumentForApi,
+  resolveBindingText,
   resolveTextHref,
   sourcesFromBooks,
   savePageAsTemplate,
@@ -147,6 +150,7 @@ import {
   setChartSource,
   setChartType,
   setTableEdits,
+  setTableNote,
   setTableRules,
   setTableSource,
   setTableStyle,
@@ -159,6 +163,7 @@ import {
   type ReportDocument,
   type ReportFrame,
   type ReportObject,
+  type ReportPage,
   type ReportShapeType,
   type TextAlign,
   type TextBinding,
@@ -250,6 +255,13 @@ import '@/components/flow/report-editor-table-fit.css';
 import '@/components/flow/report-overlap-banner.css';
 import { pageHasSevereOverlap, tidyDocumentPage } from '@/lib/report-page-layout';
 import { pyramidSeriesFromBannerBook } from '@/lib/report-pyramid';
+import {
+  calcBindingPayload,
+  calcCellsFromBook,
+  calcFnLabel,
+  type CalcFn,
+} from '@/lib/report-calc-objects';
+import '@/components/flow/report-calc-objects.css';
 import {
   fitTableToFrame,
   footnoteWithoutBase,
@@ -994,9 +1006,16 @@ function AnalysisRunTablePreview({
       </div>
     );
   }
+  const liveCaption = book
+    ? tablePreviewFootnote(book as Record<string, unknown>, {
+        withoutBase: hideBase,
+        language: outputLanguage,
+        customNote: obj.tableNote || '',
+      })
+    : '';
   const rawCaption = hideBase
-    ? footnoteWithoutBase((pinFooter || page.footer || '').trim())
-    : (pinFooter || page.footer || '').trim();
+    ? footnoteWithoutBase((liveCaption || pinFooter || page.footer || '').trim())
+    : (liveCaption || pinFooter || page.footer || '').trim();
   const caption = localiseNote(rawCaption, { language: outputLanguage });
   const tableTitle = slideTableHeadline(
     localiseNote(page.title || '', { language: outputLanguage })
@@ -1364,8 +1383,9 @@ function TableObjectPreview({
     return tablePreviewFootnote(linkedBook, {
       withoutBase: hideBase,
       language: outputLanguage,
+      customNote: obj.tableNote || '',
     });
-  }, [linkedBook, hideBase, outputLanguage]);
+  }, [linkedBook, hideBase, outputLanguage, obj.tableNote]);
   // Analysis-run tables (Add to report) have a run id but no saved table spec.
   if (!specId && runId) {
     return (
@@ -1990,6 +2010,7 @@ export function ReportEditor({
   labelsRevision = 0,
   focusRunId = '',
   projectHighlight,
+  fileListReady = true,
 }: {
   datasetId: string | null;
   pins?: PinLike[];
@@ -1999,6 +2020,12 @@ export function ReportEditor({
   focusRunId?: string;
   /** Project highlighted answer for report-page charts (TEN-206 C3). */
   projectHighlight?: string;
+  /**
+   * False while project files are still unknown. Slides must stay on loading then —
+   * never "No pages yet" / Add page before a file id exists and report/document settles
+   * (TEN-287 C1).
+   */
+  fileListReady?: boolean;
 }) {
   const queryClient = useQueryClient();
   const storedDocument = useReportDocument(datasetId);
@@ -2104,9 +2131,12 @@ export function ReportEditor({
   } | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
-  const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>(() =>
-    storedDocument.data || !datasetId ? 'ready' : 'loading'
-  );
+  const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>(() => {
+    if (storedDocument.data) return 'ready';
+    // No file id yet while the project file list is still loading → loading, not empty.
+    if (!datasetId && fileListReady) return 'ready';
+    return 'loading';
+  });
   const [saveNote, setSaveNote] = useState('');
   const [inspectorTab, setInspectorTab] = useState<'page' | 'theme'>('page');
   const [addPageOpen, setAddPageOpen] = useState(false);
@@ -2120,6 +2150,9 @@ export function ReportEditor({
   const dirtyRef = useRef(false);
   const editSeq = useRef(0);
   const flushSave = useRef<(() => void) | null>(null);
+  /** One PUT at a time; a later edit queues another send of documentRef (TEN-144 C12). */
+  const saveInFlight = useRef(false);
+  const saveAgain = useRef(false);
   /** Own PUT just settled the cache; boot must not rematerialize and re-run live-text effects. */
   const skipBootFromOwnSave = useRef(false);
   /** Local undo of canvas / inspector edits (Cmd+Z). Version history remains separate. */
@@ -2138,42 +2171,64 @@ export function ReportEditor({
     [page, selectedId]
   );
 
-  const persist = useCallback(
-    (next: ReportDocument) => {
-      if (!datasetId) return;
-      if (saveTimer.current) clearTimeout(saveTimer.current);
+  /** Latest page for inserts — never the render closure, so rapid Adds accumulate. */
+  const latestPage = useCallback((): ReportPage | null => {
+    const doc = documentRef.current;
+    return doc.pages.find(item => item.id === pageId) || doc.pages[0] || null;
+  }, [pageId]);
+
+  const persist = useCallback(() => {
+    if (!datasetId) return;
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    const key = projectQueryKeys.reportDocument(datasetId);
+    void queryClient.cancelQueries({ queryKey: key });
+
+    const sendLatest = () => {
+      flushSave.current = null;
+      if (saveInFlight.current) {
+        // A PUT is already on the wire. Send documentRef again when it finishes —
+        // never start a second PUT that could finish out of order and wipe edits.
+        saveAgain.current = true;
+        return;
+      }
+      saveAgain.current = false;
       const seq = editSeq.current;
-      const key = projectQueryKeys.reportDocument(datasetId);
+      // Always send the latest documentRef — a debounced PUT must not ship an early Add.
+      const snapshot = documentRef.current;
+      const payload = { document: reportDocumentForApi(snapshot), has_document: true };
+      saveInFlight.current = true;
       void queryClient.cancelQueries({ queryKey: key });
-      const send = () => {
-        flushSave.current = null;
-        const payload = { document: reportDocumentForApi(next), has_document: true };
-        // A read that started before this edit would come back with the old copy.
-        void queryClient.cancelQueries({ queryKey: key });
-        void flowJson(`/datasets/${datasetId}/report/document`, {
-          method: 'PUT',
-          body: JSON.stringify({ document: payload.document }),
-        })
-          .then(() => {
-            // Only the newest save may settle the cache; an older one is already out of date.
-            if (seq !== editSeq.current) return;
+      void flowJson(`/datasets/${datasetId}/report/document`, {
+        method: 'PUT',
+        body: JSON.stringify({ document: payload.document }),
+      })
+        .then(() => {
+          if (seq === editSeq.current) {
             dirtyRef.current = false;
             // The editor already holds this document. Rematerializing from the cache
             // re-runs live-text / auto-base-line effects and stalls the suite under load.
             skipBootFromOwnSave.current = true;
             queryClient.setQueryData(key, payload);
             setSaveNote('Saved');
-          })
-          .catch(() => setSaveNote('Could not save'));
-      };
-      flushSave.current = send;
-      saveTimer.current = setTimeout(() => {
-        saveTimer.current = null;
-        send();
-      }, 400);
-    },
-    [datasetId, queryClient]
-  );
+          }
+        })
+        .catch(() => setSaveNote('Could not save'))
+        .finally(() => {
+          saveInFlight.current = false;
+          // Only re-send when a newer edit landed (or was queued). A failed PUT with
+          // no newer edit stays dirty for the next user action — never tight-loop.
+          const newer = saveAgain.current || editSeq.current !== seq;
+          saveAgain.current = false;
+          if (newer) sendLatest();
+        });
+    };
+
+    flushSave.current = sendLatest;
+    saveTimer.current = setTimeout(() => {
+      saveTimer.current = null;
+      sendLatest();
+    }, 400);
+  }, [datasetId, queryClient]);
 
   const commit = useCallback(
     (next: ReportDocument, options?: { recordHistory?: boolean }) => {
@@ -2183,6 +2238,8 @@ export function ReportEditor({
         if (undoStack.current.length > 40) undoStack.current.shift();
         redoStack.current = [];
       }
+      // Sync before setState so a second Add in the same turn sees the first object.
+      documentRef.current = ensured;
       setDocument(ensured);
       if (!ensured.pages.some(item => item.id === pageId)) {
         setPageId(ensured.pages[0]?.id || '');
@@ -2194,7 +2251,7 @@ export function ReportEditor({
         skipSave.current = false;
         editSeq.current += 1;
         dirtyRef.current = true;
-        persist(ensured);
+        persist();
       }
     },
     [pageId, persist, setSelectedId]
@@ -2205,11 +2262,12 @@ export function ReportEditor({
     if (!previous) return;
     redoStack.current.push(documentRef.current);
     const ensured = ensurePages(normalizeReportDocument(previous));
+    documentRef.current = ensured;
     setDocument(ensured);
     skipSave.current = false;
     editSeq.current += 1;
     dirtyRef.current = true;
-    persist(ensured);
+    persist();
   }, [persist]);
 
   const redoEdit = useCallback(() => {
@@ -2217,11 +2275,12 @@ export function ReportEditor({
     if (!next) return;
     undoStack.current.push(documentRef.current);
     const ensured = ensurePages(normalizeReportDocument(next));
+    documentRef.current = ensured;
     setDocument(ensured);
     skipSave.current = false;
     editSeq.current += 1;
     dirtyRef.current = true;
-    persist(ensured);
+    persist();
   }, [persist]);
 
   useEffect(() => {
@@ -2229,6 +2288,24 @@ export function ReportEditor({
       void invalidateReportDocument(queryClient, datasetId);
     }
   }, [labelsRevision, datasetId, queryClient]);
+
+  // Tables → Calculation grid → Add to report stashes the grid text; place it once the
+  // slides editor is ready (TEN-164 C6).
+  useEffect(() => {
+    if (phase !== 'ready') return;
+    try {
+      const raw =
+        typeof window !== 'undefined'
+          ? window.sessionStorage.getItem('tensr.calcGrid.placeOnReport')
+          : null;
+      if (!raw) return;
+      window.sessionStorage.removeItem('tensr.calcGrid.placeOnReport');
+      addCalcGridOnPage();
+    } catch {
+      /* ignore */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once when the editor becomes ready
+  }, [phase]);
 
   // Live text follows the tables it reads. A new filter, wave or edit refreshes those
   // tables (and pinned runs), and the numbers, base lines and flags here follow.
@@ -2368,7 +2445,14 @@ export function ReportEditor({
     }
     skipSave.current = true;
     const stored = storedDocument.data;
-    const waiting = Boolean(datasetId) && storedDocument.isPending && !stored;
+    const hasPaintedDocument = Boolean(stored?.has_document && stored.document);
+    // Pending, fetching, or not yet enabled with a known file — never treat as empty.
+    const waiting =
+      Boolean(datasetId) &&
+      !hasPaintedDocument &&
+      (storedDocument.isPending ||
+        storedDocument.isFetching ||
+        (!storedDocument.isSuccess && !storedDocument.isError));
     // A failed / timed-out GET must never look like an empty report (TEN-287).
     if (Boolean(datasetId) && storedDocument.isError && !stored) {
       setPhase('error');
@@ -2378,8 +2462,15 @@ export function ReportEditor({
     }
     // "No pages yet" only after a successful GET with zero pages — never while the
     // request has not started, is in flight, or failed (TEN-287 C1).
-    const settledEmpty =
-      Boolean(datasetId) && storedDocument.isSuccess && !(stored?.has_document && stored.document);
+    const settledEmpty = Boolean(datasetId) && storedDocument.isSuccess && !hasPaintedDocument;
+
+    // Project files still loading: no file id yet. Stay on loading from mount.
+    if (!datasetId && !fileListReady) {
+      setPhase('loading');
+      return () => {
+        if (fitRestTimer.current) clearTimeout(fitRestTimer.current);
+      };
+    }
 
     if (waiting) {
       // Warm cache only when this dataset already painted real pages. An earlier empty
@@ -2395,21 +2486,12 @@ export function ReportEditor({
       };
     }
 
-    // Dataset id is known but the query has not succeeded or failed yet (e.g. enabled
-    // just flipped). Stay on loading — do not invent an empty editable report.
-    if (Boolean(datasetId) && !stored && !storedDocument.isSuccess && !storedDocument.isError) {
-      setPhase('loading');
-      return () => {
-        if (fitRestTimer.current) clearTimeout(fitRestTimer.current);
-      };
-    }
-
     let next: ReportDocument;
     if (stored?.has_document && stored.document) {
       next = materializeForFirstPaint(normalizeReportDocument(stored.document));
     } else if (pins.length) {
       next = materializeForFirstPaint(documentFromPins(pins));
-    } else if (settledEmpty || !datasetId) {
+    } else if (settledEmpty || (!datasetId && fileListReady)) {
       next = emptyShell();
     } else {
       next = materializeForFirstPaint(emptyDocument());
@@ -2451,11 +2533,13 @@ export function ReportEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     datasetId,
+    fileListReady,
     pinKey,
     labelsRevision,
     focusRunId,
     storedDocument.data,
     storedDocument.isPending,
+    storedDocument.isFetching,
     storedDocument.isError,
     storedDocument.isSuccess,
     storedDocument.isFetched,
@@ -2742,30 +2826,32 @@ export function ReportEditor({
   }, [pageMenu]);
 
   const addText = () => {
-    if (!page) return;
-    const before = new Set(page.objects.map(obj => obj.id));
-    const next = insertTextBox(document, page.id, {
+    const host = latestPage();
+    if (!host) return;
+    const before = new Set(host.objects.map(obj => obj.id));
+    const next = insertTextBox(documentRef.current, host.id, {
       text: 'New text',
-      frame: nextFreeTextFrame(page),
+      frame: nextFreeTextFrame(host),
       textStyle: STYLE_PRESETS[0]?.style,
     });
     const created = next.pages
-      .find(item => item.id === page.id)
+      .find(item => item.id === host.id)
       ?.objects.find(obj => !before.has(obj.id));
     commit(next);
     if (created) setSelectedId(created.id);
   };
 
   const addTable = () => {
-    if (!page) return;
+    const host = latestPage();
+    if (!host) return;
     const size = { w: 0.84, h: 0.52 };
-    const before = new Set(page.objects.map(obj => obj.id));
-    const next = insertTable(document, page.id, {
-      frame: nextFreeFrame(page, size, { x: 0.08, y: 0.28 }),
+    const before = new Set(host.objects.map(obj => obj.id));
+    const next = insertTable(documentRef.current, host.id, {
+      frame: nextFreeFrame(host, size, { x: 0.08, y: 0.28 }),
       tableStyle: { preset: 'default' },
     });
     const created = next.pages
-      .find(item => item.id === page.id)
+      .find(item => item.id === host.id)
       ?.objects.find(obj => !before.has(obj.id));
     commit(next);
     if (created) {
@@ -2775,27 +2861,112 @@ export function ReportEditor({
     }
   };
 
+  const addCalculation = (fn: CalcFn) => {
+    const host = latestPage();
+    if (!host) return;
+    const table =
+      pageTables.find(obj => obj.id === selectedId) ||
+      pageTables[0] ||
+      reportTables[0]?.table ||
+      null;
+    const specId = String(table?.tableSpecId || '').trim();
+    const bookIndex = specId ? liveSpecIds.indexOf(specId) : -1;
+    const book =
+      bookIndex >= 0 && liveBooks[bookIndex]?.data && typeof liveBooks[bookIndex]?.data === 'object'
+        ? (liveBooks[bookIndex]!.data as Record<string, unknown>)
+        : null;
+    const need = fn === 'divide' || fn === 'subtract' ? 2 : 3;
+    const cells =
+      calcCellsFromBook(book, need).length > 0
+        ? calcCellsFromBook(book, need)
+        : [
+            { rowKey: 'Row 1', colKey: 'Total' },
+            { rowKey: 'Row 2', colKey: 'Total' },
+            { rowKey: 'Row 3', colKey: 'Total' },
+          ].slice(0, need);
+    const binding = normalizeTextBinding(
+      calcBindingPayload({
+        fn,
+        cells,
+        sourceObjectId: table?.id || null,
+        runId: table?.runId || null,
+        pinId: table?.pinId || null,
+        tableSpecId: table?.tableSpecId || null,
+      })
+    );
+    const value = binding ? resolveBindingText(binding, { source: book }) : '';
+    const before = new Set(host.objects.map((obj: { id: string }) => obj.id));
+    const next = insertTextBox(documentRef.current, host.id, {
+      text: value || `${calcFnLabel(fn)}: —`,
+      frame: nextFreeTextFrame(host),
+      textStyle: { fontSizePt: 18, bold: true, ...(STYLE_PRESETS[0]?.style || {}) },
+      binding,
+    });
+    const created = next.pages
+      .find(item => item.id === host.id)
+      ?.objects.find((obj: { id: string }) => !before.has(obj.id));
+    commit(next);
+    if (created) setSelectedId(created.id);
+  };
+
+  const addCalcGridOnPage = () => {
+    const host = latestPage();
+    if (!host) return;
+    let seed =
+      'Calculation grid\nType numbers or =formulas. Use Tables → Calculation grid… for Fill down / Fill right, then Add to report.';
+    try {
+      const raw =
+        typeof window !== 'undefined'
+          ? window.sessionStorage.getItem('tensr.calcGrid.placeOnReport')
+          : null;
+      if (raw) {
+        const parsed = JSON.parse(raw) as { text?: string };
+        if (parsed?.text) seed = String(parsed.text);
+        window.sessionStorage.removeItem('tensr.calcGrid.placeOnReport');
+      }
+    } catch {
+      /* keep the empty-grid seed */
+    }
+    const before = new Set(host.objects.map((obj: { id: string }) => obj.id));
+    const next = insertTextBox(documentRef.current, host.id, {
+      text: seed,
+      frame: nextFreeFrame(host, { w: 0.72, h: 0.36 }, { x: 0.14, y: 0.28 }),
+      textStyle: {
+        fontSizePt: 12,
+        fontFamily: 'JetBrains Mono',
+        ...(STYLE_PRESETS[0]?.style || {}),
+      },
+    });
+    const created = next.pages
+      .find(item => item.id === host.id)
+      ?.objects.find((obj: { id: string }) => !before.has(obj.id));
+    commit(next);
+    if (created) setSelectedId(created.id);
+  };
+
   const addChart = (chartType: string | null = 'pyramid') => {
-    if (!page) return;
+    const host = latestPage();
+    if (!host) return;
     selectCreated(
-      insertChart(document, page.id, {
+      insertChart(documentRef.current, host.id, {
         chartType,
-        frame: nextFreeFrame(page, { w: 0.72, h: 0.52 }, { x: 0.14, y: 0.24 }),
+        frame: nextFreeFrame(host, { w: 0.72, h: 0.52 }, { x: 0.14, y: 0.24 }),
       })
     );
   };
 
   /** Add a saved table to the page, centred on a drop point when there is one. */
   const addSavedTable = (specId: string, point?: { x: number; y: number }) => {
-    if (!page || !specId) return;
+    const host = latestPage();
+    if (!host || !specId) return;
     const size = { w: 0.84, h: 0.52 };
-    const before = new Set(page.objects.map(obj => obj.id));
-    const next = insertTable(document, page.id, {
+    const before = new Set(host.objects.map(obj => obj.id));
+    const next = insertTable(documentRef.current, host.id, {
       tableSpecId: specId,
-      frame: point ? frameAtDrop(point, size) : nextFreeFrame(page, size, { x: 0.08, y: 0.28 }),
+      frame: point ? frameAtDrop(point, size) : nextFreeFrame(host, size, { x: 0.08, y: 0.28 }),
       tableStyle: { preset: 'default' },
     });
-    const pageAfter = next.pages.find(item => item.id === page.id);
+    const pageAfter = next.pages.find(item => item.id === host.id);
     // Filling an empty layout slot reuses that object's id — still select it so
     // the preview and inspector follow the linked table, not a previous selection.
     const created =
@@ -2818,16 +2989,17 @@ export function ReportEditor({
     pin: { id: string; runId: string },
     point?: { x: number; y: number }
   ) => {
-    if (!page || !pin.runId) return;
+    const host = latestPage();
+    if (!host || !pin.runId) return;
     const size = { w: 0.84, h: 0.52 };
-    const before = new Set(page.objects.map(obj => obj.id));
-    const next = insertTable(document, page.id, {
+    const before = new Set(host.objects.map(obj => obj.id));
+    const next = insertTable(documentRef.current, host.id, {
       runId: pin.runId,
       pinId: pin.id,
-      frame: point ? frameAtDrop(point, size) : nextFreeFrame(page, size, { x: 0.08, y: 0.28 }),
+      frame: point ? frameAtDrop(point, size) : nextFreeFrame(host, size, { x: 0.08, y: 0.28 }),
       tableStyle: { preset: 'default' },
     });
-    const pageAfter = next.pages.find(item => item.id === page.id);
+    const pageAfter = next.pages.find(item => item.id === host.id);
     const created =
       pageAfter?.objects.find(obj => !before.has(obj.id)) ||
       pageAfter?.objects.find(
@@ -3625,10 +3797,11 @@ export function ReportEditor({
   };
 
   const selectCreated = (next: ReportDocument) => {
-    const before = new Set((page?.objects || []).map(obj => obj.id));
+    const host = latestPage();
+    const before = new Set((host?.objects || []).map(obj => obj.id));
     const created =
       next.pages
-        .find(item => item.id === page?.id)
+        .find(item => item.id === host?.id)
         ?.objects.filter(obj => !before.has(obj.id))
         .map(obj => obj.id) || [];
     commit(next);
@@ -3636,7 +3809,8 @@ export function ReportEditor({
   };
 
   const addShape = (shapeType: ReportShapeType) => {
-    if (!page) return;
+    const host = latestPage();
+    if (!host) return;
     const lineLike = shapeType === 'line' || shapeType === 'arrow';
     const size = lineLike
       ? { w: 0.3, h: 0.06 }
@@ -3649,25 +3823,26 @@ export function ReportEditor({
         ? { x: 0.3, y: 0.3 }
         : { x: 0.35, y: 0.35 };
     selectCreated(
-      insertShape(document, page.id, {
+      insertShape(documentRef.current, host.id, {
         shapeType,
-        frame: nextFreeFrame(page, size, preferred),
+        frame: nextFreeFrame(host, size, preferred),
         text: shapeType === 'callout' ? 'Add a note' : '',
       })
     );
   };
 
   const addImageFromAddress = () => {
-    if (!page) return;
+    const host = latestPage();
+    if (!host) return;
     const url = normalizeImageAddress(imageDraft);
     if (!url) {
       setImageError('Enter a web address that starts with https://');
       return;
     }
     selectCreated(
-      insertImage(document, page.id, {
+      insertImage(documentRef.current, host.id, {
         imageUrl: url,
-        frame: nextFreeFrame(page, { w: 0.5, h: 0.4 }, { x: 0.25, y: 0.25 }),
+        frame: nextFreeFrame(host, { w: 0.5, h: 0.4 }, { x: 0.25, y: 0.25 }),
       })
     );
     setImageDraft('');
@@ -3676,7 +3851,8 @@ export function ReportEditor({
   };
 
   const addImageFromFile = async (file: File) => {
-    if (!page) return;
+    const host = latestPage();
+    if (!host) return;
     if (!isAcceptedImageType(file.type)) {
       setImageError('Choose a PNG, JPEG, GIF or WebP picture.');
       return;
@@ -3694,9 +3870,9 @@ export function ReportEditor({
     }
     const pictured = frameForPicture(stored.width, stored.height);
     selectCreated(
-      insertImage(document, page.id, {
+      insertImage(documentRef.current, host.id, {
         imageUrl: stored.dataUrl,
-        frame: nextFreeFrame(page, { w: pictured.w, h: pictured.h }, pictured),
+        frame: nextFreeFrame(host, { w: pictured.w, h: pictured.h }, pictured),
       })
     );
     setImageDraft('');
@@ -3788,6 +3964,30 @@ export function ReportEditor({
       case 'insert_arrow':
       case 'insert_callout':
         addShape(id.replace('insert_', '') as ReportShapeType);
+        return;
+      case 'insert_calc_sum':
+        addCalculation('sum');
+        return;
+      case 'insert_calc_average':
+        addCalculation('average');
+        return;
+      case 'insert_calc_count':
+        addCalculation('count');
+        return;
+      case 'insert_calc_max':
+        addCalculation('max');
+        return;
+      case 'insert_calc_min':
+        addCalculation('min');
+        return;
+      case 'insert_calc_divide':
+        addCalculation('divide');
+        return;
+      case 'insert_calc_any_of':
+        addCalculation('any_of');
+        return;
+      case 'insert_calc_grid':
+        addCalcGridOnPage();
         return;
       case 'zoom_in':
         setZoom(stepZoom(effectiveZoom, 1));
@@ -5255,6 +5455,25 @@ export function ReportEditor({
                   ]}
                 />
               </label>
+              <h3>Notes</h3>
+              <label className="report-editor-field">
+                <span>Custom note</span>
+                <Textarea
+                  className="report-editor-textarea"
+                  aria-label="Custom table note"
+                  rows={3}
+                  value={selectedTable.tableNote || ''}
+                  placeholder="Shown under the table footer"
+                  onChange={event => {
+                    if (!page) return;
+                    commit(setTableNote(document, page.id, selectedTable.id, event.target.value));
+                  }}
+                />
+              </label>
+              <p className="flow-muted report-editor-note-hint">
+                Question wording, smallest column base, and small-base footnotes appear
+                automatically.
+              </p>
               <h3>Rules</h3>
               <div className="report-editor-rules">
                 {selectedTable.tableRules.length === 0 ? (

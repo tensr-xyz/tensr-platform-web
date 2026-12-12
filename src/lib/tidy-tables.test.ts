@@ -40,6 +40,7 @@ describe('tidy tables helpers', () => {
       min_base: 50,
       delete_if_broken: true,
       delete_if_not_significant: true,
+      hide_small_base: true,
     });
   });
 
@@ -57,8 +58,8 @@ describe('tidy tables helpers', () => {
       confirm_label: 'Park 25 tables',
       criteria: { mode: 'park' },
     });
-    // Paper 9b prune rows only — rebuild count is separate.
-    expect(rows.map(row => row.count)).toEqual([19, 4, 2]);
+    // Prune rows + no_comparison; rebuild count is separate.
+    expect(rows.map(row => row.count)).toEqual([19, 4, 2, 0]);
     expect(tidyNeedsRebuildCount({ n_needs_rebuild: 4 })).toBe(4);
     expect(tidyNeedsRebuildNote(4)).toBe('4 tables need a rebuild first — left alone.');
     expect(tidyNeedsRebuildNote(1)).toBe('1 table needs a rebuild first — left alone.');

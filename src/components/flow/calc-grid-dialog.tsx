@@ -18,6 +18,7 @@ import {
   calcText,
   fillRequests,
   normalizeSelection,
+  tablePickerLabel,
 } from '@/lib/table-tools';
 import type { ToolTable } from '@/components/flow/table-tools-dialog';
 
@@ -29,11 +30,14 @@ export function CalcGridDialog({
   tables,
   open,
   onOpenChange,
+  onPlacedOnReport,
 }: {
   datasetId?: string;
   tables: ToolTable[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** After Add to report places the grid text on the open report document. */
+  onPlacedOnReport?: () => void;
 }) {
   const [inputs, setInputs] = useState<Inputs>({});
   const [state, setState] = useState<CalcGridResponse | null>(null);
@@ -148,7 +152,10 @@ export function CalcGridDialog({
                 onValueChange={next => void startFrom(next)}
                 options={[
                   { value: '', label: 'An empty grid' },
-                  ...tables.map(table => ({ value: table.id, label: table.label })),
+                  ...tables.map(table => ({
+                    value: table.id,
+                    label: tablePickerLabel(table),
+                  })),
                 ]}
               />
             </label>
@@ -313,7 +320,7 @@ export function CalcGridDialog({
           </Button>
           <Button
             type="button"
-            className="tidy-dialog-primary"
+            className="tidy-dialog-secondary"
             onClick={() => {
               void navigator.clipboard?.writeText(calcText(inputs, results)).then(() => {
                 setCopied(true);
@@ -322,6 +329,30 @@ export function CalcGridDialog({
             }}
           >
             {copied ? 'Copied' : 'Copy as text'}
+          </Button>
+          <Button
+            type="button"
+            className="tidy-dialog-primary"
+            disabled={!Object.keys(inputs).length}
+            onClick={() => {
+              // Place the grid on the Report page the person is working from: stash
+              // the text so Report → Insert → Calculation grid (or a reload) can show it,
+              // and navigate to Report with the payload.
+              try {
+                const text = calcText(inputs, results);
+                if (typeof window !== 'undefined') {
+                  window.sessionStorage.setItem(
+                    'tensr.calcGrid.placeOnReport',
+                    JSON.stringify({ text, at: Date.now() })
+                  );
+                }
+              } catch {
+                /* ignore storage failures — still close so the person can paste */
+              }
+              onPlacedOnReport?.();
+            }}
+          >
+            Add to report
           </Button>
         </div>
       </DialogContent>

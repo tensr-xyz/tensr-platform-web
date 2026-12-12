@@ -7,6 +7,7 @@ import {
   normalizeTableEdits,
   normalizeTableRules,
   normalizeTableStyle,
+  TABLE_RULE_CATALOG,
   tableRuleLabel,
   tableRuleSkipReason,
   tableStylePresetLabel,
@@ -435,6 +436,290 @@ describe('table presentation engine', () => {
       }
     }
   );
+});
+
+describe('Q019 computation rules', () => {
+  it.each([
+    {
+      name: 'two spans average',
+      kind: 'add_span_average' as const,
+      spans: {
+        Age: [
+          ['a18', '18-34', 10],
+          ['a35', '35-54', 20],
+        ],
+        Region: [
+          ['north', 'North', 30],
+          ['south', 'South', 40],
+        ],
+      },
+      expectLabels: ['Age · Average', 'Region · Average'],
+      expectYes: { 'Age · Average': 15, 'Region · Average': 35 },
+    },
+    {
+      name: 'wave total',
+      kind: 'add_span_total' as const,
+      spans: {
+        Wave: [
+          ['w1', 'Wave 1', 10],
+          ['w2', 'Wave 2', 20],
+          ['w3', 'Wave 3', 30],
+        ],
+      },
+      expectLabels: ['Wave · Total'],
+      expectYes: { 'Wave · Total': 60 },
+    },
+    {
+      name: 'brand average',
+      kind: 'add_span_average' as const,
+      spans: {
+        Brand: [
+          ['b1', 'Brand A', 10],
+          ['b2', 'Brand B', 20],
+        ],
+      },
+      expectLabels: ['Brand · Average'],
+      expectYes: { 'Brand · Average': 15 },
+    },
+  ])('adds span summary for $name', ({ kind, spans, expectLabels, expectYes }) => {
+    const banners: Array<Record<string, unknown>> = [
+      { id: 'total', label: 'Total', span: 'total' },
+    ];
+    const yesValues: Record<string, number> = { total: 50 };
+    for (const [span, cols] of Object.entries(spans)) {
+      for (const [id, label, pct] of cols) {
+        banners.push({ id, label, span });
+        yesValues[id as string] = pct as number;
+      }
+    }
+    const book = {
+      banner_columns: banners,
+      rows: [
+        {
+          id: 'yes',
+          label: 'Yes',
+          kind: 'category',
+          cells: Object.entries(yesValues).map(([banner_id, percent]) => ({
+            stub_row_id: 'yes',
+            banner_id,
+            percent,
+          })),
+        },
+        {
+          id: 'no',
+          label: 'No',
+          kind: 'category',
+          cells: Object.entries(yesValues).map(([banner_id, percent]) => ({
+            stub_row_id: 'no',
+            banner_id,
+            percent: 100 - percent,
+          })),
+        },
+      ],
+    };
+    const presented = applyTablePresentation(book, {
+      rules: [{ id: 's1', type: kind, enabled: true }],
+    });
+    const derived = (presented.banner_columns || [])
+      .filter(col => (col as { derived?: boolean }).derived)
+      .map(col => String((col as { label?: string }).label || ''));
+    expect(derived.sort()).toEqual([...expectLabels].sort());
+    const yes = presented.rows.find(row => row.id === 'yes') as {
+      cells: Array<{ banner_id?: string; percent?: number | null }>;
+    };
+    const byLabel = new Map(
+      (presented.banner_columns || []).map(col => {
+        const record = col as { id?: string; label?: string };
+        return [String(record.label || ''), String(record.id || '')] as const;
+      })
+    );
+    for (const [label, want] of Object.entries(expectYes)) {
+      const bannerId = byLabel.get(label)!;
+      expect(yes.cells.find(cell => cell.banner_id === bannerId)?.percent).toBeCloseTo(want);
+    }
+    expect(tableRuleSkipReason(book, { id: 's1', type: kind, enabled: true })).toBeNull();
+  });
+
+  it('skips span summary without a comparable span', () => {
+    const book = {
+      banner_columns: [
+        { id: 'total', label: 'Total', span: 'total' },
+        { id: 'solo', label: 'Only one', span: 'Age' },
+      ],
+      rows: [
+        {
+          id: 'r',
+          label: 'Row',
+          kind: 'category',
+          cells: [
+            { stub_row_id: 'r', banner_id: 'total', percent: 40 },
+            { stub_row_id: 'r', banner_id: 'solo', percent: 40 },
+          ],
+        },
+      ],
+    };
+    expect(tableRuleSkipReason(book, { id: 'x', type: 'add_span_average', enabled: true })).toBe(
+      'Need a span with at least two banner columns.'
+    );
+  });
+
+  it.each([
+    {
+      name: 'kish when weighted',
+      bases: {
+        total: { unweighted_n: 200, bases: { column: { kish_effective_base: 150.4 } } },
+        urban: { unweighted_n: 90, bases: { column: { kish_effective_base: 70.2 } } },
+        rural: { unweighted_n: 110 },
+      },
+      expect: { total: 150.4, urban: 70.2, rural: 110 },
+    },
+    {
+      name: 'unweighted fallback',
+      bases: {
+        total: { unweighted_n: 80 },
+        east: { unweighted_n: 35 },
+        west: { unweighted_n: 45 },
+      },
+      expect: { total: 80, east: 35, west: 45 },
+    },
+    {
+      name: 'alternate kish keys',
+      bases: {
+        total: { unweighted_n: 500, bases: { column: { effective_base: 410 } } },
+        a: { unweighted_n: 250, bases: { column: { kish_ess: 200.5 } } },
+        b: { unweighted_n: 250, bases: { column: { column_effective_base: 190 } } },
+      },
+      expect: { total: 410, a: 200.5, b: 190 },
+    },
+  ])('adds effective base for $name', ({ bases, expect: want }) => {
+    const ids = Object.keys(want);
+    const banners = ids.map(id => ({
+      id,
+      label: id,
+      span: id === 'total' ? 'total' : 'Seg',
+    }));
+    const book = {
+      banner_columns: banners,
+      rows: [
+        {
+          id: 'r1',
+          label: 'Aware',
+          kind: 'category',
+          cells: ids.map(id => ({
+            stub_row_id: 'r1',
+            banner_id: id,
+            percent: 40,
+            ...(bases as Record<string, Record<string, unknown>>)[id],
+          })),
+        },
+      ],
+    };
+    const presented = applyTablePresentation(book, {
+      rules: [{ id: 'eb', type: 'add_effective_base_row', enabled: true, label: 'Effective base' }],
+    });
+    const row = presented.rows.find(
+      item =>
+        (item as { kind?: string; derived?: boolean }).kind === 'base' &&
+        (item as { derived?: boolean }).derived
+    ) as { label?: string; cells: Array<{ banner_id?: string; percent?: number | null }> };
+    expect(row.label).toBe('Effective base');
+    for (const [id, value] of Object.entries(want)) {
+      expect(row.cells.find(cell => cell.banner_id === id)?.percent).toBeCloseTo(value);
+    }
+  });
+
+  it.each([
+    { rowA: undefined, rowB: undefined, label: 'Yes − No', total: 20 },
+    { rowA: 'Yes', rowB: 'No', label: 'Yes − No', total: 20 },
+    { rowA: 'aware', rowB: 'unaware', label: 'Aware − Unaware', total: -10 },
+  ])('adds row difference ($label)', ({ rowA, rowB, label, total }) => {
+    const book = label.startsWith('Aware')
+      ? {
+          banner_columns: [
+            { id: 'total', label: 'Total' },
+            { id: 'n', label: 'North' },
+            { id: 's', label: 'South' },
+          ],
+          rows: [
+            {
+              id: 'aware',
+              label: 'Aware',
+              kind: 'category',
+              cells: [
+                { stub_row_id: 'aware', banner_id: 'total', percent: 40 },
+                { stub_row_id: 'aware', banner_id: 'n', percent: 55 },
+                { stub_row_id: 'aware', banner_id: 's', percent: 25 },
+              ],
+            },
+            {
+              id: 'unaware',
+              label: 'Unaware',
+              kind: 'category',
+              cells: [
+                { stub_row_id: 'unaware', banner_id: 'total', percent: 50 },
+                { stub_row_id: 'unaware', banner_id: 'n', percent: 45 },
+                { stub_row_id: 'unaware', banner_id: 's', percent: 75 },
+              ],
+            },
+          ],
+        }
+      : {
+          banner_columns: [
+            { id: 'total', label: 'Total' },
+            { id: 'g', label: 'Group' },
+          ],
+          rows: [
+            {
+              id: 'yes',
+              label: 'Yes',
+              kind: 'category',
+              cells: [
+                { stub_row_id: 'yes', banner_id: 'total', percent: 60 },
+                { stub_row_id: 'yes', banner_id: 'g', percent: 70 },
+              ],
+            },
+            {
+              id: 'no',
+              label: 'No',
+              kind: 'category',
+              cells: [
+                { stub_row_id: 'no', banner_id: 'total', percent: 40 },
+                { stub_row_id: 'no', banner_id: 'g', percent: 30 },
+              ],
+            },
+          ],
+        };
+    const presented = applyTablePresentation(book, {
+      rules: [
+        {
+          id: 'rd',
+          type: 'add_row_difference',
+          enabled: true,
+          rowA,
+          rowB,
+        },
+      ],
+    });
+    const diff = presented.rows.find(
+      row =>
+        (row as { kind?: string; derived?: boolean }).kind === 'difference' &&
+        (row as { derived?: boolean }).derived
+    ) as { label?: string; cells: Array<{ banner_id?: string; percent?: number | null }> };
+    expect(diff.label).toBe(label);
+    expect(diff.cells.find(cell => cell.banner_id === 'total')?.percent).toBeCloseTo(total);
+  });
+
+  it('catalog offers the four Q019 rules', () => {
+    const labels = TABLE_RULE_CATALOG.map(entry => entry.label);
+    expect(labels).toEqual(
+      expect.arrayContaining([
+        'Average within each span',
+        'Total within each span',
+        'Add effective base row',
+        'Add difference between rows',
+      ])
+    );
+  });
 });
 
 describe('dragging rows', () => {

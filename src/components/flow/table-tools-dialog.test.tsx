@@ -32,7 +32,7 @@ describe('TableToolsDialog', () => {
     });
     render(<TableToolsDialog datasetId="ds" tables={TABLES} open onOpenChange={() => undefined} />);
 
-    const build = screen.getByRole('button', { name: 'Build table' });
+    const build = screen.getByRole('button', { name: 'Save as new table' });
     expect(build).toBeDisabled();
     expect(screen.getByText('Pick at least 2 tables.')).toBeTruthy();
 
@@ -47,6 +47,7 @@ describe('TableToolsDialog', () => {
     expect(JSON.parse(String((init as RequestInit).body))).toEqual({
       operation: 'combine',
       spec_ids: ['s2', 's1'],
+      save: true,
     });
     expect(screen.getByText(/Left out “Awareness”/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Copy as text' })).not.toBeDisabled();
@@ -130,7 +131,7 @@ describe('TableToolsDialog', () => {
     render(<TableToolsDialog datasetId="ds" tables={TABLES} open onOpenChange={() => undefined} />);
     fireEvent.click(screen.getByText('Satisfaction'));
     fireEvent.click(screen.getByText('Recommend'));
-    fireEvent.click(screen.getByRole('button', { name: 'Build table' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save as new table' }));
     await waitFor(() => expect(screen.getByText(error)).toBeTruthy());
     for (const note of notes) expect(screen.getByText(note)).toBeTruthy();
   });

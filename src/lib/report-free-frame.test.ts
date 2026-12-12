@@ -114,4 +114,17 @@ describe('nextFreeFrame (TEN-144 C11)', () => {
     }
     expect(placed).toHaveLength(3);
   });
+
+  it.each([
+    { w: 0.84, h: 0.52, label: 'wide table' },
+    { w: 0.9, h: 0.6, label: 'near-full slide' },
+    { w: 0.72, h: 0.52, label: 'chart-sized' },
+  ])('cascades a $label when clear space cannot fit', ({ w, h }) => {
+    const first = { x: 0.08, y: 0.22, w, h };
+    const page = pageWith([first]);
+    const frame = nextFreeFrame(page, { w, h }, { x: 0.08, y: 0.22 });
+    expect(framesStackExactly(frame, first)).toBe(false);
+    // Offset from the last object — partial overlap is fine; exact stack is not.
+    expect(frame.x !== first.x || frame.y !== first.y).toBe(true);
+  });
 });
