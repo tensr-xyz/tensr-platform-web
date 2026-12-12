@@ -5493,13 +5493,26 @@ export function ReportEditor({
                   aria-label="Commentary table"
                   noun="table"
                   searchable
-                  value={selectedLive.sourceObjectId || ''}
+                  value={
+                    selectedLive.sourceObjectId ||
+                    (selectedLive.tableSpecId ? `spec:${selectedLive.tableSpecId}` : '')
+                  }
                   onValueChange={nextId => {
                     if (!page) return;
+                    if (!nextId) {
+                      commit(
+                        bindCommentary(document, page.id, selected.id, {
+                          sourceObjectId: null,
+                          tableSpecId: null,
+                        })
+                      );
+                      return;
+                    }
                     const resolved = resolveFromTable(nextId);
                     commit(
                       bindCommentary(document, page.id, selected.id, {
                         sourceObjectId: resolved.table?.id || null,
+                        tableSpecId: resolved.tableSpecId,
                         auto: selectedLive.auto,
                         source: cachedBook(resolved.table),
                       })
@@ -5557,6 +5570,7 @@ export function ReportEditor({
                     commit(
                       bindCommentary(document, page.id, selected.id, {
                         sourceObjectId: selectedLive.sourceObjectId,
+                        tableSpecId: selectedLive.tableSpecId,
                         auto: checked === true,
                       })
                     );
@@ -5570,7 +5584,12 @@ export function ReportEditor({
                 className="flow-btn linkish"
                 onClick={() =>
                   page &&
-                  commit(bindCommentary(document, page.id, selected.id, { sourceObjectId: null }))
+                  commit(
+                    bindCommentary(document, page.id, selected.id, {
+                      sourceObjectId: null,
+                      tableSpecId: null,
+                    })
+                  )
                 }
               >
                 Unlink from table
@@ -5906,14 +5925,28 @@ export function ReportEditor({
                       aria-label="Commentary table"
                       noun="table"
                       searchable
-                      value=""
+                      value={
+                        selectedLive?.sourceObjectId ||
+                        (selectedLive?.tableSpecId ? `spec:${selectedLive.tableSpecId}` : '')
+                      }
                       onValueChange={nextId => {
-                        if (!page || !nextId) return;
+                        if (!page) return;
+                        if (!nextId) {
+                          commit(
+                            bindCommentary(document, page.id, selected.id, {
+                              sourceObjectId: null,
+                              tableSpecId: null,
+                            })
+                          );
+                          return;
+                        }
                         const resolved = resolveFromTable(nextId);
-                        if (!resolved.table) return;
+                        // Saved tables not yet placed use spec:… — still link (chart + commentary).
+                        if (!resolved.table && !resolved.tableSpecId) return;
                         commit(
                           bindCommentary(document, page.id, selected.id, {
-                            sourceObjectId: resolved.table.id,
+                            sourceObjectId: resolved.table?.id || null,
+                            tableSpecId: resolved.tableSpecId,
                             source: cachedBook(resolved.table),
                           })
                         );

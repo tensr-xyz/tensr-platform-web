@@ -59,7 +59,28 @@ describe('ChoiceSelect in the report inspector (TEN-149 C4)', () => {
       expect(trigger.textContent || '').toMatch(/Not linked/);
       fireEvent.click(trigger);
       const option = await screen.findByRole('option', { name: pick });
+      fireEvent.pointerDown(option, { button: 0 });
       fireEvent.click(option);
+      expect(screen.getByTestId('picked').textContent).toBe(id);
+      expect(trigger.textContent || '').toContain(labelBit);
+      expect(trigger.textContent || '').not.toMatch(/Not linked/);
+    }
+  );
+
+  it.each([
+    { search: 'Satisfaction', id: 'tbl-sat', labelBit: 'Satisfaction by region' },
+    { search: 'heard', id: 'tbl-heard', labelBit: 'Have you heard' },
+    { search: 'Reach', id: 'tbl-reach', labelBit: 'Reach is 90.6%' },
+  ])(
+    'keyboard search + Enter selects $labelBit and the trigger shows it',
+    async ({ search, id, labelBit }) => {
+      render(<PanelPicker options={tables} />);
+      const trigger = screen.getByRole('combobox', { name: 'Commentary table' });
+      fireEvent.click(trigger);
+      const input = await screen.findByPlaceholderText(/Search tables/i);
+      fireEvent.change(input, { target: { value: search } });
+      fireEvent.keyDown(input, { key: 'ArrowDown' });
+      fireEvent.keyDown(input, { key: 'Enter' });
       expect(screen.getByTestId('picked').textContent).toBe(id);
       expect(trigger.textContent || '').toContain(labelBit);
       expect(trigger.textContent || '').not.toMatch(/Not linked/);

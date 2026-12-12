@@ -2677,6 +2677,33 @@ describe('TEN-149 inspector typing and cross-page sources', () => {
   });
 
   it.each([
+    { specId: 'spec-heard', title: 'Chart + commentary' },
+    { specId: 'spec-sat', title: 'Findings' },
+    { specId: 'spec-spend', title: 'Board note' },
+  ])('bindCommentary links a saved table with no placed object: $specId', ({ specId, title }) => {
+    let doc = normalizeReportDocument({
+      pages: [{ id: 'p-note', title, objects: [] }],
+    });
+    doc = insertTextBox(doc, 'p-note', { text: 'Share is steady.' });
+    const note = doc.pages[0]!.objects.find(obj => obj.kind === 'text')!;
+    const linked = bindCommentary(doc, 'p-note', note.id, {
+      sourceObjectId: null,
+      tableSpecId: specId,
+      auto: false,
+    });
+    const binding = linked.pages[0]!.objects.find(obj => obj.id === note.id)!.binding;
+    expect(binding?.kind).toBe('commentary');
+    expect(binding?.sourceObjectId).toBeNull();
+    expect(binding?.tableSpecId).toBe(specId);
+    expect(liveTextSpecIds(linked)).toEqual([specId]);
+    const cleared = bindCommentary(linked, 'p-note', note.id, {
+      sourceObjectId: null,
+      tableSpecId: null,
+    });
+    expect(cleared.pages[0]!.objects.find(obj => obj.id === note.id)!.binding).toBeNull();
+  });
+
+  it.each([
     {
       objects: [{ frame: { x: 0.1, y: 0.08, w: 0.7, h: 0.12 } }],
       expectYAbove: 0.2,

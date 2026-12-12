@@ -3703,18 +3703,27 @@ export function ensureAutoBaseLines(document: ReportDocument | unknown): ReportD
  * Tie a text object's commentary to a table anywhere in the report. The numbers it
  * was written against are remembered the first time the table loads, so a later
  * change flags it. With `auto` it rewrites itself when the table changes; otherwise
- * the author rewrites in one step. `sourceObjectId: null` unlinks it.
+ * the author rewrites in one step. Pass `sourceObjectId: null` and no `tableSpecId`
+ * to unlink. A saved table that is not placed yet links by `tableSpecId` alone
+ * (chart + commentary layouts).
  */
 export function bindCommentary(
   document: ReportDocument | unknown,
   pageId: string,
   objectId: string,
-  options: { sourceObjectId: string | null; auto?: boolean; source?: unknown }
+  options: {
+    sourceObjectId?: string | null;
+    tableSpecId?: string | null;
+    auto?: boolean;
+    source?: unknown;
+  }
 ): ReportDocument {
   const doc = normalizeReportDocument(document);
   const table = options.sourceObjectId
     ? listReportTables(doc).find(item => item.table.id === options.sourceObjectId)?.table || null
     : null;
+  const specId = cleanLabel(options.tableSpecId) || cleanLabel(table?.tableSpecId) || null;
+  const unlink = !table && !specId;
   return {
     ...doc,
     pages: doc.pages.map(page => {
@@ -3723,15 +3732,15 @@ export function bindCommentary(
         ...page,
         objects: page.objects.map(obj => {
           if (obj.id !== String(objectId) || obj.kind !== 'text') return obj;
-          if (!table) return { ...obj, binding: null };
+          if (unlink) return { ...obj, binding: null };
           return {
             ...obj,
             binding: normalizeTextBinding({
               kind: 'commentary',
-              source_object_id: table.id,
-              run_id: table.runId,
-              pin_id: table.pinId,
-              table_spec_id: table.tableSpecId,
+              source_object_id: table?.id || null,
+              run_id: table?.runId || null,
+              pin_id: table?.pinId || null,
+              table_spec_id: specId,
               auto: Boolean(options.auto),
               fingerprint: options.source != null ? sourceFingerprint(options.source) : null,
             }),
