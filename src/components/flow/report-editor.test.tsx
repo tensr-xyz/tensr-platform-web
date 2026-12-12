@@ -820,6 +820,108 @@ describe('ReportEditor formatting', () => {
     expect(await screen.findByText(/Preview: NET · All adults/)).toBeTruthy();
   });
 
+  it('format painter copies house style from one table to another (TEN-143 C8)', async () => {
+    const twoTables = {
+      ...defaultDocument,
+      document: {
+        ...defaultDocument.document,
+        pages: [
+          {
+            ...defaultDocument.document.pages[0]!,
+            objects: [
+              ...defaultDocument.document.pages[0]!.objects,
+              {
+                id: 'table-b',
+                kind: 'table',
+                table_spec_id: 'spec-other',
+                frame: { x: 0.5, y: 0.55, w: 0.4, h: 0.35 },
+                table_style: { preset: 'default' },
+                table_rules: [],
+                table_edits: {},
+                z_index: 4,
+              },
+            ],
+          },
+        ],
+      },
+    };
+    mockedFlowJson.mockImplementation(async (path, init) => {
+      if (String(path).includes('/tables/spec-other')) {
+        return {
+          ok: true,
+          title: 'Frequency Table: Brand use',
+          base_label: 'Base: all respondents (980)',
+          banner_columns: [
+            { id: 'total', label: 'Total' },
+            { id: 'young', label: '18–34' },
+          ],
+          rows: [
+            {
+              id: 'brand',
+              label: 'Brand use',
+              cells: [
+                { banner_id: 'total', percent: 44 },
+                { banner_id: 'young', percent: 51 },
+              ],
+            },
+          ],
+        };
+      }
+      if (String(path).includes('/report/document') && (!init?.method || init.method === 'GET')) {
+        return twoTables;
+      }
+      return defaultFlowJson(path, init);
+    });
+
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    expect(await screen.findByText('62%')).toBeTruthy();
+    expect(await screen.findByText('44%')).toBeTruthy();
+
+    const page = screen.getByLabelText('Finding');
+    const tables = () =>
+      Array.from(page.querySelectorAll('.report-editor-object[data-kind="table"]'));
+    expect(tables()).toHaveLength(2);
+
+    fireEvent.click(tables()[0]!);
+    const inspector = screen.getByLabelText('Object inspector');
+    fireEvent.click(within(inspector).getByRole('button', { name: 'Banded' }));
+    await waitFor(() =>
+      expect(
+        within(inspector).getByRole('button', { name: 'Banded' }).getAttribute('data-active')
+      ).toBe('true')
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Format painter' }));
+    expect(screen.getByRole('button', { name: 'Format painter' }).getAttribute('data-active')).toBe(
+      'true'
+    );
+    fireEvent.click(tables()[1]!);
+
+    await waitFor(() =>
+      expect(
+        within(inspector).getByRole('button', { name: 'Banded' }).getAttribute('data-active')
+      ).toBe('true')
+    );
+    expect(
+      screen.getByRole('button', { name: 'Format painter' }).getAttribute('data-active')
+    ).not.toBe('true');
+    // Second paint: Minimal (compact preset) from table A onto table B.
+    fireEvent.click(tables()[0]!);
+    fireEvent.click(within(inspector).getByRole('button', { name: 'Minimal' }));
+    await waitFor(() =>
+      expect(
+        within(inspector).getByRole('button', { name: 'Minimal' }).getAttribute('data-active')
+      ).toBe('true')
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Format painter' }));
+    fireEvent.click(tables()[1]!);
+    await waitFor(() =>
+      expect(
+        within(inspector).getByRole('button', { name: 'Minimal' }).getAttribute('data-active')
+      ).toBe('true')
+    );
+  });
+
   it('styles a table, adds rules, and edits rows from the 9a chrome', async () => {
     renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
 

@@ -4463,6 +4463,16 @@ export function setObjectParagraphList(
   };
 }
 
+/** Visual table look for format painter: theme fields only, not per-row sizes or cell ids. */
+export function paintTableLook(sourceStyle: TableStyle, targetStyle: TableStyle): TableStyle {
+  return normalizeTableStyle({
+    ...sourceStyle,
+    rowHeights: targetStyle.rowHeights,
+    columnWidths: targetStyle.columnWidths,
+    cellFormats: targetStyle.cellFormats,
+  });
+}
+
 export function copyStyles(
   document: ReportDocument | unknown,
   pageId: string,
@@ -4484,6 +4494,15 @@ export function copyStyles(
         ...item,
         objects: item.objects.map(obj => {
           if (!wanted.has(obj.id)) return obj;
+          // Table → table: house style, fills, fonts, borders, freeze, and rules.
+          // Keep the target's own row/column sizes, cell formats, and edits.
+          if (source.kind === 'table' && obj.kind === 'table') {
+            return {
+              ...obj,
+              tableStyle: paintTableLook(source.tableStyle, obj.tableStyle),
+              tableRules: source.tableRules.map(rule => ({ ...rule })),
+            };
+          }
           let runs = obj.runs;
           if (source.runs.length && obj.runs.length && source.runs.length === obj.runs.length) {
             runs = normalizeTextRuns(
