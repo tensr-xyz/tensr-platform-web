@@ -54,6 +54,8 @@ const page = {
   summary: '5 speakers · 3 files · only confirmed speakers are analysed',
   speaker_count: 5,
   file_count: 3,
+  confirmed_count: 2,
+  unconfirmed_count: 1,
   duplicate_merge_count: 2,
   segment_values: {
     Intent: ['High', 'Mid', 'Low'],
@@ -139,6 +141,79 @@ describe('ParticipantsSegmentsScreen', () => {
     expect(screen.getByText('Unconfirmed')).toBeInTheDocument();
     expect(screen.getByText(/Suggested: Marc/)).toBeInTheDocument();
     expect(screen.getByText(/Also "Jess" in G02/)).toBeInTheDocument();
+  });
+
+  it('shows Confirm N unconfirmed and posts bulk confirm', async () => {
+    render(<ParticipantsSegmentsScreen projectId="proj-1" interviewCount={3} />);
+    expect(await screen.findByText('Speaker C')).toBeInTheDocument();
+    const confirmBtn = screen.getByRole('button', { name: /Confirm 1 unconfirmed/i });
+    fireEvent.click(confirmBtn);
+    await waitFor(() =>
+      expect(flowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-1/interview-speakers/confirm',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.stringContaining('"speaker_id":"v9"'),
+        })
+      )
+    );
+  });
+
+  it('shows a typed mapping reason when rename preview cannot map', async () => {
+    flowJson.mockImplementation((path: string) => {
+      if (typeof path === 'string' && path.includes('fix-preview')) {
+        return Promise.resolve({
+          preview_label: 'Could not map that instruction to speaker changes.',
+          change_count: 0,
+          changes: [],
+          reason_code: 'unmapped_instruction',
+          reason:
+            'Could not map that instruction to speaker changes. Try forms like “Rename NAME to NEW NAME”.',
+        });
+      }
+      return Promise.resolve(page);
+    });
+    render(<ParticipantsSegmentsScreen projectId="proj-1" />);
+    await screen.findByRole('heading', { name: 'Participants and segments' });
+    fireEvent.click(screen.getByRole('button', { name: 'Fix names or roles' }));
+    fireEvent.change(screen.getByLabelText('Fix names instruction'), {
+      target: { value: 'please tidy every speaker somehow' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(/Could not map/i);
+  });
+
+  it('previews a person-rename instruction and keeps Apply enabled for ticked rows', async () => {
+    const changes = Array.from({ length: 3 }, (_, i) => ({
+      id: `r${i}`,
+      interview_id: `i${i}`,
+      speaker_id: 'm',
+      filename: `F${String(i + 1).padStart(2, '0')}.txt`,
+      from_name: 'Dana',
+      to_name: 'Dana Frost',
+      to_role_label: 'Researcher',
+      kind: 'person_rename',
+      selected: true,
+    }));
+    flowJson.mockImplementation((path: string) => {
+      if (typeof path === 'string' && path.includes('fix-preview')) {
+        return Promise.resolve({
+          preview_label: 'Preview · 3 files · 3 to apply',
+          change_count: 3,
+          changes,
+        });
+      }
+      return Promise.resolve(page);
+    });
+    render(<ParticipantsSegmentsScreen projectId="proj-1" />);
+    await screen.findByRole('heading', { name: 'Participants and segments' });
+    fireEvent.click(screen.getByRole('button', { name: 'Fix names or roles' }));
+    fireEvent.change(screen.getByLabelText('Fix names instruction'), {
+      target: { value: 'rename the moderator Dana to Dana Frost in every file' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }));
+    expect(await screen.findByText('F01.txt')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Apply 3 changes/i })).not.toBeDisabled();
   });
 
   it('uses a placeholder for Fix names (never a pre-filled example value)', async () => {

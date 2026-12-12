@@ -282,9 +282,16 @@
   line-height: 18px;
 }
 
+.participants-fix-reason {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-warn, #a15c12);
+}
+
 .participants-fix-from {
   color: var(--ink, #1b1c1a);
-  opacity: 0.72;
+  opacity: 0.9;
   text-decoration: line-through;
 }
 
