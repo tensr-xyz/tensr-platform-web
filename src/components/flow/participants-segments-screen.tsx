@@ -32,6 +32,11 @@ export type ParticipantRow = {
   segment_chips?: string[];
   merge_hint?: string | null;
   voices?: ParticipantVoice[];
+  /** Survey link — same person-level state the no_survey_match edge reads. */
+  matched?: boolean;
+  match_status?: string;
+  respondent_id?: string | null;
+  match_method?: string | null;
 };
 
 export type FixChange = {
@@ -603,6 +608,15 @@ export function ParticipantsSegmentsScreen({
                 </div>
                 <div className="participants-col-files">{row.files_label || '—'}</div>
                 <div className="participants-col-segments">
+                  {role === 'Participant' && row.match_status ? (
+                    <span
+                      className="participants-seg-chip"
+                      data-testid="participant-match-status"
+                      data-matched={row.matched ? 'true' : 'false'}
+                    >
+                      {row.match_status}
+                    </span>
+                  ) : null}
                   {(row.segment_chips || []).length
                     ? row.segment_chips!.map(chip => (
                         <span key={chip} className="participants-seg-chip">

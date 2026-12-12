@@ -1350,8 +1350,23 @@ export function InterviewsScreen({
           />
           <InterviewsEdgeStatesPanel
             heading={edgeHeading}
-            edgeStates={edgeStates}
+            edgeStates={edgeStates.filter(edge => !dismissedKinds.has(edge.kind))}
             onAction={(action, edge) => {
+              if (edge.kind === 'no_survey_match') {
+                if (action === 'Leave unlinked') {
+                  setDismissedKinds(current => new Set(current).add(edge.kind));
+                  setEdgeStates(current => current.filter(item => item.kind !== edge.kind));
+                  return;
+                }
+                if (action === 'Upload sheet') {
+                  onNoSurveyMatchAction('upload_sheet');
+                  return;
+                }
+                if (action === 'Link by hand') {
+                  onNoSurveyMatchAction('link_by_hand');
+                  return;
+                }
+              }
               if (action === 'Retry' && edge.source_id) {
                 openRedoDialog([edge.source_id]);
               }

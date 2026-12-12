@@ -68,6 +68,40 @@ describe('TEN-302 C97 Interviews edge states (K1)', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it.each([
+    { count: 1, title: 'No survey respondents matched these 1 person' },
+    { count: 3, title: 'No survey respondents matched these 3 people' },
+    { count: 6, title: 'No survey respondents matched these 6 people' },
+  ])('renders live no_survey_match card for $count unmatched', ({ count, title }) => {
+    const onAction = jest.fn();
+    render(
+      <InterviewsEdgeStatesPanel
+        heading="When things go wrong"
+        edgeStates={[
+          {
+            kind: 'no_survey_match',
+            severity: 'warn',
+            title,
+            body: 'No IDs or emails in the files. Link them by hand, or upload a sheet of name → respondent ID.',
+            unmatched_count: count,
+            actions: ['Link by hand', 'Upload sheet', 'Leave unlinked'],
+          },
+        ]}
+        onAction={onAction}
+      />
+    );
+    expect(screen.getByTestId('edge-state-no_survey_match')).toHaveAttribute(
+      'data-severity',
+      'warn'
+    );
+    expect(screen.getByText(title)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Upload sheet' }));
+    expect(onAction).toHaveBeenCalledWith(
+      'Upload sheet',
+      expect.objectContaining({ kind: 'no_survey_match', unmatched_count: count })
+    );
+  });
+
   it('maps severity to K1 icons for three severities', () => {
     expect(edgeStateIcon('error')).toBe('✕');
     expect(edgeStateIcon('warn')).toBe('!');
