@@ -44,6 +44,35 @@ describe('TEN-302 C6 interviews privacy panel (I5)', () => {
     expect(screen.getByText(/4 redactions so far/)).toBeInTheDocument();
   });
 
+  it('shows Interviewer role label instead of a shared P-number', () => {
+    render(
+      <InterviewsPrivacyPanel
+        privacy={{
+          ...defaultPrivacyPayload(),
+          participants: [
+            {
+              real_name: 'Host Name',
+              pseudonym: 'Interviewer',
+              display: 'Interviewer',
+              role: 'interviewer',
+            },
+            {
+              real_name: 'River Cole',
+              pseudonym: 'P11',
+              display: 'P11 · "River"',
+              role: 'participant',
+            },
+          ],
+        }}
+        onToggle={() => undefined}
+      />
+    );
+    expect(screen.getByText('Host Name')).toBeInTheDocument();
+    expect(screen.getByText('→ Interviewer')).toBeInTheDocument();
+    expect(screen.getByText('→ P11 · "River"')).toBeInTheDocument();
+    expect(screen.queryByText(/Host Name[\s\S]*P11/)).not.toBeInTheDocument();
+  });
+
   it('fires onToggle when a switch is flipped', () => {
     const onToggle = jest.fn();
     render(<InterviewsPrivacyPanel privacy={defaultPrivacyPayload()} onToggle={onToggle} />);
