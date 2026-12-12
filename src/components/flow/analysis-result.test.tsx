@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AnalysisResult, quoteColumnFit } from './analysis-result';
 
 jest.mock('next/navigation', () => ({
@@ -11,6 +11,18 @@ jest.mock('@/lib/analysis-runs', () => ({
   R_CHECK_POLL_MS: 2000,
   rCheckPhase: () => 'checking',
 }));
+
+jest.mock('@/lib/output-pptx', () => ({
+  exportResultAsPptx: jest.fn(async () => undefined),
+  appendResultToDeck: jest.fn(async () => undefined),
+}));
+
+jest.mock('@/components/flow/export-dialog', () => ({
+  workbookFromRunDocument: jest.fn(async () => undefined),
+}));
+
+import { appendResultToDeck } from '@/lib/output-pptx';
+import { workbookFromRunDocument } from '@/components/flow/export-dialog';
 
 describe('theme table columns', () => {
   it('gives the count, the share, and the quote their own columns', () => {
@@ -112,6 +124,33 @@ describe('export menu for Can ask members', () => {
     render(<AnalysisResult tables={tables(count)} datasetId="d1" />);
     fireEvent.click(screen.getByRole('button', { name: 'Export' }));
     expect(screen.getByRole('menuitem', { name: /Add to a deck/ })).toBeTruthy();
+  });
+
+  it('keeps Excel clickable while Add to a deck is still in flight', async () => {
+    let finishDeck: () => void = () => undefined;
+    (appendResultToDeck as jest.Mock).mockImplementationOnce(
+      () =>
+        new Promise<void>(resolve => {
+          finishDeck = resolve;
+        })
+    );
+    (workbookFromRunDocument as jest.Mock).mockClear();
+    render(
+      <AnalysisResult
+        lead="Alpha is 40.0%."
+        tables={[{ title: 'Reach', columns: ['Item', '%'], rows: [['Alpha', '40.0%']] }]}
+        datasetId="ds-1"
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add to a deck…' }));
+    await waitFor(() => expect(appendResultToDeck).toHaveBeenCalled());
+    // Deck export still open — Excel must not be disabled by that busy flag.
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Excel table' }));
+    await waitFor(() => expect(workbookFromRunDocument).toHaveBeenCalled());
+    await act(async () => {
+      finishDeck();
+    });
   });
 });
 

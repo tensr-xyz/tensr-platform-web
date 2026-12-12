@@ -450,7 +450,9 @@ export function AnalysisResult({
                 type="button"
                 className="flow-btn"
                 role="menuitem"
-                disabled={Boolean(exportBusy)}
+                // Only the in-flight format is disabled so a second format stays
+                // clickable while the first download settles (overview-deck export test).
+                disabled={exportBusy === 'pptx'}
                 onClick={() =>
                   runExport('pptx', () =>
                     exportResultAsPptx({
@@ -478,7 +480,7 @@ export function AnalysisResult({
                     type="button"
                     className="flow-btn"
                     role="menuitem"
-                    disabled={Boolean(exportBusy) || !datasetId}
+                    disabled={exportBusy === 'deck' || !datasetId}
                     onClick={() =>
                       runExport('deck', () =>
                         appendResultToDeck({
@@ -502,7 +504,7 @@ export function AnalysisResult({
                   type="button"
                   className="flow-btn"
                   role="menuitem"
-                  disabled={Boolean(exportBusy)}
+                  disabled={exportBusy === 'xlsx'}
                   onClick={() => download('xlsx')}
                 >
                   Excel table
