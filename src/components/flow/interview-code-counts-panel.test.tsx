@@ -80,7 +80,7 @@ describe('InterviewCodeCountsPanel (3c / TEN-303 C8)', () => {
     let resolveCoding: (value: Record<string, unknown>) => void = () => undefined;
     runCodeWithFrameAndWait.mockImplementation(
       (_projectId: string, opts?: { onProgress?: (m: string) => void }) => {
-        opts?.onProgress?.('Coding interviews with the shared frame');
+        opts?.onProgress?.('4 of 12 interviews coded');
         return new Promise(resolve => {
           resolveCoding = resolve;
         });
@@ -95,7 +95,7 @@ describe('InterviewCodeCountsPanel (3c / TEN-303 C8)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Code with project frame/i }));
     await waitFor(() => {
       expect(screen.getByTestId('interview-code-progress')).toHaveTextContent(
-        /Coding interviews with the shared frame/i
+        /4 of 12 interviews coded/i
       );
     });
     expect(screen.getByRole('button', { name: /Coding…/i })).toBeDisabled();
