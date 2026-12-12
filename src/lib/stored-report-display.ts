@@ -5,6 +5,14 @@ import type {
   AnalysisReportTable,
 } from '@/lib/analysis-report-types';
 import { formatDecimalText, withoutEngineCopies } from '@/components/flow/result-tables';
+import {
+  dedupeLeveneTables,
+  isIndependentTtestRecord,
+  metricsWithChosenTtest,
+  reportedIndependentTtestLead,
+  unwrapTtestRecord,
+} from '@/lib/independent-ttest';
+import { parseWriteUp, type OutputStyleId } from '@/lib/output-styles';
 
 const GENERIC_TITLE = /^(frequency tables?|frequencies)$/i;
 
@@ -135,5 +143,72 @@ export function presentStoredReport(report: AnalysisReport, decimalPlaces: numbe
     approach: approach && plan !== approach.plan ? { ...approach, plan } : approach,
     exclusion_summary: exclusion,
     answer: question && GENERIC_TITLE.test(report.answer || '') ? question : report.answer,
+  };
+}
+
+type ReportWithWriteUp = AnalysisReport & { write_up?: unknown };
+
+/**
+ * Open-page presentation: decimals, Levene-chosen t/df/p on the lead and metrics,
+ * and a single Levene table (TEN-251 C3 / L5). Lead is rebuilt from write_up figures
+ * in the project style — never the stale Welch sentence stored on old runs (L27).
+ */
+export function presentOpenReport(
+  report: AnalysisReport,
+  options: {
+    decimalPlaces: number;
+    outputStyle?: OutputStyleId | string | null;
+    rawResult?: Record<string, unknown> | null;
+  }
+): AnalysisReport {
+  const base = presentStoredReport(report, options.decimalPlaces);
+  const raw = unwrapTtestRecord(options.rawResult);
+  const tables = dedupeLeveneTables(base.tables || []);
+  let blocks = base.blocks?.map(block =>
+    block.type === 'table' ? { ...block, table: block.table } : block
+  );
+  if (blocks?.length) {
+    const tableBlocks = blocks.filter(
+      (block): block is Extract<AnalysisReportBlock, { type: 'table' }> => block.type === 'table'
+    );
+    const kept = new Set(dedupeLeveneTables(tableBlocks.map(block => block.table)));
+    blocks = blocks.filter(block => block.type !== 'table' || kept.has(block.table));
+  }
+  if (!raw || !isIndependentTtestRecord(raw)) {
+    return { ...base, tables, blocks };
+  }
+  const metrics =
+    metricsWithChosenTtest(base.metrics, raw)?.map(metric => ({
+      label: metric.label,
+      value: metric.value,
+    })) || base.metrics;
+  const writeUp =
+    parseWriteUp((report as ReportWithWriteUp).write_up) || parseWriteUp(raw.write_up) || null;
+  const lead = reportedIndependentTtestLead({
+    style: options.outputStyle,
+    decimals: options.decimalPlaces,
+    writeUp,
+    metrics,
+    record: raw,
+  });
+  const summary = lead || base.summary;
+  const answer = lead || base.answer;
+  const nextBlocks = blocks?.map(block => {
+    if (block.type !== 'interpretation') return block;
+    if (!lead) return block;
+    // Replace the stored Welch / unstyled interpretation with the styled lead.
+    if (/welch|\bt\s*\(/i.test(block.content) || block.content === base.summary) {
+      return { ...block, content: lead };
+    }
+    return block;
+  });
+  return {
+    ...base,
+    summary,
+    answer,
+    interpretation: lead || base.interpretation,
+    metrics,
+    tables,
+    blocks: nextBlocks,
   };
 }
