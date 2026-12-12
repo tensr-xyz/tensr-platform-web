@@ -11,6 +11,7 @@ import {
   CODEFRAME_IMPORT_MODES,
   codeframeImportSummary,
   codesForImportMode,
+  keepPrecodedImportRequest,
   shouldUseImportFrameApply,
   textColumnFromCodeColumn,
   type CodeframeImportMode,
@@ -99,9 +100,7 @@ export function cellHasTheme(cell: string, theme: { id: string; label: string })
 const POLARITY_MARK = /\s*[:·\-–—]\s*(positive|negative)\s*$/i;
 
 /** Pair praise/complaint themes that share a stem ("Coffee: positive" + "Coffee: negative"). */
-export function polarityThemePairs(
-  codes: { id: string; label: string }[]
-): {
+export function polarityThemePairs(codes: { id: string; label: string }[]): {
   stem: string;
   positive: { id: string; label: string };
   negative: { id: string; label: string };
@@ -465,8 +464,11 @@ export function CodeFrameRail({
         let binary = '';
         for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]!);
         content = btoa(binary);
-      } else {
+      } else if (typeof file.text === 'function') {
         content = await file.text();
+      } else {
+        // jsdom / older runtimes: read via arrayBuffer (TEN-148 C7 Keep pre-coded tests).
+        content = new TextDecoder().decode(await file.arrayBuffer());
       }
       const parsed = await flowJson<CodeframeImportParsed>(
         `/datasets/${datasetId}/open-end/import-frame`,
@@ -505,22 +507,18 @@ export function CodeFrameRail({
       if (shouldUseImportFrameApply(mode)) {
         let jobId: string | null = null;
         for (;;) {
+          const payload = keepPrecodedImportRequest({
+            parsed: importPreview.parsed,
+            current,
+            textColumn: text,
+            filename: importPreview.filename,
+            jobId,
+          });
           const result: {
             applied?: { done?: unknown; derived_dataset_id?: unknown; job_id?: unknown };
           } = await flowJson(`/datasets/${datasetId}/open-end/import-frame`, {
             method: 'POST',
-            body: JSON.stringify({
-              frame: importPreview.parsed.document || {
-                codes: imported,
-                assignments: importPreview.parsed.assignments || [],
-                source_text_column: text,
-              },
-              filename: importPreview.filename,
-              text_column: text,
-              apply: true,
-              use_model: false,
-              job_id: jobId,
-            }),
+            body: JSON.stringify(payload),
           });
           const applied = result.applied ?? {};
           if (applied.done) {
