@@ -332,6 +332,8 @@ function nextStepsForResult(
   if (!turnOffersNextSteps(result.status)) return [];
   // A turn that ended with no table and no usable reply has nothing to follow up on.
   if (turnEndedWithoutAnswer(result)) return [];
+  // TEN-205 C3: Can ask write refusals never pad Explain/Check chips for a missing result.
+  if (askOnly && answerIsAskerWriteRefusal(result.answer_markdown)) return [];
   const fromServer = serverDecidedNextSteps(result.next_steps);
   if (fromServer) {
     // TEN-205 C2: Can ask never keeps write chips the server suggested.

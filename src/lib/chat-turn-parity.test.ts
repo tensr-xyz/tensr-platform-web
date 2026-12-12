@@ -102,6 +102,11 @@ describe('numberedNextStepsFromTurn', () => {
     expect(labels.some(label => /explain|check|cut|another/i.test(label))).toBe(true);
   });
 
+  it('Can ask refusal turns do not pad Explain/Check chips', () => {
+    // Mirrors agent-thread nextStepsForResult: empty server list + refusal → no fillers.
+    expect(serverDecidedNextSteps([])).toEqual([]);
+  });
+
   it('offers a change summary after a data edit', () => {
     const steps = numberedNextStepsFromTurn({
       toolResults: [
