@@ -102,6 +102,36 @@ describe('EmptyInterviewsState (K1)', () => {
   });
 
   it.each([
+    ['', false],
+    ['Guide is set in Details', true],
+    ['No guide yet? Add one in Details so answers follow your questions', true],
+  ])('renders the empty hint only when present (%s)', (hint, visible) => {
+    render(
+      <EmptyInterviewsState
+        edge={{
+          kind: 'empty_interviews',
+          eyebrow: 'Interviews tab · no interviews yet',
+          title: 'Add interviews to sit next to your survey',
+          body: 'Upload transcripts or recordings.',
+          cards: [
+            { id: 'upload', title: 'Upload', body: '.docx .txt', enabled: true },
+            { id: 'import', title: 'Import', body: 'Later', enabled: false },
+          ],
+          hint,
+        }}
+        onUpload={() => undefined}
+      />
+    );
+    const text = screen.getByTestId('interview-edge-empty').textContent || '';
+    if (visible) {
+      expect(text).toContain(hint);
+    } else {
+      expect(text).not.toMatch(/No guide yet/i);
+      expect(screen.queryByTestId('interview-edge-empty-hint')).toBeNull();
+    }
+  });
+
+  it.each([
     ['.docx .txt .vtt .srt, audio, video'],
     ['.docx · .txt · .vtt · .srt · audio · video'],
     ['Transcripts, captions, audio and video'],

@@ -309,8 +309,35 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
     render(<InterviewsScreen projectId="proj-empty" />);
     expect(await screen.findByTestId('interview-edge-empty')).toBeTruthy();
     expect(screen.getByText(/sit next to your survey/i)).toBeTruthy();
+    expect(screen.getByText(/No guide yet/i)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Upload/i }));
     expect(await screen.findByTestId('add-interviews-open')).toBeTruthy();
+  });
+
+  it('hides the No guide yet CTA when empty_edge says the guide is already set', async () => {
+    flowJson.mockResolvedValue({
+      interviews: [],
+      themes: [],
+      count_label: '0 of 0 interviews',
+      segment_values: { 'Age band': [] },
+      empty_edge: {
+        kind: 'empty_interviews',
+        eyebrow: 'Interviews tab · no interviews yet',
+        title: 'Add interviews to sit next to your survey',
+        body: 'Upload transcripts or recordings.',
+        cards: [
+          { id: 'upload', title: 'Upload', body: '.docx .txt', enabled: true },
+          { id: 'import', title: 'Import', body: 'Later', enabled: false },
+        ],
+        hint: '',
+      },
+      edge_failures: [],
+    });
+
+    render(<InterviewsScreen projectId="proj-empty-guided" />);
+    expect(await screen.findByTestId('interview-edge-empty')).toBeTruthy();
+    expect(screen.getByText(/sit next to your survey/i)).toBeTruthy();
+    expect(screen.queryByText(/No guide yet/i)).toBeNull();
   });
 
   it('shows the K1 no-survey-match failure from the interviews list', async () => {
