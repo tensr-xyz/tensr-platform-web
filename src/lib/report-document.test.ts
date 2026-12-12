@@ -106,6 +106,7 @@ import {
   setPageLayout,
   setChartPalette,
   setChartType,
+  setTableNote,
   setTableRules,
   setTableStyle,
   snapFrameToGrid,
@@ -708,14 +709,22 @@ describe('report document page model', () => {
       freezeHeader: false,
     });
     const ruled = setTableRules(styled, pageId, table.id, [{ type: 'hide_empty' }]);
-    const renamed = renameTableRow(ruled, pageId, table.id, 'r1', 'Brand One');
+    const noted = setTableNote(ruled, pageId, table.id, 'Fieldwork ran last March.');
+    const renamed = renameTableRow(noted, pageId, table.id, 'r1', 'Brand One');
     const hidden = hideTableRow(renamed, pageId, table.id, 'r3');
     const ordered = reorderTableRows(hidden, pageId, table.id, ['r2', 'r1']);
     const merged = mergeTableRowsIntoNet(ordered, pageId, table.id, ['r1', 'r2'], 'NET Brands');
     const obj = merged.pages[0]!.objects.find(item => item.id === table.id)!;
+    expect(obj.tableNote).toBe('Fieldwork ran last March.');
     expect(obj.tableEdits.renames.r1).toBe('Brand One');
     expect(obj.tableEdits.hiddenRowIds).toContain('r3');
     expect(obj.tableEdits.merges[0]?.label).toBe('NET Brands');
+    const api = reportDocumentForApi(merged) as {
+      pages: Array<{ objects: Array<{ table_note?: string }> }>;
+    };
+    expect(api.pages[0]!.objects.find(item => item.table_note)?.table_note).toBe(
+      'Fieldwork ran last March.'
+    );
 
     const presented = presentTableObject(merged, pageId, table.id, {
       banner_columns: [{ id: 'total', label: 'Total' }],

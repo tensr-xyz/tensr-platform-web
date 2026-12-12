@@ -283,26 +283,42 @@ describe('flow survey grid', () => {
   });
 
   it.each([
-    { notes: ['Effective n is the Kish estimate.'], display: 'none' },
     {
-      notes: ['Column letters use a Bonferroni correction.', 'Effective n is the Kish estimate.'],
+      notes: ['Arrows use no multiple-comparison correction.'],
+      display: 'none',
+      expectIn: ['Arrows use no multiple-comparison correction.'],
+      expectOut: [/Displayr/i],
+    },
+    {
+      notes: [
+        'Column letters use a Bonferroni correction across the column pairs tested; Displayr applies no correction to column comparisons by default.',
+        'Arrows use no multiple-comparison correction.',
+      ],
       display: 'column_letters',
+      expectIn: ['Arrows use no multiple-comparison correction.'],
+      expectOut: [/Displayr/i, /Bonferroni correction across/],
     },
     {
       notes: ['  ', 7, 'Arrows use no multiple-comparison correction.'],
       display: 'cell_comparisons',
+      expectIn: ['Arrows use no multiple-comparison correction.'],
+      expectOut: [/\b7\b/],
     },
-  ])('adds the engine methods notes to the footnote once ($display)', ({ notes, display }) => {
-    const book = { significance_display: display, methods_notes: notes, answered_n: 10 };
-    const line = bannerFootnote(book);
-    for (const note of notes) {
-      if (typeof note === 'string' && note.trim()) {
-        expect(line).toContain(note.trim());
-        expect(line.split(note.trim()).length).toBe(2);
+  ])(
+    'adds client-safe methods notes only ($display)',
+    ({ notes, display, expectIn, expectOut }) => {
+      const book = { significance_display: display, methods_notes: notes, answered_n: 10 };
+      const line = bannerFootnote(book);
+      for (const note of expectIn) {
+        expect(line).toContain(note);
+        expect(line.split(note).length).toBe(2);
       }
+      for (const pattern of expectOut) {
+        expect(line).not.toMatch(pattern);
+      }
+      expect(bannerFootnote({ answered_n: 10 })).not.toContain('Kish');
     }
-    expect(bannerFootnote({ answered_n: 10 })).not.toContain('Kish');
-  });
+  );
 
   it('still names Paired McNemar when no lettered cell survived and display is none', () => {
     expect(

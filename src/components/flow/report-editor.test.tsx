@@ -854,6 +854,18 @@ describe('ReportEditor formatting', () => {
     expect(await within(inspector).findByText('Aware of the brand (hidden)')).toBeTruthy();
   });
 
+  it('TEN-147 C6: Notes inspector stores a custom table note for the footer', async () => {
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    fireEvent.click(await screen.findByText('62%'));
+    const inspector = screen.getByLabelText('Object inspector');
+    expect(within(inspector).getByText('Notes')).toBeTruthy();
+    const note = within(inspector).getByLabelText('Custom table note');
+    fireEvent.change(note, { target: { value: 'Fieldwork ran last March.' } });
+    await waitFor(() =>
+      expect((note as HTMLTextAreaElement).value).toBe('Fieldwork ran last March.')
+    );
+  });
+
   it('right-clicks a row on the page to rename it, move it and hide it', async () => {
     renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
     expect(await screen.findByText('38%')).toBeTruthy();

@@ -1,5 +1,6 @@
 'use client';
 
+import '@/components/flow/report-editor-notes.css';
 import { shownCount } from '@/components/flow/result-tables';
 import {
   createContext,
@@ -149,6 +150,7 @@ import {
   setChartSource,
   setChartType,
   setTableEdits,
+  setTableNote,
   setTableRules,
   setTableSource,
   setTableStyle,
@@ -1004,9 +1006,16 @@ function AnalysisRunTablePreview({
       </div>
     );
   }
+  const liveCaption = book
+    ? tablePreviewFootnote(book as Record<string, unknown>, {
+        withoutBase: hideBase,
+        language: outputLanguage,
+        customNote: obj.tableNote || '',
+      })
+    : '';
   const rawCaption = hideBase
-    ? footnoteWithoutBase((pinFooter || page.footer || '').trim())
-    : (pinFooter || page.footer || '').trim();
+    ? footnoteWithoutBase((liveCaption || pinFooter || page.footer || '').trim())
+    : (liveCaption || pinFooter || page.footer || '').trim();
   const caption = localiseNote(rawCaption, { language: outputLanguage });
   const tableTitle = slideTableHeadline(
     localiseNote(page.title || '', { language: outputLanguage })
@@ -1374,8 +1383,9 @@ function TableObjectPreview({
     return tablePreviewFootnote(linkedBook, {
       withoutBase: hideBase,
       language: outputLanguage,
+      customNote: obj.tableNote || '',
     });
-  }, [linkedBook, hideBase, outputLanguage]);
+  }, [linkedBook, hideBase, outputLanguage, obj.tableNote]);
   // Analysis-run tables (Add to report) have a run id but no saved table spec.
   if (!specId && runId) {
     return (
@@ -5428,6 +5438,25 @@ export function ReportEditor({
                   ]}
                 />
               </label>
+              <h3>Notes</h3>
+              <label className="report-editor-field">
+                <span>Custom note</span>
+                <Textarea
+                  className="report-editor-textarea"
+                  aria-label="Custom table note"
+                  rows={3}
+                  value={selectedTable.tableNote || ''}
+                  placeholder="Shown under the table footer"
+                  onChange={event => {
+                    if (!page) return;
+                    commit(setTableNote(document, page.id, selectedTable.id, event.target.value));
+                  }}
+                />
+              </label>
+              <p className="flow-muted report-editor-note-hint">
+                Question wording, smallest column base, and small-base footnotes appear
+                automatically.
+              </p>
               <h3>Rules</h3>
               <div className="report-editor-rules">
                 {selectedTable.tableRules.length === 0 ? (
