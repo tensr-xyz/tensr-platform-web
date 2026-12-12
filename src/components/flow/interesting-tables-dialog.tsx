@@ -19,6 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/atoms/select';
+import { Loader } from '@/components/molecules/loading';
 import { apiClient } from '@/lib/api-client';
 import { useWorkspaceDataset } from '@/hooks/use-workspace-dataset';
 import { labelFor } from '@/lib/dialog-columns';
@@ -51,22 +52,26 @@ export function InterestingTablesDialog({ children }: { children: ReactNode }) {
         <div className="space-y-3">
           <div>
             <Label>Banner</Label>
-            <Select
-              value={banner || '__none__'}
-              onValueChange={next => setBanner(next === '__none__' ? '' : next)}
-            >
-              <SelectTrigger className="w-full text-sm">
-                <SelectValue placeholder={loadingColumns ? 'Loading…' : 'Choose a banner'} />
-              </SelectTrigger>
-              <SelectContent className="z-[250]">
-                <SelectItem value="__none__">Choose a banner</SelectItem>
-                {offered.map(column => (
-                  <SelectItem key={column} value={column}>
-                    {options ? labelFor(options, column) : column}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {loadingColumns ? (
+              <Loader size="sm" message="Loading columns…" />
+            ) : (
+              <Select
+                value={banner || '__none__'}
+                onValueChange={next => setBanner(next === '__none__' ? '' : next)}
+              >
+                <SelectTrigger className="w-full text-sm">
+                  <SelectValue placeholder="Choose a banner" />
+                </SelectTrigger>
+                <SelectContent className="z-[250]">
+                  <SelectItem value="__none__">Choose a banner</SelectItem>
+                  {offered.map(column => (
+                    <SelectItem key={column} value={column}>
+                      {options ? labelFor(options, column) : column}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
           </div>
           <div>
             <Label>How many to show</Label>
