@@ -73,6 +73,8 @@ export type ParticipantsPage = {
   participants?: ParticipantRow[];
   speaker_count?: number;
   file_count?: number;
+  confirmed_count?: number;
+  unconfirmed_count?: number;
   summary?: string;
   duplicate_merge_count?: number;
   segment_values?: Record<string, string[]>;
@@ -155,6 +157,7 @@ export function ParticipantsSegmentsScreen({
   const [previewExpanded, setPreviewExpanded] = useState(false);
   const [mergeOffer, setMergeOffer] = useState<MergeOffer | null>(null);
   const [applySummary, setApplySummary] = useState('');
+  const [mappingReason, setMappingReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [segmentLabel, setSegmentLabel] = useState('');
   const [segmentValue, setSegmentValue] = useState('');
@@ -207,11 +210,14 @@ export function ParticipantsSegmentsScreen({
   const runPreview = () => {
     setBusy(true);
     setApplySummary('');
+    setMappingReason('');
     setPreviewExpanded(false);
     void flowJson<{
       changes?: FixChange[];
       preview_label?: string;
       change_count?: number;
+      reason?: string;
+      reason_code?: string;
       merge_offer?: MergeOffer | null;
     }>(`/api/projects/${projectId}/interview-speakers/fix-preview`, {
       method: 'POST',
@@ -225,8 +231,11 @@ export function ParticipantsSegmentsScreen({
           }))
         );
         setMergeOffer(body.merge_offer || null);
+        const reason = body.reason_code ? body.reason || body.preview_label || '' : '';
+        setMappingReason(reason);
         setPreviewLabel(
-          body.preview_label ||
+          reason ||
+            body.preview_label ||
             `Preview · ${body.change_count || 0} changes · nothing is written until you apply`
         );
         setFixOpen(true);
@@ -278,8 +287,7 @@ export function ParticipantsSegmentsScreen({
       .finally(() => setBusy(false));
   };
 
-  const confirmSelected = () => {
-    const voices = selectedRows.flatMap(row => row.voices || []);
+  const confirmVoices = (voices: ParticipantVoice[]) => {
     if (!voices.length) return;
     setBusy(true);
     void flowJson(`/api/projects/${projectId}/interview-speakers/confirm`, {
@@ -292,6 +300,17 @@ export function ParticipantsSegmentsScreen({
       })
       .catch(err => setError(err instanceof Error ? err.message : 'Confirm failed'))
       .finally(() => setBusy(false));
+  };
+
+  const confirmSelected = () => {
+    confirmVoices(selectedRows.flatMap(row => row.voices || []));
+  };
+
+  const confirmAllUnconfirmed = () => {
+    const voices = rows
+      .filter(row => participantStatusLabel(row) === 'Unconfirmed')
+      .flatMap(row => row.voices || []);
+    confirmVoices(voices);
   };
 
   const mergeSelected = () => {
@@ -424,6 +443,9 @@ export function ParticipantsSegmentsScreen({
 
   const tickCount = selectedChangeCount(changes);
   const duplicateCount = page?.duplicate_merge_count || 0;
+  const unconfirmedCount =
+    page?.unconfirmed_count ??
+    rows.filter(row => participantStatusLabel(row) === 'Unconfirmed').length;
   const segmentLabels = availableSegmentLabels(page?.segment_values);
   const valueChoices = segmentFilterChoices(page?.segment_values, segmentLabel);
 
@@ -466,6 +488,17 @@ export function ParticipantsSegmentsScreen({
             <h2 className="participants-title">Participants and segments</h2>
           </div>
           <div className="participants-actions">
+            {unconfirmedCount > 0 ? (
+              <Button
+                type="button"
+                className="participants-chip"
+                disabled={busy}
+                onClick={confirmAllUnconfirmed}
+                aria-label={`Confirm ${unconfirmedCount} unconfirmed`}
+              >
+                Confirm {unconfirmedCount} unconfirmed
+              </Button>
+            ) : null}
             <Button
               type="button"
               className="participants-chip"
@@ -801,6 +834,11 @@ export function ParticipantsSegmentsScreen({
                 previewLabel ||
                 'Preview · write an instruction, then preview — nothing is written until you apply'}
             </p>
+            {mappingReason ? (
+              <p className="participants-fix-reason" role="status" data-mapping-reason="true">
+                {mappingReason}
+              </p>
+            ) : null}
             {mergeOffer && (mergeOffer.person_ids?.length || 0) >= 2 ? (
               <Button
                 type="button"
