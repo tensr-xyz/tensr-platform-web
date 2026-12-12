@@ -4,10 +4,14 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { DetailsDiscussionGuide, conceptAlsoLine, coverageTone } from './details-discussion-guide';
 
-jest.mock('@/lib/flow-api', () => ({
-  flowJson: jest.fn(),
-  flowFetch: jest.fn(),
-}));
+jest.mock('@/lib/flow-api', () => {
+  const actual = jest.requireActual('@/lib/flow-api') as typeof import('@/lib/flow-api');
+  return {
+    ...actual,
+    flowJson: jest.fn(),
+    flowFetch: jest.fn(),
+  };
+});
 
 import { flowFetch, flowJson } from '@/lib/flow-api';
 
@@ -108,6 +112,29 @@ describe('TEN-302 C7 details discussion guide (Q3)', () => {
       expect(flowFetchMock).toHaveBeenCalled();
       expect(screen.getByText(/new_guide.md/)).toBeInTheDocument();
     });
+  });
+
+  it('shows a plain sentence when guide upload returns FastAPI JSON', async () => {
+    flowJsonMock.mockResolvedValue({ guide: null, coverage: [], concepts: [] });
+    flowFetchMock.mockResolvedValue({
+      ok: false,
+      status: 404,
+      statusText: 'Not Found',
+      text: async () => '{"detail":"Not Found"}',
+    } as Response);
+
+    render(<DetailsDiscussionGuide projectId="proj-1" />);
+    await waitFor(() => expect(screen.getByLabelText('Discussion guide file')).toBeInTheDocument());
+
+    const file = new File(['# Guide'], 'guide.md', { type: 'text/markdown' });
+    fireEvent.change(screen.getByLabelText('Discussion guide file'), {
+      target: { files: [file] },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Not Found')).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/\{"detail"/)).not.toBeInTheDocument();
   });
 
   it('edits a concept name and synonyms via PATCH', async () => {

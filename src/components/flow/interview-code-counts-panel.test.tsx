@@ -71,4 +71,13 @@ describe('InterviewCodeCountsPanel (3c / TEN-303 C8)', () => {
       expect(screen.getByText(/No interview codes yet/i)).toBeInTheDocument();
     });
   });
+
+  it('shows a plain sentence when the coding API returns FastAPI JSON', async () => {
+    flowJson.mockRejectedValue(new Error('Not Found'));
+    render(<InterviewCodeCountsPanel projectId="proj-missing" />);
+    await waitFor(() => {
+      expect(screen.getByText('Not Found')).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/\{"detail"/)).not.toBeInTheDocument();
+  });
 });

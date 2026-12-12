@@ -74,4 +74,13 @@ describe('InterviewCodeVariablesPanel (I6 / TEN-303 C9)', () => {
       expect(screen.getByText(/Code interviews with a linked survey/i)).toBeInTheDocument();
     });
   });
+
+  it('shows a plain sentence when the variables API returns FastAPI JSON', async () => {
+    flowJson.mockRejectedValue(new Error('Not Found'));
+    render(<InterviewCodeVariablesPanel projectId="proj-missing" />);
+    await waitFor(() => {
+      expect(screen.getByText('Not Found')).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/\{"detail"/)).not.toBeInTheDocument();
+  });
 });
