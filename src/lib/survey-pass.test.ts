@@ -41,6 +41,8 @@ describe('survey pass chat routing', () => {
     'What does this survey say overall?',
     'Walk me through the big themes in the study',
     'I need a high-level take on everything we asked',
+    // TEN-277 QA 8 Dec: this wording must open survey-pass, never agent headline_findings.
+    "What's the big picture story of this survey?",
   ])('opens the survey pass for an overall read: %s', message => {
     expect(asksOverallSurveyRead(message)).toBe(true);
   });
