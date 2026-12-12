@@ -1284,6 +1284,10 @@ describe('ReportEditor formatting', () => {
       name: 'id arrives after empty mount',
       wording: 'file id resolves after the editor already painted',
     },
+    {
+      name: 'files still loading before GET',
+      wording: 'cold open: Slides mounts before the project file id is known',
+    },
   ])(
     'keeps Loading pages… (not No pages yet / Add page) until document GET settles ($name)',
     async ({ name }) => {
@@ -1298,21 +1302,26 @@ describe('ReportEditor formatting', () => {
         return { ok: true };
       }) as typeof flowJson);
 
-      if (name === 'id arrives after empty mount') {
+      if (name === 'id arrives after empty mount' || name === 'files still loading before GET') {
         const client = new QueryClient({
           defaultOptions: { queries: { retry: false } },
         });
         const { rerender } = render(
           <QueryClientProvider client={client}>
-            <ReportEditor datasetId={null} pins={[]} />
+            <ReportEditor datasetId={null} pins={[]} fileListReady={false} />
           </QueryClientProvider>
         );
-        // Without a file id the shell can idle, but once an id arrives the unsettled
-        // document must never look like a blank report with Add page.
+        // From mount, before the file id exists, never show an editable empty report.
+        expect(await screen.findByTestId('report-editor-loading')).toBeTruthy();
+        expect(screen.getByText('Loading pages…')).toBeTruthy();
+        expect(screen.queryByText('No pages yet')).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Add page' })).toBeNull();
+        expect(screen.queryByText(/^0$/)).toBeNull();
+
         await act(async () => {
           rerender(
             <QueryClientProvider client={client}>
-              <ReportEditor datasetId="ds-late-id" pins={[]} />
+              <ReportEditor datasetId="ds-late-id" pins={[]} fileListReady />
             </QueryClientProvider>
           );
         });
@@ -1333,7 +1342,10 @@ describe('ReportEditor formatting', () => {
         expect(await screen.findByText('Awareness is up')).toBeTruthy();
         expect(screen.queryByText('Loading pages…')).toBeNull();
         expect(screen.queryByText('No pages yet')).toBeNull();
-      } else if (name === 'id arrives after empty mount') {
+      } else if (
+        name === 'id arrives after empty mount' ||
+        name === 'files still loading before GET'
+      ) {
         await act(async () => {
           finish?.({
             ok: true,
@@ -1349,6 +1361,13 @@ describe('ReportEditor formatting', () => {
       }
     }
   );
+
+  it('shows empty only after the file list settled with no dataset', async () => {
+    renderEditor(<ReportEditor datasetId={null} pins={[]} fileListReady />);
+    expect(await screen.findByTestId('report-editor-empty')).toBeTruthy();
+    expect(screen.getByText('No pages yet')).toBeTruthy();
+    expect(screen.queryByText('Loading pages…')).toBeNull();
+  });
 
   it.each([
     {

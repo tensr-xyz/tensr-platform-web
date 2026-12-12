@@ -7737,6 +7737,7 @@ function ReportScreen({
           labelsRevision={labelsRevision}
           focusRunId={openRunId}
           projectHighlight={projectHighlight || undefined}
+          fileListReady={reportLoadKey !== null}
         />
       </section>
     );

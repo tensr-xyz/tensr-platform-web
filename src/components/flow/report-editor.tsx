@@ -2010,6 +2010,7 @@ export function ReportEditor({
   labelsRevision = 0,
   focusRunId = '',
   projectHighlight,
+  fileListReady = true,
 }: {
   datasetId: string | null;
   pins?: PinLike[];
@@ -2019,6 +2020,12 @@ export function ReportEditor({
   focusRunId?: string;
   /** Project highlighted answer for report-page charts (TEN-206 C3). */
   projectHighlight?: string;
+  /**
+   * False while project files are still unknown. Slides must stay on loading then —
+   * never "No pages yet" / Add page before a file id exists and report/document settles
+   * (TEN-287 C1).
+   */
+  fileListReady?: boolean;
 }) {
   const queryClient = useQueryClient();
   const storedDocument = useReportDocument(datasetId);
@@ -2124,9 +2131,12 @@ export function ReportEditor({
   } | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
-  const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>(() =>
-    storedDocument.data || !datasetId ? 'ready' : 'loading'
-  );
+  const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>(() => {
+    if (storedDocument.data) return 'ready';
+    // No file id yet while the project file list is still loading → loading, not empty.
+    if (!datasetId && fileListReady) return 'ready';
+    return 'loading';
+  });
   const [saveNote, setSaveNote] = useState('');
   const [inspectorTab, setInspectorTab] = useState<'page' | 'theme'>('page');
   const [addPageOpen, setAddPageOpen] = useState(false);
@@ -2435,7 +2445,14 @@ export function ReportEditor({
     }
     skipSave.current = true;
     const stored = storedDocument.data;
-    const waiting = Boolean(datasetId) && storedDocument.isPending && !stored;
+    const hasPaintedDocument = Boolean(stored?.has_document && stored.document);
+    // Pending, fetching, or not yet enabled with a known file — never treat as empty.
+    const waiting =
+      Boolean(datasetId) &&
+      !hasPaintedDocument &&
+      (storedDocument.isPending ||
+        storedDocument.isFetching ||
+        (!storedDocument.isSuccess && !storedDocument.isError));
     // A failed / timed-out GET must never look like an empty report (TEN-287).
     if (Boolean(datasetId) && storedDocument.isError && !stored) {
       setPhase('error');
@@ -2445,8 +2462,15 @@ export function ReportEditor({
     }
     // "No pages yet" only after a successful GET with zero pages — never while the
     // request has not started, is in flight, or failed (TEN-287 C1).
-    const settledEmpty =
-      Boolean(datasetId) && storedDocument.isSuccess && !(stored?.has_document && stored.document);
+    const settledEmpty = Boolean(datasetId) && storedDocument.isSuccess && !hasPaintedDocument;
+
+    // Project files still loading: no file id yet. Stay on loading from mount.
+    if (!datasetId && !fileListReady) {
+      setPhase('loading');
+      return () => {
+        if (fitRestTimer.current) clearTimeout(fitRestTimer.current);
+      };
+    }
 
     if (waiting) {
       // Warm cache only when this dataset already painted real pages. An earlier empty
@@ -2462,21 +2486,12 @@ export function ReportEditor({
       };
     }
 
-    // Dataset id is known but the query has not succeeded or failed yet (e.g. enabled
-    // just flipped). Stay on loading — do not invent an empty editable report.
-    if (Boolean(datasetId) && !stored && !storedDocument.isSuccess && !storedDocument.isError) {
-      setPhase('loading');
-      return () => {
-        if (fitRestTimer.current) clearTimeout(fitRestTimer.current);
-      };
-    }
-
     let next: ReportDocument;
     if (stored?.has_document && stored.document) {
       next = materializeForFirstPaint(normalizeReportDocument(stored.document));
     } else if (pins.length) {
       next = materializeForFirstPaint(documentFromPins(pins));
-    } else if (settledEmpty || !datasetId) {
+    } else if (settledEmpty || (!datasetId && fileListReady)) {
       next = emptyShell();
     } else {
       next = materializeForFirstPaint(emptyDocument());
@@ -2518,11 +2533,13 @@ export function ReportEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     datasetId,
+    fileListReady,
     pinKey,
     labelsRevision,
     focusRunId,
     storedDocument.data,
     storedDocument.isPending,
+    storedDocument.isFetching,
     storedDocument.isError,
     storedDocument.isSuccess,
     storedDocument.isFetched,
