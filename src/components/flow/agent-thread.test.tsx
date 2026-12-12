@@ -13,6 +13,8 @@ import {
   stepLines,
   stepRowKey,
   stepsAfterReply,
+  statusAfterReply,
+  isHeartbeatStatus,
 } from './agent-thread';
 import { livePublishMatches, publishLiveChatRun } from './chat-live-run';
 import { runAgentLoop } from '@/lib/run-agent-loop';
@@ -78,6 +80,62 @@ describe('shared agent thread', () => {
     [['Still working…'], ['Counted the values']],
   ])('drops the Still working… heartbeat once the reply lands: %j', (live, expected) => {
     expect(stepsAfterReply(live, ['Counted the values'])).toEqual(expected);
+  });
+
+  it.each([
+    ['Still working…', true, 'Still working…'],
+    ['Still working...', true, 'Still working...'],
+    ['Still running…', true, 'Still running…'],
+    ['Still working…', false, null],
+    ['Still working...', false, null],
+    ['That analysis did not run.', false, 'That analysis did not run.'],
+    ['Thinking…', false, 'Thinking…'],
+    [null, false, null],
+  ])('TEN-295 C1: statusAfterReply(%j, runBusy=%j) → %j', (status, runBusy, expected) => {
+    expect(statusAfterReply(status, { runBusy })).toBe(expected);
+    if (typeof status === 'string' && /still (?:working|running)/i.test(status)) {
+      expect(isHeartbeatStatus(status)).toBe(true);
+    }
+  });
+
+  it('TEN-295 C1: after a finished miss reply, Still working… is not left on screen', async () => {
+    const miss =
+      'I looked up variables in the open file and did not find a match for that ask. Name the question or column to use, or switch to the file that has it on the Sources tab.';
+    send.mockImplementationOnce(async params => {
+      const onProgress = (
+        params as { onProgress?: (p: { type: string; step: string; message: string }) => void }
+      ).onProgress;
+      onProgress?.({ type: 'progress', step: 'model', message: 'Looking up variables' });
+      onProgress?.({ type: 'progress', step: 'keepalive', message: 'Still working…' });
+      return {
+        status: 'ok' as const,
+        mode: 'agent' as const,
+        session_id: 'sess-295',
+        answer_markdown: miss,
+        turn_state: { stop_reason: 'finished_ok' },
+        tool_results: [{ name: 'search_variables', procedure: 'search_variables' }],
+      };
+    });
+
+    renderThread(
+      <AgentThread
+        projectId="project"
+        datasetId="file"
+        columnNames={['region']}
+        columnLabels={[{ name: 'region', label: 'Region' }]}
+        placeholder="Ask…"
+        projectHref="/flow/p/project"
+        emptyTitle="Not sure where to start?"
+        emptyDescription="Ask anything."
+        emptySuggestions={['Show favourability by region']}
+      />
+    );
+    expect(await screen.findByText('Not sure where to start?')).toBeTruthy();
+    screen.getByRole('button', { name: 'Show favourability by region' }).click();
+    await waitFor(() => expect(send).toHaveBeenCalled());
+    expect(await screen.findByText(miss)).toBeTruthy();
+    expect(screen.queryByText('Still working…')).toBeNull();
+    expect(screen.queryByText('usable answer')).toBeNull();
   });
 
   it('keeps the open chat when another finished run is still in memory', () => {
