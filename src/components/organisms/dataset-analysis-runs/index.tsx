@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { LoaderCircle, BarChart3 } from 'lucide-react';
+import { BarChart3 } from 'lucide-react';
 import {
   formatRunLabel,
   formatRunTime,
@@ -21,6 +21,7 @@ import {
   EmptyTitle,
 } from '@/components/atoms/empty';
 import { cn } from '@/utils';
+import { Spinner } from '@/components/atoms/spinner';
 
 type Props = {
   datasetId?: string;
@@ -163,8 +164,7 @@ export function DatasetAnalysisRuns({ datasetId, localEntries = [] }: Props) {
 
       {loading ? (
         <div className="flex items-center gap-2 py-2 text-[11px] text-muted-foreground">
-          <LoaderCircle className="size-3 animate-spin" aria-hidden />
-          Loading…
+          <Spinner className="size-3" />
         </div>
       ) : null}
 

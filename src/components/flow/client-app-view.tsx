@@ -33,6 +33,7 @@ import {
   type WidgetTimings,
 } from '@/lib/client-apps';
 import './client-app.css';
+import { Loader } from '@/components/molecules/loading';
 
 /**
  * Output numbers a published app works out for this viewer. `results` replace the saved output
@@ -293,11 +294,7 @@ function WidgetBody({
       const run = outputs?.results[widget.id] ?? runs[runId];
       if (run) return <ClientOutput run={run} label={widget.label} />;
       if (loadingRuns.includes(runId)) {
-        return (
-          <p className="capp-empty" role="status">
-            Loading the output…
-          </p>
-        );
+        return <Loader centered size="sm" message="Loading output" />;
       }
       return (
         <p className="capp-missing">

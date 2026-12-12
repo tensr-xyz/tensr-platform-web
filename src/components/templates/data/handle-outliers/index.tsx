@@ -21,13 +21,13 @@ import {
   SelectValue,
 } from '@/components/atoms/select';
 import { useRouter } from 'next/navigation';
-import { Loader2 as Loader } from 'lucide-react';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
 import { handleDatasetOutliers } from '@/lib/dataset-data-ops';
 import { formatApiErrorMessage } from '@/lib/api-error';
 import { resolveWorkspaceDatasetId, WORKSPACE_DATASET_REQUIRED } from '@/lib/workspace-dataset';
 import { useTabsStore } from '@/stores/tabs-store';
 import { useProjectStore } from '@/stores/project-store';
+import { Spinner } from '@/components/atoms/spinner';
 
 type OutlierMethod = 'cap' | 'remove' | 'flag';
 
@@ -153,7 +153,7 @@ export function HandleOutliersDialog({ children }: { children: ReactNode }) {
         </div>
         <DialogFooter>
           <Button onClick={() => void run()} disabled={busy || !!criticalError}>
-            {busy ? <Loader className="h-4 w-4 animate-spin" /> : 'Handle Outliers'}
+            {busy ? <Spinner className="h-4 w-4" /> : 'Handle Outliers'}
           </Button>
         </DialogFooter>
       </DialogContent>

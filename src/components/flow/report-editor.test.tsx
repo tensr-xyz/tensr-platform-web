@@ -1258,7 +1258,7 @@ describe('ReportEditor formatting', () => {
     expect(within(inspector).getByText('Sample size')).toBeTruthy();
   });
 
-  it('shows an empty state instead of Loading pages… when no document is stored', async () => {
+  it('shows an empty state instead of Loading pages when no document is stored', async () => {
     mockedFlowJson.mockImplementation(async (path: string) => {
       if (String(path).includes('/report/document')) {
         return { ok: true, has_document: false, document: null };
@@ -1268,7 +1268,7 @@ describe('ReportEditor formatting', () => {
     renderEditor(<ReportEditor datasetId="ds-empty" pins={[]} />);
     expect(await screen.findByTestId('report-editor-empty')).toBeTruthy();
     expect(screen.getByText('No pages yet')).toBeTruthy();
-    expect(screen.queryByText('Loading pages…')).toBeNull();
+    expect(screen.queryByText('Loading pages')).toBeNull();
   });
 
   it.each([
@@ -1289,7 +1289,7 @@ describe('ReportEditor formatting', () => {
       wording: 'cold open: Slides mounts before the project file id is known',
     },
   ])(
-    'keeps Loading pages… (not No pages yet / Add page) until document GET settles ($name)',
+    'keeps Loading pages (not No pages yet / Add page) until document GET settles ($name)',
     async ({ name }) => {
       let finish: ((value: unknown) => void) | null = null;
       const pending = new Promise(resolve => {
@@ -1313,7 +1313,7 @@ describe('ReportEditor formatting', () => {
         );
         // From mount, before the file id exists, never show an editable empty report.
         expect(await screen.findByTestId('report-editor-loading')).toBeTruthy();
-        expect(screen.getByText('Loading pages…')).toBeTruthy();
+        expect(screen.getByText('Loading pages')).toBeTruthy();
         expect(screen.queryByText('No pages yet')).toBeNull();
         expect(screen.queryByRole('button', { name: 'Add page' })).toBeNull();
         expect(screen.queryByText(/^0$/)).toBeNull();
@@ -1330,7 +1330,7 @@ describe('ReportEditor formatting', () => {
       }
 
       expect(await screen.findByTestId('report-editor-loading')).toBeTruthy();
-      expect(screen.getByText('Loading pages…')).toBeTruthy();
+      expect(screen.getByText('Loading pages')).toBeTruthy();
       expect(screen.queryByText('No pages yet')).toBeNull();
       expect(screen.queryByTestId('report-editor-empty')).toBeNull();
       expect(screen.queryByRole('button', { name: 'Add page' })).toBeNull();
@@ -1340,7 +1340,7 @@ describe('ReportEditor formatting', () => {
           finish?.(defaultDocument);
         });
         expect(await screen.findByText('Awareness is up')).toBeTruthy();
-        expect(screen.queryByText('Loading pages…')).toBeNull();
+        expect(screen.queryByText('Loading pages')).toBeNull();
         expect(screen.queryByText('No pages yet')).toBeNull();
       } else if (
         name === 'id arrives after empty mount' ||
@@ -1357,7 +1357,7 @@ describe('ReportEditor formatting', () => {
         expect(screen.getByText('No pages yet')).toBeTruthy();
       } else {
         // hanging: leave the promise open; loading must still be showing
-        expect(screen.getByText('Loading pages…')).toBeTruthy();
+        expect(screen.getByText('Loading pages')).toBeTruthy();
       }
     }
   );
@@ -1366,7 +1366,7 @@ describe('ReportEditor formatting', () => {
     renderEditor(<ReportEditor datasetId={null} pins={[]} fileListReady />);
     expect(await screen.findByTestId('report-editor-empty')).toBeTruthy();
     expect(screen.getByText('No pages yet')).toBeTruthy();
-    expect(screen.queryByText('Loading pages…')).toBeNull();
+    expect(screen.queryByText('Loading pages')).toBeNull();
   });
 
   it.each([
@@ -1421,7 +1421,7 @@ describe('ReportEditor formatting', () => {
       const error = await screen.findByTestId('report-editor-table-error');
       expect(within(error).getByText(/Couldn't load this table/i)).toBeTruthy();
       expect(within(error).getByRole('button', { name: /Retry/i })).toBeTruthy();
-      expect(screen.queryByLabelText('Loading table')).toBeNull();
+      expect(screen.queryByLabelText('Preparing table')).toBeNull();
     }
   );
 

@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@/components/molecules/loading';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -860,7 +861,7 @@ export function AppsScreen({
   if (apps === null) {
     return (
       <section className="capps">
-        <p className="flow-muted">Loading apps…</p>
+        <Loader centered size="sm" message="Loading apps" />
       </section>
     );
   }

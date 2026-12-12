@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@/components/molecules/loading';
 
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -228,13 +229,8 @@ export function ShareViewerPickerDialog({
         </DialogHeader>
         <div className="share-body share-scroll flow-modal-body">
           {options === null ? (
-            <div
-              className="share-picker-loading"
-              role="status"
-              aria-live="polite"
-              data-testid="share-picker-loading"
-            >
-              <span className="share-picker-loading-note">Loading the questions in your file…</span>
+            <div className="share-picker-loading" data-testid="share-picker-loading">
+              <Loader size="sm" centered message="Loading questions" />
               {[0, 1, 2].map(row => (
                 <div key={row} className="share-picker-row share-picker-row-loading" aria-hidden>
                   <Skeleton className="h-4 w-4" />
@@ -611,7 +607,7 @@ export function ShareViewerPickerDialog({
           {error ? <p className="flow-error">{error}</p> : null}
         </div>
         <div className="share-foot flow-modal-foot">
-          <span className="share-foot-note">{options === null ? 'Loading…' : summary}</span>
+          <span className="share-foot-note">{options === null ? 'Fetching…' : summary}</span>
           <span className="share-picker-actions">
             <Button className="flow-btn" type="button" onClick={onClose}>
               Cancel

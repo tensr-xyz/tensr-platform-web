@@ -13,7 +13,7 @@ import { Button } from '@/components/atoms/button';
 import { ScrollArea } from '@/components/atoms/scroll-area';
 import { Input } from '@/components/atoms/input';
 import { Badge } from '@/components/atoms/badge';
-import { Loader2 } from 'lucide-react';
+import { Spinner } from '@/components/atoms/spinner';
 
 export interface CategoryMapping {
   from: string[];
@@ -244,7 +244,7 @@ export function CategoryCleaner({
           >
             {isLoading ? (
               <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                <Spinner className="mr-2 h-4 w-4" />
                 Analyzing...
               </>
             ) : (

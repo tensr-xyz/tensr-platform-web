@@ -9,7 +9,6 @@ import { Button } from '@/components/atoms/button';
 import { Input } from '@/components/atoms/input';
 import { ScrollArea } from '@/components/atoms/scroll-area';
 import { Eye, EyeOff } from 'lucide-react';
-import { LoaderCircle } from 'lucide-react';
 import Loader from '@/components/molecules/loading';
 import { BarChart, Bar, XAxis, ReferenceArea, YAxis, Cell } from 'recharts';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -31,6 +30,7 @@ import {
 } from '@/components/molecules/column-type-badge';
 import type { ColumnSummary } from '@/types/file';
 import type { Column } from '@/stores/tabs-store';
+import { Spinner } from '@/components/atoms/spinner';
 
 /**
  * Measure a host's clientWidth. The host must use overflow-hidden + min-w-0 so a
@@ -308,9 +308,8 @@ ErrorDisplay.displayName = 'ErrorDisplay';
 
 // Add displayName to LoadingContent
 const LoadingContent = memo(() => (
-  <div className="flex h-40 flex-col items-center justify-center gap-2">
-    <Loader size="sm" />
-    <p className="text-xs text-muted-foreground">Loading column…</p>
+  <div className="flex h-40 items-center justify-center">
+    <Loader size="sm" centered message="Loading column" />
   </div>
 ));
 LoadingContent.displayName = 'LoadingContent';
@@ -880,9 +879,7 @@ const AccordionHeader = memo(
         >
           {columnName}
         </span>
-        {isLoading ? (
-          <LoaderCircle className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
-        ) : null}
+        {isLoading ? <Spinner className="size-3.5 shrink-0 text-muted-foreground" /> : null}
         <span
           role="button"
           tabIndex={0}

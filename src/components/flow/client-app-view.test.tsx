@@ -145,7 +145,7 @@ describe('ClientAppView', () => {
   });
 
   it.each([
-    [['r1'], 'Loading the output…', false],
+    [['r1'], 'Loading output', false],
     [[], 'could not load', true],
     [['other'], 'could not load', true],
   ])('an output not yet fetched (loading %j) says %j', (loading, text, failed) => {

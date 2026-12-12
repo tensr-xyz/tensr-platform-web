@@ -13,7 +13,7 @@ import { Button } from '@/components/atoms/button';
 import { Checkbox } from '@/components/atoms/checkbox';
 import { ScrollArea } from '@/components/atoms/scroll-area';
 import { Badge } from '@/components/atoms/badge';
-import { Loader2 } from 'lucide-react';
+import { Spinner } from '@/components/atoms/spinner';
 
 export interface Transformation {
   type: string;
@@ -143,8 +143,8 @@ export function TransformationModal({
           <Button onClick={handleApply} disabled={selectedTransformations.size === 0 || isLoading}>
             {isLoading ? (
               <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Loading...
+                <Spinner className="mr-2 h-4 w-4" />
+                Working…
               </>
             ) : (
               `Create ${selectedTransformations.size} Column${selectedTransformations.size !== 1 ? 's' : ''}`

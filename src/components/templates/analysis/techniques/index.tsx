@@ -22,7 +22,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/atoms/select';
-import { Loader2 as Loader } from 'lucide-react';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
 import { tensrApiUrl } from '@/lib/tensr-api-url';
 import { formatApiErrorMessage } from '@/lib/api-error';
@@ -30,6 +29,7 @@ import { openSurveyTechniqueReport } from '@/lib/survey-technique-report';
 import { WORKSPACE_DATASET_REQUIRED } from '@/lib/workspace-dataset';
 import { useWorkspaceDataset } from '@/hooks/use-workspace-dataset';
 import { useToast } from '@/hooks/ui/use-toast';
+import { Spinner } from '@/components/atoms/spinner';
 
 export type TechniqueField =
   | { kind: 'column'; key: string; label: string; optional?: boolean }
@@ -517,7 +517,7 @@ export function TechniqueDialog({
         </div>
         <DialogFooter>
           <Button onClick={() => void run()} disabled={busy || !!criticalError}>
-            {busy ? <Loader className="h-4 w-4 animate-spin" /> : 'Run'}
+            {busy ? <Spinner className="h-4 w-4" /> : 'Run'}
           </Button>
         </DialogFooter>
       </DialogContent>

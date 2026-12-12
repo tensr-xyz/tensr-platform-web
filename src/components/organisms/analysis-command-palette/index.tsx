@@ -257,7 +257,7 @@ export function AnalysisCommandPalette({ open, onOpenChange }: Props) {
 
   const emptyListMessage = (() => {
     if (hasBrowseableContent) return '';
-    if (pluginsLoading && installedPlugins.length === 0) return 'Loading…';
+    if (pluginsLoading && installedPlugins.length === 0) return 'Fetching plugins…';
     return 'Nothing matches your search.';
   })();
 

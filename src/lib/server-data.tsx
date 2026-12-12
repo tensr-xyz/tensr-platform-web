@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 import { apiClient } from './api-client';
+import { Loader } from '@/components/molecules/loading';
 
 // Server-side data fetching functions
 export async function getServerSideFiles(filters?: { context?: string; organizationId?: string }) {
@@ -66,13 +67,13 @@ export async function getParallelData() {
 
 // Suspense boundary components for progressive loading
 export function FilesSuspense({ children }: { children: React.ReactNode }) {
-  return <Suspense fallback={<div>Loading files...</div>}>{children}</Suspense>;
+  return <Suspense fallback={<Loader centered message="Loading files" />}>{children}</Suspense>;
 }
 
 export function ProjectsSuspense({ children }: { children: React.ReactNode }) {
-  return <Suspense fallback={<div>Loading projects...</div>}>{children}</Suspense>;
+  return <Suspense fallback={<Loader centered message="Loading projects" />}>{children}</Suspense>;
 }
 
 export function UserSuspense({ children }: { children: React.ReactNode }) {
-  return <Suspense fallback={<div>Loading user...</div>}>{children}</Suspense>;
+  return <Suspense fallback={<Loader centered message="Loading user" />}>{children}</Suspense>;
 }

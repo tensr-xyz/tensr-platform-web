@@ -412,6 +412,7 @@ import {
   WeightPanel,
 } from '@/components/flow/survey-screens';
 import { setActiveWeight } from '@/lib/dataset-data-ops';
+import { Spinner } from '@/components/atoms/spinner';
 type FlowRecipe = {
   name?: string;
   recipe_id?: string;
@@ -1733,7 +1734,13 @@ function ProjectsScreen({
               disabled={loadingMore}
               onClick={() => void onLoadMore()}
             >
-              {loadingMore ? 'Loading…' : 'Load more projects'}
+              {loadingMore ? (
+                <>
+                  <Spinner className="mr-1" /> Fetching…
+                </>
+              ) : (
+                'Load more projects'
+              )}
             </Button>
           )}
         </div>

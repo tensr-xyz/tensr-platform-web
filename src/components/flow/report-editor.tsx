@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@/components/molecules/loading';
 
 import '@/components/flow/report-editor-chart-bars.css';
 import '@/components/flow/report-editor-notes.css';
@@ -1019,7 +1020,7 @@ function AnalysisRunTablePreview({
   );
   if (query.isPending) {
     return (
-      <div className="report-editor-table-skeleton" aria-busy="true" aria-label="Loading table">
+      <div className="report-editor-table-skeleton" aria-busy="true" aria-label="Preparing table">
         <div className="report-editor-table-skeleton-bar" />
         <div className="report-editor-table-skeleton-bar" />
         <div className="report-editor-table-skeleton-bar" />
@@ -1323,7 +1324,7 @@ function ChartObjectPreview({
   if (!bars.length) {
     if (specId && datasetId && tableQuery.isPending) {
       return (
-        <div className="report-editor-table-skeleton" aria-busy="true" aria-label="Loading chart">
+        <div className="report-editor-table-skeleton" aria-busy="true" aria-label="Preparing chart">
           <div className="report-editor-table-skeleton-bar" />
           <div className="report-editor-table-skeleton-bar" />
           <div className="report-editor-table-skeleton-bar" />
@@ -1531,7 +1532,7 @@ function TableObjectPreview({
       {showGrid ? (
         <LiveTableGrid grid={grid} style={style} minimal={minimal} actions={rowActions} />
       ) : phase === 'loading' ? (
-        <div className="report-editor-table-skeleton" aria-busy="true" aria-label="Loading table">
+        <div className="report-editor-table-skeleton" aria-busy="true" aria-label="Preparing table">
           <div className="report-editor-table-skeleton-bar" />
           <div className="report-editor-table-skeleton-bar" />
           <div className="report-editor-table-skeleton-bar" />
@@ -4295,7 +4296,7 @@ export function ReportEditor({
           <span />
           <span />
         </div>
-        <p className="flow-muted">Loading pages…</p>
+        <Loader centered size="sm" message="Loading pages" />
       </div>
     );
   }

@@ -1,6 +1,7 @@
 import { Card, CardContent } from '@/components/atoms/card';
 import { Badge } from '@/components/atoms/badge';
-import { CheckCircle, Clock, Loader2 } from 'lucide-react';
+import { CheckCircle, Clock } from 'lucide-react';
+import { Spinner } from '@/components/atoms/spinner';
 
 interface ExecutionProgress {
   step: number;
@@ -20,7 +21,7 @@ export function ProgressIndicator({ progress, command }: ProgressIndicatorProps)
       return <CheckCircle className="h-4 w-4 text-green-500" />;
     }
     if (stepNumber === currentStep) {
-      return <Loader2 className="h-4 w-4 animate-spin text-blue-500" />;
+      return <Spinner className="h-4 w-4 text-blue-500" />;
     }
     if (stepNumber < currentStep) {
       return <CheckCircle className="h-4 w-4 text-green-500" />;

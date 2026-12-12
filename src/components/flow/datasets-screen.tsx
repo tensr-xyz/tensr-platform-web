@@ -790,7 +790,7 @@ export function DatasetsScreen({
                             }}
                           >
                             {loadingVersions[id] && !nested.length
-                              ? 'Loading…'
+                              ? 'Fetching…'
                               : `${knownCount} version${knownCount === 1 ? '' : 's'} `}
                             {expanded ? '⌄' : '›'}
                           </Button>

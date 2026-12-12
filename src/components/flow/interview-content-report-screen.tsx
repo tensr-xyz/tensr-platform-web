@@ -6,6 +6,7 @@ import { ChoiceSelect } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { flowFetch, flowJson } from '@/lib/flow-api';
 import './interview-content-report-screen.css';
+import { Loader } from '@/components/molecules/loading';
 
 export type ReportQuestion = {
   id: string;
@@ -290,7 +291,7 @@ export function InterviewContentReportScreen({
   if (list === null) {
     return (
       <section className="interview-content-report" data-testid="interview-content-report">
-        <p className="interview-content-report-empty">Loading content report…</p>
+        <Loader centered size="sm" message="Loading report" />
       </section>
     );
   }

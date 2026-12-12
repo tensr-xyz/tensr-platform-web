@@ -77,6 +77,7 @@ import {
 } from '@/lib/project-templates';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
 import { useAuth } from '@/hooks/api/use-auth';
+import { Spinner } from '@/components/atoms/spinner';
 
 export type ShellDataset = {
   dataset_id?: string;
@@ -725,7 +726,13 @@ export function ProjectSwitcher({
                 }
               }}
             >
-              {loading ? 'Loading…' : 'Load more'}
+              {loading ? (
+                <>
+                  <Spinner className="mr-1" /> Fetching…
+                </>
+              ) : (
+                'Load more'
+              )}
             </Button>
           ) : (
             <span />

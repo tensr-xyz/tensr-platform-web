@@ -3,6 +3,7 @@ import { Button } from '@/components/atoms/button';
 import { useProjectStore } from '@/stores/project-store';
 import { useWorkspaceSheetStatusStore } from '@/stores/workspace-sheet-status-store';
 import { cn } from '@/utils';
+import { Spinner } from '@/components/atoms/spinner';
 
 interface FooterProps {
   isLoading: boolean;
@@ -22,7 +23,7 @@ const Footer = ({ isLoading, activeTab, rowCount }: FooterProps) => {
       aria-label="Sheet status"
     >
       {isLoading ? (
-        <span>Loading…</span>
+        <Spinner className="size-3" />
       ) : showSheetStats ? (
         <>
           <span className="inline-flex items-center gap-1.5">

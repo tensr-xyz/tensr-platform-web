@@ -154,9 +154,7 @@ function ControlCenter() {
 
               <div className="grid flex-1 text-left text-sm leading-tight">
                 <span className="truncate font-medium">
-                  {isPersonalAccount
-                    ? 'Personal Account'
-                    : activeOrganization?.name || 'Loading...'}
+                  {isPersonalAccount ? 'Personal Account' : activeOrganization?.name || '…'}
                 </span>
                 {accountLabel(user) ? (
                   <span className="truncate text-xs">{accountLabel(user)}</span>

@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
+import { Loader } from '@/components/molecules/loading';
 
 export type AskerRailAudience = { name?: string; label: string; description?: string };
 export type AskerRailChat = { session_id: string; title?: string };
@@ -48,7 +49,7 @@ export function AskerRail({
           </Button>
         </div>
         {chats === null ? (
-          <p className="flow-muted">Loading your questions…</p>
+          <Loader centered size="sm" message="Loading questions" />
         ) : chats.length ? (
           chats.map(chat => (
             <Button

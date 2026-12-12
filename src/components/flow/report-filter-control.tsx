@@ -28,6 +28,7 @@ import {
 } from '@/lib/report-filter';
 import { useReportFilter, useReportFilterStore } from '@/stores/report-filter-store';
 import './report-filter.css';
+import { Loader } from '@/components/molecules/loading';
 
 /** Respondents who meet the filter, out of everyone on the file. */
 async function fetchFilterBase(
@@ -148,9 +149,7 @@ export function ReportFilterControl({
         </div>
         {!choices && !error ? (
           <div className="report-filter-body" aria-busy="true">
-            <p className="report-filter-status" role="status">
-              Loading the questions in your file…
-            </p>
+            <Loader size="sm" centered message="Loading questions" />
             <Skeleton className="report-filter-skel" />
             <Skeleton className="report-filter-skel" />
           </div>

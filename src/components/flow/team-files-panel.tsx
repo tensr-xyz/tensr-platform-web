@@ -6,6 +6,7 @@ import { getStytchBearerForTensrApi } from '@/utils/auth';
 import { PERSONAL_ACCOUNT_KEY } from '@/lib/active-organisation';
 import { listTeamFiles, useTeamFile, type TeamFileRow } from '@/lib/data-sources';
 import './team-files-panel.css';
+import { Loader } from '@/components/molecules/loading';
 
 function organisationWorkspaceOpen(): boolean {
   if (typeof window === 'undefined') return false;
@@ -59,7 +60,7 @@ export function TeamFilesPanel({
       <div className="sources-block team-files-panel">
         <div className="sources-block-head">
           <h2>Team files</h2>
-          <p className="flow-muted">Loading…</p>
+          <Loader centered size="sm" />
         </div>
       </div>
     );

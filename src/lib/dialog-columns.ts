@@ -58,7 +58,7 @@ export function labelFor(options: readonly ColumnOption[], name: string): string
 
 /** The plain sentence for a picker that has nothing to offer. */
 export function emptyColumnsMessage(kind: DialogColumnKind, loading: boolean, hasColumns: boolean) {
-  if (loading) return 'Loading columns…';
+  if (loading) return 'Fetching columns…';
   if (!hasColumns) return 'Open a dataset to choose columns.';
   if (kind === 'volume') {
     return 'This file has no numeric volume or spend questions. Share of wallet needs a count or an amount for each brand.';

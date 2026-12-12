@@ -13,6 +13,7 @@ import {
   type AnalysisRunSummary,
   type StoredAnalysisRun,
 } from '@/lib/analysis-runs';
+import { Loader } from '@/components/molecules/loading';
 
 interface AnalysisHistoryProps {
   /** tensr-api dataset id */
@@ -76,12 +77,7 @@ export function AnalysisHistory({ projectId, onReRunAnalysis }: AnalysisHistoryP
   };
 
   if (isLoading) {
-    return (
-      <div className="flex items-center justify-center p-8">
-        <RefreshCw className="h-6 w-6 animate-spin" />
-        <span className="ml-2">Loading analysis history...</span>
-      </div>
-    );
+    return <Loader centered size="sm" message="Loading history" />;
   }
 
   if (error) {

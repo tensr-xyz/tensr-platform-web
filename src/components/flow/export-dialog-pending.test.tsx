@@ -52,7 +52,7 @@ describe('Export opens while the Report file is still being found (TEN-247)', ()
     ['while the file is still unknown', true, undefined],
     ['with no dataset id yet', true, ''],
     ['after a blank pick finishes (still pending)', true, null],
-  ] as const)('shows Loading the Report pages… %s', async (_label, pending, datasetId) => {
+  ] as const)('shows Loading report %s', async (_label, pending, datasetId) => {
     renderDialog(
       <ExportDialog
         kind="report"
@@ -66,7 +66,7 @@ describe('Export opens while the Report file is still being found (TEN-247)', ()
       />
     );
     expect(screen.getByRole('heading', { name: 'Export report' })).toBeInTheDocument();
-    expect(screen.getByText('Loading the Report pages…')).toBeInTheDocument();
+    expect(screen.getByText('Loading report')).toBeInTheDocument();
     expect(screen.queryByText(/The Report has no pages yet/i)).not.toBeInTheDocument();
     const exportBtn = screen.getByRole('button', { name: /Export \./i });
     expect(exportBtn).toBeDisabled();
@@ -125,9 +125,7 @@ describe('Export opens while the Report file is still being found (TEN-247)', ()
       />
     );
 
-    await waitFor(() =>
-      expect(screen.queryByText('Loading the Report pages…')).not.toBeInTheDocument()
-    );
+    await waitFor(() => expect(screen.queryByText('Loading report')).not.toBeInTheDocument());
     expect(screen.getByText(/Where people live/i)).toBeInTheDocument();
     const documentGets = flow.mock.calls.filter(
       call =>

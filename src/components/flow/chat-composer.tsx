@@ -287,7 +287,7 @@ export function FlowComposer({
           <CommandList>
             <CommandEmpty>
               {columns === null
-                ? 'Loading columns'
+                ? 'Fetching columns'
                 : columns.length
                   ? 'No matching columns'
                   : 'Open a file to pick columns'}

@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@/components/molecules/loading';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -1964,7 +1965,7 @@ export function ExportDialog({
                       <div className="xr-include xr-include-scroll">
                         {(groupValues?.values || []).length === 0 ? (
                           <p className="flow-muted">
-                            {groupColumn ? 'Loading values…' : 'Choose a column first.'}
+                            {groupColumn ? 'Fetching values…' : 'Choose a column first.'}
                           </p>
                         ) : (
                           (groupValues?.values || []).map(value => (
@@ -2180,7 +2181,7 @@ export function ExportDialog({
                       );
                     })
                   ) : pagesState === 'loading' ? (
-                    <p className="flow-muted">Loading the Report pages…</p>
+                    <Loader centered size="sm" message="Loading report" />
                   ) : pagesState === 'error' ? (
                     <p className="flow-muted">
                       Could not read the Report pages. Close this and try Export again.

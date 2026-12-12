@@ -174,7 +174,7 @@ describe('ShareViewerPickerDialog', () => {
       render(
         <ShareViewerPickerDialog {...props} onClose={() => undefined} onSaved={() => undefined} />
       );
-      expect(screen.getByRole('status')).toHaveTextContent('Loading the questions in your file');
+      expect(screen.getByRole('status')).toHaveTextContent('Loading questions');
       expect(screen.getByRole('button', { name: 'Save filters' })).toBeDisabled();
       resolve(twoFilters);
       expect(await screen.findByText('Store format')).toBeInTheDocument();

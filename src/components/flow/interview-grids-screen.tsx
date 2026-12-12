@@ -10,6 +10,7 @@ import { flowFetch, flowJson } from '@/lib/flow-api';
 import './interview-grids-screen.css';
 import './interview-grids-extras.css';
 import './interview-grids-c14.css';
+import { Loader } from '@/components/molecules/loading';
 
 export type GridListItem = {
   id: string;
@@ -675,7 +676,7 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
   if (grids === null) {
     return (
       <section className="interview-grids" data-testid="interview-grids">
-        <p className="interview-grids-empty">Loading grids…</p>
+        <Loader centered size="sm" message="Loading grids" />
       </section>
     );
   }

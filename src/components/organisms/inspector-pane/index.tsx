@@ -326,7 +326,7 @@ export function InspectorPane({
             ) : (
               <div className="text-sm text-muted-foreground">
                 {selectedColumnId
-                  ? 'Loading relationships...'
+                  ? 'Fetching relationships…'
                   : 'Select a column to view relationships'}
               </div>
             )}

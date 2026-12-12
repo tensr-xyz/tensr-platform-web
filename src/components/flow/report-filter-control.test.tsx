@@ -53,7 +53,7 @@ describe('ReportFilterControl', () => {
     render(<ReportFilterControl datasetId="d1" projectId="p1" />);
     fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
     expect(await screen.findByText('Filter respondents')).toBeInTheDocument();
-    expect(screen.getByText(/Loading the questions|Pick up to 3/)).toBeInTheDocument();
+    expect(screen.getByText(/Loading questions|Pick up to 3/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('combobox', { name: 'Add a question' }));
     expect(await screen.findByRole('option', { name: 'Region' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Age group' })).toBeInTheDocument();

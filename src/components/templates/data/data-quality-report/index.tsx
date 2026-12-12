@@ -11,7 +11,6 @@ import {
 } from '@/components/molecules/dialog';
 import { Alert, AlertDescription } from '@/components/atoms/alert';
 import { Button } from '@/components/atoms/button';
-import { Loader2 as Loader } from 'lucide-react';
 import { getAccessToken } from '@/utils/auth';
 import {
   fetchDataQualityReport,
@@ -22,6 +21,7 @@ import { showDerivedResult } from '@/lib/show-derived-result';
 import { useRouter } from 'next/navigation';
 import { getDatasetIdFromTab, WORKSPACE_DATASET_REQUIRED } from '@/lib/workspace-dataset';
 import { useTabsStore } from '@/stores/tabs-store';
+import { Loader } from '@/components/molecules/loading';
 
 export function plainTypeHint(
   suggestion: string | null | undefined,
@@ -115,9 +115,7 @@ export function DataQualityReportDialog({ children }: { children: ReactNode }) {
           <DialogTitle>Data Quality Report</DialogTitle>
         </DialogHeader>
         {busy ? (
-          <div className="flex justify-center py-8">
-            <Loader className="h-6 w-6 animate-spin" />
-          </div>
+          <Loader centered size="sm" message="Loading report" />
         ) : error ? (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>

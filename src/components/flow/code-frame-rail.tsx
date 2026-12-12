@@ -25,11 +25,13 @@ import {
 } from '@/lib/dataset-column-name';
 import {
   CODE_FRAME_FAILED_CAPTION,
+  CODE_FRAME_LOADING_CAPTION,
   codeFrameBase,
   codeFrameShare,
   lockedThemeCounts,
   shouldAcceptColumnValuesPage,
 } from '@/lib/file-wide-column-shares';
+import { Loader } from '@/components/molecules/loading';
 import { BackCodeDialog } from '@/components/flow/back-code-dialog';
 import { MergeCodeDialog } from '@/components/flow/merge-code-dialog';
 import { TranslateOpenEndDialog } from '@/components/flow/translate-open-end-dialog';
@@ -648,7 +650,11 @@ export function CodeFrameRail({
 
       <div className="code-frame-meta">
         <span>Code frame</span>
-        <span>{caption}</span>
+        {caption === CODE_FRAME_LOADING_CAPTION ? (
+          <Loader size="sm" message="Loading shares" />
+        ) : (
+          <span>{caption}</span>
+        )}
         {loadFailed && !settled ? (
           <Button type="button" onClick={() => setReloadKey(key => key + 1)}>
             Retry

@@ -28,7 +28,7 @@ import { resolveWorkspaceDatasetId, WORKSPACE_DATASET_REQUIRED } from '@/lib/wor
 import { useTabsStore } from '@/stores/tabs-store';
 import { useProjectStore } from '@/stores/project-store';
 import { useAnalysisSetupStore } from '@/stores/analysis-setup-store';
-import { Loader2 as Loader } from 'lucide-react';
+import { Spinner } from '@/components/atoms/spinner';
 
 type MissingDataMethod =
   | 'series_mean'
@@ -273,11 +273,7 @@ export const HandleMissingDataDialog = ({ children }: HandleMissingDataProps) =>
 
         <DialogFooter>
           <Button onClick={handleAnalyze} disabled={isLoading || !!criticalError}>
-            {isLoading ? (
-              <Loader className="h-4 w-4 animate-spin" />
-            ) : (
-              'Analyze & Replace Missing Values'
-            )}
+            {isLoading ? <Spinner className="h-4 w-4" /> : 'Analyze & Replace Missing Values'}
           </Button>
         </DialogFooter>
       </DialogContent>

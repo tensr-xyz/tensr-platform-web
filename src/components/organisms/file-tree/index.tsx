@@ -63,6 +63,7 @@ import {
 import { ScrollArea } from '@/components/atoms/scroll-area';
 import { MENU_ITEMS } from '@/configs/analysis-config';
 import { getMenuItemComponent } from '@/configs/analysis-config/menu-registry';
+import { Loader } from '@/components/molecules/loading';
 
 interface FileEntry {
   name: string;
@@ -529,9 +530,7 @@ export const FolderComponent: React.FC = () => {
     <SidebarContent>
       <SidebarGroupContent title="Files" className="px-3 py-1">
         {isLoading ? (
-          <div className="p-4 text-center text-muted-foreground">
-            <p className="text-sm">Loading files...</p>
-          </div>
+          <Loader centered size="sm" message="Loading files" />
         ) : !projectFolder ? (
           <Empty className="min-h-0 border-0 p-4 md:p-4">
             <EmptyHeader>

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { flowJson } from '@/lib/flow-api';
 import './coding-audit-panel.css';
+import { Loader } from '@/components/molecules/loading';
 
 export type CodingAuditEntry = {
   id?: string;
@@ -96,7 +97,7 @@ export function CodingAuditPanel({
           <span role="columnheader">Effect</span>
         </div>
         {entries === null ? (
-          <p className="coding-audit-empty">Loading…</p>
+          <Loader centered size="sm" />
         ) : !entries.length ? (
           <p className="coding-audit-empty">
             {passageId

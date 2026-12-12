@@ -14,10 +14,10 @@ import { Checkbox } from '@/components/atoms/checkbox';
 import { Label } from '@/components/atoms/label';
 import { Input } from '@/components/atoms/input';
 import { useTabsStore } from '@/stores/tabs-store';
-import { Loader2 as Loader } from 'lucide-react';
 import useAuth from '@/hooks/api/use-auth';
 import { ColumnSummary } from '@/types/file';
 import { getTensrApiBaseUrl } from '@/lib/tensr-api-url';
+import { Spinner } from '@/components/atoms/spinner';
 
 const API_BASE_URL = getTensrApiBaseUrl();
 
@@ -348,7 +348,7 @@ export const CountValuesDialog = ({ children }: CountValuesDialogProps) => {
 
         <DialogFooter>
           <Button onClick={handleCount} disabled={isLoading || !activeTab?.data?.filePath}>
-            {isLoading ? <Loader className="h-4 w-4 animate-spin" /> : 'Count Values'}
+            {isLoading ? <Spinner className="h-4 w-4" /> : 'Count Values'}
           </Button>
         </DialogFooter>
       </DialogContent>

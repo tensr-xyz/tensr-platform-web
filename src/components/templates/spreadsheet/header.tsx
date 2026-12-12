@@ -6,7 +6,6 @@ import {
   Eye,
   EyeOff,
   Filter as FilterIcon,
-  Loader2 as Loader,
   Pencil,
   Trash2,
   Check,
@@ -46,6 +45,7 @@ import {
 import { MeasurementLevelControl } from '@/components/molecules/measurement-level-control';
 import type { ColumnMetadataMap } from '@/lib/dataset-metadata';
 import { resolveMeasurementLevel, type MeasurementLevel } from '@/lib/measurement-level';
+import { Spinner } from '@/components/atoms/spinner';
 
 interface HeaderCellProps {
   column: Column<any>;
@@ -466,7 +466,7 @@ const HeaderCell = React.memo<HeaderCellProps>(
           <StatsContainer>
             {isLoadingStats ? (
               <div className="h-full flex items-center justify-center">
-                <Loader className="h-4 w-4 animate-spin text-muted-foreground" />
+                <Spinner className="h-4 w-4 text-muted-foreground" />
               </div>
             ) : hasStats ? (
               <div className="space-y-3">

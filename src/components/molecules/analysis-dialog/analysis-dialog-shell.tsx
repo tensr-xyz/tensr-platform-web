@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { ArrowLeft, ArrowRight, Loader2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, X } from 'lucide-react';
 
 import type { AnalysisWizardMeta } from '@/lib/analysis-definitions';
 import type { AnalysisWizardTooltip } from '@/lib/analysis-wizard-tooltips';
@@ -15,6 +15,7 @@ import {
 import { cn } from '@/utils';
 
 import { AnalysisInfoPopover } from './analysis-info-popover';
+import { Spinner } from '@/components/atoms/spinner';
 
 type Props = {
   open: boolean;
@@ -119,7 +120,7 @@ export function AnalysisDialogShell({
             {busy ? (
               <>
                 Running…
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                <Spinner className="h-4 w-4" aria-hidden />
               </>
             ) : (
               <>

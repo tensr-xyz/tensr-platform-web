@@ -579,7 +579,9 @@ export default function Workspace({ resource }: WorkspaceProps) {
                   <div className="h-4 w-full animate-pulse rounded bg-muted" />
                   <div className="h-4 w-5/6 animate-pulse rounded bg-muted" />
                   <div className="h-4 w-2/3 animate-pulse rounded bg-muted" />
-                  <span className="sr-only">{startingUp ? 'Starting up' : 'Loading dataset'}</span>
+                  <span className="sr-only">
+                    {startingUp ? 'Starting up' : 'Preparing dataset'}
+                  </span>
                 </>
               )}
             </div>
