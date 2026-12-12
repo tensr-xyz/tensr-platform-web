@@ -231,6 +231,61 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
     flowFetch.mockReset();
   });
 
+  it('shows a labelled loading state before the empty Interviews tab (QA 12 Dec)', async () => {
+    let resolveList: (value: unknown) => void = () => undefined;
+    const listPromise = new Promise(resolve => {
+      resolveList = resolve;
+    });
+    flowJson.mockImplementation((path: string) => {
+      if (String(path).includes('/interviews') && !String(path).includes('edge-states')) {
+        return listPromise;
+      }
+      if (String(path).includes('edge-states')) {
+        return Promise.resolve({ heading: 'When things go wrong', edge_states: [] });
+      }
+      if (String(path).includes('interview-privacy')) {
+        return Promise.resolve({});
+      }
+      if (String(path).includes('/markets')) {
+        return Promise.resolve({ market_count: 0 });
+      }
+      return Promise.resolve({});
+    });
+
+    render(<InterviewsScreen projectId="proj-loading" />);
+    const loading = await screen.findByTestId('interview-edge-loading');
+    expect(loading).toHaveAttribute('aria-busy', 'true');
+    expect(loading.textContent || '').toMatch(/loading interviews/i);
+    expect(screen.queryByTestId('interview-edge-empty')).toBeNull();
+
+    resolveList({
+      interviews: [],
+      themes: [],
+      count_label: '0 of 0 interviews',
+      segment_values: { 'Age band': [] },
+      empty_edge: {
+        kind: 'empty_interviews',
+        eyebrow: 'Interviews tab · no interviews yet',
+        title: 'Add interviews to sit next to your survey',
+        body: 'Upload transcripts or recordings.',
+        cards: [
+          {
+            id: 'upload',
+            title: 'Upload',
+            body: '.docx .txt .vtt .srt, audio, video',
+            enabled: true,
+          },
+          { id: 'import', title: 'Import', body: 'Later', enabled: false },
+        ],
+        hint: 'No guide yet?',
+      },
+      edge_failures: [],
+    });
+
+    expect(await screen.findByTestId('interview-edge-empty')).toBeTruthy();
+    expect(screen.queryByTestId('interview-edge-loading')).toBeNull();
+  });
+
   it('shows the K1 empty Interviews tab when there are no interviews', async () => {
     flowJson.mockResolvedValue({
       interviews: [],
@@ -260,7 +315,12 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
 
   it('shows the K1 no-survey-match failure from the interviews list', async () => {
     flowJson.mockImplementation(async (path: string) => {
-      if (String(path).includes('/passages/')) {
+      if (String(path).includes('/passages')) {
+        if (String(path).endsWith('/passages') || /\/passages$/.test(String(path))) {
+          return {
+            passages: [{ passage_id: 'p1', speaker: 'Ava', text: 'Hi', start: '0:01' }],
+          };
+        }
         return { passage: { passage_id: 'p1', speaker: 'Ava', text: 'Hi', start: '0:01' } };
       }
       return {
@@ -300,6 +360,82 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
   });
 });
 
+describe('InterviewsScreen transcript passages (TEN-302 C29)', () => {
+  beforeEach(() => {
+    flowJson.mockReset();
+    flowFetch.mockReset();
+  });
+
+  it('loads every turn from the bulk passages route with text visible', async () => {
+    const bulkPassages = [
+      {
+        passage_id: 't1',
+        speaker: 'Host',
+        start: '0:01',
+        text: 'Opening question here',
+        text_en: 'Opening question here',
+      },
+      {
+        passage_id: 't2',
+        speaker: 'Guest',
+        start: '0:02',
+        text: 'Answer about concept check',
+        text_en: 'Answer about concept check',
+      },
+      {
+        passage_id: 't3',
+        speaker: 'Host',
+        start: '0:03',
+        text: 'Follow-up stays visible',
+        text_en: 'Follow-up stays visible',
+      },
+    ];
+    flowJson.mockImplementation(async (path: string) => {
+      const url = String(path);
+      if (/\/interviews\/[^/]+\/passages\/[^/]+/.test(url)) {
+        const pid = url.split('/passages/')[1];
+        const row = bulkPassages.find(item => item.passage_id === pid) || bulkPassages[0];
+        return { passage: row };
+      }
+      if (/\/interviews\/[^/]+\/passages$/.test(url)) {
+        return { passages: bulkPassages, count: bulkPassages.length };
+      }
+      if (url.includes('/interviews') && !url.includes('/passages')) {
+        return {
+          interviews: [
+            {
+              id: 'iv-fr',
+              filename: 'session_fr.docx',
+              language: 'fr',
+              passage_count: 3,
+              passages_index: [
+                { passage_id: 't1', speaker: 'Host', start: '0:01' },
+                { passage_id: 't2', speaker: 'Guest', start: '0:02' },
+                { passage_id: 't3', speaker: 'Host', start: '0:03' },
+              ],
+              speakers: [
+                { id: 'v1', name: 'Host', role: 'interviewer' },
+                { id: 'v2', name: 'Guest', role: 'participant' },
+              ],
+            },
+          ],
+          themes: [],
+          count_label: '1 of 1 interviews',
+          segment_values: { 'Age band': [] },
+        };
+      }
+      return {};
+    });
+
+    render(<InterviewsScreen projectId="proj-c29" />);
+    expect(await screen.findByTestId('interviews-side-by-side')).toBeTruthy();
+    expect(screen.getAllByText('Opening question here').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Answer about concept check').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Follow-up stays visible').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Passage text is not stored on this index.')).toBeNull();
+  });
+});
+
 describe('InterviewsScreen Transcript tools (TEN-301 C85)', () => {
   beforeEach(() => {
     flowJson.mockReset();
@@ -318,7 +454,12 @@ describe('InterviewsScreen Transcript tools (TEN-301 C85)', () => {
           ambiguous_names: [],
         };
       }
-      if (String(path).includes('/passages/')) {
+      if (String(path).includes('/passages/') || /\/passages$/.test(String(path))) {
+        if (String(path).endsWith('/passages') || /\/passages$/.test(String(path))) {
+          return {
+            passages: [{ passage_id: 'p1', speaker: 'Ava', text: 'Hello', start: '0:01' }],
+          };
+        }
         return { passage: { passage_id: 'p1', speaker: 'Ava', text: 'Hello', start: '0:01' } };
       }
       return {
@@ -346,5 +487,69 @@ describe('InterviewsScreen Transcript tools (TEN-301 C85)', () => {
       await screen.findByRole('heading', { name: 'Find and replace across transcripts' })
     ).toBeInTheDocument();
     expect(screen.getByText(/Transcript actions · young/)).toBeInTheDocument();
+  });
+});
+
+describe('InterviewsScreen Upload sheet (TEN-301 C4)', () => {
+  beforeEach(() => {
+    flowJson.mockReset();
+    flowFetch.mockReset();
+  });
+
+  it('Upload sheet opens a file picker and posts survey-link-from-sheet (not Check speakers)', async () => {
+    flowJson.mockImplementation(async (path: string) => {
+      if (String(path).includes('/passages/')) {
+        return { passage: { passage_id: 'p1', speaker: 'Pat', text: 'Hi', start: '0:01' } };
+      }
+      return {
+        interviews: [
+          {
+            id: 'iv-1',
+            filename: 'solo.txt',
+            passage_count: 1,
+            passages_index: [{ passage_id: 'p1', speaker: 'Pat', start: '0:01' }],
+            speakers: [{ id: 'v1', name: 'Pat', role: 'participant' }],
+          },
+        ],
+        themes: [],
+        count_label: '1 of 1 interviews',
+        segment_values: { 'Age band': [] },
+        edge_failures: [
+          {
+            kind: 'no_survey_match',
+            tone: 'warn',
+            title: 'No survey respondents matched these 2 people',
+            body: 'No IDs or emails in the files. Link them by hand, or upload a sheet of name → respondent ID.',
+            unmatched_count: 2,
+            actions: [
+              { id: 'link_by_hand', label: 'Link by hand' },
+              { id: 'upload_sheet', label: 'Upload sheet' },
+              { id: 'leave_unlinked', label: 'Leave unlinked' },
+            ],
+          },
+        ],
+      };
+    });
+    flowFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ linked_count: 2, message: 'Linked 2 participants.' }),
+    });
+
+    render(<InterviewsScreen projectId="proj-sheet-screen" />);
+    expect(await screen.findByRole('button', { name: 'Upload sheet' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Upload sheet' }));
+    expect(screen.queryByText(/Check who/i)).toBeNull();
+    const sheetInput = screen.getByTestId('survey-link-sheet-input') as HTMLInputElement;
+    fireEvent.change(sheetInput, {
+      target: {
+        files: [new File(['Name,Respondent ID\nPat,201\n'], 'links.csv', { type: 'text/csv' })],
+      },
+    });
+    await waitFor(() => {
+      expect(flowFetch).toHaveBeenCalledWith(
+        '/api/projects/proj-sheet-screen/interviews/survey-link-from-sheet',
+        expect.objectContaining({ method: 'POST' })
+      );
+    });
   });
 });

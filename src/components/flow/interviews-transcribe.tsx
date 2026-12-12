@@ -223,12 +223,16 @@ export function SideBySidePassages({
           <span className="interviews-sbs-time">{row.start || '—'}</span>
           <span className="interviews-sbs-col">
             <span className="interviews-sbs-speaker">{row.speaker || 'Speaker'}</span>
-            <span className="interviews-sbs-text">{row.text || ''}</span>
+            <span className="interviews-sbs-text">
+              {row.text || 'Passage text is not stored on this index.'}
+            </span>
           </span>
           <span className="interviews-sbs-gap" />
           <span className="interviews-sbs-col">
             <span className="interviews-sbs-speaker">{row.speaker || 'Speaker'}</span>
-            <span className="interviews-sbs-text">{row.text_en || row.text || ''}</span>
+            <span className="interviews-sbs-text">
+              {row.text_en || row.text || 'Passage text is not stored on this index.'}
+            </span>
             {index === 1 ? (
               <span className="interviews-sbs-note">
                 Quotes show the {languageLabel(language)} with this English beneath

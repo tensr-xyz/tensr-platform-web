@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/rest';
 import './interview-edge-states.css';
 
 export type InterviewEdgeAction = {
@@ -109,6 +110,29 @@ export function parseInterviewUploadError(
   return null;
 }
 
+/** Visible placeholder while GET /interviews is in flight (QA: no blank tab). */
+export function InterviewsLoadingState() {
+  return (
+    <div
+      className="interview-edge-loading"
+      data-testid="interview-edge-loading"
+      aria-busy="true"
+      aria-live="polite"
+    >
+      <p className="interview-edge-loading-label">Loading interviews…</p>
+      <div className="interview-edge-loading-stack" aria-hidden>
+        <Skeleton className="interview-edge-loading-line short" />
+        <Skeleton className="interview-edge-loading-line" />
+        <Skeleton className="interview-edge-loading-line" />
+        <div className="interview-edge-loading-cards">
+          <Skeleton className="interview-edge-loading-card" />
+          <Skeleton className="interview-edge-loading-card" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Paper K1 · empty Interviews tab. */
 export function EmptyInterviewsState({
   edge,
@@ -134,7 +158,9 @@ export function EmptyInterviewsState({
             <Button
               key={card.id}
               type="button"
-              className="interview-edge-empty-card"
+              variant="unstyled"
+              size="compact"
+              className="interview-edge-empty-card !whitespace-normal"
               disabled={!enabled}
               data-enabled={enabled || undefined}
               onClick={() => {

@@ -24,6 +24,7 @@ import { AddInterviewsDialog } from '@/components/flow/add-interviews-dialog';
 import {
   EmptyInterviewsState,
   InterviewEdgeFailures,
+  InterviewsLoadingState,
   parseInterviewUploadError,
   unsupportedFileEdge,
   type EmptyInterviewsEdge,
@@ -191,10 +192,50 @@ export function InterviewsScreen({
   const [edgeStates, setEdgeStates] = useState<InterviewEdgeState[]>([]);
   const [edgeHeading, setEdgeHeading] = useState('When things go wrong');
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [sheetBusy, setSheetBusy] = useState(false);
+  const [sheetMessage, setSheetMessage] = useState<string | null>(null);
+  const surveySheetInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (searchParams?.get('section') === 'markets') setSection('markets');
   }, [searchParams]);
+
+  const uploadSurveyLinkSheet = async (file: File) => {
+    setSheetBusy(true);
+    setSheetMessage(null);
+    setError(null);
+    const body = new FormData();
+    body.append('upload', file);
+    try {
+      const response = await flowFetch(
+        `/api/projects/${projectId}/interviews/survey-link-from-sheet`,
+        { method: 'POST', body }
+      );
+      if (!response.ok) {
+        throw new Error((await response.text()) || 'Could not link from sheet');
+      }
+      const payload = (await response.json()) as {
+        linked_count?: number;
+        message?: string;
+      };
+      setSheetMessage(payload.message || `Linked ${payload.linked_count ?? 0} participants.`);
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not link from sheet');
+    } finally {
+      setSheetBusy(false);
+    }
+  };
+
+  const onNoSurveyMatchAction = (actionId: string) => {
+    if (actionId === 'upload_sheet') {
+      surveySheetInput.current?.click();
+      return;
+    }
+    if (actionId === 'link_by_hand') {
+      setView('participants');
+    }
+  };
 
   const loadPrivacy = () => {
     void flowJson<InterviewPrivacyPayload>(`/api/projects/${projectId}/interview-privacy`)
@@ -372,17 +413,38 @@ export function InterviewsScreen({
     }
     let cancelled = false;
     setPassages(null);
-    void Promise.all(
-      index.map(item =>
-        flowJson<{ passage?: Passage }>(
-          `/api/projects/${projectId}/interviews/${selected.id}/passages/${item.passage_id}`
+    // Bulk load keeps every turn's text even when a later Lambda lost /tmp parquet
+    // (TEN-302 C29). Fall back to per-passage GETs only if the list route is old.
+    void flowJson<{ passages?: Passage[] }>(
+      `/api/projects/${projectId}/interviews/${selected.id}/passages`
+    )
+      .then(page => {
+        const rows = page.passages || [];
+        if (rows.length) return rows;
+        return Promise.all(
+          index.map(item =>
+            flowJson<{ passage?: Passage }>(
+              `/api/projects/${projectId}/interviews/${selected.id}/passages/${item.passage_id}`
+            )
+              .then(one => one.passage || item)
+              .catch(() => item)
+          )
+        );
+      })
+      .catch(() =>
+        Promise.all(
+          index.map(item =>
+            flowJson<{ passage?: Passage }>(
+              `/api/projects/${projectId}/interviews/${selected.id}/passages/${item.passage_id}`
+            )
+              .then(one => one.passage || item)
+              .catch(() => item)
+          )
         )
-          .then(page => page.passage || item)
-          .catch(() => item)
       )
-    ).then(loaded => {
-      if (!cancelled) setPassages(loaded);
-    });
+      .then(loaded => {
+        if (!cancelled) setPassages(loaded);
+      });
     return () => {
       cancelled = true;
     };
@@ -623,10 +685,10 @@ export function InterviewsScreen({
 
   if (rows === null) {
     return (
-      <section className="interviews-page">
-        <Skeleton className="h-full w-60" />
-        <Skeleton className="h-full flex-1" />
-        <Skeleton className="h-full w-80" />
+      <section className="interviews-page interviews-page-empty">
+        <div className="interviews-edge-layout">
+          <InterviewsLoadingState />
+        </div>
       </section>
     );
   }
@@ -644,12 +706,27 @@ export function InterviewsScreen({
                   setDismissedKinds(current => new Set(current).add(failure.kind));
                   return;
                 }
-                if (actionId === 'link_by_hand' || actionId === 'upload_sheet') {
-                  setView('participants');
-                }
+                onNoSurveyMatchAction(actionId);
               }}
             />
           ) : null}
+          <Input
+            ref={surveySheetInput}
+            className="add-interviews-file"
+            style={{ display: 'none' }}
+            type="file"
+            accept=".csv,.tsv,.xlsx,.xlsm,.xls,text/csv"
+            aria-label="Upload name to respondent ID sheet"
+            data-testid="survey-link-sheet-input"
+            disabled={sheetBusy}
+            onChange={event => {
+              const files = Array.from(event.target.files ?? []);
+              event.target.value = '';
+              const file = files[0];
+              if (file) void uploadSurveyLinkSheet(file);
+            }}
+          />
+          {sheetMessage ? <p className="flow-muted">{sheetMessage}</p> : null}
         </div>
         <AddInterviewsDialog
           projectId={projectId}
@@ -1164,11 +1241,26 @@ export function InterviewsScreen({
                   setDismissedKinds(current => new Set(current).add(failure.kind));
                   return;
                 }
-                if (actionId === 'link_by_hand' || actionId === 'upload_sheet') {
-                  setView('participants');
-                }
+                onNoSurveyMatchAction(actionId);
               }}
             />
+            <Input
+              ref={surveySheetInput}
+              className="add-interviews-file"
+              style={{ display: 'none' }}
+              type="file"
+              accept=".csv,.tsv,.xlsx,.xlsm,.xls,text/csv"
+              aria-label="Upload name to respondent ID sheet"
+              data-testid="survey-link-sheet-input"
+              disabled={sheetBusy}
+              onChange={event => {
+                const files = Array.from(event.target.files ?? []);
+                event.target.value = '';
+                const file = files[0];
+                if (file) void uploadSurveyLinkSheet(file);
+              }}
+            />
+            {sheetMessage ? <p className="flow-muted">{sheetMessage}</p> : null}
           </div>
         ) : null}
         {mainView !== 'grids' &&

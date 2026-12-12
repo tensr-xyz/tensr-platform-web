@@ -91,6 +91,31 @@ describe('TEN-302 C5 interviews transcribe UI', () => {
     expect(screen.getByText('English two')).toBeInTheDocument();
   });
 
+  it('TEN-302 C29: never shows speaker-only blank rows when text is missing', () => {
+    render(
+      <SideBySidePassages
+        language="fr"
+        mode="side_by_side"
+        activeId="p1"
+        onSelect={() => undefined}
+        passages={[
+          { passage_id: 'p1', speaker: 'Host', start: '00:01', text: '', text_en: '' },
+          {
+            passage_id: 'p2',
+            speaker: 'Guest',
+            start: '00:02',
+            text: 'Has body text',
+            text_en: 'Has English',
+          },
+        ]}
+      />
+    );
+    expect(screen.getAllByText('Passage text is not stored on this index.').length).toBeGreaterThan(
+      0
+    );
+    expect(screen.getByText('Has body text')).toBeInTheDocument();
+  });
+
   it('language toggle exposes three modes', () => {
     const onChange = jest.fn();
     render(<LanguageToggle language="fr" mode="side_by_side" onChange={onChange} />);

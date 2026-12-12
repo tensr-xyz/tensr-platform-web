@@ -55,6 +55,8 @@ export type InterviewUploadRow = {
   counts_unreliable?: boolean;
   media_kind?: string;
   error?: string;
+  duplicate?: boolean;
+  pendingFile?: File;
 };
 
 export function interviewSurveyCell(row: InterviewUploadRow): { primary: string; action: string } {
@@ -96,11 +98,34 @@ export function isInterviewUploadName(name: string): boolean {
 export { isConversationExportName };
 
 export function interviewRowStatusLabel(row: InterviewUploadRow): string {
+  if (row.duplicate) return 'Already imported';
   if (row.error) return 'Failed';
   if (row.status_label) return row.status_label;
   if (row.status === 'check_speakers') return 'Check speakers';
   if (row.status === 'ready') return 'Ready';
   return 'Uploading…';
+}
+
+export function parseDuplicateUploadDetail(
+  status: number,
+  text: string
+): { filename: string; existing_id?: string } | null {
+  if (status !== 409) return null;
+  try {
+    const payload = JSON.parse(text) as {
+      detail?: { kind?: string; filename?: string; existing_id?: string; message?: string };
+    };
+    const detail = payload.detail;
+    if (detail && typeof detail === 'object' && detail.kind === 'duplicate_filename') {
+      return {
+        filename: String(detail.filename || ''),
+        existing_id: detail.existing_id ? String(detail.existing_id) : undefined,
+      };
+    }
+  } catch {
+    /* plain text */
+  }
+  return null;
 }
 
 export function interviewFooterSummary(rows: InterviewUploadRow[]): string {
@@ -126,9 +151,11 @@ export function AddInterviewsDialog({
   onAdded?: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const sheetInput = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState<InterviewUploadRow[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sheetMessage, setSheetMessage] = useState<string | null>(null);
   const [codeFrames, setCodeFrames] = useState(true);
   const [redact, setRedact] = useState(true);
   const [speakerCheck, setSpeakerCheck] = useState<SpeakerCheckInterview | null>(null);
@@ -141,12 +168,14 @@ export function AddInterviewsDialog({
   const reset = () => {
     setRows([]);
     setError(null);
+    setSheetMessage(null);
     setBusy(false);
     setConversationPreview(null);
     setConversationFile(null);
     setSelectedSheets(new Set());
     setEdgeFailures([]);
     setDismissMatchWarn(false);
+    setSpeakerCheck(null);
   };
 
   const pushEdgeFailure = (failure: InterviewEdgeFailure) => {
@@ -159,8 +188,145 @@ export function AddInterviewsDialog({
   };
 
   const close = (next: boolean) => {
+    // Nested Check speakers must not dismiss Add interviews (drafts + links stay).
+    if (!next && speakerCheck) return;
     if (!next) reset();
     onOpenChange(next);
+  };
+
+  const uploadOneFile = async (file: File, onDuplicate: 'ask' | 'skip' | 'replace' = 'ask') => {
+    const body = new FormData();
+    body.append('upload', file);
+    if (onDuplicate !== 'ask') body.append('on_duplicate', onDuplicate);
+    const response = await flowFetch(`/api/projects/${projectId}/interviews`, {
+      method: 'POST',
+      body,
+    });
+    if (!response.ok) {
+      const text = await response.text();
+      const duplicate = parseDuplicateUploadDetail(response.status, text);
+      if (duplicate) {
+        return {
+          kind: 'duplicate' as const,
+          row: {
+            id: `dup-${file.name}`,
+            filename: file.name,
+            duplicate: true,
+            pendingFile: file,
+            speakers_found: 'Already in this project',
+            status: 'duplicate',
+            status_label: 'Already imported',
+          } satisfies InterviewUploadRow,
+        };
+      }
+      const edge = parseInterviewUploadError(response.status, text, file.name);
+      if (edge) {
+        pushEdgeFailure(edge);
+        return {
+          kind: 'error' as const,
+          row: {
+            id: `err-${file.name}`,
+            filename: file.name,
+            error: edge.title,
+          } satisfies InterviewUploadRow,
+        };
+      }
+      throw new Error(text || 'Upload failed');
+    }
+    const payload = (await response.json()) as {
+      interview?: InterviewUploadRow;
+      interviews?: InterviewUploadRow[];
+      duplicate_action?: string;
+    };
+    if (payload.interviews?.length) {
+      return {
+        kind: 'ok' as const,
+        rows: payload.interviews.map(interview => rowFromInterview(interview, file.name)),
+      };
+    }
+    const interview = payload.interview;
+    if (!interview) throw new Error('No interview returned');
+    return { kind: 'ok' as const, rows: [rowFromInterview(interview, file.name)] };
+  };
+
+  const resolveDuplicate = async (row: InterviewUploadRow, action: 'skip' | 'replace') => {
+    if (!row.pendingFile) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (action === 'skip') {
+        setRows(current =>
+          current.map(item =>
+            item.id === row.id
+              ? {
+                  ...item,
+                  duplicate: false,
+                  pendingFile: undefined,
+                  status: 'ready',
+                  status_label: 'Skipped (already imported)',
+                  speakers_found: 'Kept the copy already in the project',
+                }
+              : item
+          )
+        );
+        return;
+      }
+      const result = await uploadOneFile(row.pendingFile, 'replace');
+      if (result.kind === 'ok') {
+        setRows(current => current.flatMap(item => (item.id === row.id ? result.rows : [item])));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not replace interview');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const uploadSurveyLinkSheet = async (file: File) => {
+    setBusy(true);
+    setError(null);
+    setSheetMessage(null);
+    const body = new FormData();
+    body.append('upload', file);
+    try {
+      const response = await flowFetch(
+        `/api/projects/${projectId}/interviews/survey-link-from-sheet`,
+        { method: 'POST', body }
+      );
+      if (!response.ok) {
+        throw new Error((await response.text()) || 'Could not link from sheet');
+      }
+      const payload = (await response.json()) as {
+        linked_count?: number;
+        message?: string;
+      };
+      setSheetMessage(payload.message || `Linked ${payload.linked_count ?? 0} participants.`);
+      // Refresh rows from the server list so matched cells update.
+      const listed = await flowFetch(`/api/projects/${projectId}/interviews`);
+      if (listed.ok) {
+        const bodyList = (await listed.json()) as { interviews?: InterviewUploadRow[] };
+        if (bodyList.interviews?.length) {
+          setRows(current => {
+            if (!current.length) {
+              return bodyList.interviews!.map(row => rowFromInterview(row, row.filename));
+            }
+            const byName = new Map(
+              bodyList.interviews!.map(row => [String(row.filename || '').toLowerCase(), row])
+            );
+            return current.map(row => {
+              const key = row.filename.toLowerCase();
+              const fresh = byName.get(key);
+              return fresh ? rowFromInterview(fresh, row.filename) : row;
+            });
+          });
+        }
+      }
+      onAdded?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not link from sheet');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const rowFromInterview = (
@@ -287,40 +453,13 @@ export function AddInterviewsDialog({
         }
         continue;
       }
-      const body = new FormData();
-      body.append('upload', file);
       try {
-        const response = await flowFetch(`/api/projects/${projectId}/interviews`, {
-          method: 'POST',
-          body,
-        });
-        if (!response.ok) {
-          const text = await response.text();
-          const edge = parseInterviewUploadError(response.status, text, file.name);
-          if (edge) {
-            pushEdgeFailure(edge);
-            nextRows.push({
-              id: `err-${file.name}-${nextRows.length}`,
-              filename: file.name,
-              error: edge.title,
-            });
-            continue;
-          }
-          throw new Error(text || 'Upload failed');
-        }
-        const payload = (await response.json()) as {
-          interview?: InterviewUploadRow;
-          interviews?: InterviewUploadRow[];
-        };
-        if (payload.interviews?.length) {
-          for (const interview of payload.interviews) {
-            nextRows.push(rowFromInterview(interview, file.name));
-          }
+        const result = await uploadOneFile(file, 'ask');
+        if (result.kind === 'duplicate' || result.kind === 'error') {
+          nextRows.push(result.row);
           continue;
         }
-        const interview = payload.interview;
-        if (!interview) throw new Error('No interview returned');
-        nextRows.push(rowFromInterview(interview, file.name));
+        nextRows.push(...result.rows);
       } catch (err) {
         nextRows.push({
           id: `err-${file.name}-${nextRows.length}`,
@@ -333,7 +472,7 @@ export function AddInterviewsDialog({
     setBusy(false);
   };
 
-  const readyCount = rows.filter(row => !row.error).length;
+  const readyCount = rows.filter(row => !row.error && !row.duplicate).length;
   const unmatched = rows
     .filter(row => !row.error)
     .reduce((sum, row) => sum + unmatchedParticipantCount(row.speakers || []), 0);
@@ -346,7 +485,19 @@ export function AddInterviewsDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={close}>
-        <DialogContent className="add-interviews-dialog" aria-describedby="add-interviews-copy">
+        <DialogContent
+          className="add-interviews-dialog"
+          aria-describedby="add-interviews-copy"
+          onPointerDownOutside={event => {
+            if (speakerCheck) event.preventDefault();
+          }}
+          onInteractOutside={event => {
+            if (speakerCheck) event.preventDefault();
+          }}
+          onEscapeKeyDown={event => {
+            if (speakerCheck) event.preventDefault();
+          }}
+        >
           <div className="add-interviews-head">
             <div>
               <DialogTitle className="add-interviews-title">Add interviews</DialogTitle>
@@ -437,8 +588,12 @@ export function AddInterviewsDialog({
                     }
                     return;
                   }
-                  if (actionId === 'link_by_hand' || actionId === 'upload_sheet') {
-                    const first = rows.find(row => !row.error);
+                  if (actionId === 'upload_sheet') {
+                    sheetInput.current?.click();
+                    return;
+                  }
+                  if (actionId === 'link_by_hand') {
+                    const first = rows.find(row => !row.error && !row.duplicate);
                     if (first) {
                       setSpeakerCheck({
                         id: first.id,
@@ -454,6 +609,20 @@ export function AddInterviewsDialog({
                       });
                     }
                   }
+                }}
+              />
+              <Input
+                ref={sheetInput}
+                className="add-interviews-file"
+                type="file"
+                accept=".csv,.tsv,.xlsx,.xlsm,.xls,text/csv"
+                aria-label="Upload name to respondent ID sheet"
+                data-testid="survey-link-sheet-input"
+                onChange={event => {
+                  const files = Array.from(event.target.files ?? []);
+                  event.target.value = '';
+                  const file = files[0];
+                  if (file) void uploadSurveyLinkSheet(file);
                 }}
               />
             </div>
@@ -501,7 +670,7 @@ export function AddInterviewsDialog({
                     </span>
                     <span role="cell">
                       <span className="flow-muted">{interviewSurveyCell(row).primary}</span>
-                      {!row.error ? (
+                      {!row.error && !row.duplicate ? (
                         <Button
                           type="button"
                           className="add-interviews-link"
@@ -528,7 +697,29 @@ export function AddInterviewsDialog({
                       {interviewSegmentsCell(row)}
                     </span>
                     <span role="cell" className="add-interviews-status-cell">
-                      {row.status === 'check_speakers' && !row.error ? (
+                      {row.duplicate ? (
+                        <span className="add-interviews-dup-actions">
+                          <span className="add-interviews-badge warn">
+                            {interviewRowStatusLabel(row)}
+                          </span>
+                          <Button
+                            type="button"
+                            className="flow-btn"
+                            disabled={busy}
+                            onClick={() => void resolveDuplicate(row, 'skip')}
+                          >
+                            Skip
+                          </Button>
+                          <Button
+                            type="button"
+                            className="flow-btn"
+                            disabled={busy}
+                            onClick={() => void resolveDuplicate(row, 'replace')}
+                          >
+                            Replace
+                          </Button>
+                        </span>
+                      ) : row.status === 'check_speakers' && !row.error ? (
                         <Button
                           type="button"
                           className="add-interviews-badge warn add-interviews-check-btn"
@@ -595,6 +786,7 @@ export function AddInterviewsDialog({
             </label>
           </div>
 
+          {sheetMessage ? <p className="flow-muted">{sheetMessage}</p> : null}
           {error ? <p className="flow-error">{error}</p> : null}
 
           <div className="add-interviews-foot">

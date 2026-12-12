@@ -231,7 +231,23 @@ export function SpeakerCheckDialog({
           }
         );
         if (!linkResponse.ok) {
-          throw new Error((await linkResponse.text()) || 'Could not link survey respondents');
+          const text = await linkResponse.text();
+          let message = text || 'Could not link survey respondents';
+          try {
+            const parsed = JSON.parse(text) as { detail?: string | { message?: string } };
+            if (typeof parsed.detail === 'string' && parsed.detail.trim()) {
+              message = parsed.detail;
+            } else if (
+              parsed.detail &&
+              typeof parsed.detail === 'object' &&
+              typeof parsed.detail.message === 'string'
+            ) {
+              message = parsed.detail.message;
+            }
+          } catch {
+            /* plain text body */
+          }
+          throw new Error(message);
         }
         const linkPayload = (await linkResponse.json()) as { interview?: SpeakerCheckInterview };
         interviewOut = linkPayload.interview || interviewOut;
