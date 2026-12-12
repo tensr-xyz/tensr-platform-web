@@ -111,7 +111,6 @@ import {
   fetchDatasetMetadata,
   fetchProjectSessions,
   useDatasetAudiences,
-  fetchReportDocument,
   fetchTableBook,
   seedProjectOutputs,
   splitCachedTableBooks,
@@ -139,9 +138,8 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import {
   currentExportDatasetId,
-  pickReportDocumentDataset,
   shouldMountExportDialog,
-  reportExportCandidates,
+  inUseExportCandidates,
 } from '@/lib/report-export-source';
 import {
   rememberedFileName,
@@ -933,27 +931,17 @@ export function FlowApp({ slug }: { slug: string[] }) {
   // Export reads the Report from the file that holds its pages, which is not always the
   // project's active file (a cleaned copy, an earlier wave). null = still looking.
   const [exportSource, setExportSource] = useState<{ key: string; id: string } | null>(null);
-  const exportCandidates = reportExportCandidates(
-    [openDatasetId],
-    datasets.filter(row => row.project_id === projectId).map(row => datasetRowId(row)),
-    exportPins.map(pin => pin.datasetId)
-  );
-  const exportCandidateKey = exportCandidates.join(',');
+  // In-use file only — never scan every working version for a Report (TEN-158 C6).
   useEffect(() => {
     if (!exportOpen) {
       setExportSource(null);
       return;
     }
-    let live = true;
-    void pickReportDocumentDataset(exportCandidateKey ? exportCandidateKey.split(',') : [], id =>
-      fetchReportDocument(projectQueryClient, id)
-    ).then(id => {
-      if (live) setExportSource({ key: exportCandidateKey, id });
-    });
-    return () => {
-      live = false;
-    };
-  }, [exportOpen, exportCandidateKey, projectQueryClient]);
+    const candidates = inUseExportCandidates(openDatasetId);
+    const key = candidates.join(',');
+    // One candidate: the file in use. No fan-out across versions.
+    setExportSource({ key, id: candidates[0] || '' });
+  }, [exportOpen, openDatasetId]);
   const findReplaceAllowed =
     Boolean(projectId && openDatasetId) &&
     (page === 'report' || page === 'tables' || page === 'sources' || page === 'responses');

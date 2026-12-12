@@ -27,6 +27,14 @@ export function reportExportCandidates(...groups: Array<ReadonlyArray<string | n
   return out;
 }
 
+/**
+ * Export from the project header reads only the file in use — never every working
+ * version (TEN-158 C6: ~31 parallel report/document GETs hung Coffee).
+ */
+export function inUseExportCandidates(inUseId: string | null | undefined): string[] {
+  return reportExportCandidates([inUseId]);
+}
+
 function pageCount(body: Awaited<ReturnType<ReportDocumentRead>>): number {
   if (!body?.has_document) return 0;
   const pages = body.document?.pages;
@@ -35,23 +43,22 @@ function pageCount(body: Awaited<ReturnType<ReportDocumentRead>>): number {
 
 /**
  * The first candidate (in the order given) whose stored Report has pages.
- * Reads run together, so the wait is one round trip. A read that fails counts as
- * "no pages" for that file. Returns '' when no file has a Report.
+ * Reads one file at a time and stops on the first hit so a long candidate list
+ * cannot fan out (TEN-158 C6). A read that fails counts as "no pages".
+ * Returns '' when no file has a Report.
  */
 export async function pickReportDocumentDataset(
   candidates: string[],
   read: ReportDocumentRead
 ): Promise<string> {
-  if (!candidates.length) return '';
-  const counts = await Promise.all(
-    candidates.map(id =>
-      read(id)
-        .then(pageCount)
-        .catch(() => 0)
-    )
-  );
-  const at = counts.findIndex(count => count > 0);
-  return at >= 0 ? candidates[at] : '';
+  for (const id of candidates) {
+    try {
+      if (pageCount(await read(id)) > 0) return id;
+    } catch {
+      // Treat as no pages for that file.
+    }
+  }
+  return '';
 }
 
 /**

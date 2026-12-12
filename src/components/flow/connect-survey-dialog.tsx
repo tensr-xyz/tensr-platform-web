@@ -47,7 +47,7 @@ export function ConnectSurveyDialog({
   onPulled,
   title = 'Add data',
   initialMode = 'platform',
-  initialPlatform = 'qualtrics',
+  initialPlatform = '',
   onChooseFile,
   footerSlot,
 }: {
@@ -56,6 +56,7 @@ export function ConnectSurveyDialog({
   onPulled: (result: PlatformPullResult) => void | Promise<void>;
   title?: string;
   initialMode?: ConnectMode;
+  /** Empty until the person picks a platform — credential fields stay closed (TEN-158 C6). */
   initialPlatform?: string;
   /** Opens the file picker on the screen behind the dialog (the export steps end with a file). */
   onChooseFile?: () => void;
@@ -104,9 +105,10 @@ export function ConnectSurveyDialog({
     };
   }, [open]);
 
-  const platform = catalog.find(row => row.id === platformId) || catalog[0];
+  const platform = catalog.find(row => row.id === platformId);
   const fields = platform?.fields || [];
   const savedForPlatform = savedLogins.find(row => row.platform === platform?.id);
+  const platformChosen = Boolean(platform);
 
   const reset = () => {
     setMode(initialMode);
@@ -380,30 +382,34 @@ export function ConnectSurveyDialog({
               ))}
             </div>
 
-            <strong className="sources-group-label">Export a file from another tool</strong>
-            <div
-              className="sources-platforms"
-              role="group"
-              aria-label="Export a file from another tool"
-            >
-              {EXPORT_GUIDES.map(row => (
-                <Button
-                  key={row.id}
-                  type="button"
-                  className="sources-platform"
-                  data-active={guideId === row.id}
-                  aria-pressed={guideId === row.id}
-                  onClick={() => {
-                    setPlace(null);
-                    setGuideId(row.id);
-                    setError('');
-                    setMessage('');
-                  }}
+            {EXPORT_GUIDES.length ? (
+              <>
+                <strong className="sources-group-label">Export a file from another tool</strong>
+                <div
+                  className="sources-platforms"
+                  role="group"
+                  aria-label="Export a file from another tool"
                 >
-                  <strong>{row.label}</strong>
-                </Button>
-              ))}
-            </div>
+                  {EXPORT_GUIDES.map(row => (
+                    <Button
+                      key={row.id}
+                      type="button"
+                      className="sources-platform"
+                      data-active={guideId === row.id}
+                      aria-pressed={guideId === row.id}
+                      onClick={() => {
+                        setPlace(null);
+                        setGuideId(row.id);
+                        setError('');
+                        setMessage('');
+                      }}
+                    >
+                      <strong>{row.label}</strong>
+                    </Button>
+                  ))}
+                </div>
+              </>
+            ) : null}
 
             {guide ? (
               <div className="sources-surveys" aria-label={`${guide.label} export steps`}>
@@ -456,7 +462,7 @@ export function ConnectSurveyDialog({
                   reset();
                 }}
               />
-            ) : guide ? null : (
+            ) : guide || !platformChosen ? null : (
               <>
                 {savedForPlatform ? (
                   <div className="sources-surveys" aria-label="Saved login">
@@ -566,7 +572,7 @@ export function ConnectSurveyDialog({
                 value={requestPlatform}
                 onChange={event => setRequestPlatform(event.target.value)}
                 aria-label="Survey platform to request"
-                placeholder="QuestionPro, Alida Sparq…"
+                placeholder="Platform name"
               />
             </label>
             <label className="new-project-field">

@@ -46,6 +46,53 @@ describe('ConnectSurveyDialog Import surface (TEN-158 C6)', () => {
     expect(onChooseFile).toHaveBeenCalled();
   });
 
+  it('does not list decided-out export-guide tools under Import', async () => {
+    render(
+      <ConnectSurveyDialog
+        open
+        title="Import"
+        onOpenChange={() => undefined}
+        onPulled={() => undefined}
+        onChooseFile={() => undefined}
+      />
+    );
+    await waitFor(() => expect(screen.getByTestId('import-drop-zone')).toBeInTheDocument());
+    expect(screen.queryByText('QuestionPro')).toBeNull();
+    expect(screen.queryByText('Google Forms')).toBeNull();
+    expect(screen.queryByText('Alida Sparq')).toBeNull();
+    expect(screen.queryByText(/Export a file from another tool/i)).toBeNull();
+    expect(EXPORT_GUIDES).toEqual([]);
+  });
+
+  it.each([
+    ['Import', 'Import', 'Qualtrics', 'Brand host'],
+    ['Add data', 'Add data', 'SurveyMonkey', 'Access token'],
+    ['Bring data in', 'Bring data in', 'Alchemer', 'API key'],
+  ] as const)(
+    'hides credential fields until a platform is clicked (%s → %s)',
+    async (_label, title, platformLabel, fieldLabel) => {
+      render(
+        <ConnectSurveyDialog
+          open
+          title={title}
+          onOpenChange={() => undefined}
+          onPulled={() => undefined}
+          onChooseFile={() => undefined}
+        />
+      );
+      await waitFor(() => expect(screen.getByText(platformLabel)).toBeInTheDocument());
+      expect(screen.queryByText('Brand host')).toBeNull();
+      expect(screen.queryByText('Access token')).toBeNull();
+      expect(screen.queryByLabelText(/Save login for this workspace/i)).toBeNull();
+      expect(screen.queryByRole('button', { name: /List surveys/i })).toBeNull();
+
+      fireEvent.click(screen.getByText(platformLabel));
+      await waitFor(() => expect(screen.getByText(fieldLabel)).toBeInTheDocument());
+      expect(screen.getByLabelText(/Save login for this workspace/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /List surveys/i })).toBeInTheDocument();
+    }
+  );
+
   it('keeps Add data wording when the title is not Import', async () => {
     render(
       <ConnectSurveyDialog
