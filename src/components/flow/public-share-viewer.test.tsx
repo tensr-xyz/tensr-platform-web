@@ -305,4 +305,91 @@ describe('PublicShareViewer number drill-down (TEN-171)', () => {
     expect(screen.queryByText(/North is higher/i)).toBeNull();
     expect(screen.queryByText(/Traceability/i)).toBeNull();
   });
+
+  it.each([
+    {
+      name: 'banner crosstab sentence + Stub + syntax',
+      summary: 'Banner crosstab of Brand by Market A and Market B with column percentages',
+      tables: [
+        {
+          title: 'Stub',
+          columns: ['Stub', 'United States'],
+          rows: [
+            ['Selected', '37.1%'],
+            ['idx', '86'],
+            ['DEFF', '1.2'],
+          ],
+        },
+        {
+          title: 'Equivalent R and SPSS syntax',
+          columns: ['Language', 'Syntax'],
+          rows: [['R', 'read.csv("prepared_upload.csv")']],
+        },
+      ],
+      forbidden: [
+        /Banner crosstab/i,
+        /^Stub$/i,
+        /Equivalent R and SPSS syntax/i,
+        /prepared_upload\.csv/i,
+        /DEFF/i,
+      ],
+    },
+    {
+      name: 'weighted preference sentence + Stubs',
+      summary: 'Weighted banner of Preference by age bands',
+      tables: [
+        {
+          title: 'Stubs',
+          columns: ['Stub', '18–34'],
+          rows: [
+            ['Yes', '22%'],
+            ['idx', '91'],
+          ],
+        },
+        {
+          title: 'R syntax',
+          columns: ['Code'],
+          rows: [["read.csv('internal_file.csv')"]],
+        },
+      ],
+      forbidden: [/Weighted banner/i, /^Stubs$/i, /R syntax/i, /internal_file\.csv/i],
+    },
+    {
+      name: 'means keeps result table only',
+      summary: 'Mean spend by region across the sample',
+      tables: [
+        { title: 'By region', columns: ['Region', 'Mean'], rows: [['North', '12.4']] },
+        {
+          title: 'Equivalent R and SPSS syntax',
+          columns: ['Language', 'Syntax'],
+          rows: [['SPSS', "GET FILE='wave.sav'."]],
+        },
+      ],
+      forbidden: [/Mean spend by region/i, /Equivalent R and SPSS syntax/i, /wave\.sav/i],
+      keep: 'By region',
+    },
+  ])('All view never shows analysis dump ($name)', ({ summary, tables, forbidden, keep }) => {
+    render(
+      <RunBlock
+        run={{
+          id: 'all-view',
+          op: 'banner_table',
+          report: {
+            meta: {
+              title: 'Reach',
+              generated_at: '2026-01-01',
+              rows_dataset: 100,
+              analysis_key: 'banner_table',
+            },
+            summary,
+            tables,
+          },
+        }}
+      />
+    );
+    for (const pattern of forbidden) {
+      expect(screen.queryByText(pattern)).toBeNull();
+    }
+    if (keep) expect(screen.getByText(keep)).toBeInTheDocument();
+  });
 });

@@ -35,3 +35,71 @@ export function bannerBookFromPublicRun(
   }
   return null;
 }
+
+function runLooksLikeBannerTable(run: Record<string, unknown>): boolean {
+  if (bannerBookFromPublicRun(run)) return false;
+  const op = String(run.op || '')
+    .trim()
+    .toLowerCase();
+  if (op.includes('banner') || op === 'crosstab') return true;
+  const result =
+    run.result && typeof run.result === 'object' && !Array.isArray(run.result)
+      ? (run.result as Record<string, unknown>)
+      : null;
+  if (result && Array.isArray(result.banner_columns) && result.banner_columns.length > 0) {
+    return true;
+  }
+  const report =
+    run.report && typeof run.report === 'object' && !Array.isArray(run.report)
+      ? (run.report as Record<string, unknown>)
+      : null;
+  const meta =
+    report?.meta && typeof report.meta === 'object' && !Array.isArray(report.meta)
+      ? (report.meta as Record<string, unknown>)
+      : null;
+  const key = String(meta?.analysis_key || '')
+    .trim()
+    .toLowerCase();
+  if (key.includes('banner')) return true;
+  const tables = Array.isArray(report?.tables) ? report.tables : [];
+  for (const table of tables) {
+    if (!table || typeof table !== 'object' || Array.isArray(table)) continue;
+    const title = String((table as { title?: unknown }).title || '')
+      .trim()
+      .toLowerCase();
+    if (title === 'stub' || title === 'stubs') return true;
+    const columns = (table as { columns?: unknown }).columns;
+    if (
+      Array.isArray(columns) &&
+      columns.length &&
+      ['stub', 'stubs'].includes(
+        String(columns[0] || '')
+          .trim()
+          .toLowerCase()
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * TEN-171 C1: when GET left a thin / missing banner book, the All view must call
+ * `/view` (same datasets path as a group pick) so cells are clickable.
+ */
+export function publicRunsNeedViewBootstrap(
+  runs: Record<string, Record<string, unknown>> | null | undefined
+): boolean {
+  if (!runs || typeof runs !== 'object') return false;
+  const values = Object.values(runs);
+  if (!values.length) return false;
+  return values.some(run => run && typeof run === 'object' && runLooksLikeBannerTable(run));
+}
+
+export function publicRunNeedsViewBootstrap(
+  run: Record<string, unknown> | null | undefined
+): boolean {
+  if (!run || typeof run !== 'object') return false;
+  return runLooksLikeBannerTable(run);
+}
