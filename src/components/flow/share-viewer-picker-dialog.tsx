@@ -299,23 +299,40 @@ export function ShareViewerPickerDialog({
               </div>
             </section>
           ) : null}
-          {options && options.filters.some(filter => filter.type !== 'date') ? (
+          {options && options.filters.filter(filter => filter.type !== 'date').length >= 2 ? (
             <section aria-label="Variable shown" className="share-picker-section">
               <span className="share-label">Variable shown</span>
               <div className="share-picker-row">
+                <Checkbox
+                  checked={Boolean(selection.variableSwapColumn)}
+                  onCheckedChange={value =>
+                    setSelection(previous => {
+                      if (value !== true) {
+                        return { ...previous, variableSwapColumn: '' };
+                      }
+                      if (previous.variableSwapColumn) return previous;
+                      const first =
+                        options.filters.find(filter => filter.type !== 'date')?.column || '';
+                      return { ...previous, variableSwapColumn: first };
+                    })
+                  }
+                  aria-label="Let viewers swap the question shown"
+                />
                 <span className="share-who">
                   <strong>Let viewers swap the question shown</strong>
                   <span>They pick another labelled question in place of this one</span>
                 </span>
-                <ChoiceSelect
-                  className="share-picker-type"
-                  aria-label="Question viewers can swap"
-                  value={selection.variableSwapColumn}
-                  options={swapChoices}
-                  onValueChange={value =>
-                    setSelection(previous => ({ ...previous, variableSwapColumn: value }))
-                  }
-                />
+                {selection.variableSwapColumn ? (
+                  <ChoiceSelect
+                    className="share-picker-type"
+                    aria-label="Question viewers can swap"
+                    value={selection.variableSwapColumn}
+                    options={swapChoices.filter(choice => choice.value)}
+                    onValueChange={value =>
+                      setSelection(previous => ({ ...previous, variableSwapColumn: value }))
+                    }
+                  />
+                ) : null}
               </div>
             </section>
           ) : null}

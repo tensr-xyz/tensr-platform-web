@@ -12,6 +12,7 @@ import {
 } from '@/components/flow/public-share-calculator';
 import { PublicShareSmallBase } from '@/components/flow/public-share-small-base';
 import { runDocument } from '@/components/flow/run-document';
+import { PublicShareGroupRail } from '@/components/flow/public-share-group-rail';
 import { ShareViewerFilters } from '@/components/flow/share-viewer-filters';
 import {
   formatShareUpdated,
@@ -28,6 +29,10 @@ import {
   type PublicPageLinkTarget,
   type PublicTextSegment,
 } from '@/lib/public-share-page-links';
+import {
+  controlsWithoutGroupSwitcher,
+  groupSwitcherControl,
+} from '@/lib/public-share-group-switcher';
 import type { PageNavKind } from '@/lib/report-document';
 import { publicShareReportForViewer } from '@/lib/public-share-report';
 import type { AnalysisReport } from '@/lib/analysis-report-types';
@@ -248,7 +253,16 @@ export function PublicShareViewer({
   const outputRun = payload.run;
   const sharedCount = payload.report?.shared_count ?? pages.length;
   const totalCount = payload.report?.total_count ?? pages.length;
+  const groupControl = useMemo(
+    () => (!isOutput ? groupSwitcherControl(controls) : null),
+    [controls, isOutput]
+  );
+  const barControls = useMemo(
+    () => controlsWithoutGroupSwitcher(controls, groupControl),
+    [controls, groupControl]
+  );
   const showPageList = !isOutput && pages.length > 0;
+  const showLeftRail = Boolean(groupControl) || showPageList;
   const appendixHidden = !isOutput && totalCount > sharedCount;
   const evidenceIds = evidencePageIdsFromPage(activePage, sharedPageIds);
   const evidencePages = evidenceIds
@@ -340,38 +354,58 @@ export function PublicShareViewer({
         </div>
       </header>
       <div className="pv-body">
-        {showPageList ? (
-          <aside className="pv-pages" aria-label="Shared pages">
-            <p className="pv-pages-label">Pages · {sharedCount} shared</p>
-            <nav className="pv-page-list">
-              {pages.map((page, index) => {
-                const id = String(page.id || index);
-                const selected = (activePage?.id || pages[0]?.id) === page.id;
-                return (
-                  <Button
-                    key={id}
-                    type="button"
-                    className="pv-page-item"
-                    data-active={selected ? 'true' : 'false'}
-                    onClick={() => setActivePageId(String(page.id || ''))}
-                  >
-                    {index + 1} · {page.title || 'Page'}
-                  </Button>
-                );
-              })}
-            </nav>
-            {appendixHidden ? (
-              <p className="pv-pages-note">
-                The appendix isn&apos;t shared. Ask {workspace} for the full report.
-              </p>
+        {showLeftRail ? (
+          <aside
+            className="pv-pages"
+            aria-label={groupControl ? 'Groups and pages' : 'Shared pages'}
+          >
+            {groupControl ? (
+              <PublicShareGroupRail
+                control={groupControl}
+                value={filterValues[groupControl.id]}
+                busy={filterBusy}
+                onPick={next => {
+                  const values = { ...filterValues };
+                  if (next === '__all__') delete values[groupControl.id];
+                  else values[groupControl.id] = next;
+                  onFilterChange(values);
+                }}
+              />
+            ) : null}
+            {showPageList ? (
+              <>
+                <p className="pv-pages-label">Pages · {sharedCount} shared</p>
+                <nav className="pv-page-list">
+                  {pages.map((page, index) => {
+                    const id = String(page.id || index);
+                    const selected = (activePage?.id || pages[0]?.id) === page.id;
+                    return (
+                      <Button
+                        key={id}
+                        type="button"
+                        className="pv-page-item"
+                        data-active={selected ? 'true' : 'false'}
+                        onClick={() => setActivePageId(String(page.id || ''))}
+                      >
+                        {index + 1} · {page.title || 'Page'}
+                      </Button>
+                    );
+                  })}
+                </nav>
+                {appendixHidden ? (
+                  <p className="pv-pages-note">
+                    The appendix isn&apos;t shared. Ask {workspace} for the full report.
+                  </p>
+                ) : null}
+              </>
             ) : null}
           </aside>
         ) : null}
         <main className="pv-main">
-          {!isOutput && controls.length ? (
+          {!isOutput && (barControls.length || groupControl) ? (
             <div className="pv-switcher">
               <ShareViewerFilters
-                controls={controls}
+                controls={barControls}
                 savedViews={savedViews}
                 values={filterValues}
                 busy={filterBusy}
@@ -379,6 +413,7 @@ export function PublicShareViewer({
                 onChange={onFilterChange}
                 onSaveView={onSaveView}
                 onApplyView={onApplyView}
+                viewsOnly={Boolean(groupControl) && !barControls.length}
               />
             </div>
           ) : null}
