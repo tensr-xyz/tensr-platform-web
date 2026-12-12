@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { flowFetch, flowJson } from '@/lib/flow-api';
+import { flowFetch, flowJson, readableApiError } from '@/lib/flow-api';
 import './details-discussion-guide.css';
 
 export type GuideConcept = {
@@ -67,9 +67,16 @@ export function DetailsDiscussionGuide({ projectId }: { projectId: string }) {
   const [draftSynonyms, setDraftSynonyms] = useState('');
 
   const load = () => {
+    setError(null);
     void flowJson<DiscussionGuidePayload>(`/api/projects/${projectId}/discussion-guide`)
-      .then(page => setPayload(page))
-      .catch(() => setPayload({ guide: null, coverage: [], concepts: [] }));
+      .then(page => {
+        setPayload(page);
+        setError(null);
+      })
+      .catch(err => {
+        setPayload({ guide: null, coverage: [], concepts: [] });
+        setError(err instanceof Error ? err.message : 'Could not load the discussion guide');
+      });
   };
 
   useEffect(() => {
@@ -90,7 +97,7 @@ export function DetailsDiscussionGuide({ projectId }: { projectId: string }) {
       });
       if (!res.ok) {
         const text = await res.text();
-        throw new Error(text || 'Upload failed');
+        throw new Error(readableApiError(text, res.statusText, res.status) || 'Upload failed');
       }
       const page = (await res.json()) as DiscussionGuidePayload;
       setPayload(page);
