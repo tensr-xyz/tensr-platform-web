@@ -1317,7 +1317,7 @@ export function OverviewDeck({
                 </div>
                 {visibleMarkets.length === 0 ? (
                   <p className="flow-muted deck-markets-empty">
-                    {groupColumn ? 'Loading values…' : 'Choose a column first.'}
+                    {groupColumn ? 'Fetching values…' : 'Choose a column first.'}
                   </p>
                 ) : (
                   visibleMarkets.map(row => {

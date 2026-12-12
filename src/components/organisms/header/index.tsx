@@ -322,7 +322,7 @@ export const AccountSwitcher: React.FC = () => {
 
           <div className="grid flex-1 text-left text-sm leading-tight">
             <span className="truncate font-medium">
-              {isPersonalAccount ? 'Personal Account' : activeOrganization?.name || 'Loading...'}
+              {isPersonalAccount ? 'Personal Account' : activeOrganization?.name || '…'}
             </span>
           </div>
           <ChevronsUpDown className="ml-auto h-4 w-4" />

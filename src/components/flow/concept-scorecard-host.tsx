@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@/components/molecules/loading';
 
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -101,7 +102,7 @@ export function ConceptScorecardHost({ projectId }: { projectId: string }) {
     return <p className="concept-scorecard-error">{error}</p>;
   }
   if (!config) {
-    return <p className="concept-scorecard-empty">Loading scorecard…</p>;
+    return <Loader centered size="sm" message="Loading scorecard" />;
   }
 
   return (

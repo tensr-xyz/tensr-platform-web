@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@/components/molecules/loading';
 
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -505,7 +506,7 @@ export function AudiencePanel({ datasetId, columns, canEdit = true }: Props) {
           Did not carry to this file: {unmatched.join(', ')}.
         </p>
       ) : null}
-      {audiences === null ? <p className="flow-muted">Loading audiences.</p> : null}
+      {audiences === null ? <Loader centered size="sm" message="Loading audiences" /> : null}
       {audiences && audiences.length === 0 ? <p className="flow-muted">No audiences yet.</p> : null}
       {audiences && audiences.length > 0 ? (
         <ul className="audience-list">

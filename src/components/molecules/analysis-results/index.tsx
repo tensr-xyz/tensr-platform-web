@@ -30,7 +30,6 @@ import {
   Sparkles,
   RefreshCw,
   BookOpen,
-  Loader2,
 } from 'lucide-react';
 import { AnalysisResult, AnalysisOutput } from '@/types/agent';
 import { apiClient } from '@/lib/api-client';
@@ -43,6 +42,7 @@ import {
   DialogTitle,
 } from '@/components/molecules/dialog';
 import { Textarea } from '@/components/atoms/text-area';
+import { Loader } from '@/components/molecules/loading';
 
 interface AnalysisResultsProps {
   result: AnalysisResult;
@@ -638,9 +638,7 @@ export const AnalysisResults: React.FC<AnalysisResultsProps> = ({ result, classN
           </DialogHeader>
           <ScrollArea className="max-h-[60vh] pr-4">
             {explanationLoading ? (
-              <div className="flex items-center justify-center py-8">
-                <Loader2 className="w-6 h-6 animate-spin" />
-              </div>
+              <Loader centered size="sm" />
             ) : explanation ? (
               <div className="space-y-4">
                 <div>
@@ -726,9 +724,7 @@ export const AnalysisResults: React.FC<AnalysisResultsProps> = ({ result, classN
           </DialogHeader>
           <ScrollArea className="max-h-[60vh] pr-4">
             {apaLoading ? (
-              <div className="flex items-center justify-center py-8">
-                <Loader2 className="w-6 h-6 animate-spin" />
-              </div>
+              <Loader centered size="sm" />
             ) : apaWriteup ? (
               <div className="prose prose-sm max-w-none">
                 <pre className="whitespace-pre-wrap text-sm">{apaWriteup}</pre>

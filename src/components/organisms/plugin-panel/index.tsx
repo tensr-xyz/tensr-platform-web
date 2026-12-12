@@ -148,7 +148,7 @@ const PluginPanel: React.FC<PluginPanelProps> = ({ activeData }) => {
                 {loading ? (
                   <div className="flex flex-col items-center justify-center gap-2 rounded-sm bg-muted px-4 py-8">
                     <Loader size="sm" />
-                    <p className="text-sm text-muted-foreground">Loading installed plugins…</p>
+                    <Loader centered size="sm" message="Loading plugins" />
                   </div>
                 ) : installedPlugins.length > 0 ? (
                   installedPlugins.map(plugin => (

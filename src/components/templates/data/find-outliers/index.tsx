@@ -13,13 +13,13 @@ import { Alert, AlertDescription } from '@/components/atoms/alert';
 import { Button } from '@/components/atoms/button';
 import { Label } from '@/components/atoms/label';
 import { Checkbox } from '@/components/atoms/checkbox';
-import { Loader2 as Loader } from 'lucide-react';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
 import { findDatasetOutliers } from '@/lib/dataset-data-ops';
 import { formatApiErrorMessage } from '@/lib/api-error';
 import { resolveWorkspaceDatasetId, WORKSPACE_DATASET_REQUIRED } from '@/lib/workspace-dataset';
 import { useTabsStore } from '@/stores/tabs-store';
 import { useProjectStore } from '@/stores/project-store';
+import { Spinner } from '@/components/atoms/spinner';
 
 type FindOutliersResult = {
   n_rows: number;
@@ -144,7 +144,7 @@ export function FindOutliersDialog({ children }: { children: ReactNode }) {
         </div>
         <DialogFooter>
           <Button onClick={() => void run()} disabled={busy || !!criticalError}>
-            {busy ? <Loader className="h-4 w-4 animate-spin" /> : 'Find Outliers'}
+            {busy ? <Spinner className="h-4 w-4" /> : 'Find Outliers'}
           </Button>
         </DialogFooter>
       </DialogContent>

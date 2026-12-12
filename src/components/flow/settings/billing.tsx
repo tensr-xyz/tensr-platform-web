@@ -310,7 +310,7 @@ export function SettingsBilling() {
         ) : (
           <p className="st-table-empty">
             {invoices === undefined
-              ? 'Loading invoices…'
+              ? 'Fetching invoices…'
               : invoices === null
                 ? 'Invoices did not load. Open Stripe billing to see them.'
                 : trial

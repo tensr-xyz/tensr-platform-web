@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@/components/molecules/loading';
 
 import * as React from 'react';
 import type { DatasetPreview, SchemaColumn } from '@/lib/analysis-report-types';
@@ -338,7 +339,7 @@ export function AnalysisSetupModal({
       onRun={run}
     >
       {!schemaReady || formKind === 'loading' ? (
-        <p className="text-sm text-muted-foreground">Loading your variables…</p>
+        <Loader centered size="sm" message="Loading variables" />
       ) : !schema.length ? (
         <p className="text-sm text-muted-foreground">Upload a dataset with a schema first.</p>
       ) : (

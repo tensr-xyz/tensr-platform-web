@@ -46,6 +46,7 @@ import {
 } from '@/lib/dialog-columns';
 import { WORKSPACE_DATASET_REQUIRED } from '@/lib/workspace-dataset';
 import { useWorkspaceDataset } from '@/hooks/use-workspace-dataset';
+import { Loader } from '@/components/molecules/loading';
 
 /** The dataset every dialog here runs on: the project's active one, from any page. */
 function useWorkspaceColumns() {
@@ -435,9 +436,11 @@ function MultiColumnPicker({
             {options ? labelFor(options, column) : column}
           </label>
         ))
+      ) : loading ? (
+        <Loader size="sm" message="Loading columns" />
       ) : (
         <p className="text-xs text-muted-foreground">
-          {emptyColumnsMessage(kind, loading, columns.length > 0)}
+          {emptyColumnsMessage(kind, false, columns.length > 0)}
         </p>
       )}
     </div>

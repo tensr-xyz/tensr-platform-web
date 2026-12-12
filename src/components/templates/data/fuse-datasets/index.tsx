@@ -28,7 +28,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/atoms/select';
-import { Loader2 as Loader } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
 import { apiClient } from '@/lib/api-client';
@@ -39,6 +38,7 @@ import { useTabsStore } from '@/stores/tabs-store';
 import { useProjectStore } from '@/stores/project-store';
 import { useToast } from '@/hooks/ui/use-toast';
 import { showDerivedResult } from '@/lib/show-derived-result';
+import { Spinner } from '@/components/atoms/spinner';
 
 type FuseMode = 'waves' | 'datasets';
 
@@ -225,7 +225,7 @@ function FuseDialog({
         </div>
         <DialogFooter>
           <Button onClick={() => void run()} disabled={busy}>
-            {busy ? <Loader className="h-4 w-4 animate-spin" /> : title}
+            {busy ? <Spinner className="h-4 w-4" /> : title}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -3,6 +3,7 @@
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/rest';
 import './interview-edge-states.css';
+import { Loader } from '@/components/molecules/loading';
 
 export type InterviewEdgeAction = {
   id: string;
@@ -119,7 +120,7 @@ export function InterviewsLoadingState() {
       aria-busy="true"
       aria-live="polite"
     >
-      <p className="interview-edge-loading-label">Loading interviews…</p>
+      <Loader size="sm" centered message="Loading interviews" />
       <div className="interview-edge-loading-stack" aria-hidden>
         <Skeleton className="interview-edge-loading-line short" />
         <Skeleton className="interview-edge-loading-line" />

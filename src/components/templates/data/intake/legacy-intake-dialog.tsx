@@ -17,7 +17,7 @@ import { Textarea } from '@/components/atoms/text-area';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
 import { tensrApiUrl } from '@/lib/tensr-api-url';
 import { formatApiErrorMessage } from '@/lib/api-error';
-import { Loader2 as Loader } from 'lucide-react';
+import { Spinner } from '@/components/atoms/spinner';
 
 export type LegacyIntakeMode = 'text' | 'json' | 'base64';
 
@@ -252,7 +252,7 @@ export function LegacyIntakeDialog({
 
         <DialogFooter>
           <Button onClick={() => void handleSubmit()} disabled={isLoading}>
-            {isLoading ? <Loader className="h-4 w-4 animate-spin" /> : config.submitLabel || 'Run'}
+            {isLoading ? <Spinner className="h-4 w-4" /> : config.submitLabel || 'Run'}
           </Button>
         </DialogFooter>
       </DialogContent>

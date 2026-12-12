@@ -78,8 +78,8 @@ describe('emptyColumnsMessage', () => {
   });
 
   it('says loading while columns are on their way', () => {
-    expect(emptyColumnsMessage('volume', true, false)).toBe('Loading columns…');
-    expect(emptyColumnsMessage('any', true, true)).toBe('Loading columns…');
+    expect(emptyColumnsMessage('volume', true, false)).toBe('Fetching columns…');
+    expect(emptyColumnsMessage('any', true, true)).toBe('Fetching columns…');
   });
 
   it('asks for a dataset when there are no columns at all', () => {

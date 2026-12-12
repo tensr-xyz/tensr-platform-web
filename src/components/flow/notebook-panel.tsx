@@ -152,7 +152,7 @@ export function FlowNotebook({ datasetId, lead }: { datasetId?: string; lead?: R
     patch(cell.id, {
       running: true,
       table: null,
-      output: firstLoad ? 'Loading data…' : 'Running…',
+      output: firstLoad ? 'Preparing data…' : 'Running…',
     });
     return flowJson<{ stdout?: string | null; output?: unknown; error?: string | null }>(
       language === 'r' ? '/api/execute/r' : '/api/execute/python',

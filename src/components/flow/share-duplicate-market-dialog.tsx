@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { flowJson } from '@/lib/flow-api';
 import './share-duplicate-market-dialog.css';
+import { Loader } from '@/components/molecules/loading';
 
 type DatasetChoice = { id: string; label: string };
 
@@ -135,7 +136,7 @@ export function ShareDuplicateMarketDialog({
           <label className="share-duplicate-field">
             <span>Data</span>
             {datasets === null ? (
-              <p className="flow-muted">Loading your files…</p>
+              <Loader centered size="sm" message="Loading files" />
             ) : datasets.length ? (
               <ChoiceSelect
                 aria-label="Data file"

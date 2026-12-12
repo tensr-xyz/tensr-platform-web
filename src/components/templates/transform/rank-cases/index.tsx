@@ -18,12 +18,12 @@ import {
   SelectValue,
 } from '@/components/atoms/select';
 import { Checkbox } from '@/components/atoms/checkbox';
-import { Loader2 as Loader } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { getAccessToken } from '@/utils/auth';
 import { rankDatasetCases } from '@/lib/dataset-data-ops';
 import { getDatasetIdFromTab, WORKSPACE_DATASET_REQUIRED } from '@/lib/workspace-dataset';
 import { useTabsStore } from '@/stores/tabs-store';
+import { Spinner } from '@/components/atoms/spinner';
 
 export function RankCasesDialog({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -107,7 +107,7 @@ export function RankCasesDialog({ children }: { children: ReactNode }) {
         </div>
         <DialogFooter>
           <Button onClick={run} disabled={busy}>
-            {busy ? <Loader className="h-4 w-4 animate-spin" /> : 'Rank cases'}
+            {busy ? <Spinner className="h-4 w-4" /> : 'Rank cases'}
           </Button>
         </DialogFooter>
       </DialogContent>

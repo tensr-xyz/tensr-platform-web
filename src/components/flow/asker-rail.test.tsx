@@ -41,7 +41,7 @@ describe('Can ask rail (Paper 7a)', () => {
     render(
       <AskerRail audiences={[]} chats={null} openSessionId={null} onOpen={noop} onNew={onNew} />
     );
-    expect(screen.getByText(/Loading your questions/)).toBeTruthy();
+    expect(screen.getByText(/Loading questions/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
     expect(onNew).toHaveBeenCalled();
     for (const forbidden of [/recipe/i, /save/i, /weight/i, /report/i, /export/i]) {

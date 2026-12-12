@@ -20,6 +20,7 @@ import {
 import { flowJson } from '@/lib/flow-api';
 
 import './report-template-gallery.css';
+import { Loader } from '@/components/molecules/loading';
 
 export type ReportTemplateGroup = {
   name: string;
@@ -200,7 +201,7 @@ export function ReportTemplateGallery({
           </DialogDescription>
         </DialogHeader>
 
-        {loading ? <p className="flow-muted">Loading templates…</p> : null}
+        {loading ? <Loader centered size="sm" message="Loading templates" /> : null}
         {error ? <p className="flow-error">{error}</p> : null}
 
         {step === 'pick' ? (

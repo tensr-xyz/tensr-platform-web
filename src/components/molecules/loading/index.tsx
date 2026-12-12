@@ -59,6 +59,15 @@ const Loader: React.FC<LoaderProps> = ({
     );
   }
 
+  if (message) {
+    return (
+      <div role="status" className="inline-flex flex-col items-center gap-2">
+        {spinner}
+        <p className="text-sm text-muted-foreground">{message}</p>
+      </div>
+    );
+  }
+
   return spinner;
 };
 

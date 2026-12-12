@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@/components/molecules/loading';
 
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -131,7 +132,7 @@ export function SharePagesDialog({
         </div>
 
         <div className="share-pages-groups" data-testid="share-page-groups" aria-busy={!pages}>
-          {pages === null ? <p className="share-pages-empty">Loading pages…</p> : null}
+          {pages === null ? <Loader centered size="sm" message="Loading pages" /> : null}
           {pages && groups.length === 0 ? (
             <p className="share-pages-empty">
               This report has no pages yet. Add pages in Report, then choose which to share.

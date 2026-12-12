@@ -1,12 +1,13 @@
 'use client';
 
 import { Button } from '@/components/atoms/button';
-import { Loader2, Settings2, Play, X, Check } from 'lucide-react';
+import { Settings2, Play, X, Check } from 'lucide-react';
 import { cn } from '@/utils';
 import type { ChatPendingAction } from '@/lib/chat-pending-action';
 import { formatPlanVariablesLine } from '@/lib/chat-pending-action';
 import { ANALYSIS_LABELS } from '@/lib/analysis-definitions';
 import { analysisLabelForPlan } from '@/lib/agent-analysis-progress';
+import { Spinner } from '@/components/atoms/spinner';
 
 type Props = {
   action: ChatPendingAction;
@@ -142,7 +143,7 @@ export function ChatAnalysisApproval({
           className
         )}
       >
-        <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" aria-hidden />
+        <Spinner className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
         <p className="text-[11px] text-muted-foreground">
           Running <span className="font-medium text-foreground/80">{title}</span>…
         </p>
@@ -274,7 +275,7 @@ export function ChatAnalysisApproval({
           disabled={buttonsLocked}
         >
           {isBusy ? (
-            <Loader2 className="size-3 animate-spin" aria-hidden />
+            <Spinner className="size-3" aria-hidden />
           ) : (
             <Play className="size-3" aria-hidden />
           )}

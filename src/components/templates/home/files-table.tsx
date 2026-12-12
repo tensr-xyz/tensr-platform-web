@@ -40,6 +40,7 @@ import {
   TableRow,
 } from '@/components/molecules/table';
 import { MoveToProjectDialog } from '@/components/flow/move-dataset';
+import { Loader } from '@/components/molecules/loading';
 
 interface FileItem {
   fileId: string;
@@ -295,11 +296,7 @@ export const FilesTable = ({
 
   // If there's an error or loading, show appropriate UI
   if (isLoading && data.length === 0) {
-    return (
-      <div className="px-6 py-10 text-center text-gray-500">
-        <p>Loading files...</p>
-      </div>
-    );
+    return <Loader centered message="Loading files" />;
   }
 
   if (error) {

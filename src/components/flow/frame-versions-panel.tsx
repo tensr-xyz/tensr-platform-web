@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { flowJson } from '@/lib/flow-api';
 import './frame-versions-panel.css';
+import { Loader } from '@/components/molecules/loading';
 
 export type FrameVersion = {
   id?: string;
@@ -206,7 +207,7 @@ export function FrameVersionsPanel({
         <p className="frame-versions-section-label">Versions</p>
         {error ? <p className="frame-versions-error">{error}</p> : null}
         {versions === null ? (
-          <p className="frame-versions-empty">Loading…</p>
+          <Loader centered size="sm" />
         ) : !versions.length ? (
           <p className="frame-versions-empty">
             Lock a codeframe to freeze counts for new interviews.

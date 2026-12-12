@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@/components/molecules/loading';
 
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -102,7 +103,7 @@ export function VersionHistoryDialog({
             </span>
             <span className="version-history-live">Live</span>
           </div>
-          {rows === null ? <p className="version-history-empty">Loading versions…</p> : null}
+          {rows === null ? <Loader centered size="sm" message="Loading versions" /> : null}
           {rows !== null && rows.length === 0 ? (
             <p className="version-history-empty">{revisionsEmptyLabel()}</p>
           ) : null}

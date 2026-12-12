@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@/components/molecules/loading';
 
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -243,7 +244,7 @@ export function QuestionSettingsDrawer({
               <ChoiceSelect
                 aria-label="Structure"
                 value={picked}
-                placeholder={structures.isLoading ? 'Loading…' : 'Choose a structure'}
+                placeholder={structures.isLoading ? 'Fetching…' : 'Choose a structure'}
                 options={options.map(option => ({ value: option.id, label: option.label }))}
                 onValueChange={setStructure}
               />
@@ -255,7 +256,7 @@ export function QuestionSettingsDrawer({
               <div className="question-settings-head">
                 <span>Average rank · 1 is best</span>
               </div>
-              {ranking.isLoading ? <p className="flow-muted">Loading ranks…</p> : null}
+              {ranking.isLoading ? <Loader centered size="sm" message="Loading ranks" /> : null}
               {ranking.isError ? <p role="alert">The ranks could not be read.</p> : null}
               {rankRows.length ? (
                 <div className="question-settings-table" role="table" aria-label="Average rank">
@@ -320,7 +321,7 @@ export function QuestionSettingsDrawer({
                   {pasteNote ? <span className="flow-muted">{pasteNote}</span> : null}
                 </div>
               ) : null}
-              {values.isLoading ? <p className="flow-muted">Loading answers…</p> : null}
+              {values.isLoading ? <Loader centered size="sm" message="Loading answers" /> : null}
               {values.isError ? <p role="alert">The answers could not be loaded.</p> : null}
               {rows.length ? (
                 <div className="question-settings-table" role="table" aria-label="Answers">

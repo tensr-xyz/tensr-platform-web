@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { AnalysisReportView } from '@/components/organisms/analysis-report-view';
 import type { AnalysisReport } from '@/lib/analysis-report-types';
+import { Loader } from '@/components/molecules/loading';
 
 type Payload = {
   report: AnalysisReport;
@@ -36,7 +37,7 @@ function TechniqueReview() {
 
   if (!key) return <p>Missing technique key.</p>;
   if (error) return <p>{error}</p>;
-  if (!payload) return <p>Loading report</p>;
+  if (!payload) return <Loader centered message="Loading report" />;
 
   return (
     <div data-testid="technique-review" className="min-h-screen bg-white text-zinc-900">
@@ -47,7 +48,7 @@ function TechniqueReview() {
 
 export default function TechniqueReviewPage() {
   return (
-    <Suspense fallback={<p>Loading report</p>}>
+    <Suspense fallback={<Loader centered message="Loading report" />}>
       <TechniqueReview />
     </Suspense>
   );

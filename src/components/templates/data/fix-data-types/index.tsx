@@ -20,13 +20,14 @@ import {
   SelectValue,
 } from '@/components/atoms/select';
 import { useRouter } from 'next/navigation';
-import { Loader2 as Loader, Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
 import { fixDatasetDataTypes } from '@/lib/dataset-data-ops';
 import { formatApiErrorMessage } from '@/lib/api-error';
 import { resolveWorkspaceDatasetId, WORKSPACE_DATASET_REQUIRED } from '@/lib/workspace-dataset';
 import { useTabsStore } from '@/stores/tabs-store';
 import { useProjectStore } from '@/stores/project-store';
+import { Spinner } from '@/components/atoms/spinner';
 
 const TARGET_TYPES = [
   'numeric',
@@ -175,7 +176,7 @@ export function FixDataTypesDialog({ children }: { children: ReactNode }) {
         </div>
         <DialogFooter>
           <Button onClick={() => void run()} disabled={busy || !!criticalError}>
-            {busy ? <Loader className="h-4 w-4 animate-spin" /> : 'Fix Data Types'}
+            {busy ? <Spinner className="h-4 w-4" /> : 'Fix Data Types'}
           </Button>
         </DialogFooter>
       </DialogContent>
