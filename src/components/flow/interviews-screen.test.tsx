@@ -314,6 +314,60 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
     expect(await screen.findByTestId('add-interviews-open')).toBeTruthy();
   });
 
+  it.each([
+    {
+      id: 'iv-solo',
+      filename: 'solo.txt',
+      label: 'solo transcript already present',
+    },
+    {
+      id: 'iv-group',
+      filename: 'group-session.docx',
+      label: 'docx group already present',
+    },
+    {
+      id: 'iv-media',
+      filename: 'pair.mp4',
+      label: 'media interview already present',
+    },
+  ])(
+    'populated tab + Add transcripts opens Add interviews ($label) — TEN-301 C74',
+    async ({ id, filename }) => {
+      flowJson.mockResolvedValue({
+        interviews: [
+          {
+            id,
+            filename,
+            passage_count: 2,
+            passages_index: [{ passage_id: 'p1', speaker: 'Ava', start: '0:01' }],
+            speakers: [{ id: 'v1', name: 'Ava', role: 'participant' }],
+          },
+        ],
+        themes: [],
+        count_label: '1 of 1 interviews',
+        segment_values: { 'Age band': [] },
+        edge_failures: [],
+      });
+      flowFetch.mockResolvedValue({
+        ok: true,
+        json: async () => ({ passages: [] }),
+      });
+
+      render(<InterviewsScreen projectId={`proj-c74-${id}`} />);
+      const addBtn = await screen.findByRole('button', { name: /\+ Add transcripts/i });
+      expect(screen.queryByTestId('add-interviews-open')).toBeNull();
+      // Hint lists conversation sheets so chatbot .xlsx/.csv are not "unsupported".
+      expect(addBtn.textContent || '').toMatch(/conversation/i);
+      fireEvent.click(addBtn);
+      expect(await screen.findByTestId('add-interviews-open')).toBeTruthy();
+      // Narrow transcript-only input stays unused for this entry (Replace file only).
+      expect(flowFetch).not.toHaveBeenCalledWith(
+        expect.stringMatching(/\/interviews$/),
+        expect.objectContaining({ method: 'POST' })
+      );
+    }
+  );
+
   it('hides the No guide yet CTA when empty_edge says the guide is already set', async () => {
     flowJson.mockResolvedValue({
       interviews: [],

@@ -3,6 +3,7 @@
 import { ScoreAnswersDialog } from '@/components/flow/score-answers-dialog';
 import { CodeThemesDialog } from '@/components/flow/code-themes-dialog';
 import { CodeframeRefinePanel } from '@/components/flow/codeframe-refine-panel';
+import { UseNewerConfirm } from '@/components/flow/use-newer-confirm';
 import { AlsoInInterviews } from '@/components/flow/also-in-interviews';
 import { InterviewCodeVariablesPanel } from '@/components/flow/interview-code-variables-panel';
 import { TextAdvancedDialog } from '@/components/flow/text-advanced-dialog';
@@ -1022,6 +1023,7 @@ export function ThemesPanel({
   const [textExtras, setTextExtras] = useState(false);
   const [textAdvanced, setTextAdvanced] = useState(false);
   const [savingMain, setSavingMain] = useState(false);
+  const [confirmUseNewer, setConfirmUseNewer] = useState<string | null>(null);
   useEffect(() => {
     if (!datasetId) {
       setColumnsReady(true);
@@ -1346,11 +1348,21 @@ export function ThemesPanel({
               <Button
                 className="flow-btn"
                 type="button"
-                onClick={() => onUseNewer?.(coding.newerId!)}
+                onClick={() => setConfirmUseNewer(coding.newerId!)}
               >
                 Use newer
               </Button>
             </p>
+          ) : null}
+          {confirmUseNewer ? (
+            <UseNewerConfirm
+              newerId={confirmUseNewer}
+              onCancel={() => setConfirmUseNewer(null)}
+              onConfirm={nextId => {
+                setConfirmUseNewer(null);
+                onUseNewer?.(nextId);
+              }}
+            />
           ) : null}
         </div>
         <div className="themes-split">

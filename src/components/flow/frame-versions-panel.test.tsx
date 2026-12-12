@@ -95,6 +95,7 @@ describe('FrameVersionsPanel (I9 / TEN-303 C13)', () => {
         locked: null,
         hint: 'Lock a frame first.',
       })
+      .mockResolvedValueOnce({ frames: [] })
       .mockResolvedValueOnce({
         versions: [
           {
@@ -125,6 +126,75 @@ describe('FrameVersionsPanel (I9 / TEN-303 C13)', () => {
 
     await waitFor(() => {
       expect(onLock).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /v1 · locked, in use/i })).toBeInTheDocument();
+    });
+  });
+
+  it('empty state offers import, draft, and reuse to lock a shared frame', async () => {
+    let lockedNow = false;
+    const lockedPayload = {
+      locked: {
+        id: 'shared-v1',
+        title: 'Shared frame',
+        version: 1,
+        status: 'locked',
+        in_use: true,
+      },
+      versions: [
+        {
+          id: 'shared-v1',
+          title: 'Shared frame',
+          version: 1,
+          status: 'locked',
+          in_use: true,
+        },
+      ],
+    };
+    flowJson.mockImplementation((path: string, init?: { method?: string; body?: string }) => {
+      if (String(path).includes('open-end-frames')) {
+        return Promise.resolve({
+          frames: [
+            {
+              dataset_id: 'ds-1',
+              code_column: 'sat_reason_themes',
+              label: 'Sat reason themes',
+              code_count: 2,
+              code_labels: ['Atmosphere / seating', 'Speed / queue'],
+            },
+          ],
+        });
+      }
+      if (String(path).includes('lock-from') && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body || '{}')) as { mode?: string };
+        expect(['import', 'draft_sample', 'reuse_open_end']).toContain(body.mode);
+        lockedNow = true;
+        return Promise.resolve(lockedPayload);
+      }
+      if (lockedNow) return Promise.resolve({ ...lockedPayload, hint: 'Locked.' });
+      return Promise.resolve({ versions: [], locked: null, hint: 'Lock a frame first.' });
+    });
+
+    const onLocked = jest.fn();
+    render(<FrameVersionsPanel projectId="proj-empty" onLocked={onLocked} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('frame-lock-setup')).toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: /Import codeframe/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Draft and lock/i })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Draft codes for the shared frame/i), {
+      target: {
+        value: 'Codes: Atmosphere / seating; Speed / queue; Taste / consistency',
+      },
+    });
+    fireEvent.pointerDown(screen.getByRole('button', { name: /Draft and lock/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Draft and lock/i }));
+
+    await waitFor(() => {
+      expect(onLocked).toHaveBeenCalled();
     });
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /v1 · locked, in use/i })).toBeInTheDocument();

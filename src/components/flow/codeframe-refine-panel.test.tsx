@@ -133,6 +133,7 @@ describe('CodeframeRefinePanel (M1 / TEN-303 C79)', () => {
           method: 'POST',
           body: JSON.stringify({
             code_column: 'why_score_codes',
+            source_text_column: 'why_score',
             action: 'expand',
             theme_id: 'Price',
           }),
@@ -169,6 +170,7 @@ describe('CodeframeRefinePanel (M1 / TEN-303 C79)', () => {
           method: 'POST',
           body: JSON.stringify({
             code_column: 'why_score_codes',
+            source_text_column: 'why_score',
             action: 'refine',
             instruction: 'Make Price clearer',
           }),
@@ -191,6 +193,55 @@ describe('CodeframeRefinePanel (M1 / TEN-303 C79)', () => {
       expect(screen.getAllByRole('button', { name: 'AI Modify' }).length).toBe(2)
     );
     expect(screen.getAllByRole('button', { name: 'Rename' }).length).toBe(2);
+  });
+
+  it('empty frame instruction drafts iteration 1 with sample counts (C80)', async () => {
+    const empty = {
+      empty: true,
+      hint: 'No saved codeframe yet. Type an instruction listing the codes and press Enter.',
+      tree: [] as typeof tree.tree,
+      iteration: null,
+      iteration_count: 0,
+      can_step_back: false,
+      can_step_forward: false,
+      counts: {},
+    };
+    const drafted = {
+      ...tree,
+      iteration: {
+        index: 1,
+        summary: 'Draft from sample of 12 of 40',
+        changed_code_ids: [],
+        sample_size: 12,
+        sample_total: 40,
+        counts: { price_high: 8, price_value: 3, staff_friendly: 5 },
+      },
+      iteration_count: 1,
+      history_label: '1: Draft from sample of 12 of 40',
+      can_step_back: false,
+      can_step_forward: false,
+    };
+    flowJson.mockResolvedValueOnce(empty).mockResolvedValueOnce(drafted);
+
+    render(
+      <CodeframeRefinePanel
+        open
+        onOpenChange={() => undefined}
+        datasetId="ds-1"
+        codeColumn="why_score_codes"
+      />
+    );
+
+    await waitFor(() => expect(screen.getByTestId('codeframe-empty-hint')).toBeInTheDocument());
+    const box = screen.getByLabelText(/Refine the whole code frame/i);
+    fireEvent.change(box, {
+      target: { value: 'Atmosphere / seating; Speed / queue; Taste / consistency' },
+    });
+    fireEvent.keyDown(box, { key: 'Enter', code: 'Enter' });
+
+    await waitFor(() => expect(screen.getByText(/Iteration 1 of 1/)).toBeInTheDocument());
+    expect(screen.queryByTestId('codeframe-empty-hint')).not.toBeInTheDocument();
+    expect(screen.getAllByText(/Too expensive/).length).toBeGreaterThan(0);
   });
 
   it('iteration bar steps back, rotates, auto-enhances and finalises (C80)', async () => {
@@ -262,7 +313,11 @@ describe('CodeframeRefinePanel (M1 / TEN-303 C79)', () => {
       expect(flowJson).toHaveBeenCalledWith(
         '/datasets/ds-1/open-end/frame-refine',
         expect.objectContaining({
-          body: JSON.stringify({ code_column: 'why_score_codes', action: 'step_back' }),
+          body: JSON.stringify({
+            code_column: 'why_score_codes',
+            source_text_column: 'why_score',
+            action: 'step_back',
+          }),
         })
       );
     });
@@ -272,7 +327,11 @@ describe('CodeframeRefinePanel (M1 / TEN-303 C79)', () => {
       expect(flowJson).toHaveBeenCalledWith(
         '/datasets/ds-1/open-end/frame-refine',
         expect.objectContaining({
-          body: JSON.stringify({ code_column: 'why_score_codes', action: 'rotate_sample' }),
+          body: JSON.stringify({
+            code_column: 'why_score_codes',
+            source_text_column: 'why_score',
+            action: 'rotate_sample',
+          }),
         })
       );
     });
@@ -282,7 +341,11 @@ describe('CodeframeRefinePanel (M1 / TEN-303 C79)', () => {
       expect(flowJson).toHaveBeenCalledWith(
         '/datasets/ds-1/open-end/frame-refine',
         expect.objectContaining({
-          body: JSON.stringify({ code_column: 'why_score_codes', action: 'auto_enhance' }),
+          body: JSON.stringify({
+            code_column: 'why_score_codes',
+            source_text_column: 'why_score',
+            action: 'auto_enhance',
+          }),
         })
       );
     });
@@ -292,7 +355,11 @@ describe('CodeframeRefinePanel (M1 / TEN-303 C79)', () => {
       expect(flowJson).toHaveBeenCalledWith(
         '/datasets/ds-1/open-end/frame-refine',
         expect.objectContaining({
-          body: JSON.stringify({ code_column: 'why_score_codes', action: 'finalise' }),
+          body: JSON.stringify({
+            code_column: 'why_score_codes',
+            source_text_column: 'why_score',
+            action: 'finalise',
+          }),
         })
       );
     });

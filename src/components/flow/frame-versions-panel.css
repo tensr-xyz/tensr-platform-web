@@ -100,3 +100,25 @@
   line-height: 16px;
   padding: 8px 12px;
 }
+
+.frame-versions-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 18px 18px;
+  border-top: 1px solid var(--flow-line, #e7e6e1);
+}
+
+.frame-versions-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.frame-versions-instruction {
+  min-height: 72px;
+  font-size: 13px;
+  line-height: 18px;
+}

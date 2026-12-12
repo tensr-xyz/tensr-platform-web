@@ -893,10 +893,12 @@ export function InterviewsScreen({
             className="interviews-add"
             type="button"
             disabled={uploading}
-            onClick={() => fileInput.current?.click()}
+            onClick={() => setAddOpen(true)}
           >
             <span>{uploading ? 'Uploading…' : '+ Add transcripts'}</span>
-            <span className="flow-muted">.docx .txt .vtt .srt · audio ≤5 GB · video ≤8 GB</span>
+            <span className="flow-muted">
+              .docx .txt .vtt .srt · conversation .xlsx/.csv · audio ≤5 GB · video ≤8 GB
+            </span>
           </Button>
         ) : null}
         {canEdit ? (
@@ -1330,7 +1332,11 @@ export function InterviewsScreen({
       mainView === 'check-sample' ||
       mainView === 'participant-quality' ? null : mainView === 'history' ? (
         <SidePanel id="interviews-frame" defaultWidth={320} className="interviews-side">
-          <FrameVersionsPanel projectId={projectId} refreshKey={frameTick} />
+          <FrameVersionsPanel
+            projectId={projectId}
+            refreshKey={frameTick}
+            onLocked={() => setFrameTick(value => value + 1)}
+          />
         </SidePanel>
       ) : (
         <SidePanel id="interviews" defaultWidth={320} className="interviews-side">
