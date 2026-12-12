@@ -6,6 +6,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import {
   EmptyInterviewsState,
   InterviewEdgeFailures,
+  InterviewsLoadingState,
   noSurveyMatchEdge,
   parseInterviewUploadError,
   unmatchedParticipantCount,
@@ -63,6 +64,21 @@ describe('interview edge helpers (TEN-301 C96)', () => {
   });
 });
 
+describe('InterviewsLoadingState (K1)', () => {
+  it('shows a labelled busy placeholder with fixed-height slots', () => {
+    const { readFileSync } = require('node:fs') as typeof import('node:fs');
+    const { join } = require('node:path') as typeof import('node:path');
+    const css = readFileSync(join(__dirname, 'interview-edge-states.css'), 'utf8');
+    expect(css).toMatch(/\.interview-edge-loading\s*\{[^}]*min-height:\s*420px/s);
+    expect(css).toMatch(/\.interview-edge-loading-card\s*\{[^}]*height:\s*85px/s);
+
+    render(<InterviewsLoadingState />);
+    const loading = screen.getByTestId('interview-edge-loading');
+    expect(loading).toHaveAttribute('aria-busy', 'true');
+    expect(loading.textContent || '').toMatch(/loading interviews/i);
+  });
+});
+
 describe('EmptyInterviewsState (K1)', () => {
   it('shows the empty tab copy and Upload opens Add interviews', () => {
     const onUpload = jest.fn();
@@ -94,9 +110,11 @@ describe('EmptyInterviewsState (K1)', () => {
     const { join } = require('node:path') as typeof import('node:path');
     const css = readFileSync(join(__dirname, 'interview-edge-states.css'), 'utf8');
     expect(css).toMatch(/\.interview-edge-empty-card\s*\{[^}]*overflow:\s*hidden/s);
+    expect(css).toMatch(/\.interview-edge-empty-card\s*\{[^}]*white-space:\s*normal/s);
     expect(css).toMatch(
       /\.interview-edge-empty-card span\s*\{[^}]*(overflow-wrap:\s*anywhere|word-break:\s*break-word)/s
     );
+    expect(css).toMatch(/\.interview-edge-empty-card\s*\{[^}]*min-height:\s*85px/s);
 
     render(
       <EmptyInterviewsState
@@ -114,8 +132,16 @@ describe('EmptyInterviewsState (K1)', () => {
       />
     );
     const upload = screen.getByRole('button', { name: /Upload/i });
+    // Shared Button base uses whitespace-nowrap + h-9; empty cards must override both
+    // so the format line wraps (Paper K1: whiteSpace pre-wrap, card height 85).
+    expect(upload.className).toMatch(/whitespace-normal/);
+    expect(upload.className.split(/\s+/)).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^!?whitespace-normal$/)])
+    );
+    expect(upload.className).not.toMatch(/\bh-9\b/);
     const format = upload.querySelector('span');
     expect(format?.textContent).toBe(formatBody);
+    expect(format?.textContent).toMatch(/video/i);
     Object.defineProperty(upload, 'clientWidth', { configurable: true, value: 150 });
     Object.defineProperty(format as HTMLElement, 'clientWidth', {
       configurable: true,
@@ -127,11 +153,12 @@ describe('EmptyInterviewsState (K1)', () => {
         const el = this as HTMLElement;
         const style = typeof window !== 'undefined' ? window.getComputedStyle(el) : null;
         const wraps =
-          style?.overflowWrap === 'anywhere' ||
-          style?.overflowWrap === 'break-word' ||
-          style?.wordBreak === 'break-word' ||
-          css.includes('overflow-wrap: anywhere') ||
-          css.includes('word-break: break-word');
+          upload.className.includes('whitespace-normal') &&
+          (style?.overflowWrap === 'anywhere' ||
+            style?.overflowWrap === 'break-word' ||
+            style?.wordBreak === 'break-word' ||
+            css.includes('overflow-wrap: anywhere') ||
+            css.includes('word-break: break-word'));
         // Wrapped format lines stay inside the 120px Paper text slot.
         return wraps ? 118 : formatBody.length * 7;
       },

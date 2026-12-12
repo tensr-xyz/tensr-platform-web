@@ -49,10 +49,14 @@
 .interview-edge-empty-card {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
   gap: 4px;
   box-sizing: border-box;
   width: 150px;
   min-width: 0;
+  min-height: 85px;
+  height: auto;
   padding: 14px;
   text-align: left;
   background: #fff;
@@ -60,6 +64,8 @@
   border-radius: 12px;
   cursor: pointer;
   overflow: hidden;
+  /* Override shared Button whitespace-nowrap so format lines wrap (Paper K1). */
+  white-space: normal;
 }
 
 .interview-edge-empty-card strong {
@@ -189,6 +195,60 @@
   display: flex;
   padding: 16px;
   background: #f1f1ee;
+}
+
+/* K1 empty-tab loading — fixed heights so h-full skeletons do not collapse to blank. */
+.interview-edge-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  flex: 1;
+  min-height: 420px;
+  padding: 40px 24px;
+  text-align: center;
+  background: #fff;
+  border: 1px solid var(--flow-line, #e7e6e1);
+  border-radius: 12px;
+}
+
+.interview-edge-loading-label {
+  margin: 0;
+  color: var(--flow-muted, #6a6b66);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.interview-edge-loading-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: min(440px, 100%);
+}
+
+.interview-edge-loading-line {
+  width: 100%;
+  height: 14px;
+  border-radius: 6px;
+}
+
+.interview-edge-loading-line.short {
+  width: 55%;
+  height: 22px;
+}
+
+.interview-edge-loading-cards {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.interview-edge-loading-card {
+  width: 150px;
+  height: 85px;
+  border-radius: 12px;
 }
 
 .interviews-edge-layout {

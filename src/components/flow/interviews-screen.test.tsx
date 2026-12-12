@@ -231,6 +231,61 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
     flowFetch.mockReset();
   });
 
+  it('shows a labelled loading state before the empty Interviews tab (QA 12 Dec)', async () => {
+    let resolveList: (value: unknown) => void = () => undefined;
+    const listPromise = new Promise(resolve => {
+      resolveList = resolve;
+    });
+    flowJson.mockImplementation((path: string) => {
+      if (String(path).includes('/interviews') && !String(path).includes('edge-states')) {
+        return listPromise;
+      }
+      if (String(path).includes('edge-states')) {
+        return Promise.resolve({ heading: 'When things go wrong', edge_states: [] });
+      }
+      if (String(path).includes('interview-privacy')) {
+        return Promise.resolve({});
+      }
+      if (String(path).includes('/markets')) {
+        return Promise.resolve({ market_count: 0 });
+      }
+      return Promise.resolve({});
+    });
+
+    render(<InterviewsScreen projectId="proj-loading" />);
+    const loading = await screen.findByTestId('interview-edge-loading');
+    expect(loading).toHaveAttribute('aria-busy', 'true');
+    expect(loading.textContent || '').toMatch(/loading interviews/i);
+    expect(screen.queryByTestId('interview-edge-empty')).toBeNull();
+
+    resolveList({
+      interviews: [],
+      themes: [],
+      count_label: '0 of 0 interviews',
+      segment_values: { 'Age band': [] },
+      empty_edge: {
+        kind: 'empty_interviews',
+        eyebrow: 'Interviews tab · no interviews yet',
+        title: 'Add interviews to sit next to your survey',
+        body: 'Upload transcripts or recordings.',
+        cards: [
+          {
+            id: 'upload',
+            title: 'Upload',
+            body: '.docx .txt .vtt .srt, audio, video',
+            enabled: true,
+          },
+          { id: 'import', title: 'Import', body: 'Later', enabled: false },
+        ],
+        hint: 'No guide yet?',
+      },
+      edge_failures: [],
+    });
+
+    expect(await screen.findByTestId('interview-edge-empty')).toBeTruthy();
+    expect(screen.queryByTestId('interview-edge-loading')).toBeNull();
+  });
+
   it('shows the K1 empty Interviews tab when there are no interviews', async () => {
     flowJson.mockResolvedValue({
       interviews: [],

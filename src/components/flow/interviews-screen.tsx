@@ -24,6 +24,7 @@ import { AddInterviewsDialog } from '@/components/flow/add-interviews-dialog';
 import {
   EmptyInterviewsState,
   InterviewEdgeFailures,
+  InterviewsLoadingState,
   parseInterviewUploadError,
   unsupportedFileEdge,
   type EmptyInterviewsEdge,
@@ -663,10 +664,10 @@ export function InterviewsScreen({
 
   if (rows === null) {
     return (
-      <section className="interviews-page">
-        <Skeleton className="h-full w-60" />
-        <Skeleton className="h-full flex-1" />
-        <Skeleton className="h-full w-80" />
+      <section className="interviews-page interviews-page-empty">
+        <div className="interviews-edge-layout">
+          <InterviewsLoadingState />
+        </div>
       </section>
     );
   }
