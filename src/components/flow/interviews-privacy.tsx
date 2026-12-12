@@ -94,12 +94,17 @@ export function InterviewsPrivacyPanel({
       <div className="interviews-privacy-map">
         <span className="interviews-privacy-kicker">Pseudonyms</span>
         {participants.length ? (
-          participants.slice(0, 8).map(row => (
-            <div key={`${row.pseudonym}-${row.real_name}`} className="interviews-privacy-map-row">
-              <span>{row.real_name}</span>
-              <span>→ {row.display || row.pseudonym}</span>
-            </div>
-          ))
+          <div
+            className="interviews-privacy-map-list"
+            data-testid="interviews-privacy-pseudonym-list"
+          >
+            {participants.map(row => (
+              <div key={`${row.pseudonym}-${row.real_name}`} className="interviews-privacy-map-row">
+                <span>{row.real_name}</span>
+                <span>→ {row.display || row.pseudonym}</span>
+              </div>
+            ))}
+          </div>
         ) : (
           <p className="interviews-privacy-empty">Pseudonyms appear after speakers are labelled.</p>
         )}

@@ -138,6 +138,98 @@ describe('ParticipantQualityScreen (M5 / TEN-306 C95)', () => {
     });
   });
 
+  it('Re-check all replaces stale low-effort rows with the fresh scan', async () => {
+    const staleRows = [
+      {
+        person_id: 'ok',
+        label: 'Participant Ok',
+        source_kind: 'chatbot',
+        source_label: 'Chatbot',
+        flags: ['low_effort'],
+        reasons: ['One-word or low-effort answers'],
+        decision: 'review',
+      },
+      {
+        person_id: 'fine',
+        label: 'Participant Fine',
+        source_kind: 'chatbot',
+        source_label: 'Chatbot',
+        flags: ['low_effort'],
+        reasons: ['One-word or low-effort answers'],
+        decision: 'review',
+      },
+      {
+        person_id: 'bot',
+        label: 'Bot Pattern',
+        source_kind: 'chatbot',
+        source_label: 'Chatbot',
+        flags: ['low_effort', 'bot'],
+        reasons: ['One-word or low-effort answers', 'Likely bot or copy-pasted answers'],
+        decision: 'review',
+      },
+      {
+        person_id: 'paste',
+        label: 'Paste LLM',
+        source_kind: 'chatbot',
+        source_label: 'Chatbot',
+        flags: ['low_effort'],
+        reasons: ['One-word or low-effort answers'],
+        decision: 'review',
+      },
+    ];
+    const freshRows = [
+      {
+        person_id: 'bot',
+        label: 'Bot Pattern',
+        source_kind: 'chatbot',
+        source_label: 'Chatbot',
+        flags: ['low_effort', 'bot'],
+        reasons: ['One-word or low-effort answers', 'Likely bot or copy-pasted answers'],
+        decision: 'review',
+      },
+      {
+        person_id: 'paste',
+        label: 'Paste LLM',
+        source_kind: 'chatbot',
+        source_label: 'Chatbot',
+        flags: ['ai_written', 'bot'],
+        reasons: ['Likely AI-written answer', 'Likely bot or copy-pasted answers'],
+        decision: 'review',
+      },
+    ];
+    flowJson.mockImplementation(async (path: string, init?: { method?: string }) => {
+      if (
+        path.endsWith('/participant-quality') &&
+        (!init || !init.method || init.method === 'GET')
+      ) {
+        return {
+          rows: staleRows,
+          summary: { checked: 4, flagged: 4, review: 4, survey_linked: 4 },
+        };
+      }
+      if (path.endsWith('/participant-quality/scan')) {
+        return {
+          rows: freshRows,
+          summary: { checked: 4, flagged: 2, review: 2, survey_linked: 4 },
+          scanned_at: '2026-12-12T23:10:00Z',
+        };
+      }
+      return {};
+    });
+    render(<ParticipantQualityScreen projectId="proj-1" />);
+    await waitFor(() => expect(screen.getByText('Participant Ok')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('pq-recheck'));
+    await waitFor(() => {
+      expect(screen.queryByText('Participant Ok')).not.toBeInTheDocument();
+      expect(screen.getByText('Paste LLM')).toBeInTheDocument();
+      expect(screen.getByText(/Likely AI-written/)).toBeInTheDocument();
+    });
+    const reviewLabel = screen
+      .getAllByText('To review')
+      .find(node => node.classList.contains('pq-stat-label'));
+    expect(reviewLabel?.parentElement?.textContent).toMatch(/To review\s*2/);
+  });
+
   it('qualityWhy joins reasons with a middle dot for three shapes', () => {
     const shapes: ParticipantQualityRow[] = [
       { person_id: 'a', why: 'Custom why line' },

@@ -80,6 +80,26 @@ describe('TEN-302 C6 interviews privacy panel (I5)', () => {
     expect(onToggle).toHaveBeenCalledWith('pseudonyms_in_reports_exports', false);
   });
 
+  it('lists every participant when the map has more than eight rows', () => {
+    // Fails if: Pseudonyms panel only shows the first 8 and hides the rest.
+    const participants = Array.from({ length: 12 }, (_, i) => ({
+      real_name: `Person ${String.fromCharCode(65 + i)} Sample`,
+      pseudonym: `P${String(i + 1).padStart(2, '0')}`,
+      display: `P${String(i + 1).padStart(2, '0')} · "Person"`,
+      role: 'participant' as const,
+    }));
+    render(
+      <InterviewsPrivacyPanel
+        privacy={{ ...defaultPrivacyPayload(), participants }}
+        onToggle={() => undefined}
+      />
+    );
+    const list = screen.getByTestId('interviews-privacy-pseudonym-list');
+    expect(list.querySelectorAll('.interviews-privacy-map-row')).toHaveLength(12);
+    expect(screen.getByText('Person L Sample')).toBeInTheDocument();
+    expect(screen.queryByText('Group')).not.toBeInTheDocument();
+  });
+
   it('shows empty copy only when the payload has no participants', () => {
     // Fails if: Pseudonyms panel says empty copy while speakers are labelled —
     // that bug is empty API payload; UI must still list rows when API returns them.
