@@ -271,10 +271,13 @@ export function ParticipantQualityScreen({
                     }
                   }}
                 >
-                  <span className="pq-col-person">
+                  <span
+                    className="pq-col-person"
+                    title={row.respondent_id || row.label || row.person_id}
+                  >
                     {row.respondent_id || row.label || row.person_id}
                   </span>
-                  <span className="pq-col-source">
+                  <span className="pq-col-source" data-testid={`pq-source-${row.person_id}`}>
                     {row.source_label || (row.source_kind === 'chatbot' ? 'Chatbot' : 'Transcript')}
                   </span>
                   <span className="pq-col-why">{qualityWhy(row)}</span>
