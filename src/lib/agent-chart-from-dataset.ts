@@ -206,7 +206,9 @@ export function chartColumnRoles(kind: PaletteChartKind | undefined): {
     case 'venn':
       return { x: 'First yes/no column', y: 'Second yes/no column' };
     case 'bump':
+      return { x: 'Period (time)', y: 'Item to rank' };
     case 'stream':
+      return { x: 'Period (time)', y: 'Item shown as a band' };
     case 'sparkline':
     case 'time_window':
     case 'bar_race':
