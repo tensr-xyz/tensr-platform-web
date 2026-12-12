@@ -16,8 +16,14 @@ export function isGroupSwitcherControl(control: PublicViewerControl): boolean {
   return control.options.length > 0;
 }
 
-/** First offerable filter becomes the left-rail groups; null when none. */
+/** Prefer a combined Groups control; otherwise the first single-select filter. */
 export function groupSwitcherControl(controls: PublicViewerControl[]): PublicViewerControl | null {
+  const combined = controls.find(
+    control =>
+      isGroupSwitcherControl(control) &&
+      (control.label.trim().toLowerCase() === 'groups' || !String(control.column || '').trim())
+  );
+  if (combined) return combined;
   for (const control of controls) {
     if (isGroupSwitcherControl(control)) return control;
   }

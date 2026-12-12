@@ -1,5 +1,6 @@
 import {
   UNWEIGHTED_CHOICE,
+  buildCombinedGroupControl,
   controlsFromSelection,
   emptyPickerSelection,
   exploreConfigFromSelection,
@@ -240,5 +241,52 @@ describe('pickedCountLabel', () => {
         })
       )
     ).toBe('3 filters on the link.');
+  });
+});
+
+describe('combined Groups control (TEN-152 C2)', () => {
+  it('builds market × role style options with labels and AND clauses', () => {
+    const control = buildCombinedGroupControl(options, ['col_a', 'col_b']);
+    expect(control).not.toBeNull();
+    expect(control?.label).toBe('Groups');
+    const labels = Object.values((control?.value_labels as Record<string, string>) || {});
+    expect(labels.some(label => label.includes('Kiosk') && label.includes('Band'))).toBe(true);
+    const filters = control?.option_filters as Record<string, { column: string }[]>;
+    const first = Object.values(filters || {})[0];
+    expect(first?.map(clause => clause.column).sort()).toEqual(['col_a', 'col_b']);
+  });
+
+  it('controlsFromSelection emits one Groups control instead of separate chips', () => {
+    const controls = controlsFromSelection(
+      options,
+      pick({
+        filters: {
+          col_a: { column: 'col_a', type: 'dropdown' },
+          col_b: { column: 'col_b', type: 'listbox' },
+        },
+        groupColumns: ['col_a', 'col_b'],
+      })
+    );
+    expect(controls).toHaveLength(1);
+    expect(controls[0]).toMatchObject({ type: 'dropdown', label: 'Groups' });
+    expect(controls[0].option_filters).toBeTruthy();
+  });
+
+  it('selectionFromControls restores groupColumns from option_filters', () => {
+    const selection = selectionFromControls([
+      {
+        type: 'dropdown',
+        label: 'Groups',
+        values: ['1|0'],
+        value_labels: { '1|0': 'Kiosk Band 0' },
+        option_filters: {
+          '1|0': [
+            { column: 'col_a', op: 'equals', value: '1' },
+            { column: 'col_b', op: 'equals', value: '0' },
+          ],
+        },
+      },
+    ]);
+    expect(selection.groupColumns.sort()).toEqual(['col_a', 'col_b']);
   });
 });

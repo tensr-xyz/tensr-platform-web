@@ -60,6 +60,11 @@ export type PickerSelection = {
    * Alternatives are every other offered filter column.
    */
   variableSwapColumn: string;
+  /**
+   * Columns combined into one left-rail Groups list (market × role).
+   * Empty = each filter stays its own control.
+   */
+  groupColumns: string[];
 };
 
 /** Value stored on the share for "no weighting". The API labels it Unweighted. */
@@ -114,6 +119,65 @@ export function emptyPickerSelection(): PickerSelection {
     exploreMode: false,
     exploreHiddenColumns: [],
     variableSwapColumn: '',
+    groupColumns: [],
+  };
+}
+
+const MAX_GROUP_COMBINATIONS = 80;
+
+/** Cross-product Groups control from two or more picked filters (labels, never codes). */
+export function buildCombinedGroupControl(
+  options: PickerOptions,
+  groupColumns: string[]
+): Record<string, unknown> | null {
+  const parts = groupColumns
+    .map(column => options.filters.find(filter => filter.column === column))
+    .filter((filter): filter is PickerFilter => Boolean(filter && filter.type !== 'date'));
+  if (parts.length < 2) return null;
+  const valueLists = parts.map(part => part.options.map(option => option.value).filter(Boolean));
+  if (valueLists.some(list => !list.length)) return null;
+  let combos: string[][] = [[]];
+  for (const values of valueLists) {
+    const next: string[][] = [];
+    for (const prefix of combos) {
+      for (const value of values) next.push([...prefix, value]);
+    }
+    combos = next;
+    if (combos.length > MAX_GROUP_COMBINATIONS) {
+      combos = combos.slice(0, MAX_GROUP_COMBINATIONS);
+      break;
+    }
+  }
+  const values: string[] = [];
+  const value_labels: Record<string, string> = {};
+  const option_filters: Record<string, { column: string; op: string; value: string }[]> = {};
+  for (const combo of combos) {
+    if (combo.length !== parts.length) continue;
+    const code = combo.join('|');
+    const label = combo
+      .map((value, index) => {
+        const match = parts[index]?.options.find(option => option.value === value);
+        return match?.label || value;
+      })
+      .join(' ')
+      .trim();
+    if (!label) continue;
+    values.push(code);
+    value_labels[code] = label;
+    option_filters[code] = combo.map((value, index) => ({
+      column: parts[index]!.column,
+      op: 'equals',
+      value,
+    }));
+  }
+  if (!values.length) return null;
+  return {
+    id: 'groups',
+    type: 'dropdown',
+    label: 'Groups',
+    values,
+    value_labels,
+    option_filters,
   };
 }
 
@@ -130,6 +194,7 @@ export function selectionFromControls(
       .filter(Boolean);
   }
   if (!Array.isArray(controls)) return selection;
+  const groupColumns: string[] = [];
   for (const row of controls) {
     if (!row || typeof row !== 'object') continue;
     const item = row as Record<string, unknown>;
@@ -140,6 +205,19 @@ export function selectionFromControls(
     }
     if (type === 'variable' || type === 'variable_swap') {
       selection.variableSwapColumn = text(item.column);
+      continue;
+    }
+    const optionFilters = item.option_filters || item.optionFilters;
+    if (optionFilters && typeof optionFilters === 'object' && !Array.isArray(optionFilters)) {
+      const first = Object.values(optionFilters as Record<string, unknown>).find(
+        clauses => Array.isArray(clauses) && clauses.length
+      ) as { column?: string }[] | undefined;
+      if (Array.isArray(first)) {
+        for (const clause of first) {
+          const column = text(clause?.column);
+          if (column && !groupColumns.includes(column)) groupColumns.push(column);
+        }
+      }
       continue;
     }
     const column = text(item.column);
@@ -153,6 +231,14 @@ export function selectionFromControls(
         type: choiceStyleOf(type),
         hideFromViewers,
       };
+    }
+  }
+  if (groupColumns.length >= 2) {
+    selection.groupColumns = groupColumns;
+    for (const column of groupColumns) {
+      if (!selection.filters[column]) {
+        selection.filters[column] = { column, type: 'dropdown' };
+      }
     }
   }
   return selection;
@@ -198,9 +284,26 @@ export function controlsFromSelection(
     if (key) saved.set(key, item);
   }
   const out: Array<Record<string, unknown>> = [];
+  const groupSet = new Set(selection.groupColumns.map(text).filter(Boolean));
+  const combined =
+    groupSet.size >= 2
+      ? buildCombinedGroupControl(
+          options,
+          selection.groupColumns.filter(column => Boolean(selection.filters[column]))
+        )
+      : null;
+  if (combined) {
+    const before = saved.get('groups') || saved.get('__groups__');
+    out.push({
+      ...(before && text(before.id) ? { id: text(before.id) } : { id: 'groups' }),
+      ...combined,
+    });
+  }
   for (const filter of options.filters) {
     const pick = selection.filters[filter.column];
     if (!pick) continue;
+    // Combined into the Groups rail — do not also offer as a separate chip.
+    if (combined && groupSet.has(filter.column)) continue;
     const before = saved.get(filter.column);
     const type = filter.type === 'date' ? 'date' : choiceStyleOf(pick.type);
     const control: Record<string, unknown> = {
