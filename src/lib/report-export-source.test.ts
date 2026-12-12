@@ -1,5 +1,6 @@
 import {
   currentExportDatasetId,
+  inUseExportCandidates,
   pickReportDocumentDataset,
   reportExportCandidates,
   reportFileRequest,
@@ -28,6 +29,9 @@ describe('pickReportDocumentDataset', () => {
   it('uses the active file when it holds the Report', async () => {
     const read = jest.fn(async (id: string) => (id === 'a' ? withPages(4) : withPages(9)));
     expect(await pickReportDocumentDataset(['a', 'b'], read)).toBe('a');
+    // Stops after the in-use hit — never fans out the rest (TEN-158 C6).
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledWith('a');
   });
 
   it('falls through to the file that holds the pages (cleaned copy, earlier wave)', async () => {
@@ -36,9 +40,13 @@ describe('pickReportDocumentDataset', () => {
       [{ a: { has_document: false, document: null }, b: withPages(0), c: withPages(2) }, 'c'],
       [{ a: withPages(0), b: withPages(0), c: withPages(0), d: withPages(1) }, 'd'],
     ] as const) {
-      const read = async (id: string) =>
-        (pages as Record<string, ReturnType<typeof withPages> | null>)[id] ?? null;
+      const read = jest.fn(
+        async (id: string) =>
+          (pages as Record<string, ReturnType<typeof withPages> | null>)[id] ?? null
+      );
       expect(await pickReportDocumentDataset(Object.keys(pages), read)).toBe(want);
+      const wantIndex = Object.keys(pages).indexOf(want);
+      expect(read).toHaveBeenCalledTimes(wantIndex + 1);
     }
   });
 
@@ -50,6 +58,34 @@ describe('pickReportDocumentDataset', () => {
     expect(await pickReportDocumentDataset(['a', 'b'], read)).toBe('b');
     expect(await pickReportDocumentDataset(['a', 'c'], read)).toBe('');
     expect(await pickReportDocumentDataset([], read)).toBe('');
+  });
+
+  it.each([
+    [['in-use', ...Array.from({ length: 30 }, (_, i) => `v${i}`)], 'in-use', 1],
+    [['empty', 'second', ...Array.from({ length: 28 }, (_, i) => `old-${i}`)], 'second', 2],
+    [Array.from({ length: 31 }, (_, i) => `wave-${i}`), 'wave-0', 1],
+  ] as const)(
+    'never fans out report reads across %j working versions (stops at %s after %s reads)',
+    async (candidates, want, reads) => {
+      const read = jest.fn(async (id: string) => {
+        if (id === 'empty') return { has_document: false, document: null };
+        return withPages(3);
+      });
+      expect(await pickReportDocumentDataset([...candidates], read)).toBe(want);
+      expect(read).toHaveBeenCalledTimes(reads);
+    }
+  );
+});
+
+describe('inUseExportCandidates (TEN-158 C6)', () => {
+  it.each([
+    ['ds-live', ['ds-live']],
+    ['  ds-wave-3  ', ['ds-wave-3']],
+    ['', []],
+    [null, []],
+    [undefined, []],
+  ] as const)('keeps only the in-use file %j → %j', (inUse, want) => {
+    expect(inUseExportCandidates(inUse)).toEqual(want);
   });
 });
 

@@ -1,5 +1,6 @@
 /**
- * Steps for getting a file out of a survey tool Tensr cannot pull from directly (Paper TEN-159).
+ * Steps for getting a file out of a survey tool Tensr cannot pull from directly.
+ * Decided-out platforms stay off this list so Import does not offer them (TEN-158 C6).
  * Customer wording only: no ids or codes. Menu names differ by plan, so every guide says so.
  */
 export type ExportGuide = {
@@ -10,39 +11,8 @@ export type ExportGuide = {
   steps: string[];
 };
 
-const KEEP_LABELS =
-  'Choose SPSS (.sav) if it is offered, so question and answer labels come with the data. Excel or CSV also work.';
-const ADD_FILE = 'Add the downloaded file with Drop a file or browse.';
-
-export const EXPORT_GUIDES: ExportGuide[] = [
-  {
-    id: 'questionpro',
-    label: 'QuestionPro',
-    best: 'SPSS (.sav)',
-    steps: ['Open the survey and go to Analytics, then Download.', KEEP_LABELS, ADD_FILE],
-  },
-  {
-    id: 'google_forms',
-    label: 'Google Forms',
-    best: 'CSV or Excel',
-    steps: [
-      'Open the form and go to Responses.',
-      'Use the three dots and choose Download responses (.csv), or link the form to Google Sheets and download that sheet as Excel (.xlsx).',
-      'Each column is headed by the question text. Google Forms does not keep answer codes, so answers come across as the text people picked.',
-      ADD_FILE,
-    ],
-  },
-  {
-    id: 'alida',
-    label: 'Alida Sparq',
-    best: 'SPSS (.sav)',
-    steps: [
-      'Open the project in Sparq and go to its results or data area.',
-      `Choose Export. ${KEEP_LABELS}`,
-      ADD_FILE,
-    ],
-  },
-];
+/** Empty until a platform is approved for export-guide steps. */
+export const EXPORT_GUIDES: ExportGuide[] = [];
 
 const BY_ID = new Map(EXPORT_GUIDES.map(guide => [guide.id, guide]));
 
