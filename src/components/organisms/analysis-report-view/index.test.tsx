@@ -45,6 +45,131 @@ describe('AnalysisReportView follows the academic style on the Open page (TEN-25
       expect(body).not.toMatch(/p-value:\s*0\.086/i);
     }
   });
+
+  it.each([
+    [
+      'levene pass → equal row',
+      {
+        test: 'independent_samples_t',
+        t_statistic: 1.721,
+        p_value: 0.086,
+        degrees_of_freedom: 599.9,
+        cohens_d: 0.128,
+        levene_test: { statistic: 0.014, p_value: 0.907 },
+        ttest_equal_variances: { t_statistic: 1.754, p_value: 0.08, degrees_of_freedom: 798 },
+        ttest_unequal_variances: { t_statistic: 1.721, p_value: 0.086, degrees_of_freedom: 599.9 },
+      },
+      /t\(798\).*p = \.080/s,
+      /599\.9|Welch t test|p = \.086/,
+    ],
+    [
+      'levene fail → Welch row',
+      {
+        test: 'independent_samples_t',
+        t_statistic: 2.1,
+        p_value: 0.041,
+        degrees_of_freedom: 88.4,
+        cohens_d: 0.4,
+        levene_test: { statistic: 9.2, p_value: 0.002 },
+        ttest_equal_variances: { t_statistic: 1.9, p_value: 0.06, degrees_of_freedom: 120 },
+        ttest_unequal_variances: { t_statistic: 2.1, p_value: 0.041, degrees_of_freedom: 88.4 },
+      },
+      /t\(88\.4\).*p = \.041/s,
+      /t\(120\)/,
+    ],
+    [
+      'saved flag only',
+      {
+        test: 'independent_samples_t',
+        equal_variances_assumed: true,
+        t_statistic: 0.9,
+        p_value: 0.37,
+        degrees_of_freedom: 40.2,
+        cohens_d: 0.05,
+        levene_test: { statistic: 0.2, p_value: 0.66 },
+        ttest_equal_variances: { t_statistic: 1.2, p_value: 0.22, degrees_of_freedom: 98 },
+        ttest_unequal_variances: { t_statistic: 0.9, p_value: 0.37, degrees_of_freedom: 40.2 },
+      },
+      /t\(98\).*p = \.220/s,
+      /40\.2|Welch/,
+    ],
+  ] as const)(
+    'Open page lead matches the Independent Samples row (%s)',
+    (_name, raw, expectLead, forbid) => {
+      render(
+        <AnalysisReportView
+          outputStyle="apa7"
+          rawResult={raw}
+          report={sampleReport({
+            meta: {
+              analysis_key: 'ttest_independent',
+              title: 'Independent-Samples T Test',
+              subtitle: 'Score by Group',
+              generated_at: '2026-01-01T00:00:00.000Z',
+              rows_dataset: 100,
+            },
+            summary: `A Welch t test showed that score differed by group, t(${raw.degrees_of_freedom}) = ${raw.t_statistic}, p = ${raw.p_value}, d = ${raw.cohens_d}.`,
+            answer: `A Welch t test showed that score differed by group, t(${raw.degrees_of_freedom}) = ${raw.t_statistic}, p = ${raw.p_value}, d = ${raw.cohens_d}.`,
+            answer_from_result: true,
+            metrics: [
+              { label: 't statistic (Welch)', value: String(raw.t_statistic) },
+              { label: 'p-value (Welch)', value: String(raw.p_value) },
+              { label: 'df (Welch)', value: String(raw.degrees_of_freedom) },
+            ],
+            tables: [
+              {
+                id: 'levene_test',
+                title: "Levene's Test for Equality of Variances",
+                columns: ['', 'F', 'Sig.'],
+                rows: [['Equal variances', String(raw.levene_test.statistic), '.907']],
+              },
+              {
+                id: 'bare_test',
+                title: 'Test',
+                columns: ['statistic', 'p value'],
+                rows: [[String(raw.levene_test.statistic), '.907']],
+              },
+              {
+                id: 'independent_samples_test',
+                title: 'Independent Samples Test',
+                columns: ['', 't', 'df', 'Sig. (2-tailed)'],
+                rows: [
+                  [
+                    'Equal variances assumed',
+                    String(raw.ttest_equal_variances.t_statistic),
+                    String(raw.ttest_equal_variances.degrees_of_freedom),
+                    '.080',
+                  ],
+                ],
+              },
+            ],
+            write_up: {
+              kind: 'comparison',
+              test: 'Welch t test',
+              outcome: 'score',
+              grouping: 'group',
+              statistic: {
+                symbol: 't',
+                value: raw.t_statistic,
+                df: [raw.degrees_of_freedom],
+                p: raw.p_value,
+                effects: [['d', raw.cohens_d]],
+                n: null,
+              },
+              groups: [],
+              weighted: false,
+            },
+          } as Partial<AnalysisReport>)}
+        />
+      );
+      const body = document.body.textContent || '';
+      expect(body).toMatch(expectLead);
+      expect(body).not.toMatch(forbid);
+      // One Levene block; the bare "Test" / statistic / p duplicate is gone.
+      expect(body).toMatch(/Levene's Test for Equality of Variances/);
+      expect(body).not.toMatch(/TestCopystatisticp value/);
+    }
+  );
 });
 
 describe('AnalysisReportView provenance banner', () => {

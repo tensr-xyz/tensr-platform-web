@@ -23,7 +23,7 @@ import {
   projectIdFromLocation,
   resolvedDecimalPlaces,
 } from '@/lib/output-preferences';
-import { presentStoredReport } from '@/lib/stored-report-display';
+import { presentOpenReport } from '@/lib/stored-report-display';
 import { reportApproachCopy } from '@/lib/report-approach-copy';
 import { ApproachText } from './approach-text';
 import {
@@ -570,7 +570,17 @@ export function AnalysisReportView({
     window.addEventListener(OUTPUT_PREFERENCES_EVENT, apply);
     return () => window.removeEventListener(OUTPUT_PREFERENCES_EVENT, apply);
   }, [report, styleId]);
-  const shown = React.useMemo(() => presentStoredReport(report, places), [report, places]);
+  const shown = React.useMemo(
+    () =>
+      presentOpenReport(report, {
+        decimalPlaces: places,
+        outputStyle: styleId,
+        rawResult: rawResult ?? null,
+      }),
+    [report, places, styleId, rawResult]
+  );
+  // presentOpenReport already rebuilds independent-t leads in the project style;
+  // restyleProseP still covers other analyses whose summary only needs p reprinting.
   const styledSummary = shown.summary ? restyleProseP(shown.summary, styleId) : shown.summary;
   const styledAnswer = shown.answer ? restyleProseP(shown.answer, styleId) : shown.answer;
   const styledMetrics = (shown.metrics || []).map(metric => {

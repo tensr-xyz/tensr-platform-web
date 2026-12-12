@@ -26,10 +26,16 @@ import { useOutputStyle } from '@/hooks/use-output-style';
 import {
   OUTPUT_STYLES,
   OUTPUT_STYLE_ORDER,
+  parseWriteUp,
   resolveOutputStyleId,
   restyleProseP,
   type OutputStyleId,
 } from '@/lib/output-styles';
+import {
+  dedupeLeveneTables,
+  reportedIndependentTtestLead,
+  unwrapTtestRecord,
+} from '@/lib/independent-ttest';
 import {
   decimalPlaceOptions,
   loadResultDecimals,
@@ -138,26 +144,6 @@ export function OutputPage({
   findings: { id: string; label: string }[];
   onBack: () => void;
 }) {
-  const document = useMemo(() => {
-    const base = runDocument(run);
-    const view = resultViewFromToolResults([
-      {
-        procedure: run.op,
-        result: run.result,
-        report: run.report,
-        summary: (run.result as { summary?: unknown } | undefined)?.summary,
-      },
-    ]);
-    const tables = (base.tables.length ? base.tables : view.tables) as RunTable[];
-    const summary = base.summary || runSummaryLine(run) || view.baseDetail || '';
-    return {
-      ...base,
-      title: shortOutputTitle(base.title),
-      tables,
-      summary,
-    };
-  }, [run]);
-  const fullReport = useMemo(() => storedReport(run), [run]);
   const [comments, setComments] = useState<Comment[]>([]);
   const [draft, setDraft] = useState('');
   const [draftCaret, setDraftCaret] = useState(0);
@@ -172,6 +158,46 @@ export function OutputPage({
     const saved = loadResultDecimals(runId);
     return saved === undefined ? null : saved;
   });
+  const document = useMemo(() => {
+    const base = runDocument(run);
+    const view = resultViewFromToolResults([
+      {
+        procedure: run.op,
+        result: run.result,
+        report: run.report,
+        summary: (run.result as { summary?: unknown } | undefined)?.summary,
+      },
+    ]);
+    const tables = dedupeLeveneTables(
+      (base.tables.length ? base.tables : view.tables) as RunTable[]
+    );
+    const raw = unwrapTtestRecord(
+      run.result && typeof run.result === 'object' ? (run.result as Record<string, unknown>) : null
+    );
+    const report =
+      run.report && typeof run.report === 'object'
+        ? (run.report as { write_up?: unknown; metrics?: Array<{ label: string; value: string }> })
+        : {};
+    const rebuilt = raw
+      ? reportedIndependentTtestLead({
+          style,
+          decimals: resultDecimals,
+          writeUp: parseWriteUp(report.write_up) || view.writeUp,
+          metrics: report.metrics || base.metrics || view.metrics,
+          record: raw,
+        })
+      : '';
+    const summary = rebuilt || base.summary || runSummaryLine(run) || view.baseDetail || '';
+    return {
+      ...base,
+      title: shortOutputTitle(base.title),
+      tables,
+      summary,
+      metrics: view.metrics || base.metrics,
+      writeUp: view.writeUp || base.writeUp,
+    };
+  }, [run, style, resultDecimals]);
+  const fullReport = useMemo(() => storedReport(run), [run]);
   const [rerunNote, setRerunNote] = useState('');
   const [panel, setPanel] = useState<'info' | 'comments' | 'provenance'>('info');
   const [cellAnchor, setCellAnchor] = useState('');
