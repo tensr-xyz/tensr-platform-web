@@ -7,7 +7,12 @@ import {
 import { applyBannerErrorBars, applyBannerTrendLine } from './chart-banner-overlays';
 import { mapChartFromBannerSeries } from './chart-banner-map';
 import { distributionFromBannerSeries } from './chart-banner-distribution';
-import { meanSeriesLabel, meansAxisTitle, type BannerChartValueKind } from './chart-banner-means';
+import {
+  meanSeriesLabel,
+  meansAxisTitle,
+  meansSeriesFromExplodedContinuousBook,
+  type BannerChartValueKind,
+} from './chart-banner-means';
 import { pictographChartFromBannerSeries } from './chart-banner-pictograph';
 import { specialChartFromBannerSeries } from './chart-banner-special';
 import { tileChartFromBannerSeries } from './chart-banner-tiles';
@@ -691,6 +696,12 @@ export function chartSeriesFromBook(book: Record<string, unknown> | null): Banne
       })
       .filter(row => row.values.some(item => Number.isFinite(item.value)));
   }
+
+  // Legacy saved books that pinned every float as a category stay one-%-per-amount
+  // until retabulated. Collapse them to one mean series so Chart/Map never plot
+  // value frequencies or bases as Percent (TEN-146 C15).
+  const collapsed = meansSeriesFromExplodedContinuousBook(book);
+  if (collapsed.length) return collapsed;
 
   const rows = allRows.filter(
     row =>

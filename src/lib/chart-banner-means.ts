@@ -2,6 +2,9 @@
  * Means-table chart helpers (TEN-146 C15 / C13).
  * Numeric stubs expose Mean / SD rows; charts must plot the mean, never the
  * column base, and share kinds (pie / funnel / word cloud) stay off.
+ *
+ * Legacy books that exploded a continuous stub into one % row per amount are
+ * detected and collapsed to a single mean series (same path Bar and Map use).
  */
 
 import type { BannerChartSeries } from './flow-survey';
@@ -12,11 +15,148 @@ export type BannerChartSeriesWithKind = BannerChartSeries & {
   valueKind?: BannerChartValueKind;
 };
 
+/** Same cutoff as the tabulation continuous scale (Mean / SD, not one row per float). */
+export const CONTINUOUS_VALUE_ROW_MIN = 12;
+
+type BookRow = {
+  kind?: string;
+  label?: string;
+  column?: string;
+  cells?: {
+    banner_id?: string;
+    percent?: number | null;
+    unweighted_n?: number | null;
+    column_unweighted_n?: number | null;
+    mean?: number | null;
+  }[];
+};
+
+type BookColumn = { id?: string; label?: string };
+
 /** True when the book carries at least one mean summary row. */
 export function bookHasMeanRows(book: Record<string, unknown> | null | undefined): boolean {
   if (!book) return false;
   const rows = (book.rows as { kind?: string; label?: string }[]) || [];
   return rows.some(row => row?.kind === 'mean' && String(row.label || '').trim());
+}
+
+/** Parse a stub-value label that is really a number (optionally with currency / commas). */
+export function parseNumericRowLabel(label: string): number | null {
+  const raw = String(label || '').trim();
+  if (!raw) return null;
+  const cleaned = raw.replace(/^[£$€]\s*/, '').replace(/,/g, '');
+  if (!/^-?\d+(\.\d+)?$/.test(cleaned)) return null;
+  const value = Number(cleaned);
+  return Number.isFinite(value) ? value : null;
+}
+
+function chartableValueRows(rows: BookRow[]): BookRow[] {
+  return rows.filter(row => {
+    const kind = String(row?.kind || '').toLowerCase();
+    if (
+      kind === 'net' ||
+      kind === 'base' ||
+      kind === 'mean' ||
+      kind === 'sd' ||
+      kind === 'header'
+    ) {
+      return false;
+    }
+    return Boolean(String(row?.label || '').trim());
+  });
+}
+
+/**
+ * True when a cached / saved book turned a continuous stub into one percent row
+ * per distinct amount (no Mean/SD rows). Charts must not treat those as category %.
+ */
+export function bookHasExplodedContinuousValues(
+  book: Record<string, unknown> | null | undefined
+): boolean {
+  if (!book || bookHasMeanRows(book)) return false;
+  const rows = chartableValueRows((book.rows as BookRow[]) || []);
+  if (rows.length < CONTINUOUS_VALUE_ROW_MIN) return false;
+  const numeric = rows.filter(row => parseNumericRowLabel(String(row.label)) != null);
+  // Almost every row is a numeric amount — Likert text / short codes stay category tables.
+  return numeric.length >= CONTINUOUS_VALUE_ROW_MIN && numeric.length / rows.length >= 0.8;
+}
+
+function columnWeight(
+  cell:
+    | {
+        percent?: number | null;
+        unweighted_n?: number | null;
+        column_unweighted_n?: number | null;
+      }
+    | undefined
+): number {
+  if (!cell) return 0;
+  if (
+    typeof cell.unweighted_n === 'number' &&
+    Number.isFinite(cell.unweighted_n) &&
+    cell.unweighted_n > 0
+  ) {
+    return cell.unweighted_n;
+  }
+  if (typeof cell.percent === 'number' && Number.isFinite(cell.percent) && cell.percent > 0) {
+    return cell.percent;
+  }
+  return 0;
+}
+
+/**
+ * Collapse an exploded continuous value book to one mean series per banner column.
+ * Mean ≈ Σ(amount × n) / Σ(n) (falls back to percent weights when n is missing).
+ */
+export function meansSeriesFromExplodedContinuousBook(
+  book: Record<string, unknown> | null | undefined
+): BannerChartSeries[] {
+  if (!book || !bookHasExplodedContinuousValues(book)) return [];
+  const rows = chartableValueRows((book.rows as BookRow[]) || []);
+  const amountRows = rows
+    .map(row => ({ row, amount: parseNumericRowLabel(String(row.label)) }))
+    .filter((item): item is { row: BookRow; amount: number } => item.amount != null);
+
+  const columns = ((book.banner_columns as BookColumn[]) || []).filter(
+    column => column?.id && column.id !== 'total'
+  );
+  const hosts = columns.length
+    ? columns
+    : ((book.banner_columns as BookColumn[]) || []).filter(column => column?.id);
+  if (!hosts.length) return [];
+
+  const values = hosts.map(column => {
+    const id = String(column.id);
+    let weighted = 0;
+    let weight = 0;
+    let nTotal = 0;
+    for (const { row, amount } of amountRows) {
+      const cell = (row.cells || []).find(item => String(item.banner_id) === id);
+      const w = columnWeight(cell);
+      if (w <= 0) continue;
+      weighted += amount * w;
+      weight += w;
+      if (typeof cell?.unweighted_n === 'number' && Number.isFinite(cell.unweighted_n)) {
+        nTotal += cell.unweighted_n;
+      }
+    }
+    const mean = weight > 0 ? weighted / weight : 0;
+    return {
+      name: String(column.label || column.id || '').trim() || id,
+      value: mean,
+      ...(nTotal > 0 ? { n: nTotal } : {}),
+    };
+  });
+
+  return [
+    {
+      // Question label lives on the table title; collapsed series stay "Mean"
+      // so the axis never says Percent or "standard deviation".
+      label: 'Mean',
+      valueKind: 'mean' as const,
+      values,
+    },
+  ].filter(series => series.values.some(item => Number.isFinite(item.value)));
 }
 
 /** True when chart series came from mean cells (not column %). */
