@@ -178,12 +178,14 @@ import {
 import '@/components/flow/responses-hide-reorder.css';
 import {
   RESPONSES_PREP_OPS,
+  RESPONSES_REORDER_MOVES,
   parseFilterAnswerLabels,
   responsesPrepOpBody,
   responsesPrepOpNote,
   responsesPrepOpPath,
 } from '@/lib/responses-prep-ops';
 import { DataChecksDialog } from '@/components/flow/data-checks-dialog';
+import { MissingDataDialog } from '@/components/flow/missing-data-dialog';
 import { NewVariableDialog } from '@/components/flow/new-variable-dialog';
 import { ReportEditor } from '@/components/flow/report-editor';
 import { AnalysisHistoryScreen } from '@/components/flow/analysis-history-screen';
@@ -4471,6 +4473,7 @@ function ResponsesScreen({
     label: string;
   } | null>(null);
   const [dataChecksOpen, setDataChecksOpen] = useState(false);
+  const [missingDataOpen, setMissingDataOpen] = useState(false);
   const [newVariableOpen, setNewVariableOpen] = useState(false);
   const [columnCounts, setColumnCounts] = useState<Record<string, FileWideColumnPage>>({});
   const fileWideLoadedKeys = useRef(new Set<string>());
@@ -5242,6 +5245,16 @@ function ResponsesScreen({
               <Button
                 className={surveyCell ? 'flow-btn hidden' : 'flow-btn'}
                 type="button"
+                data-testid="responses-missing-data"
+                data-active={missingDataOpen || undefined}
+                disabled={!datasetId}
+                onClick={() => setMissingDataOpen(true)}
+              >
+                Missing data
+              </Button>
+              <Button
+                className={surveyCell ? 'flow-btn hidden' : 'flow-btn'}
+                type="button"
                 data-active={newVariableOpen || undefined}
                 disabled={!datasetId}
                 onClick={() => setNewVariableOpen(true)}
@@ -5826,6 +5839,18 @@ function ResponsesScreen({
                         if (!datasetId) return;
                         const field = colMenu.field;
                         let answers: string[] | undefined;
+                        let by: string | undefined;
+                        if (op.promptByQuestion) {
+                          by =
+                            window.prompt(
+                              'Question to filter by (use the question label or column name)'
+                            ) || '';
+                          if (!String(by).trim()) {
+                            setColMenu(null);
+                            setSheetNote('Say which question to filter by.');
+                            return;
+                          }
+                        }
                         if (op.promptAnswers) {
                           const typed =
                             window.prompt(
@@ -5838,7 +5863,7 @@ function ResponsesScreen({
                             return;
                           }
                         }
-                        const body = responsesPrepOpBody(op, field, answers);
+                        const body = responsesPrepOpBody(op, field, answers, by);
                         if (!body) {
                           setColMenu(null);
                           return;
@@ -5861,6 +5886,40 @@ function ResponsesScreen({
                       }}
                     >
                       {op.label}
+                    </Button>
+                  ))}
+                  {RESPONSES_REORDER_MOVES.map(item => (
+                    <Button
+                      key={item.id}
+                      type="button"
+                      data-testid={`column-menu-reorder-${item.id}`}
+                      onClick={() => {
+                        if (!datasetId) return;
+                        const previousId = datasetId;
+                        setColMenu(null);
+                        void flowJson<{ dataset_id?: string; summary?: string }>(
+                          `/datasets/${previousId}/reorder-variables-prep`,
+                          {
+                            method: 'POST',
+                            body: JSON.stringify({ move: item.move }),
+                          }
+                        )
+                          .then(saved => {
+                            const next = String(saved.dataset_id || '');
+                            adoptVersion(
+                              previousId,
+                              next,
+                              saved.summary || `${item.label} — saved as a new version.`
+                            );
+                          })
+                          .catch(err =>
+                            setSheetNote(
+                              err instanceof Error ? err.message : 'That change was not saved.'
+                            )
+                          );
+                      }}
+                    >
+                      {item.label}
                     </Button>
                   ))}
                   <Button
@@ -6446,6 +6505,20 @@ function ResponsesScreen({
           if (shown >= 0) setSelectedCol(shown);
           setSide('variable');
           setSheetNote(card.detail || card.title);
+        }}
+      />
+      <MissingDataDialog
+        datasetId={datasetId || undefined}
+        open={missingDataOpen}
+        onOpenChange={setMissingDataOpen}
+        onSaved={saved => {
+          const next = String(saved.dataset_id || '');
+          const parent = String(saved.parent_dataset_id || datasetId || '');
+          adoptVersion(
+            parent,
+            next,
+            saved.summary || 'Complete-cases filter saved as a new version.'
+          );
         }}
       />
       {weightOpen ? (
