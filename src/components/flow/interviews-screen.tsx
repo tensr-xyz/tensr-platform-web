@@ -1330,7 +1330,11 @@ export function InterviewsScreen({
       mainView === 'check-sample' ||
       mainView === 'participant-quality' ? null : mainView === 'history' ? (
         <SidePanel id="interviews-frame" defaultWidth={320} className="interviews-side">
-          <FrameVersionsPanel projectId={projectId} refreshKey={frameTick} />
+          <FrameVersionsPanel
+            projectId={projectId}
+            refreshKey={frameTick}
+            onLocked={() => setFrameTick(value => value + 1)}
+          />
         </SidePanel>
       ) : (
         <SidePanel id="interviews" defaultWidth={320} className="interviews-side">

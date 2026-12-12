@@ -71,6 +71,7 @@ export function CodeframeRefinePanel({
 }) {
   const [tree, setTree] = useState<RefineTheme[]>([]);
   const [sourceColumn, setSourceColumn] = useState('');
+  const [emptyHint, setEmptyHint] = useState('');
   const [selected, setSelected] = useState<{ theme: string; codeId: string } | null>(null);
   const [instruction, setInstruction] = useState('');
   const [busy, setBusy] = useState(false);
@@ -87,10 +88,18 @@ export function CodeframeRefinePanel({
   const [changedIds, setChangedIds] = useState<Set<string>>(new Set());
   const [counts, setCounts] = useState<Record<string, number>>({});
 
-  const applyTree = useCallback((body: FrameTreeResponse) => {
+  const applyTree = useCallback((body: FrameTreeResponse & { empty?: boolean; hint?: string }) => {
     const next = Array.isArray(body.tree) ? body.tree : [];
     setTree(next);
     setSourceColumn(String(body.source_text_column || ''));
+    setEmptyHint(
+      body.empty
+        ? String(
+            body.hint ||
+              'No saved codeframe yet. Type an instruction listing the codes and press Enter.'
+          )
+        : ''
+    );
     const iter = body.iteration || null;
     setIteration(iter);
     setIterationCount(Number(body.iteration_count || 0));
@@ -115,12 +124,13 @@ export function CodeframeRefinePanel({
       return;
     }
     setError('');
-    void flowJson<FrameTreeResponse>(
+    void flowJson<FrameTreeResponse & { empty?: boolean; hint?: string }>(
       `/datasets/${datasetId}/open-end/frame-tree?code_column=${encodeURIComponent(codeColumn)}`
     )
       .then(applyTree)
       .catch(err => {
         setTree([]);
+        setEmptyHint('');
         setError(err instanceof Error ? err.message : 'The code frame did not load.');
       });
   }, [datasetId, codeColumn, applyTree]);
@@ -144,14 +154,19 @@ export function CodeframeRefinePanel({
     setBusy(true);
     setError('');
     try {
-      const result = await flowJson<FrameTreeResponse>(
+      const result = await flowJson<FrameTreeResponse & { empty?: boolean; hint?: string }>(
         `/datasets/${datasetId}/open-end/frame-refine`,
         {
           method: 'POST',
-          body: JSON.stringify({ code_column: codeColumn, ...body }),
+          body: JSON.stringify({
+            code_column: codeColumn,
+            ...(sourceColumn ? { source_text_column: sourceColumn } : {}),
+            ...body,
+          }),
         }
       );
       applyTree(result);
+      if (body.action === 'refine') setInstruction('');
       if (body.action === 'expand' && typeof body.theme_id === 'string') {
         const theme = (result.tree || []).find(item => item.label === body.theme_id);
         const last = theme?.codes?.[theme.codes.length - 1];
@@ -226,17 +241,25 @@ export function CodeframeRefinePanel({
               <Textarea
                 className="codeframe-refine-instruction"
                 aria-label="Refine the whole code frame"
-                placeholder="Tell Tensr how to change the frame… e.g. split price into “too expensive” and “not worth it”"
+                placeholder={
+                  tree.length
+                    ? 'Tell Tensr how to change the frame… e.g. split price into “too expensive” and “not worth it”'
+                    : 'Draft the first frame… e.g. Atmosphere / seating; Speed / queue; Taste / consistency'
+                }
                 value={instruction}
                 onChange={event => setInstruction(event.target.value)}
                 onKeyDown={event => {
                   if (event.key === 'Enter' && !event.shiftKey && instruction.trim()) {
                     event.preventDefault();
                     void runAction({ action: 'refine', instruction: instruction.trim() });
-                    setInstruction('');
                   }
                 }}
               />
+              {emptyHint && !tree.length ? (
+                <p className="codeframe-refine-muted" data-testid="codeframe-empty-hint">
+                  {emptyHint}
+                </p>
+              ) : null}
               {tree.map(theme => (
                 <div key={theme.id || theme.label}>
                   <div className="codeframe-refine-theme">
