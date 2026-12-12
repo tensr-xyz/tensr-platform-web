@@ -283,6 +283,7 @@ import {
 import { AnalysisSetupHost } from '@/components/templates/analysis/analysis-setup-provider';
 import {
   getAnalysisOpForMenuName,
+  getDialogInitialBody,
   isDialogMenuItem,
 } from '@/configs/analysis-config/menu-registry';
 import {
@@ -2572,7 +2573,7 @@ function paletteMark(name: string): string {
 function openAnalysisByName(name: string) {
   const store = useAnalysisSetupStore.getState();
   if (isDialogMenuItem(name)) {
-    store.openDialog(name);
+    store.openDialog(name, getDialogInitialBody(name));
     return;
   }
   const op = getAnalysisOpForMenuName(name);
@@ -2707,7 +2708,7 @@ function Palette({
     }
     const store = useAnalysisSetupStore.getState();
     if (isDialogMenuItem(item.name)) {
-      store.openDialog(item.name);
+      store.openDialog(item.name, getDialogInitialBody(item.name));
       return;
     }
     const op = getAnalysisOpForMenuName(item.name);

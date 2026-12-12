@@ -153,6 +153,13 @@ export const PRODUCTION_MENU_ITEMS: MenuItems = {
         'Full survey analysis',
         'TURF',
         'Driver Analysis',
+        // Dedicated ⌘K entries (TEN-166 C6/C9/C10): same Driver Analysis dialog, method preset.
+        'Shapley Drivers',
+        'PLS Drivers',
+        'Ridge Drivers',
+        'Random Forest Drivers',
+        'Jaccard Drivers',
+        'Hierarchical Bayes Drivers',
         'Correspondence Analysis',
         'Van Westendorp',
         'Gabor-Granger',

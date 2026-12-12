@@ -27,8 +27,10 @@ describe('TEN-166 C9–C10 driver methods and stacked brands UI', () => {
     expect(src).toContain("kind: 'json'");
   });
 
-  it('Driver Analysis remains on the Analyses menu', () => {
+  it('Driver Analysis and dedicated Jaccard/HB entries remain on the Analyses menu', () => {
     const names = getAllAnalysisItems().map(item => item.name);
     expect(names).toContain('Driver Analysis');
+    expect(names).toContain('Jaccard Drivers');
+    expect(names).toContain('Hierarchical Bayes Drivers');
   });
 });

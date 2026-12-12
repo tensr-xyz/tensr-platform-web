@@ -1,6 +1,7 @@
 'use client';
 
-import { ReactNode, useState } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
+import { useAnalysisSetupStore } from '@/stores/analysis-setup-store';
 import {
   Dialog,
   DialogContent,
@@ -477,7 +478,17 @@ function TechniqueColumnDialog({
   children: ReactNode;
 }) {
   const { datasetId, columns, options, loadingColumns } = useWorkspaceColumns();
+  const setupInitialBody = useAnalysisSetupStore(s => s.setupInitialBody);
   const [values, setValues] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (!setupInitialBody) return;
+    const seeded: Record<string, string> = {};
+    for (const [key, raw] of Object.entries(setupInitialBody)) {
+      if (raw == null || raw === '') continue;
+      seeded[key] = typeof raw === 'string' ? raw : String(raw);
+    }
+    if (Object.keys(seeded).length) setValues(prev => ({ ...seeded, ...prev }));
+  }, [setupInitialBody]);
   return (
     <AgencyDialog
       title={title}
