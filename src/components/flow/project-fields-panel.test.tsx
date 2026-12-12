@@ -4,6 +4,7 @@ import {
   ProjectFieldsManagerDialog,
   ProjectFieldValueEditors,
 } from './project-fields-panel';
+import { resetProjectFieldsLoadCache } from './project-fields';
 
 jest.mock('@/lib/flow-api', () => ({
   flowJson: jest.fn(),
@@ -26,8 +27,16 @@ const defs = [
   },
 ];
 
+function projectFieldGets(flowJson: jest.Mock) {
+  return flowJson.mock.calls.filter(
+    call =>
+      call[0] === '/api/project-fields' && (!call[1] || !call[1].method || call[1].method === 'GET')
+  );
+}
+
 describe('Project fields UI (TEN-306 C25 / J1)', () => {
   beforeEach(() => {
+    resetProjectFieldsLoadCache();
     const { flowJson } = jest.requireMock('@/lib/flow-api') as { flowJson: jest.Mock };
     flowJson.mockReset();
     flowJson.mockImplementation((path: string, init?: { method?: string; body?: string }) => {
@@ -128,5 +137,38 @@ describe('Project fields UI (TEN-306 C25 / J1)', () => {
     expect(Number.parseInt(getComputedStyle(dialog).zIndex || '200', 10)).toBeGreaterThanOrEqual(
       200
     );
+  });
+
+  it.each([
+    { remounts: 5, label: 'five parent re-renders while open' },
+    { remounts: 12, label: 'twelve parent re-renders while open' },
+    { remounts: 15, label: 'fifteen parent re-renders while open (QA loop size)' },
+  ])('loads project fields once across $label (Fails if: refetch loop)', async ({ remounts }) => {
+    const { flowJson } = jest.requireMock('@/lib/flow-api') as { flowJson: jest.Mock };
+    const view = render(<ProjectFieldsManagerDialog open onOpenChange={() => undefined} />);
+    expect(await screen.findByRole('heading', { name: 'Project fields' })).toBeInTheDocument();
+    for (let i = 0; i < remounts; i += 1) {
+      view.rerender(<ProjectFieldsManagerDialog open onOpenChange={() => undefined} />);
+      fireEvent.change(screen.getByLabelText(/Field 1 options/i), {
+        target: { value: `Opt-${i}\nOpt-B` },
+      });
+    }
+    await waitFor(() => expect(projectFieldGets(flowJson).length).toBe(1));
+    expect(projectFieldGets(flowJson).length).toBe(1);
+  });
+
+  it('dedupes concurrent GETs from dialog + hook remounts via shared cache', async () => {
+    const { flowJson } = jest.requireMock('@/lib/flow-api') as { flowJson: jest.Mock };
+    const { useProjectFieldDefinitions } = await import('./project-fields-panel');
+    function HookHost() {
+      useProjectFieldDefinitions();
+      return <ProjectFieldsManagerDialog open onOpenChange={() => undefined} />;
+    }
+    const first = render(<HookHost />);
+    await screen.findByRole('heading', { name: 'Project fields' });
+    first.unmount();
+    render(<HookHost />);
+    await screen.findByRole('heading', { name: 'Project fields' });
+    expect(projectFieldGets(flowJson).length).toBe(1);
   });
 });
