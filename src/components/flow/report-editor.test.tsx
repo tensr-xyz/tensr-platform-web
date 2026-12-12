@@ -291,11 +291,134 @@ describe('previewGridForTableObject presentation rules', () => {
     expect(JSON.stringify(grid)).not.toMatch(/%1%|%2%/);
   });
 
+  it.each([
+    {
+      name: 'span average on two banners',
+      book: {
+        banner_columns: [
+          { id: 'total', label: 'Total', span: 'total' },
+          { id: 'n', label: 'North', span: 'Region' },
+          { id: 's', label: 'South', span: 'Region' },
+        ],
+        rows: [
+          {
+            id: 'yes',
+            label: 'Yes',
+            kind: 'category',
+            cells: [
+              { banner_id: 'total', percent: 50 },
+              { banner_id: 'n', percent: 40 },
+              { banner_id: 's', percent: 60 },
+            ],
+          },
+          {
+            id: 'no',
+            label: 'No',
+            kind: 'category',
+            cells: [
+              { banner_id: 'total', percent: 50 },
+              { banner_id: 'n', percent: 60 },
+              { banner_id: 's', percent: 40 },
+            ],
+          },
+        ],
+      },
+      rules: [{ id: 'avg', type: 'add_span_average' as const, enabled: true }],
+      expectHeader: ['', 'Total', 'North', 'South', 'Region · Average'],
+      expectRows: [
+        ['Yes', '50%', '40%', '60%', '50%'],
+        ['No', '50%', '60%', '40%', '50%'],
+      ],
+    },
+    {
+      name: 'effective base row shows plain numbers',
+      book: {
+        banner_columns: [
+          { id: 'total', label: 'Total' },
+          { id: 'east', label: 'East' },
+        ],
+        rows: [
+          {
+            id: 'aware',
+            label: 'Aware',
+            kind: 'category',
+            cells: [
+              { banner_id: 'total', percent: 40, unweighted_n: 200 },
+              { banner_id: 'east', percent: 55, unweighted_n: 90 },
+            ],
+          },
+        ],
+      },
+      rules: [
+        {
+          id: 'eb',
+          type: 'add_effective_base_row' as const,
+          enabled: true,
+          label: 'Effective base',
+        },
+      ],
+      expectHeader: ['', 'Total', 'East'],
+      expectRows: [
+        ['Aware', '40%', '55%'],
+        ['Effective base', '200', '90'],
+      ],
+    },
+    {
+      name: 'row difference uses labels',
+      book: {
+        banner_columns: [
+          { id: 'total', label: 'Total' },
+          { id: 'n', label: 'North' },
+        ],
+        rows: [
+          {
+            id: 'yes',
+            label: 'Yes',
+            kind: 'category',
+            cells: [
+              { banner_id: 'total', percent: 60 },
+              { banner_id: 'n', percent: 70 },
+            ],
+          },
+          {
+            id: 'no',
+            label: 'No',
+            kind: 'category',
+            cells: [
+              { banner_id: 'total', percent: 40 },
+              { banner_id: 'n', percent: 30 },
+            ],
+          },
+        ],
+      },
+      rules: [{ id: 'rd', type: 'add_row_difference' as const, enabled: true }],
+      expectHeader: ['', 'Total', 'North'],
+      expectRows: [
+        ['Yes', '60%', '70%'],
+        ['No', '40%', '30%'],
+        ['Yes − No', '+20', '+40'],
+      ],
+    },
+  ])(
+    'applies Q019 rules on page preview for $name',
+    ({ book, rules, expectHeader, expectRows }) => {
+      const grid = previewGridForTableObject(book, {
+        tableStyle: DEFAULT_TABLE_STYLE,
+        tableRules: rules,
+        tableEdits: emptyEdits,
+      });
+      expect(grid[0]).toEqual(expectHeader);
+      expect(grid.slice(1)).toEqual(expectRows);
+    }
+  );
+
   it('formats rank and difference cells without percent signs', () => {
     expect(formatPreviewCell(1, 'rank')).toBe('1');
     expect(formatPreviewCell(2.4, 'rank')).toBe('2');
     expect(formatPreviewCell(12.5, 'difference')).toBe('+12.5');
     expect(formatPreviewCell(-3, 'difference')).toBe('-3');
+    expect(formatPreviewCell(150.4, 'base')).toBe('150.4');
+    expect(formatPreviewCell(200, 'base')).toBe('200');
     expect(formatPreviewCell(49.7, 'percent')).toBe('49.7%');
     expect(formatPreviewCell(null, 'rank')).toBe('—');
   });

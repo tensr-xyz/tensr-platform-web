@@ -88,6 +88,7 @@ import {
   insertShape,
   insertTable,
   insertTextBox,
+  normalizeTextBinding,
   bindCommentary,
   commentaryToRewrite,
   ensureAutoBaseLines,
@@ -124,6 +125,7 @@ import {
   reorderTableRows,
   refreshLiveText,
   reportDocumentForApi,
+  resolveBindingText,
   resolveTextHref,
   sourcesFromBooks,
   savePageAsTemplate,
@@ -159,6 +161,7 @@ import {
   type ReportDocument,
   type ReportFrame,
   type ReportObject,
+  type ReportPage,
   type ReportShapeType,
   type TextAlign,
   type TextBinding,
@@ -250,6 +253,13 @@ import '@/components/flow/report-editor-table-fit.css';
 import '@/components/flow/report-overlap-banner.css';
 import { pageHasSevereOverlap, tidyDocumentPage } from '@/lib/report-page-layout';
 import { pyramidSeriesFromBannerBook } from '@/lib/report-pyramid';
+import {
+  calcBindingPayload,
+  calcCellsFromBook,
+  calcFnLabel,
+  type CalcFn,
+} from '@/lib/report-calc-objects';
+import '@/components/flow/report-calc-objects.css';
 import {
   fitTableToFrame,
   footnoteWithoutBase,
@@ -2138,6 +2148,12 @@ export function ReportEditor({
     [page, selectedId]
   );
 
+  /** Latest page for inserts — never the render closure, so rapid Adds accumulate. */
+  const latestPage = useCallback((): ReportPage | null => {
+    const doc = documentRef.current;
+    return doc.pages.find(item => item.id === pageId) || doc.pages[0] || null;
+  }, [pageId]);
+
   const persist = useCallback(
     (next: ReportDocument) => {
       if (!datasetId) return;
@@ -2229,6 +2245,24 @@ export function ReportEditor({
       void invalidateReportDocument(queryClient, datasetId);
     }
   }, [labelsRevision, datasetId, queryClient]);
+
+  // Tables → Calculation grid → Add to report stashes the grid text; place it once the
+  // slides editor is ready (TEN-164 C6).
+  useEffect(() => {
+    if (phase !== 'ready') return;
+    try {
+      const raw =
+        typeof window !== 'undefined'
+          ? window.sessionStorage.getItem('tensr.calcGrid.placeOnReport')
+          : null;
+      if (!raw) return;
+      window.sessionStorage.removeItem('tensr.calcGrid.placeOnReport');
+      addCalcGridOnPage();
+    } catch {
+      /* ignore */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once when the editor becomes ready
+  }, [phase]);
 
   // Live text follows the tables it reads. A new filter, wave or edit refreshes those
   // tables (and pinned runs), and the numbers, base lines and flags here follow.
@@ -2773,6 +2807,89 @@ export function ReportEditor({
       setEditCells(false);
       setSelectedRowIds([]);
     }
+  };
+
+  const addCalculation = (fn: CalcFn) => {
+    const host = latestPage();
+    if (!host) return;
+    const table =
+      pageTables.find(obj => obj.id === selectedId) ||
+      pageTables[0] ||
+      reportTables[0]?.table ||
+      null;
+    const specId = String(table?.tableSpecId || '').trim();
+    const bookIndex = specId ? liveSpecIds.indexOf(specId) : -1;
+    const book =
+      bookIndex >= 0 && liveBooks[bookIndex]?.data && typeof liveBooks[bookIndex]?.data === 'object'
+        ? (liveBooks[bookIndex]!.data as Record<string, unknown>)
+        : null;
+    const need = fn === 'divide' || fn === 'subtract' ? 2 : 3;
+    const cells =
+      calcCellsFromBook(book, need).length > 0
+        ? calcCellsFromBook(book, need)
+        : [
+            { rowKey: 'Row 1', colKey: 'Total' },
+            { rowKey: 'Row 2', colKey: 'Total' },
+            { rowKey: 'Row 3', colKey: 'Total' },
+          ].slice(0, need);
+    const binding = normalizeTextBinding(
+      calcBindingPayload({
+        fn,
+        cells,
+        sourceObjectId: table?.id || null,
+        runId: table?.runId || null,
+        pinId: table?.pinId || null,
+        tableSpecId: table?.tableSpecId || null,
+      })
+    );
+    const value = binding ? resolveBindingText(binding, { source: book }) : '';
+    const before = new Set(host.objects.map((obj: { id: string }) => obj.id));
+    const next = insertTextBox(documentRef.current, host.id, {
+      text: value || `${calcFnLabel(fn)}: —`,
+      frame: nextFreeTextFrame(host),
+      textStyle: { fontSizePt: 18, bold: true, ...(STYLE_PRESETS[0]?.style || {}) },
+      binding,
+    });
+    const created = next.pages
+      .find(item => item.id === host.id)
+      ?.objects.find((obj: { id: string }) => !before.has(obj.id));
+    commit(next);
+    if (created) setSelectedId(created.id);
+  };
+
+  const addCalcGridOnPage = () => {
+    const host = latestPage();
+    if (!host) return;
+    let seed =
+      'Calculation grid\nType numbers or =formulas. Use Tables → Calculation grid… for Fill down / Fill right, then Add to report.';
+    try {
+      const raw =
+        typeof window !== 'undefined'
+          ? window.sessionStorage.getItem('tensr.calcGrid.placeOnReport')
+          : null;
+      if (raw) {
+        const parsed = JSON.parse(raw) as { text?: string };
+        if (parsed?.text) seed = String(parsed.text);
+        window.sessionStorage.removeItem('tensr.calcGrid.placeOnReport');
+      }
+    } catch {
+      /* keep the empty-grid seed */
+    }
+    const before = new Set(host.objects.map((obj: { id: string }) => obj.id));
+    const next = insertTextBox(documentRef.current, host.id, {
+      text: seed,
+      frame: nextFreeFrame(host, { w: 0.72, h: 0.36 }, { x: 0.14, y: 0.28 }),
+      textStyle: {
+        fontSizePt: 12,
+        fontFamily: 'JetBrains Mono',
+        ...(STYLE_PRESETS[0]?.style || {}),
+      },
+    });
+    const created = next.pages
+      .find(item => item.id === host.id)
+      ?.objects.find((obj: { id: string }) => !before.has(obj.id));
+    commit(next);
+    if (created) setSelectedId(created.id);
   };
 
   const addChart = (chartType: string | null = 'pyramid') => {
@@ -3788,6 +3905,30 @@ export function ReportEditor({
       case 'insert_arrow':
       case 'insert_callout':
         addShape(id.replace('insert_', '') as ReportShapeType);
+        return;
+      case 'insert_calc_sum':
+        addCalculation('sum');
+        return;
+      case 'insert_calc_average':
+        addCalculation('average');
+        return;
+      case 'insert_calc_count':
+        addCalculation('count');
+        return;
+      case 'insert_calc_max':
+        addCalculation('max');
+        return;
+      case 'insert_calc_min':
+        addCalculation('min');
+        return;
+      case 'insert_calc_divide':
+        addCalculation('divide');
+        return;
+      case 'insert_calc_any_of':
+        addCalculation('any_of');
+        return;
+      case 'insert_calc_grid':
+        addCalcGridOnPage();
         return;
       case 'zoom_in':
         setZoom(stepZoom(effectiveZoom, 1));

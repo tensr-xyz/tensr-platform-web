@@ -14,6 +14,7 @@ import {
   pickPrompt,
   pickedPosition,
   selectableLabels,
+  tablePickerLabel,
   ticked,
   togglePicked,
   toolReady,
@@ -21,7 +22,7 @@ import {
   toolTab,
 } from '@/lib/table-tools';
 
-export type ToolTable = { id: string; label: string };
+export type ToolTable = { id: string; label: string; number?: number | null };
 
 function saveText(filename: string, contents: string, type: string) {
   const url = URL.createObjectURL(new Blob([contents], { type }));
@@ -38,11 +39,14 @@ export function TableToolsDialog({
   tables,
   open,
   onOpenChange,
+  onSaved,
 }: {
   datasetId?: string;
   tables: ToolTable[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Fired after Save as new table so the Tables list can reload. */
+  onSaved?: (result: { specId: string; tableNumber?: number; title: string }) => void;
 }) {
   const [operation, setOperation] = useState<ToolOperation>('combine');
   const [picked, setPicked] = useState<string[]>([]);
@@ -54,6 +58,7 @@ export function TableToolsDialog({
   const [error, setError] = useState('');
   const [failedNotes, setFailedNotes] = useState<string[]>([]);
   const [copied, setCopied] = useState(false);
+  const [toast, setToast] = useState('');
   const runId = useRef(0);
 
   useEffect(() => {
@@ -85,7 +90,7 @@ export function TableToolsDialog({
 
   async function run(
     specIds: string[],
-    options: { rowLabels?: string[]; columnLabels?: string[] } = {},
+    options: { rowLabels?: string[]; columnLabels?: string[]; save?: boolean } = {},
     keepFull = false
   ) {
     if (!datasetId || !toolReady(operation, specIds.length)) return;
@@ -93,6 +98,7 @@ export function TableToolsDialog({
     setBusy(true);
     setError('');
     setFailedNotes([]);
+    setToast('');
     try {
       const result = await flowJson<ToolGrid>(`/datasets/${datasetId}/tables/tools`, {
         method: 'POST',
@@ -107,6 +113,20 @@ export function TableToolsDialog({
       }
       setGrid(result);
       if (!keepFull) setFullGrid(operation === 'select' ? result : null);
+      if (options.save && result.saved && result.spec_id) {
+        const n = Number(result.table_number);
+        const title = String(result.title || 'Saved table');
+        const note =
+          Number.isFinite(n) && n > 0
+            ? `Saved as T${Math.floor(n)} · ${title}`
+            : `Saved as ${title}`;
+        setToast(note);
+        onSaved?.({
+          specId: result.spec_id,
+          tableNumber: Number.isFinite(n) && n > 0 ? Math.floor(n) : undefined,
+          title,
+        });
+      }
     } catch (err) {
       if (mine !== runId.current) return;
       setGrid(null);
@@ -184,7 +204,7 @@ export function TableToolsDialog({
                       onCheckedChange={() => pick(table.id)}
                       aria-label={table.label}
                     />
-                    <span className="tools-dialog-pick-label">{table.label}</span>
+                    <span className="tools-dialog-pick-label">{tablePickerLabel(table)}</span>
                     <span className="tools-dialog-pick-n">{tab.single ? '' : position}</span>
                   </label>
                 </li>
@@ -256,6 +276,11 @@ export function TableToolsDialog({
               {note}
             </p>
           ))}
+          {toast ? (
+            <p className="tools-dialog-note" role="status">
+              {toast}
+            </p>
+          ) : null}
           {!grid && !error && !busy && prompt ? (
             <p className="tools-dialog-note">{prompt}</p>
           ) : null}
@@ -297,13 +322,35 @@ export function TableToolsDialog({
           {!tab.single ? (
             <Button
               type="button"
-              className="tidy-dialog-primary"
+              className="tidy-dialog-secondary"
               disabled={busy || !ready}
               onClick={() => void run(picked)}
             >
-              {busy ? 'Working…' : 'Build table'}
+              {busy && !grid ? 'Working…' : 'Preview'}
             </Button>
           ) : null}
+          <Button
+            type="button"
+            className="tidy-dialog-primary"
+            disabled={busy || !ready}
+            onClick={() =>
+              void run(
+                picked,
+                {
+                  save: true,
+                  ...(operation === 'select'
+                    ? {
+                        rowLabels: ticked(labels.rows, rowsOff),
+                        columnLabels: ticked(labels.columns, columnsOff),
+                      }
+                    : {}),
+                },
+                operation === 'select'
+              )
+            }
+          >
+            {busy ? 'Saving…' : 'Save as new table'}
+          </Button>
         </div>
       </DialogContent>
     </Dialog>

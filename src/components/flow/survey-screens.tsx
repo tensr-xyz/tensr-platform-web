@@ -3496,7 +3496,11 @@ export function TablesBuilder({
   const activeSpecs = specs.filter(spec => !spec.parked);
   const parkedSpecs = specs.filter(spec => spec.parked);
   const toolTables = activeSpecs
-    .map(spec => ({ id: String(spec.spec_id || spec.id || ''), label: railLabel(spec) || 'Table' }))
+    .map(spec => ({
+      id: String(spec.spec_id || spec.id || ''),
+      label: railLabel(spec) || 'Table',
+      number: Number(spec.number) || null,
+    }))
     .filter(table => table.id);
   const firstRun = isTablesFirstRun({
     railReady,
@@ -4789,12 +4793,24 @@ export function TablesBuilder({
         tables={toolTables}
         open={toolsOpen}
         onOpenChange={setToolsOpen}
+        onSaved={result => {
+          setNote(
+            result.tableNumber
+              ? `Saved as T${result.tableNumber} · ${result.title}`
+              : `Saved as ${result.title}`
+          );
+          reloadSpecs();
+        }}
       />
       <CalcGridDialog
         datasetId={datasetId}
         tables={toolTables}
         open={calcOpen}
         onOpenChange={setCalcOpen}
+        onPlacedOnReport={() => {
+          setNote('Calculation grid placed on the report.');
+          setCalcOpen(false);
+        }}
       />
       <TidyTablesDialog
         datasetId={datasetId}

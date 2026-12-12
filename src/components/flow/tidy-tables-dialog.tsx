@@ -1,15 +1,21 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { flowJson } from '@/lib/flow-api';
 import {
   DEFAULT_TIDY_CRITERIA,
+  TIDY_LEVEL_PRESETS,
   type TidyCriteria,
   type TidyDecision,
   type TidyMode,
   type TidyScanResult,
+  alphaFromLevelPercent,
+  isPresetAlpha,
+  levelPercentFromAlpha,
   mergeTidyScan,
   tidyActionIds,
   tidyConfirmLabel,
@@ -22,6 +28,7 @@ import {
   tidyScanBody,
   tidyScopeNote,
 } from '@/lib/tidy-tables';
+import '@/components/flow/tidy-tables-dialog.css';
 
 const MAX_SCAN_ROUNDS = 200;
 
@@ -49,28 +56,30 @@ export function TidyTablesDialog({
   const [review, setReview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [customLevel, setCustomLevel] = useState('');
+  const scanGen = useRef(0);
 
-  // A big project is checked in several requests, each from where the last stopped, so the
-  // counts grow as tables are checked instead of the dialog waiting on one long call.
+  // Re-scan when the dialog opens or when the level / base threshold / hide flag changes.
   useEffect(() => {
     if (!open || !datasetId) return;
+    const mine = ++scanGen.current;
     let live = true;
     setBusy(true);
     setScanning(true);
     setError('');
     setReview(false);
     setScan(null);
-    setCriteria(DEFAULT_TIDY_CRITERIA);
     void (async () => {
       let merged: TidyScanResult | null = null;
       let offset = 0;
       try {
         for (let round = 0; round < MAX_SCAN_ROUNDS; round += 1) {
+          if (!live || mine !== scanGen.current) return;
           const result = await flowJson<TidyScanResult>(`/datasets/${datasetId}/tables/prune`, {
             method: 'POST',
-            body: tidyScanBody(DEFAULT_TIDY_CRITERIA, true, { offset }),
+            body: tidyScanBody(criteria, true, { offset }),
           });
-          if (!live) return;
+          if (!live || mine !== scanGen.current) return;
           merged = mergeTidyScan(merged, result);
           setScan(merged);
           const next = result.next_offset;
@@ -78,10 +87,10 @@ export function TidyTablesDialog({
           offset = next;
         }
       } catch (err) {
-        if (!live) return;
+        if (!live || mine !== scanGen.current) return;
         setError(err instanceof Error ? err.message : 'Could not scan tables');
       } finally {
-        if (live) {
+        if (live && mine === scanGen.current) {
           setBusy(false);
           setScanning(false);
         }
@@ -90,12 +99,34 @@ export function TidyTablesDialog({
     return () => {
       live = false;
     };
-  }, [open, datasetId]);
+    // criteria fields that change what is judged — not the Then mode.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mode is apply-only
+  }, [open, datasetId, criteria.alpha, criteria.minBase, criteria.hideSmallBase]);
 
-  // The tables are judged on their own numbers, so the choice of what to do with them
-  // needs no new scan.
+  useEffect(() => {
+    if (!open) {
+      setCriteria(DEFAULT_TIDY_CRITERIA);
+      setCustomLevel('');
+    }
+  }, [open]);
+
   function chooseMode(mode: TidyMode) {
     setCriteria(current => ({ ...current, mode }));
+  }
+
+  function chooseLevel(alpha: number) {
+    setCustomLevel('');
+    setCriteria(current => ({ ...current, alpha }));
+  }
+
+  function applyCustomLevel() {
+    const pct = Number(customLevel);
+    if (!Number.isFinite(pct) || pct < 50 || pct > 99.9) {
+      setError('Enter a confidence between 50 and 99.9.');
+      return;
+    }
+    setError('');
+    setCriteria(current => ({ ...current, alpha: alphaFromLevelPercent(pct) }));
   }
 
   async function apply() {
@@ -128,6 +159,7 @@ export function TidyTablesDialog({
   );
   const confirm = tidyConfirmLabel(scan, criteria.mode);
   const interesting = tidyInterestingTables(scan);
+  const levelPct = levelPercentFromAlpha(criteria.alpha);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -143,12 +175,91 @@ export function TidyTablesDialog({
             Find tables that aren&apos;t worth keeping. Nothing is deleted until you choose.
           </DialogDescription>
 
+          <div className="tidy-dialog-criteria" role="group" aria-label="Significance level">
+            <span className="tidy-dialog-criteria-label">Level</span>
+            <div className="tidy-dialog-modes">
+              {TIDY_LEVEL_PRESETS.map(preset => (
+                <Button
+                  key={preset.label}
+                  type="button"
+                  className="tidy-dialog-mode"
+                  data-active={Math.abs(criteria.alpha - preset.alpha) < 1e-12}
+                  aria-pressed={Math.abs(criteria.alpha - preset.alpha) < 1e-12}
+                  disabled={scanning}
+                  onClick={() => chooseLevel(preset.alpha)}
+                >
+                  {preset.label}
+                </Button>
+              ))}
+              <Button
+                type="button"
+                className="tidy-dialog-mode"
+                data-active={!isPresetAlpha(criteria.alpha)}
+                aria-pressed={!isPresetAlpha(criteria.alpha)}
+                disabled={scanning}
+                onClick={() => {
+                  if (!customLevel) setCustomLevel(String(levelPct));
+                }}
+              >
+                Custom
+              </Button>
+            </div>
+            {!isPresetAlpha(criteria.alpha) || customLevel ? (
+              <div className="tidy-dialog-custom-level">
+                <Input
+                  type="number"
+                  min={50}
+                  max={99.9}
+                  step={0.1}
+                  value={customLevel || String(levelPct)}
+                  aria-label="Custom confidence percent"
+                  onChange={event => setCustomLevel(event.target.value)}
+                  onBlur={() => applyCustomLevel()}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter') applyCustomLevel();
+                  }}
+                />
+                <span>%</span>
+              </div>
+            ) : null}
+          </div>
+
+          <div className="tidy-dialog-criteria" role="group" aria-label="Base threshold">
+            <span className="tidy-dialog-criteria-label">Base under</span>
+            <Input
+              type="number"
+              min={0}
+              step={1}
+              className="tidy-dialog-base-input"
+              value={criteria.minBase}
+              aria-label="Minimum column base"
+              disabled={scanning}
+              onChange={event => {
+                const next = Math.max(0, Math.floor(Number(event.target.value) || 0));
+                setCriteria(current => ({ ...current, minBase: next }));
+              }}
+            />
+          </div>
+
+          <label className="tidy-dialog-hide-small">
+            <Checkbox
+              checked={criteria.hideSmallBase}
+              disabled={scanning}
+              onCheckedChange={checked =>
+                setCriteria(current => ({ ...current, hideSmallBase: Boolean(checked) }))
+              }
+              aria-label="Hide small-base charts and tables"
+            />
+            <span>Hide small-base charts and tables</span>
+          </label>
+
           <div className="tidy-dialog-reasons" aria-busy={busy}>
             {rows.map(row => (
               <div
                 key={row.reason}
                 className="tidy-dialog-reason"
                 data-warn={row.reason === 'broken' && row.count > 0 ? 'true' : undefined}
+                data-info={row.reason === 'no_comparison' ? 'true' : undefined}
               >
                 <span>{row.label}</span>
                 <span className="tidy-dialog-reason-n">{row.count}</span>

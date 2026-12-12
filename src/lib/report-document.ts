@@ -29,6 +29,7 @@ import {
   type TableRule,
   type TableStyle,
 } from '@/lib/table-presentation';
+import { calcFnLabel, decodeCalcCells, resolveCalcOnBook } from '@/lib/report-calc-objects';
 
 export type { TableEdits, TableRule, TableStyle } from '@/lib/table-presentation';
 export { applyTablePresentation } from '@/lib/table-presentation';
@@ -70,7 +71,7 @@ export type TextBoxStyle = {
   listIndent: number;
 };
 
-export type TextBindingKind = 'sample_size' | 'page_number' | 'cell' | 'commentary';
+export type TextBindingKind = 'sample_size' | 'page_number' | 'cell' | 'commentary' | 'calc';
 
 /** Why a live text object is flagged, in the words the reader sees. */
 export type TextBindingReason = 'numbers_changed' | 'source_missing' | 'value_missing';
@@ -204,6 +205,8 @@ const TEXT_BINDING_KINDS = new Set<TextBindingKind>([
   'page_number',
   'cell',
   'commentary',
+  // Live Sum / Average / … over several cells (TEN-164 C6).
+  'calc',
 ]);
 const TEXT_BINDING_REASONS = new Set<TextBindingReason>([
   'numbers_changed',
@@ -650,6 +653,11 @@ export function normalizeTextBinding(raw: unknown): TextBinding | null {
     .toLowerCase() as TextBindingReason;
   const prefix = String(source.prefix ?? '');
   const suffix = String(source.suffix ?? '');
+  const calcFn = String(source.stat || source.fn || source.calc_fn || source.calcFn || 'sum')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  if (kind === 'calc' && !templateRaw) return null;
   return {
     kind,
     sourceObjectId: String(source.source_object_id || source.sourceObjectId || '').trim() || null,
@@ -663,10 +671,17 @@ export function normalizeTextBinding(raw: unknown): TextBinding | null {
         ? String(source.stat || source.statistic || 'percent')
             .trim()
             .toLowerCase() || 'percent'
-        : null,
-    template: kind === 'page_number' ? templateRaw || DEFAULT_PAGE_NUMBER_TEMPLATE : null,
-    prefix: kind === 'cell' ? prefix : null,
-    suffix: kind === 'cell' ? suffix : null,
+        : kind === 'calc'
+          ? calcFn || 'sum'
+          : null,
+    template:
+      kind === 'page_number'
+        ? templateRaw || DEFAULT_PAGE_NUMBER_TEMPLATE
+        : kind === 'calc'
+          ? templateRaw
+          : null,
+    prefix: kind === 'cell' || kind === 'calc' ? prefix : null,
+    suffix: kind === 'cell' || kind === 'calc' ? suffix : null,
     stale: Boolean(source.stale),
     reason: source.stale && TEXT_BINDING_REASONS.has(reasonRaw) ? reasonRaw : null,
     auto: kind === 'commentary' || kind === 'sample_size' ? Boolean(source.auto) : false,
@@ -1391,6 +1406,15 @@ export function resolveBindingText(
       rowKey: binding.rowKey,
       colKey: binding.colKey,
       stat: binding.stat,
+    });
+    if (!value) return '';
+    return `${binding.prefix || ''}${value}${binding.suffix || ''}`;
+  }
+  if (binding.kind === 'calc') {
+    const value = resolveCalcOnBook(options?.source, {
+      fn: binding.stat || 'sum',
+      cells: decodeCalcCells(binding.template),
+      stat: null,
     });
     if (!value) return '';
     return `${binding.prefix || ''}${value}${binding.suffix || ''}`;
@@ -3260,6 +3284,7 @@ export function liveValueShowsLabel(
   if (binding.kind === 'page_number') return 'Page number';
   if (binding.kind === 'sample_size') return 'Sample size';
   if (binding.kind === 'commentary') return 'Commentary';
+  if (binding.kind === 'calc') return calcFnLabel(binding.stat);
   const { rowKey, colKey } = resolvedLiveCellKeys(binding, options?.source);
   if (!rowKey) return colKey;
   return `${rowKey} · ${colKey}`;

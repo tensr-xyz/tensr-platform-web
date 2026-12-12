@@ -1,0 +1,44 @@
+/* Tidy tables criteria controls (TEN-164 C1): level picker + base threshold. */
+.tidy-dialog-criteria {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
+.tidy-dialog-criteria-label {
+  flex: 0 0 auto;
+  min-width: 72px;
+  font-size: 13px;
+  color: var(--flow-muted, #6a6b66);
+}
+
+.tidy-dialog-base-input {
+  width: 88px;
+}
+
+.tidy-dialog-custom-level {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.tidy-dialog-custom-level input {
+  width: 88px;
+}
+
+.tidy-dialog-hide-small {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--flow-ink, #1b1c1a);
+}
+
+.tidy-dialog-reason[data-info='true'] {
+  color: var(--flow-muted, #6a6b66);
+}

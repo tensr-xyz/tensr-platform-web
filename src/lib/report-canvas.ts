@@ -438,6 +438,14 @@ export type LayoutActionId =
   | 'insert_line'
   | 'insert_arrow'
   | 'insert_callout'
+  | 'insert_calc_sum'
+  | 'insert_calc_average'
+  | 'insert_calc_count'
+  | 'insert_calc_max'
+  | 'insert_calc_min'
+  | 'insert_calc_divide'
+  | 'insert_calc_any_of'
+  | 'insert_calc_grid'
   | 'zoom_in'
   | 'zoom_out'
   | 'zoom_fit'
@@ -556,6 +564,54 @@ export const LAYOUT_ACTIONS: LayoutAction[] = [
     label: 'Insert callout',
     group: 'Insert',
     keywords: 'shape speech bubble note',
+  },
+  {
+    id: 'insert_calc_sum',
+    label: 'Insert Sum',
+    group: 'Insert',
+    keywords: 'calculation total add',
+  },
+  {
+    id: 'insert_calc_average',
+    label: 'Insert Average',
+    group: 'Insert',
+    keywords: 'calculation mean',
+  },
+  {
+    id: 'insert_calc_count',
+    label: 'Insert Count',
+    group: 'Insert',
+    keywords: 'calculation',
+  },
+  {
+    id: 'insert_calc_max',
+    label: 'Insert Max',
+    group: 'Insert',
+    keywords: 'calculation maximum',
+  },
+  {
+    id: 'insert_calc_min',
+    label: 'Insert Min',
+    group: 'Insert',
+    keywords: 'calculation minimum',
+  },
+  {
+    id: 'insert_calc_divide',
+    label: 'Insert Divide',
+    group: 'Insert',
+    keywords: 'calculation ratio',
+  },
+  {
+    id: 'insert_calc_any_of',
+    label: 'Insert Any of',
+    group: 'Insert',
+    keywords: 'calculation',
+  },
+  {
+    id: 'insert_calc_grid',
+    label: 'Insert calculation grid',
+    group: 'Insert',
+    keywords: 'spreadsheet autofill formula',
   },
   { id: 'zoom_in', label: 'Zoom in', group: 'View', shortcut: '⌘+' },
   { id: 'zoom_out', label: 'Zoom out', group: 'View', shortcut: '⌘−' },

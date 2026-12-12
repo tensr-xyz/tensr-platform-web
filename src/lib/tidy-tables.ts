@@ -2,8 +2,13 @@
 
 export type TidyMode = 'park' | 'hide' | 'delete';
 
-/** Prune criteria shown in Paper 9b. `needs_rebuild` is counted separately and not acted on. */
-export type TidyReason = 'not_significant' | 'small_base' | 'broken' | 'needs_rebuild';
+/** Prune criteria shown in Paper 9b. `needs_rebuild` / `no_comparison` are listed, not acted on. */
+export type TidyReason =
+  | 'not_significant'
+  | 'small_base'
+  | 'broken'
+  | 'no_comparison'
+  | 'needs_rebuild';
 
 export type TidyCriteria = {
   mode: TidyMode;
@@ -11,7 +16,16 @@ export type TidyCriteria = {
   minBase: number;
   deleteIfBroken: boolean;
   deleteIfNotSignificant: boolean;
+  /** When true, small-base tables are hidden (not parked) even if Then is Park. */
+  hideSmallBase: boolean;
 };
+
+/** Confidence presets for the Tidy level picker (Displayr 99.9 / 99 / 95). */
+export const TIDY_LEVEL_PRESETS: { label: string; alpha: number }[] = [
+  { label: '99.9%', alpha: 0.001 },
+  { label: '99%', alpha: 0.01 },
+  { label: '95%', alpha: 0.05 },
+];
 
 export type TidyReasonRow = {
   reason: TidyReason;
@@ -54,15 +68,16 @@ export type TidyScanResult = {
   criteria?: Record<string, unknown>;
 };
 
-const PRUNE_REASONS: TidyReason[] = ['not_significant', 'small_base', 'broken'];
+const PRUNE_REASONS: TidyReason[] = ['not_significant', 'small_base', 'broken', 'no_comparison'];
 
-/** Paper 9b defaults: 95%, base under 50, include broken. */
+/** Paper 9b defaults: 95%, base under 50, include broken, hide small bases. */
 export const DEFAULT_TIDY_CRITERIA: TidyCriteria = {
   mode: 'park',
   alpha: 0.05,
   minBase: 50,
   deleteIfBroken: true,
   deleteIfNotSignificant: true,
+  hideSmallBase: true,
 };
 
 export function confidenceFromAlpha(alpha: number): number {
@@ -86,6 +101,9 @@ export function reasonRowLabel(
   if (reason === 'small_base') {
     return `Every column base under ${criteria.minBase}`;
   }
+  if (reason === 'no_comparison') {
+    return 'No comparison (no banner)';
+  }
   if (reason === 'needs_rebuild') {
     return 'Need a rebuild first';
   }
@@ -107,7 +125,25 @@ export function tidyCriteriaBody(criteria: TidyCriteria): Record<string, unknown
     min_base: criteria.minBase,
     delete_if_broken: criteria.deleteIfBroken,
     delete_if_not_significant: criteria.deleteIfNotSignificant,
+    hide_small_base: criteria.hideSmallBase,
   };
+}
+
+/** Alpha for a preset label, or a custom percent (e.g. 90 → 0.1). */
+export function alphaFromLevelPercent(percent: number): number {
+  if (percent >= 99.9) return 0.001;
+  if (percent >= 99) return 0.01;
+  if (percent >= 95) return 0.05;
+  const pct = Math.max(50, Math.min(99.9, percent));
+  return Math.round((1 - pct / 100) * 10000) / 10000;
+}
+
+export function levelPercentFromAlpha(alpha: number): number {
+  return confidenceFromAlpha(alpha);
+}
+
+export function isPresetAlpha(alpha: number): boolean {
+  return TIDY_LEVEL_PRESETS.some(item => Math.abs(item.alpha - alpha) < 1e-12);
 }
 
 export function tidyScanBody(

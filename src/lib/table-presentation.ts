@@ -31,6 +31,10 @@ export const RULE_TYPES = [
   'shade_alternate_spans',
   'add_rank_column',
   'add_difference_column',
+  'add_span_average',
+  'add_span_total',
+  'add_effective_base_row',
+  'add_row_difference',
   'text_for_missing',
   'text_for_small',
   'text_on_threshold',
@@ -95,6 +99,9 @@ export type TableRule = {
   columnId?: string | null;
   leftColumnId?: string | null;
   rightColumnId?: string | null;
+  /** Row difference: first / second row by label or id. */
+  rowA?: string | null;
+  rowB?: string | null;
   label?: string | null;
   lowColor?: string;
   highColor?: string;
@@ -348,6 +355,18 @@ export function tableRuleLabel(rule: TableRule, columnLabels?: Record<string, st
       return rule.label?.trim()
         ? `Add difference column (${rule.label.trim()})`
         : 'Add difference between columns';
+    case 'add_span_average':
+      return 'Average within each span';
+    case 'add_span_total':
+      return 'Total within each span';
+    case 'add_effective_base_row':
+      return rule.label?.trim()
+        ? `Add effective base row (${rule.label.trim()})`
+        : 'Add effective base row';
+    case 'add_row_difference':
+      return rule.label?.trim()
+        ? `Add difference between rows (${rule.label.trim()})`
+        : 'Add difference between rows';
     case 'text_for_missing':
       return `Show ${rule.text || '–'} in empty cells`;
     case 'text_for_small':
@@ -487,6 +506,26 @@ export const TABLE_RULE_CATALOG: {
       type: 'add_difference_column',
       statistic: 'percent',
     },
+  },
+  {
+    id: 'span-average',
+    label: 'Average within each span',
+    rule: { type: 'add_span_average' },
+  },
+  {
+    id: 'span-total',
+    label: 'Total within each span',
+    rule: { type: 'add_span_total' },
+  },
+  {
+    id: 'effective-base',
+    label: 'Add effective base row',
+    rule: { type: 'add_effective_base_row', label: 'Effective base' },
+  },
+  {
+    id: 'row-difference',
+    label: 'Add difference between rows',
+    rule: { type: 'add_row_difference', statistic: 'percent' },
   },
   {
     id: 'above-net',
@@ -650,6 +689,14 @@ export function normalizeTableRule(raw: unknown): TableRule | null {
     difference_column: 'add_difference_column',
     add_difference: 'add_difference_column',
     column_difference: 'add_difference_column',
+    span_average: 'add_span_average',
+    average_within_span: 'add_span_average',
+    span_total: 'add_span_total',
+    total_within_span: 'add_span_total',
+    effective_base: 'add_effective_base_row',
+    effective_base_row: 'add_effective_base_row',
+    row_difference: 'add_row_difference',
+    difference_between_rows: 'add_row_difference',
     missing_symbol: 'text_for_missing',
     missing_data_symbol: 'text_for_missing',
     replace_small_values: 'text_for_small',
@@ -761,6 +808,23 @@ export function normalizeTableRule(raw: unknown): TableRule | null {
           ''
       ).trim() || null;
     const label = String(source.label || source.column_label || source.columnLabel || '').trim();
+    rule.label = label || null;
+  } else if (type === 'add_span_average' || type === 'add_span_total') {
+    // no extra fields
+  } else if (type === 'add_effective_base_row') {
+    const label = String(source.label || source.row_label || source.rowLabel || '').trim();
+    rule.label = label || 'Effective base';
+  } else if (type === 'add_row_difference') {
+    const statistic = String(source.statistic || 'percent')
+      .trim()
+      .toLowerCase() as StatKey;
+    rule.statistic = STAT_KEYS.has(statistic) ? statistic : 'percent';
+    rule.rowA =
+      String(source.row_a || source.rowA || source.left_row || source.leftRow || '').trim() || null;
+    rule.rowB =
+      String(source.row_b || source.rowB || source.right_row || source.rightRow || '').trim() ||
+      null;
+    const label = String(source.label || source.row_label || source.rowLabel || '').trim();
     rule.label = label || null;
   } else if (type === 'text_for_missing') {
     rule.text = shortText(source.text ?? source.symbol, '–');
@@ -1208,6 +1272,274 @@ function resolveBannerId(book: BannerBookLike, hint: string | null | undefined):
   return text;
 }
 
+function isLeafBannerColumn(col: Record<string, unknown>): boolean {
+  const columnId = String(col.id || '').trim();
+  if (!columnId || columnId.toLowerCase() === 'total') return false;
+  if (col.derived || ['net', 'summary'].includes(String(col.kind || '').toLowerCase()))
+    return false;
+  return !columnId.startsWith('summary:');
+}
+
+/** Banner columns grouped by span (Q019). Spans with fewer than two leaves are not comparable. */
+export function spanGroups(book: BannerBookLike | null | undefined): Array<{
+  span: string;
+  columnIds: string[];
+  comparable: boolean;
+}> {
+  if (!book || typeof book !== 'object') return [];
+  const groups = new Map<string, { span: string; columnIds: string[]; comparable: boolean }>();
+  for (const raw of book.banner_columns || []) {
+    if (!raw || typeof raw !== 'object') continue;
+    const col = raw as Record<string, unknown>;
+    if (!isLeafBannerColumn(col)) continue;
+    const key = String(col.span || '').trim();
+    if (!key || key === 'total' || key === 'summary') continue;
+    const group = groups.get(key) || { span: key, columnIds: [], comparable: false };
+    group.columnIds.push(String(col.id || ''));
+    groups.set(key, group);
+  }
+  return [...groups.values()].map(group => ({
+    ...group,
+    comparable: group.columnIds.length >= 2,
+  }));
+}
+
+function reduceStat(
+  values: Array<number | null | undefined>,
+  kind: 'average' | 'total'
+): number | null {
+  const nums = values.filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  if (!nums.length) return null;
+  if (kind === 'total') return nums.reduce((a, b) => a + b, 0);
+  return nums.reduce((a, b) => a + b, 0) / nums.length;
+}
+
+function applySpanSummary(
+  book: BannerBookLike,
+  rows: Array<Record<string, unknown>>,
+  kind: 'average' | 'total'
+): Array<Record<string, unknown>> {
+  const prefix = `span-summary:${kind}:`;
+  const banners = (
+    (book.banner_columns || []).filter(col => col && typeof col === 'object') as Array<
+      Record<string, unknown>
+    >
+  ).filter(col => !String(col.id || '').startsWith(prefix));
+  for (const row of rows) {
+    row.cells = (
+      (Array.isArray(row.cells) ? row.cells : []) as Array<Record<string, unknown>>
+    ).filter(
+      cell => cell && typeof cell === 'object' && !String(cell.banner_id || '').startsWith(prefix)
+    );
+  }
+  book.banner_columns = banners;
+  const groups = spanGroups(book).filter(g => g.comparable);
+  if (!groups.length) return rows;
+  const word = kind === 'average' ? 'Average' : 'Total';
+  const statKeys = ['percent', 'count', 'mean'] as const;
+  for (const group of groups) {
+    const bannerId = `${prefix}${group.span}`;
+    const members = new Set(group.columnIds);
+    banners.push({
+      id: bannerId,
+      label: `${group.span} · ${word}`,
+      span: 'summary',
+      kind: 'summary',
+      summary: kind,
+      derived: true,
+    });
+    for (const row of rows) {
+      if (String(row.kind || '').toLowerCase() === 'header') continue;
+      const sourceCells = (
+        (Array.isArray(row.cells) ? row.cells : []) as Array<Record<string, unknown>>
+      ).filter(
+        cell => cell && typeof cell === 'object' && members.has(String(cell.banner_id || ''))
+      );
+      const cell: Record<string, unknown> = {
+        stub_row_id: String(row.id || ''),
+        banner_id: bannerId,
+        kind: 'summary',
+        derived: true,
+      };
+      for (const key of statKeys) {
+        cell[key] = reduceStat(
+          sourceCells.map(c => {
+            const v = c[key];
+            return typeof v === 'number' ? v : null;
+          }),
+          kind
+        );
+      }
+      row.cells = [
+        ...((Array.isArray(row.cells) ? row.cells : []) as Array<Record<string, unknown>>),
+        cell,
+      ];
+    }
+  }
+  book.banner_columns = banners;
+  return rows;
+}
+
+function effectiveBaseOf(cell: Record<string, unknown>): number | null {
+  const bases =
+    cell.bases && typeof cell.bases === 'object' ? (cell.bases as Record<string, unknown>) : {};
+  const pools = [
+    cell,
+    bases.column && typeof bases.column === 'object'
+      ? (bases.column as Record<string, unknown>)
+      : {},
+    bases.cell && typeof bases.cell === 'object' ? (bases.cell as Record<string, unknown>) : {},
+  ];
+  for (const pool of pools) {
+    for (const key of [
+      'column_effective_base',
+      'kish_effective_base',
+      'kish_ess',
+      'effective_base',
+    ]) {
+      const value = cellStat(pool, key as StatKey);
+      if (value != null) return value;
+      const raw = pool[key];
+      if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+    }
+  }
+  return null;
+}
+
+function unweightedBaseOf(cell: Record<string, unknown>): number | null {
+  return cellStat(cell, 'column_unweighted_n') ?? cellStat(cell, 'unweighted_n');
+}
+
+function applyEffectiveBaseRow(
+  book: BannerBookLike,
+  rows: Array<Record<string, unknown>>,
+  label: string
+): { rows: Array<Record<string, unknown>>; ok: boolean } {
+  const rowId = 'derived:effective-base';
+  const next = rows.filter(row => String(row.id || '') !== rowId);
+  const banners = (book.banner_columns || []).filter(
+    col => col && typeof col === 'object'
+  ) as Array<Record<string, unknown>>;
+  const cells: Array<Record<string, unknown>> = [];
+  let found = false;
+  for (const col of banners) {
+    const columnId = String(col.id || '');
+    if (!columnId) continue;
+    let effective: number | null = null;
+    let fallback: number | null = null;
+    for (const row of next) {
+      if (String(row.kind || '').toLowerCase() === 'header') continue;
+      for (const cell of (Array.isArray(row.cells) ? row.cells : []) as Array<
+        Record<string, unknown>
+      >) {
+        if (!cell || typeof cell !== 'object' || String(cell.banner_id || '') !== columnId)
+          continue;
+        if (effective == null) effective = effectiveBaseOf(cell);
+        if (fallback == null) fallback = unweightedBaseOf(cell);
+      }
+      if (effective != null) break;
+    }
+    const value = effective ?? fallback;
+    if (value != null) found = true;
+    cells.push({
+      stub_row_id: rowId,
+      banner_id: columnId,
+      percent: value,
+      count: value,
+      mean: null,
+      effective_base: value,
+      kind: 'base',
+      derived: true,
+    });
+  }
+  if (!found) return { rows: next, ok: false };
+  next.push({ id: rowId, label: label || 'Effective base', kind: 'base', derived: true, cells });
+  return { rows: next, ok: true };
+}
+
+function findBookRow(
+  rows: Array<Record<string, unknown>>,
+  hint: string | null | undefined
+): Record<string, unknown> | null {
+  const text = String(hint || '').trim();
+  if (!text) return null;
+  const byId = rows.find(row => String(row.id || '') === text);
+  if (byId) return byId;
+  const lowered = text.toLowerCase();
+  return (
+    rows.find(
+      row =>
+        String(row.label || '')
+          .trim()
+          .toLowerCase() === lowered
+    ) || null
+  );
+}
+
+function applyRowDifference(
+  book: BannerBookLike,
+  rows: Array<Record<string, unknown>>,
+  options: {
+    rowA?: string | null;
+    rowB?: string | null;
+    statistic?: StatKey;
+    label?: string | null;
+  }
+): { rows: Array<Record<string, unknown>>; ok: boolean } {
+  const statistic = options.statistic || 'percent';
+  const plain = rows.filter(row => {
+    const kind = String(row.kind || '').toLowerCase();
+    if (['header', 'total', 'base', 'sd', 'net', 'nets', 'net_row', 'summary'].includes(kind)) {
+      return false;
+    }
+    return !String(row.id || '').startsWith('derived:');
+  });
+  const first = options.rowA ? findBookRow(rows, options.rowA) : plain[0] || null;
+  const second = options.rowB ? findBookRow(rows, options.rowB) : plain[1] || null;
+  if (!first || !second || first === second) return { rows, ok: false };
+  const byColumn = (row: Record<string, unknown>) => {
+    const map = new Map<string, number | null>();
+    for (const cell of (Array.isArray(row.cells) ? row.cells : []) as Array<
+      Record<string, unknown>
+    >) {
+      if (!cell || typeof cell !== 'object') continue;
+      const value = cell[statistic];
+      map.set(
+        String(cell.banner_id || ''),
+        typeof value === 'number' && Number.isFinite(value) ? value : null
+      );
+    }
+    return map;
+  };
+  const left = byColumn(first);
+  const right = byColumn(second);
+  const rowId = `derived:difference:${String(first.id || '')}:${String(second.id || '')}`;
+  const next = rows.filter(row => String(row.id || '') !== rowId);
+  const banners = (book.banner_columns || []).filter(
+    col => col && typeof col === 'object'
+  ) as Array<Record<string, unknown>>;
+  const cells = banners.map(col => {
+    const columnId = String(col.id || '');
+    const a = left.get(columnId);
+    const b = right.get(columnId);
+    const value = a != null && b != null ? a - b : null;
+    return {
+      stub_row_id: rowId,
+      banner_id: columnId,
+      percent: value,
+      count: value,
+      mean: value,
+      kind: 'difference',
+      derived: true,
+    };
+  });
+  const name =
+    String(options.label || '').trim() ||
+    `${String(first.label || first.id || '')} − ${String(second.label || second.id || '')}`;
+  next.push({ id: rowId, label: name, kind: 'difference', derived: true, cells });
+  return { rows: next, ok: true };
+}
+
 /** Banner ids that can feed a difference column (excludes Total and derived). */
 export function comparableBannerIds(book: BannerBookLike | null | undefined): string[] {
   if (!book || typeof book !== 'object') return [];
@@ -1261,6 +1593,39 @@ export function tableRuleSkipReason(
     if (!hasScore) {
       return 'No rows to rank on this table.';
     }
+    return null;
+  }
+  if (rule.type === 'add_span_average' || rule.type === 'add_span_total') {
+    if (!spanGroups(book).some(group => group.comparable)) {
+      return 'Need a span with at least two banner columns.';
+    }
+    return null;
+  }
+  if (rule.type === 'add_effective_base_row') {
+    if (!book || typeof book !== 'object') return 'No base to report on this table.';
+    const probeRows = (Array.isArray(book.rows) ? book.rows : []).filter(
+      row => row && typeof row === 'object'
+    ) as Array<Record<string, unknown>>;
+    const probe = applyEffectiveBaseRow(
+      { ...book },
+      probeRows.map(row => ({ ...row })),
+      'Effective base'
+    );
+    if (!probe.ok) return 'No base to report on this table.';
+    return null;
+  }
+  if (rule.type === 'add_row_difference') {
+    if (!book || typeof book !== 'object') return 'Need two different rows to compare.';
+    const probeRows = (Array.isArray(book.rows) ? book.rows : []).filter(
+      row => row && typeof row === 'object'
+    ) as Array<Record<string, unknown>>;
+    const probe = applyRowDifference({ ...book }, probeRows, {
+      rowA: rule.rowA,
+      rowB: rule.rowB,
+      statistic: rule.statistic || 'percent',
+      label: rule.label,
+    });
+    if (!probe.ok) return 'Need two different rows to compare.';
     return null;
   }
   if (rule.type === 'highlight_vs_reference') {
@@ -2120,6 +2485,23 @@ export function applyTablePresentation(
           values,
         });
       }
+    } else if (rule.type === 'add_span_average' || rule.type === 'add_span_total') {
+      rows = applySpanSummary(out, rows, rule.type === 'add_span_average' ? 'average' : 'total');
+    } else if (rule.type === 'add_effective_base_row') {
+      const applied = applyEffectiveBaseRow(
+        out,
+        rows,
+        String(rule.label || 'Effective base').trim() || 'Effective base'
+      );
+      if (applied.ok) rows = applied.rows;
+    } else if (rule.type === 'add_row_difference') {
+      const applied = applyRowDifference(out, rows, {
+        rowA: rule.rowA,
+        rowB: rule.rowB,
+        statistic: rule.statistic || 'percent',
+        label: rule.label,
+      });
+      if (applied.ok) rows = applied.rows;
     } else if (rule.type === 'text_for_missing') {
       const symbol = rule.text || '–';
       for (const row of rows) {
