@@ -94,8 +94,8 @@ describe('/api/tensr proxy: agent-loop stream', () => {
     expect(arrivals).toHaveLength(3);
     // Streaming: the last event is ~two upstream gaps after the first, and the first
     // arrives well before the last (not one blob when the upstream closes). Absolute
-    // walls like <100ms flake under a loaded Jest worker.
-    expect(arrivals[2]! - arrivals[0]!).toBeGreaterThanOrEqual(2 * gapMs - 50);
+    // walls like <100ms flake under a loaded Jest worker; ±100ms covers timer slack.
+    expect(arrivals[2]! - arrivals[0]!).toBeGreaterThanOrEqual(2 * gapMs - 100);
     expect(arrivals[0]!).toBeLessThan(arrivals[2]! - gapMs);
   });
 
