@@ -162,6 +162,7 @@ import {
   toolResultsSavedWorkingVersion,
   weightingDerivedDatasetIdFromToolResults,
 } from '@/lib/adopt-derived-dataset';
+import { tablesAdoptFile } from '@/lib/adopt-project-file';
 import { InterviewsScreen } from '@/components/flow/interviews-screen';
 import { FlowNotebook } from '@/components/flow/notebook-panel';
 import { AnovaModal } from '@/components/flow/anova-modal';
@@ -6535,15 +6536,20 @@ function TablesScreen({
         inUse: datasetRowId(row) === project?.active_dataset_id,
       }))}
       datasets={files}
-      onFile={setChosen}
-      onAdopted={nextId => {
-        setChosen(nextId);
-        if (!project?.id) return;
-        void flowJson(`/api/projects/${project.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ active_dataset_id: nextId }),
-        });
-      }}
+      onFile={id =>
+        tablesAdoptFile({
+          projectId: project?.id,
+          datasetId: id,
+          setChosen,
+        })
+      }
+      onAdopted={nextId =>
+        tablesAdoptFile({
+          projectId: project?.id,
+          datasetId: nextId,
+          setChosen,
+        })
+      }
     />
   );
 }
