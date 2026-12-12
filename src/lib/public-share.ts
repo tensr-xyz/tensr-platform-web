@@ -205,6 +205,8 @@ export async function recordPublicSharePageTime(
   seconds: number,
   password?: string
 ): Promise<void> {
+  const amount = Math.max(0, Math.floor(Number(seconds) || 0));
+  if (amount <= 0) return;
   try {
     await fetch(tensrApiUrl(`/api/public/shares/${encodeURIComponent(token)}/page-time`), {
       method: 'POST',
@@ -212,8 +214,9 @@ export async function recordPublicSharePageTime(
         Accept: 'application/json',
         'Content-Type': 'application/json',
         ...passwordHeaders(password),
+        ...viewerKeyHeaders(),
       },
-      body: JSON.stringify({ page_id: pageId, seconds }),
+      body: JSON.stringify({ page_id: pageId, seconds: amount }),
       keepalive: true,
     });
   } catch {

@@ -2,14 +2,10 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { PublicShareViewer, RunBlock } from './public-share-viewer';
 import type { PublicSharePayload } from '@/lib/public-share';
 import type { PublicViewerControl } from '@/lib/share-viewer-controls';
-import type { AnalysisReport } from '@/lib/analysis-report-types';
-
-const receivedReports: AnalysisReport[] = [];
 
 jest.mock('@/components/organisms/analysis-report-view', () => ({
-  AnalysisReportView: ({ report }: { report: AnalysisReport }) => {
-    receivedReports.push(report);
-    return <div>report</div>;
+  AnalysisReportView: () => {
+    throw new Error('AnalysisReportView must not render on a public share (TEN-171 C9)');
   },
 }));
 
@@ -44,6 +40,7 @@ const bannerRun = {
       },
     ],
     weight: { weight_aware: false },
+    n_used: 250,
   },
 };
 
@@ -201,8 +198,9 @@ describe('PublicShareViewer number drill-down (TEN-171)', () => {
     expect(screen.getByTestId('public-share-drill')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Aware · 18–34' }));
     const dialog = screen.getByLabelText('Number trace');
-    expect(within(dialog).getByText('71%')).toBeInTheDocument();
+    expect(dialog.querySelector('.number-trace-value')?.textContent).toBe('71%');
     expect(within(dialog).getByText('Aware · 18–34')).toBeInTheDocument();
+    expect(within(dialog).getByText(/250 respondents/)).toBeInTheDocument();
     expect(within(dialog).getByText(/88 of 124/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Show the .* respondents/i })).toBeNull();
   });
@@ -210,46 +208,101 @@ describe('PublicShareViewer number drill-down (TEN-171)', () => {
   it('drills a shared single-output link the same way', () => {
     render(<RunBlock run={bannerRun} />);
     fireEvent.click(screen.getByRole('button', { name: 'Aware · Total' }));
-    expect(within(screen.getByLabelText('Number trace')).getByText('62%')).toBeInTheDocument();
+    const dialog = screen.getByLabelText('Number trace');
+    expect(dialog.querySelector('.number-trace-value')?.textContent).toBe('62%');
   });
 
-  it('still falls back to the report view when there is no banner book', () => {
+  it('falls back to plain tables — never the author analysis report card', () => {
     render(
       <RunBlock
         run={{
           id: 'x',
           report: {
-            meta: { title: 'Regression', generated_at: '2026-01-01', rows_dataset: 10 },
-            tables: [],
+            meta: {
+              title: 'Regression',
+              generated_at: '2026-01-01',
+              rows_dataset: 10,
+              analysis_key: 'linear_regression',
+            },
+            tables: [
+              { title: 'Coefficients', columns: ['Term', 'B'], rows: [['(Intercept)', '1']] },
+            ],
             summary: 'ok',
+            answer: 'Running banner table with stub rows as requested',
+            analysis_log: 'MODEL finish {{table:r1}}',
+            trust: {
+              notes: ['Traceability unknown. This run has no stored provenance.'],
+              warnings: [],
+            },
           },
         }}
       />
     );
-    expect(screen.getByText('report')).toBeInTheDocument();
     expect(screen.queryByTestId('public-share-drill')).toBeNull();
+    expect(screen.getByText('Coefficients')).toBeInTheDocument();
+    expect(screen.getByText('(Intercept)')).toBeInTheDocument();
+    expect(screen.queryByText(/Traceability/i)).toBeNull();
+    expect(screen.queryByText(/MODEL finish/i)).toBeNull();
+    expect(screen.queryByText(/Approach/i)).toBeNull();
   });
 
-  it('never passes analysis_log or session_trace into the report view on a public link', () => {
-    receivedReports.length = 0;
+  it('never shows analysis log, provenance or approach on a public link without a banner book', () => {
     render(
       <RunBlock
         run={{
           id: 'loggy',
           report: {
-            meta: { title: 'Country table', generated_at: '2026-01-01', rows_dataset: 50 },
-            tables: [{ title: 't', columns: ['A'], rows: [['1']] }],
+            meta: {
+              title: 'Country table',
+              generated_at: '2026-01-01',
+              rows_dataset: 50,
+              analysis_key: 'banner_table',
+            },
+            tables: [{ title: 'Reach', columns: ['', 'US'], rows: [['Selected', '37.1% idx 86']] }],
             summary: 'ok',
             analysis_log: 'MODEL finish {{r1.n_used}} {{table:r1}}',
             session_trace: 'I have not yet read the per-country percentages',
+            answer: 'Running banner table with stub rows and market banner columns',
+            trust: { notes: ['Traceability unknown.'], warnings: [] },
           },
         }}
       />
     );
-    expect(screen.getByText('report')).toBeInTheDocument();
-    expect(receivedReports).toHaveLength(1);
-    expect(receivedReports[0].analysis_log).toBeUndefined();
-    expect(receivedReports[0].session_trace).toBeUndefined();
-    expect(receivedReports[0].meta.title).toBe('Country table');
+    expect(screen.getByText('Reach')).toBeInTheDocument();
+    expect(screen.getByText('37.1% idx 86')).toBeInTheDocument();
+    expect(screen.queryByText(/Traceability unknown/i)).toBeNull();
+    expect(screen.queryByText(/MODEL finish/i)).toBeNull();
+    expect(screen.queryByText(/Not verified against R/i)).toBeNull();
+    expect(screen.queryByText(/Analysis report/i)).toBeNull();
+  });
+
+  it('shows only the table for a means run without ticket wording', () => {
+    render(
+      <RunBlock
+        run={{
+          id: 'means-run',
+          report: {
+            meta: {
+              title: 'Spend',
+              generated_at: '2026-01-01',
+              rows_dataset: 80,
+              analysis_key: 'means',
+            },
+            tables: [
+              { title: 'By region', columns: ['Region', 'Mean'], rows: [['North', '12.4']] },
+            ],
+            summary: 'Region means',
+            approach: { plan: 'compare means' },
+            interpretation: 'North is higher',
+            plugin_verification: { status: 'unknown' },
+          },
+        }}
+      />
+    );
+    expect(screen.getByText('By region')).toBeInTheDocument();
+    expect(screen.getByText('12.4')).toBeInTheDocument();
+    expect(screen.queryByText(/compare means/i)).toBeNull();
+    expect(screen.queryByText(/North is higher/i)).toBeNull();
+    expect(screen.queryByText(/Traceability/i)).toBeNull();
   });
 });

@@ -13,12 +13,21 @@ export type NumberTraceRow = {
   accent?: boolean;
 };
 
+export type NumberTraceBreakdownRow = {
+  label: string;
+  percent: string;
+  n: string;
+};
+
 export type NumberTrace = {
   value: string;
   context: string;
   rows: NumberTraceRow[];
   respondentCount: number | null;
   showRespondentsLabel: string;
+  /** Column stub breakdown for public drill-down (TEN-171 C1). */
+  breakdown?: NumberTraceBreakdownRow[];
+  breakdownTitle?: string;
 };
 
 /** Paper TEN-100 · Output · Provenance inspector (extends 9f). */
@@ -284,6 +293,130 @@ export function numberTraceFromCell(
     respondentCount: respondents,
     showRespondentsLabel:
       respondents != null ? `Show the ${formatCount(respondents)} respondents` : 'Show respondents',
+  };
+}
+
+function pageBaseFromBook(book: Record<string, unknown>, pageBaseN?: number | null): number | null {
+  if (pageBaseN != null && Number.isFinite(pageBaseN) && pageBaseN > 0) {
+    return Math.round(pageBaseN);
+  }
+  const used = finiteNumber(book.n_used);
+  if (used != null && used > 0) return Math.round(used);
+  const total = bannerColumns(book).find(
+    column => column.id === 'total' || /^total$/i.test(String(column.label || ''))
+  );
+  if (!total) return null;
+  const rows = (book.rows as BannerRow[]) || [];
+  for (const row of rows) {
+    const kind = String(row.kind || 'value');
+    if (kind !== 'value') continue;
+    const cell = (row.cells || []).find(item => item.banner_id === total.id);
+    const base = finiteNumber(cell?.column_unweighted_n);
+    if (base != null && base > 0) return Math.round(base);
+  }
+  return null;
+}
+
+function columnBreakdown(
+  book: Record<string, unknown>,
+  column: BannerColumn,
+  digits: number
+): NumberTraceBreakdownRow[] {
+  const rows = ((book.rows as BannerRow[]) || []).filter(row => {
+    const kind = String(row.kind || 'value');
+    return !['mean', 'sd', 'base', 'header'].includes(kind);
+  });
+  const out: NumberTraceBreakdownRow[] = [];
+  for (const row of rows) {
+    const cell = (row.cells || []).find(item => item.banner_id === column.id);
+    if (!cell) continue;
+    const n = finiteNumber(cell.unweighted_n);
+    out.push({
+      label: String(row.label || row.id || '').trim() || 'Row',
+      percent:
+        cell.percent != null && Number.isFinite(cell.percent)
+          ? formatPercent(cell.percent, digits)
+          : '—',
+      n: n == null ? '—' : formatCount(n),
+    });
+  }
+  return out;
+}
+
+/**
+ * Public-link number detail (TEN-171 C1): base matching the page line, test when
+ * present, and the column's stub breakdown. Never placeholder "None" rows.
+ */
+export function publicDrillTraceFromCell(
+  book: Record<string, unknown>,
+  row: BannerRow,
+  column: BannerColumn,
+  cell: BannerCell | undefined,
+  letters = '',
+  opts?: {
+    digits?: number;
+    figure?: 'percent' | 'count' | 'mean';
+    columnLabels?: { name: string; label: string }[];
+    pageBaseN?: number | null;
+  }
+): NumberTrace | null {
+  const baseTrace = numberTraceFromCell(book, row, column, cell, letters, opts);
+  if (!baseTrace || !cell) return null;
+  const digits = opts?.digits ?? 0;
+  const pageBase = pageBaseFromBook(book, opts?.pageBaseN);
+  const filter = filterLabel(book, opts?.columnLabels);
+  const test = significanceTrace(book, row.id, column.id, letters);
+  const weightAware = Boolean(
+    (book.weight as { weight_aware?: boolean } | undefined)?.weight_aware
+  );
+  const weight = weightLabel(book, opts?.columnLabels);
+  const weightedCell = finiteNumber(cell.weighted_n ?? cell.count);
+  const baseWeighted = finiteNumber(cell.column_weighted_n);
+  const respondents = finiteNumber(cell.unweighted_n);
+  const columnBase = finiteNumber(cell.column_unweighted_n);
+  const banner = bannerHeading(column);
+
+  const rows: NumberTraceRow[] = [];
+  if (pageBase != null) {
+    rows.push({
+      label: 'Base',
+      value: `${formatCount(pageBase)} respondents`,
+    });
+  }
+  if (respondents != null) {
+    const ofBase =
+      columnBase != null
+        ? `${formatCount(respondents)} of ${formatCount(columnBase)}${
+            column.id !== 'total' && banner ? ` · ${banner}` : ''
+          }`
+        : formatCount(respondents);
+    rows.push({ label: 'This cell', value: ofBase });
+  }
+  if (weightAware && weightedCell != null && baseWeighted != null) {
+    rows.push({
+      label: 'Weighted',
+      value: `${formatCount(weightedCell, 1)} of ${formatCount(baseWeighted, 1)}${
+        weight ? ` · ${weight}` : ''
+      }`,
+    });
+  } else if (weightAware && weight) {
+    rows.push({ label: 'Weighted', value: weight });
+  }
+  if (filter && filter !== 'None') {
+    rows.push({ label: 'Filter', value: filter });
+  }
+  if (test && test !== 'None') {
+    rows.push({ label: 'Test', value: test });
+  }
+  const rRow = rCheckRow(book);
+  if (rRow) rows.push(rRow);
+
+  const breakdown = columnBreakdown(book, column, digits);
+  return {
+    ...baseTrace,
+    rows,
+    breakdown: breakdown.length ? breakdown : undefined,
+    breakdownTitle: banner ? `Column · ${banner}` : 'Column',
   };
 }
 

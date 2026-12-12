@@ -2,7 +2,6 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AnalysisReportView } from '@/components/organisms/analysis-report-view';
 import { Button } from '@/components/ui/button';
 import { Table } from '@/components/ui/table';
 import { PublicShareDrill } from '@/components/flow/public-share-drill';
@@ -34,19 +33,21 @@ import {
   groupSwitcherControl,
 } from '@/lib/public-share-group-switcher';
 import type { PageNavKind } from '@/lib/report-document';
-import { publicShareReportForViewer } from '@/lib/public-share-report';
-import type { AnalysisReport } from '@/lib/analysis-report-types';
 import type { PublicViewerControl, SavedViewerView } from '@/lib/share-viewer-controls';
 
-function storedReport(run: Record<string, unknown> | undefined): AnalysisReport | null {
-  if (!run) return null;
-  const report = run.report;
-  if (!report || typeof report !== 'object') return null;
-  const record = report as AnalysisReport;
-  if (!record.meta || typeof record.meta.title !== 'string' || !Array.isArray(record.tables)) {
-    return null;
+/** Page / filter base the public Base line shows — drill-down must use the same n. */
+function pageBaseFromRun(
+  run: Record<string, unknown>,
+  book: Record<string, unknown>
+): number | null {
+  const filter = run.viewer_filter;
+  if (filter && typeof filter === 'object') {
+    const base = Number((filter as { base_n?: unknown }).base_n);
+    if (Number.isFinite(base) && base > 0) return Math.round(base);
   }
-  return publicShareReportForViewer(record);
+  const used = Number(book.n_used ?? run.base_n);
+  if (Number.isFinite(used) && used > 0) return Math.round(used);
+  return null;
 }
 
 function pageTextObjects(page: PublicShareReportPage | undefined) {
@@ -72,26 +73,12 @@ function pageRunIds(page: PublicShareReportPage | undefined): string[] {
 export function RunBlock({ run }: { run: Record<string, unknown> }) {
   const bannerBook = bannerBookFromPublicRun(run);
   // Banner books: clickable number drill-down (TEN-171 / Paper TEN-171 · Number drill-down).
-  // Prefer this over the static report grid so "Click any number…" works.
+  // Never AnalysisReportView on a public link — that card shows Traceability /
+  // Approach / Interpretation / analysis log (TEN-171 C9 regression).
   if (bannerBook) {
-    return <PublicShareDrill book={bannerBook} />;
+    return <PublicShareDrill book={bannerBook} pageBaseN={pageBaseFromRun(run, bannerBook)} />;
   }
-  const fullReport = storedReport(run);
   const document = runDocument(run);
-  if (fullReport) {
-    return (
-      <AnalysisReportView
-        report={fullReport}
-        rawResult={
-          run.result && typeof run.result === 'object'
-            ? (run.result as Record<string, unknown>)
-            : null
-        }
-        datasetId={String(run.dataset_id || '')}
-        analysisRunId={String(run.id || '')}
-      />
-    );
-  }
   return (
     <>
       {document?.summary ? <p className="pv-insight">{document.summary}</p> : null}
@@ -294,15 +281,18 @@ export function PublicShareViewer({
 
   const pageStarted = useRef(Date.now());
   const lastPageId = useRef(String(activePage?.id || 'report'));
-  const flushPageTime = () => {
+  const flushPageTime = (minimumSeconds = 0) => {
     if (!onPageTime) return;
-    const seconds = Math.round((Date.now() - pageStarted.current) / 1000);
+    const elapsed = Math.round((Date.now() - pageStarted.current) / 1000);
+    const seconds = Math.max(elapsed, minimumSeconds);
     if (seconds > 0) onPageTime(lastPageId.current, seconds);
     pageStarted.current = Date.now();
   };
   useEffect(() => {
     pageStarted.current = Date.now();
     lastPageId.current = String(activePage?.id || 'report');
+    // Heartbeat so a short open still lands in Time per page (TEN-171 C7).
+    if (onPageTime) onPageTime(lastPageId.current, 1);
     return () => {
       flushPageTime();
     };

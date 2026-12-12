@@ -2,6 +2,7 @@ import {
   formatTraceP,
   numberTraceFromCell,
   provenanceInspectorFromCell,
+  publicDrillTraceFromCell,
   significanceTrace,
 } from './number-trace';
 
@@ -152,5 +153,87 @@ describe('provenanceInspectorFromCell', () => {
 
     const count = provenanceInspectorFromCell(book, row, column, cell, '', { figure: 'count' });
     expect(count?.value).toMatch(/291|286/);
+  });
+});
+
+describe('publicDrillTraceFromCell (TEN-171 C1)', () => {
+  const rows = [
+    {
+      id: 'aware',
+      label: 'Aware',
+      kind: 'value',
+      cells: [
+        { ...cell, banner_id: 'age=18-34' },
+        {
+          banner_id: 'age=55+',
+          percent: 55,
+          unweighted_n: 200,
+          column_unweighted_n: 380,
+        },
+      ],
+    },
+    {
+      id: 'unaware',
+      label: 'Not aware',
+      kind: 'value',
+      cells: [
+        {
+          banner_id: 'age=18-34',
+          percent: 28.8,
+          unweighted_n: 116,
+          column_unweighted_n: 402,
+        },
+      ],
+    },
+  ];
+
+  it('matches page base, omits None, and includes test + column breakdown', () => {
+    const fullBook = { ...book, rows, n_used: 4982 };
+    const trace = publicDrillTraceFromCell(fullBook, rows[0], column, cell, 'C', {
+      digits: 0,
+      pageBaseN: 4982,
+    });
+    expect(trace?.rows.find(r => r.label === 'Base')?.value).toBe('4,982 respondents');
+    expect(trace?.rows.find(r => r.label === 'Test')?.value).toMatch(/Higher than 55\+/);
+    expect(trace?.rows.some(r => r.value === 'None')).toBe(false);
+    expect(trace?.breakdown?.length).toBeGreaterThanOrEqual(2);
+    expect(trace?.breakdown?.[0].label).toBe('Aware');
+  });
+
+  it.each([
+    { pageBase: 1200, cellN: 90, columnBase: 300 },
+    { pageBase: 80, cellN: 20, columnBase: 80 },
+    { pageBase: 10000, cellN: 4100, columnBase: 5200 },
+  ])('keeps Base in sync with the page line for n=$pageBase', ({ pageBase, cellN, columnBase }) => {
+    const localCell = {
+      banner_id: 'age=18-34',
+      percent: 40,
+      unweighted_n: cellN,
+      column_unweighted_n: columnBase,
+    };
+    const localBook = {
+      ...book,
+      letters: [],
+      tests: [],
+      filter_ref: { filters: [] },
+      n_used: pageBase,
+      rows: [
+        {
+          id: 'yes',
+          label: 'Yes',
+          kind: 'value',
+          cells: [localCell],
+        },
+      ],
+    };
+    const trace = publicDrillTraceFromCell(localBook, localBook.rows[0], column, localCell, '', {
+      pageBaseN: pageBase,
+    });
+    expect(trace?.rows.find(r => r.label === 'Base')?.value).toBe(
+      `${pageBase.toLocaleString('en-GB')} respondents`
+    );
+    expect(trace?.rows.some(r => /None/i.test(r.value))).toBe(false);
+    expect(trace?.rows.some(r => r.label === 'Test')).toBe(false);
+    expect(trace?.breakdown?.length).toBe(1);
   });
 });
