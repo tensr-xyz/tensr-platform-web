@@ -2,14 +2,17 @@
  * TEN-301 C31/C32: Participants and segments (J3).
  * C31: confirm, merge, fix names. C32: sheet upload, hand/chat segments, filter.
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
+  FIX_NAMES_PLACEHOLDER,
   ParticipantsSegmentsScreen,
   availableSegmentLabels,
+  groupChangesByFile,
   participantRoleLabel,
   participantStatusLabel,
   segmentFilterChoices,
   selectedChangeCount,
+  visibleFixFiles,
 } from './participants-segments-screen';
 
 const flowJson = jest.fn();
@@ -138,6 +141,141 @@ describe('ParticipantsSegmentsScreen', () => {
     expect(screen.getByText(/Also "Jess" in G02/)).toBeInTheDocument();
   });
 
+  it('uses a placeholder for Fix names (never a pre-filled example value)', async () => {
+    render(<ParticipantsSegmentsScreen projectId="proj-1" />);
+    await screen.findByRole('heading', { name: 'Participants and segments' });
+    fireEvent.click(screen.getByRole('button', { name: 'Fix names or roles' }));
+    const instruction = screen.getByLabelText('Fix names instruction');
+    expect(instruction).toHaveValue('');
+    expect(instruction).toHaveAttribute('placeholder', FIX_NAMES_PLACEHOLDER);
+  });
+
+  it('expands +N more files so every preview row can be ticked', async () => {
+    const changes = Array.from({ length: 6 }, (_, i) => ({
+      id: `c${i}`,
+      interview_id: `i${i}`,
+      speaker_id: 'm',
+      filename: `F${String(i + 1).padStart(2, '0')}.txt`,
+      from_name: 'Moderator',
+      to_name: 'Dana Frost',
+      to_role_label: 'Researcher',
+      selected: true,
+    }));
+    flowJson.mockImplementation((path: string) => {
+      if (typeof path === 'string' && path.includes('fix-preview')) {
+        return Promise.resolve({
+          preview_label: 'Preview · 6 files',
+          change_count: 6,
+          changes,
+        });
+      }
+      return Promise.resolve(page);
+    });
+    render(<ParticipantsSegmentsScreen projectId="proj-1" />);
+    await screen.findByRole('heading', { name: 'Participants and segments' });
+    fireEvent.click(screen.getByRole('button', { name: 'Fix names or roles' }));
+    fireEvent.change(screen.getByLabelText('Fix names instruction'), {
+      target: { value: 'The host is Dana Frost in every transcript' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }));
+    await screen.findByText('F01.txt');
+    expect(screen.queryByText('F05.txt')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '+ 2 more files' }));
+    expect(await screen.findByText('F05.txt')).toBeInTheDocument();
+    expect(screen.getByText('F06.txt')).toBeInTheDocument();
+  });
+
+  it('marks already-set rows and shows an apply summary without closing the panel', async () => {
+    const preview = {
+      preview_label: 'Preview · 3 files · 1 already set · 2 to apply',
+      change_count: 2,
+      already_set_count: 1,
+      merge_offer: {
+        name: 'Dana Frost',
+        count: 2,
+        person_ids: ['p-a', 'p-b'],
+        label: 'Merge duplicates · 2',
+      },
+      changes: [
+        {
+          id: 'c1',
+          interview_id: 'i1',
+          speaker_id: 'm',
+          filename: 'F01.txt',
+          from_name: 'Dana Frost',
+          to_name: 'Dana Frost',
+          to_role_label: 'Researcher',
+          already_set: true,
+          selected: false,
+          status_label: 'Already set',
+        },
+        {
+          id: 'c2',
+          interview_id: 'i2',
+          speaker_id: 'm',
+          filename: 'F02.txt',
+          from_name: 'Moderator',
+          to_name: 'Dana Frost',
+          to_role_label: 'Researcher',
+          selected: true,
+        },
+        {
+          id: 'c3',
+          interview_id: 'i3',
+          speaker_id: 'm',
+          filename: 'F03.txt',
+          from_name: 'Moderator',
+          to_name: 'Dana Frost',
+          to_role_label: 'Researcher',
+          selected: true,
+        },
+      ],
+    };
+    flowJson.mockImplementation((path: string) => {
+      if (typeof path === 'string' && path.includes('fix-preview')) {
+        return Promise.resolve(preview);
+      }
+      if (typeof path === 'string' && path.includes('fix-apply')) {
+        return Promise.resolve({
+          applied_count: 1,
+          summary: 'Applied 1 · 1 rename',
+          participants: page,
+        });
+      }
+      return Promise.resolve(page);
+    });
+
+    render(<ParticipantsSegmentsScreen projectId="proj-1" />);
+    await screen.findByRole('heading', { name: 'Participants and segments' });
+    fireEvent.click(screen.getByRole('button', { name: 'Fix names or roles' }));
+    fireEvent.change(screen.getByLabelText('Fix names instruction'), {
+      target: { value: 'The host is Dana Frost in every transcript' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }));
+    expect(await screen.findByText('Already set')).toBeInTheDocument();
+    const panel = screen.getByLabelText('Fix names or roles');
+    expect(within(panel).getByRole('button', { name: 'Merge duplicates · 2' })).toBeInTheDocument();
+
+    // Untick one actionable row → Apply 1.
+    const panelBoxes = Array.from(panel.querySelectorAll('[role="checkbox"]')).filter(
+      box => box.getAttribute('aria-checked') === 'true'
+    );
+    expect(panelBoxes.length).toBeGreaterThanOrEqual(2);
+    fireEvent.click(panelBoxes[1]!);
+    fireEvent.click(screen.getByRole('button', { name: /Apply 1 change/i }));
+    await waitFor(() =>
+      expect(flowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-1/interview-speakers/fix-apply',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.stringContaining('"selected_ids":["c2"]'),
+        })
+      )
+    );
+    expect(await screen.findByText('Applied 1 · 1 rename')).toBeInTheDocument();
+    expect(screen.getByLabelText('Fix names or roles')).toBeInTheDocument();
+  });
+
   it('previews fix-names instruction and applies only ticked changes', async () => {
     const preview = {
       preview_label: 'Preview · 3 files · nothing is written until you apply',
@@ -178,7 +316,7 @@ describe('ParticipantsSegmentsScreen', () => {
     flowJson
       .mockResolvedValueOnce(page)
       .mockResolvedValueOnce(preview)
-      .mockResolvedValueOnce({ applied_count: 2 })
+      .mockResolvedValueOnce({ applied_count: 2, summary: 'Applied 2 · 2 renames' })
       .mockResolvedValueOnce(page);
 
     render(<ParticipantsSegmentsScreen projectId="proj-1" />);
@@ -222,6 +360,33 @@ describe('ParticipantsSegmentsScreen', () => {
         })
       )
     );
+    expect(await screen.findByText('Applied 2 · 2 renames')).toBeInTheDocument();
+  });
+
+  it('groups and expands fix-preview file lists', () => {
+    const changes = Array.from({ length: 6 }, (_, i) => ({
+      id: `c${i}`,
+      interview_id: `i${i}`,
+      speaker_id: 'm',
+      filename: `F${i}.txt`,
+    }));
+    const grouped = groupChangesByFile(changes);
+    expect(grouped).toHaveLength(6);
+    expect(visibleFixFiles(grouped, false)).toHaveLength(4);
+    expect(visibleFixFiles(grouped, true)).toHaveLength(6);
+    expect(
+      selectedChangeCount([
+        { id: 'a', interview_id: 'i', speaker_id: 's', filename: 'a.txt', selected: true },
+        {
+          id: 'b',
+          interview_id: 'i',
+          speaker_id: 's',
+          filename: 'a.txt',
+          selected: true,
+          already_set: true,
+        },
+      ])
+    ).toBe(1);
   });
 
   it('bulk confirms selected speakers', async () => {

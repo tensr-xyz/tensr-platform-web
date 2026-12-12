@@ -1,5 +1,7 @@
 /** TEN-306 C25 · workspace project fields (J1). */
 
+import { flowJson } from '@/lib/flow-api';
+
 export type ProjectFieldChoice = 'single' | 'multiple';
 
 export type ProjectFieldDefinition = {
@@ -19,6 +21,46 @@ export type ProjectFieldsResponse = {
 };
 
 export const SUGGESTED_PROJECT_FIELDS = ['Client', 'Brand', 'Market', 'Method'] as const;
+
+/** Shared in-flight + short cache so dialog/home remounts cannot spam GET (QA 12 Dec). */
+const FIELDS_CACHE_MS = 8_000;
+let fieldsCache: { at: number; data: ProjectFieldsResponse } | null = null;
+let fieldsInflight: Promise<ProjectFieldsResponse> | null = null;
+
+/** Test helper: clear the shared cache between Jest cases. */
+export function resetProjectFieldsLoadCache(): void {
+  fieldsCache = null;
+  fieldsInflight = null;
+}
+
+export async function loadProjectFields(): Promise<ProjectFieldsResponse> {
+  const now = Date.now();
+  if (fieldsCache && now - fieldsCache.at < FIELDS_CACHE_MS) {
+    return fieldsCache.data;
+  }
+  if (fieldsInflight) return fieldsInflight;
+  fieldsInflight = flowJson<ProjectFieldsResponse>('/api/project-fields')
+    .then(data => {
+      fieldsCache = { at: Date.now(), data };
+      return data;
+    })
+    .finally(() => {
+      fieldsInflight = null;
+    });
+  return fieldsInflight;
+}
+
+export async function saveProjectFields(
+  fields: Array<Record<string, unknown>>
+): Promise<ProjectFieldsResponse> {
+  const data = await flowJson<ProjectFieldsResponse>('/api/project-fields', {
+    method: 'PUT',
+    body: JSON.stringify({ fields }),
+  });
+  fieldsCache = { at: Date.now(), data };
+  fieldsInflight = null;
+  return data;
+}
 
 export function parsePastedOptions(raw: string): string[] {
   const text = String(raw || '')

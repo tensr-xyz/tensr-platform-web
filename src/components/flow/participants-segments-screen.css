@@ -283,12 +283,28 @@
 }
 
 .participants-fix-from {
-  color: var(--muted, #6a6b66);
+  color: var(--ink, #1b1c1a);
+  opacity: 0.72;
   text-decoration: line-through;
 }
 
 .participants-fix-to {
   color: var(--ink, #1b1c1a);
+}
+
+.participants-fix-already {
+  color: var(--muted, #6a6b66);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.participants-fix-change[data-already-set='true'] .participants-fix-from {
+  text-decoration: none;
+  opacity: 0.85;
+}
+
+.participants-fix-more {
+  align-self: flex-start;
 }
 
 .participants-fix-foot {

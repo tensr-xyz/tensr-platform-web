@@ -1,22 +1,22 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { flowJson } from '@/lib/flow-api';
 import {
   blankFieldDraft,
   fieldLabelValue,
+  loadProjectFields,
   parsePastedOptions,
   projectMatchesFieldFilter,
+  saveProjectFields,
   SUGGESTED_PROJECT_FIELDS,
   type ProjectFieldDefinition,
   type ProjectFieldValues,
-  type ProjectFieldsResponse,
 } from './project-fields';
 import './project-fields-panel.css';
 
@@ -36,12 +36,19 @@ export function ProjectFieldsManagerDialog({
   const [suggested, setSuggested] = useState<string[]>([...SUGGESTED_PROJECT_FIELDS]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  /** One network load per open session — remounts while open reuse the shared cache. */
+  const loadedForOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      loadedForOpenRef.current = false;
+      return;
+    }
+    if (loadedForOpenRef.current) return;
+    loadedForOpenRef.current = true;
     let live = true;
     setError('');
-    void flowJson<ProjectFieldsResponse>('/api/project-fields')
+    void loadProjectFields()
       .then(page => {
         if (!live) return;
         setRows(page.fields?.length ? page.fields.map(cloneField) : []);
@@ -70,10 +77,7 @@ export function ProjectFieldsManagerDialog({
           : parsePastedOptions((row as { optionsText?: string }).optionsText || ''),
         options_text: (row as { optionsText?: string }).optionsText || undefined,
       }));
-      const page = await flowJson<ProjectFieldsResponse>('/api/project-fields', {
-        method: 'PUT',
-        body: JSON.stringify({ fields: payload }),
-      });
+      const page = await saveProjectFields(payload);
       const saved = page.fields || [];
       setRows(saved.map(cloneField));
       onSaved?.(saved);
@@ -390,7 +394,7 @@ export function ProjectFieldValueEditors({
 export function useProjectFieldDefinitions() {
   const [definitions, setDefinitions] = useState<ProjectFieldDefinition[]>([]);
   const reload = useCallback(async () => {
-    const page = await flowJson<ProjectFieldsResponse>('/api/project-fields');
+    const page = await loadProjectFields();
     setDefinitions(page.fields || []);
     return page.fields || [];
   }, []);

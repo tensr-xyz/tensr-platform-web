@@ -1,12 +1,32 @@
 import {
   fieldLabelValue,
+  loadProjectFields,
   parsePastedOptions,
   projectMatchesFieldFilter,
+  resetProjectFieldsLoadCache,
   SUGGESTED_PROJECT_FIELDS,
 } from './project-fields';
 import { applyProjectFieldFilters, primaryFieldColumnName } from './project-fields-panel';
 
+jest.mock('@/lib/flow-api', () => ({
+  flowJson: jest.fn(),
+}));
+
 describe('project fields helpers (TEN-306 C25)', () => {
+  beforeEach(() => {
+    resetProjectFieldsLoadCache();
+    const { flowJson } = jest.requireMock('@/lib/flow-api') as { flowJson: jest.Mock };
+    flowJson.mockReset();
+    flowJson.mockResolvedValue({ fields: [], suggested: ['Client'] });
+  });
+
+  it('dedupes three parallel loadProjectFields calls into one GET', async () => {
+    const { flowJson } = jest.requireMock('@/lib/flow-api') as { flowJson: jest.Mock };
+    await Promise.all([loadProjectFields(), loadProjectFields(), loadProjectFields()]);
+    expect(flowJson).toHaveBeenCalledTimes(1);
+    expect(flowJson).toHaveBeenCalledWith('/api/project-fields');
+  });
+
   it('parses three spreadsheet paste shapes into option labels', () => {
     expect(parsePastedOptions('Alpha\nBeta\nGamma')).toEqual(['Alpha', 'Beta', 'Gamma']);
     expect(parsePastedOptions('Red\tGreen\tBlue')).toEqual(['Red', 'Green', 'Blue']);
