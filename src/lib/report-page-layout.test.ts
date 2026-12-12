@@ -13,11 +13,13 @@ import {
 import {
   dropDuplicateTables,
   frameOverlapRatio,
+  pageHasDetachedBaseLines,
   pageHasSevereOverlap,
   pageHasSqueezedPrimaryTable,
   placeBaseLineUnderTable,
   repairCollapsedDocument,
   repairGluedLiveText,
+  snapBaseLinesUnderTables,
   tidyDocumentPage,
   tidyPageLayout,
 } from '@/lib/report-page-layout';
@@ -575,5 +577,195 @@ describe('TEN-299 overlap detection and tidy layout', () => {
     expect(repairGluedLiveText('Top 14.2% two-box is among readers')).toBe(
       'Top 14.2% two-box is among readers'
     );
+  });
+});
+
+/**
+ * C1 / QA 12 Dec: sample-size line left at ~92% while the table ends ~63%.
+ * Three shapes of that class — ensure, repair, and text-fit all re-attach.
+ */
+describe('TEN-299 C1 detached base lines snap under their tables', () => {
+  it.each([
+    {
+      label: 'readable primary with base stranded in the footer',
+      table: { x: 0.06, y: 0.22, w: 0.88, h: 0.41 },
+      baseY: 0.92,
+    },
+    {
+      label: 'side-by-side market table with base far below',
+      table: { x: 0.04, y: 0.18, w: 0.44, h: 0.45 },
+      baseY: 0.91,
+    },
+    {
+      label: 'weighted grid ending mid-slide with base at page bottom',
+      table: { x: 0.06, y: 0.3, w: 0.88, h: 0.33 },
+      baseY: 0.925,
+    },
+  ])('ensureAutoBaseLines snaps: $label', ({ table, baseY }) => {
+    // Fails if: table bottom ~63% and sample size still at ~92%.
+    const tableBottom = table.y + table.h;
+    expect(tableBottom).toBeLessThan(0.7);
+    expect(baseY - tableBottom).toBeGreaterThan(0.15);
+
+    let doc = normalizeReportDocument({
+      pages: [
+        {
+          id: 'reach',
+          objects: [
+            {
+              id: 'title',
+              kind: 'text',
+              text: 'Reach overview',
+              text_style: { font_size_pt: 22, bold: true },
+              frame: { x: 0.06, y: 0.06, w: 0.88, h: 0.1 },
+            },
+            {
+              id: 'table-a',
+              kind: 'table',
+              table_spec_id: 'spec-primary',
+              frame: table,
+            },
+            {
+              id: 'base',
+              kind: 'text',
+              text: 'Sample size',
+              binding: { kind: 'sample_size', auto: true, source_object_id: 'table-a' },
+              frame: { x: table.x, y: baseY, w: table.w, h: 0.055 },
+            },
+          ],
+        },
+      ],
+      page_footer: { base_line: true, page_numbers: false },
+    });
+    expect(pageHasDetachedBaseLines(doc.pages[0]!)).toBe(true);
+
+    doc = ensureAutoBaseLines(doc);
+    const page = doc.pages[0]!;
+    const liveTable = page.objects.find(obj => obj.id === 'table-a')!;
+    const base = page.objects.find(obj => obj.binding?.kind === 'sample_size')!;
+    expect(base.frame.y).toBeGreaterThanOrEqual(liveTable.frame.y + liveTable.frame.h - 0.001);
+    expect(base.frame.y).toBeLessThanOrEqual(liveTable.frame.y + liveTable.frame.h + 0.04);
+    expect(pageHasDetachedBaseLines(page)).toBe(false);
+  });
+
+  it('repair snaps detached bases without a full tidy when the page is otherwise fine', () => {
+    const detached = normalizeReportDocument({
+      pages: [
+        {
+          id: 'reach',
+          objects: [
+            {
+              id: 'title',
+              kind: 'text',
+              text: 'Reach overview',
+              text_style: { font_size_pt: 22, bold: true },
+              frame: { x: 0.06, y: 0.06, w: 0.88, h: 0.08 },
+            },
+            {
+              id: 'table-a',
+              kind: 'table',
+              table_spec_id: 'spec-ft',
+              frame: { x: 0.06, y: 0.2, w: 0.88, h: 0.43 },
+            },
+            {
+              id: 'live',
+              kind: 'text',
+              text: 'Lead market is ahead.',
+              frame: { x: 0.06, y: 0.14, w: 0.88, h: 0.05 },
+            },
+            {
+              id: 'base',
+              kind: 'text',
+              binding: { kind: 'sample_size', source_object_id: 'table-a' },
+              frame: { x: 0.06, y: 0.92, w: 0.88, h: 0.055 },
+            },
+          ],
+        },
+      ],
+    });
+    expect(pageHasDetachedBaseLines(detached.pages[0]!)).toBe(true);
+    expect(pageHasSqueezedPrimaryTable(detached.pages[0]!)).toBe(false);
+    const { document: repaired, repairedPageIds } = repairCollapsedDocument(detached);
+    expect(repairedPageIds).toEqual(['reach']);
+    const page = repaired.pages[0]!;
+    const table = page.objects.find(obj => obj.kind === 'table')!;
+    const base = page.objects.find(obj => obj.binding?.kind === 'sample_size')!;
+    // Snap only — primary stays full-width where it was (no side-column tidy).
+    expect(table.frame.w).toBeGreaterThanOrEqual(0.8);
+    expect(base.frame.y).toBeGreaterThanOrEqual(table.frame.y + table.frame.h - 0.001);
+    expect(pageHasDetachedBaseLines(page)).toBe(false);
+  });
+
+  it('fitDocumentTextFrames keeps the base under a table it pushes down', () => {
+    const doc = normalizeReportDocument({
+      pages: [
+        {
+          id: 'p1',
+          objects: [
+            {
+              id: 'title',
+              kind: 'text',
+              text: 'Overview of reach by market',
+              text_style: { font_size_pt: 28, bold: true },
+              frame: { x: 0.06, y: 0.04, w: 0.88, h: 0.06 },
+            },
+            {
+              id: 'live',
+              kind: 'text',
+              text: 'A long live summary that needs more than one line once the frame grows for fit.',
+              text_style: { font_size_pt: 16 },
+              frame: { x: 0.06, y: 0.12, w: 0.88, h: 0.04 },
+            },
+            {
+              id: 'table-a',
+              kind: 'table',
+              table_spec_id: 'spec-a',
+              frame: { x: 0.06, y: 0.2, w: 0.88, h: 0.4 },
+            },
+            {
+              id: 'base',
+              kind: 'text',
+              text: 'Sample size',
+              binding: { kind: 'sample_size', source_object_id: 'table-a' },
+              frame: { x: 0.06, y: 0.61, w: 0.88, h: 0.055 },
+            },
+          ],
+        },
+      ],
+    });
+    const fitted = fitDocumentTextFrames(doc);
+    const page = fitted.pages[0]!;
+    const table = page.objects.find(obj => obj.id === 'table-a')!;
+    const base = page.objects.find(obj => obj.binding?.kind === 'sample_size')!;
+    expect(base.frame.y).toBeGreaterThanOrEqual(table.frame.y + table.frame.h - 0.001);
+    expect(base.frame.y - (table.frame.y + table.frame.h)).toBeLessThanOrEqual(0.04);
+  });
+
+  it('snapBaseLinesUnderTables is idempotent once attached', () => {
+    const page = normalizeReportDocument({
+      pages: [
+        {
+          id: 'p',
+          objects: [
+            {
+              id: 't',
+              kind: 'table',
+              table_spec_id: 's',
+              frame: { x: 0.06, y: 0.2, w: 0.88, h: 0.5 },
+            },
+            {
+              id: 'b',
+              kind: 'text',
+              binding: { kind: 'sample_size', source_object_id: 't' },
+              frame: { x: 0.06, y: 0.92, w: 0.88, h: 0.055 },
+            },
+          ],
+        },
+      ],
+    }).pages[0]!;
+    const once = snapBaseLinesUnderTables(page);
+    const twice = snapBaseLinesUnderTables(once);
+    expect(twice.objects.map(obj => obj.frame)).toEqual(once.objects.map(obj => obj.frame));
+    expect(pageHasDetachedBaseLines(twice)).toBe(false);
   });
 });

@@ -21,6 +21,11 @@ export const CONTENT_X = 0.06;
 export const SQUEEZED_TABLE_MIN_W = 0.45;
 export const SQUEEZED_TABLE_MAX_W = 0.65;
 export const SIDE_NOTE_MIN_X = 0.64;
+/**
+ * Max gap between a table's bottom and its sample-size line before the base is
+ * treated as detached (QA: table ~63%, sample size ~92%).
+ */
+export const BASE_ATTACH_MAX_GAP = 0.04;
 
 function area(frame: ReportFrame): number {
   return Math.max(0, frame.w) * Math.max(0, frame.h);
@@ -87,8 +92,74 @@ export function pageHasSqueezedPrimaryTable(page: ReportPage | null | undefined)
   );
 }
 
+/**
+ * True when a sample-size line is not sitting directly under its linked table
+ * (large gap below the table bottom, or the base overlapping / above the table).
+ */
+export function baseLineDetachedFromTable(base: ReportObject, table: ReportObject): boolean {
+  if (!isBaseLine(base)) return false;
+  const tableBottom = table.frame.y + table.frame.h;
+  const gap = base.frame.y - tableBottom;
+  // Expected: base starts just below the table (gap ≈ BASE_LINE_GAP).
+  if (gap < -0.005) return true;
+  if (gap > BASE_ATTACH_MAX_GAP) return true;
+  return false;
+}
+
+/** True when any sample-size object on the page is detached from its table. */
+export function pageHasDetachedBaseLines(page: ReportPage | null | undefined): boolean {
+  const visible = (page?.objects || []).filter(obj => !obj.hidden);
+  const tables = visible.filter(obj => obj.kind === 'table' || obj.kind === 'chart');
+  if (!tables.length) return false;
+  for (const base of visible.filter(isBaseLine)) {
+    const linked =
+      (base.binding?.sourceObjectId
+        ? tables.find(obj => obj.id === base.binding?.sourceObjectId)
+        : null) || tables[0];
+    if (!linked) continue;
+    if (baseLineDetachedFromTable(base, linked)) return true;
+  }
+  return false;
+}
+
 export function pageNeedsLayoutRepair(page: ReportPage | null | undefined): boolean {
-  return pageHasFooterCollapse(page) || pageHasSqueezedPrimaryTable(page);
+  return (
+    pageHasFooterCollapse(page) ||
+    pageHasSqueezedPrimaryTable(page) ||
+    pageHasDetachedBaseLines(page)
+  );
+}
+
+/**
+ * Re-place every sample-size line directly under its linked table. Shrinks the
+ * table when there is no room. Does not reflow the rest of the page (C1).
+ */
+export function snapBaseLinesUnderTables(page: ReportPage): ReportPage {
+  const objects = page.objects.map(obj => ({ ...obj, frame: { ...obj.frame } }));
+  const tablesById = new Map(
+    objects.filter(obj => obj.kind === 'table' || obj.kind === 'chart').map(obj => [obj.id, obj])
+  );
+  const primary =
+    objects
+      .filter(obj => obj.kind === 'table' || obj.kind === 'chart')
+      .sort((a, b) => area(b.frame) - area(a.frame))[0] || null;
+
+  for (const base of objects) {
+    if (!isBaseLine(base) || base.hidden) continue;
+    const table =
+      (base.binding?.sourceObjectId ? tablesById.get(base.binding.sourceObjectId) : null) ||
+      primary;
+    if (!table) continue;
+    const placed = placeBaseLineUnderTable(table.frame);
+    table.frame = placed.tableFrame;
+    base.frame = {
+      ...placed.baseFrame,
+      // Keep the base as wide as the table it follows.
+      x: placed.tableFrame.x,
+      w: placed.tableFrame.w,
+    };
+  }
+  return { ...page, objects };
 }
 
 /**
@@ -391,11 +462,14 @@ export function tidyPageLayout(page: ReportPage): ReportPage {
     objects.push(obj);
   }
 
-  const tidied: ReportPage = { ...page, objects };
+  let tidied: ReportPage = { ...page, objects };
   // L24: auto-fix must leave the state its own check accepts.
   if (pageHasSevereOverlap(tidied)) {
-    return resolveResidualOverlap(tidied);
+    tidied = resolveResidualOverlap(tidied);
   }
+  // C1: after any reflow, every sample-size line sits under its table — never left
+  // at a footer Y while the table ends higher up (QA: 92% vs 63%).
+  tidied = snapBaseLinesUnderTables(tidied);
   return tidied;
 }
 
@@ -445,9 +519,10 @@ export function tidyDocumentPage(document: ReportDocument, pageId: string): Repo
 }
 
 /**
- * Repair every page that still shows footer-clamp collapse or a squeezed primary
- * from the prior side-column tidy. Returns which page ids changed so the editor
- * can persist once (C2: stored page, not only the banner).
+ * Repair every page that still shows footer-clamp collapse, a squeezed primary
+ * from the prior side-column tidy, or a sample-size line detached from its table.
+ * Detached bases alone are snapped under their tables without a full reflow (C1).
+ * Returns which page ids changed so the editor can persist once.
  */
 export function repairCollapsedDocument(document: ReportDocument): {
   document: ReportDocument;
@@ -456,9 +531,12 @@ export function repairCollapsedDocument(document: ReportDocument): {
   const repairedPageIds: string[] = [];
   const pages = document.pages.map(page => {
     if (!pageNeedsLayoutRepair(page)) return page;
-    const tidied = tidyPageLayout(page);
+    const next =
+      pageHasFooterCollapse(page) || pageHasSqueezedPrimaryTable(page)
+        ? tidyPageLayout(page)
+        : snapBaseLinesUnderTables(page);
     repairedPageIds.push(page.id);
-    return tidied;
+    return next;
   });
   if (!repairedPageIds.length) return { document, repairedPageIds };
   return { document: { ...document, pages }, repairedPageIds };

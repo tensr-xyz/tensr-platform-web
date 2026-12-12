@@ -12,7 +12,7 @@ import {
   type ReportTheme,
 } from '@/lib/report-theme';
 import { nextFreeFrame } from '@/lib/report-free-frame';
-import { placeBaseLineUnderTable } from '@/lib/report-page-layout';
+import { placeBaseLineUnderTable, snapBaseLinesUnderTables } from '@/lib/report-page-layout';
 import { normalizePageSize, type PageAspectId } from '@/lib/report-page-size';
 import { normalizeSlidesChartPalette, normalizeSlidesChartType } from '@/lib/slides-chart-settings';
 import { fitText, frameToPt, wrapTextLines } from '@/lib/text-fit';
@@ -958,9 +958,30 @@ function pushObjectsBelow(objects: ReportObject[], source: ReportObject, floorY:
       }
       continue;
     }
+    const previousY = other.frame.y;
     other.frame.y = floorY;
     if (other.frame.y + other.frame.h > 0.98) {
       other.frame.h = Math.max(minH, 0.98 - other.frame.y);
+    }
+    // C1: when a table moves, keep its sample-size line under it — never leave the
+    // base at the old footer Y while the table sits higher (QA: 92% vs 63%).
+    if (other.kind === 'table' || other.kind === 'chart') {
+      const delta = other.frame.y - previousY;
+      if (Math.abs(delta) > 0.0001) {
+        for (const base of objects) {
+          if (base.hidden || base.binding?.kind !== 'sample_size') continue;
+          if (base.binding.sourceObjectId && base.binding.sourceObjectId !== other.id) continue;
+          if (!base.binding.sourceObjectId && base.id === other.id) continue;
+          // Unlinked bases follow only when this is the sole table they could cover.
+          if (!base.binding.sourceObjectId) {
+            const tableCount = objects.filter(
+              obj => !obj.hidden && (obj.kind === 'table' || obj.kind === 'chart')
+            ).length;
+            if (tableCount !== 1) continue;
+          }
+          base.frame.y += delta;
+        }
+      }
     }
   }
 }
@@ -1068,7 +1089,9 @@ function fitPageObjects(page: ReportDocument['pages'][number]): ReportDocument['
     if (obj.kind !== 'text' || obj.hidden) continue;
     shrinkTextStyleToFrame(obj);
   }
-  const fitted = { ...page, layoutId, objects };
+  // C1: text fit may have moved tables; snap every sample-size line back under its table.
+  const snapped = snapBaseLinesUnderTables({ ...page, layoutId, objects });
+  const fitted = snapped;
   if (!isOpeningBrief) return fitted;
   const hasVisibleText = objects.some(
     obj => obj.kind === 'text' && !obj.hidden && objectPlainTextForFit(obj).trim()
@@ -3830,17 +3853,22 @@ export function setPageFooter(
 
 /**
  * With the report-wide base line on, give every page that holds a table one live base
- * line under it. A table that already has a sample-size line keeps its own. Returns the
- * same document when nothing needs adding.
+ * line under it. A table that already has a sample-size line keeps its own — and that
+ * line is re-snapped under the table (C1: never leave a covered base at a footer Y).
  *
  * TEN-299: place the line directly under the table; shrink the table when the page has
  * no room. Never clamp the base (or other objects) into a shared footer strip.
  */
 export function ensureAutoBaseLines(document: ReportDocument | unknown): ReportDocument {
   const doc = normalizeReportDocument(document);
-  if (!doc.pageFooter.baseLine) return doc;
-  let next: ReportDocument = doc;
-  for (const page of doc.pages) {
+  // Always snap existing sample-size lines under their tables, even when the
+  // report-wide auto base line is off (author-placed bases must stay attached).
+  let next: ReportDocument = {
+    ...doc,
+    pages: doc.pages.map(page => snapBaseLinesUnderTables(page)),
+  };
+  if (!next.pageFooter.baseLine) return next;
+  for (const page of next.pages) {
     const currentPage = next.pages.find(item => item.id === page.id) || page;
     const tables = currentPage.objects.filter(
       obj => obj.kind === 'table' && (obj.runId || obj.pinId || obj.tableSpecId)
