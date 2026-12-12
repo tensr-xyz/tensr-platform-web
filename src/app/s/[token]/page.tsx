@@ -137,8 +137,11 @@ export default function PublicSharePage() {
   const runCalculator = (calculatorId: string, values: Record<string, number>) =>
     evaluatePublicShareCalculator(token, calculatorId, values, sharePassword || undefined);
 
-  const sendPageTime = (pageId: string, seconds: number) => {
-    void recordPublicSharePageTime(token, pageId, seconds, sharePassword || undefined);
+  const sendPageTime = (pageId: string, seconds: number, opts?: { unload?: boolean }) => {
+    void recordPublicSharePageTime(token, pageId, seconds, sharePassword || undefined, {
+      // Always try sendBeacon first; force it on pagehide so the write lands.
+      preferBeacon: opts?.unload ? true : undefined,
+    });
   };
 
   useEffect(() => {

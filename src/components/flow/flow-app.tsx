@@ -243,6 +243,7 @@ import { keyFindingsStoryFromDocument } from '@/lib/survey-pass-overview-story';
 import { SettingsScreen } from '@/components/flow/settings-screen';
 import { FiltersPanel, type FlowFilter } from '@/components/flow/filters-panel';
 import { ReportFilterBanner, ReportFilterControl } from '@/components/flow/report-filter-control';
+import { ReportSegmentsControl } from '@/components/flow/report-segments-control';
 import { reportFilterErrorText, reportFilterKey, tableBookPath } from '@/lib/report-filter';
 import { useReportFilter } from '@/stores/report-filter-store';
 import { SourceStrip } from '@/components/flow/source-strip';
@@ -372,7 +373,6 @@ import {
   type FlowPlugin,
   type PluginCategory,
 } from '@/lib/flow-plugins';
-import { bannerHeading } from '@/lib/flow-survey';
 import { CodeFrameRail } from '@/components/flow/code-frame-rail';
 import { VariableLineagePanel } from '@/components/flow/variable-lineage-panel';
 import {
@@ -7617,38 +7617,16 @@ function ReportScreen({
   const filterSegmentActions = (
     <>
       {exportFileId ? <ReportFilterControl datasetId={exportFileId} projectId={projectId} /> : null}
-      {segmentChoices(tables).length ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button className="flow-btn" type="button" data-active={segmentId != null}>
-              Segments
-              {segmentId
-                ? ` · ${bannerHeading(segmentChoices(tables).find(column => column.id === segmentId) || { id: segmentId })}`
-                : ''}
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent>
-            <DropdownMenuItem
-              onSelect={() => {
-                setSegmentId(null);
-                writeFindings(filteredTables ?? tables, null, null);
-              }}
-            >
-              All segments
-            </DropdownMenuItem>
-            {segmentChoices(tables).map(column => (
-              <DropdownMenuItem
-                key={column.id}
-                onSelect={() => {
-                  setSegmentId(column.id);
-                  writeFindings(filteredTables ?? tables, column.id, null);
-                }}
-              >
-                {bannerHeading(column)}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
+      {exportFileId && segmentChoices(tables).length ? (
+        <ReportSegmentsControl
+          datasetId={exportFileId}
+          columns={segmentChoices(tables)}
+          segmentId={segmentId}
+          onSegmentId={next => {
+            setSegmentId(next);
+            writeFindings(filteredTables ?? tables, next, null);
+          }}
+        />
       ) : null}
     </>
   );

@@ -221,6 +221,65 @@ export function reportFilterAsFlowFilters(
     }));
 }
 
+/**
+ * Turn a banner segment column into the same respondent filter Filter uses (TEN-149 C3/C8).
+ * Codes on the leaf are the kept answers; a NET with several codes keeps all of them.
+ * Leaves with no codes (logic-only banners) yield an empty filter.
+ */
+export function reportFilterFromBannerColumn(column: {
+  id?: string;
+  label?: string;
+  column_label?: string;
+  codes?: { column?: string; code?: string | number | null }[] | null;
+}): ReportFilter {
+  const fromCodes = (column.codes || [])
+    .map(entry => ({
+      column: String(entry?.column || '').trim(),
+      code: entry?.code == null ? '' : String(entry.code).trim(),
+    }))
+    .filter(entry => entry.column && entry.code !== '');
+  const codes =
+    fromCodes.length > 0
+      ? fromCodes
+      : String(column.id || '')
+          .split('|')
+          .map(part => {
+            const eq = part.indexOf('=');
+            if (eq <= 0) return { column: '', code: '' };
+            return { column: part.slice(0, eq).trim(), code: part.slice(eq + 1).trim() };
+          })
+          .filter(entry => entry.column && entry.code !== '' && !entry.column.startsWith('logic:'));
+  if (!codes.length) return [];
+
+  const byColumn = new Map<string, ReportFilterAnswer[]>();
+  for (const entry of codes) {
+    const answers = byColumn.get(entry.column) || [];
+    if (answers.some(answer => answer.value === entry.code)) continue;
+    const token = entry.code.toLowerCase();
+    const affirmative = /^(1|1\.0|selected|yes|true|ticked|checked)$/i.test(token);
+    const negative = /^(0|0\.0|not selected|no|false|unticked|unchecked)$/i.test(token);
+    answers.push({
+      value: entry.code,
+      label: affirmative ? 'Selected' : negative ? 'Not selected' : entry.code,
+    });
+    byColumn.set(entry.column, answers);
+  }
+
+  const questionLabel = plainQuestionLabel(
+    String(column.column_label || column.label || '').trim()
+  );
+  const questions: ReportFilter = [];
+  for (const [name, answers] of byColumn) {
+    if (questions.length >= MAX_REPORT_FILTER_QUESTIONS) break;
+    questions.push({
+      column: name,
+      label: byColumn.size === 1 && questionLabel ? questionLabel : name,
+      answers,
+    });
+  }
+  return questions;
+}
+
 /** The plain sentence behind a failed filtered read: the API's `detail`, else the fallback. */
 export function reportFilterErrorText(err: unknown, fallback: string): string {
   const raw = err instanceof Error ? err.message : '';

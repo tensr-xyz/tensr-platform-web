@@ -228,7 +228,7 @@ export function PublicShareViewer({
     calculatorId: string,
     values: Record<string, number>
   ) => Promise<{ value: number; output_label?: string }>;
-  onPageTime?: (pageId: string, seconds: number) => void;
+  onPageTime?: (pageId: string, seconds: number, opts?: { unload?: boolean }) => void;
 }) {
   const workspace = payload.workspace?.name?.trim() || 'this workspace';
   const projectName = payload.project.name?.trim() || 'Shared report';
@@ -301,20 +301,26 @@ export function PublicShareViewer({
 
   const pageStarted = useRef(Date.now());
   const lastPageId = useRef(String(activePage?.id || 'report'));
-  const flushPageTime = (minimumSeconds = 0) => {
+  const flushedForUnload = useRef(false);
+  const flushPageTime = (minimumSeconds = 0, opts?: { unload?: boolean }) => {
     if (!onPageTime) return;
     const elapsed = Math.round((Date.now() - pageStarted.current) / 1000);
     const seconds = Math.max(elapsed, minimumSeconds);
-    if (seconds > 0) onPageTime(lastPageId.current, seconds);
+    if (seconds > 0) {
+      onPageTime(lastPageId.current, seconds, opts);
+      if (opts?.unload) flushedForUnload.current = true;
+    }
     pageStarted.current = Date.now();
   };
   useEffect(() => {
     pageStarted.current = Date.now();
     lastPageId.current = String(activePage?.id || 'report');
+    flushedForUnload.current = false;
     // Heartbeat so a short open still lands in Time per page (TEN-171 C7).
     if (onPageTime) onPageTime(lastPageId.current, 1);
     return () => {
-      flushPageTime();
+      // Page change: flush at least 1s so a quick flip still lands (TEN-171 C7).
+      if (!flushedForUnload.current) flushPageTime(1);
     };
     // flushPageTime closes over the latest onPageTime / page id.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -322,9 +328,9 @@ export function PublicShareViewer({
   useEffect(() => {
     if (!onPageTime) return;
     const onHide = () => {
-      if (document.visibilityState === 'hidden') flushPageTime();
+      if (document.visibilityState === 'hidden') flushPageTime(1, { unload: true });
     };
-    const onUnload = () => flushPageTime();
+    const onUnload = () => flushPageTime(1, { unload: true });
     document.addEventListener('visibilitychange', onHide);
     window.addEventListener('pagehide', onUnload);
     return () => {
@@ -395,7 +401,7 @@ export function PublicShareViewer({
                         type="button"
                         className="pv-page-item"
                         data-active={selected ? 'true' : 'false'}
-                        onClick={() => setActivePageId(String(page.id || ''))}
+                        onClick={() => goToPage(String(page.id || ''))}
                       >
                         {index + 1} · {page.title || 'Page'}
                       </Button>

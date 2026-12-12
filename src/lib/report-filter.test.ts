@@ -8,6 +8,7 @@ import {
   reportFilterBanner,
   reportFilterChoices,
   reportFilterErrorText,
+  reportFilterFromBannerColumn,
   reportFilterKey,
   reportFilterOfTotal,
   reportFilterParam,
@@ -287,5 +288,69 @@ describe('a rolling period on a date question', () => {
   it('builds a table path that carries the period', () => {
     const param = reportFilterParam([{ ...when, answers: [], period: { n: 3, unit: 'months' } }]);
     expect(tableBookPath('ds', 't1', param)).toContain(encodeURIComponent('"period"'));
+  });
+});
+
+describe('reportFilterFromBannerColumn (TEN-149 C3/C8 Segments → Filter)', () => {
+  it.each([
+    {
+      name: 'binary NET Selected',
+      column: {
+        id: 'role=1',
+        label: 'C-suite [NET]',
+        column_label: 'C-suite [NET] (S4)',
+        codes: [{ column: 'role', code: '1' }],
+      },
+      want: [{ column: 'role', label: 'C-suite', answers: [answer('1', 'Selected')] }],
+    },
+    {
+      name: 'region leaf',
+      column: {
+        id: 'region=2',
+        label: 'North',
+        column_label: 'Region',
+        codes: [{ column: 'region', code: '2' }],
+      },
+      want: [{ column: 'region', label: 'Region', answers: [answer('2', '2')] }],
+    },
+    {
+      name: 'top-2 NET keeps every code',
+      column: {
+        id: 'sat=4|sat=5',
+        label: 'Top two box',
+        column_label: 'Satisfaction',
+        codes: [
+          { column: 'sat', code: '4' },
+          { column: 'sat', code: '5' },
+        ],
+      },
+      want: [
+        {
+          column: 'sat',
+          label: 'Satisfaction',
+          answers: [answer('4', '4'), answer('5', '5')],
+        },
+      ],
+    },
+  ])('builds the same picks Filter would for $name', ({ column, want }) => {
+    expect(reportFilterFromBannerColumn(column)).toEqual(want);
+    expect(reportFilterParam(reportFilterFromBannerColumn(column))).toBe(reportFilterParam(want));
+  });
+
+  it('parses id= predicates when codes are missing', () => {
+    expect(
+      reportFilterFromBannerColumn({
+        id: 'gender=Female',
+        label: 'Female',
+        column_label: 'Gender',
+      })
+    ).toEqual([{ column: 'gender', label: 'Gender', answers: [answer('Female', 'Female')] }]);
+  });
+
+  it('returns empty for total and logic-only leaves', () => {
+    expect(reportFilterFromBannerColumn({ id: 'total', label: 'Total' })).toEqual([]);
+    expect(
+      reportFilterFromBannerColumn({ id: 'logic:Heavy users', label: 'Heavy users', codes: [] })
+    ).toEqual([]);
   });
 });
