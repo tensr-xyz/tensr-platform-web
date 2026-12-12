@@ -151,4 +151,42 @@ describe('fetchTableBook pending open (TEN-253 C11)', () => {
     await expect(fetchTableBook(client, 'd', 'spec-fp')).rejects.toMatchObject({ status: 409 });
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    { name: 'thin complete shell', result: { ok: true, rows: [], banner_columns: [] } },
+    { name: 'offload stub', result: { result_offloaded: true, rows: [] } },
+    { name: 'failed run empty', result: {}, failed: true },
+  ])(
+    'retries GET after a completed run with an unusable result ($name)',
+    async ({ result, failed }) => {
+      mockFetch
+        .mockResolvedValueOnce(jsonResponse({ status: 'pending', run_id: 'run-retry' }, 202))
+        .mockResolvedValueOnce(jsonResponse({ status: 'pending', run_id: 'run-retry-2' }, 202))
+        .mockResolvedValueOnce(jsonResponse(RICH, 200));
+      mockWait
+        .mockResolvedValueOnce({
+          id: 'run-retry',
+          status: failed ? 'failed' : 'complete',
+          error: failed ? 'Could not open that saved table.' : undefined,
+          result,
+        })
+        .mockResolvedValueOnce({
+          id: 'run-retry-2',
+          status: 'complete',
+          result: { ok: true, rows: [], banner_columns: [] },
+        });
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      // Seed a prior failed query so the open path must drop the cached error.
+      client.setQueryData(['project-data', 'tableBook', 'd', 'spec-wide'], undefined);
+      client.getQueryCache().build(client, {
+        queryKey: ['project-data', 'tableBook', 'd', 'spec-wide'],
+        queryFn: async () => {
+          throw Object.assign(new Error('cached fail'), { status: 202 });
+        },
+      });
+      const book = await fetchTableBook(client, 'd', 'spec-wide');
+      expect(mockFetch.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(book.banner_columns).toHaveLength(3);
+    }
+  );
 });
