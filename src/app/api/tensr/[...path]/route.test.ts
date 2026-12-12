@@ -13,17 +13,48 @@ jest.mock('@/lib/posthog-server', () => {
 const FN_URL = 'https://abc123.lambda-url.us-east-1.on.aws/';
 const API = 'https://5qv9lg3s55.execute-api.us-east-1.amazonaws.com';
 
-function slowSse(events: string[], gapMs: number): ReadableStream<Uint8Array> {
-  const enc = new TextEncoder();
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>(r => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+function sseBytes(payload: string): Uint8Array {
+  return new TextEncoder().encode(`data: ${payload}\n\n`);
+}
+
+/** Emit all events immediately (for tests that only need a stream body). */
+function immediateSse(events: string[]): ReadableStream<Uint8Array> {
   return new ReadableStream({
-    async start(controller) {
-      for (const e of events) {
-        controller.enqueue(enc.encode(`data: ${e}\n\n`));
-        await new Promise(r => setTimeout(r, gapMs));
-      }
+    start(controller) {
+      for (const e of events) controller.enqueue(sseBytes(e));
       controller.close();
     },
   });
+}
+
+/**
+ * Emit event i, then wait for afterEmit[i] before event i+1.
+ * Callers resolve each gate only after observing that event downstream.
+ */
+function gatedSse(
+  events: string[],
+  afterEmit: Array<Promise<void>>
+): { stream: ReadableStream<Uint8Array>; upstreamClosed: () => boolean } {
+  let closed = false;
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      for (let i = 0; i < events.length; i++) {
+        controller.enqueue(sseBytes(events[i]!));
+        if (i < afterEmit.length) await afterEmit[i];
+      }
+      closed = true;
+      controller.close();
+    },
+  });
+  return { stream, upstreamClosed: () => closed };
 }
 
 function post(path: string[]) {
@@ -45,7 +76,7 @@ describe('/api/tensr proxy: agent-loop stream', () => {
     fetchMock = jest.spyOn(global, 'fetch').mockImplementation(
       async () =>
         new Response(
-          slowSse(['{"type":"tool_start"}', '{"type":"tool_end"}', '{"type":"result"}'], 150),
+          immediateSse(['{"type":"tool_start"}', '{"type":"tool_end"}', '{"type":"result"}']),
           {
             status: 200,
             headers: { 'Content-Type': 'text/event-stream' },
@@ -60,18 +91,22 @@ describe('/api/tensr proxy: agent-loop stream', () => {
   });
 
   it('calls the Function URL and hands each event on before the upstream finishes', async () => {
-    const gapMs = 150;
-    fetchMock.mockImplementation(
-      async () =>
-        new Response(
-          slowSse(['{"type":"tool_start"}', '{"type":"tool_end"}', '{"type":"result"}'], gapMs),
-          {
-            status: 200,
-            headers: { 'Content-Type': 'text/event-stream' },
-          }
-        )
-    );
-    const started = Date.now();
+    const events = ['{"type":"tool_start"}', '{"type":"tool_end"}', '{"type":"result"}'];
+    // Upstream emits event N+1 only after the reader has observed event N downstream.
+    const gates = events.slice(0, -1).map(() => deferred());
+    let upstreamClosed = (): boolean => true;
+    fetchMock.mockImplementation(async () => {
+      const gated = gatedSse(
+        events,
+        gates.map(g => g.promise)
+      );
+      upstreamClosed = gated.upstreamClosed;
+      return new Response(gated.stream, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      });
+    });
+
     const res = await post(['assistant', 'agent-loop', 'stream']);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -85,18 +120,23 @@ describe('/api/tensr proxy: agent-loop stream', () => {
 
     const reader = res.body!.getReader();
     const dec = new TextDecoder();
-    const arrivals: number[] = [];
+    const received: string[] = [];
+    let firstWhileUpstreamOpen = false;
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      if (dec.decode(value).includes('data: ')) arrivals.push(Date.now() - started);
+      if (!dec.decode(value).includes('data: ')) continue;
+      received.push(events[received.length]!);
+      if (received.length === 1) {
+        // Streaming: first event arrives before upstream closes (not one blob at end).
+        firstWhileUpstreamOpen = !upstreamClosed();
+      }
+      const gate = gates[received.length - 1];
+      if (gate) gate.resolve();
     }
-    expect(arrivals).toHaveLength(3);
-    // Streaming: the last event is ~two upstream gaps after the first, and the first
-    // arrives well before the last (not one blob when the upstream closes). Absolute
-    // walls like <100ms flake under a loaded Jest worker; ±100ms covers timer slack.
-    expect(arrivals[2]! - arrivals[0]!).toBeGreaterThanOrEqual(2 * gapMs - 100);
-    expect(arrivals[0]!).toBeLessThan(arrivals[2]! - gapMs);
+    expect(received).toHaveLength(3);
+    expect(firstWhileUpstreamOpen).toBe(true);
+    expect(upstreamClosed()).toBe(true);
   });
 
   it('sends the v2 stream to the Function URL without buffering', async () => {
