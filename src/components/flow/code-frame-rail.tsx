@@ -32,6 +32,7 @@ import {
 import { BackCodeDialog } from '@/components/flow/back-code-dialog';
 import { MergeCodeDialog } from '@/components/flow/merge-code-dialog';
 import { TranslateOpenEndDialog } from '@/components/flow/translate-open-end-dialog';
+import './code-frame-rail.css';
 
 type CodeRow = { id: string; label: string; count: number };
 
@@ -93,6 +94,48 @@ export function cellHasTheme(cell: string, theme: { id: string; label: string })
   const id = String(theme.id || '').trim();
   const label = String(theme.label || '').trim();
   return parts.some(part => part === id || (label !== '' && part === label));
+}
+
+const POLARITY_MARK = /\s*[:·\-–—]\s*(positive|negative)\s*$/i;
+
+/** Pair praise/complaint themes that share a stem ("Coffee: positive" + "Coffee: negative"). */
+export function polarityThemePairs(
+  codes: { id: string; label: string }[]
+): {
+  stem: string;
+  positive: { id: string; label: string };
+  negative: { id: string; label: string };
+}[] {
+  const buckets = new Map<
+    string,
+    { positive?: { id: string; label: string }; negative?: { id: string; label: string } }
+  >();
+  for (const code of codes) {
+    const label = String(code.label || '').trim();
+    const match = label.match(POLARITY_MARK);
+    if (!match) continue;
+    const stem = label.slice(0, match.index).trim();
+    if (!stem) continue;
+    const key = stem.toLowerCase();
+    const side = match[1].toLowerCase() as 'positive' | 'negative';
+    const bucket = buckets.get(key) || {};
+    bucket[side] = { id: code.id, label };
+    buckets.set(key, bucket);
+  }
+  const pairs: {
+    stem: string;
+    positive: { id: string; label: string };
+    negative: { id: string; label: string };
+  }[] = [];
+  for (const [stemKey, bucket] of buckets) {
+    if (!bucket.positive || !bucket.negative) continue;
+    const stem =
+      bucket.positive.label.replace(POLARITY_MARK, '').trim() ||
+      bucket.negative.label.replace(POLARITY_MARK, '').trim() ||
+      stemKey;
+    pairs.push({ stem, positive: bucket.positive, negative: bucket.negative });
+  }
+  return pairs;
 }
 
 async function pollApply(
@@ -177,6 +220,7 @@ export function CodeFrameRail({
   const [translateOpen, setTranslateOpen] = useState(false);
   const [backCodeOpen, setBackCodeOpen] = useState(false);
   const [mergeOpen, setMergeOpen] = useState<{ source: string; into?: string } | null>(null);
+  const [mergePolarity, setMergePolarity] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const signature = `${apiColumn}\n${values.join('\n')}`;
   useEffect(() => {
@@ -281,7 +325,81 @@ export function CodeFrameRail({
       body: JSON.stringify({ code_column: apiColumn, ...body }),
     });
     // The frame lives in the file's column metadata: the next review reads it fresh.
-    void invalidateDatasetColumnReads(queryClient, datasetId);
+    if (queryClient) {
+      void invalidateDatasetColumnReads(queryClient, datasetId);
+    }
+  };
+
+  const startMergeSelected = () => {
+    setError('');
+    if (projectId) {
+      const source = selected.length >= 2 ? selected[selected.length - 1] : selected[0];
+      const into = selected.length >= 2 ? selected[0] : undefined;
+      const sourceLabel = codes.find(row => row.id === source)?.label || source;
+      const intoLabel = into ? codes.find(row => row.id === into)?.label || into : undefined;
+      setMergeOpen({ source: sourceLabel, into: intoLabel });
+      return;
+    }
+    const [into, ...rest] = selected;
+    void rest
+      .reduce(
+        (chain, codeId) => chain.then(() => edit({ action: 'merge', code_id: codeId, into })),
+        Promise.resolve()
+      )
+      .then(() => {
+        setFrame(current => ({
+          ...current,
+          codes: current.codes.filter(code => !rest.includes(code.id)),
+        }));
+        setSelected([into]);
+      })
+      .catch(err => setError(err instanceof Error ? err.message : 'Merge failed'));
+  };
+
+  const applyMergePolarity = async (on: boolean) => {
+    setMergePolarity(on);
+    if (!on || !datasetId || busy) return;
+    const pairs = polarityThemePairs(codes);
+    if (!pairs.length) {
+      setNote('No positive/negative theme pairs to merge.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setNote('');
+    try {
+      for (const pair of pairs) {
+        await edit({
+          action: 'merge',
+          code_id: pair.negative.id,
+          into: pair.positive.id,
+        });
+        await edit({
+          action: 'rename',
+          code_id: pair.positive.id,
+          label: pair.stem,
+        });
+      }
+      const dropped = new Set(pairs.map(pair => pair.negative.id));
+      const renamed = new Map(pairs.map(pair => [pair.positive.id, pair.stem]));
+      setFrame(current => ({
+        ...current,
+        codes: current.codes
+          .filter(code => !dropped.has(code.id))
+          .map(code =>
+            renamed.has(code.id) ? { ...code, label: renamed.get(code.id) || code.label } : code
+          ),
+      }));
+      setSelected([]);
+      setNote(
+        `Merged ${pairs.length} positive/negative pair${pairs.length === 1 ? '' : 's'} into one theme each.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Merge failed');
+      setMergePolarity(false);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const lockTheme = async (code: CodeRow, lock: boolean) => {
@@ -297,7 +415,9 @@ export function CodeFrameRail({
           body: JSON.stringify({ code_column: apiColumn, theme: code.id, locked: lock }),
         }
       );
-      void invalidateDatasetColumnReads(queryClient, datasetId);
+      if (queryClient) {
+        void invalidateDatasetColumnReads(queryClient, datasetId);
+      }
       setLocked(lockedThemeCounts(saved.locked_assignments));
       setNote(
         lock
@@ -593,6 +713,15 @@ export function CodeFrameRail({
                     <Button type="button" onClick={() => setSplit({ left: '', right: '' })}>
                       Split
                     </Button>
+                    {selected.length >= 2 ? (
+                      <Button
+                        type="button"
+                        disabled={selected.length < 2 && !projectId}
+                        onClick={startMergeSelected}
+                      >
+                        Merge
+                      </Button>
+                    ) : null}
                     {datasetId && code.count > 0 ? (
                       <Button
                         type="button"
@@ -701,34 +830,7 @@ export function CodeFrameRail({
           <Button
             type="button"
             disabled={selected.length < 1 || (selected.length < 2 && !projectId)}
-            onClick={() => {
-              setError('');
-              if (projectId) {
-                const source = selected.length >= 2 ? selected[selected.length - 1] : selected[0];
-                const into = selected.length >= 2 ? selected[0] : undefined;
-                const sourceLabel = codes.find(row => row.id === source)?.label || source;
-                const intoLabel = into
-                  ? codes.find(row => row.id === into)?.label || into
-                  : undefined;
-                setMergeOpen({ source: sourceLabel, into: intoLabel });
-                return;
-              }
-              const [into, ...rest] = selected;
-              void rest
-                .reduce(
-                  (chain, codeId) =>
-                    chain.then(() => edit({ action: 'merge', code_id: codeId, into })),
-                  Promise.resolve()
-                )
-                .then(() => {
-                  setFrame(current => ({
-                    ...current,
-                    codes: current.codes.filter(code => !rest.includes(code.id)),
-                  }));
-                  setSelected([into]);
-                })
-                .catch(err => setError(err instanceof Error ? err.message : 'Merge failed'));
-            }}
+            onClick={startMergeSelected}
           >
             Merge
           </Button>
@@ -738,6 +840,15 @@ export function CodeFrameRail({
         </div>
       ) : null}
       <div className="code-frame-foot">
+        <label className="code-frame-polarity">
+          <Checkbox
+            checked={mergePolarity}
+            disabled={!datasetId || busy}
+            onCheckedChange={value => void applyMergePolarity(value === true)}
+            aria-label="Merge positive and negative"
+          />
+          <span>Merge positive and negative</span>
+        </label>
         <Button type="button" onClick={() => onUseAsBanner?.()}>
           Use as banner
         </Button>
