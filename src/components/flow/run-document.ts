@@ -13,6 +13,7 @@ import {
   type OutputStyleId,
   type WriteUpFigures,
 } from '@/lib/output-styles';
+import { cardReportBlocksFromTables, type CardReportCurveChart } from '@/lib/card-report-blocks';
 
 export type RunTable = {
   title: string;
@@ -679,15 +680,35 @@ export function pinStory(document: RunDocument): {
   support: string;
   bars: ReportPinBar[];
   baseFooter: string;
+  curveChart?: CardReportCurveChart | null;
 } {
-  const table =
-    document.tables.find(item => item.columns.some(column => /%|percent|share/i.test(column))) ||
-    document.tables.find(item => !/^columns$/i.test(item.title.trim())) ||
-    document.tables[0];
   const audienceMatch = document.summary.match(
     /(?:among|for|audience[:\s]+)\s*([^.(]{3,80}?)(?:\.|,|$)/i
   );
   const audienceLabel = audienceMatch?.[1]?.trim() || '';
+
+  // TEN-96 C7: card types declare their own chart + table — never first-table % bars.
+  const cardBlocks = cardReportBlocksFromTables(document.op, document.tables);
+  if (cardBlocks) {
+    const preferred =
+      document.tables.find(
+        item =>
+          String(item.title || '')
+            .trim()
+            .toLowerCase() === cardBlocks.tableTitle.toLowerCase()
+      ) || document.tables[0];
+    return {
+      support: document.summary.trim(),
+      bars: cardBlocks.bars,
+      curveChart: cardBlocks.curveChart,
+      baseFooter: clientBaseFooterFromTable(preferred, { audienceLabel }),
+    };
+  }
+
+  const table =
+    document.tables.find(item => item.columns.some(column => /%|percent|share/i.test(column))) ||
+    document.tables.find(item => !/^columns$/i.test(item.title.trim())) ||
+    document.tables[0];
   let baseFooter = clientBaseFooterFromTable(table, { audienceLabel });
   if (
     pinUsesTableSlide(document.op) ||
@@ -695,17 +716,18 @@ export function pinStory(document: RunDocument): {
     looksLikeTestStatTable(table)
   ) {
     if (!baseFooter) baseFooter = coefficientBaseFooter(document);
-    return { support: document.summary.trim(), bars: [], baseFooter };
+    return { support: document.summary.trim(), bars: [], baseFooter, curveChart: null };
   }
   const series = table ? shareSeriesIndexes(table) : [];
   // Total + audience (or any multi-series crosstab) stays a labelled table.
   if (series.length > 1) {
-    return { support: document.summary.trim(), bars: [], baseFooter };
+    return { support: document.summary.trim(), bars: [], baseFooter, curveChart: null };
   }
   return {
     support: document.summary.trim(),
     bars: shareBars(table, series[0]),
     baseFooter,
+    curveChart: null,
   };
 }
 
@@ -717,7 +739,8 @@ export function enrichPinFromRunDocument(pin: ReportPin, document: RunDocument):
   const story = pinStory(document);
   const headline = pinFindingHeadline(document, pin.headline);
   const support = story.support || pin.support;
-  const forceTable = pinUsesTableSlide(document.op) || story.bars.length === 0;
+  const hasCurve = Boolean(story.curveChart?.series?.length);
+  const forceTable = pinUsesTableSlide(document.op) || (story.bars.length === 0 && !hasCurve);
   const bars = forceTable
     ? []
     : story.bars.length
@@ -728,6 +751,7 @@ export function enrichPinFromRunDocument(pin: ReportPin, document: RunDocument):
     headline,
     support,
     bars,
+    curveChart: hasCurve ? story.curveChart : null,
     op: document.op || pin.op || '',
     baseFooter: story.baseFooter || pin.baseFooter || '',
   };
@@ -765,7 +789,8 @@ function shareBars(table: RunTable | undefined, percentAtHint?: number): ReportP
     const percent = Number(raw);
     if (!Number.isFinite(percent)) continue;
     bars.push({ label, percent: Math.round(percent * 10) / 10 });
-    if (bars.length >= 8) break;
+    // Card / preference-share runs can have more than eight items — keep them all.
+    if (bars.length >= 40) break;
   }
   return bars;
 }
@@ -788,6 +813,8 @@ export type ReportPin = {
   topline: boolean;
   keepLive: boolean;
   bars?: ReportPinBar[];
+  /** Multi-series curves for Van Westendorp / Gabor-Granger slides (TEN-96 C7). */
+  curveChart?: CardReportCurveChart | null;
   /** Analysis op — correlation / tests force a table slide. */
   op?: string;
   /** Base caption under a slide chart or table (no DEFF on the client deck). */

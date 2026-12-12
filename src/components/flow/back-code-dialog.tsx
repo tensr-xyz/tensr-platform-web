@@ -6,7 +6,9 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { ChoiceSelect } from '@/components/ui/select';
 import { flowJson } from '@/lib/flow-api';
 import {
+  backCodeAssignmentKeys,
   backCodeConfirmLabel,
+  backCodeNewAnswerCode,
   backCodeRowHint,
   columnChoiceOptions,
   guessWriteInColumn,
@@ -18,8 +20,6 @@ import {
   type BackCodePreview,
 } from '@/lib/back-code';
 import './back-code-dialog.css';
-
-const NEW_ANSWER = '__new__';
 
 /** Responses column-menu / code-frame rail: Inputs and Back Coding (Paper TEN-148). */
 export function BackCodeDialog({
@@ -41,6 +41,7 @@ export function BackCodeDialog({
   const [manualText, setManualText] = useState('');
   const [needsManual, setNeedsManual] = useState(false);
   const [preview, setPreview] = useState<BackCodePreview | null>(null);
+  const [extraOptions, setExtraOptions] = useState<BackCodeOption[]>([]);
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -62,6 +63,7 @@ export function BackCodeDialog({
         }
       );
       setPreview(previewBody);
+      setExtraOptions([]);
       const initial: Record<string, string> = {};
       for (const answer of previewBody.answers || []) {
         const key = String(answer.row);
@@ -86,6 +88,7 @@ export function BackCodeDialog({
     setError('');
     setPreview(null);
     setChoices({});
+    setExtraOptions([]);
     setNeedsManual(false);
     setPair(null);
     void flowJson<{ pairs?: BackCodePair[]; columns?: BackCodeColumnChoice[] }>(
@@ -121,28 +124,47 @@ export function BackCodeDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, datasetId, column]);
 
-  const options = preview?.parent_options || [];
+  const options = useMemo(
+    () => [...(preview?.parent_options || []), ...extraOptions],
+    [preview?.parent_options, extraOptions]
+  );
   const answers = preview?.answers || [];
   const assigned = useMemo(
-    () => Object.values(choices).filter(value => value && value !== NEW_ANSWER).length,
+    () => Object.values(choices).filter(value => Boolean(value)).length,
     [choices]
   );
+
+  function addNewAnswer(answer: BackCodeAnswer) {
+    const label = String(answer.text || '')
+      .trim()
+      .slice(0, 60);
+    if (!label) {
+      setError('Write-in text is empty — type a new answer label first.');
+      return;
+    }
+    const code = backCodeNewAnswerCode(label, options);
+    setExtraOptions(current =>
+      current.some(opt => opt.code === code) ? current : [...current, { code, label }]
+    );
+    setChoices(current => ({ ...current, [String(answer.row)]: code }));
+    setError('');
+  }
 
   async function apply() {
     if (!datasetId || !pair || busy) return;
     const assignments: Record<string, string[]> = {};
     const newCodes: { code: string; label: string }[] = [];
+    const known = new Set((preview?.parent_options || []).map(opt => opt.code));
     for (const answer of answers) {
-      const key = String(answer.row);
-      const chosen = choices[key];
+      const cardKey = String(answer.row);
+      const chosen = choices[cardKey];
       if (!chosen) continue;
-      if (chosen === NEW_ANSWER) {
-        const label = window.prompt('New answer label', answer.text.slice(0, 40)) || '';
-        if (!label.trim()) continue;
-        const code = `new_${answer.row}`;
-        newCodes.push({ code, label: label.trim() });
-        assignments[key] = [code];
-      } else {
+      const option = options.find(opt => opt.code === chosen);
+      if (option && !known.has(chosen)) {
+        newCodes.push({ code: option.code, label: option.label });
+        known.add(chosen);
+      }
+      for (const key of backCodeAssignmentKeys(answer)) {
         assignments[key] = [chosen];
       }
     }
@@ -266,16 +288,17 @@ export function BackCodeDialog({
                     <ChoiceSelect
                       className="back-code-select"
                       aria-label={`Answer for ${answer.text}`}
-                      value={choices[key] && choices[key] !== NEW_ANSWER ? choices[key] : ''}
+                      value={choices[key] || ''}
                       disabled={busy}
                       options={selectOptions}
+                      noun="answer"
                       onValueChange={value => setChoices(current => ({ ...current, [key]: value }))}
                     />
                     <Button
                       type="button"
                       className="back-code-new"
                       disabled={busy}
-                      onClick={() => setChoices(current => ({ ...current, [key]: NEW_ANSWER }))}
+                      onClick={() => addNewAnswer(answer)}
                     >
                       + New answer
                     </Button>

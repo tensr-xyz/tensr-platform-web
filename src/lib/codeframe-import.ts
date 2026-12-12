@@ -105,13 +105,18 @@ export function codeframeImportSummary(
   const codes = Array.isArray(parsed.codes) ? parsed.codes : [];
   const codeCount = Number(parsed.code_count) || codes.length;
   const netCount = Number(parsed.net_count) || countCodeframeNets(codes);
+  const assignmentCount = Number(parsed.assignment_count) || (parsed.assignments || []).length;
   const { matched, newCount } = matchImportedThemes(codes, current);
   const nets = netCount
     ? `${codeCount} code${codeCount === 1 ? '' : 's'}, ${netCount} net${netCount === 1 ? '' : 's'}`
     : `${codeCount} code${codeCount === 1 ? '' : 's'}`;
-  return `${nets}. ${matched} match current themes, ${newCount} ${
+  const themeLine = `${nets}. ${matched} match current themes, ${newCount} ${
     newCount === 1 ? 'is' : 'are'
   } new.`;
+  if (assignmentCount > 0) {
+    return `${themeLine} ${assignmentCount} pre-coded answer${assignmentCount === 1 ? '' : 's'}.`;
+  }
+  return themeLine;
 }
 
 /** Union current + imported; matching ids/labels take the imported theme. */
@@ -148,11 +153,56 @@ export function codesForImportMode(
   imported: CodeframeTheme[],
   current: CodeframeTheme[]
 ): CodeframeTheme[] {
-  if (mode === 'merge') return mergeCodeframeThemes(current, imported);
+  if (mode === 'merge' || mode === 'keep_precoded') {
+    return mergeCodeframeThemes(current, imported);
+  }
   return imported.map(theme => ({ ...theme }));
 }
 
 /** Keep pre-coded answers goes through import-frame apply so assignments map correctly. */
 export function shouldUseImportFrameApply(mode: CodeframeImportMode): boolean {
   return mode === 'keep_precoded';
+}
+
+/** Body for Keep pre-coded: merge themes, always send assignments, never call the model. */
+export function keepPrecodedImportRequest(input: {
+  parsed: CodeframeImportParsed;
+  current: CodeframeTheme[];
+  textColumn: string;
+  filename: string;
+  jobId?: string | null;
+}): {
+  frame: {
+    codes: CodeframeTheme[];
+    assignments: CodeframeAssignment[];
+    source_text_column: string;
+  };
+  filename: string;
+  text_column: string;
+  apply: true;
+  use_model: false;
+  job_id?: string;
+} {
+  const assignments = input.parsed.assignments || [];
+  const mergedCodes = codesForImportMode(
+    'keep_precoded',
+    Array.isArray(input.parsed.codes) ? input.parsed.codes : [],
+    input.current
+  );
+  const text =
+    String(input.parsed.source_text_column || '').trim() || String(input.textColumn || '').trim();
+  const frame = {
+    ...(input.parsed.document || {}),
+    codes: mergedCodes,
+    assignments,
+    source_text_column: text,
+  };
+  return {
+    frame,
+    filename: input.filename,
+    text_column: text,
+    apply: true,
+    use_model: false,
+    ...(input.jobId ? { job_id: String(input.jobId) } : {}),
+  };
 }

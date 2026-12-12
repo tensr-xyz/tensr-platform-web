@@ -1,0 +1,21 @@
+/* TEN-148 C5 · Variable code-frame rail: sticky Merge bar + polarity switch */
+
+.code-frame .code-frame-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+}
+
+.code-frame-polarity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  grid-column: 1 / -1;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-ink);
+}
+
+.code-frame-polarity span {
+  min-width: 0;
+}

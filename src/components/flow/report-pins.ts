@@ -15,6 +15,13 @@ type ServerPin = {
   topline?: boolean;
   keep_live?: boolean;
   bars?: { label?: string; percent?: number }[];
+  curve_chart?: {
+    title?: string;
+    prices?: number[];
+    series?: { label: string; color: string; values: number[] }[];
+    valuesArePercent?: boolean;
+    values_are_percent?: boolean;
+  } | null;
   base_footer?: string;
   op?: string;
   recipe_id?: string;
@@ -95,6 +102,28 @@ export function pinsFromRuns(runs: RunSummary[]): ReportPin[] {
               .filter(bar => bar && typeof bar.label === 'string')
               .map(bar => ({ label: String(bar.label), percent: Number(bar.percent) || 0 }))
           : [],
+        curveChart: pin.curve_chart
+          ? {
+              title: String(pin.curve_chart.title || ''),
+              prices: Array.isArray(pin.curve_chart.prices)
+                ? pin.curve_chart.prices.map(Number).filter(Number.isFinite)
+                : [],
+              series: Array.isArray(pin.curve_chart.series)
+                ? pin.curve_chart.series
+                    .filter(series => series && typeof series.label === 'string')
+                    .map(series => ({
+                      label: String(series.label),
+                      color: String(series.color || '#1E6B58'),
+                      values: Array.isArray(series.values)
+                        ? series.values.map(Number).filter(Number.isFinite)
+                        : [],
+                    }))
+                : [],
+              valuesArePercent: Boolean(
+                pin.curve_chart.valuesArePercent ?? pin.curve_chart.values_are_percent
+              ),
+            }
+          : null,
         baseFooter: typeof pin.base_footer === 'string' ? pin.base_footer : '',
         op: typeof pin.op === 'string' ? pin.op : '',
         recipeId: typeof pin.recipe_id === 'string' ? pin.recipe_id : '',
@@ -215,6 +244,14 @@ function serverBody(pin: ReportPin): ServerPin {
     topline: pin.topline,
     keep_live: pin.keepLive,
     bars: (pin.bars || []).map(bar => ({ label: bar.label, percent: bar.percent })),
+    curve_chart: pin.curveChart
+      ? {
+          title: pin.curveChart.title,
+          prices: pin.curveChart.prices,
+          series: pin.curveChart.series,
+          values_are_percent: Boolean(pin.curveChart.valuesArePercent),
+        }
+      : null,
     base_footer: pin.baseFooter || '',
     op: pin.op || '',
     recipe_id: pin.recipeId || '',
