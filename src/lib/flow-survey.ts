@@ -26,6 +26,7 @@ import {
   tableFooterExtras,
   tableFooterNoteLines,
 } from './table-footer';
+import { bannerBaseClause } from '@/components/flow/table-base';
 
 export type BannerColumn = {
   id: string;
@@ -500,7 +501,24 @@ export function bannerFootnote(
   options?: { customNote?: string | null }
 ): string {
   const parts: string[] = [];
-  if (book.answered_n != null) {
+  // Follow the table's Base menu population — never hardcode "answered" (TEN-290).
+  const baseClause = bannerBaseClause({
+    base_label: book.base_label as string | null | undefined,
+    base_population: book.base_population as string | null | undefined,
+    answered_n: book.answered_n as number | null | undefined,
+    respondent_n: book.respondent_n as number | null | undefined,
+    weight: book.weight as
+      | {
+          weight_aware?: boolean;
+          weighted_n?: number | null;
+          unweighted_n?: number | null;
+        }
+      | null
+      | undefined,
+  });
+  if (baseClause) {
+    parts.push(baseClause);
+  } else if (book.answered_n != null) {
     const answered = formatFooterCount(book.answered_n);
     const respondents = book.respondent_n != null ? formatFooterCount(book.respondent_n) : '';
     parts.push(respondents ? `Base: answered ${answered} of ${respondents}` : `Base: ${answered}`);

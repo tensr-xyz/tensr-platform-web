@@ -82,6 +82,7 @@ describe('TEN-130 C5 chat entry → survey-pass setup card', () => {
   it.each([
     "What's the overall story in this survey? Give me the big picture.",
     'Paint me the big picture of this survey',
+    "What's the big picture story of this survey?",
     'What does this survey say overall?',
     'Walk me through the big themes in the study',
   ])('opens the setup card for overall-read wording: %s', async ask => {

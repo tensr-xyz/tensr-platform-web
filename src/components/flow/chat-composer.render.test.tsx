@@ -63,4 +63,34 @@ describe('composer with things sent along', () => {
     expect(files[0]).toHaveTextContent('extra.csv');
     expect(files[0].contains(screen.getByPlaceholderText('Ask about your data'))).toBe(false);
   });
+
+  it.each([
+    'Open output · Satisfaction by region',
+    'Open output · Brand funnel',
+    'Open output · Reach table',
+  ])('removes the open-output pill on a real click (%s)', label => {
+    const onRemove = jest.fn();
+    render(
+      <FlowComposer
+        value=""
+        onChange={jest.fn()}
+        onSend={jest.fn()}
+        placeholder="Ask about your data"
+        mode="agent"
+        onMode={jest.fn()}
+        columns={[]}
+        attachments={[]}
+        onAttach={jest.fn()}
+        onRemoveAttachment={jest.fn()}
+        layout="thread"
+        sentWith={['Coffee.sav']}
+        dismissibleSentWith={[{ label, onRemove }]}
+      />
+    );
+    const chip = screen.getByRole('button', { name: `Remove ${label}` });
+    expect(chip).toHaveTextContent(`${label} ×`);
+    fireEvent.pointerDown(chip);
+    fireEvent.click(chip);
+    expect(onRemove).toHaveBeenCalledTimes(1);
+  });
 });

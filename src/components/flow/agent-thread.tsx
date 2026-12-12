@@ -295,6 +295,11 @@ export function replyLines(result: AgentLoopResponse): string[] {
 /** A heartbeat that held the connection open while the turn ran; it is not a step. */
 const HEARTBEAT_STEP = /^still (?:working|running)(?:…|\.\.\.)?$/i;
 
+/** True for the keepalive status line (Still working… / Still running…). */
+export function isHeartbeatStatus(status: string | null | undefined): boolean {
+  return HEARTBEAT_STEP.test(String(status || '').trim());
+}
+
 /**
  * Keep the lines shown while the turn ran; only fall back to the finished trace. The
  * "Still working…" heartbeat belongs to a turn in flight, so a finished reply drops it.
@@ -302,6 +307,20 @@ const HEARTBEAT_STEP = /^still (?:working|running)(?:…|\.\.\.)?$/i;
 export function stepsAfterReply(live: string[], traced: string[]): string[] {
   const done = live.filter(line => !HEARTBEAT_STEP.test(line.trim()));
   return done.length ? done : traced;
+}
+
+/**
+ * TEN-295 C1: heartbeat status is only for a turn in flight. Once the reply lands
+ * (runBusy false), clear it so "Still working…" never sits under the final answer.
+ */
+export function statusAfterReply(
+  status: string | null | undefined,
+  { runBusy }: { runBusy: boolean }
+): string | null {
+  const raw = String(status || '').trim();
+  if (!raw) return null;
+  if (!runBusy && isHeartbeatStatus(raw)) return null;
+  return raw;
 }
 
 function nextStepsForResult(
@@ -454,8 +473,15 @@ export function useAgentThread({
       ? validChoice(modelChoicesRef.current, modelPickRef.current)
       : { model: null, effort: null };
   // The output open beside the chat goes with each message (TEN-174). Set once it is known.
+  // The composer × chip can drop it for the next send without closing the panel.
   const openOutputRef = useRef<OpenOutputSpec | null>(null);
+  const [omittedOpenOutputKey, setOmittedOpenOutputKey] = useState<string | null>(null);
   const turnOpenOutput = () => ({ openTableSpec: openOutputRef.current ?? {} });
+  const dismissOpenOutput = () => {
+    const current = openOutputRef.current;
+    if (!current) return;
+    setOmittedOpenOutputKey(openOutputLabel(current.title));
+  };
   const [attachError, setAttachError] = useState<string | null>(null);
   const [attachedNote, setAttachedNote] = useState('');
   const [sessions, setSessions] = useState<AgentChatSession[] | null>(null);
@@ -1747,11 +1773,14 @@ export function useAgentThread({
     title: titledWithQuestion(table.title, columnLabels),
   }));
   const resultCharts = resultView.charts;
-  const openOutput = openOutputSpec({
+  const openOutputCandidate = openOutputSpec({
     open: panelOpen && outputReady && !clientDeck,
     title,
     tables: structuredTables,
   });
+  const openOutputKey = openOutputCandidate ? openOutputLabel(openOutputCandidate.title) : '';
+  const openOutput =
+    openOutputCandidate && omittedOpenOutputKey !== openOutputKey ? openOutputCandidate : null;
   openOutputRef.current = openOutput;
   const proseRaw = withoutStrayEnding(
     answerWithoutBase(
@@ -1853,6 +1882,7 @@ export function useAgentThread({
     resultView,
     structuredTables,
     openOutputTitle: openOutput ? openOutputLabel(openOutput.title) : '',
+    dismissOpenOutput,
     resultCharts,
     footnote,
     resultChecks,
@@ -2569,14 +2599,19 @@ export function AgentThreadColumn({
             {recipesUsedLines(thread.turn?.recipes_used).join(' · ')}
           </p>
         ) : null}
-        {thread.status === 'Thinking…' || thread.status === AGENT_LOOP_RETRYING_MESSAGE ? (
-          <p className="flow-status">{thread.status}</p>
-        ) : null}
-        {thread.status &&
-        thread.status !== 'Thinking…' &&
-        thread.status !== AGENT_LOOP_RETRYING_MESSAGE ? (
-          <p className="flow-error">{thread.status}</p>
-        ) : null}
+        {(() => {
+          // TEN-295 C1: drop "Still working…" once the turn has an answer (runBusy false).
+          const shownStatus = statusAfterReply(thread.status, { runBusy: thread.runBusy });
+          if (!shownStatus) return null;
+          if (
+            shownStatus === 'Thinking…' ||
+            shownStatus === AGENT_LOOP_RETRYING_MESSAGE ||
+            isHeartbeatStatus(shownStatus)
+          ) {
+            return <p className="flow-status">{shownStatus}</p>;
+          }
+          return <p className="flow-error">{shownStatus}</p>;
+        })()}
       </div>
       {thread.nextSteps.length && thread.status !== 'Thinking…' ? (
         <div className="chat-next-steps" aria-label="Suggested next steps">
@@ -2622,9 +2657,13 @@ export function AgentThreadColumn({
         attachError={thread.attachError}
         sentWith={[
           ...sentContextLabels(thread.datasetId ? rememberedFileName(thread.datasetId) : ''),
-          ...(thread.openOutputTitle ? [thread.openOutputTitle] : []),
           ...recipeSentLabels(recipes, thread.recipePick),
         ]}
+        dismissibleSentWith={
+          thread.openOutputTitle
+            ? [{ label: thread.openOutputTitle, onRemove: thread.dismissOpenOutput }]
+            : undefined
+        }
         recipePicker={
           asker
             ? null

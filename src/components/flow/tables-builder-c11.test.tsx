@@ -60,7 +60,27 @@ jest.mock('@/components/flow/agent-thread', () => ({
 
 import { TablesBuilder } from '@/components/flow/survey-screens';
 
-function book(id: string, stub: string, banners: string[], label: string, number?: number) {
+function book(
+  id: string,
+  stub: string,
+  banners: string[],
+  label: string,
+  number?: number,
+  extras?: {
+    base_population?: 'answered' | 'asked' | 'all';
+    base_label?: string;
+    unweighted_n?: number;
+  }
+) {
+  const basePopulation = extras?.base_population ?? 'answered';
+  const unweighted = extras?.unweighted_n ?? 500;
+  const baseLabel =
+    extras?.base_label ??
+    (basePopulation === 'asked'
+      ? `Base: asked · 480 weighted (unweighted ${unweighted})`
+      : basePopulation === 'all'
+        ? `Base: all respondents · 800 weighted (unweighted 800)`
+        : `Base: answered · 480 weighted (unweighted ${unweighted})`);
   return {
     spec: {
       id,
@@ -70,6 +90,7 @@ function book(id: string, stub: string, banners: string[], label: string, number
       statistics: ['column_proportion'],
       nest_banners: false,
       decimals: { column_proportion: 0 },
+      base_population: basePopulation,
     },
     stubs: [{ column: stub, label }],
     banner_columns: banners.map(column => ({ id: column, label: column })),
@@ -82,6 +103,15 @@ function book(id: string, stub: string, banners: string[], label: string, number
       },
     ],
     table_number: number ?? (id === 'spec-t6' ? 6 : 8),
+    base_population: basePopulation,
+    base_label: baseLabel,
+    answered_n: unweighted,
+    respondent_n: 800,
+    weight: {
+      weight_aware: true,
+      weighted_n: basePopulation === 'all' ? 800 : 480,
+      unweighted_n: unweighted,
+    },
   };
 }
 
@@ -694,4 +724,136 @@ describe('TablesBuilder C11 rail open and banner rebuild', () => {
     await waitFor(() => expect(screen.getByText(label)).toBeTruthy());
     expect(screen.queryByText(/^Save a table$/)).toBeNull();
   });
+
+  it.each([
+    {
+      name: 'Asked on nested Region×Gender×Age',
+      want: 'asked' as const,
+      option: 'Asked',
+      unweighted: 500,
+      banners: ['region', 'gender', 'age'],
+    },
+    {
+      name: 'All respondents on a single banner',
+      want: 'all' as const,
+      option: 'All respondents',
+      unweighted: 800,
+      banners: ['gender'],
+    },
+    {
+      name: 'back to Answered after Asked',
+      want: 'answered' as const,
+      option: 'Answered',
+      unweighted: 473,
+      banners: ['region', 'gender'],
+      startBase: 'asked' as const,
+    },
+  ])(
+    'Base menu → $name re-runs the open table and updates the caption (TEN-290 / TEN-163 C7)',
+    async ({ want, option, unweighted, banners, startBase }) => {
+      const start = startBase ?? 'answered';
+      const t9 = book('spec-t9', 'satisfaction', banners, 'How satisfied are you overall?', 9, {
+        base_population: start,
+        unweighted_n: start === 'answered' ? 500 : unweighted,
+      });
+      loadProjectTables.mockResolvedValue([
+        {
+          id: 'spec-t9',
+          label: 'How satisfied are you overall?',
+          datasetId: 'ds-coffee',
+          filename: 'coffee.sav',
+          number: 9,
+        },
+      ]);
+      fetchDatasetMetadata.mockResolvedValue({
+        ...META,
+        columns: [
+          ...META.columns,
+          {
+            name: 'satisfaction',
+            label: 'How satisfied are you overall?',
+            type: 'numeric',
+            value_labels: { '1': 'Low', '5': 'High' },
+          },
+        ],
+      });
+      fetchTableBook.mockResolvedValue(t9);
+
+      const posts: { base_population?: string; save?: boolean; spec_id?: string }[] = [];
+      flowJson.mockImplementation((path: string, init?: RequestInit) => {
+        if (path.includes('/tables') && init?.method === 'POST') {
+          const payload = JSON.parse(String(init.body || '{}')) as {
+            base_population?: string;
+            save?: boolean;
+            spec_id?: string;
+            banner?: { column?: string }[];
+          };
+          posts.push(payload);
+          const nextBanners = (payload.banner || [])
+            .map(item => String(item.column || ''))
+            .filter(Boolean);
+          return Promise.resolve(
+            book(
+              payload.spec_id || 'spec-t9',
+              'satisfaction',
+              nextBanners.length ? nextBanners : banners,
+              'How satisfied are you overall?',
+              9,
+              {
+                base_population:
+                  (payload.base_population as 'answered' | 'asked' | 'all') || 'answered',
+                unweighted_n: unweighted,
+              }
+            )
+          );
+        }
+        return Promise.resolve({});
+      });
+
+      renderBuilder();
+      await waitFor(() => expect(screen.getByText(/T9 ·/)).toBeTruthy());
+      await waitFor(() =>
+        expect(screen.getByText(/How satisfied are you overall\? · Base:/i)).toBeTruthy()
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Base' }));
+      const choice = await waitFor(() =>
+        screen
+          .getAllByRole('option')
+          .find(node => node.querySelector('.tables-base-option-label')?.textContent === option)
+      );
+      expect(choice).toBeTruthy();
+      fireEvent.click(choice!);
+
+      await waitFor(() => {
+        const preview = posts.find(row => !row.save && row.base_population === want);
+        expect(preview).toBeTruthy();
+        expect(preview?.spec_id).toBe('spec-t9');
+      });
+      const captionRe =
+        want === 'all'
+          ? /How satisfied are you overall\? · Base:\s*all respondents/i
+          : new RegExp(`How satisfied are you overall\\? · Base:\\s*${want}`, 'i');
+      await waitFor(() => {
+        expect(screen.getByText(captionRe)).toBeTruthy();
+      });
+      // Footnote under the grid must follow the same population (not hardcode answered).
+      const footWho = want === 'all' ? 'all respondents' : want;
+      await waitFor(() => {
+        expect(
+          screen.getByText(new RegExp(`Base:\\s*${footWho}\\s+${unweighted}`, 'i'))
+        ).toBeTruthy();
+      });
+      if (want !== 'answered') {
+        expect(screen.queryByText(/Base:\s*answered\s+\d+\s+of/i)).toBeNull();
+      }
+      expect(screen.getByRole('button', { name: 'Base' }).textContent).toMatch(
+        want === 'all'
+          ? /Base · All respondents/
+          : want === 'asked'
+            ? /Base · Asked/
+            : /Base · Answered/
+      );
+    }
+  );
 });

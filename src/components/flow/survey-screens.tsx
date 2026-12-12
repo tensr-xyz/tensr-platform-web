@@ -2667,6 +2667,11 @@ export function TablesBuilder({
   const [basePopulation, setBasePopulation] = useState<TableBasePopulation>(
     DEFAULT_TABLE_BASE_POPULATION
   );
+  /** Synced before setState so Base→Asked POSTs the new population immediately (TEN-290). */
+  const basePopulationRef = useRef<TableBasePopulation>(basePopulation);
+  basePopulationRef.current = basePopulation;
+  /** Base menu calls runTable itself; skip the options-key effect's duplicate rebuild. */
+  const baseMenuRanTable = useRef(false);
   const [baseMenuOpen, setBaseMenuOpen] = useState(false);
   const [top2, setTop2] = useState(false);
   const [bottom2, setBottom2] = useState(false);
@@ -3207,7 +3212,7 @@ export function TablesBuilder({
             nest_banners: Boolean(spec.nest_banners),
             low_base_threshold: lowBase ? 30 : 0,
             suppress_low_base: false,
-            base_population: basePopulation,
+            base_population: basePopulationRef.current,
             decimals: spec.decimals || shownDecimals(statistics, digits, meanOn),
             weight: bodyWeight || 'none',
             ...(patch.summary_columns?.length || spec.summary_columns?.length
@@ -3287,7 +3292,7 @@ export function TablesBuilder({
         nest_banners: nest,
         low_base_threshold: lowBase ? 30 : 0,
         suppress_low_base: false,
-        base_population: basePopulation,
+        base_population: basePopulationRef.current,
         decimals: shownDecimals(statistics, digits, meanOn),
         weight: weight || 'none',
         ...(summaryColumns.length ? { summary_columns: summaryColumns } : {}),
@@ -3349,6 +3354,12 @@ export function TablesBuilder({
     tableLevel,
   ].join('|');
   useEffect(() => {
+    if (baseMenuRanTable.current) {
+      // Base menu already POSTed with the new population; only sync the options key.
+      baseMenuRanTable.current = false;
+      lastOptions.current = optionsKey;
+      return;
+    }
     const plan = tablesOptionsRebuildPlan({
       optionsKey,
       lastOptionsKey: lastOptions.current,
@@ -4330,7 +4341,17 @@ export function TablesBuilder({
                   </Button>
                   <TableBaseMenu
                     value={basePopulation}
-                    onChange={setBasePopulation}
+                    onChange={next => {
+                      basePopulationRef.current = next;
+                      setBasePopulation(next);
+                      // Re-run now (chip alone is not enough — QA 12 Dec). Ref carries
+                      // the choice so the POST does not wait on the options-key effect.
+                      if (!loadingSaved.current && stub && bookRef.current) {
+                        baseMenuRanTable.current = true;
+                        setDirty(true);
+                        void runTable(false);
+                      }
+                    }}
                     open={baseMenuOpen}
                     onOpenChange={setBaseMenuOpen}
                     currentN={
