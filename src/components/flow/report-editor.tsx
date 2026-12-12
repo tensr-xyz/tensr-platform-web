@@ -47,6 +47,7 @@ import {
 import { flowJson } from '@/lib/flow-api';
 import { rewriteCommentaryFromTables } from '@/lib/live-text-rewrite';
 import { bookFromRunTable } from '@/lib/run-table-book';
+import { preferredCardTableTitle } from '@/lib/card-report-blocks';
 import { isEditableKeyboardTarget } from '@/utils/keyboard-shortcuts';
 import {
   useDatasetTableList,
@@ -248,6 +249,7 @@ import {
 import '@/components/flow/report-editor-chart-settings.css';
 import '@/components/flow/report-editor-list.css';
 import '@/components/flow/report-editor-live-value.css';
+import '@/components/flow/report-curve-chart.css';
 import '@/components/flow/report-editor-load-states.css';
 import '@/components/flow/report-editor-page-size.css';
 import '@/components/flow/report-editor-pyramid.css';
@@ -623,7 +625,7 @@ function RunTableGrid({
  */
 export function labelledPageTableFromRunTables(
   tables: Array<{ title?: string; columns?: string[]; rows?: string[][] }> | null | undefined,
-  options?: { audienceLabel?: string }
+  options?: { audienceLabel?: string; op?: string }
 ): { title: string; rows: string[][]; baseFooter?: string } | null {
   if (!Array.isArray(tables) || !tables.length) return null;
   const keyMap = new Map<string, string>();
@@ -636,6 +638,16 @@ export function labelledPageTableFromRunTables(
       if (number && label) keyMap.set(number, label);
     }
   }
+  // TEN-96 C7: card types declare which table the slide shows.
+  const wantedCard = preferredCardTableTitle(options?.op)?.toLowerCase();
+  const preferredCard = wantedCard
+    ? tables.find(
+        table =>
+          String(table?.title || '')
+            .trim()
+            .toLowerCase() === wantedCard
+      )
+    : undefined;
   // MaxDiff / preference-share runs: prefer the share table the criterion asks for
   // on Add to Report, not Utilities or another matrix that happens to be first.
   const preferredShare = tables.find(table => {
@@ -645,6 +657,7 @@ export function labelledPageTableFromRunTables(
     return title === 'preference share';
   });
   const primary =
+    preferredCard ||
     preferredShare ||
     tables.find(table => {
       const title = String(table?.title || '').trim();
@@ -652,9 +665,25 @@ export function labelledPageTableFromRunTables(
     }) ||
     tables[0];
   if (!primary) return null;
+  // Card tables already carry labels — never remap Item/Driver through a
+  // Columns key-map from another question (TEN-279 C4 / TEN-96 C7).
+  const primaryTitle = String(primary.title || '')
+    .trim()
+    .toLowerCase();
+  const skipKeyMap =
+    primaryTitle === 'preference share' ||
+    primaryTitle === 'driver importance' ||
+    primaryTitle === 'attribute importance' ||
+    primaryTitle === 'incremental reach' ||
+    primaryTitle === 'selected items' ||
+    primaryTitle === 'price curves' ||
+    primaryTitle === 'purchase curve' ||
+    primaryTitle === 'best and worst counts' ||
+    primaryTitle.startsWith('best and worst counts');
   const resolve = (cell: unknown): string => {
     const text = cell == null ? '' : String(cell);
     const trimmed = text.trim();
+    if (skipKeyMap) return text;
     return keyMap.get(trimmed) || text;
   };
   const resolvedRaw = {
@@ -931,6 +960,7 @@ function useRunTablePage(runId: string, datasetId?: string | null) {
       );
       const labelled = labelledPageTableFromRunTables(document.tables, {
         audienceLabel: audienceMatch?.[1]?.trim() || '',
+        op: run.op || document.op || '',
       });
       if (!labelled?.rows.length) return null;
       return {
@@ -1182,6 +1212,73 @@ function ChartObjectPreview({
       ? tablePreviewFootnote(tableQuery.data as Record<string, unknown>, {})
       : '';
   const baseFooter = (filterOn ? liveFooter || pinFooter : pinFooter || liveFooter).trim();
+  const curveChart =
+    (
+      pin as {
+        curveChart?: {
+          title?: string;
+          prices?: number[];
+          series?: { label: string; color: string; values: number[] }[];
+          valuesArePercent?: boolean;
+        } | null;
+      } | null
+    )?.curveChart || null;
+  if (
+    curveChart?.series?.length &&
+    Array.isArray(curveChart.prices) &&
+    curveChart.prices.length > 1
+  ) {
+    const width = 560;
+    const height = 200;
+    const padX = 16;
+    const padY = 14;
+    const prices = curveChart.prices;
+    const minP = Math.min(...prices);
+    const maxP = Math.max(...prices);
+    const span = maxP - minP || 1;
+    const allValues = curveChart.series.flatMap(series => series.values);
+    const maxV = Math.max(...allValues, curveChart.valuesArePercent ? 100 : 1e-9);
+    const polyline = (values: number[]) =>
+      values
+        .map((value, index) => {
+          const price = prices[index] ?? prices[prices.length - 1]!;
+          const x = padX + ((price - minP) / span) * (width - padX * 2);
+          const y =
+            padY + (1 - Math.max(0, Math.min(1, value / (maxV || 1)))) * (height - padY * 2);
+          return `${x.toFixed(1)},${y.toFixed(1)}`;
+        })
+        .join(' ');
+    return (
+      <div
+        className="report-editor-chart-preview"
+        aria-label="Chart"
+        data-chart-type="line"
+        data-testid="report-curve-chart"
+      >
+        <svg viewBox={`0 0 ${width} ${height}`} width="100%" role="img">
+          <title>{curveChart.title || 'Curves'}</title>
+          {curveChart.series.map(series => (
+            <polyline
+              key={series.label}
+              fill="none"
+              stroke={series.color}
+              strokeWidth="2.5"
+              points={polyline(series.values)}
+            />
+          ))}
+        </svg>
+        <ul className="report-editor-chart-legend">
+          {curveChart.series.map(series => (
+            <li key={series.label}>
+              <span style={{ background: series.color }} aria-hidden="true" />
+              {series.label}
+            </li>
+          ))}
+        </ul>
+        {baseFooter ? <p className="report-editor-chart-footer">{baseFooter}</p> : null}
+      </div>
+    );
+  }
   if (pyramid && pyramid.bands.length) {
     const leftFill = (palette && palette[0]) || 'var(--color-accent, #1E6B58)';
     const rightFill = (palette && palette[1]) || 'var(--color-muted, #6A6B66)';

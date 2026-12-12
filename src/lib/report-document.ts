@@ -31,6 +31,7 @@ import {
 } from '@/lib/table-presentation';
 import { clientMethodsNotes, tableFooterExtras, tableFooterNoteLines } from '@/lib/table-footer';
 import { calcFnLabel, decodeCalcCells, resolveCalcOnBook } from '@/lib/report-calc-objects';
+import { cardWantsChartAndTable, type CardReportCurveChart } from '@/lib/card-report-blocks';
 
 export type { TableEdits, TableRule, TableStyle } from '@/lib/table-presentation';
 export { applyTablePresentation } from '@/lib/table-presentation';
@@ -2047,6 +2048,8 @@ export type PinLike = {
   title?: string;
   support?: string;
   bars?: { label?: string; percent?: number }[];
+  curveChart?: CardReportCurveChart | null;
+  curve_chart?: CardReportCurveChart | null;
   baseFooter?: string;
   base_footer?: string;
   deck?: boolean;
@@ -2059,16 +2062,32 @@ export type PinLike = {
   analysisType?: string;
 };
 
+type PinPageContentKind = ReportObjectKind | 'chart_and_table';
+
+function pinHasCurveChart(pin: PinLike): boolean {
+  const chart = pin.curveChart || pin.curve_chart;
+  return Boolean(chart && Array.isArray(chart.series) && chart.series.length);
+}
+
 /** Chart when the pin has share bars; otherwise a live table for a run; else finding text. */
 export function pinPagePlan(pin: PinLike): {
   layoutId: string;
-  contentKind: ReportObjectKind;
+  contentKind: PinPageContentKind;
   contentText: string;
 } {
   const support = String(pin.support || '').trim();
   const { chartBars } = sanitizePinBars(pin.bars);
-  const hasChart = chartBars.length > 0 && !pinForcesTableSlide(pin);
+  const hasCurve = pinHasCurveChart(pin);
+  const hasChart = (chartBars.length > 0 || hasCurve) && !pinForcesTableSlide(pin);
   const runId = String(pin.run_id || pin.runId || '').trim();
+  const op = String(pin.op || pin.analysis_type || pin.analysisType || '').trim();
+  if (hasChart && runId && cardWantsChartAndTable(op)) {
+    return {
+      layoutId: 'title_and_content',
+      contentKind: 'chart_and_table',
+      contentText: '',
+    };
+  }
   if (hasChart) {
     return { layoutId: 'title_and_content', contentKind: 'chart', contentText: '' };
   }
@@ -2133,6 +2152,77 @@ export function pageFromPin(pin: PinLike, options?: { pageId?: string }): Report
   const plan = pinPagePlan(pin);
   const { baseFooter: fromBars } = sanitizePinBars(pin.bars);
   const baseFooter = fromBars || String(pin.baseFooter || pin.base_footer || '').trim();
+  const chartType = pinHasCurveChart(pin) ? 'line' : null;
+
+  if (plan.contentKind === 'chart_and_table') {
+    // Card families keep the chart above the labelled table (TEN-96 C7 / TEN-279 C4).
+    const content =
+      frameForSlot(plan.layoutId, 'content') || ({ x: 0.06, y: 0.22, w: 0.88, h: 0.68 } as const);
+    const gap = 0.04;
+    let chartH = Math.max(0.22, Number(content.h) * 0.48);
+    let tableH = Math.max(0.22, Number(content.h) - chartH - gap);
+    if (baseFooter) tableH = Math.max(0.18, tableH - 0.08);
+    const chartObj = pinObjectShell(pin, {
+      kind: 'chart',
+      slotId: null,
+      layoutId: plan.layoutId,
+      text: '',
+      zIndex: 2,
+      frame: {
+        x: Number(content.x),
+        y: Number(content.y),
+        w: Number(content.w),
+        h: chartH,
+      },
+    });
+    if (chartType) chartObj.chartType = chartType;
+    const objects = [
+      pinObjectShell(pin, {
+        kind: 'text',
+        slotId: 'title',
+        layoutId: plan.layoutId,
+        text: headline,
+        zIndex: 1,
+      }),
+      chartObj,
+      pinObjectShell(pin, {
+        kind: 'table',
+        slotId: null,
+        layoutId: plan.layoutId,
+        text: '',
+        zIndex: 3,
+        frame: {
+          x: Number(content.x),
+          y: Number(content.y) + chartH + gap,
+          w: Number(content.w),
+          h: tableH,
+        },
+      }),
+    ];
+    if (baseFooter) {
+      objects.push(
+        pinObjectShell(pin, {
+          kind: 'text',
+          slotId: null,
+          layoutId: plan.layoutId,
+          text: baseFooter,
+          zIndex: 4,
+          frame: { x: 0.06, y: 0.88, w: 0.88, h: 0.08 },
+          textStyle: { fontSizePt: 12, color: '#6A6B66' },
+        })
+      );
+    }
+    return {
+      id: options?.pageId || newId('page'),
+      title: headline,
+      layoutId: plan.layoutId,
+      section: null,
+      hideFromExport: pin.deck === false,
+      hideFromPublish: false,
+      objects,
+    };
+  }
+
   const content = pinObjectShell(pin, {
     kind: plan.contentKind,
     slotId: 'content',
@@ -2140,6 +2230,7 @@ export function pageFromPin(pin: PinLike, options?: { pageId?: string }): Report
     text: plan.contentText,
     zIndex: 2,
   });
+  if (plan.contentKind === 'chart' && chartType) content.chartType = chartType;
   const objects = [
     pinObjectShell(pin, {
       kind: 'text',

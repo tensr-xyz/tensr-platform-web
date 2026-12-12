@@ -1,0 +1,39 @@
+/* TEN-96 C7: Van Westendorp / Gabor-Granger curves on an Add-to-report slide. */
+
+.report-editor-chart-preview[data-chart-type='line'] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.report-editor-chart-preview[data-chart-type='line'] svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 220px;
+}
+
+.report-editor-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--color-muted, #6a6b66);
+}
+
+.report-editor-chart-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.report-editor-chart-legend span {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
