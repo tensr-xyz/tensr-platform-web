@@ -86,6 +86,7 @@ export function FlowComposer({
   layout,
   showModes = true,
   sentWith,
+  dismissibleSentWith,
   modelChoice,
   recipePicker,
 }: {
@@ -105,6 +106,11 @@ export function FlowComposer({
   showModes?: boolean;
   /** Names of what goes to the assistant with this message (Paper TEN-174 pill). */
   sentWith?: string[];
+  /**
+   * Context the user can drop before send (open output / selection).
+   * Same × chip pattern as attachments on Paper TEN-174 · Composer.
+   */
+  dismissibleSentWith?: Array<{ label: string; onRemove: () => void }>;
   modelChoice?: {
     choices: ModelChoices;
     model: string | null;
@@ -161,15 +167,26 @@ export function FlowComposer({
               : 'composer-shell flow-composer'
           }
         >
-          {sentWith?.length || attachments.length ? (
+          {sentWith?.length || dismissibleSentWith?.length || attachments.length ? (
             <div className="chat-files">
-              {sentWith?.length ? (
+              {sentWith?.length || dismissibleSentWith?.length ? (
                 <span className="chat-sent-label">Sent with this message</span>
               ) : null}
               {(sentWith || []).map(name => (
                 <span key={name} className="chat-file chat-sent-pill">
                   {name}
                 </span>
+              ))}
+              {(dismissibleSentWith || []).map(item => (
+                <Button
+                  key={item.label}
+                  className="chat-file chat-sent-pill"
+                  type="button"
+                  aria-label={`Remove ${item.label}`}
+                  onClick={item.onRemove}
+                >
+                  {item.label} ×
+                </Button>
               ))}
               {attachments.map(file => (
                 <Button

@@ -473,8 +473,15 @@ export function useAgentThread({
       ? validChoice(modelChoicesRef.current, modelPickRef.current)
       : { model: null, effort: null };
   // The output open beside the chat goes with each message (TEN-174). Set once it is known.
+  // The composer × chip can drop it for the next send without closing the panel.
   const openOutputRef = useRef<OpenOutputSpec | null>(null);
+  const [omittedOpenOutputKey, setOmittedOpenOutputKey] = useState<string | null>(null);
   const turnOpenOutput = () => ({ openTableSpec: openOutputRef.current ?? {} });
+  const dismissOpenOutput = () => {
+    const current = openOutputRef.current;
+    if (!current) return;
+    setOmittedOpenOutputKey(openOutputLabel(current.title));
+  };
   const [attachError, setAttachError] = useState<string | null>(null);
   const [attachedNote, setAttachedNote] = useState('');
   const [sessions, setSessions] = useState<AgentChatSession[] | null>(null);
@@ -1766,11 +1773,14 @@ export function useAgentThread({
     title: titledWithQuestion(table.title, columnLabels),
   }));
   const resultCharts = resultView.charts;
-  const openOutput = openOutputSpec({
+  const openOutputCandidate = openOutputSpec({
     open: panelOpen && outputReady && !clientDeck,
     title,
     tables: structuredTables,
   });
+  const openOutputKey = openOutputCandidate ? openOutputLabel(openOutputCandidate.title) : '';
+  const openOutput =
+    openOutputCandidate && omittedOpenOutputKey !== openOutputKey ? openOutputCandidate : null;
   openOutputRef.current = openOutput;
   const proseRaw = withoutStrayEnding(
     answerWithoutBase(
@@ -1872,6 +1882,7 @@ export function useAgentThread({
     resultView,
     structuredTables,
     openOutputTitle: openOutput ? openOutputLabel(openOutput.title) : '',
+    dismissOpenOutput,
     resultCharts,
     footnote,
     resultChecks,
@@ -2646,9 +2657,13 @@ export function AgentThreadColumn({
         attachError={thread.attachError}
         sentWith={[
           ...sentContextLabels(thread.datasetId ? rememberedFileName(thread.datasetId) : ''),
-          ...(thread.openOutputTitle ? [thread.openOutputTitle] : []),
           ...recipeSentLabels(recipes, thread.recipePick),
         ]}
+        dismissibleSentWith={
+          thread.openOutputTitle
+            ? [{ label: thread.openOutputTitle, onRemove: thread.dismissOpenOutput }]
+            : undefined
+        }
         recipePicker={
           asker
             ? null
