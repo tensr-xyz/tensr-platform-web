@@ -173,11 +173,22 @@ const DIALOG_MENU: Record<string, AnalysisComponent> = {
   Sankey: chartMenuItem('Sankey'),
   'Bump Chart': chartMenuItem('Bump Chart'),
   Stream: chartMenuItem('Stream'),
+  Sparklines: chartMenuItem('Sparklines'),
+  'Time Window': chartMenuItem('Time Window'),
   Venn: chartMenuItem('Venn'),
   Palm: chartMenuItem('Palm'),
   'Parallel Coordinates': chartMenuItem('Parallel Coordinates'),
   'Labelled Scatter': chartMenuItem('Labelled Scatter'),
   'Labelled Bubble': chartMenuItem('Labelled Bubble'),
+  Pyramid: chartMenuItem('Pyramid'),
+  Mekko: chartMenuItem('Mekko'),
+  'Diverging Bar': chartMenuItem('Diverging Bar'),
+  'Bar with Skews': chartMenuItem('Bar with Skews'),
+  'Bean Plot': chartMenuItem('Bean Plot'),
+  '2D Histogram': chartMenuItem('2D Histogram'),
+  'Categorised Histogram': chartMenuItem('Categorised Histogram'),
+  'Bar Crosstab': chartMenuItem('Bar Crosstab'),
+  'Bar Race': chartMenuItem('Bar Race'),
 };
 
 const ML_MENU_INITIAL_BODY: Record<string, Record<string, unknown>> = {
