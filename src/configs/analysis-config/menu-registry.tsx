@@ -83,6 +83,14 @@ import {
   ClassifierScoreAnswersMenuDialog,
   SentimentScoreAnswersMenuDialog,
 } from '@/components/flow/score-answers-menu-dialog';
+import {
+  MapTextAdvancedMenuDialog,
+  PredictiveTreeTextAdvancedMenuDialog,
+  SetupTextAnalysisMenuDialog,
+  TermDocumentTextAdvancedMenuDialog,
+  TextPcaTextAdvancedMenuDialog,
+  TidiedTextTextAdvancedMenuDialog,
+} from '@/components/flow/text-advanced-menu-dialog';
 
 const chartMenuItem = (name: string): AnalysisComponent => {
   const ChartMenuItem = ({ children }: { children: ReactNode }) => (
@@ -137,6 +145,12 @@ const DIALOG_MENU: Record<string, AnalysisComponent> = {
   'Open-text coding': OpenTextCodingDialog,
   Sentiment: SentimentScoreAnswersMenuDialog,
   Classifier: ClassifierScoreAnswersMenuDialog,
+  Map: MapTextAdvancedMenuDialog,
+  'Predictive Tree': PredictiveTreeTextAdvancedMenuDialog,
+  'Text PCA': TextPcaTextAdvancedMenuDialog,
+  'Term Document Matrix': TermDocumentTextAdvancedMenuDialog,
+  'Tidied Text': TidiedTextTextAdvancedMenuDialog,
+  'Setup Text Analysis': SetupTextAnalysisMenuDialog,
   TURF: TurfDialog,
   'Driver Analysis': DriversDialog,
   'Correspondence Analysis': CorrespondenceDialog,
@@ -173,11 +187,22 @@ const DIALOG_MENU: Record<string, AnalysisComponent> = {
   Sankey: chartMenuItem('Sankey'),
   'Bump Chart': chartMenuItem('Bump Chart'),
   Stream: chartMenuItem('Stream'),
+  Sparklines: chartMenuItem('Sparklines'),
+  'Time Window': chartMenuItem('Time Window'),
   Venn: chartMenuItem('Venn'),
   Palm: chartMenuItem('Palm'),
   'Parallel Coordinates': chartMenuItem('Parallel Coordinates'),
   'Labelled Scatter': chartMenuItem('Labelled Scatter'),
   'Labelled Bubble': chartMenuItem('Labelled Bubble'),
+  Pyramid: chartMenuItem('Pyramid'),
+  Mekko: chartMenuItem('Mekko'),
+  'Diverging Bar': chartMenuItem('Diverging Bar'),
+  'Bar with Skews': chartMenuItem('Bar with Skews'),
+  'Bean Plot': chartMenuItem('Bean Plot'),
+  '2D Histogram': chartMenuItem('2D Histogram'),
+  'Categorised Histogram': chartMenuItem('Categorised Histogram'),
+  'Bar Crosstab': chartMenuItem('Bar Crosstab'),
+  'Bar Race': chartMenuItem('Bar Race'),
 };
 
 const ML_MENU_INITIAL_BODY: Record<string, Record<string, unknown>> = {

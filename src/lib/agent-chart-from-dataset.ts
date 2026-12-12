@@ -93,11 +93,22 @@ export type PaletteChartKind =
   | 'sankey'
   | 'bump'
   | 'stream'
+  | 'sparkline'
+  | 'time_window'
   | 'venn'
   | 'palm'
   | 'parallel'
   | 'labelled_scatter'
-  | 'labelled_bubble';
+  | 'labelled_bubble'
+  | 'pyramid'
+  | 'mekko'
+  | 'diverging_bar'
+  | 'bar_skews'
+  | 'bean'
+  | 'histogram_2d'
+  | 'categorised_histogram'
+  | 'bar_crosstab'
+  | 'bar_race';
 
 export type ErrorBarKind = 'none' | 'se' | 'ci';
 
@@ -115,30 +126,63 @@ export const PALETTE_MENU_TO_KIND: Record<string, PaletteChartKind> = {
   Sankey: 'sankey',
   'Bump Chart': 'bump',
   Stream: 'stream',
+  Sparklines: 'sparkline',
+  'Time Window': 'time_window',
   Venn: 'venn',
   Palm: 'palm',
   'Parallel Coordinates': 'parallel',
   'Labelled Scatter': 'labelled_scatter',
   'Labelled Bubble': 'labelled_bubble',
+  Pyramid: 'pyramid',
+  Mekko: 'mekko',
+  'Diverging Bar': 'diverging_bar',
+  'Bar with Skews': 'bar_skews',
+  'Bean Plot': 'bean',
+  '2D Histogram': 'histogram_2d',
+  'Categorised Histogram': 'categorised_histogram',
+  'Bar Crosstab': 'bar_crosstab',
+  'Bar Race': 'bar_race',
 };
 
 /** Charts the server draws. Without it there is no client copy to fall back to. */
 type ServerOnlyChartKind =
   | 'bump'
   | 'stream'
+  | 'sparkline'
+  | 'time_window'
   | 'venn'
   | 'palm'
   | 'parallel'
   | 'labelled_scatter'
-  | 'labelled_bubble';
+  | 'labelled_bubble'
+  | 'pyramid'
+  | 'mekko'
+  | 'diverging_bar'
+  | 'bar_skews'
+  | 'bean'
+  | 'histogram_2d'
+  | 'categorised_histogram'
+  | 'bar_crosstab'
+  | 'bar_race';
 const SERVER_ONLY_CHART_KINDS: ReadonlySet<PaletteChartKind> = new Set<ServerOnlyChartKind>([
   'bump',
   'stream',
+  'sparkline',
+  'time_window',
   'venn',
   'palm',
   'parallel',
   'labelled_scatter',
   'labelled_bubble',
+  'pyramid',
+  'mekko',
+  'diverging_bar',
+  'bar_skews',
+  'bean',
+  'histogram_2d',
+  'categorised_histogram',
+  'bar_crosstab',
+  'bar_race',
 ]);
 export function isServerOnlyChartKind(kind: PaletteChartKind): kind is ServerOnlyChartKind {
   return SERVER_ONLY_CHART_KINDS.has(kind);
@@ -165,10 +209,25 @@ export function chartColumnRoles(kind: PaletteChartKind | undefined): {
       return { x: 'Period (time)', y: 'Item to rank' };
     case 'stream':
       return { x: 'Period (time)', y: 'Item shown as a band' };
+    case 'sparkline':
+    case 'time_window':
+    case 'bar_race':
+      return { x: 'Period (time)', y: 'Item over time' };
     case 'palm':
-      return { x: 'Brand / case', y: 'First attribute', attributes: 'More attributes' };
     case 'parallel':
       return { x: 'Brand / case', y: 'First attribute', attributes: 'More attributes' };
+    case 'pyramid':
+      return { x: 'First stage (yes/no)', y: 'Second stage (yes/no)', attributes: 'Later stages' };
+    case 'mekko':
+    case 'bar_crosstab':
+      return { x: 'Column category', y: 'Stack / series' };
+    case 'diverging_bar':
+    case 'bar_skews':
+    case 'bean':
+    case 'categorised_histogram':
+      return { x: 'Category', y: 'Numeric measure' };
+    case 'histogram_2d':
+      return { x: 'X numeric', y: 'Y numeric' };
     case 'labelled_scatter':
     case 'labelled_bubble':
       return { x: 'X axis (average)', y: 'Y axis (average)', label: 'Point label' };

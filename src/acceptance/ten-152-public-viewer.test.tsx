@@ -122,10 +122,18 @@ describe('TEN-152 public viewer acceptance', () => {
     expect(screen.getByRole('heading', { name: 'Third' })).toBeInTheDocument();
   });
 
-  it('C2: group switcher filter is on the published report', () => {
-    view();
-    expect(screen.getByLabelText('Viewer filters')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Group filter' })).toBeInTheDocument();
+  it('C2: group switcher is down the left; one pick redraws filters', () => {
+    const onFilterChange = jest.fn();
+    view({ onFilterChange });
+    const rail = screen.getByLabelText('Groups and pages');
+    expect(rail).toBeInTheDocument();
+    expect(screen.getByLabelText('Groups')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'UK C-suite' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'US C-suite' })).toBeInTheDocument();
+    // Group is not duplicated as a top chip.
+    expect(screen.queryByRole('button', { name: 'Group filter' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'UK C-suite' }));
+    expect(onFilterChange).toHaveBeenCalledWith({ g: 'uk' });
   });
 
   it('C6: at 390px the body is a single column', () => {

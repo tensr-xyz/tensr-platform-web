@@ -35,6 +35,43 @@ const twoFilters = {
   weights: [{ column: 'w1', label: 'Population weight' }],
 };
 
+const threeChoiceFilters = {
+  dataset_id: 'd1',
+  filters: [
+    {
+      column: 'sat',
+      label: 'Satisfaction',
+      type: 'dropdown',
+      option_count: 2,
+      options: [
+        { value: '1', label: 'High' },
+        { value: '2', label: 'Low' },
+      ],
+    },
+    {
+      column: 'nps',
+      label: 'NPS',
+      type: 'dropdown',
+      option_count: 2,
+      options: [
+        { value: '1', label: 'Promoter' },
+        { value: '2', label: 'Detractor' },
+      ],
+    },
+    {
+      column: 'aware',
+      label: 'Awareness',
+      type: 'dropdown',
+      option_count: 2,
+      options: [
+        { value: '1', label: 'Aware' },
+        { value: '2', label: 'Not aware' },
+      ],
+    },
+  ],
+  weights: [{ column: 'w1', label: 'Population weight' }],
+};
+
 describe('ShareViewerPickerDialog', () => {
   beforeEach(() => flowJson.mockReset());
 
@@ -275,5 +312,70 @@ describe('ShareViewerPickerDialog', () => {
     expect(body.small_base_message).toBe(message);
     expect(body.calculators).toHaveLength(1);
     expect(body.calculators[0].formula).toBe(formula);
+  });
+
+  it('offers Let viewers swap the question shown and saves a variable control', async () => {
+    serve(threeChoiceFilters);
+    const onSaved = jest.fn();
+    render(
+      <ShareViewerPickerDialog
+        projectId="p1"
+        shareId="s1"
+        onClose={() => undefined}
+        onSaved={onSaved}
+      />
+    );
+    expect(await screen.findByText('Satisfaction')).toBeInTheDocument();
+    expect(
+      screen.getByRole('checkbox', { name: 'Let viewers swap the question shown' })
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Let viewers swap the question shown' }));
+    expect(
+      screen.getByRole('checkbox', { name: 'Let viewers swap the question shown' })
+    ).toBeChecked();
+    expect(screen.getByLabelText('Question viewers can swap')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save filters' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    const patch = flowJson.mock.calls.find(call => String(call[0]).includes('viewer-controls'));
+    const sent = JSON.parse(patch?.[1].body).viewer_controls as Array<{
+      type: string;
+      column?: string;
+      label?: string;
+      values?: string[];
+    }>;
+    const swap = sent.find(row => row.type === 'variable');
+    expect(swap?.column).toBe('sat');
+    expect(String(swap?.label || '')).toContain('Satisfaction');
+    expect(swap?.values).toEqual(expect.arrayContaining(['sat', 'nps', 'aware']));
+  });
+
+  it.each([
+    ['weighting only', 'Let viewers switch weighting', ['weight']],
+    ['weighting and variable swap', 'both', ['weight', 'variable']],
+  ])('saves %s from the picker', async (_name, mode, wantTypes) => {
+    serve(threeChoiceFilters);
+    const onSaved = jest.fn();
+    render(
+      <ShareViewerPickerDialog
+        projectId="p1"
+        shareId="s1"
+        onClose={() => undefined}
+        onSaved={onSaved}
+      />
+    );
+    await screen.findByText('Satisfaction');
+    if (mode === 'both' || mode === 'Let viewers switch weighting') {
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Let viewers switch weighting' }));
+    }
+    if (mode === 'both') {
+      fireEvent.click(
+        screen.getByRole('checkbox', { name: 'Let viewers swap the question shown' })
+      );
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Save filters' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    const patch = flowJson.mock.calls.find(call => String(call[0]).includes('viewer-controls'));
+    const sent = JSON.parse(patch?.[1].body).viewer_controls as Array<{ type: string }>;
+    expect(sent.map(row => row.type).sort()).toEqual([...wantTypes].sort());
   });
 });

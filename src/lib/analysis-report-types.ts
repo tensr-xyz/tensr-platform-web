@@ -458,6 +458,95 @@ export type AnalysisReportChart =
       axes: { label: string; min: number; max: number }[];
       series: { name: string; values: number[] }[];
     } & ChartAxisHints)
+  | ({
+      kind: 'sparkline';
+      title: string;
+      x_label?: string;
+      y_label?: string;
+      periods: string[];
+      series: { name: string; values: number[] }[];
+    } & ChartAxisHints)
+  | ({
+      kind: 'time_window';
+      title: string;
+      x_label?: string;
+      y_label?: string;
+      periods: string[];
+      series: { name: string; values: number[] }[];
+      window_start: number;
+      window_end: number;
+    } & ChartAxisHints)
+  | ({
+      kind: 'pyramid';
+      title: string;
+      bands: { label: string; value: number; n?: number }[];
+    } & ChartAxisHints)
+  | ({
+      kind: 'mekko';
+      title: string;
+      columns: {
+        label: string;
+        width: number;
+        segments: { label: string; value: number; share: number }[];
+      }[];
+    } & ChartAxisHints)
+  | ({
+      kind: 'diverging_bar';
+      title: string;
+      categories: string[];
+      values: number[];
+      x_label?: string;
+      y_label?: string;
+    } & ChartAxisHints)
+  | ({
+      kind: 'bar_skews';
+      title: string;
+      bars: { label: string; value: number; skew: number }[];
+      x_label?: string;
+      y_label?: string;
+    } & ChartAxisHints)
+  | ({
+      kind: 'bean';
+      title: string;
+      y_label?: string;
+      groups: {
+        label: string;
+        points: number[];
+        density: { y: number; width: number }[];
+        median: number;
+      }[];
+    } & ChartAxisHints)
+  | ({
+      kind: 'histogram_2d';
+      title: string;
+      x_label?: string;
+      y_label?: string;
+      x_edges: number[];
+      y_edges: number[];
+      counts: number[][];
+    } & ChartAxisHints)
+  | ({
+      kind: 'categorised_histogram';
+      title: string;
+      x_label?: string;
+      y_label?: string;
+      panels: { label: string; bins: { start: number; end: number; count: number }[] }[];
+    } & ChartAxisHints)
+  | ({
+      kind: 'bar_crosstab';
+      title: string;
+      categories: string[];
+      series: { name: string; values: number[] }[];
+      x_label?: string;
+      y_label?: string;
+    } & ChartAxisHints)
+  | ({
+      kind: 'bar_race';
+      title: string;
+      frames: { period: string; bars: { name: string; value: number }[] }[];
+      x_label?: string;
+      y_label?: string;
+    } & ChartAxisHints)
   | {
       kind: 'path_diagram';
       title: string;

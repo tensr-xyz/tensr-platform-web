@@ -101,10 +101,64 @@ function view(
 }
 
 describe('PublicShareViewer group switcher', () => {
-  it('shows the filter bar above a published report page', () => {
-    view();
+  it('lists groups down the left and applies a pick', () => {
+    const onFilterChange = jest.fn();
+    view({
+      onFilterChange,
+      controls: [
+        {
+          id: 'g',
+          type: 'dropdown',
+          column: 'g',
+          label: 'Segment',
+          allLabel: '(All)',
+          multi: false,
+          options: [
+            { value: 'uk', label: 'UK C-suite' },
+            { value: 'us', label: 'US C-suite' },
+            { value: 'de', label: 'Germany C-suite' },
+          ],
+        },
+      ],
+    });
+    expect(screen.getByLabelText('Groups')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'UK C-suite' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'UK C-suite' }));
+    expect(onFilterChange).toHaveBeenCalledWith({ g: 'uk' });
+    fireEvent.click(screen.getByRole('button', { name: '(All)' }));
+    expect(onFilterChange).toHaveBeenCalledWith({});
+  });
+
+  it('keeps weighting in the filter bar when groups are on the left', () => {
+    view({
+      controls: [
+        {
+          id: 'g',
+          type: 'dropdown',
+          column: 'g',
+          label: 'Segment',
+          allLabel: '(All)',
+          multi: false,
+          options: [{ value: '1', label: 'North' }],
+        },
+        {
+          id: 'wt',
+          type: 'weight',
+          column: '',
+          label: 'Weighting',
+          allLabel: '(Saved weighting)',
+          multi: false,
+          options: [
+            { value: 'w1', label: 'Design weight' },
+            { value: 'none', label: 'Unweighted' },
+          ],
+        },
+      ],
+    });
+    expect(screen.getByLabelText('Groups')).toBeInTheDocument();
     expect(screen.getByLabelText('Viewer filters')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Group filter' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Weighting filter' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Segment filter' })).not.toBeInTheDocument();
   });
 
   it('shows each re-run output with its own base', () => {

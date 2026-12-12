@@ -23,9 +23,9 @@ export function ScoreAnswersMenuDialog({
     [options]
   );
   const textColumns = useMemo(() => {
-    const openEnds = openTextOptionsForScoring(options, schema);
-    return openEnds.length ? openEnds : columns;
-  }, [options, schema, columns]);
+    // Open text only — never fall back to Region / Gender / aware_* (TEN-169 C2).
+    return openTextOptionsForScoring(options, schema);
+  }, [options, schema]);
   return (
     <>
       <Button type="button" className="contents" onClick={() => setOpen(true)}>

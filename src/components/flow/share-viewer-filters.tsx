@@ -124,6 +124,7 @@ export function ShareViewerFilters({
   onChange,
   onSaveView,
   onApplyView,
+  viewsOnly = false,
 }: {
   controls: PublicViewerControl[];
   savedViews?: SavedViewerView[] | unknown[];
@@ -133,12 +134,12 @@ export function ShareViewerFilters({
   onChange: (next: Record<string, unknown>) => void;
   onSaveView: (name: string, values: Record<string, unknown>) => void;
   onApplyView?: (view: SavedViewerView) => void;
+  /** When the only filter is the left-rail group switcher, still show Save view. */
+  viewsOnly?: boolean;
 }) {
   const [naming, setNaming] = useState(false);
   const [viewName, setViewName] = useState('');
   const views = useMemo(() => normalizeSavedViews(savedViews), [savedViews]);
-
-  if (!controls.length) return null;
 
   const update = (controlId: string, raw: unknown) => {
     const next = { ...values };
@@ -157,6 +158,7 @@ export function ShareViewerFilters({
 
   const inline = controls.filter(control => isInlinePickControl(control.type));
   const chips = controls.filter(control => !isInlinePickControl(control.type));
+  if (!controls.length && !viewsOnly) return null;
 
   return (
     <div className="share-viewer-filters" aria-label="Viewer filters">
@@ -172,7 +174,7 @@ export function ShareViewerFilters({
         </div>
       ))}
       <div className="share-viewer-filters-row">
-        <span className="share-viewer-filters-label">Filter</span>
+        {controls.length ? <span className="share-viewer-filters-label">Filter</span> : null}
         {chips.map(control => {
           const raw = selectionForControl(control, values);
           const chip = viewerControlChipText(control, raw);

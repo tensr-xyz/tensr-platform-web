@@ -270,9 +270,15 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
             kind === 'sankey' ||
             kind === 'bump' ||
             kind === 'stream' ||
+            kind === 'sparkline' ||
+            kind === 'time_window' ||
             kind === 'venn' ||
             kind === 'palm' ||
-            kind === 'parallel'
+            kind === 'parallel' ||
+            kind === 'pyramid' ||
+            kind === 'mekko' ||
+            kind === 'bar_crosstab' ||
+            kind === 'bar_race'
               ? `${xHeader} and ${yHeader}`
               : `${yHeader} vs ${xHeader}`,
           generated_at: new Date().toISOString(),

@@ -48,15 +48,18 @@ describe('TextAdvancedDialog', () => {
   ])('runs %s from the Advanced text menu', async (label, pathNeedle) => {
     flowJson.mockResolvedValue({
       ok: true,
+      nodes: [{ id: 'price', label: 'price', weight: 3 }],
       edges: [{ label: 'price · staff', weight: 3 }],
-      tree: { label: 'price', children: [{ label: 'high' }] },
+      tree: { label: 'price', n: 5, children: [{ label: 'high', n: 2 }] },
       components: [{ label: 'Component 1', terms: [{ label: 'price' }] }],
       terms: [{ label: 'price', total: 4 }],
       label: 'Open (tidied text)',
       preview: ['price staff'],
       samples: [{ original: 'The price', tidied: 'price' }],
       derived_dataset_id:
-        pathNeedle.includes('tidied') || pathNeedle.includes('term') ? 'd2' : undefined,
+        pathNeedle.includes('tidied') || pathNeedle.includes('term') || pathNeedle.includes('pca')
+          ? 'd2'
+          : undefined,
     });
     render(
       <TextAdvancedDialog
@@ -65,13 +68,42 @@ describe('TextAdvancedDialog', () => {
         onOpenChange={() => undefined}
         textColumns={[{ value: 'open', label: 'Open comment' }]}
         weightColumns={[{ value: 'wt', label: 'Weight' }]}
+        outcomeColumns={[{ value: 'sat', label: 'Satisfaction' }]}
         initialColumn="open"
       />
     );
+    expect(screen.getByText(/Text analysis · Advanced/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: new RegExp(label, 'i') }));
     fireEvent.click(screen.getByRole('button', { name: 'Run' }));
     await waitFor(() => expect(flowJson).toHaveBeenCalled());
     const [url] = flowJson.mock.calls[0];
     expect(String(url)).toContain(pathNeedle);
+  });
+
+  it('sends the outcome column for a predictive tree', async () => {
+    flowJson.mockResolvedValue({
+      ok: true,
+      positive_label: 'Satisfied',
+      negative_label: 'Not satisfied',
+      tree: { label: 'staff', n: 10, children: [{ label: 'Mentions staff', n: 4 }] },
+    });
+    render(
+      <TextAdvancedDialog
+        datasetId="ds1"
+        open
+        onOpenChange={() => undefined}
+        textColumns={[{ value: 'open', label: 'Open comment' }]}
+        weightColumns={[]}
+        outcomeColumns={[{ value: 'sat', label: 'Satisfaction' }]}
+        initialColumn="open"
+        initialKind="word_tree"
+      />
+    );
+    fireEvent.change(screen.getByLabelText('Predict outcome'), { target: { value: 'sat' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+    await waitFor(() => expect(flowJson).toHaveBeenCalled());
+    const body = JSON.parse(String(flowJson.mock.calls[0][1].body));
+    expect(body.outcome_column).toBe('sat');
+    expect(await screen.findByTestId('text-adv-tree')).toBeInTheDocument();
   });
 });

@@ -42,6 +42,7 @@ import {
 } from '@/lib/chart-theme';
 import { renderMapChart } from './report-chart-map';
 import { renderPalmChart, renderParallelChart } from './report-chart-palm';
+import { renderSpecialistChart } from './report-chart-specialists';
 import { renderDotSnakeChart, renderPictographChart } from './report-chart-pictograph';
 import { renderClusteredPieChart, renderRadarChart } from './report-chart-special';
 import { renderGaugeChart, renderNumberTileChart } from './report-chart-tiles';
@@ -3276,6 +3277,11 @@ function ChartBody({
 
   if (chart.kind === 'parallel') {
     return renderParallelChart(chart, baseLayout, seriesFill);
+  }
+
+  {
+    const specialist = renderSpecialistChart(chart);
+    if (specialist) return specialist;
   }
 
   if (chart.kind === 'number_tile') {

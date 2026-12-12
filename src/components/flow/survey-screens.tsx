@@ -67,6 +67,7 @@ import {
   stampOpenSpecOnBook,
   tableShapeKey,
 } from '@/components/flow/tables-open-session';
+import { tablesOptionsRebuildPlan } from '@/components/flow/tables-options-rebuild';
 import { unmatchedQuestionsNotice } from '@/lib/unmatched-questions-notice';
 import { isNonAnswerTheme } from '@/components/flow/coding-review-data';
 import { codingProposeBody } from '@/lib/coding-verbatims';
@@ -1306,6 +1307,10 @@ export function ThemesPanel({
             label: columns.find(column => column.name === name)?.label || name,
           }))}
           weightColumns={pickerColumns(columns).map(column => ({
+            value: column.name,
+            label: column.label,
+          }))}
+          outcomeColumns={pickerColumns(columns).map(column => ({
             value: column.name,
             label: column.label,
           }))}
@@ -3303,19 +3308,21 @@ export function TablesBuilder({
     tableLevel,
   ].join('|');
   useEffect(() => {
-    if (lastOptions.current === optionsKey) return;
-    // Options copied from a saved table describe that table; sync the key without a draft rebuild.
-    if (loadingSaved.current) {
-      lastOptions.current = optionsKey;
-      return;
-    }
-    lastOptions.current = optionsKey;
-    if (!stub || !book) return;
+    const plan = tablesOptionsRebuildPlan({
+      optionsKey,
+      lastOptionsKey: lastOptions.current,
+      loadingSaved: loadingSaved.current,
+      hasStub: Boolean(stub),
+      hasBook: Boolean(book),
+    });
+    if (plan.advanceLastOptions) lastOptions.current = optionsKey;
+    if (!plan.rebuild) return;
     setDirty(true);
     void runTable(false);
     // Options rebuild the table they belong to; stub and banner changes save on their own.
+    // book is a dep so a Base pick while the preview was empty still re-runs once it lands.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [optionsKey]);
+  }, [optionsKey, book, stub]);
   // Runs after the options effect in the same commit, so the flag covers exactly one update.
   const shapeKey = tableShapeKey(stub, tableBannerKeys(banners));
   useEffect(() => {

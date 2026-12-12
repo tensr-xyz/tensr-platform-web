@@ -271,6 +271,58 @@ function chartToHtmlSnippet(chart: NonNullable<AnalysisReport['chart']>): string
     return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600">${title}</figcaption>
       <p style="font-size:13px;color:#334155">Parallel coordinates for ${items || 'no cases'} across ${attrs || 'no attributes'}.</p></figure>`;
   }
+  if (chart.kind === 'sparkline' || chart.kind === 'time_window') {
+    const items = (chart.series || []).map(item => escHtml(item.name)).join(', ');
+    const periods = (chart.periods || []).map(period => escHtml(String(period))).join(', ');
+    return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600">${title}</figcaption>
+      <p style="font-size:13px;color:#334155">${chart.kind === 'sparkline' ? 'Sparklines' : 'Time window'} for ${items || 'no items'} across ${periods || 'no periods'}.</p></figure>`;
+  }
+  if (chart.kind === 'pyramid') {
+    const bands = (chart.bands || [])
+      .map(band => `${escHtml(band.label)} (${Math.round(Number(band.value) || 0)})`)
+      .join(', ');
+    return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600">${title}</figcaption>
+      <p style="font-size:13px;color:#334155">Pyramid stages: ${bands || 'none'}.</p></figure>`;
+  }
+  if (chart.kind === 'mekko') {
+    const cols = (chart.columns || []).map(col => escHtml(col.label)).join(', ');
+    return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600">${title}</figcaption>
+      <p style="font-size:13px;color:#334155">Mekko columns: ${cols || 'none'}.</p></figure>`;
+  }
+  if (chart.kind === 'diverging_bar') {
+    const cats = (chart.categories || []).map(cat => escHtml(cat)).join(', ');
+    return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600">${title}</figcaption>
+      <p style="font-size:13px;color:#334155">Diverging bars for ${cats || 'no categories'}.</p></figure>`;
+  }
+  if (chart.kind === 'bar_skews') {
+    const labels = (chart.bars || []).map(bar => escHtml(bar.label)).join(', ');
+    return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600">${title}</figcaption>
+      <p style="font-size:13px;color:#334155">Bars with skew for ${labels || 'no categories'}.</p></figure>`;
+  }
+  if (chart.kind === 'bean') {
+    const labels = (chart.groups || []).map(group => escHtml(group.label)).join(', ');
+    return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600">${title}</figcaption>
+      <p style="font-size:13px;color:#334155">Bean plot groups: ${labels || 'none'}.</p></figure>`;
+  }
+  if (chart.kind === 'histogram_2d') {
+    return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600">${title}</figcaption>
+      <p style="font-size:13px;color:#334155">2D histogram of ${escHtml(chart.x_label || 'X')} × ${escHtml(chart.y_label || 'Y')}.</p></figure>`;
+  }
+  if (chart.kind === 'categorised_histogram') {
+    const panels = (chart.panels || []).map(panel => escHtml(panel.label)).join(', ');
+    return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600">${title}</figcaption>
+      <p style="font-size:13px;color:#334155">Categorised histograms: ${panels || 'none'}.</p></figure>`;
+  }
+  if (chart.kind === 'bar_crosstab') {
+    const cats = (chart.categories || []).map(cat => escHtml(cat)).join(', ');
+    return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600">${title}</figcaption>
+      <p style="font-size:13px;color:#334155">Bar crosstab for ${cats || 'no categories'}.</p></figure>`;
+  }
+  if (chart.kind === 'bar_race') {
+    const frames = (chart.frames || []).map(frame => escHtml(frame.period)).join(', ');
+    return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600">${title}</figcaption>
+      <p style="font-size:13px;color:#334155">Bar race frames: ${frames || 'none'}.</p></figure>`;
+  }
   if (chart.kind === 'funnel') {
     const max = Math.max(...chart.values.map(v => Math.max(0, Number(v) || 0)), 1);
     const rows = chart.stages
