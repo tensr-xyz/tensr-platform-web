@@ -763,12 +763,24 @@ function onlyTheFunnel(tables: RunTable[]): RunTable[] {
 
 /** A second copy of the same rows, usually the grid beside its markdown twin. */
 function withoutRepeatedTables(tables: RunTable[]): RunTable[] {
-  const stubs = (table: RunTable) => table.rows.map(row => (row[0] || '').trim()).join('\n');
+  const isBaseLabel = (label: string) => /^(base|effective base)\b/i.test(label.trim());
+  const stubs = (table: RunTable) =>
+    table.rows
+      .filter(row => !isBaseLabel(row[0] || ''))
+      .map(row => (row[0] || '').trim())
+      .join('\n');
+  const hasLetters = (table: RunTable) =>
+    table.rows.some(row => row.some(value => /%\s*[A-Za-z]\b/.test(value || '')));
+  const hasBase = (table: RunTable) => table.rows.some(row => isBaseLabel(row[0] || ''));
+  const richness = (table: RunTable) => Number(hasLetters(table)) + Number(hasBase(table));
   return tables.filter((table, index) => {
     const labels = stubs(table);
     if (!labels) return true;
     return !tables.some((other, otherIndex) => {
       if (otherIndex === index || stubs(other) !== labels) return false;
+      const tableScore = richness(table);
+      const otherScore = richness(other);
+      if (otherScore !== tableScore) return otherScore > tableScore;
       if (other.columns.length < table.columns.length) return false;
       if (other.columns.length === table.columns.length && otherIndex > index) return false;
       return table.rows.every((row, rowIndex) =>
@@ -1235,15 +1247,50 @@ function bannerBookTable(record: Record<string, unknown>): RunTable | null {
       )
     : [];
   // Keep stub-group header rows so multi-stub books stay labelled on the output page.
-  const rows = Array.isArray(record.rows)
+  let rows = Array.isArray(record.rows)
     ? record.rows.filter((row): row is Record<string, unknown> => {
         if (!row || typeof row !== 'object' || Array.isArray(row)) return false;
         const kind = String((row as { kind?: unknown }).kind || 'value');
-        return !['mean', 'sd', 'base'].includes(kind);
+        return !['mean', 'sd'].includes(kind);
       })
     : [];
-  const valueRows = rows.filter(row => String(row.kind || 'value') !== 'header');
+  const valueRows = rows.filter(row => {
+    const kind = String(row.kind || 'value');
+    return kind !== 'header' && kind !== 'base';
+  });
   if (!columns.length || !valueRows.length) return null;
+  const hasBaseRow = rows.some(row => String(row.kind || '') === 'base');
+  if (!hasBaseRow) {
+    const baseCells = columns.map(column => {
+      const id = cell(column.id);
+      let n: unknown;
+      const bases = column.bases;
+      if (bases && typeof bases === 'object' && !Array.isArray(bases)) {
+        const colBase = (bases as { column?: { unweighted_n?: unknown } }).column;
+        n = colBase?.unweighted_n;
+      }
+      if (n == null) {
+        for (const row of valueRows) {
+          for (const item of Array.isArray(row.cells) ? row.cells : []) {
+            if (!item || typeof item !== 'object') continue;
+            const entry = item as {
+              banner_id?: unknown;
+              unweighted_n?: unknown;
+              bases?: { column?: { unweighted_n?: unknown } };
+            };
+            if (id && cell(entry.banner_id) !== id) continue;
+            n = entry.unweighted_n ?? entry.bases?.column?.unweighted_n;
+            if (n != null) break;
+          }
+          if (n != null) break;
+        }
+      }
+      return { banner_id: id, unweighted_n: n };
+    });
+    if (baseCells.some(item => item.unweighted_n != null)) {
+      rows = [...rows, { kind: 'base', label: 'Base', cells: baseCells }];
+    }
+  }
   let hasProjected = false;
   let hasIndex = false;
   for (const row of valueRows) {
@@ -1321,6 +1368,26 @@ function bannerBookTable(record: Record<string, unknown>): RunTable | null {
       matrix.push([label, ...blank]);
       continue;
     }
+    if (kind === 'base') {
+      const cells = Array.isArray(row.cells)
+        ? row.cells.filter(
+            (item): item is Record<string, unknown> =>
+              Boolean(item) && typeof item === 'object' && !Array.isArray(item)
+          )
+        : [];
+      const byId = new Map(cells.map(item => [cell(item.banner_id), item]));
+      const line = [label || 'Base'];
+      leafMeta.forEach((leaf, index) => {
+        const item = byId.get(leaf.id) || cells[index] || {};
+        const n = item.unweighted_n ?? item.unweighted_base;
+        line.push(
+          typeof n === 'number' && Number.isFinite(n) ? String(Math.round(n)) : cell(n) || '—'
+        );
+      });
+      for (const _stat of statCols) line.push('—');
+      matrix.push(line);
+      continue;
+    }
     // Strip shared question stems (colon or tilde) so chat rows show the brand/item.
     if (label.includes(': ')) label = label.split(': ').slice(-1)[0].trim() || label;
     if (label.includes(' ~ ')) label = label.split(' ~ ')[0].trim() || label;
@@ -1336,9 +1403,10 @@ function bannerBookTable(record: Record<string, unknown>): RunTable | null {
     const line = [label];
     leafMeta.forEach((leaf, index) => {
       const item = byId.get(leaf.id) || cells[index] || {};
+      const letters = cell(item.letters) || cell(item.letter);
       const percent =
         typeof item.percent === 'number' && Number.isFinite(item.percent)
-          ? `${item.percent.toFixed(1)}%`
+          ? `${item.percent.toFixed(1)}%${letters ? ` ${letters}` : ''}`
           : '—';
       line.push(percent);
     });
