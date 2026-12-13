@@ -211,11 +211,29 @@ export function sankeyFromBannerSeries(
   links.sort((a, b) => b.value - a.value);
   const top = links.slice(0, 40);
   const used = new Set(top.flatMap(l => [l.source, l.target]));
+  const title = opts?.title || '';
+  // Crosstab stub → banner columns: routing-check Asked → Answered.
+  const cleaned = title
+    .replace(/^\s*Weighted\s+/i, '')
+    .replace(/\s*\(top\s+\d+\s+of\s+\d+\s+flows\)\s*$/i, '')
+    .trim();
+  const arrow = cleaned.split(/\s*→\s*/);
+  const bySplit = arrow.length < 2 ? cleaned.split(/\s+by\s+/i) : null;
+  const parts = arrow.length >= 2 ? arrow : bySplit && bySplit.length >= 2 ? bySplit : null;
+  const sourceLabel = parts ? parts[0]!.trim() : '';
+  const targetLabel = parts
+    ? parts
+        .slice(1)
+        .join(parts === arrow ? ' → ' : ' by ')
+        .trim()
+    : '';
   return {
     kind: 'sankey',
-    title: opts?.title || '',
+    title,
     nodes: nodes.filter(n => used.has(n.id)),
     links: top,
+    ...(sourceLabel ? { source_label: sourceLabel } : {}),
+    ...(targetLabel ? { target_label: targetLabel } : {}),
     ...(opts?.significanceNote ? { significance_note: opts.significanceNote } : {}),
   };
 }

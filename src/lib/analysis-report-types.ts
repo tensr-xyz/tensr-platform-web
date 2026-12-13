@@ -415,6 +415,10 @@ export type AnalysisReportChart =
       title: string;
       nodes: { id: string; name: string }[];
       links: { source: string; target: string; value: number }[];
+      /** Left column question (Asked · …) for routing-check view. */
+      source_label?: string;
+      /** Right column question (Answered · …) for routing-check view. */
+      target_label?: string;
     } & ChartAxisHints)
   | ({
       kind: 'bump';

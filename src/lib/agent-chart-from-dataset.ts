@@ -650,6 +650,8 @@ function buildExplicitPaletteChart(
         : `No rows for ${base}`,
       nodes,
       links,
+      source_label: xLabel,
+      target_label: yLabel,
       weighting: anyWeight ? 'weighted' : 'none',
     };
   }
