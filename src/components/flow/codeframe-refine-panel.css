@@ -173,6 +173,13 @@
   margin-top: 4px;
 }
 
+.codeframe-refine-error-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
 .codeframe-refine-error {
   color: #a15c12;
   font-size: 13px;

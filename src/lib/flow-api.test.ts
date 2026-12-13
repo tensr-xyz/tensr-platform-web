@@ -15,6 +15,21 @@ describe('readableApiError', () => {
       'Project not found'
     );
   });
+
+  it('surfaces Model call failed from a dict detail on 502', () => {
+    expect(
+      readableApiError(
+        JSON.stringify({
+          detail: {
+            message: 'Model call failed: RuntimeError: ANTHROPIC_API_KEY is not set',
+            model_call: { status: 'error' },
+          },
+        }),
+        'Bad Gateway',
+        502
+      )
+    ).toBe('Model call failed: RuntimeError: ANTHROPIC_API_KEY is not set');
+  });
 });
 
 describe('saveFailureMessage', () => {

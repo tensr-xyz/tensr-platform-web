@@ -277,7 +277,7 @@ describe('interview grids C43 chat', () => {
           action: 'add_column',
           summary: "I'll add 1 column · uses 1 question",
           title: 'Price objection',
-          detail: 'Category: Strong · Moderate · Weak · None',
+          detail: 'Category: Price · Queue · Taste',
           confirm_label: 'Add column',
         };
         return {

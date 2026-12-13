@@ -101,6 +101,14 @@
   font-weight: 500;
 }
 
+.interview-summary-model-error {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.75rem;
+}
+
 .interview-summary-empty {
   padding: 14px 18px;
   display: flex;

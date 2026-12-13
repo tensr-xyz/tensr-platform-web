@@ -128,6 +128,16 @@ describe('interview summary panel (I2 / C19)', () => {
     );
   });
 
+  it('shows Model call failed with Retry on the lead', () => {
+    const onRetry = jest.fn();
+    render(
+      <InterviewSummaryLead lead="Model call failed: TimeoutError: wall clock" onRetry={onRetry} />
+    );
+    expect(screen.getByTestId('interview-summary-lead').textContent).toMatch(/Model call failed/i);
+    fireEvent.click(screen.getByTestId('interview-summary-lead-retry'));
+    expect(onRetry).toHaveBeenCalled();
+  });
+
   it('keeps a clear empty lead when there is no summary yet', () => {
     render(<InterviewSummaryLead lead={null} />);
     expect(screen.getByTestId('interview-summary-lead-empty').textContent).toMatch(
