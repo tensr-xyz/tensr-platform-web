@@ -42,6 +42,23 @@ export function qualityWhy(row: ParticipantQualityRow): string {
   return reasons.length ? reasons.join(' · ') : 'No quality flags';
 }
 
+/** Recount summary cards from rows (same rules as the API run summary). */
+export function recountQualitySummary(
+  rows: ParticipantQualityRow[],
+  prev: ParticipantQualityReport['summary'] = {}
+): NonNullable<ParticipantQualityReport['summary']> {
+  return {
+    ...prev,
+    flagged: rows.filter(row => (row.flags || []).length > 0).length,
+    review: rows.filter(
+      row => (row.flags || []).length > 0 && !row.removed && row.decision !== 'keep'
+    ).length,
+    remove: rows.filter(row => row.decision === 'remove' && !row.removed).length,
+    removed: rows.filter(row => row.removed).length,
+    keep: rows.filter(row => row.decision === 'keep' && !row.removed).length,
+  };
+}
+
 export function ParticipantQualityScreen({
   projectId,
   onYChange,
@@ -101,40 +118,55 @@ export function ParticipantQualityScreen({
     [rows]
   );
 
+  const applyDecisionLocally = (
+    personId: string,
+    decision: QualityDecision,
+    result: {
+      y?: number;
+      summary?: ParticipantQualityReport['summary'];
+    }
+  ) => {
+    const nextRows = rows.map(item =>
+      item.person_id === personId
+        ? {
+            ...item,
+            decision,
+            removed: decision === 'remove',
+            restorable: decision === 'remove',
+          }
+        : item
+    );
+    setRows(nextRows);
+    setReport(current => ({
+      ...(current || {}),
+      rows: nextRows,
+      summary: result.summary || recountQualitySummary(nextRows, current?.summary),
+    }));
+    if (typeof result.y === 'number') onYChange?.(result.y);
+  };
+
   const setDecision = async (personId: string, decision: QualityDecision) => {
     setBusy(true);
     setError('');
     try {
       const row = rows.find(item => item.person_id === personId);
-      const result = await flowJson<{ y?: number }>(
-        `/api/projects/${projectId}/participant-quality/decisions`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            decisions: [
-              {
-                person_id: personId,
-                decision,
-                reasons: row?.reasons || [],
-              },
-            ],
-          }),
-        }
-      );
-      setRows(current =>
-        current.map(item =>
-          item.person_id === personId
-            ? {
-                ...item,
-                decision,
-                removed: decision === 'remove',
-                restorable: decision === 'remove',
-              }
-            : item
-        )
-      );
-      if (typeof result.y === 'number') onYChange?.(result.y);
+      const result = await flowJson<{
+        y?: number;
+        summary?: ParticipantQualityReport['summary'];
+      }>(`/api/projects/${projectId}/participant-quality/decisions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          decisions: [
+            {
+              person_id: personId,
+              decision,
+              reasons: row?.reasons || [],
+            },
+          ],
+        }),
+      });
+      applyDecisionLocally(personId, decision, result);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Decision was not saved.');
     } finally {
@@ -146,22 +178,15 @@ export function ParticipantQualityScreen({
     setBusy(true);
     setError('');
     try {
-      const result = await flowJson<{ y?: number }>(
-        `/api/projects/${projectId}/participant-quality/restore`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ person_ids: [personId] }),
-        }
-      );
-      setRows(current =>
-        current.map(item =>
-          item.person_id === personId
-            ? { ...item, decision: 'review', removed: false, restorable: false }
-            : item
-        )
-      );
-      if (typeof result.y === 'number') onYChange?.(result.y);
+      const result = await flowJson<{
+        y?: number;
+        summary?: ParticipantQualityReport['summary'];
+      }>(`/api/projects/${projectId}/participant-quality/restore`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ person_ids: [personId] }),
+      });
+      applyDecisionLocally(personId, 'review', result);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Restore failed.');
     } finally {

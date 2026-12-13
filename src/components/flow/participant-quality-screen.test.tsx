@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
   ParticipantQualityScreen,
   qualityWhy,
+  recountQualitySummary,
   type ParticipantQualityRow,
 } from './participant-quality-screen';
 
@@ -102,6 +103,13 @@ describe('ParticipantQualityScreen (M5 / TEN-306 C95)', () => {
     });
   });
 
+  function readStat(label: string): string {
+    const labelNode = screen
+      .getAllByText(label)
+      .find(node => node.classList.contains('pq-stat-label'));
+    return labelNode?.parentElement?.textContent || '';
+  }
+
   it('shows flagged people with reasons and Keep/Remove/Review', async () => {
     const onYChange = jest.fn();
     render(<ParticipantQualityScreen projectId="proj-1" onYChange={onYChange} />);
@@ -126,6 +134,117 @@ describe('ParticipantQualityScreen (M5 / TEN-306 C95)', () => {
         expect.objectContaining({ method: 'POST' })
       );
       expect(onYChange).toHaveBeenCalledWith(2);
+    });
+  });
+
+  it('updates Removed and To review cards in place after Remove then Restore (QA 13 Dec)', async () => {
+    // Three decision shapes: remove a review row, restore it, keep another — cards must
+    // move without a page reload (Fails if: Removed stays 0 / To review stays stale).
+    const onYChange = jest.fn();
+    flowJson.mockImplementation(async (path: string, init?: { method?: string }) => {
+      if (
+        path.endsWith('/participant-quality') &&
+        (!init || !init.method || init.method === 'GET')
+      ) {
+        return {
+          rows: sampleRows,
+          summary: {
+            checked: 3,
+            flagged: 3,
+            review: 3,
+            remove: 0,
+            removed: 0,
+            keep: 0,
+            survey_linked: 1,
+          },
+        };
+      }
+      if (path.endsWith('/participant-quality/decisions')) {
+        const body = JSON.parse(String(init && 'body' in init ? init.body : '{}'));
+        const decision = body?.decisions?.[0]?.decision;
+        if (decision === 'remove') {
+          return {
+            y: 2,
+            interview_count: 2,
+            summary: {
+              checked: 3,
+              flagged: 3,
+              review: 2,
+              remove: 0,
+              removed: 1,
+              keep: 0,
+              survey_linked: 1,
+            },
+          };
+        }
+        if (decision === 'keep') {
+          return {
+            y: 3,
+            interview_count: 3,
+            summary: {
+              checked: 3,
+              flagged: 3,
+              review: 1,
+              remove: 0,
+              removed: 1,
+              keep: 1,
+              survey_linked: 1,
+            },
+          };
+        }
+        return { y: 3, interview_count: 3 };
+      }
+      if (path.endsWith('/participant-quality/restore')) {
+        return {
+          y: 3,
+          interview_count: 3,
+          summary: {
+            checked: 3,
+            flagged: 3,
+            review: 3,
+            remove: 0,
+            removed: 0,
+            keep: 0,
+            survey_linked: 1,
+          },
+        };
+      }
+      return {};
+    });
+
+    render(<ParticipantQualityScreen projectId="proj-1" onYChange={onYChange} />);
+    await waitFor(() => expect(screen.getByText('Bot Pattern')).toBeInTheDocument());
+    expect(readStat('To review')).toMatch(/To review\s*3/);
+    expect(readStat('Removed')).toMatch(/Removed\s*0/);
+
+    fireEvent.click(screen.getByTestId('pq-row-p-bot'));
+    fireEvent.click(await screen.findByTestId('pq-decision-remove-p-bot'));
+    await waitFor(() => {
+      expect(onYChange).toHaveBeenCalledWith(2);
+      expect(readStat('Removed')).toMatch(/Removed\s*1/);
+      expect(readStat('To review')).toMatch(/To review\s*2/);
+    });
+    expect(screen.getByText('Restore')).toBeInTheDocument();
+    expect(
+      screen.getAllByText('Removed').some(node => node.classList.contains('pq-decision-status'))
+    ).toBe(true);
+
+    fireEvent.click(screen.getByText('Restore'));
+    await waitFor(() => {
+      expect(onYChange).toHaveBeenCalledWith(3);
+      expect(readStat('Removed')).toMatch(/Removed\s*0/);
+      expect(readStat('To review')).toMatch(/To review\s*3/);
+    });
+
+    // Second shape: Keep on another flagged person also recounts To review.
+    fireEvent.click(screen.getByTestId('pq-row-p-ai'));
+    fireEvent.click(await screen.findByTestId('pq-decision-remove-p-ai'));
+    await waitFor(() => expect(readStat('Removed')).toMatch(/Removed\s*1/));
+    fireEvent.click(screen.getByTestId('pq-row-p-tx'));
+    fireEvent.click(await screen.findByTestId('pq-decision-keep-p-tx'));
+    await waitFor(() => {
+      expect(readStat('To review')).toMatch(/To review\s*1/);
+      expect(readStat('Removed')).toMatch(/Removed\s*1/);
     });
   });
 
@@ -261,6 +380,31 @@ describe('ParticipantQualityScreen (M5 / TEN-306 C95)', () => {
     expect(qualityWhy(shapes[0]!)).toBe('Custom why line');
     expect(qualityWhy(shapes[1]!)).toContain('·');
     expect(qualityWhy(shapes[2]!)).toBe('No quality flags');
+  });
+
+  it('recountQualitySummary tracks remove / restore / keep across three shapes', () => {
+    const base: ParticipantQualityRow[] = [
+      { person_id: 'a', flags: ['bot'], decision: 'review' },
+      { person_id: 'b', flags: ['ai_written'], decision: 'review' },
+      { person_id: 'c', flags: ['low_effort'], decision: 'review' },
+    ];
+    expect(recountQualitySummary(base).review).toBe(3);
+    expect(recountQualitySummary(base).removed).toBe(0);
+
+    const afterRemove = base.map(row =>
+      row.person_id === 'a' ? { ...row, decision: 'remove' as const, removed: true } : row
+    );
+    expect(recountQualitySummary(afterRemove).removed).toBe(1);
+    expect(recountQualitySummary(afterRemove).review).toBe(2);
+
+    const afterKeep = afterRemove.map(row =>
+      row.person_id === 'b' ? { ...row, decision: 'keep' as const } : row
+    );
+    expect(recountQualitySummary(afterKeep)).toMatchObject({
+      removed: 1,
+      review: 1,
+      keep: 1,
+    });
   });
 
   it('shows Flagged in survey linked count from summary.survey_linked', async () => {

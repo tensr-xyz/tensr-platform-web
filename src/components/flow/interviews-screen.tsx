@@ -1115,7 +1115,15 @@ export function InterviewsScreen({
             interviews={(rows || []).map(row => ({ id: row.id, filename: row.filename }))}
           />
         ) : mainView === 'participant-quality' ? (
-          <ParticipantQualityScreen projectId={projectId} onYChange={y => setGridY(y)} />
+          <ParticipantQualityScreen
+            projectId={projectId}
+            onYChange={y => {
+              setGridY(y);
+              // Same path as delete: refresh the interview list so removed people
+              // drop out of the aside immediately (QA 13 Dec: list/y only changed on reload).
+              load();
+            }}
+          />
         ) : mainView === 'check-sample' ? (
           <InterviewCheckSample
             projectId={projectId}
