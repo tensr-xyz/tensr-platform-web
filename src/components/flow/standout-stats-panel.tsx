@@ -418,12 +418,39 @@ export function standoutAudienceForFollowUp(panel: StandoutPanelData | undefined
 }
 
 /**
- * Paper 14a "Add profile slide to deck" → chat follow-up (TEN-269 / TEN-206).
- * General wording; the agent builds the overview profile slide for this audience.
+ * Paper 14a "Add profile slide to deck" → chat follow-up fallback (TEN-269 / TEN-206).
+ * Primary path posts the typed standout card to ``/standout/profile-slide``.
+ * This prompt is only used when that API call fails.
  */
 export function standoutAddProfileSlidePrompt(audienceLabel: string): string {
   const audience = String(audienceLabel || '').trim() || 'this audience';
   return `Add a profile slide for ${audience} to the deck, using the standout stats we just found.`;
+}
+
+/** Typed body for POST /datasets/{id}/standout/profile-slide (never chat text). */
+export function standoutProfileSlideRequestBody(
+  panel: StandoutPanelData,
+  audienceFallback = 'this audience'
+): { standout: Record<string, unknown> } {
+  const audience =
+    String(panel.audience_label || panel.audience_definition || audienceFallback)
+      .trim()
+      .replace(/\s+/g, ' ') || audienceFallback;
+  return {
+    standout: {
+      themes: panel.themes,
+      stats: (panel.themes || []).flatMap(group =>
+        (group.stats || []).map(stat => ({ ...stat, theme: group.theme }))
+      ),
+      audience_label: audience,
+      audience_definition: panel.audience_definition,
+      audience_n: panel.audience_n,
+      audience_people: panel.audience_people,
+      comparison_label: panel.comparison_label,
+      weight_phrase: panel.weight_phrase,
+      ok: true,
+    },
+  };
 }
 
 /**

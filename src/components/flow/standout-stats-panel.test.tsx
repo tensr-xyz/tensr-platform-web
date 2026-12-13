@@ -9,6 +9,7 @@ import {
   standoutComparePrompt,
   standoutBaseHeading,
   standoutMetaLine,
+  standoutProfileSlideRequestBody,
   standoutRankedRows,
   standoutUsesAverageNoun,
   formatStandoutIndexMultiple,
@@ -232,6 +233,34 @@ describe('standout ranked list (TEN-269)', () => {
 });
 
 describe('standout follow-up prompts (TEN-269 Paper 14a actions)', () => {
+  it('TEN-269 C6: profile-slide request body is typed standout fields, not chat text', () => {
+    const sample = {
+      themes: [
+        { theme: 'Media', stats: [{ subject: 'read a daily', index: 200, audience_percent: 50 }] },
+      ],
+      audience_label: 'Segment Alpha',
+    };
+    const body = standoutProfileSlideRequestBody(sample, 'fallback audience');
+    expect(body.standout.audience_label).toBe('Segment Alpha');
+    expect(Array.isArray(body.standout.themes)).toBe(true);
+    expect((body.standout.themes as unknown[]).length).toBeGreaterThan(0);
+    expect(Array.isArray(body.standout.stats)).toBe(true);
+    expect(JSON.stringify(body)).not.toMatch(/Add a profile slide/i);
+    const other = standoutProfileSlideRequestBody(
+      {
+        themes: [{ theme: 'Travel', stats: [{ subject: 'fly often', index: 140 }] }],
+        audience_label: 'Frequent travellers',
+      },
+      'fallback'
+    );
+    expect(other.standout.audience_label).toBe('Frequent travellers');
+    const third = standoutProfileSlideRequestBody(
+      { themes: [{ theme: 'Health', stats: [{ subject: 'sleep well', index: 160 }] }] },
+      'scoped group'
+    );
+    expect(third.standout.audience_label).toBe('scoped group');
+  });
+
   it('builds profile-slide prompts for varied audience labels', () => {
     const cases = ['North affluent', 'C-suite decision makers', 'Heavy weekend shoppers'];
     for (const audience of cases) {
