@@ -230,6 +230,22 @@ export function InterviewsScreen({
     }
   };
 
+  const leaveSurveyUnlinked = () => {
+    void flowJson<{ edge_failures?: InterviewEdgeFailure[] }>(
+      `/api/projects/${projectId}/interviews/leave-unlinked`,
+      { method: 'POST', body: JSON.stringify({}) }
+    )
+      .then(() => {
+        setDismissedKinds(current => new Set(current).add('no_survey_match'));
+        setEdgeFailures(current => current.filter(item => item.kind !== 'no_survey_match'));
+        setEdgeStates(current => current.filter(item => item.kind !== 'no_survey_match'));
+        load();
+      })
+      .catch(err =>
+        setError(err instanceof Error ? err.message : 'Could not leave people unlinked.')
+      );
+  };
+
   const onNoSurveyMatchAction = (actionId: string) => {
     if (actionId === 'upload_sheet') {
       surveySheetInput.current?.click();
@@ -237,6 +253,10 @@ export function InterviewsScreen({
     }
     if (actionId === 'link_by_hand') {
       setView('participants');
+      return;
+    }
+    if (actionId === 'leave_unlinked') {
+      leaveSurveyUnlinked();
     }
   };
 
@@ -738,11 +758,7 @@ export function InterviewsScreen({
             <InterviewEdgeFailures
               failures={visibleFailures}
               onAction={(failure, actionId) => {
-                if (actionId === 'leave_unlinked') {
-                  setDismissedKinds(current => new Set(current).add(failure.kind));
-                  return;
-                }
-                onNoSurveyMatchAction(actionId);
+                onNoSurveyMatchAction(actionId || failure.kind);
               }}
             />
           ) : null}
@@ -1286,11 +1302,7 @@ export function InterviewsScreen({
           <div className="interviews-edge-inline">
             <InterviewEdgeFailures
               failures={visibleFailures}
-              onAction={(failure, actionId) => {
-                if (actionId === 'leave_unlinked') {
-                  setDismissedKinds(current => new Set(current).add(failure.kind));
-                  return;
-                }
+              onAction={(_failure, actionId) => {
                 onNoSurveyMatchAction(actionId);
               }}
             />
@@ -1371,8 +1383,7 @@ export function InterviewsScreen({
             onAction={(action, edge) => {
               if (edge.kind === 'no_survey_match') {
                 if (action === 'Leave unlinked') {
-                  setDismissedKinds(current => new Set(current).add(edge.kind));
-                  setEdgeStates(current => current.filter(item => item.kind !== edge.kind));
+                  onNoSurveyMatchAction('leave_unlinked');
                   return;
                 }
                 if (action === 'Upload sheet') {
