@@ -110,6 +110,65 @@ describe('InterviewCodeCountsPanel (3c / TEN-303 C8)', () => {
     });
   });
 
+  it('leaves Coding… at 12 of 12 and shows the job result counts, not the prior run', async () => {
+    // Fails if (C8): at 12 of 12 the panel stays on Coding… or keeps old counts.
+    flowJson.mockResolvedValue({
+      interview_count: 12,
+      codes: [
+        { label: 'Taste / consistency', person_count: 4, also_in_interviews: '4 of 12' },
+        { label: 'Speed / queue', person_count: 1, also_in_interviews: '1 of 12' },
+      ],
+    });
+    let resolveCoding: (value: Record<string, unknown>) => void = () => undefined;
+    runCodeWithFrameAndWait.mockImplementation(
+      (_projectId: string, opts?: { onProgress?: (m: string) => void }) => {
+        opts?.onProgress?.('12 of 12 interviews coded');
+        return new Promise(resolve => {
+          resolveCoding = resolve;
+        });
+      }
+    );
+
+    render(<InterviewCodeCountsPanel projectId="proj-refresh" />);
+    await waitFor(() => {
+      expect(screen.getByText('4 of 12')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Code with project frame/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Coding…/i })).toBeDisabled();
+      expect(screen.getByTestId('interview-code-progress')).toHaveTextContent(
+        /12 of 12 interviews coded/i
+      );
+    });
+
+    flowJson.mockResolvedValueOnce({
+      interview_count: 12,
+      codes: [
+        { label: 'Trust / freshness', person_count: 3, also_in_interviews: '3 of 12' },
+        { label: 'Promotions / loyalty', person_count: 2, also_in_interviews: '2 of 12' },
+        { label: 'Speed / queue', person_count: 3, also_in_interviews: '3 of 12' },
+      ],
+    });
+    resolveCoding({
+      ok: true,
+      interview_count: 12,
+      codes: [
+        { label: 'Trust / freshness', person_count: 3, also_in_interviews: '3 of 12' },
+        { label: 'Promotions / loyalty', person_count: 2, also_in_interviews: '2 of 12' },
+        { label: 'Speed / queue', person_count: 3, also_in_interviews: '3 of 12' },
+      ],
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Code with project frame/i })).toBeEnabled();
+    });
+    expect(screen.getByText('Trust / freshness')).toBeInTheDocument();
+    expect(screen.getByText('Promotions / loyalty')).toBeInTheDocument();
+    expect(screen.getAllByText('3 of 12').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText('Taste / consistency')).not.toBeInTheDocument();
+  });
+
   it('shows empty state when there are no codes yet', async () => {
     flowJson.mockResolvedValue({ interview_count: 0, codes: [] });
     render(<InterviewCodeCountsPanel projectId="proj-empty" />);

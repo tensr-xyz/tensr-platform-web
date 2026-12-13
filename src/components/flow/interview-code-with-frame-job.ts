@@ -138,7 +138,27 @@ export async function runCodeWithFrameAndWait(
     if (finalStatus === 'pending' || finalStatus === 'running') {
       throw new Error('Interview coding timed out. Try again.');
     }
-    return (job.result as Record<string, unknown>) || { ok: true, job_id: jobId };
+    let result =
+      (job.result as Record<string, unknown> | undefined) ||
+      ({ ok: true, job_id: jobId } as Record<string, unknown>);
+    // Complete lands before materialize finishes; one follow-up fetch picks up
+    // Use-newer vars without leaving the panel stuck on Coding….
+    const vars = result.respondent_variables;
+    const hasVars =
+      vars &&
+      typeof vars === 'object' &&
+      String((vars as { dataset_id?: string }).dataset_id || '').trim();
+    if (!hasVars) {
+      const intervalMs = opts?.pollIntervalMs ?? POLL_MS;
+      await new Promise(resolve => setTimeout(resolve, Math.min(intervalMs, 1500)));
+      const again = await fetchInterviewCodeWithFrameJob(projectId, jobId, {
+        includeResult: true,
+      });
+      if (again?.result && typeof again.result === 'object') {
+        result = again.result as Record<string, unknown>;
+      }
+    }
+    return result;
   }
   return created as Record<string, unknown>;
 }
