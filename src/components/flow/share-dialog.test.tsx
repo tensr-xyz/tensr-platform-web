@@ -384,6 +384,68 @@ describe('ShareDialog', () => {
     expect(screen.getByRole('button', { name: 'Duplicate' })).toBeInTheDocument();
   });
 
+  it('lists Groups the published page will show from saved option_filters (TEN-152 C2)', async () => {
+    const { flowJson } = jest.requireMock('@/lib/flow-api') as {
+      flowJson: jest.Mock;
+    };
+    flowJson.mockImplementation((path: string) => {
+      if (path === '/api/me') {
+        return Promise.resolve({ active_organization: { id: 'org-1' } });
+      }
+      if (path.includes('/members') && path.includes('/projects/')) {
+        return Promise.resolve({ members: [] });
+      }
+      if (path.includes('/organizations/')) {
+        return Promise.resolve({ members: [], invitations: [] });
+      }
+      if (path.includes('/shares')) {
+        return Promise.resolve({
+          shares: [
+            {
+              id: 'share-g',
+              token: 'tok-groups',
+              kind: 'project_link',
+              password_required: false,
+              viewer_controls: [
+                {
+                  id: 'groups',
+                  type: 'dropdown',
+                  label: 'Groups',
+                  values: ['north|lead', 'south|lead'],
+                  value_labels: {
+                    'north|lead': 'North Lead',
+                    'south|lead': 'South Lead',
+                  },
+                  option_filters: {
+                    'north|lead': [
+                      { column: 'market', op: 'equals', value: 'north' },
+                      { column: 'role', op: 'equals', value: 'lead' },
+                    ],
+                    'south|lead': [
+                      { column: 'market', op: 'equals', value: 'south' },
+                      { column: 'role', op: 'equals', value: 'lead' },
+                    ],
+                  },
+                },
+              ],
+              usage: { opens: 0, embedded_opens: 0, last_opened_at: null },
+            },
+          ],
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    renderShare(
+      <ShareDialog projectId="p1" projectName="Brand tracker" onClose={() => undefined} />
+    );
+    const list = await screen.findByLabelText('Groups on the published page');
+    expect(list.textContent).toContain('North Lead');
+    expect(list.textContent).toContain('South Lead');
+    expect(list.textContent).toContain('(All)');
+    expect(list.textContent).not.toMatch(/market × role/);
+  });
+
   it('always shows a Time per page section even before any timed open', async () => {
     const { flowJson } = jest.requireMock('@/lib/flow-api') as {
       flowJson: jest.Mock;

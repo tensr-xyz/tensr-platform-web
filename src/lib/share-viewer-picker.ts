@@ -264,6 +264,13 @@ export function weightingSummary(weights: PickerWeight[]): string {
   return `They choose between ${head} and ${all[all.length - 1]}`;
 }
 
+/** Non-date filter columns currently ticked (order follows the options list). */
+export function pickedChoiceColumns(options: PickerOptions, selection: PickerSelection): string[] {
+  return options.filters
+    .filter(filter => filter.type !== 'date' && Boolean(selection.filters[filter.column]))
+    .map(filter => filter.column);
+}
+
 /** Controls to save on the share: only what the owner ticked, in the list's order. */
 export function controlsFromSelection(
   options: PickerOptions,

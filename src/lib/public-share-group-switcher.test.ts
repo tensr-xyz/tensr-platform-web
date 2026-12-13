@@ -2,6 +2,7 @@ import {
   controlsWithoutGroupSwitcher,
   groupSwitcherControl,
   isGroupSwitcherControl,
+  publishedGroupsPreview,
 } from './public-share-group-switcher';
 import type { PublicViewerControl } from './share-viewer-controls';
 
@@ -130,5 +131,72 @@ describe('public-share-group-switcher', () => {
       options: [{ value: 'none', label: 'Unweighted' }],
     });
     expect(controlsWithoutGroupSwitcher([group, weight], group).map(row => row.id)).toEqual(['w']);
+  });
+
+  it('lists compound Groups labels for share settings (held-out market × role)', () => {
+    const preview = publishedGroupsPreview([
+      {
+        id: 'groups',
+        type: 'dropdown',
+        label: 'Groups',
+        values: ['north|lead', 'south|lead', 'north|other'],
+        value_labels: {
+          'north|lead': 'North Lead',
+          'south|lead': 'South Lead',
+          'north|other': 'North Other',
+        },
+        option_filters: {
+          'north|lead': [
+            { column: 'market', op: 'equals', value: 'north' },
+            { column: 'role', op: 'equals', value: 'lead' },
+          ],
+        },
+      },
+    ]);
+    expect(preview?.combined).toBe(true);
+    expect(preview?.options).toEqual(['North Lead', 'South Lead', 'North Other']);
+  });
+
+  it('lists a single-column switcher and marks it not combined', () => {
+    const preview = publishedGroupsPreview([
+      {
+        id: 'm',
+        type: 'dropdown',
+        column: 'market',
+        label: 'Market',
+        values: ['a', 'b'],
+        value_labels: { a: 'Alpha', b: 'Beta' },
+      },
+    ]);
+    expect(preview?.combined).toBe(false);
+    expect(preview?.options).toEqual(['Alpha', 'Beta']);
+  });
+
+  it('prefers saved Groups over a lone filter column', () => {
+    const preview = publishedGroupsPreview([
+      {
+        id: 'm',
+        type: 'dropdown',
+        column: 'market',
+        label: 'Market',
+        values: ['a'],
+        value_labels: { a: 'Alpha' },
+      },
+      {
+        id: 'groups',
+        type: 'dropdown',
+        label: 'Groups',
+        values: ['a|x'],
+        value_labels: { 'a|x': 'Alpha Expert' },
+        option_filters: {
+          'a|x': [
+            { column: 'market', op: 'equals', value: 'a' },
+            { column: 'role', op: 'equals', value: 'x' },
+          ],
+        },
+      },
+    ]);
+    expect(preview?.label).toBe('Groups');
+    expect(preview?.options).toEqual(['Alpha Expert']);
   });
 });

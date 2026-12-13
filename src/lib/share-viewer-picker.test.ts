@@ -9,6 +9,7 @@ import {
   pickedCountLabel,
   selectionFromControls,
   weightingSummary,
+  pickedChoiceColumns,
   type PickerSelection,
 } from './share-viewer-picker';
 
@@ -288,5 +289,16 @@ describe('combined Groups control (TEN-152 C2)', () => {
       },
     ]);
     expect(selection.groupColumns.sort()).toEqual(['col_a', 'col_b']);
+  });
+
+  it('pickedChoiceColumns follows the options order and skips dates', () => {
+    const selection = pick({
+      filters: {
+        col_b: { column: 'col_b', type: 'listbox' },
+        col_a: { column: 'col_a', type: 'dropdown' },
+        col_d: { column: 'col_d', type: 'date' },
+      },
+    });
+    expect(pickedChoiceColumns(options, selection)).toEqual(['col_a', 'col_b']);
   });
 });
