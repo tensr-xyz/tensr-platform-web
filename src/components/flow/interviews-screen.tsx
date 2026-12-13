@@ -1242,9 +1242,7 @@ export function InterviewsScreen({
                   />
                 ) : null}
               </div>
-              {txProgress && txProgress.status !== 'failed' ? (
-                <TranscriptionProgressBar progress={txProgress} />
-              ) : null}
+              {txProgress ? <TranscriptionProgressBar progress={txProgress} /> : null}
               {passages === null ? (
                 <Skeleton className="h-40 w-full" />
               ) : showDual ? (
