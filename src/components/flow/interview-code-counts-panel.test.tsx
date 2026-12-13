@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { InterviewCodeCountsPanel } from './interview-code-counts-panel';
 
@@ -36,6 +38,15 @@ describe('InterviewCodeCountsPanel (3c / TEN-303 C8)', () => {
     expect(screen.getByText('3 of 12')).toBeInTheDocument();
     expect(screen.getByText(/12 interviews · person once per code/i)).toBeInTheDocument();
     expect(flowJson).toHaveBeenCalledWith('/api/projects/proj-1/interview-code-counts');
+  });
+
+  it('styles count numbers with a readable muted ink, not the canvas --muted tint', () => {
+    // Fails if (C8 panel / C11): "4 of 12" uses var(--muted) which is #f6f6f3.
+    const css = readFileSync(join(__dirname, 'interview-code-counts-panel.css'), 'utf8');
+    const nRule = css.match(/\.interview-code-counts-n\s*\{[^}]+\}/);
+    expect(nRule?.[0] || '').toMatch(/--color-muted|#6a6b66/);
+    expect(nRule?.[0] || '').not.toMatch(/var\(--muted[,)\s]/);
+    expect(css).toMatch(/z-index:\s*2/);
   });
 
   it('codes with the project frame on click and refreshes counts', async () => {

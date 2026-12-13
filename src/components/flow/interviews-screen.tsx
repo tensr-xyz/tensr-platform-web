@@ -41,6 +41,7 @@ import {
 } from '@/components/flow/interview-summary-panel';
 import { DeleteInterviewDialog } from '@/components/flow/delete-interview-dialog';
 import './interviews-coding-audit.css';
+import './interviews-side-layout.css';
 import {
   LanguageToggle,
   SideBySidePassages,
