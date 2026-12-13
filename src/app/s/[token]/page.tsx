@@ -12,6 +12,7 @@ import { flowJson } from '@/lib/flow-api';
 import {
   fetchPublicShare,
   applyReportRefilter,
+  withPublicReportLiveText,
   evaluatePublicShareCalculator,
   fetchPublicShareView,
   hiddenRunNotices,
@@ -125,11 +126,19 @@ export default function PublicSharePage() {
   const controls = useMemo(() => viewerControls(payload), [payload]);
   const calculators = useMemo(() => viewerCalculators(payload), [payload]);
   const shown = useMemo(() => {
-    if (!payload?.report || !refilter) return { payload, hiddenRuns: {} };
-    const { report } = applyReportRefilter(payload.report, refilter);
+    if (!payload?.report) return { payload, hiddenRuns: {} };
+    if (refilter) {
+      const { report } = applyReportRefilter(payload.report, refilter);
+      return {
+        payload: { ...payload, report },
+        hiddenRuns: hiddenRunNotices(payload.report, refilter.hidden),
+      };
+    }
+    // All view: re-resolve bindings from GET runs so public matches the editor.
+    const report = withPublicReportLiveText(payload.report);
     return {
-      payload: { ...payload, report },
-      hiddenRuns: hiddenRunNotices(payload.report, refilter.hidden),
+      payload: report === payload.report ? payload : { ...payload, report },
+      hiddenRuns: {},
     };
   }, [payload, refilter]);
   const savedViews = useMemo(() => viewerSavedViews(payload), [payload]);

@@ -406,4 +406,42 @@ describe('ShareViewerPickerDialog', () => {
     expect(groups?.option_filters).toBeTruthy();
     expect(sent.some((row: { column?: string }) => row.column === 'sat')).toBe(false);
   });
+
+  it('saves option_filters on Groups for three varied filter pairs (TEN-152 C2)', async () => {
+    serve(threeChoiceFilters);
+    const pairs: Array<[string, string]> = [
+      ['Satisfaction', 'NPS'],
+      ['Satisfaction', 'Awareness'],
+      ['NPS', 'Awareness'],
+    ];
+    for (const [a, b] of pairs) {
+      flowJson.mockReset();
+      serve(threeChoiceFilters);
+      const onSaved = jest.fn();
+      const { unmount } = render(
+        <ShareViewerPickerDialog
+          projectId="p1"
+          shareId="s1"
+          currentControls={[]}
+          onClose={() => undefined}
+          onSaved={onSaved}
+        />
+      );
+      await screen.findByText('Satisfaction');
+      fireEvent.click(screen.getByRole('checkbox', { name: a }));
+      fireEvent.click(screen.getByRole('checkbox', { name: b }));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Combine filters into Groups' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save filters' }));
+      await waitFor(() => expect(onSaved).toHaveBeenCalled());
+      const patch = flowJson.mock.calls.find(call => String(call[0]).includes('viewer-controls'));
+      const sent = JSON.parse(patch?.[1].body).viewer_controls as Array<{
+        label?: string;
+        option_filters?: Record<string, unknown>;
+      }>;
+      const groups = sent.find(row => row.label === 'Groups');
+      expect(groups?.option_filters).toBeTruthy();
+      expect(Object.keys(groups?.option_filters || {}).length).toBeGreaterThan(0);
+      unmount();
+    }
+  });
 });
