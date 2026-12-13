@@ -439,6 +439,61 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
     expect(screen.getByText(/matched these 4 people/i)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Link by hand' })).toBeTruthy();
   });
+
+  it('Leave unlinked POSTs leave-unlinked so the card stays clear after reload', async () => {
+    flowJson.mockImplementation(async (path: string, init?: { method?: string }) => {
+      const url = String(path);
+      if (url.includes('/leave-unlinked') && init?.method === 'POST') {
+        return { updated_count: 2, left_unlinked_people: 2, edge_failures: [] };
+      }
+      if (url.includes('/edge-states')) {
+        return { heading: 'When things go wrong', edge_states: [] };
+      }
+      if (url.includes('/passages')) {
+        return {
+          passages: [{ passage_id: 'p1', speaker: 'Ava', text: 'Hi', start: '0:01' }],
+        };
+      }
+      return {
+        interviews: [
+          {
+            id: 'iv-1',
+            filename: 'solo.txt',
+            passage_count: 1,
+            passages_index: [{ passage_id: 'p1', speaker: 'Ava', start: '0:01' }],
+            speakers: [{ id: 'v1', name: 'Ava', role: 'participant' }],
+          },
+        ],
+        themes: [],
+        count_label: '1 of 1 interviews',
+        segment_values: { 'Age band': [] },
+        edge_failures: [
+          {
+            kind: 'no_survey_match',
+            tone: 'warn',
+            title: 'No survey respondents matched these 3 people',
+            body: 'No IDs or emails in the files.',
+            unmatched_count: 3,
+            actions: [
+              { id: 'link_by_hand', label: 'Link by hand' },
+              { id: 'upload_sheet', label: 'Upload sheet' },
+              { id: 'leave_unlinked', label: 'Leave unlinked' },
+            ],
+          },
+        ],
+      };
+    });
+
+    render(<InterviewsScreen projectId="proj-leave-unlinked" />);
+    expect(await screen.findByRole('button', { name: 'Leave unlinked' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Leave unlinked' }));
+    await waitFor(() => {
+      expect(flowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-leave-unlinked/interviews/leave-unlinked',
+        expect.objectContaining({ method: 'POST' })
+      );
+    });
+  });
 });
 
 describe('InterviewsScreen transcript passages (TEN-302 C29)', () => {
