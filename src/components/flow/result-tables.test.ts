@@ -2812,6 +2812,93 @@ describe('funnelHeadline', () => {
     }
   });
 
+  it('TEN-276 C4: an unlettered %/000s/index grid does not sit beside the lettered+bases copy', () => {
+    const shapes = [
+      { audience: 'Northland buyers', share: 37.0, letter: 'A' },
+      { audience: 'Southland owners', share: 22.5, letter: 'B' },
+      { audience: 'Eastland partners', share: 41.0, letter: 'C' },
+    ];
+    for (const sample of shapes) {
+      const view = resultViewFromToolResults([
+        {
+          procedure: 'banner_table',
+          summary: {
+            screen: {
+              title: `Reach · ${sample.audience}`,
+              columns: [
+                'Item',
+                'all adults %',
+                `${sample.audience} %`,
+                `${sample.audience} (000s)`,
+                `${sample.audience} index`,
+              ],
+              rows: [['Gazette', '11.3%', `${sample.share.toFixed(1)}%`, '12', '185']],
+            },
+          },
+        },
+        {
+          procedure: 'banner_table',
+          summary: {
+            screen: {
+              title: `Reach · ${sample.audience}`,
+              columns: ['Item', 'all adults', sample.audience],
+              rows: [
+                ['Gazette', '11.3%', `${sample.share.toFixed(1)}% ${sample.letter}`],
+                ['Base', '6,081', '1,197'],
+              ],
+            },
+          },
+        },
+      ]);
+      expect(view.tables).toHaveLength(1);
+      const blob = [...view.tables[0].columns, ...view.tables[0].rows.flat()].join(' ');
+      expect(blob).toContain(sample.letter);
+      expect(blob.toLowerCase()).toMatch(/base/);
+    }
+  });
+
+  it('TEN-276 C4: a stored banner book shows letters on shares and a Base row', () => {
+    const view = resultViewFromToolResults({
+      procedure: 'banner_table',
+      result: {
+        title: 'Reach · Northland buyers',
+        audience_label: 'Northland buyers',
+        banner_columns: [
+          { id: 'total', label: 'all Northland adults' },
+          { id: 'aud', label: 'Northland buyers' },
+        ],
+        rows: [
+          {
+            kind: 'value',
+            label: 'Gazette',
+            cells: [
+              { banner_id: 'total', percent: 11.3, projected_thousands: 40, index: 100 },
+              {
+                banner_id: 'aud',
+                percent: 37.0,
+                projected_thousands: 12,
+                index: 185,
+                letters: 'A',
+              },
+            ],
+          },
+          {
+            kind: 'base',
+            label: 'Base',
+            cells: [
+              { banner_id: 'total', unweighted_n: 80 },
+              { banner_id: 'aud', unweighted_n: 20 },
+            ],
+          },
+        ],
+      },
+    });
+    expect(view.tables).toHaveLength(1);
+    const blob = [...view.tables[0].columns, ...view.tables[0].rows.flat()].join(' ');
+    expect(blob).toContain('A');
+    expect(blob).toMatch(/Base/);
+  });
+
   it('TEN-276 C2: Audience and Filter footers rewrite raw grid stems and keep every OR side', () => {
     const shapes = [
       {
