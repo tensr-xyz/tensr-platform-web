@@ -1443,6 +1443,54 @@ function rememberTableBase(record: Record<string, unknown>, sample: SampleBits):
     }
   }
   const weight = record.weight;
+  // TEN-291 C1/C4: when routing left people unasked, prefer n_asked over a file-level
+  // weight.unweighted_n so chat does not print ``base = 800 (800 weighted)`` for a
+  // 500-asked stub (multi-stub books used to stamp the file grand base).
+  const askedN = wholeNumber(record.n_asked);
+  const notAskedN = wholeNumber(
+    record.n_not_asked != null ? record.n_not_asked : record.n_excluded_not_asked
+  );
+  const fileTotal = wholeNumber(
+    record.n_total != null
+      ? record.n_total
+      : record.respondent_n != null
+        ? record.respondent_n
+        : record.n_rows
+  );
+  if (
+    !sample.sawTotalColumn &&
+    bannerRecord(record) &&
+    askedN != null &&
+    askedN > 0 &&
+    notAskedN != null &&
+    notAskedN > 0
+  ) {
+    let askedWeighted: number | null = null;
+    const stubs = Array.isArray(record.stubs) ? record.stubs : [];
+    for (const raw of stubs) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+      const stub = raw as { base?: { unweighted_n?: unknown; weighted_n?: unknown } };
+      const base = stub.base;
+      if (!base || typeof base !== 'object') continue;
+      if (wholeNumber(base.unweighted_n) === askedN) {
+        askedWeighted = wholeNumber(base.weighted_n);
+        break;
+      }
+    }
+    const block =
+      weight && typeof weight === 'object' && !Array.isArray(weight)
+        ? (weight as { unweighted_n?: unknown; weighted_n?: unknown; kish_ess?: unknown })
+        : null;
+    const weightN = block ? wholeNumber(block.unweighted_n) : null;
+    const useAsked =
+      weightN == null || weightN > askedN || (fileTotal != null && weightN === fileTotal);
+    if (useAsked) {
+      sample.tableUnweighted = askedN;
+      sample.tableWeighted = askedWeighted ?? (block ? wholeNumber(block.weighted_n) : null);
+      sample.sawTableBase = true;
+      sample.sawTotalColumn = true;
+    }
+  }
   if (
     !sample.sawTotalColumn &&
     bannerRecord(record) &&
