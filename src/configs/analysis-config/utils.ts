@@ -127,6 +127,40 @@ function isLaunchableMenuName(name: string): boolean {
   return isDialogMenuItem(name) || name in PRODUCTION_ANALYSIS_LABELS;
 }
 
+/** Extra ⌘K phrases for dialog/menu labels that are not on an AnalysisKey. */
+function paletteSearchBlob(menuName: string): string | undefined {
+  const blobs: Record<string, string> = {
+    'Full survey analysis':
+      'analyse this survey analyze whole survey research agent one click first pass report',
+    'Custom Tables': 'banner custom tables stub nested banner crosstab cross-tab cross tab xtab',
+    'Banner Book': 'banner book crosstab cross-tab cross tab xtab',
+    'Rake Weights': 'rake raking ipf weight cases rim',
+    'Cell weighting': 'poststratify cell weighting post-stratification',
+    'Export R script': 'r script haven sav pipeline export',
+    'Save as recipe': 'save recipe analysis history',
+    Recipes: 'recipes run on this dataset export r script',
+    'Merge Datasets': 'merge datasets stack append add cases add rows join',
+    Sentiment: 'text analysis sentiment score answers positive neutral negative emotion',
+    Classifier: 'text analysis classifier custom labels score answers emotion intent mentions',
+    Map: 'text analysis advanced map co-occurrence word map linked words',
+    'Predictive Tree': 'text analysis advanced predictive tree word tree outcome',
+    'Text PCA': 'text analysis advanced text pca principal components',
+    'Term Document Matrix': 'text analysis advanced term document matrix tdm',
+    'Tidied Text': 'text analysis advanced tidied text stemmed stop words',
+    'Setup Text Analysis': 'text analysis advanced setup stemming spelling stop words',
+    'Driver Analysis':
+      'drivers key drivers shapley pls ridge random forest jaccard hierarchical bayes hb importance',
+    'Shapley Drivers': 'shapley shapley regression drivers key drivers relative importance',
+    'PLS Drivers': 'pls partial least squares drivers key drivers',
+    'Ridge Drivers': 'ridge ridge regression drivers key drivers',
+    'Random Forest Drivers': 'random forest drivers key drivers tree importance',
+    'Jaccard Drivers': 'jaccard jaccard coefficient drivers themes coded open end',
+    'Hierarchical Bayes Drivers':
+      'hb hierarchical bayes bayesian drivers stacked brands key drivers',
+  };
+  return blobs[menuName];
+}
+
 /** Mode-variant menu names that share one API op but must both appear in ⌘K. */
 const MODE_VARIANT_OPS = new Set<AnalysisKey>(['gradient_boosting', 'neural_network_mlp']);
 
@@ -186,42 +220,7 @@ export function getAllAnalysisItems(): AnalysisItem[] {
           section: sectionName,
           analysisKey: op,
           component,
-          searchBlob:
-            menuName === 'Full survey analysis'
-              ? 'analyse this survey analyze whole survey research agent one click first pass report'
-              : menuName === 'Custom Tables'
-                ? 'banner custom tables stub nested banner crosstab cross-tab cross tab xtab'
-                : menuName === 'Banner Book'
-                  ? 'banner book crosstab cross-tab cross tab xtab'
-                  : menuName === 'Rake Weights'
-                    ? 'rake raking ipf weight cases rim'
-                    : menuName === 'Cell weighting'
-                      ? 'poststratify cell weighting post-stratification'
-                      : menuName === 'Export R script'
-                        ? 'r script haven sav pipeline export'
-                        : menuName === 'Save as recipe'
-                          ? 'save recipe analysis history'
-                          : menuName === 'Recipes'
-                            ? 'recipes run on this dataset export r script'
-                            : menuName === 'Merge Datasets'
-                              ? 'merge datasets stack append add cases add rows join'
-                              : menuName === 'Sentiment'
-                                ? 'text analysis sentiment score answers positive neutral negative emotion'
-                                : menuName === 'Classifier'
-                                  ? 'text analysis classifier custom labels score answers emotion intent mentions'
-                                  : menuName === 'Map'
-                                    ? 'text analysis advanced map co-occurrence word map linked words'
-                                    : menuName === 'Predictive Tree'
-                                      ? 'text analysis advanced predictive tree word tree outcome'
-                                      : menuName === 'Text PCA'
-                                        ? 'text analysis advanced text pca principal components'
-                                        : menuName === 'Term Document Matrix'
-                                          ? 'text analysis advanced term document matrix tdm'
-                                          : menuName === 'Tidied Text'
-                                            ? 'text analysis advanced tidied text stemmed stop words'
-                                            : menuName === 'Setup Text Analysis'
-                                              ? 'text analysis advanced setup stemming spelling stop words'
-                                              : undefined,
+          searchBlob: paletteSearchBlob(menuName),
           hint: PALETTE_HINTS[menuName],
         });
       }
@@ -299,6 +298,19 @@ export const ANALYSIS_SEARCH_ALIASES: Partial<Record<AnalysisKey, string[]>> = {
   partial_correlation: ['correlation', 'partial corr', 'pearson'],
   linear_regression: ['regression', 'ols', 'linear model', 'lm', 'least squares', 'predict'],
   stepwise_regression: ['regression', 'stepwise', 'ols'],
+  generalized_linear_model: [
+    'glm',
+    'generalized',
+    'generalised',
+    'family',
+    'gaussian',
+    'binomial',
+    'poisson',
+    'quasi-poisson',
+    'gamma',
+    'multinomial',
+    'regression',
+  ],
   logistic_regression: ['regression', 'logit', 'logistic', 'binary outcome', 'glm'],
   multinomial_logit: [
     'regression',
@@ -330,6 +342,19 @@ export const ANALYSIS_SEARCH_ALIASES: Partial<Record<AnalysisKey, string[]>> = {
   wilcoxon_signed_rank: ['wilcoxon', 'signed rank', 'nonparametric paired'],
   kruskal_wallis: ['kruskal', 'kruskal-wallis', 'nonparametric anova', 'h test'],
   descriptives: ['descriptive', 'summary statistics', 'summary stats', 'mean', 'median', 'sd'],
+  kaplan_meier: [
+    'km',
+    'kaplan',
+    'kaplan meier',
+    'kaplan-meier',
+    'survival',
+    'survival curve',
+    'survival curves',
+    'survival analysis',
+    'life table',
+  ],
+  cox_proportional_hazards: ['cox', 'survival', 'proportional hazards', 'survival analysis'],
+  nelson_aalen: ['nelson', 'aalen', 'survival', 'survival analysis'],
 };
 
 /** Lower-case and drop hyphens, spaces and punctuation: "T-Test" and "t test" both give "ttest". */
@@ -401,7 +426,12 @@ export function rankAnalysisItems(items: AnalysisItem[], query: string): Analysi
     return 3;
   };
   return [...items].sort(
-    (left, right) => score(left) - score(right) || left.name.localeCompare(right.name)
+    (left, right) =>
+      score(left) - score(right) ||
+      // Prefer the shorter menu name on a tie so "Generalized Linear Model"
+      // ranks above "Generalized Linear Mixed Model (GLMM)" for "generalized".
+      left.name.length - right.name.length ||
+      left.name.localeCompare(right.name)
   );
 }
 

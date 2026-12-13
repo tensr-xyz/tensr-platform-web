@@ -153,6 +153,12 @@ const DIALOG_MENU: Record<string, AnalysisComponent> = {
   'Setup Text Analysis': SetupTextAnalysisMenuDialog,
   TURF: TurfDialog,
   'Driver Analysis': DriversDialog,
+  'Shapley Drivers': DriversDialog,
+  'PLS Drivers': DriversDialog,
+  'Ridge Drivers': DriversDialog,
+  'Random Forest Drivers': DriversDialog,
+  'Jaccard Drivers': DriversDialog,
+  'Hierarchical Bayes Drivers': DriversDialog,
   'Correspondence Analysis': CorrespondenceDialog,
   'Van Westendorp': VanWestendorpDialog,
   'Gabor-Granger': GaborGrangerDialog,
@@ -211,6 +217,20 @@ const ML_MENU_INITIAL_BODY: Record<string, Record<string, unknown>> = {
   'Neural Network MLP (Classification)': { mode: 'classification' },
   'Neural Network MLP (Regression)': { mode: 'regression' },
 };
+
+/** Dialog menu names that open with a field already chosen (TEN-166 driver methods). */
+const DIALOG_INITIAL_BODY: Record<string, Record<string, unknown>> = {
+  'Shapley Drivers': { method: 'shapley' },
+  'PLS Drivers': { method: 'pls' },
+  'Ridge Drivers': { method: 'ridge' },
+  'Random Forest Drivers': { method: 'random_forest' },
+  'Jaccard Drivers': { method: 'jaccard' },
+  'Hierarchical Bayes Drivers': { method: 'hb' },
+};
+
+export function getDialogInitialBody(name: string): Record<string, unknown> | null {
+  return DIALOG_INITIAL_BODY[name] ?? null;
+}
 
 export function getAnalysisOpForMenuName(name: string): AnalysisKey | undefined {
   if (name in DIALOG_MENU) return undefined;

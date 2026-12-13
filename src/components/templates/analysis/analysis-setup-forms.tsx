@@ -882,12 +882,24 @@ function RegressionOptionsTab({
           emptyLabel="No clustering"
         />
         {modelExtras ? (
-          <CheckboxRow
-            id="reg-robust-se"
-            label="Robust standard errors (allow unequal spread)"
-            checked={form.regressionRobustSe && !form.clusterByCol.trim()}
-            onCheckedChange={regressionRobustSe => setForm(f => ({ ...f, regressionRobustSe }))}
-          />
+          <div className="flex flex-col gap-1.5" data-testid="regression-robust-se">
+            <Label className="text-xs text-muted-foreground">Robust standard errors</Label>
+            <PillToggle
+              value={form.clusterByCol.trim() ? 'none' : form.regressionRobustSe}
+              onChange={regressionRobustSe => setForm(f => ({ ...f, regressionRobustSe }))}
+              options={[
+                { value: 'none' as const, label: 'Off' },
+                { value: 'HC0' as const, label: 'HC0' },
+                { value: 'HC1' as const, label: 'HC1' },
+                { value: 'HC2' as const, label: 'HC2' },
+                { value: 'HC3' as const, label: 'HC3' },
+              ]}
+              aria-label="Robust standard errors"
+            />
+            <p className="text-[11px] text-muted-foreground">
+              Heteroscedasticity-consistent SEs (HC0–HC3). Off when cluster groups are set.
+            </p>
+          </div>
         ) : null}
       </AdvancedOptionsDisclosure>
     </div>
@@ -1011,12 +1023,21 @@ function GlmFamilyForm({ form, setForm, schema, allNames, errors }: FormSlicePro
         minSelected={1}
         errors={errors[WIZARD_FIELD.independentCols]}
       />
-      <CheckboxRow
-        id="glm-robust-se"
-        label="Robust standard errors (HC3)"
-        checked={form.regressionRobustSe}
-        onCheckedChange={regressionRobustSe => setForm(f => ({ ...f, regressionRobustSe }))}
-      />
+      <div className="flex flex-col gap-1.5" data-testid="glm-robust-se">
+        <Label className="text-xs text-muted-foreground">Robust standard errors</Label>
+        <PillToggle
+          value={form.regressionRobustSe}
+          onChange={regressionRobustSe => setForm(f => ({ ...f, regressionRobustSe }))}
+          options={[
+            { value: 'none' as const, label: 'Off' },
+            { value: 'HC0' as const, label: 'HC0' },
+            { value: 'HC1' as const, label: 'HC1' },
+            { value: 'HC2' as const, label: 'HC2' },
+            { value: 'HC3' as const, label: 'HC3' },
+          ]}
+          aria-label="Robust standard errors"
+        />
+      </div>
     </section>
   );
 }

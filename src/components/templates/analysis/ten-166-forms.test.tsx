@@ -1,5 +1,8 @@
 /** @jest-environment jsdom */
+import fs from 'node:fs';
+import path from 'node:path';
 import { render, screen } from '@testing-library/react';
+import { PillToggle } from '@/components/molecules/analysis-dialog/pill-toggle';
 import { ReportChart } from '@/components/molecules/report-chart';
 import { renderAnalysisForm } from './analysis-setup-forms';
 import { defaultFormFieldsFromSchema, type AnalysisFormState } from '@/lib/analysis-definitions';
@@ -61,9 +64,9 @@ describe('TEN-166 C1–C4 forms and shared diagnostic charts', () => {
       'Scale-location',
       'Residuals vs leverage',
       "Cook's distance",
-      "Cook's distance vs leverage",
-      'Influence index: standardised residuals',
-      'Normal Q-Q plot of residuals',
+      "Cook's vs leverage",
+      'Influence index',
+      'Normal Q-Q',
       'Observed vs fitted',
     ];
     const { container } = render(
@@ -89,6 +92,56 @@ describe('TEN-166 C1–C4 forms and shared diagnostic charts', () => {
     for (const title of titles) {
       expect(container.textContent).toContain(title);
     }
-    expect(container.querySelectorAll('[data-chart-kind]').length).toBeGreaterThanOrEqual(8);
+    expect(container.querySelectorAll('[data-chart-kind]').length).toBe(8);
+  });
+
+  it('GLM form exposes an HC0–HC3 robust SE picker with plain labels', () => {
+    render(
+      <>
+        {renderAnalysisForm('generalized_linear_model', {
+          form: formFor('generalized_linear_model'),
+          setForm: () => undefined,
+          schema: SCHEMA as never,
+          allNames: SCHEMA.map(c => c.name),
+          errors: {},
+        })}
+      </>
+    );
+    expect(screen.getByTestId('glm-robust-se')).toBeTruthy();
+    expect(screen.getByLabelText('Robust standard errors')).toBeTruthy();
+    expect(screen.getByText('Off')).toBeTruthy();
+    expect(screen.getByText('HC0')).toBeTruthy();
+    expect(screen.getByText('HC1')).toBeTruthy();
+    expect(screen.getByText('HC2')).toBeTruthy();
+    expect(screen.getByText('HC3')).toBeTruthy();
+  });
+
+  it('linear Options option lists pair internal codes with plain labels (fails if raw codes only)', () => {
+    const src = fs.readFileSync(path.join(__dirname, 'analysis-setup-forms.tsx'), 'utf8');
+    expect(src).toMatch(/value:\s*'multiple_imputation'[\s\S]*?label:\s*'Multiple imputation'/);
+    expect(src).toMatch(/value:\s*'dummy_adjustment'[\s\S]*?label:\s*'Dummy adjustment'/);
+    expect(src).toMatch(/value:\s*'residuals_fitted'[\s\S]*?label:\s*'Residuals vs fitted'/);
+    expect(src).toMatch(/value:\s*'all'[\s\S]*?label:\s*'All eight diagnostic plots'/);
+
+    // PillToggle renders labels, never the internal codes (QA nit 12 Dec).
+    const { container } = render(
+      <PillToggle
+        value="listwise"
+        onChange={() => undefined}
+        aria-label="Missing predictors"
+        options={[
+          { value: 'listwise', label: 'Exclude listwise' },
+          { value: 'multiple_imputation', label: 'Multiple imputation' },
+          { value: 'dummy_adjustment', label: 'Dummy adjustment' },
+          { value: 'residuals_fitted', label: 'Residuals vs fitted' },
+        ]}
+      />
+    );
+    expect(container.textContent).toContain('Multiple imputation');
+    expect(container.textContent).toContain('Dummy adjustment');
+    expect(container.textContent).toContain('Residuals vs fitted');
+    expect(container.textContent).not.toContain('multiple_imputation');
+    expect(container.textContent).not.toContain('dummy_adjustment');
+    expect(container.textContent).not.toContain('residuals_fitted');
   });
 });

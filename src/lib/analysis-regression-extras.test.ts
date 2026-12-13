@@ -43,18 +43,32 @@ describe('regression extras in the setup form', () => {
       regressionForm(analysis, [...schema], {
         depCol: dep,
         independentCols: [...inds],
-        regressionRobustSe: true,
+        regressionRobustSe: 'HC3',
       })
     );
     expect(body.robust_se).toBe('HC3');
   });
+
+  it.each(['HC0', 'HC1', 'HC2', 'HC3'] as const)(
+    'sends the chosen HC type %s for linear regression',
+    hc => {
+      const body = buildBodyFromForm(
+        regressionForm('linear_regression', NUMERIC, {
+          depCol: 'score',
+          independentCols: ['age'],
+          regressionRobustSe: hc,
+        })
+      );
+      expect(body.robust_se).toBe(hc);
+    }
+  );
 
   it('never sends robust errors together with clustered errors', () => {
     const body = buildBodyFromForm(
       regressionForm('linear_regression', NUMERIC, {
         depCol: 'score',
         independentCols: ['age'],
-        regressionRobustSe: true,
+        regressionRobustSe: 'HC3',
         clusterByCol: 'tenure',
       })
     );

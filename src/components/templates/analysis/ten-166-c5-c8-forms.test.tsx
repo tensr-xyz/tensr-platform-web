@@ -69,6 +69,7 @@ describe('TEN-166 C5–C8 forms and menu reach', () => {
     expect(names).toContain('Support Vector Machines (Classification)');
     expect(names).toContain('Neural Network MLP (Classification)');
     expect(names).toContain('Driver Analysis');
+    expect(names).toContain('Shapley Drivers');
     expect(names).toContain('Kaplan–Meier');
   });
 
