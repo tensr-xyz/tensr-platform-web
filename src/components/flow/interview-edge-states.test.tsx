@@ -10,6 +10,7 @@ import {
   noSurveyMatchEdge,
   parseInterviewUploadError,
   unmatchedParticipantCount,
+  unreadableFileEdge,
   unsupportedFileEdge,
 } from './interview-edge-states';
 
@@ -61,6 +62,26 @@ describe('interview edge helpers (TEN-301 C96)', () => {
     );
     expect(edge?.kind).toBe('unsupported_file');
     expect(edge?.title).toContain('Agenda.rtf');
+  });
+
+  it.each([
+    ['session.docx', "session.docx couldn't be read"],
+    ['notes.DOCX', "notes.DOCX couldn't be read"],
+    ['group-upload.docx', "group-upload.docx couldn't be read"],
+  ])('parseInterviewUploadError maps unreadable %s edge from API', (name, title) => {
+    const edge = parseInterviewUploadError(
+      400,
+      JSON.stringify({
+        detail: {
+          edge: unreadableFileEdge(name),
+          message: title,
+        },
+      }),
+      name
+    );
+    expect(edge?.kind).toBe('unreadable_file');
+    expect(edge?.title).toBe(title);
+    expect(edge?.body.toLowerCase()).toMatch(/docx|txt/);
   });
 });
 

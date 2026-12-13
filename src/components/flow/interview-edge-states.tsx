@@ -54,6 +54,19 @@ export function unsupportedFileEdge(filename: string): InterviewEdgeFailure {
   };
 }
 
+/** K1 bad-file card — same wording as the API unreadable_file_edge helper. */
+export function unreadableFileEdge(filename: string): InterviewEdgeFailure {
+  const name = (filename || 'This file').split(/[/\\]/).pop() || 'This file';
+  return {
+    kind: 'unreadable_file',
+    tone: 'error',
+    title: `${name} couldn't be read`,
+    body: 'Export it as .docx or .txt and add it again.',
+    filename: name,
+    actions: [],
+  };
+}
+
 /** K1 no-survey-match card — same wording as the API no_survey_match_edge helper. */
 export function noSurveyMatchEdge(unmatchedCount: number): InterviewEdgeFailure | null {
   const count = Math.max(0, Math.floor(unmatchedCount || 0));

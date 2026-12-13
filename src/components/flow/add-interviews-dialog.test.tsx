@@ -455,6 +455,50 @@ describe('AddInterviewsDialog (TEN-301 C2 Q1 table)', () => {
     expect(screen.getByText(/Export it as \.docx or \.txt/i)).toBeTruthy();
   });
 
+  it.each([
+    ['broken-upload.docx', "broken-upload.docx couldn't be read"],
+    ['shell.docx', "shell.docx couldn't be read"],
+    ['bad-xml.docx', "bad-xml.docx couldn't be read"],
+  ])(
+    'shows the K1 unreadable-file failure when POST returns structured edge for %s (C96)',
+    async (filename, title) => {
+      flowFetch.mockResolvedValue({
+        ok: false,
+        status: 400,
+        text: async () =>
+          JSON.stringify({
+            detail: {
+              message: title,
+              edge: {
+                kind: 'unreadable_file',
+                tone: 'error',
+                title,
+                body: 'Export it as .docx or .txt and add it again.',
+                filename,
+                actions: [],
+              },
+            },
+          }),
+      });
+
+      render(<AddInterviewsDialog projectId="proj-1" open onOpenChange={() => undefined} />);
+      const bytes = new Uint8Array([0, 1, 2, 3, 255]);
+      fireEvent.change(screen.getByLabelText('Choose interview files'), {
+        target: {
+          files: [new File([bytes], filename, { type: 'application/octet-stream' })],
+        },
+      });
+
+      expect(await screen.findByTestId('interview-edge-failures')).toBeTruthy();
+      expect(screen.getByText(title)).toBeTruthy();
+      expect(screen.getByText(/Export it as \.docx or \.txt/i)).toBeTruthy();
+      expect(flowFetch).toHaveBeenCalledWith(
+        '/api/projects/proj-1/interviews',
+        expect.objectContaining({ method: 'POST' })
+      );
+    }
+  );
+
   it('shows the K1 no-survey-match warn when participants have no respondent id', async () => {
     flowFetch.mockResolvedValue({
       ok: true,
