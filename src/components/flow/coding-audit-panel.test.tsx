@@ -68,4 +68,31 @@ describe('CodingAuditPanel', () => {
       expect(screen.getByText(/No code changes recorded yet/i)).toBeInTheDocument()
     );
   });
+
+  it('shows per-passage assigner diagnostics from Coding history (TEN-303 C8)', async () => {
+    flowJson.mockResolvedValue({
+      entries: [
+        {
+          id: 'a1',
+          created_at: new Date().toISOString(),
+          actor_kind: 'ai',
+          actor_label: 'Coder',
+          action: 'assign',
+          what_changed:
+            'Assign · Atmosphere / seating: kept (model; quote accepted as answer span); Speed / queue: dropped (quote not an answer span; retry empty; no keyword evidence)',
+          effect: 'cache miss · 1 kept · 2 returned · text=en',
+          passage_id: 'p-atm',
+        },
+      ],
+    });
+    render(<CodingAuditPanel projectId="proj-1" passageId="p-atm" title="Coding history" />);
+    await waitFor(() =>
+      expect(screen.getByText(/Assign · Atmosphere \/ seating: kept/i)).toBeInTheDocument()
+    );
+    expect(screen.getByText(/cache miss/i)).toBeInTheDocument();
+    expect(screen.getByText(/Speed \/ queue: dropped/i)).toBeInTheDocument();
+    expect(flowJson).toHaveBeenCalledWith(
+      expect.stringContaining('/api/projects/proj-1/coding-audit?passage_id=p-atm')
+    );
+  });
 });
