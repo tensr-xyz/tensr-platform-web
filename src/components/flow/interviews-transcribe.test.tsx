@@ -62,6 +62,23 @@ describe('TEN-302 C5 interviews transcribe UI', () => {
     expect(screen.getByText(/Transcribe/)).toBeInTheDocument();
   });
 
+  it('shows a failed transcription instead of hiding the progress bar (C5)', () => {
+    render(
+      <TranscriptionProgressBar
+        progress={{
+          status: 'failed',
+          phase: 'failed',
+          progress_pct: 100,
+          region: 'EU',
+          message: 'No expected transcript',
+        }}
+      />
+    );
+    expect(screen.getByTestId('interviews-tx-progress')).toBeInTheDocument();
+    expect(progressHeadline({ status: 'failed', region: 'EU' })).toMatch(/failed/i);
+    expect(screen.getByText(/Transcription failed/)).toBeInTheDocument();
+  });
+
   it('renders side-by-side original and English columns', () => {
     render(
       <SideBySidePassages

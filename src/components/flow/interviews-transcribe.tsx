@@ -106,6 +106,12 @@ export function progressHeadline(progress: TranscriptionProgress | null | undefi
   if (progress.status === 'complete') {
     return `Ready · ${region} region${speakers}`;
   }
+  if (progress.status === 'failed') {
+    return `Transcription failed · ${region} region`;
+  }
+  if (progress.status === 'paused') {
+    return `Paused · ${region} region`;
+  }
   const phase =
     progress.phase === 'translate'
       ? 'Translating'

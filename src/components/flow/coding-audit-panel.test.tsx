@@ -80,7 +80,7 @@ describe('CodingAuditPanel', () => {
           action: 'assign',
           what_changed:
             'Assign · Atmosphere / seating: kept (model; quote accepted as answer span); Speed / queue: dropped (quote not an answer span; retry empty; no keyword evidence)',
-          effect: 'cache miss · 1 kept · 2 returned · text=en',
+          effect: 'cache miss · 1 kept · 2 returned · model=ok · raw=48B · text=en',
           passage_id: 'p-atm',
         },
       ],
