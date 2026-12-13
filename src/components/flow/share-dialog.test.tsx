@@ -375,7 +375,7 @@ describe('ShareDialog', () => {
     expect(screen.getByLabelText('Link usage').textContent).toBe(
       'Opened 12 times · 0 unique viewers · 5 embedded · last just now'
     );
-    expect(screen.getByLabelText('Usage note').textContent).toMatch(/private window/i);
+    expect(screen.getByLabelText('Usage note').textContent).toMatch(/every open/i);
     expect(screen.getByText('On')).toBeInTheDocument();
     expect(screen.getByText('On the shared page: Region, Age group')).toBeInTheDocument();
     expect((screen.getByLabelText('Embed code') as HTMLTextAreaElement).value).toContain(
@@ -528,11 +528,61 @@ describe('ShareDialog', () => {
       <ShareDialog projectId="p1" projectName="Brand tracker" onClose={() => undefined} />
     );
     expect(await screen.findByLabelText('Link usage')).toHaveTextContent(
-      /2 unique viewers.*108s \/ 1 min on pages/
+      /2 unique viewers.*1m 48s on pages/
     );
     expect(screen.getByLabelText('Time per page')).toBeInTheDocument();
     expect(screen.getByText('Page 1')).toBeInTheDocument();
-    expect(screen.getByText('1m 0s')).toBeInTheDocument();
+    expect(screen.getByText('1m')).toBeInTheDocument();
+  });
+
+  it('shows page titles and one readable duration, never raw ids or dual units', async () => {
+    const { flowJson } = jest.requireMock('@/lib/flow-api') as {
+      flowJson: jest.Mock;
+    };
+    flowJson.mockImplementation((path: string) => {
+      if (path === '/api/me') {
+        return Promise.resolve({ active_organization: { id: 'org-1' } });
+      }
+      if (path.includes('/members') && path.includes('/projects/')) {
+        return Promise.resolve({ members: [] });
+      }
+      if (path.includes('/organizations/')) {
+        return Promise.resolve({ members: [], invitations: [] });
+      }
+      if (path.includes('/shares')) {
+        return Promise.resolve({
+          shares: [
+            {
+              id: 'share-1',
+              token: 'tok-abc',
+              kind: 'project_link',
+              usage: {
+                opens: 7,
+                unique_viewers: 2,
+                page_seconds_total: 12935,
+                page_seconds: { '3261cb3f1f': 9298, '29e64c6704': 120 },
+                page_titles: {
+                  '3261cb3f1f': 'Overview',
+                  '29e64c6704': 'Pricing calculator',
+                },
+                last_opened_at: new Date().toISOString(),
+              },
+            },
+          ],
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    renderShare(
+      <ShareDialog projectId="p1" projectName="Brand tracker" onClose={() => undefined} />
+    );
+    expect(await screen.findByLabelText('Link usage')).toHaveTextContent(/3 h 35 m on pages/);
+    expect(screen.getByLabelText('Link usage').textContent || '').not.toMatch(/s \/ .*min/);
+    expect(screen.getByText('Overview')).toBeInTheDocument();
+    expect(screen.getByText('Pricing calculator')).toBeInTheDocument();
+    expect(screen.queryByText(/Page 3261/i)).not.toBeInTheDocument();
+    expect(screen.getByText('2 h 34 m')).toBeInTheDocument();
   });
 
   it('keeps Done outside the scroll body so the action stays pinned', async () => {

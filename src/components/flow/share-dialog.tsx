@@ -917,11 +917,7 @@ export function ShareDialog({
                       shareUsagePageTimeRows(settingsShare.usage).map(row => (
                         <div key={row.pageId} className="share-published-line">
                           <span>{row.label}</span>
-                          <strong>
-                            {row.seconds < 60
-                              ? `${row.seconds}s`
-                              : `${Math.floor(row.seconds / 60)}m ${row.seconds % 60}s`}
-                          </strong>
+                          <strong>{row.duration}</strong>
                         </div>
                       ))
                     ) : (
