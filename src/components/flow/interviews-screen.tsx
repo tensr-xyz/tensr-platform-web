@@ -648,8 +648,10 @@ export function InterviewsScreen({
       .finally(() => setUploading(false));
   };
 
+  // K1 · When things go wrong lives in the side panel only. Centre inline cards
+  // keep upload/local failures — never paint no_survey_match twice (TEN-301 C96).
   const visibleFailures = [...edgeFailures, ...localFailures].filter(
-    failure => !dismissedKinds.has(failure.kind)
+    failure => !dismissedKinds.has(failure.kind) && failure.kind !== 'no_survey_match'
   );
 
   const openRedoDialog = (ids: string[]) => {
@@ -1306,25 +1308,25 @@ export function InterviewsScreen({
                 onNoSurveyMatchAction(actionId);
               }}
             />
-            <Input
-              ref={surveySheetInput}
-              className="add-interviews-file"
-              style={{ display: 'none' }}
-              type="file"
-              accept=".csv,.tsv,.xlsx,.xlsm,.xls,text/csv"
-              aria-label="Upload name to respondent ID sheet"
-              data-testid="survey-link-sheet-input"
-              disabled={sheetBusy}
-              onChange={event => {
-                const files = Array.from(event.target.files ?? []);
-                event.target.value = '';
-                const file = files[0];
-                if (file) void uploadSurveyLinkSheet(file);
-              }}
-            />
-            {sheetMessage ? <p className="flow-muted">{sheetMessage}</p> : null}
           </div>
         ) : null}
+        <Input
+          ref={surveySheetInput}
+          className="add-interviews-file"
+          style={{ display: 'none' }}
+          type="file"
+          accept=".csv,.tsv,.xlsx,.xlsm,.xls,text/csv"
+          aria-label="Upload name to respondent ID sheet"
+          data-testid="survey-link-sheet-input"
+          disabled={sheetBusy}
+          onChange={event => {
+            const files = Array.from(event.target.files ?? []);
+            event.target.value = '';
+            const file = files[0];
+            if (file) void uploadSurveyLinkSheet(file);
+          }}
+        />
+        {sheetMessage ? <p className="flow-muted">{sheetMessage}</p> : null}
         {mainView !== 'grids' &&
         mainView !== 'content-report' &&
         mainView !== 'scorecard' &&
