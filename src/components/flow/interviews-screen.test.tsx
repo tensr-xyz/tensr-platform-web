@@ -657,6 +657,72 @@ describe('InterviewsScreen transcript passages (TEN-302 C29)', () => {
     expect(screen.getAllByText('Follow-up stays visible').length).toBeGreaterThan(0);
     expect(screen.queryByText('Passage text is not stored on this index.')).toBeNull();
   });
+
+  it('English interview does not offer Side by side / machine translated (QA 13 Dec)', async () => {
+    const bulkPassages = [
+      {
+        passage_id: 'e1',
+        speaker: 'Host',
+        start: '0:01',
+        text: 'Opening in English only',
+        text_en: 'Opening in English only',
+        section_index: 1,
+        section_title: 'Warm up',
+      },
+      {
+        passage_id: 'e2',
+        speaker: 'Guest',
+        start: '0:02',
+        text: 'Answer stays single column',
+        text_en: 'Answer stays single column',
+        section_index: 2,
+        section_title: 'Bills',
+      },
+    ];
+    flowJson.mockImplementation(async (path: string) => {
+      const url = String(path);
+      if (/\/interviews\/[^/]+\/passages\/[^/]+/.test(url)) {
+        const pid = url.split('/passages/')[1];
+        const row = bulkPassages.find(item => item.passage_id === pid) || bulkPassages[0];
+        return { passage: row };
+      }
+      if (/\/interviews\/[^/]+\/passages$/.test(url)) {
+        return { passages: bulkPassages, count: bulkPassages.length };
+      }
+      if (url.includes('/interviews') && !url.includes('/passages')) {
+        return {
+          interviews: [
+            {
+              id: 'iv-en',
+              filename: 'session_en.txt',
+              language: 'en',
+              passage_count: 2,
+              passages_index: [
+                { passage_id: 'e1', speaker: 'Host', start: '0:01' },
+                { passage_id: 'e2', speaker: 'Guest', start: '0:02' },
+              ],
+              speakers: [
+                { id: 'v1', name: 'Host', role: 'interviewer' },
+                { id: 'v2', name: 'Guest', role: 'participant' },
+              ],
+            },
+          ],
+          themes: [],
+          count_label: '1 of 1 interviews',
+          segment_values: { 'Age band': [] },
+        };
+      }
+      return {};
+    });
+
+    render(<InterviewsScreen projectId="proj-c29-en" />);
+    expect(await screen.findByText('Opening in English only')).toBeTruthy();
+    expect(screen.queryByTestId('interviews-side-by-side')).toBeNull();
+    expect(screen.queryByText('English · machine translated')).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Side by side' })).toBeNull();
+    expect(screen.getAllByTestId('passage-guide-section').length).toBeGreaterThan(0);
+    expect(screen.getByText('1 · Warm up')).toBeInTheDocument();
+  });
 });
 
 describe('InterviewsScreen Transcript tools (TEN-301 C85)', () => {

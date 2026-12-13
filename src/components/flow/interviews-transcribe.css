@@ -73,12 +73,29 @@
   color: var(--color-ink, #1b1c1a);
 }
 
+.interviews-side-by-side {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: hidden;
+  box-sizing: border-box;
+}
+
 .interviews-side-by-side-head,
 .interviews-side-by-side-row {
-  display: flex;
-  gap: 0;
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 24px minmax(0, 1fr);
+  align-items: start;
+  column-gap: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
   padding: 10px 20px;
   border-top: 1px solid var(--color-line, #e7e6e1);
+}
+
+.interviews-side-by-side-single .interviews-side-by-side-row {
+  grid-template-columns: 64px minmax(0, 1fr);
 }
 
 .interviews-side-by-side-head {
@@ -89,12 +106,29 @@
   font: 12px/16px var(--font-sans, system-ui, sans-serif);
 }
 
+/* Override atom Button justify-center so left/right columns stay lane-aligned. */
+.interviews-side-by-side-row {
+  justify-content: start;
+  justify-items: stretch;
+  text-align: left;
+  white-space: normal;
+  height: auto;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--color-line, #e7e6e1);
+  cursor: pointer;
+  overflow: hidden;
+}
+
 .interviews-side-by-side-row[data-active='true'] {
   background: var(--color-accent-soft, #e8f1ed);
 }
 
 .interviews-sbs-time {
-  flex: 0 0 64px;
+  width: 64px;
+  min-width: 64px;
+  max-width: 64px;
   font:
     12px/19px ui-monospace,
     SFMono-Regular,
@@ -105,15 +139,23 @@
 }
 
 .interviews-sbs-col {
-  flex: 1 1 0;
   min-width: 0;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  overflow: hidden;
 }
 
 .interviews-sbs-gap {
-  flex: 0 0 24px;
+  width: 24px;
+  min-width: 24px;
+  max-width: 24px;
+}
+
+.interviews-sbs-section {
+  font: 500 11px/14px var(--font-sans, system-ui, sans-serif);
+  color: var(--color-accent, #1e6b58);
 }
 
 .interviews-sbs-speaker {
@@ -124,12 +166,20 @@
 .interviews-sbs-text {
   font: 13px/19px var(--font-sans, system-ui, sans-serif);
   color: var(--color-ink, #1b1c1a);
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .interviews-sbs-note {
   margin-top: 2px;
   font: 12px/16px var(--font-sans, system-ui, sans-serif);
   color: var(--color-accent, #1e6b58);
+}
+
+.interviews-sbs-note-banner {
+  margin: 0;
+  padding: 0 20px 8px;
+  border-top: 0;
 }
 
 .interviews-tx-toolbar {

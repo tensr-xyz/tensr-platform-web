@@ -45,6 +45,8 @@ import './interviews-side-layout.css';
 import {
   LanguageToggle,
   SideBySidePassages,
+  offersMachineTranslation,
+  passageSectionLabel,
   TranscriptionProgressBar,
   isMediaFilename,
   isTranscriptFilename,
@@ -113,7 +115,13 @@ export function interviewsAgeBandOptions(values: string[]): { value: string; lab
   return [{ value: '', label: 'Age band' }, ...values.map(value => ({ value, label: value }))];
 }
 
-type Passage = PassageIndex & { text?: string; text_en?: string | null };
+type Passage = PassageIndex & {
+  text?: string;
+  text_en?: string | null;
+  section_id?: string | null;
+  section_index?: number | null;
+  section_title?: string | null;
+};
 
 export function passageCodes(codes: InterviewCode[] | undefined, passageId: string): string[] {
   return (codes || [])
@@ -559,8 +567,7 @@ export function InterviewsScreen({
   const filtered = (rows || []).filter(row =>
     interviewListLabel(row).toLowerCase().includes(query.trim().toLowerCase())
   );
-  const hasTranslation = (passages || []).some(item => Boolean(item.text_en));
-  const showDual = hasTranslation || Boolean(selected?.language && selected.language !== 'en');
+  const showDual = offersMachineTranslation(selected?.language, passages || []);
 
   const citeInReport = () => {
     if (!selected || !active || !datasetId) {
@@ -1252,6 +1259,7 @@ export function InterviewsScreen({
                 shown.map(item => {
                   const codes = passageCodes(selected.codes, item.passage_id);
                   const coded = showCodes && codes.length > 0;
+                  const section = passageSectionLabel(item);
                   return (
                     <Button
                       key={item.passage_id}
@@ -1259,10 +1267,19 @@ export function InterviewsScreen({
                       type="button"
                       data-active={item.passage_id === active?.passage_id}
                       data-coded={coded || undefined}
+                      data-testid={`transcript-row-${item.passage_id}`}
                       onClick={() => setPassageId(item.passage_id)}
                     >
                       <span className="interviews-stamp">{item.start || '—'}</span>
                       <span className="interviews-passage-body">
+                        {section ? (
+                          <span
+                            className="interviews-sbs-section"
+                            data-testid="passage-guide-section"
+                          >
+                            {section}
+                          </span>
+                        ) : null}
                         <span className="interviews-speaker">{item.speaker || 'Speaker'}</span>
                         <span className="interviews-quote">
                           <span>{item.text || 'Passage text is not stored on this index.'}</span>
