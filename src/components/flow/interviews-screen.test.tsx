@@ -404,6 +404,21 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
         }
         return { passage: { passage_id: 'p1', speaker: 'Ava', text: 'Hi', start: '0:01' } };
       }
+      if (String(path).includes('/edge-states')) {
+        return {
+          heading: 'When things go wrong',
+          edge_states: [
+            {
+              kind: 'no_survey_match',
+              severity: 'warn',
+              title: 'No survey respondents matched these 4 people',
+              body: 'No IDs or emails in the files. Link them by hand, or upload a sheet of name → respondent ID.',
+              unmatched_count: 4,
+              actions: ['Link by hand', 'Upload sheet', 'Leave unlinked'],
+            },
+          ],
+        };
+      }
       return {
         interviews: [
           {
@@ -417,6 +432,7 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
         themes: [],
         count_label: '1 of 1 interviews',
         segment_values: { 'Age band': [] },
+        // Centre must not paint this even when GET /interviews still returns it.
         edge_failures: [
           {
             kind: 'no_survey_match',
@@ -435,9 +451,11 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
     });
 
     render(<InterviewsScreen projectId="proj-unmatched" />);
-    expect(await screen.findByTestId('interview-edge-failures')).toBeTruthy();
+    expect(await screen.findByTestId('edge-state-no_survey_match')).toBeTruthy();
     expect(screen.getByText(/matched these 4 people/i)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Link by hand' })).toBeTruthy();
+    expect(screen.getAllByText(/matched these 4 people/i)).toHaveLength(1);
+    expect(screen.queryByTestId('interview-edge-failures')).toBeNull();
   });
 
   it('Leave unlinked POSTs leave-unlinked so the card stays clear after reload', async () => {
@@ -447,7 +465,19 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
         return { updated_count: 2, left_unlinked_people: 2, edge_failures: [] };
       }
       if (url.includes('/edge-states')) {
-        return { heading: 'When things go wrong', edge_states: [] };
+        return {
+          heading: 'When things go wrong',
+          edge_states: [
+            {
+              kind: 'no_survey_match',
+              severity: 'warn',
+              title: 'No survey respondents matched these 3 people',
+              body: 'No IDs or emails in the files.',
+              unmatched_count: 3,
+              actions: ['Link by hand', 'Upload sheet', 'Leave unlinked'],
+            },
+          ],
+        };
       }
       if (url.includes('/passages')) {
         return {
@@ -493,6 +523,63 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
         expect.objectContaining({ method: 'POST' })
       );
     });
+  });
+
+  it('shows no_survey_match once (side When things go wrong), not centre + side (C96 QA)', async () => {
+    // Fails if: GET /interviews edge_failures and GET …/edge-states both paint the card.
+    const matchCard = {
+      kind: 'no_survey_match',
+      tone: 'warn',
+      severity: 'warn',
+      title: 'No survey respondents matched these 6 people',
+      body: 'No IDs or emails in the files. Link them by hand, or upload a sheet of name → respondent ID.',
+      unmatched_count: 6,
+      actions: [
+        { id: 'link_by_hand', label: 'Link by hand' },
+        { id: 'upload_sheet', label: 'Upload sheet' },
+        { id: 'leave_unlinked', label: 'Leave unlinked' },
+      ],
+    };
+    flowJson.mockImplementation(async (path: string) => {
+      const url = String(path);
+      if (url.includes('/edge-states')) {
+        return {
+          heading: 'When things go wrong',
+          edge_states: [
+            {
+              ...matchCard,
+              actions: ['Link by hand', 'Upload sheet', 'Leave unlinked'],
+            },
+          ],
+        };
+      }
+      if (url.includes('/passages')) {
+        return {
+          passages: [{ passage_id: 'p1', speaker: 'Ava', text: 'Hi', start: '0:01' }],
+        };
+      }
+      return {
+        interviews: [
+          {
+            id: 'iv-1',
+            filename: 'solo.txt',
+            passage_count: 1,
+            passages_index: [{ passage_id: 'p1', speaker: 'Ava', start: '0:01' }],
+            speakers: [{ id: 'v1', name: 'Ava', role: 'participant' }],
+          },
+        ],
+        themes: [],
+        count_label: '1 of 1 interviews',
+        segment_values: { 'Age band': [] },
+        edge_failures: [matchCard],
+      };
+    });
+
+    render(<InterviewsScreen projectId="proj-c96-once" />);
+    expect(await screen.findByTestId('edge-state-no_survey_match')).toBeTruthy();
+    expect(screen.getAllByText(/No survey respondents matched these 6 people/i)).toHaveLength(1);
+    expect(screen.queryByTestId('interview-edge-failures')).toBeNull();
+    expect(screen.getByTestId('interviews-edge-states')).toBeTruthy();
   });
 });
 
@@ -637,6 +724,21 @@ describe('InterviewsScreen Upload sheet (TEN-301 C4)', () => {
       if (String(path).includes('/passages/')) {
         return { passage: { passage_id: 'p1', speaker: 'Pat', text: 'Hi', start: '0:01' } };
       }
+      if (String(path).includes('/edge-states')) {
+        return {
+          heading: 'When things go wrong',
+          edge_states: [
+            {
+              kind: 'no_survey_match',
+              severity: 'warn',
+              title: 'No survey respondents matched these 2 people',
+              body: 'No IDs or emails in the files. Link them by hand, or upload a sheet of name → respondent ID.',
+              unmatched_count: 2,
+              actions: ['Link by hand', 'Upload sheet', 'Leave unlinked'],
+            },
+          ],
+        };
+      }
       return {
         interviews: [
           {
@@ -650,20 +752,7 @@ describe('InterviewsScreen Upload sheet (TEN-301 C4)', () => {
         themes: [],
         count_label: '1 of 1 interviews',
         segment_values: { 'Age band': [] },
-        edge_failures: [
-          {
-            kind: 'no_survey_match',
-            tone: 'warn',
-            title: 'No survey respondents matched these 2 people',
-            body: 'No IDs or emails in the files. Link them by hand, or upload a sheet of name → respondent ID.',
-            unmatched_count: 2,
-            actions: [
-              { id: 'link_by_hand', label: 'Link by hand' },
-              { id: 'upload_sheet', label: 'Upload sheet' },
-              { id: 'leave_unlinked', label: 'Leave unlinked' },
-            ],
-          },
-        ],
+        edge_failures: [],
       };
     });
     flowFetch.mockResolvedValue({
