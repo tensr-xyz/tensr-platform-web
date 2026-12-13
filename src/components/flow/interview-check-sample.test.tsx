@@ -110,6 +110,50 @@ describe('InterviewCheckSample (I8 / TEN-303 C11)', () => {
     });
   });
 
+  it('shows κ not defined when agreement band says only one code', async () => {
+    // Fails if (C11): single-code sample still shows κ 1.00 · good enough to report.
+    flowJson
+      .mockResolvedValueOnce({
+        sample_id: 's-one',
+        sample_size: 2,
+        passages: [
+          {
+            passage_key: 'a:1',
+            text: 'The room felt calm.',
+            ai_codes: ['Atmosphere'],
+            confidence: 0.4,
+          },
+          {
+            passage_key: 'b:2',
+            text: 'Seating was quiet.',
+            ai_codes: ['Atmosphere'],
+            confidence: 0.55,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        checked_count: 2,
+        sample_size: 2,
+        kappa: null,
+        exact_match_pct: 100,
+        band: 'κ not defined: only one code in the sample',
+        summary: 'κ not defined: only one code in the sample · 100% exact match',
+        by_code: [{ label: 'Atmosphere', kappa: null, note: 'κ not defined' }],
+      });
+
+    render(<InterviewCheckSample projectId="proj-kappa" open />);
+    await waitFor(() => screen.getByText(/room felt calm/i));
+    fireEvent.click(screen.getByTestId('interview-check-agree'));
+    await waitFor(() => {
+      expect(screen.getByTestId('interview-check-kappa')).toHaveTextContent('κ not defined');
+    });
+    expect(screen.getByTestId('interview-check-band')).toHaveTextContent(
+      /only one code in the sample/i
+    );
+    expect(screen.queryByText(/good enough to report/i)).not.toBeInTheDocument();
+  });
+
   it('renders progress for three synthetic sample sizes', async () => {
     for (const size of [1, 3, 5]) {
       flowJson.mockReset();

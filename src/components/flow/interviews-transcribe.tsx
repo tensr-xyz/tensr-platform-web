@@ -29,11 +29,54 @@ export type DualPassage = {
   start?: string | null;
   text?: string;
   text_en?: string | null;
+  section_id?: string | null;
+  section_index?: number | null;
+  section_title?: string | null;
 };
+
+export function isEnglishLanguageCode(code?: string | null): boolean {
+  const raw = (code || '').trim().toLowerCase();
+  return raw === 'en' || raw === 'eng' || raw === 'english';
+}
+
+/**
+ * Offer Side by side / "English · machine translated" only when the source
+ * language differs from English (target). Mirrored English text_en is not a
+ * translation (QA 13 Dec C29/C5).
+ */
+export function offersMachineTranslation(
+  language?: string | null,
+  passages?: Array<{ text?: string; text_en?: string | null }>
+): boolean {
+  if (isEnglishLanguageCode(language)) return false;
+  const rows = passages || [];
+  const hasDistinct = rows.some(row => {
+    const en = String(row.text_en || '').trim();
+    if (!en) return false;
+    return en !== String(row.text || '').trim();
+  });
+  if (hasDistinct) return true;
+  const raw = (language || '').trim().toLowerCase();
+  return Boolean(raw && raw !== 'und' && !isEnglishLanguageCode(raw));
+}
+
+export function passageSectionLabel(row: {
+  section_index?: number | null;
+  section_title?: string | null;
+}): string | null {
+  const title = String(row.section_title || '').trim();
+  if (!title) return null;
+  const index = row.section_index;
+  if (index != null && Number.isFinite(Number(index))) {
+    const prefix = String(index);
+    return title.startsWith(prefix) ? title : `${prefix} · ${title}`;
+  }
+  return title;
+}
 
 export function languageLabel(code?: string | null): string {
   const raw = (code || '').trim().toLowerCase();
-  if (!raw || raw === 'en' || raw === 'eng' || raw === 'english') return 'English';
+  if (!raw || isEnglishLanguageCode(raw)) return 'English';
   if (raw === 'fr' || raw === 'fra' || raw === 'french') return 'French';
   if (raw === 'es' || raw === 'spa' || raw === 'spanish') return 'Spanish';
   if (raw === 'de' || raw === 'deu' || raw === 'german') return 'German';
@@ -181,20 +224,30 @@ export function SideBySidePassages({
   const originalLabel = `Original · ${languageLabel(language)}`;
   if (mode !== 'side_by_side') {
     return (
-      <div className="interviews-side-by-side" data-testid="interviews-transcript-view">
+      <div
+        className="interviews-side-by-side interviews-side-by-side-single"
+        data-testid="interviews-transcript-view"
+      >
         {passages.map(row => {
           const text =
             mode === 'english' ? row.text_en || row.text || '' : row.text || row.text_en || '';
+          const section = passageSectionLabel(row);
           return (
             <Button
               key={row.passage_id}
               type="button"
               className="interviews-side-by-side-row"
               data-active={row.passage_id === activeId}
+              data-testid={`transcript-row-${row.passage_id}`}
               onClick={() => onSelect(row.passage_id)}
             >
               <span className="interviews-sbs-time">{row.start || '—'}</span>
               <span className="interviews-sbs-col">
+                {section ? (
+                  <span className="interviews-sbs-section" data-testid="passage-guide-section">
+                    {section}
+                  </span>
+                ) : null}
                 <span className="interviews-sbs-speaker">{row.speaker || 'Speaker'}</span>
                 <span className="interviews-sbs-text">{text}</span>
               </span>
@@ -209,38 +262,45 @@ export function SideBySidePassages({
       <div className="interviews-side-by-side-head">
         <span className="interviews-sbs-time">Time</span>
         <span className="interviews-sbs-col">{originalLabel}</span>
-        <span className="interviews-sbs-gap" />
+        <span className="interviews-sbs-gap" aria-hidden />
         <span className="interviews-sbs-col">English · machine translated</span>
       </div>
-      {passages.map((row, index) => (
-        <Button
-          key={row.passage_id}
-          type="button"
-          className="interviews-side-by-side-row"
-          data-active={row.passage_id === activeId}
-          onClick={() => onSelect(row.passage_id)}
-        >
-          <span className="interviews-sbs-time">{row.start || '—'}</span>
-          <span className="interviews-sbs-col">
-            <span className="interviews-sbs-speaker">{row.speaker || 'Speaker'}</span>
-            <span className="interviews-sbs-text">
-              {row.text || 'Passage text is not stored on this index.'}
-            </span>
-          </span>
-          <span className="interviews-sbs-gap" />
-          <span className="interviews-sbs-col">
-            <span className="interviews-sbs-speaker">{row.speaker || 'Speaker'}</span>
-            <span className="interviews-sbs-text">
-              {row.text_en || row.text || 'Passage text is not stored on this index.'}
-            </span>
-            {index === 1 ? (
-              <span className="interviews-sbs-note">
-                Quotes show the {languageLabel(language)} with this English beneath
+      <p className="interviews-sbs-note interviews-sbs-note-banner">
+        Quotes show the {languageLabel(language)} with this English beneath
+      </p>
+      {passages.map(row => {
+        const section = passageSectionLabel(row);
+        return (
+          <Button
+            key={row.passage_id}
+            type="button"
+            className="interviews-side-by-side-row"
+            data-active={row.passage_id === activeId}
+            data-testid={`transcript-row-${row.passage_id}`}
+            onClick={() => onSelect(row.passage_id)}
+          >
+            <span className="interviews-sbs-time">{row.start || '—'}</span>
+            <span className="interviews-sbs-col">
+              {section ? (
+                <span className="interviews-sbs-section" data-testid="passage-guide-section">
+                  {section}
+                </span>
+              ) : null}
+              <span className="interviews-sbs-speaker">{row.speaker || 'Speaker'}</span>
+              <span className="interviews-sbs-text">
+                {row.text || 'Passage text is not stored on this index.'}
               </span>
-            ) : null}
-          </span>
-        </Button>
-      ))}
+            </span>
+            <span className="interviews-sbs-gap" aria-hidden />
+            <span className="interviews-sbs-col">
+              <span className="interviews-sbs-speaker">{row.speaker || 'Speaker'}</span>
+              <span className="interviews-sbs-text">
+                {row.text_en || row.text || 'Passage text is not stored on this index.'}
+              </span>
+            </span>
+          </Button>
+        );
+      })}
     </div>
   );
 }

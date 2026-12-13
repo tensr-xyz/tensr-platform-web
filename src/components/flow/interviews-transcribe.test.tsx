@@ -6,9 +6,12 @@ import {
   LanguageToggle,
   SideBySidePassages,
   TranscriptionProgressBar,
+  isEnglishLanguageCode,
   isMediaFilename,
   isTranscriptFilename,
   languageLabel,
+  offersMachineTranslation,
+  passageSectionLabel,
   progressHeadline,
 } from './interviews-transcribe';
 
@@ -125,5 +128,156 @@ describe('TEN-302 C5 interviews transcribe UI', () => {
       'true'
     );
     expect(screen.getByRole('tab', { name: 'English' })).toBeInTheDocument();
+  });
+});
+
+describe('TEN-302 C29 side-by-side contract (QA 13 Dec)', () => {
+  it.each([
+    ['en', true],
+    ['eng', true],
+    ['english', true],
+    ['EN', true],
+    ['fr', false],
+    ['es', false],
+    ['und', false],
+    ['', false],
+  ] as const)('isEnglishLanguageCode(%s) → %s', (code, expectEn) => {
+    expect(isEnglishLanguageCode(code)).toBe(expectEn);
+  });
+
+  it.each([
+    {
+      name: 'english interview with mirrored text_en',
+      language: 'en',
+      passages: [{ text: 'Hello', text_en: 'Hello' }],
+      expectOffer: false,
+    },
+    {
+      name: 'english code eng',
+      language: 'eng',
+      passages: [{ text: 'Hi', text_en: 'Hi' }],
+      expectOffer: false,
+    },
+    {
+      name: 'french with distinct english',
+      language: 'fr',
+      passages: [{ text: 'Bonjour', text_en: 'Hello' }],
+      expectOffer: true,
+    },
+    {
+      name: 'spanish before text_en lands',
+      language: 'es',
+      passages: [{ text: 'Hola', text_en: null }],
+      expectOffer: true,
+    },
+    {
+      name: 'unknown lang with identical columns',
+      language: '',
+      passages: [{ text: 'Same', text_en: 'Same' }],
+      expectOffer: false,
+    },
+  ])('offersMachineTranslation: $name', ({ language, passages, expectOffer }) => {
+    expect(offersMachineTranslation(language, passages)).toBe(expectOffer);
+  });
+
+  it('does not render machine-translated column when caller keeps English mode', () => {
+    // Parent gates with offersMachineTranslation; this asserts the dual chrome
+    // is only present when mode is side_by_side for a non-English source.
+    render(
+      <SideBySidePassages
+        language="en"
+        mode="original"
+        activeId="p1"
+        onSelect={() => undefined}
+        passages={[
+          {
+            passage_id: 'p1',
+            speaker: 'Host',
+            start: '00:01',
+            text: 'English original turn',
+            text_en: 'English original turn',
+          },
+        ]}
+      />
+    );
+    expect(screen.queryByTestId('interviews-side-by-side')).toBeNull();
+    expect(screen.queryByText('English · machine translated')).toBeNull();
+    expect(screen.getByTestId('interviews-transcript-view')).toBeInTheDocument();
+  });
+
+  it('aligns original and translation in one grid row without horizontal overflow', () => {
+    const { container } = render(
+      <div style={{ width: 480 }}>
+        <SideBySidePassages
+          language="fr"
+          mode="side_by_side"
+          activeId="p1"
+          onSelect={() => undefined}
+          passages={[
+            {
+              passage_id: 'p1',
+              speaker: 'Host',
+              start: '00:01',
+              text: 'Texte original assez long pour forcer le retour.',
+              text_en: 'A fairly long English translation that must stay in column.',
+              section_index: 2,
+              section_title: 'Bills and meters',
+            },
+            {
+              passage_id: 'p2',
+              speaker: 'Guest',
+              start: '00:02',
+              text: 'Deux',
+              text_en: 'Two',
+              section_index: 2,
+              section_title: 'Bills and meters',
+            },
+          ]}
+        />
+      </div>
+    );
+    const root = screen.getByTestId('interviews-side-by-side');
+    // jsdom does not apply stylesheet display:grid; assert the lane structure.
+    const row = screen.getByTestId('transcript-row-p1');
+    expect(row.className).toContain('interviews-side-by-side-row');
+    expect(row.children).toHaveLength(4);
+    // Same row: time, original col, gap, english col — not stacked.
+    expect(row.querySelectorAll('.interviews-sbs-col')).toHaveLength(2);
+    expect(row.querySelector('.interviews-sbs-gap')).toBeTruthy();
+    expect(root.scrollWidth).toBeLessThanOrEqual(Math.max(root.clientWidth, 1) + 1);
+    expect(screen.getAllByTestId('passage-guide-section').length).toBeGreaterThan(0);
+    expect(passageSectionLabel({ section_index: 2, section_title: 'Bills and meters' })).toBe(
+      '2 · Bills and meters'
+    );
+    expect(container.querySelector('.interviews-sbs-note-banner')).toBeTruthy();
+  });
+
+  it('shows guide section label on single-column turns', () => {
+    render(
+      <SideBySidePassages
+        language="en"
+        mode="original"
+        activeId="p1"
+        onSelect={() => undefined}
+        passages={[
+          {
+            passage_id: 'p1',
+            speaker: 'Host',
+            start: '00:01',
+            text: 'Warm-up chatter',
+            section_index: 1,
+            section_title: 'Warm up',
+          },
+          {
+            passage_id: 'p2',
+            speaker: 'Guest',
+            start: '00:02',
+            text: 'No section on this turn',
+          },
+        ]}
+      />
+    );
+    expect(screen.getByText('1 · Warm up')).toBeInTheDocument();
+    expect(screen.getAllByTestId('passage-guide-section')).toHaveLength(1);
   });
 });

@@ -4,18 +4,24 @@
   gap: 12px;
   padding: 14px 16px 16px;
   border-bottom: 1px solid var(--line, #e7e6e1);
+  /* Sit above the Interviews toolbar chips so tabs never paint over the head. */
+  position: relative;
+  z-index: 2;
+  background: var(--color-canvas, #fff);
 }
 
 .interview-code-counts-head h3 {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
-  color: var(--ink, #1b1c1a);
+  /* Do not use --muted: globals map it to a near-white canvas tint (#f6f6f3). */
+  color: var(--color-ink, #1b1c1a);
 }
 
 .interview-code-counts-head .flow-muted {
   margin: 4px 0 0;
   font-size: 12px;
+  color: var(--color-muted, #6a6b66);
 }
 
 .interview-code-counts-list {
@@ -37,12 +43,13 @@
 }
 
 .interview-code-counts-label {
-  color: var(--ink, #1b1c1a);
+  color: var(--color-ink, #1b1c1a);
   min-width: 0;
 }
 
 .interview-code-counts-n {
   flex-shrink: 0;
-  color: var(--muted, #6a6b66);
+  /* Readable grey — not the canvas tint token from globals. */
+  color: var(--color-muted, #6a6b66);
   font-variant-numeric: tabular-nums;
 }

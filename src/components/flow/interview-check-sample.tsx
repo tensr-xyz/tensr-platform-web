@@ -318,7 +318,11 @@ export function InterviewCheckSample({
             </div>
             <div className="interview-check-kappa-row">
               <strong data-testid="interview-check-kappa">
-                {agreement?.kappa != null ? `κ ${agreement.kappa.toFixed(2)}` : 'κ —'}
+                {agreement?.kappa != null
+                  ? `κ ${agreement.kappa.toFixed(2)}`
+                  : agreement?.band && /not defined/i.test(agreement.band)
+                    ? 'κ not defined'
+                    : 'κ —'}
               </strong>
               <span className="interview-check-muted">
                 {agreement?.exact_match_pct != null
@@ -326,7 +330,11 @@ export function InterviewCheckSample({
                   : '—'}
               </span>
             </div>
-            {agreement?.band ? <div className="interview-check-band">{agreement.band}</div> : null}
+            {agreement?.band ? (
+              <div className="interview-check-band" data-testid="interview-check-band">
+                {agreement.band}
+              </div>
+            ) : null}
           </div>
           <div className="interview-check-side-block">
             <div className="interview-check-muted">By code</div>
