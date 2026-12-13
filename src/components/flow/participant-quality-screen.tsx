@@ -70,17 +70,21 @@ export function ParticipantQualityScreen({
         setReport(payload);
         const next = payload.rows || [];
         setRows(next);
-        if (!selectedId && next.length) {
+        // After Re-check, drop selection if that person left the flagged set.
+        setSelectedId(current => {
+          if (current && next.some(row => row.person_id === current)) {
+            return current;
+          }
           const firstFlagged = next.find(row => (row.flags || []).length) || next[0];
-          setSelectedId(firstFlagged?.person_id || '');
-        }
+          return firstFlagged?.person_id || '';
+        });
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Participant quality did not load.');
       } finally {
         setBusy(false);
       }
     },
-    [projectId, selectedId]
+    [projectId]
   );
 
   useEffect(() => {
@@ -273,9 +277,9 @@ export function ParticipantQualityScreen({
                 >
                   <span
                     className="pq-col-person"
-                    title={row.respondent_id || row.label || row.person_id}
+                    title={row.label || row.respondent_id || row.person_id}
                   >
-                    {row.respondent_id || row.label || row.person_id}
+                    {row.label || row.respondent_id || row.person_id}
                   </span>
                   <span className="pq-col-source" data-testid={`pq-source-${row.person_id}`}>
                     {row.source_label || (row.source_kind === 'chatbot' ? 'Chatbot' : 'Transcript')}
@@ -336,7 +340,7 @@ export function ParticipantQualityScreen({
         {selected ? (
           <>
             <p className="pq-evidence-title">
-              {selected.respondent_id || selected.label || selected.person_id} · why flagged
+              {selected.label || selected.respondent_id || selected.person_id} · why flagged
             </p>
             {(selected.reasons || []).length ? (
               (selected.reasons || []).map(reason => (

@@ -109,9 +109,12 @@ describe('ParticipantQualityScreen (M5 / TEN-306 C95)', () => {
     await waitFor(() => {
       expect(screen.getByText('Participant quality')).toBeInTheDocument();
     });
-    expect(screen.getByText('R-088')).toBeInTheDocument();
-    expect(screen.getByText('R-117')).toBeInTheDocument();
+    // Person column shows labels, not respondent codes (C-201 / R-088).
+    expect(screen.getByText('Bot Pattern')).toBeInTheDocument();
+    expect(screen.getByText('Paste LLM')).toBeInTheDocument();
+    expect(screen.queryByText('R-088')).not.toBeInTheDocument();
     expect(screen.getByText(/Likely AI-written/)).toBeInTheDocument();
+    expect(screen.getAllByText('Good good yes yes.').length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByTestId('pq-row-p-bot'));
     const remove = await screen.findByTestId('pq-decision-remove-p-bot');
@@ -180,21 +183,30 @@ describe('ParticipantQualityScreen (M5 / TEN-306 C95)', () => {
     const freshRows = [
       {
         person_id: 'bot',
+        respondent_id: 'C-203',
         label: 'Bot Pattern',
         source_kind: 'chatbot',
         source_label: 'Chatbot',
         flags: ['low_effort', 'bot'],
         reasons: ['One-word or low-effort answers', 'Likely bot or copy-pasted answers'],
         decision: 'review',
+        evidence: [{ question: 'What stood out?', text: 'Good good good yes yes.' }],
       },
       {
         person_id: 'paste',
+        respondent_id: 'C-204',
         label: 'Paste LLM',
         source_kind: 'chatbot',
         source_label: 'Chatbot',
         flags: ['ai_written', 'bot'],
         reasons: ['Likely AI-written answer', 'Likely bot or copy-pasted answers'],
         decision: 'review',
+        evidence: [
+          {
+            question: 'What stood out?',
+            text: "In today's rapidly evolving consumer landscape, it is imperative.",
+          },
+        ],
       },
     ];
     flowJson.mockImplementation(async (path: string, init?: { method?: string }) => {
@@ -224,6 +236,16 @@ describe('ParticipantQualityScreen (M5 / TEN-306 C95)', () => {
       expect(screen.getByText('Paste LLM')).toBeInTheDocument();
       expect(screen.getByText(/Likely AI-written/)).toBeInTheDocument();
     });
+    // Labels over respondent codes; evidence quotes the answer (QA 13 Dec).
+    expect(screen.getAllByText('Bot Pattern').length).toBeGreaterThan(0);
+    expect(screen.queryByText('C-203')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('pq-row-bot'));
+    await waitFor(() => {
+      expect(screen.getAllByText('Good good good yes yes.').length).toBeGreaterThan(0);
+    });
+    expect(
+      screen.queryByText(/Open the transcript or chatbot answers to inspect/)
+    ).not.toBeInTheDocument();
     const reviewLabel = screen
       .getAllByText('To review')
       .find(node => node.classList.contains('pq-stat-label'));
