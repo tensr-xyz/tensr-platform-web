@@ -1,7 +1,12 @@
 'use client';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/utils';
 
 import './interviews-transcribe.css';
+
+/** Beat atom Button `inline-flex` / `whitespace-nowrap` so dual columns stay on one row (C29). */
+const SIDE_BY_SIDE_ROW =
+  'interviews-side-by-side-row grid h-auto min-h-0 items-start justify-items-stretch whitespace-normal text-left';
 
 export type TranscriptViewMode = 'original' | 'side_by_side' | 'english';
 
@@ -236,7 +241,7 @@ export function SideBySidePassages({
             <Button
               key={row.passage_id}
               type="button"
-              className="interviews-side-by-side-row"
+              className={cn(SIDE_BY_SIDE_ROW, 'interviews-side-by-side-row-single')}
               data-active={row.passage_id === activeId}
               data-testid={`transcript-row-${row.passage_id}`}
               onClick={() => onSelect(row.passage_id)}
@@ -274,7 +279,7 @@ export function SideBySidePassages({
           <Button
             key={row.passage_id}
             type="button"
-            className="interviews-side-by-side-row"
+            className={SIDE_BY_SIDE_ROW}
             data-active={row.passage_id === activeId}
             data-testid={`transcript-row-${row.passage_id}`}
             onClick={() => onSelect(row.passage_id)}

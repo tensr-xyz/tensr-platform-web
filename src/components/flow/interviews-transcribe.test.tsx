@@ -237,9 +237,15 @@ describe('TEN-302 C29 side-by-side contract (QA 13 Dec)', () => {
       </div>
     );
     const root = screen.getByTestId('interviews-side-by-side');
-    // jsdom does not apply stylesheet display:grid; assert the lane structure.
+    // jsdom does not apply stylesheet display:grid; assert Tailwind overrides
+    // beat atom Button inline-flex / whitespace-nowrap (QA 13 Dec French).
     const row = screen.getByTestId('transcript-row-p1');
     expect(row.className).toContain('interviews-side-by-side-row');
+    expect(row.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(['grid', 'whitespace-normal'])
+    );
+    expect(row.className.split(/\s+/)).not.toContain('inline-flex');
+    expect(row.className.split(/\s+/)).not.toContain('whitespace-nowrap');
     expect(row.children).toHaveLength(4);
     // Same row: time, original col, gap, english col — not stacked.
     expect(row.querySelectorAll('.interviews-sbs-col')).toHaveLength(2);

@@ -596,21 +596,60 @@ describe('InterviewsScreen transcript passages (TEN-302 C29)', () => {
         speaker: 'Host',
         start: '0:01',
         text: 'Opening question here',
-        text_en: 'Opening question here',
+        text_en: 'Opening in English here',
+        section_index: 1,
+        section_title: 'Warm up',
       },
       {
         passage_id: 't2',
         speaker: 'Guest',
         start: '0:02',
         text: 'Answer about concept check',
-        text_en: 'Answer about concept check',
+        text_en: 'Answer about the concept in English',
+        section_index: 3,
+        section_title: 'Concept check',
       },
       {
         passage_id: 't3',
         speaker: 'Host',
         start: '0:03',
         text: 'Follow-up stays visible',
-        text_en: 'Follow-up stays visible',
+        text_en: 'Follow-up stays visible in English',
+      },
+      {
+        passage_id: 't4',
+        speaker: 'Guest',
+        start: '0:04',
+        text: 'Encore une reponse',
+        text_en: 'One more reply stays on screen',
+      },
+      {
+        passage_id: 't5',
+        speaker: 'Host',
+        start: '0:05',
+        text: 'Derniere question',
+        text_en: 'Last question stays on screen',
+      },
+      {
+        passage_id: 't6',
+        speaker: 'Guest',
+        start: '0:06',
+        text: 'Cloture',
+        text_en: 'Closing line stays on screen',
+      },
+      {
+        passage_id: 't7',
+        speaker: 'Host',
+        start: '0:07',
+        text: 'Merci',
+        text_en: 'Thanks stays on screen',
+      },
+      {
+        passage_id: 't8',
+        speaker: 'Guest',
+        start: '0:08',
+        text: 'Au revoir',
+        text_en: 'Goodbye stays on screen',
       },
     ];
     flowJson.mockImplementation(async (path: string) => {
@@ -630,12 +669,12 @@ describe('InterviewsScreen transcript passages (TEN-302 C29)', () => {
               id: 'iv-fr',
               filename: 'session_fr.docx',
               language: 'fr',
-              passage_count: 3,
-              passages_index: [
-                { passage_id: 't1', speaker: 'Host', start: '0:01' },
-                { passage_id: 't2', speaker: 'Guest', start: '0:02' },
-                { passage_id: 't3', speaker: 'Host', start: '0:03' },
-              ],
+              passage_count: 8,
+              passages_index: bulkPassages.map(row => ({
+                passage_id: row.passage_id,
+                speaker: row.speaker,
+                start: row.start,
+              })),
               speakers: [
                 { id: 'v1', name: 'Host', role: 'interviewer' },
                 { id: 'v2', name: 'Guest', role: 'participant' },
@@ -652,10 +691,20 @@ describe('InterviewsScreen transcript passages (TEN-302 C29)', () => {
 
     render(<InterviewsScreen projectId="proj-c29" />);
     expect(await screen.findByTestId('interviews-side-by-side')).toBeTruthy();
+    // QA 13 Dec 17:32: all turns render as rows (not summary-only).
+    expect(screen.getAllByTestId(/transcript-row-/)).toHaveLength(8);
     expect(screen.getAllByText('Opening question here').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Answer about concept check').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Follow-up stays visible').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Goodbye stays on screen').length).toBeGreaterThan(0);
     expect(screen.queryByText('Passage text is not stored on this index.')).toBeNull();
+    expect(screen.getAllByTestId('passage-guide-section').length).toBeGreaterThan(0);
+    expect(screen.getByText('3 · Concept check')).toBeInTheDocument();
+    const row = screen.getByTestId('transcript-row-t1');
+    expect(row.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(['grid', 'whitespace-normal'])
+    );
+    expect(row.className.split(/\s+/)).not.toContain('inline-flex');
   });
 
   it('English interview does not offer Side by side / machine translated (QA 13 Dec)', async () => {

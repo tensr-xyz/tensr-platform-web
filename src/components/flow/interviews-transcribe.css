@@ -82,7 +82,7 @@
 }
 
 .interviews-side-by-side-head,
-.interviews-side-by-side-row {
+.interviews-side-by-side .interviews-side-by-side-row {
   display: grid;
   grid-template-columns: 64px minmax(0, 1fr) 24px minmax(0, 1fr);
   align-items: start;
@@ -94,7 +94,8 @@
   border-top: 1px solid var(--color-line, #e7e6e1);
 }
 
-.interviews-side-by-side-single .interviews-side-by-side-row {
+.interviews-side-by-side-single .interviews-side-by-side-row,
+.interviews-side-by-side-single .interviews-side-by-side-row-single {
   grid-template-columns: 64px minmax(0, 1fr);
 }
 
@@ -106,13 +107,19 @@
   font: 12px/16px var(--font-sans, system-ui, sans-serif);
 }
 
-/* Override atom Button justify-center so left/right columns stay lane-aligned. */
-.interviews-side-by-side-row {
+/*
+ * Higher specificity than atom Button utilities (inline-flex / whitespace-nowrap)
+ * so dual rows stay lane-aligned and text wraps (QA 13 Dec C29 French Side by side).
+ */
+.interviews-side-by-side .interviews-side-by-side-row {
+  display: grid;
   justify-content: start;
   justify-items: stretch;
+  align-items: start;
   text-align: left;
   white-space: normal;
   height: auto;
+  min-height: 0;
   border-radius: 0;
   background: transparent;
   border: 0;
