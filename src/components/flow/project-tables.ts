@@ -76,17 +76,22 @@ export function reportTableCountLabel(input: {
   return liveOfTotalLabel(known, input.total);
 }
 
-export function projectTableRows(rows: RawRow[] | undefined, fallbackDataset = ''): ProjectTable[] {
-  const seen = new Set<string>();
-  const out: ProjectTable[] = [];
+export function projectTableRows(
+  rows: RawRow[] | undefined,
+  fallbackDataset = '',
+  /** Open / in-use file: prefer its copy over a newer prepare (e.g. interview codes). */
+  preferDatasetId = ''
+): ProjectTable[] {
+  const prefer = String(preferDatasetId || '').trim();
+  const byId = new Map<string, ProjectTable>();
+  const order: string[] = [];
   for (const row of rows || []) {
     const id = String(row.spec_id || row.id || '');
     const datasetId = String(row.dataset_id || fallbackDataset);
     // A table is one run id. The list, its keys and opening a table all go by that id,
     // so a repeat of the id (whatever file it names) is the same table.
-    if (!id || seen.has(id)) continue;
-    seen.add(id);
-    out.push({
+    if (!id) continue;
+    const next: ProjectTable = {
       id,
       label: row.label || row.name || id,
       datasetId,
@@ -96,9 +101,26 @@ export function projectTableRows(rows: RawRow[] | undefined, fallbackDataset = '
       detail: row.detail || '',
       parked: Boolean(row.parked),
       hidden: Boolean(row.hidden),
-    });
+    };
+    const held = byId.get(id);
+    if (!held) {
+      order.push(id);
+      byId.set(id, next);
+      continue;
+    }
+    // Newest-first lists keep the first row unless the in-use file's copy arrives later.
+    // Without this, a prepared (not activated) coding version steals the rail and File
+    // picker adopts it on open (TEN-303 C8 QA 13 Dec 06:15).
+    if (prefer && datasetId === prefer && held.datasetId !== prefer) {
+      byId.set(id, {
+        ...next,
+        filename: next.filename || held.filename,
+        number: next.number || held.number,
+        detail: next.detail || held.detail,
+      });
+    }
   }
-  return out;
+  return order.map(id => byId.get(id) as ProjectTable);
 }
 
 /**
@@ -151,10 +173,12 @@ export async function loadProjectTables(
       ).catch(() => null)
     : null;
   const filePage = await filePagePromise;
+  const openId = String(datasetId || '').trim();
   return numberTables(
     mergeTableLists(
-      projectTableRows(projectPage?.specs),
-      projectTableRows(filePage?.specs, datasetId)
+      projectTableRows(projectPage?.specs, '', openId),
+      projectTableRows(filePage?.specs, datasetId, openId),
+      openId
     )
   );
 }
@@ -184,9 +208,15 @@ export function projectTablesPath(projectId: string, fileIds: string[] = []): st
 /**
  * Project tables first (newest first); the open file's tables the project list missed go on top.
  * A table is listed once per run id: when both lists have it, the project's row stays and takes
- * any file name, file or T number only the file's row carried.
+ * any file name, file or T number only the file's row carried — unless the open file owns a
+ * copy, which wins so Tables stays on the in-use version (TEN-303 C8).
  */
-export function mergeTableLists(project: ProjectTable[], file: ProjectTable[]): ProjectTable[] {
+export function mergeTableLists(
+  project: ProjectTable[],
+  file: ProjectTable[],
+  preferDatasetId = ''
+): ProjectTable[] {
+  const prefer = String(preferDatasetId || '').trim();
   const fileById = new Map<string, ProjectTable>();
   for (const table of file) if (!fileById.has(table.id)) fileById.set(table.id, table);
   const known = new Set<string>();
@@ -195,16 +225,17 @@ export function mergeTableLists(project: ProjectTable[], file: ProjectTable[]): 
     if (known.has(table.id)) continue;
     known.add(table.id);
     const own = fileById.get(table.id);
-    kept.push(
-      own
-        ? {
-            ...table,
-            datasetId: table.datasetId || own.datasetId,
-            filename: table.filename || own.filename,
-            number: table.number || own.number,
-          }
-        : table
-    );
+    if (!own) {
+      kept.push(table);
+      continue;
+    }
+    const useOwnFile = Boolean(prefer && own.datasetId === prefer && table.datasetId !== prefer);
+    kept.push({
+      ...table,
+      datasetId: useOwnFile ? own.datasetId : table.datasetId || own.datasetId,
+      filename: useOwnFile ? own.filename || table.filename : table.filename || own.filename,
+      number: table.number || own.number,
+    });
   }
   const added: ProjectTable[] = [];
   for (const [id, table] of fileById) if (!known.has(id)) added.push(table);

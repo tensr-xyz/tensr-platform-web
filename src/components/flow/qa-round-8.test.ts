@@ -241,4 +241,60 @@ describe('a saved table is listed once per run id', () => {
     ]);
     expect(listed.map(table => table.id)).toEqual(['same', 'other']);
   });
+
+  it.each([
+    {
+      name: 'raked in use beats newer interview-code prepare',
+      rows: [
+        { spec_id: 't1', dataset_id: 'ds-interview-codes', label: 'NPS' },
+        { spec_id: 't1', dataset_id: 'ds-raked', label: 'NPS' },
+        { spec_id: 't2', dataset_id: 'ds-interview-codes', label: 'Region' },
+        { spec_id: 't2', dataset_id: 'ds-raked', label: 'Region' },
+      ],
+      prefer: 'ds-raked',
+      expected: [
+        { id: 't1', datasetId: 'ds-raked' },
+        { id: 't2', datasetId: 'ds-raked' },
+      ],
+    },
+    {
+      name: 'weighted in use beats newer coded themes prepare',
+      rows: [
+        { spec_id: 'spec-a', dataset_id: 'ds-coded', label: 'Brand' },
+        { spec_id: 'spec-a', dataset_id: 'ds-weighted', label: 'Brand' },
+        { spec_id: 'spec-b', dataset_id: 'ds-coded', label: 'Age' },
+      ],
+      prefer: 'ds-weighted',
+      expected: [
+        { id: 'spec-a', datasetId: 'ds-weighted' },
+        { id: 'spec-b', datasetId: 'ds-coded' },
+      ],
+    },
+    {
+      name: 'without prefer keeps newest-first (first row)',
+      rows: [
+        { spec_id: 'x', dataset_id: 'ds-new', label: 'Spend' },
+        { spec_id: 'x', dataset_id: 'ds-old', label: 'Spend' },
+      ],
+      prefer: '',
+      expected: [{ id: 'x', datasetId: 'ds-new' }],
+    },
+  ])('prefers in-use file when attributing tables: $name', ({ rows, prefer, expected }) => {
+    const listed = projectTableRows(rows, '', prefer);
+    expect(listed.map(table => ({ id: table.id, datasetId: table.datasetId }))).toEqual(expected);
+  });
+
+  it.each([
+    ['ds-raked', 'ds-interview-codes', 'ds-raked'],
+    ['ds-in-use', 'ds-prepare', 'ds-in-use'],
+    ['wave-a', 'wave-b-prepare', 'wave-a'],
+  ])('merge keeps open file %s over project newest %s', (openId, newestId, expectedId) => {
+    const merged = mergeTableLists(
+      [row('t1', newestId, { filename: 'prepare.sav', number: 1 })],
+      [row('t1', openId, { filename: 'in-use.sav', number: 1 })],
+      openId
+    );
+    expect(merged).toHaveLength(1);
+    expect(merged[0].datasetId).toBe(expectedId);
+  });
 });
