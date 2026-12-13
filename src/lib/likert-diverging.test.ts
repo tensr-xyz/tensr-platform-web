@@ -1,4 +1,9 @@
-import { assignLikertSides, likertSideForLabel, signDivergingValues } from './likert-diverging';
+import {
+  assignLikertSides,
+  isDivergingNeutral,
+  likertSideForLabel,
+  signDivergingValues,
+} from './likert-diverging';
 
 describe('likertSideForLabel', () => {
   it.each([
@@ -64,5 +69,7 @@ describe('signDivergingValues', () => {
     const labels = ['Disagree', 'Neutral', 'Agree'];
     const sides = assignLikertSides(labels)!;
     expect(signDivergingValues(labels, [20, 10, 30], sides)).toEqual([-20, 10, 30]);
+    expect(isDivergingNeutral('Neutral', sides)).toBe(true);
+    expect(isDivergingNeutral('Agree', sides)).toBe(false);
   });
 });

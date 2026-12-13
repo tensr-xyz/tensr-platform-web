@@ -147,6 +147,7 @@ import {
   selectionFromCell,
   themeRead,
   type BannerCell,
+  type BannerChartSeries,
   type BannerColumn,
   type BannerRow,
   type SigLetter,
@@ -2685,6 +2686,16 @@ export function TablesBuilder({
   const [unmatchedQuestions, setUnmatchedQuestions] = useState<string[]>([]);
   const [opening, setOpening] = useState(false);
   const [view, setView] = useState<'table' | 'chart'>('table');
+  /** Pin the open table's series while Chart is showing so chat cannot swap the stub (TEN-170 C2). */
+  const [chartFreeze, setChartFreeze] = useState<{
+    series: BannerChartSeries[];
+    stub: string;
+    title: string;
+    significanceNote?: string;
+    runKey?: string;
+  } | null>(null);
+  const viewRef = useRef<'table' | 'chart'>('table');
+  viewRef.current = view;
   const [summaryBusy, setSummaryBusy] = useState(false);
   const loadingSaved = useRef(false);
   const weightFromTable = useRef(false);
@@ -3024,7 +3035,8 @@ export function TablesBuilder({
     }
     setBasePopulation(tableBasePopulationFromBook(body));
     const stubColumn = spec?.stubs?.[0]?.column;
-    if (stubColumn) setStub(String(stubColumn));
+    // Chart view keeps the stub that was open when Chart was pressed (TEN-170 C2).
+    if (stubColumn && viewRef.current !== 'chart') setStub(String(stubColumn));
     const storedNets = spec?.stubs?.[0]?.nets || [];
     setCustomNets(userNets(storedNets));
     setTop2(storedNets.some(net => /^top 2 box$/i.test(String(net.label || ''))));
@@ -3469,6 +3481,27 @@ export function TablesBuilder({
       .catch(err =>
         setError(err instanceof Error ? err.message : 'Could not save the banner book')
       );
+  }
+
+  /** Freeze the open table for Chart so a chat result cannot swap stub/series (TEN-170 C2). */
+  function toggleTablesChart() {
+    setView(current => {
+      if (current === 'chart') {
+        setChartFreeze(null);
+        return 'table';
+      }
+      const series = chartSeriesFromBook(book);
+      if (series.length) {
+        setChartFreeze({
+          series,
+          stub,
+          title: String(book?.title || labelFor(stub) || 'Chart'),
+          significanceNote: chartSignificanceNote(book),
+          runKey: book?.run_id ? String(book.run_id) : specId ? `table:${specId}` : undefined,
+        });
+      }
+      return 'chart';
+    });
   }
 
   function runBook() {
@@ -4334,11 +4367,7 @@ export function TablesBuilder({
                   >
                     {significanceToolbarLabel(significance)} ▾
                   </Button>
-                  <Button
-                    className="flow-btn"
-                    type="button"
-                    onClick={() => setView(current => (current === 'chart' ? 'table' : 'chart'))}
-                  >
+                  <Button className="flow-btn" type="button" onClick={toggleTablesChart}>
                     {view === 'chart' ? 'Table' : 'Chart'}
                   </Button>
                   <Button
@@ -4563,13 +4592,7 @@ export function TablesBuilder({
                           </Button>
                         ) : null}
                         {dirty ? <span className="flow-muted">Unsaved changes</span> : null}
-                        <Button
-                          className="flow-btn"
-                          type="button"
-                          onClick={() =>
-                            setView(current => (current === 'chart' ? 'table' : 'chart'))
-                          }
-                        >
+                        <Button className="flow-btn" type="button" onClick={toggleTablesChart}>
                           {view === 'chart' ? 'Table' : 'Chart'}
                         </Button>
                         <Button className="flow-btn" type="button" onClick={addToBook}>
@@ -4634,18 +4657,26 @@ export function TablesBuilder({
                             </Button>
                           </div>
                         ) : null}
-                        {view === 'chart' && chartSeriesFromBook(book).length ? (
+                        {view === 'chart' &&
+                        (chartFreeze?.series.length || chartSeriesFromBook(book).length) ? (
                           <TableBars
-                            series={chartSeriesFromBook(book)}
-                            title={title}
-                            axisLabel={labelFor(stub)}
-                            significanceNote={chartSignificanceNote(book)}
+                            series={
+                              chartFreeze?.series.length
+                                ? chartFreeze.series
+                                : chartSeriesFromBook(book)
+                            }
+                            title={chartFreeze?.title || title}
+                            axisLabel={labelFor(chartFreeze?.stub || stub)}
+                            significanceNote={
+                              chartFreeze?.significanceNote || chartSignificanceNote(book)
+                            }
                             settingsKey={
-                              book.run_id
+                              chartFreeze?.runKey ||
+                              (book.run_id
                                 ? String(book.run_id)
                                 : specId
                                   ? `table:${specId}`
-                                  : undefined
+                                  : undefined)
                             }
                             highlightAnswer={
                               typeof book.highlight_answer === 'string'

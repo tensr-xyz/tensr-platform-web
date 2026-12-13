@@ -91,6 +91,72 @@ function massOf(cell: BannerChartValue | undefined): number {
   return Math.max(0, Math.abs(cell.value));
 }
 
+/** First nesting span from a crossed leaf label ("North × Male × 18-34" → "North"). */
+function firstBannerLabel(name: string): string {
+  const sep = ' × ';
+  const idx = name.indexOf(sep);
+  return idx >= 0 ? name.slice(0, idx).trim() : name.trim();
+}
+
+/**
+ * Nested banners (Region × Gender × Age) explode into dozens of leaf columns.
+ * Specialist charts use the first banner span so axes, legends and beans stay readable
+ * (TEN-170 C3–C8 shared root cause).
+ */
+export function collapseNestedBannerSeries(series: BannerChartSeries[]): BannerChartSeries[] {
+  if (!series.length) return series;
+  const cols = columnNames(series);
+  const nested = cols.filter(name => name.includes(' × '));
+  if (nested.length < 2) return series;
+  // Only collapse when most columns are crossed leaves (sibling spans stay as-is).
+  if (nested.length < Math.ceil(cols.length * 0.5)) return series;
+
+  const groups = new Map<string, string[]>();
+  for (const col of cols) {
+    const key = firstBannerLabel(col) || col;
+    const list = groups.get(key) || [];
+    list.push(col);
+    groups.set(key, list);
+  }
+  if (groups.size >= cols.length) return series;
+  if (groups.size < 2) return series;
+
+  return series.map(row => ({
+    ...row,
+    values: [...groups.entries()].map(([label, members]) => {
+      let weightSum = 0;
+      let valueSum = 0;
+      let nSum = 0;
+      let seSum = 0;
+      let seN = 0;
+      for (const name of members) {
+        const cell = row.values.find(item => item.name === name);
+        if (!cell) continue;
+        const weight =
+          typeof cell.n === 'number' && Number.isFinite(cell.n) && cell.n > 0
+            ? cell.n
+            : typeof cell.columnBase === 'number' && cell.columnBase > 0
+              ? cell.columnBase
+              : 1;
+        weightSum += weight;
+        valueSum += (Number.isFinite(cell.value) ? cell.value : 0) * weight;
+        if (typeof cell.n === 'number' && Number.isFinite(cell.n)) nSum += cell.n;
+        if (typeof cell.sd === 'number' && Number.isFinite(cell.sd)) {
+          seSum += cell.sd * weight;
+          seN += weight;
+        }
+      }
+      const value = weightSum > 0 ? valueSum / weightSum : 0;
+      return {
+        name: label,
+        value,
+        ...(nSum > 0 ? { n: nSum } : {}),
+        ...(seN > 0 ? { sd: seSum / seN } : {}),
+      };
+    }),
+  }));
+}
+
 function periodLike(name: string): boolean {
   const s = name.trim().toLowerCase();
   return (
@@ -238,39 +304,112 @@ export function sankeyFromBannerSeries(
   };
 }
 
+/** Asked base for a Venn: prefer column base / largest n, else max set size. */
+function vennBase(series: BannerChartSeries[], sizes: number[]): number {
+  let best = 0;
+  for (const row of series) {
+    for (const cell of row.values) {
+      if (typeof cell.columnBase === 'number' && cell.columnBase > best) best = cell.columnBase;
+      if (typeof cell.n === 'number' && cell.n > best) best = cell.n;
+    }
+  }
+  // Independence regions need N ≥ each set size; prefer declared base when present.
+  return Math.max(best, ...sizes, 1);
+}
+
+/**
+ * Exclusive regions that preserve set sizes and sum to the base with Neither.
+ * Without respondent bitsets, use independence so |A∩B| = |A|·|B|/N (TEN-170 C2).
+ */
+function vennExclusiveRegions(
+  sizes: number[],
+  base: number
+): {
+  only_a: number;
+  both: number;
+  only_b: number;
+  neither: number;
+  only_c?: number;
+  only_ab?: number;
+  only_ac?: number;
+  only_bc?: number;
+  abc?: number;
+} {
+  const N = Math.max(base, ...sizes, 1);
+  if (sizes.length >= 3) {
+    const [A, B, C] = sizes;
+    const pA = A / N;
+    const pB = B / N;
+    const pC = C / N;
+    const abc = N * pA * pB * pC;
+    const only_ab = N * pA * pB * (1 - pC);
+    const only_ac = N * pA * (1 - pB) * pC;
+    const only_bc = N * (1 - pA) * pB * pC;
+    const only_a = N * pA * (1 - pB) * (1 - pC);
+    const only_b = N * (1 - pA) * pB * (1 - pC);
+    const only_c = N * (1 - pA) * (1 - pB) * pC;
+    const neither = N * (1 - pA) * (1 - pB) * (1 - pC);
+    return {
+      only_a,
+      only_b,
+      only_c,
+      only_ab,
+      only_ac,
+      only_bc,
+      abc,
+      both: only_ab + abc,
+      neither,
+    };
+  }
+  const [A, B] = sizes;
+  const both = (A * B) / N;
+  const only_a = Math.max(0, A - both);
+  const only_b = Math.max(0, B - both);
+  const neither = Math.max(0, N - only_a - both - only_b);
+  return { only_a, both, only_b, neither };
+}
+
+function vennCircleLayout(sizes: number[]): { cx: number; cy: number; r: number }[] {
+  const maxSize = Math.max(...sizes, 1);
+  const radii = sizes.map(size => (size > 0 ? Math.sqrt(size / maxSize) : 0.35));
+  if (sizes.length >= 3) {
+    const dist = 0.95;
+    return [
+      { cx: -dist * 0.55, cy: -dist * 0.35, r: radii[0]! },
+      { cx: dist * 0.55, cy: -dist * 0.35, r: radii[1]! },
+      { cx: 0, cy: dist * 0.55, r: radii[2]! },
+    ];
+  }
+  const [rA, rB] = radii;
+  const gap = Math.max(0.2, ((rA || 0.4) + (rB || 0.4)) * 0.65);
+  return [
+    { cx: -gap / 2, cy: 0, r: rA || 0.4 },
+    { cx: gap / 2, cy: 0, r: rB || 0.4 },
+  ];
+}
+
 export function vennFromBannerSeries(
   series: BannerChartSeries[],
   opts?: { title?: string; significanceNote?: string }
 ): AnalysisReportChart | null {
   if (series.length < 2) return null;
   const col = columnNames(series)[0] || series[0]!.values[0]?.name || '';
-  const a = series[0]!;
-  const b = series[1]!;
-  const aVal = massOf(cellAt(a, col));
-  const bVal = massOf(cellAt(b, col));
-  // Overlap from shared positive mass when a second column exists; else a modest share.
-  const cols = columnNames(series);
-  let both = 0;
-  if (cols.length >= 2) {
-    const shared = Math.min(massOf(cellAt(a, cols[1]!)), massOf(cellAt(b, cols[1]!)));
-    both = Math.min(aVal, bVal, shared);
-  } else {
-    both = Math.min(aVal, bVal) * 0.25;
-  }
-  const onlyA = Math.max(0, aVal - both);
-  const onlyB = Math.max(0, bVal - both);
-  const maxR = 1;
-  const rA = aVal > 0 ? maxR * Math.sqrt(aVal / Math.max(aVal, bVal)) : 0.4;
-  const rB = bVal > 0 ? maxR * Math.sqrt(bVal / Math.max(aVal, bVal)) : 0.4;
-  const gap = Math.max(0.15, (rA + rB) * (1 - both / Math.max(1, Math.min(aVal, bVal) || 1)));
+  // Multi-select stubs: each row is a set (up to 3). Never drop the third brand.
+  const sets = series.slice(0, 3);
+  const sizes = sets.map(row => massOf(cellAt(row, col)));
+  if (sizes.every(size => size <= 0)) return null;
+  const base = vennBase(sets, sizes);
+  const regions = vennExclusiveRegions(sizes, base);
+  const layout = vennCircleLayout(sizes);
   return {
     kind: 'venn',
     title: opts?.title || '',
-    sets: [
-      { label: a.label, value: aVal, cx: -gap / 2, cy: 0, r: rA },
-      { label: b.label, value: bVal, cx: gap / 2, cy: 0, r: rB },
-    ],
-    regions: { only_a: onlyA, both, only_b: onlyB, neither: 0 },
+    sets: sets.map((row, index) => ({
+      label: row.label,
+      value: sizes[index] || 0,
+      ...layout[index]!,
+    })),
+    regions,
     ...(opts?.significanceNote ? { significance_note: opts.significanceNote } : {}),
   };
 }
@@ -409,12 +548,23 @@ export function pyramidFromBannerSeries(
   opts?: { title?: string; significanceNote?: string }
 ): AnalysisReportChart | null {
   if (series.length < 2) return null;
-  const col = columnNames(series)[0] || series[0]!.values[0]?.name || '';
+  const cols = columnNames(series);
+  // Prefer the column with the most mass so an empty first leaf does not zero the funnel.
+  let col = cols[0] || series[0]!.values[0]?.name || '';
+  let bestMass = -1;
+  for (const name of cols) {
+    const mass = series.reduce((sum, row) => sum + massOf(cellAt(row, name)), 0);
+    if (mass > bestMass) {
+      bestMass = mass;
+      col = name;
+    }
+  }
   const bands = series.map(row => {
     const cell = cellAt(row, col);
+    const value = massOf(cell);
     return {
       label: row.label,
-      value: Math.abs(cell?.value ?? 0),
+      value,
       ...(typeof cell?.n === 'number' ? { n: cell.n } : {}),
     };
   });
@@ -524,6 +674,20 @@ export function barSkewsFromBannerSeries(
   };
 }
 
+function synthesizeBeanPoints(mean: number, sd: number | undefined, mass: number): number[] {
+  const spread =
+    typeof sd === 'number' && Number.isFinite(sd) && sd > 0
+      ? sd
+      : Math.max(0.5, Math.abs(mean) * 0.15);
+  const copies = Math.max(8, Math.min(32, Math.round(Math.max(1, mass) / 5) + 8));
+  const points: number[] = [];
+  for (let i = 0; i < copies; i += 1) {
+    const t = copies <= 1 ? 0 : (i / (copies - 1)) * 2 - 1;
+    points.push(mean + t * spread * 1.5);
+  }
+  return points;
+}
+
 export function beanFromBannerSeries(
   series: BannerChartSeries[],
   opts?: { title?: string; significanceNote?: string; axisLabel?: string }
@@ -531,7 +695,34 @@ export function beanFromBannerSeries(
   if (!series.length) return null;
   const cols = columnNames(series);
   if (!cols.length) return null;
+  const meansOnly =
+    seriesIsMeansMetric(series) ||
+    (series.length === 1 &&
+      (series[0]?.valueKind === 'mean' ||
+        series[0]!.values.some(cell => typeof cell.sd === 'number' && Number.isFinite(cell.sd))));
+
   const groups = cols.map(name => {
+    if (meansOnly) {
+      // One mean (±sd) per banner group → synthesise a small density so the bean is not a dash.
+      const cell = cellAt(series[0]!, name);
+      const mean = Number(cell?.value) || 0;
+      const points = synthesizeBeanPoints(
+        mean,
+        typeof cell?.sd === 'number' ? cell.sd : undefined,
+        // Prefer column base / a modest mass — never the mean itself via massOf's |value| fallback alone.
+        typeof cell?.n === 'number' && cell.n > 0 ? cell.n : 20
+      );
+      const masses = points.map(x => ({ x, mass: 1 }));
+      const curve = densityFromMass(masses);
+      const maxW = Math.max(...curve.map(p => p.y), 1);
+      const sorted = [...points].sort((a, b) => a - b);
+      return {
+        label: name,
+        points,
+        density: curve.map(p => ({ y: p.x, width: p.y / maxW })),
+        median: sorted[Math.floor(sorted.length / 2)] ?? mean,
+      };
+    }
     const masses = series.map((row, index) => ({
       x: parseScaleValue(row.label, index),
       mass: massOf(cellAt(row, name)),
@@ -565,10 +756,51 @@ export function beanFromBannerSeries(
 
 export function histogram2dFromBannerSeries(
   series: BannerChartSeries[],
-  opts?: { title?: string; significanceNote?: string }
+  opts?: { title?: string; significanceNote?: string; axisLabel?: string }
 ): AnalysisReportChart | null {
-  if (series.length < 2) return null;
   const cols = columnNames(series);
+  if (!cols.length) return null;
+
+  // Means / single-metric row: treat banner groups as the Y bins and synthesise an X from mean±sd.
+  if (series.length < 2) {
+    const row = series[0]!;
+    const isMeans =
+      seriesIsMeansMetric(series) ||
+      row?.valueKind === 'mean' ||
+      row.values.some(cell => typeof cell.sd === 'number' && Number.isFinite(cell.sd));
+    if (!isMeans) return null;
+    // Relative bins around each group's mean (held-out NPS / spend means tables).
+    const xEdges = [0, 1, 2, 3];
+    const yEdges = cols.map((_, i) => i);
+    const yPad = [...yEdges, yEdges.length];
+    const counts = [0, 1, 2].map(xi =>
+      cols.map(name => {
+        const cell = cellAt(row, name);
+        const mean = Number(cell?.value) || 0;
+        const sd =
+          typeof cell?.sd === 'number' && Number.isFinite(cell.sd) && cell.sd > 0
+            ? cell.sd
+            : Math.max(0.5, Math.abs(mean) * 0.15 || 0.5);
+        const weight = typeof cell?.n === 'number' && cell.n > 0 ? cell.n : Math.abs(mean) || 1;
+        // Bin 0 = below mean, 1 = near mean, 2 = above mean.
+        const centres = [mean - sd, mean, mean + sd];
+        const centre = centres[xi] ?? mean;
+        const dist = Math.abs(centre - mean) / (sd || 1);
+        return weight * Math.exp(-dist * dist);
+      })
+    );
+    return {
+      kind: 'histogram_2d',
+      title: opts?.title || '',
+      x_label: opts?.axisLabel?.trim() || 'Value',
+      y_label: '',
+      x_edges: xEdges,
+      y_edges: yPad,
+      counts,
+      ...(opts?.significanceNote ? { significance_note: opts.significanceNote } : {}),
+    };
+  }
+
   if (cols.length < 2) return null;
   const xEdges = series.map((row, i) => parseScaleValue(row.label, i));
   const yEdges = cols.map((_, i) => i);
@@ -650,22 +882,24 @@ export function specialistChartFromBannerSeries(
   kind: BannerSpecialistKind,
   opts?: { title?: string; significanceNote?: string; axisLabel?: string }
 ): AnalysisReportChart | null {
-  if (kind === 'sankey') return sankeyFromBannerSeries(series, opts);
-  if (kind === 'venn') return vennFromBannerSeries(series, opts);
-  if (kind === 'palm') return palmFromBannerSeries(series, opts);
-  if (kind === 'parallel') return parallelFromBannerSeries(series, opts);
-  if (kind === 'stream') return streamFromBannerSeries(series, opts);
-  if (kind === 'sparkline') return sparklineFromBannerSeries(series, opts);
-  if (kind === 'bump') return bumpFromBannerSeries(series, opts);
-  if (kind === 'time_window') return timeWindowFromBannerSeries(series, opts);
-  if (kind === 'pyramid') return pyramidFromBannerSeries(series, opts);
-  if (kind === 'mekko') return mekkoFromBannerSeries(series, opts);
-  if (kind === 'bean') return beanFromBannerSeries(series, opts);
-  if (kind === 'histogram_2d') return histogram2dFromBannerSeries(series, opts);
-  if (kind === 'categorised_histogram') return categorisedHistogramFromBannerSeries(series, opts);
-  if (kind === 'labelled_scatter') return labelledScatterFromBannerSeries(series, opts);
-  if (kind === 'bar_crosstab') return barCrosstabFromBannerSeries(series, opts);
-  if (kind === 'bar_race') return barRaceFromBannerSeries(series, opts);
-  if (kind === 'bar_skews') return barSkewsFromBannerSeries(series, opts);
+  // Shared fix for C3–C8: never plot Region × Gender × Age as 30 leaf columns.
+  const grid = kind === 'venn' ? series : collapseNestedBannerSeries(series);
+  if (kind === 'sankey') return sankeyFromBannerSeries(grid, opts);
+  if (kind === 'venn') return vennFromBannerSeries(grid, opts);
+  if (kind === 'palm') return palmFromBannerSeries(grid, opts);
+  if (kind === 'parallel') return parallelFromBannerSeries(grid, opts);
+  if (kind === 'stream') return streamFromBannerSeries(grid, opts);
+  if (kind === 'sparkline') return sparklineFromBannerSeries(grid, opts);
+  if (kind === 'bump') return bumpFromBannerSeries(grid, opts);
+  if (kind === 'time_window') return timeWindowFromBannerSeries(grid, opts);
+  if (kind === 'pyramid') return pyramidFromBannerSeries(grid, opts);
+  if (kind === 'mekko') return mekkoFromBannerSeries(grid, opts);
+  if (kind === 'bean') return beanFromBannerSeries(grid, opts);
+  if (kind === 'histogram_2d') return histogram2dFromBannerSeries(grid, opts);
+  if (kind === 'categorised_histogram') return categorisedHistogramFromBannerSeries(grid, opts);
+  if (kind === 'labelled_scatter') return labelledScatterFromBannerSeries(grid, opts);
+  if (kind === 'bar_crosstab') return barCrosstabFromBannerSeries(grid, opts);
+  if (kind === 'bar_race') return barRaceFromBannerSeries(grid, opts);
+  if (kind === 'bar_skews') return barSkewsFromBannerSeries(grid, opts);
   return null;
 }

@@ -107,6 +107,11 @@ export type AnalysisReportCategorySeries = {
   y_axis?: 'primary' | 'secondary';
   /** Per-category fill override (conditional colour). Falls back to the series palette. */
   point_fills?: string[];
+  /**
+   * Diverging Likert neutral: draw half the absolute value left of 0 and half
+   * right so the row still sums to 100 (TEN-170 C5).
+   */
+  diverging_split?: boolean;
 };
 
 export type AnalysisReportChart =
@@ -443,9 +448,19 @@ export type AnalysisReportChart =
   | ({
       kind: 'venn';
       title: string;
-      /** Two sets. Circle geometry is in a unit space where the larger circle has radius 1. */
+      /** Two or three sets. Circle geometry is in a unit space where the larger circle has radius 1. */
       sets: { label: string; value: number; cx: number; cy: number; r: number }[];
-      regions: { only_a: number; both: number; only_b: number; neither: number };
+      regions: {
+        only_a: number;
+        both: number;
+        only_b: number;
+        neither: number;
+        only_c?: number;
+        only_ab?: number;
+        only_ac?: number;
+        only_bc?: number;
+        abc?: number;
+      };
     } & ChartAxisHints)
   | ({
       /** One palm per case: stem = mean of attributes, fronds = each attribute. */
