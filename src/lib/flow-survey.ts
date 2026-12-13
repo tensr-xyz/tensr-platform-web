@@ -15,6 +15,11 @@ import {
 } from './chart-banner-means';
 import { pictographChartFromBannerSeries } from './chart-banner-pictograph';
 import { specialChartFromBannerSeries } from './chart-banner-special';
+import {
+  BANNER_SPECIALIST_KINDS,
+  specialistChartFromBannerSeries,
+  type BannerSpecialistKind,
+} from './chart-banner-specialists';
 import { tileChartFromBannerSeries } from './chart-banner-tiles';
 import { CHART_HIGHLIGHT_ACCENT, CHART_HIGHLIGHT_MUTED } from './chart-theme';
 import { cleanPersonLabel } from './flow-columns';
@@ -798,7 +803,8 @@ export type BannerChartKind =
   | 'map'
   | 'pictograph'
   | 'dot'
-  | 'snake';
+  | 'snake'
+  | BannerSpecialistKind;
 
 export const BANNER_CHART_KINDS: { value: BannerChartKind; label: string }[] = [
   { value: 'bar', label: 'Bar' },
@@ -829,6 +835,24 @@ export const BANNER_CHART_KINDS: { value: BannerChartKind; label: string }[] = [
   { value: 'number_tile', label: 'Number tile' },
   { value: 'gauge', label: 'Gauge' },
   { value: 'map', label: 'Map' },
+  // TEN-170 specialists — same Tables → Chart picker QA checks.
+  { value: 'sankey', label: 'Sankey' },
+  { value: 'venn', label: 'Venn' },
+  { value: 'palm', label: 'Palm' },
+  { value: 'parallel', label: 'Parallel Coordinates' },
+  { value: 'stream', label: 'Stream' },
+  { value: 'sparkline', label: 'Sparklines' },
+  { value: 'bump', label: 'Bump' },
+  { value: 'time_window', label: 'Time Window' },
+  { value: 'pyramid', label: 'Pyramid' },
+  { value: 'mekko', label: 'Mekko' },
+  { value: 'bean', label: 'Bean' },
+  { value: 'histogram_2d', label: '2D Histogram' },
+  { value: 'categorised_histogram', label: 'Categorised Histogram' },
+  { value: 'labelled_scatter', label: 'Labelled Scatter' },
+  { value: 'bar_crosstab', label: 'Bar Crosstab' },
+  { value: 'bar_race', label: 'Bar Race' },
+  { value: 'bar_skews', label: 'Bar with Skews' },
 ];
 
 /** Chart styling that applies to any kind (Displayr Chart tab: labels, legend, sort). */
@@ -1247,6 +1271,14 @@ export function chartFromBannerSeries(
       title,
       significanceNote: significance_note,
       focusLabel: opts?.focusLabel,
+    });
+  }
+
+  if (BANNER_SPECIALIST_KINDS.has(kind as BannerSpecialistKind)) {
+    return specialistChartFromBannerSeries(series, kind as BannerSpecialistKind, {
+      title,
+      significanceNote: significance_note,
+      axisLabel: opts?.axisLabel,
     });
   }
 

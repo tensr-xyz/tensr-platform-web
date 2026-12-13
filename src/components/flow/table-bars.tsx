@@ -39,6 +39,11 @@ import {
   shareKindsBlockedReason,
 } from '@/lib/chart-banner-special';
 import {
+  BANNER_SPECIALIST_KINDS,
+  specialistKindsBlockedReason,
+  type BannerSpecialistKind,
+} from '@/lib/chart-banner-specialists';
+import {
   CHART_LABEL_DECIMALS,
   CHART_LABEL_POSITIONS,
   type ChartDataLabelDecimals,
@@ -101,6 +106,24 @@ const KIND_PATH: Record<BannerChartKind, string> = {
   gauge: 'M2 11a5 5 0 0 1 10 0M7 11V6',
   // Stylised land outline for geographic map.
   map: 'M4 3l3 1 2 3-1 3-3 1-2-2-1-3 2-3zm7 2l2 1 1 3-2 4-2 1-1-3 0-4 2-2zM3 11l2 1v2H3z',
+  // TEN-170 specialists (Tables → Chart picker).
+  sankey: 'M2 3h3l3 4 3-4h3M2 11h3l3-4 3 4h3',
+  venn: 'M5 7a2.5 2.5 0 1 1 0.01 0M9 7a2.5 2.5 0 1 1 0.01 0',
+  palm: 'M7 12V6M4 4l3 2 3-2M3 8l4 1 4-1',
+  parallel: 'M3 3v8M7 3v8M11 3v8M3 5h8M3 9h8',
+  stream: 'M2 7c2-3 3 3 5 0s3 3 5 0',
+  sparkline: 'M2 10l2-4 2 2 2-5 2 3 2-2',
+  bump: 'M2 10l3-6 3 4 3-5 3 3',
+  time_window: 'M2 3h10v8H2zM5 3v8M9 3v8',
+  pyramid: 'M7 2l5 10H2z',
+  mekko: 'M2 3h4v8H2zM7 5h3v6H7zM11 7h2v4h-2z',
+  bean: 'M5 3c2 0 3 2 3 4s-1 4-3 4-3-2-3-4 1-4 3-4zm4 0c2 0 3 2 3 4s-1 4-3 4',
+  histogram_2d: 'M2 2h4v4H2zM7 2h5v3H7zM2 7h3v5H2zM6 8h6v4H6z',
+  categorised_histogram: 'M2 11V6h2v5H2zm4 0V4h2v7H6zm4 0V7h2v4h-2z',
+  labelled_scatter: 'M3 10l3-5 2 2 3-4M4 10a1 1 0 1 1 0.01 0M10 4a1 1 0 1 1 0.01 0',
+  bar_crosstab: 'M2 11V7h2v4H2zm3 0V4h2v7H5zm5 0V6h2v5H10zm0-7h2v2h-2z',
+  bar_race: 'M2 4h6M2 7h9M2 10h4M10 4v6',
+  bar_skews: 'M3 11V5l2 1 2-2v7H3zm6 0V3l2 2 2-1v7H9z',
 };
 
 const FILL_KINDS = new Set<BannerChartKind>([
@@ -117,6 +140,10 @@ const FILL_KINDS = new Set<BannerChartKind>([
   'number_tile',
   'gauge',
   'map',
+  'mekko',
+  'pyramid',
+  'bean',
+  'histogram_2d',
 ]);
 
 type PaletteMode = 'default' | 'colourblind' | 'custom';
@@ -224,6 +251,14 @@ export function TableBars({
   useEffect(() => {
     if (distributionBlocked && DISTRIBUTION_KINDS.has(kind)) setKind('bar');
   }, [distributionBlocked, kind]);
+  useEffect(() => {
+    if (
+      BANNER_SPECIALIST_KINDS.has(kind as BannerSpecialistKind) &&
+      specialistKindsBlockedReason(series, kind as BannerSpecialistKind)
+    ) {
+      setKind('bar');
+    }
+  }, [series, kind]);
   useEffect(() => {
     if (!settingsKey) {
       setHydrated(true);
@@ -415,7 +450,14 @@ export function TableBars({
             const distributionOff = Boolean(
               distributionBlocked && DISTRIBUTION_KINDS.has(option.value)
             );
-            const blocked = pieOff || shareOff || mapOff || densityOff || distributionOff;
+            const specialistReason = BANNER_SPECIALIST_KINDS.has(
+              option.value as BannerSpecialistKind
+            )
+              ? specialistKindsBlockedReason(series, option.value as BannerSpecialistKind)
+              : null;
+            const specialistOff = Boolean(specialistReason);
+            const blocked =
+              pieOff || shareOff || mapOff || densityOff || distributionOff || specialistOff;
             const blockedReason = pieOff
               ? pieBlocked
               : shareOff
@@ -426,7 +468,7 @@ export function TableBars({
                     ? densityBlocked
                     : distributionOff
                       ? distributionBlocked
-                      : null;
+                      : specialistReason;
             return (
               <Button
                 key={option.value}
