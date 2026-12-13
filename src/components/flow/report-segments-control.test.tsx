@@ -60,7 +60,48 @@ function renderWithClient(ui: ReactElement) {
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
-function documentWithPinAndLive() {
+function documentWithPinAndLive(options?: { midSentence?: boolean; tableSpecId?: string }) {
+  const mid = Boolean(options?.midSentence);
+  const specId = String(options?.tableSpecId || '').trim();
+  const live = mid
+    ? {
+        id: 'live',
+        kind: 'text',
+        text: 'Top 55.0% two box is among',
+        binding: null,
+        runs: [
+          { text: 'Top ', bold: false, italic: false, underline: false },
+          {
+            text: '55.0%',
+            bold: true,
+            italic: false,
+            underline: false,
+            color: '#1E6B58',
+            binding: {
+              kind: 'cell',
+              row_key: 'Brand',
+              col_key: 'Total',
+              ...(specId
+                ? { table_spec_id: specId }
+                : { run_id: 'run-pin', source_object_id: 'tbl' }),
+            },
+          },
+          { text: ' two box is among', bold: false, italic: false, underline: false },
+        ],
+        frame: { x: 0.08, y: 0.12, w: 0.7, h: 0.1 },
+      }
+    : {
+        id: 'live',
+        kind: 'text',
+        text: 'Top 55.0%',
+        binding: {
+          kind: 'cell',
+          row_key: 'Brand',
+          col_key: 'Total',
+          ...(specId ? { table_spec_id: specId } : { run_id: 'run-pin', source_object_id: 'tbl' }),
+        },
+        frame: { x: 0.08, y: 0.12, w: 0.5, h: 0.08 },
+      };
   return {
     ok: true,
     has_document: true,
@@ -71,23 +112,11 @@ function documentWithPinAndLive() {
           title: 'Reach overview',
           layout_id: 'title_and_content',
           objects: [
-            {
-              id: 'live',
-              kind: 'text',
-              text: 'Top 55.0%',
-              binding: {
-                kind: 'cell',
-                row_key: 'Brand',
-                col_key: 'Total',
-                run_id: 'run-pin',
-                source_object_id: 'tbl',
-              },
-              frame: { x: 0.08, y: 0.12, w: 0.5, h: 0.08 },
-            },
+            live,
             {
               id: 'tbl',
               kind: 'table',
-              run_id: 'run-pin',
+              ...(specId ? { table_spec_id: specId } : { run_id: 'run-pin' }),
               frame: { x: 0.08, y: 0.24, w: 0.84, h: 0.5 },
               table_style: { preset: 'default' },
               table_rules: [],
@@ -142,7 +171,13 @@ const SEGMENT_CASES = [
 ] as const;
 
 beforeEach(() => {
-  act(() => useReportFilterStore.setState({ byDataset: {} }));
+  act(() =>
+    useReportFilterStore.setState({
+      byDataset: {},
+      segmentLabelByDataset: {},
+      appliedAtByDataset: {},
+    })
+  );
   mockedFlowJson.mockReset();
   mockedFetchRun.mockReset();
   mockedRunDocument.mockReset();
@@ -231,6 +266,15 @@ describe('Report → Segments re-runs pinned tables and live values (TEN-149 C3)
         expect(withFilter).toBe(true);
       });
 
+      // QA check: the painted live chip must show the filtered share, not the
+      // unfiltered number (banner alone is not enough — TEN-149 C3 third round).
+      const keptShown = kept.replace(/\.0%/, '%');
+      await waitFor(() => {
+        const chip = document.querySelector('.report-editor-live-value');
+        expect(chip?.textContent || '').toContain(keptShown.replace('%', ''));
+        expect(chip?.textContent || '').not.toBe(everyone);
+      });
+
       expect(screen.getByTestId('report-segments-trigger').textContent).toMatch(/Segments ·/);
     }
   );
@@ -255,4 +299,121 @@ describe('Report → Segments re-runs pinned tables and live values (TEN-149 C3)
     fireEvent.click(all);
     expect(useReportFilterStore.getState().byDataset['ds-seg']).toBeUndefined();
   });
+
+  it.each([
+    { name: 'mid-sentence pin', midSentence: true, tableSpecId: '' },
+    { name: 'mid-sentence saved table', midSentence: true, tableSpecId: 'spec-reach' },
+    { name: 'held-out page saved table', midSentence: false, tableSpecId: 'spec-reach' },
+  ])(
+    'Segment pick updates painted live chip ($name) and keeps prose spaces',
+    async ({ midSentence, tableSpecId }) => {
+      const column = SEGMENT_CASES[0].column;
+      const everyone = '55.0%';
+      const kept = '71.0%';
+      mockedFlowJson.mockImplementation((async (path: string, init?: { method?: string }) => {
+        if (String(path).includes('/report/document') && (!init?.method || init.method === 'GET')) {
+          return documentWithPinAndLive({
+            midSentence,
+            tableSpecId: tableSpecId || undefined,
+          });
+        }
+        if (String(path).includes('/tables/spec-reach')) {
+          const filtered = String(path).includes('report_filter=');
+          const share = filtered ? 71 : 55;
+          return {
+            ok: true,
+            spec_id: 'spec-reach',
+            banner_columns: [{ id: 'total', label: 'Total' }],
+            rows: [
+              {
+                id: 'brand',
+                label: 'Brand',
+                cells: [{ banner_id: 'total', percent: share }],
+              },
+            ],
+          };
+        }
+        if (init?.method === 'PUT') return { ok: true };
+        if (/\/datasets\/[^/]+\/tables$/.test(String(path))) {
+          return { ok: true, specs: [{ id: 'spec-reach', title: 'Reach' }] };
+        }
+        return { ok: true };
+      }) as unknown as typeof flowJson);
+
+      mockedFetchRun.mockImplementation(async (_id, opts) => {
+        const filtered = Boolean(String(opts?.reportFilter || '').trim());
+        const share = filtered ? kept : everyone;
+        mockedRunDocument.mockReturnValue({
+          tables: [
+            {
+              title: 'Reach by place',
+              columns: ['', 'Total', 'UK'],
+              rows: [
+                ['Brand', share, '69.0%'],
+                ['Other', '45.0%', '31.0%'],
+              ],
+            },
+          ],
+        } as never);
+        return { op: 'banner_table', result: {}, report: {} } as never;
+      });
+
+      function Host() {
+        const [segmentId, setSegmentId] = useState<string | null>(null);
+        return (
+          <>
+            <ReportSegmentsControl
+              datasetId="ds-mid"
+              columns={[column]}
+              segmentId={segmentId}
+              onSegmentId={setSegmentId}
+            />
+            <ReportEditor datasetId="ds-mid" pins={[]} fileListReady />
+          </>
+        );
+      }
+
+      renderWithClient(<Host />);
+
+      await waitFor(() => {
+        const chip = document.querySelector('.report-editor-live-value');
+        expect(chip?.textContent || '').toMatch(/55/);
+      });
+
+      const option = screen.getByRole('menuitem', { name: /Leaders/ });
+      fireEvent.pointerDown(option);
+      fireEvent.click(option);
+
+      await waitFor(() => {
+        const chip = document.querySelector('.report-editor-live-value');
+        expect(chip?.textContent || '').toMatch(/71/);
+        expect(chip?.textContent || '').not.toMatch(/55/);
+      });
+
+      if (midSentence) {
+        const box = document.querySelector('.report-editor-object[data-kind="text"]');
+        const prose = box?.textContent || '';
+        expect(prose).toMatch(/Top\s+71/);
+        expect(prose).toMatch(/71%\s+two box/);
+        expect(prose).not.toMatch(/Top71/);
+        expect(prose).not.toMatch(/71%two/);
+      }
+
+      // Binding provenance: select the live text → panel names table, cell, filter, segment, when.
+      const box = document.querySelector(
+        '.report-editor-object[data-kind="text"]'
+      ) as HTMLElement | null;
+      expect(box).toBeTruthy();
+      fireEvent.pointerDown(box!);
+      fireEvent.click(box!);
+      await waitFor(() => {
+        expect(screen.getByTestId('live-value-binding')).toBeInTheDocument();
+      });
+      const panel = screen.getByTestId('live-value-binding');
+      expect(panel.textContent || '').toMatch(/Brand/i);
+      expect(panel.textContent || '').toMatch(/Total/i);
+      expect(panel.textContent || '').toMatch(/Leaders|Selected|Filter|Segment|Everyone/i);
+      expect(panel.textContent || '').toMatch(/Last computed|Just now|Unfiltered/i);
+    }
+  );
 });
