@@ -1886,6 +1886,76 @@ describe('answer tables', () => {
     expect(resultFootnote(view)).toContain('500');
   });
 
+  it.each([
+    {
+      name: 'routed satisfaction + full-file spend',
+      n_asked: 500,
+      n_not_asked: 300,
+      n_total: 800,
+      weight_n: 800,
+      weight_w: 800,
+      stub_asked_w: 470,
+      expect_n: '500',
+      expect_w: '470',
+    },
+    {
+      name: 'tighter routed follow-up on a larger file',
+      n_asked: 220,
+      n_not_asked: 680,
+      n_total: 900,
+      weight_n: 900,
+      weight_w: 900,
+      stub_asked_w: 210,
+      expect_n: '220',
+      expect_w: '210',
+    },
+    {
+      name: 'raked weight still named when asked base wins',
+      n_asked: 180,
+      n_not_asked: 220,
+      n_total: 400,
+      weight_n: 400,
+      weight_w: 400,
+      stub_asked_w: 175,
+      expect_n: '180',
+      expect_w: '175',
+    },
+  ])(
+    'TEN-291 C1/C4: multi-stub asked base wins over file grand footer ($name)',
+    ({ n_asked, n_not_asked, n_total, weight_n, weight_w, stub_asked_w, expect_n, expect_w }) => {
+      const view = resultViewFromToolResults({
+        analysis_type: 'banner_table',
+        base_label: 'Base: answered',
+        n_asked,
+        n_not_asked,
+        n_total,
+        respondent_n: n_total,
+        weight: {
+          column: 'rake_w',
+          label: 'Raked weight',
+          weight_aware: true,
+          unweighted_n: weight_n,
+          weighted_n: weight_w,
+        },
+        stubs: [
+          { column: 'follow', base: { unweighted_n: n_asked, weighted_n: stub_asked_w } },
+          { column: 'spend', base: { unweighted_n: n_total, weighted_n: weight_w } },
+        ],
+        banner_columns: [{ id: 'total', label: 'Total' }],
+        cells: [
+          {
+            banner_id: 'total',
+            bases: { column: { unweighted_n: weight_n, weighted_n: weight_w } },
+          },
+        ],
+      });
+      expect(view.baseDetail).toContain(`base = ${Number(expect_n).toLocaleString('en-GB')}`);
+      expect(view.baseDetail).toContain(expect_w);
+      expect(view.baseDetail).not.toContain(`base = ${Number(weight_n).toLocaleString('en-GB')} (`);
+      expect(view.baseDetail).toContain('Weight: Raked weight');
+    }
+  );
+
   it('names the same weight on the chip, the base, and the footnote', () => {
     const columns = [{ name: 'design_weight', label: 'Design weight' }];
     const view = resultViewFromToolResults({
