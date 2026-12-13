@@ -289,6 +289,48 @@ describe('chat output panel', () => {
     expect(outputKind(results)).toBe('TURF');
   });
 
+  it('TEN-292: ANOVA card title is a finding, never Post hoc and 1 more', () => {
+    const results = [
+      {
+        procedure: 'anova_oneway',
+        request_body: { value_column: 'spend', group_column: 'age' },
+        summary: {
+          title: 'Spend differs by age band',
+          line: 'Monthly spend by Age band: F(2, 747) = 7.56, p < .001, unlikely to be chance.',
+          table: [
+            { title: 'Post hoc (tukey hsd, weighted)', rows: [] },
+            { title: 'Effect size', rows: [] },
+          ],
+        },
+      },
+    ];
+    const title = outputTitle(results, results[0].summary.line);
+    expect(title).not.toMatch(/post hoc/i);
+    expect(title).not.toMatch(/and \d+ more/i);
+    expect(title).toBe('Spend differs by age band');
+  });
+
+  it('TEN-292: drivers card title is a finding, never Driver importance and 1 more', () => {
+    const results = [
+      {
+        procedure: 'drivers',
+        request_body: { outcome: 'sat' },
+        summary: {
+          title: 'Trust leads driver importance',
+          line: 'These 4 predictors together explain 39% of satisfaction.',
+          table: [
+            { title: 'Driver importance', rows: [] },
+            { title: 'Model fit', rows: [] },
+          ],
+        },
+      },
+    ];
+    const title = outputTitle(results, results[0].summary.line);
+    expect(title).not.toMatch(/driver importance and/i);
+    expect(title).not.toMatch(/and \d+ more/i);
+    expect(title).toBe('Trust leads driver importance');
+  });
+
   it('rewrites a subtitle of column codes into labels', () => {
     const columns = [
       { name: 'item_a', label: 'Ledger' },
