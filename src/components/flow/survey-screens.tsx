@@ -102,6 +102,7 @@ import { TableCheckDialog } from '@/components/flow/table-check-dialog';
 import { CalcGridDialog } from '@/components/flow/calc-grid-dialog';
 import { TableToolsDialog } from '@/components/flow/table-tools-dialog';
 import { TidyTablesDialog } from '@/components/flow/tidy-tables-dialog';
+import { SummaryTablesDialog } from '@/components/flow/summary-tables-dialog';
 import { TablesFirstRun } from '@/components/flow/tables-first-run';
 import { firstRunAgentPrompts, isTablesFirstRun, summaryTablesNote } from '@/lib/tables-first-run';
 import {
@@ -2534,6 +2535,7 @@ export function TablesBuilder({
   const [weightOpen, setWeightOpen] = useState(false);
   const [weightRerake, setWeightRerake] = useState(false);
   const [tidyOpen, setTidyOpen] = useState(false);
+  const [summaryTablesOpen, setSummaryTablesOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [calcOpen, setCalcOpen] = useState(false);
   const [tabSpecOpen, setTabSpecOpen] = useState(false);
@@ -3997,6 +3999,14 @@ export function TablesBuilder({
                 >
                   Tidy tables…
                 </Button>
+                <Button
+                  className="tables-tidy-trigger"
+                  type="button"
+                  disabled={!datasetId || !railReady || summaryBusy}
+                  onClick={() => setSummaryTablesOpen(true)}
+                >
+                  Summary tables…
+                </Button>
               </div>
             ) : null}
             {!firstRun ? (
@@ -4905,6 +4915,15 @@ export function TablesBuilder({
         onOpenChange={setTidyOpen}
         onApplied={() => {
           setNote('Tables tidied.');
+          reloadSpecs();
+        }}
+      />
+      <SummaryTablesDialog
+        datasetId={datasetId}
+        open={summaryTablesOpen}
+        onOpenChange={setSummaryTablesOpen}
+        onSaved={text => {
+          setNote(text);
           reloadSpecs();
         }}
       />

@@ -74,7 +74,14 @@ export const PRODUCTION_MENU_ITEMS: MenuItems = {
     icon: <Calculator className="h-4 w-4" />,
     sections: {
       'Descriptive Statistics': ['Descriptives', 'Frequencies', 'Batch Tables'],
-      Tables: ['Custom Tables', 'Banner Book', 'Chi-square', 'Pivot table'],
+      Tables: [
+        'Custom Tables',
+        'Banner Book',
+        'Chi-square',
+        'Pivot table',
+        'Summary tables',
+        'Interesting tables',
+      ],
       'Compare Means': [
         'Independent-Samples T Test',
         'Paired-Samples T Test',

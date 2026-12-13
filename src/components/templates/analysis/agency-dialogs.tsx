@@ -45,6 +45,7 @@ import {
   type ColumnOption,
   type DialogColumnKind,
 } from '@/lib/dialog-columns';
+import { suggestedPassCodes, type StageAnswerRow } from '@/lib/brand-funnel-stage-codes';
 import { WORKSPACE_DATASET_REQUIRED } from '@/lib/workspace-dataset';
 import { useWorkspaceDataset } from '@/hooks/use-workspace-dataset';
 import { Loader } from '@/components/molecules/loading';
@@ -130,6 +131,14 @@ function AgencyDialog({
                 if (isTechniqueRun(out)) {
                   const datasetId = workspaceDatasetId;
                   if (!datasetId) throw new Error(WORKSPACE_DATASET_REQUIRED);
+                  const runId = String((out.payload as { run_id?: string }).run_id || '');
+                  if (runId) {
+                    useAnalysisSetupStore.getState().noteRun({
+                      op: out.reportRequest.op,
+                      runId,
+                      datasetId,
+                    });
+                  }
                   openSurveyTechniqueReport({
                     datasetId,
                     op: out.reportRequest.op,
@@ -935,16 +944,161 @@ export const ShareOfWalletDialog = ({ children }: { children: ReactNode }) => (
     {children}
   </TechniqueColumnDialog>
 );
-export const FunnelDialog = ({ children }: { children: ReactNode }) => (
-  <TechniqueColumnDialog
-    title="Brand Funnel"
-    path="funnel"
-    analysisOp="funnel"
-    fields={[{ key: 'stages', label: 'Stage columns', multi: true }]}
-  >
-    {children}
-  </TechniqueColumnDialog>
-);
+export function FunnelDialog({ children }: { children: ReactNode }) {
+  const { datasetId, columns, options, loadingColumns, tabName } = useWorkspaceDataset();
+  const [open, setOpen] = useState(false);
+  const [stages, setStages] = useState('');
+  const [brandsAsColumns, setBrandsAsColumns] = useState(true);
+  const [answers, setAnswers] = useState<Record<string, StageAnswerRow[]>>({});
+  const [picked, setPicked] = useState<Record<string, string[]>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const selected = stages
+    .split(',')
+    .map(item => item.trim())
+    .filter(Boolean);
+
+  const loadStage = async (column: string) => {
+    if (!datasetId || !column) return;
+    try {
+      const payload = await apiClient.datasets.techniques.run(datasetId, 'funnel/categories', {
+        column,
+      });
+      const rows = Array.isArray((payload as { categories?: StageAnswerRow[] }).categories)
+        ? ((payload as { categories: StageAnswerRow[] }).categories || []).map(row => ({
+            category: String(row.category ?? ''),
+            label: String(row.label ?? row.category ?? ''),
+            n: Number(row.n) || 0,
+          }))
+        : [];
+      setAnswers(current => ({ ...current, [column]: rows }));
+      setPicked(current => ({
+        ...current,
+        [column]: current[column]?.length ? current[column]! : suggestedPassCodes(rows),
+      }));
+    } catch {
+      setAnswers(current => ({ ...current, [column]: [] }));
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>{children}</DialogTrigger>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Brand Funnel</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-3">
+          <div>
+            <Label>Stage columns</Label>
+            <MultiColumnPicker
+              value={stages}
+              onChange={next => {
+                setStages(next);
+                const names = next
+                  .split(',')
+                  .map(item => item.trim())
+                  .filter(Boolean);
+                for (const name of names) void loadStage(name);
+              }}
+              columns={columns}
+              options={options}
+              loading={loadingColumns}
+            />
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox
+              checked={brandsAsColumns}
+              onCheckedChange={checked => setBrandsAsColumns(checked === true)}
+            />
+            Brands as columns (same stages for every brand in the file)
+          </label>
+          {selected.map(column => {
+            const rows = answers[column] || [];
+            if (!rows.length) return null;
+            const chosen = new Set(picked[column] || []);
+            return (
+              <div key={column} className="space-y-1">
+                <Label>Passing answers · {options ? labelFor(options, column) : column}</Label>
+                <div className="max-h-40 overflow-auto rounded-md border border-border">
+                  {rows.map(row => (
+                    <label
+                      key={row.category}
+                      className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-sm last:border-b-0"
+                    >
+                      <Checkbox
+                        checked={chosen.has(row.category)}
+                        onCheckedChange={checked => {
+                          setPicked(current => {
+                            const next = new Set(current[column] || []);
+                            if (checked === true) next.add(row.category);
+                            else next.delete(row.category);
+                            return { ...current, [column]: [...next] };
+                          });
+                        }}
+                      />
+                      <span className="flex-1">{row.label}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {row.n.toLocaleString()}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+          {error ? (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          ) : null}
+        </div>
+        <DialogFooter>
+          <Button
+            disabled={busy || !datasetId || selected.length < 1}
+            onClick={async () => {
+              if (!datasetId) return;
+              setBusy(true);
+              setError(null);
+              try {
+                const stage_codes = selected.map(column => picked[column] || []);
+                const body: Record<string, unknown> = {
+                  stages: selected,
+                  brands_as_columns: brandsAsColumns,
+                };
+                if (stage_codes.some(codes => codes.length)) body.stage_codes = stage_codes;
+                const payload = await apiClient.datasets.techniques.run(datasetId, 'funnel', body);
+                const run = techniqueRun(payload, { op: 'funnel', parameters: body });
+                const runId = String((payload as { run_id?: string }).run_id || '');
+                if (runId) {
+                  useAnalysisSetupStore.getState().noteRun({
+                    op: 'funnel',
+                    runId,
+                    datasetId,
+                  });
+                }
+                openSurveyTechniqueReport({
+                  datasetId,
+                  op: run.reportRequest.op,
+                  parameters: run.reportRequest.parameters,
+                  response: run.payload,
+                  sourceTabName: tabName,
+                });
+                setOpen(false);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : String(err));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {busy ? 'Running…' : 'Run'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 export function MaxDiffDialog({ children }: { children: ReactNode }) {
   return <ChoiceModellingDialog mode="maxdiff">{children}</ChoiceModellingDialog>;

@@ -85,7 +85,19 @@ export const Q_PROCEDURES: readonly QProcedure[] = [
   {
     menuLabel: 'Brand Funnel',
     analysisType: 'funnel',
-    chatPhrases: ['brand funnel'],
+    chatPhrases: ['brand funnel', 'brand health', 'brand health table'],
+  },
+  {
+    menuLabel: 'Interesting tables',
+    analysisType: 'interesting_tables',
+    dialogOnly: true,
+    chatPhrases: ['interesting tables', 'identify interesting tables', 'most interesting tables'],
+  },
+  {
+    menuLabel: 'Summary tables',
+    analysisType: null,
+    dialogOnly: true,
+    chatPhrases: ['summary tables', 'all summary tables'],
   },
   {
     menuLabel: 'MaxDiff',
