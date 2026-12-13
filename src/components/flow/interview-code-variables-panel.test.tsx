@@ -38,11 +38,14 @@ describe('InterviewCodeVariablesPanel (I6 / TEN-303 C9)', () => {
     expect(flowJson).toHaveBeenCalledWith('/api/projects/proj-1/interview-code-variables');
   });
 
-  it('writes onto the survey when the button is clicked', async () => {
+  it('writes onto the survey without activating; Use newer confirms before switch', async () => {
+    const onUseNewer = jest.fn();
     flowJson
       .mockResolvedValueOnce({ linked_respondent_count: 2, variables: [] })
       .mockResolvedValueOnce({
         ok: true,
+        activated: false,
+        dataset_id: 'ds-interview-codes',
         linked_respondent_count: 2,
         variables: [
           {
@@ -52,8 +55,9 @@ describe('InterviewCodeVariablesPanel (I6 / TEN-303 C9)', () => {
           },
         ],
         how_it_works: 'Each code is a yes/no per person.',
+        message: 'Interview code variables are ready. Switch when you want Tables to use them.',
       });
-    render(<InterviewCodeVariablesPanel projectId="proj-2" />);
+    render(<InterviewCodeVariablesPanel projectId="proj-2" onUseNewer={onUseNewer} />);
     await waitFor(() => {
       expect(screen.getByTestId('interview-code-variables-write')).toBeInTheDocument();
     });
@@ -64,7 +68,13 @@ describe('InterviewCodeVariablesPanel (I6 / TEN-303 C9)', () => {
     });
     expect(flowJson).toHaveBeenCalledWith('/api/projects/proj-2/interview-code-variables', {
       method: 'POST',
+      body: JSON.stringify({ activate: false }),
     });
+    expect(onUseNewer).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /^Use newer$/i }));
+    expect(onUseNewer).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Switch to newer/i }));
+    expect(onUseNewer).toHaveBeenCalledWith('ds-interview-codes');
   });
 
   it('shows empty copy when no variables yet', async () => {

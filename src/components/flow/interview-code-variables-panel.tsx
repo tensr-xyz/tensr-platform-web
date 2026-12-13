@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { flowJson } from '@/lib/flow-api';
+import { UseNewerConfirm } from './use-newer-confirm';
 import './interview-code-variables-panel.css';
 
 type InterviewCodeVariable = {
@@ -18,13 +19,23 @@ type InterviewCodeVariablesPayload = {
   how_it_works?: string;
   ok?: boolean;
   dataset_id?: string;
+  activated?: boolean;
+  message?: string;
 };
 
 /** I6 · Tables: interview codes as banner 0/1 variables on the linked survey. */
-export function InterviewCodeVariablesPanel({ projectId }: { projectId?: string }) {
+export function InterviewCodeVariablesPanel({
+  projectId,
+  onUseNewer,
+}: {
+  projectId?: string;
+  onUseNewer?: (datasetId: string) => void;
+}) {
   const [payload, setPayload] = useState<InterviewCodeVariablesPayload | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [confirmNewerId, setConfirmNewerId] = useState<string | null>(null);
 
   const load = () => {
     if (!projectId) {
@@ -57,20 +68,44 @@ export function InterviewCodeVariablesPanel({ projectId }: { projectId?: string 
     payload?.how_it_works ||
     'Each code is a yes/no per person. Mentioned once or ten times, it counts as 1.';
 
-  const onMaterialize = () => {
+  const onWrite = () => {
     setBusy(true);
     setError('');
     void flowJson<InterviewCodeVariablesPayload>(
       `/api/projects/${projectId}/interview-code-variables`,
-      { method: 'POST' }
+      { method: 'POST', body: JSON.stringify({ activate: false }) }
     )
       .then(page => {
         setPayload(page);
         setBusy(false);
+        const nextId = String(page.dataset_id || '').trim();
+        if (nextId && page.activated !== true) {
+          setPendingId(nextId);
+        }
       })
       .catch(err => {
         setBusy(false);
         setError(err instanceof Error ? err.message : 'Could not write interview code variables');
+      });
+  };
+
+  const switchToNewer = (datasetId: string) => {
+    if (onUseNewer) {
+      onUseNewer(datasetId);
+      setPendingId(null);
+      setConfirmNewerId(null);
+      return;
+    }
+    void flowJson(`/api/projects/${projectId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ active_dataset_id: datasetId }),
+    })
+      .then(() => {
+        setPendingId(null);
+        setConfirmNewerId(null);
+      })
+      .catch(err => {
+        setError(err instanceof Error ? err.message : 'Could not switch dataset');
       });
   };
 
@@ -119,11 +154,32 @@ export function InterviewCodeVariablesPanel({ projectId }: { projectId?: string 
           ) : null}
         </>
       )}
+      {pendingId && !confirmNewerId ? (
+        <p className="flow-banner warn" role="status" data-testid="interview-code-vars-ready">
+          {payload?.message ||
+            'Interview code variables are ready. Switch when you want Tables to use them.'}
+          <Button
+            className="flow-btn"
+            type="button"
+            onClick={() => setConfirmNewerId(pendingId)}
+            data-testid="interview-code-vars-use-newer"
+          >
+            Use newer
+          </Button>
+        </p>
+      ) : null}
+      {confirmNewerId ? (
+        <UseNewerConfirm
+          newerId={confirmNewerId}
+          onCancel={() => setConfirmNewerId(null)}
+          onConfirm={id => switchToNewer(id)}
+        />
+      ) : null}
       <Button
         className="flow-btn"
         type="button"
         disabled={busy}
-        onClick={onMaterialize}
+        onClick={onWrite}
         data-testid="interview-code-variables-write"
       >
         {busy ? 'Writing…' : 'Write onto survey'}
