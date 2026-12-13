@@ -2857,6 +2857,57 @@ describe('funnelHeadline', () => {
     }
   });
 
+  it('TEN-276 C4: equal-richness same-audience screens collapse to one table', () => {
+    const shapes = [
+      { audience: 'Harbour City buyers', share: 14.0 },
+      { audience: 'Northland owners', share: 22.5 },
+      { audience: 'Southland partners', share: 31.0 },
+    ];
+    for (const sample of shapes) {
+      const view = resultViewFromToolResults([
+        {
+          procedure: 'banner_table',
+          summary: {
+            screen: {
+              title: `Reach · ${sample.audience}`,
+              columns: [
+                'Item',
+                'all adults %',
+                `${sample.audience} %`,
+                `${sample.audience} (000s)`,
+                `${sample.audience} index`,
+              ],
+              rows: [
+                ['Gazette', '12.6%', `${sample.share.toFixed(1)}%`, '65', '111'],
+                ['Base', '1,241', '728', '—', '—'],
+              ],
+            },
+          },
+        },
+        {
+          procedure: 'banner_table',
+          summary: {
+            screen: {
+              title: `Reach · ${sample.audience}`,
+              columns: [
+                'Item',
+                'all adults %',
+                `${sample.audience} %`,
+                `${sample.audience} (000s)`,
+                `${sample.audience} index`,
+              ],
+              rows: [
+                ['Gazette', '12.6%', `${sample.share.toFixed(1)}%`, '65', '111'],
+                ['Base', '1,241', '728', '—', '—'],
+              ],
+            },
+          },
+        },
+      ]);
+      expect(view.tables).toHaveLength(1);
+    }
+  });
+
   it('TEN-276 C4: a stored banner book shows letters on shares and a Base row', () => {
     const view = resultViewFromToolResults({
       procedure: 'banner_table',
