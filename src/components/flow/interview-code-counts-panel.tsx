@@ -162,6 +162,15 @@ export function InterviewCodeCountsPanel({
             .then(result => {
               setCoding(false);
               setProgress('');
+              // Prefer the job's fresh person-once counts so the panel never
+              // keeps the previous run's numbers (QA 13 Dec 02:30).
+              const freshCodes = Array.isArray(result.codes) ? result.codes : null;
+              if (freshCodes && freshCodes.length) {
+                setPage({
+                  interview_count: Number(result.interview_count) || 0,
+                  codes: freshCodes as InterviewCodeCount[],
+                });
+              }
               setPendingVars(pendingVariablesFromCodingResult(result));
               load();
               onCoded?.();

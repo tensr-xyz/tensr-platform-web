@@ -61,7 +61,11 @@ describe('interview-code-with-frame-job (TEN-303 C8)', () => {
       .mockResolvedValueOnce({
         status: 'complete',
         job_id: 'job-1',
-        result: { ok: true, interview_count: 12 },
+        result: {
+          ok: true,
+          interview_count: 12,
+          respondent_variables: { dataset_id: 'ds-1', activated: false },
+        },
       });
 
     const lines: string[] = [];
@@ -70,7 +74,11 @@ describe('interview-code-with-frame-job (TEN-303 C8)', () => {
       pollIntervalMs: 1,
       pollAttempts: 10,
     });
-    expect(out).toEqual({ ok: true, interview_count: 12 });
+    expect(out).toEqual({
+      ok: true,
+      interview_count: 12,
+      respondent_variables: { dataset_id: 'ds-1', activated: false },
+    });
     expect(flowJson).toHaveBeenCalledWith(
       '/api/projects/proj-a/interviews/code-with-frame',
       expect.objectContaining({ method: 'POST' })
@@ -135,5 +143,59 @@ describe('interview-code-with-frame-job (TEN-303 C8)', () => {
       attempts: 3,
     });
     expect(job?.result).toEqual({ ok: true, interview_count: 2 });
+  });
+
+  it('follow-up fetches Use-newer vars when complete lands before materialize', async () => {
+    flowJson
+      .mockResolvedValueOnce({
+        status: 'pending',
+        job_id: 'job-vars',
+        steps_done: 0,
+        steps_total: 3,
+      })
+      .mockResolvedValueOnce({
+        status: 'complete',
+        job_id: 'job-vars',
+        steps_done: 3,
+        steps_total: 3,
+        has_result: true,
+      })
+      .mockResolvedValueOnce({
+        status: 'complete',
+        result: {
+          ok: true,
+          interview_count: 3,
+          codes: [{ label: 'Speed / queue', person_count: 1, also_in_interviews: '1 of 3' }],
+        },
+      })
+      .mockResolvedValueOnce({
+        status: 'complete',
+        result: {
+          ok: true,
+          interview_count: 3,
+          codes: [{ label: 'Speed / queue', person_count: 1, also_in_interviews: '1 of 3' }],
+          respondent_variables: {
+            dataset_id: 'ds-ready',
+            activated: false,
+            message: 'Interview code variables are ready.',
+          },
+        },
+      });
+
+    const out = await runCodeWithFrameAndWait('proj-vars', {
+      pollIntervalMs: 1,
+      pollAttempts: 10,
+    });
+    expect(out.codes).toEqual([
+      { label: 'Speed / queue', person_count: 1, also_in_interviews: '1 of 3' },
+    ]);
+    expect(out.respondent_variables).toEqual({
+      dataset_id: 'ds-ready',
+      activated: false,
+      message: 'Interview code variables are ready.',
+    });
+    expect(flowJson).toHaveBeenCalledWith(
+      '/api/projects/proj-vars/interviews/code-with-frame/jobs/job-vars?include=result'
+    );
   });
 });
