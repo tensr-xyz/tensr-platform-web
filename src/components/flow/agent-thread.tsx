@@ -67,6 +67,7 @@ import {
   standoutAddProfileSlidePrompt,
   standoutAudienceForFollowUp,
   standoutComparePrompt,
+  standoutProfileSlideRequestBody,
 } from '@/components/flow/standout-stats-panel';
 import {
   answerTables,
@@ -1973,8 +1974,47 @@ export function AgentThreadColumn({
     standoutAudience,
     audiences.map(item => item.label)
   );
+  const tableQueryClient = useQueryClient();
   const sendStandoutProfileSlide = () => {
-    thread.send(standoutAddProfileSlidePrompt(standoutAudience));
+    // TEN-269 C6: typed standout body → datasets API (fills Report + Overview).
+    // Do not rely on chat phrase matching for the Paper 14a button.
+    const datasetId = String(thread.datasetId || '').trim();
+    const standout = thread.resultView.standout;
+    if (!datasetId || !standout) {
+      thread.setStatus('Run standout stats first, then use Add profile slide to deck.');
+      return;
+    }
+    thread.setStatus('Adding profile slide to the deck…');
+    void flowJson<{
+      ok?: boolean;
+      answer_markdown?: string;
+      where?: string;
+      page_title?: string;
+      message?: string;
+    }>(`/datasets/${datasetId}/standout/profile-slide`, {
+      method: 'POST',
+      body: JSON.stringify(standoutProfileSlideRequestBody(standout, standoutAudience)),
+    })
+      .then(result => {
+        const note =
+          String(result.answer_markdown || result.where || '').trim() ||
+          `Added a profile slide for ${standoutAudience} to Report → Slides.`;
+        thread.setStatus(note);
+        void invalidateAfterAgentTurn(tableQueryClient, {
+          projectId: thread.projectId || null,
+          datasetId,
+          toolsRan: true,
+        });
+        if (thread.projectId) {
+          void tableQueryClient.invalidateQueries({
+            queryKey: projectQueryKeys.overview(thread.projectId, datasetId),
+          });
+        }
+      })
+      .catch(() => {
+        // Fallback: chat follow-up (session standout book) if the API is unreachable.
+        thread.send(standoutAddProfileSlidePrompt(standoutAudience));
+      });
   };
   const sendStandoutCompare = () => {
     thread.send(standoutComparePrompt(standoutAudience, standoutCompareAudience || undefined));
@@ -1991,7 +2031,6 @@ export function AgentThreadColumn({
   const inReport = Boolean(
     thread.runIds[0] && reportPins.some(pin => pin.runId === thread.runIds[0])
   );
-  const tableQueryClient = useQueryClient();
   // The owner opening a chat an asker flagged is the review, so its marker goes.
   const openSessionId = thread.openSessionId;
   const openedFlagged = Boolean(

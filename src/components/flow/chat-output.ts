@@ -1144,21 +1144,42 @@ export function outputTitle(
     const chiTitle = chiSquareCardTitle(items, columns);
     if (chiTitle) return chiTitle;
   }
-  const questions = frequencyQuestions(results).map(question =>
-    titledWithQuestion(question, columns)
-  );
-  if (questions.length === 1) return questions[0];
-  if (questions.length > 1) {
-    const stems = questions.map(question =>
-      question.includes(':') ? question.split(':', 1)[0].trim() : question
-    );
-    const shared =
-      stems.every(stem => stem.toLowerCase() === stems[0].toLowerCase()) && stems[0]
-        ? stems[0]
-        : questions[0];
-    return `${shared} and ${questions.length - 1} more`;
-  }
   const preferred = preferredProcedure(items);
+  // Frequency multi-question shortening only for frequencies cards (TEN-292 C3/C6).
+  // ANOVA/drivers sub-tables are named "Post hoc" / "Driver importance" — never the card title.
+  const useFrequencyTitles =
+    preferred === 'frequencies' ||
+    (!preferred && items.some(isFrequencyResult)) ||
+    (preferred !== 'anova_oneway' &&
+      preferred !== 'anova_twoway' &&
+      preferred !== 'anova_repeated' &&
+      preferred !== 'anova_mixed' &&
+      preferred !== 'anova_threeway' &&
+      preferred !== 'drivers' &&
+      preferred !== 'ttest_independent' &&
+      preferred !== 'ttest_paired' &&
+      preferred !== 'ttest_one_sample' &&
+      preferred !== 'correlation' &&
+      preferred !== 'linear_regression' &&
+      preferred !== 'logistic_regression' &&
+      items.some(isFrequencyResult) &&
+      !KIND_LABELS[preferred]);
+  if (useFrequencyTitles) {
+    const questions = frequencyQuestions(results).map(question =>
+      titledWithQuestion(question, columns)
+    );
+    if (questions.length === 1) return questions[0];
+    if (questions.length > 1) {
+      const stems = questions.map(question =>
+        question.includes(':') ? question.split(':', 1)[0].trim() : question
+      );
+      const shared =
+        stems.every(stem => stem.toLowerCase() === stems[0].toLowerCase()) && stems[0]
+          ? stems[0]
+          : questions[0];
+      return `${shared} and ${questions.length - 1} more`;
+    }
+  }
   if (preferred === 'rake' || preferred === 'poststratify') {
     for (const item of items) {
       if (procedureOf(item) !== preferred) continue;
