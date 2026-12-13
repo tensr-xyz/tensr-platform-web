@@ -413,6 +413,20 @@ export function formatShareUpdated(iso?: string | null): string {
 }
 
 /**
+ * Re-resolve live-text bindings from the report's current runs (All view).
+ * Without this, the public page keeps baked text that can disagree with the
+ * editor's live cell for the same object (TEN-152 C2).
+ */
+export function withPublicReportLiveText(
+  report: NonNullable<PublicSharePayload['report']>
+): NonNullable<PublicSharePayload['report']> {
+  const runs = report.runs || {};
+  if (!Object.keys(runs).length) return report;
+  const pages = refreshPublicReportLiveText(report.pages, runs);
+  return { ...report, pages };
+}
+
+/**
  * Fold a published-report refilter into the report the page is showing.
  * Refiltered outputs replace the originals. An output that was hidden (too few
  * respondents) is removed so its unfiltered numbers never show under a filter.
