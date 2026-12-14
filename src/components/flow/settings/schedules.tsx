@@ -112,7 +112,7 @@ function ScheduleCard({
       }),
     })
       .then(result => {
-        const schedule = result.schedule || {};
+        const schedule: Partial<SourceSchedule> = result.schedule || {};
         onSaved({
           ...row,
           cadence: String(schedule.cadence || cadence),
