@@ -508,8 +508,8 @@ export function bannerFootnote(
   options?: { customNote?: string | null }
 ): string {
   const parts: string[] = [];
-  // TEN-143 C5 / Done when: Tables tab footer carries the how-to-read Figures shown
-  // clause (catalogue labels) so language QA can see it without a Methods page.
+  // Tables tab footer carries the how-to-read Figures shown clause (catalogue
+  // labels) so Output language can translate statistic names without a Methods page.
   const figures = figuresShownEnglish(book);
   if (figures) parts.push(figures);
   // Follow the table's Base menu population — never hardcode "answered" (TEN-290).
@@ -844,7 +844,7 @@ export const BANNER_CHART_KINDS: { value: BannerChartKind; label: string }[] = [
   { value: 'number_tile', label: 'Number tile' },
   { value: 'gauge', label: 'Gauge' },
   { value: 'map', label: 'Map' },
-  // TEN-170 specialists — same Tables → Chart picker QA checks.
+  // TEN-170 specialists — same Tables → Chart picker path.
   { value: 'sankey', label: 'Sankey' },
   { value: 'venn', label: 'Venn' },
   { value: 'palm', label: 'Palm' },

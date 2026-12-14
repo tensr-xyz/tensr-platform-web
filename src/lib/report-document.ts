@@ -758,8 +758,8 @@ export function tablePreviewFootnote(
   const book = source as Record<string, unknown>;
   const parts: string[] = [];
   // Build English first, then translate once so figures and data wording stay put.
-  // TEN-143 C5 / Done when: Report table caption includes Figures shown (same clause
-  // as how-to-read) so Output language can translate statistic names on the canvas.
+  // Report table caption includes Figures shown (same clause as how-to-read) so
+  // Output language can translate statistic names on the canvas.
   const figures = figuresShownEnglish(book);
   if (figures) parts.push(figures);
   // The page may already carry its own base line; the table does not say it twice.

@@ -1785,7 +1785,7 @@ function InlineTextEditor({
       onKeyDown={event => {
         event.stopPropagation();
         if (event.key === 'Escape') {
-          // End editing and keep the draft — same as blur / click outside (QA 11 Dec).
+          // End editing and keep the draft — same as blur / click outside.
           event.preventDefault();
           finish(event.currentTarget.value);
         } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
@@ -2714,7 +2714,7 @@ export function ReportEditor({
     const live = liveCaretRef.current;
     const plain = objectPlainText(baseObj);
     // While the inline editor still holds newer lines, flush them first so list
-    // / indent see every paragraph (QA 11 Dec: Bullets on a draft).
+    // / indent see every paragraph.
     let doc = baseDoc;
     let obj = baseObj;
     if (live && live.text !== plain) {
@@ -5145,7 +5145,7 @@ export function ReportEditor({
                         end: liveCaretRef.current?.end ?? text.length,
                       };
                       // Grow the frame as lines are typed so line 3 is never clipped
-                      // under a short Headline box (TEN-143 C10 / L10; QA 11 Dec).
+                      // under a short Headline box.
                       // Text stays in the editor until blur; only height updates here
                       // so Cmd+Z still undoes the finished edit as one step.
                       if (!page || !editingObject) return;
