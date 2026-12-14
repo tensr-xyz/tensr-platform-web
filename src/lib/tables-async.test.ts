@@ -129,6 +129,16 @@ describe('tables-async (TEN-274 / TEN-154 C5)', () => {
   });
 
   it.each([
+    'Columns not in dataset: sat_reason_codes',
+    'Columns not in dataset: coded_oe_brand, wave_tag',
+  ])('maps missing-column worker failures to 400 so the open stops (%s)', async detail => {
+    wait.mockResolvedValue({ id: 'run-miss', status: 'failed', error: detail });
+    await expect(
+      resolveTablePayload({ status: 'pending', run_id: 'run-miss' })
+    ).rejects.toMatchObject({ status: 400, message: detail });
+  });
+
+  it.each([
     {
       name: 'fingerprint in error',
       error:

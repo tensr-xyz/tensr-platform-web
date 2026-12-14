@@ -3616,6 +3616,11 @@ export function TablesBuilder({
         detail?: string;
         dataset_id?: string;
         weight_note?: string;
+        rows?: unknown[];
+        cells?: unknown[];
+        banner_columns?: unknown[];
+        spec?: Record<string, unknown>;
+        [key: string]: unknown;
       }>(`/datasets/${datasetId}/tables/${id}/rebuild`, {
         method: 'POST',
         body: JSON.stringify({}),
@@ -3630,6 +3635,12 @@ export function TablesBuilder({
       // Reload the rail from classify so siblings keep their live state; do not
       // invent stale flags client-side after one rebuild.
       reloadSpecs();
+      // Prefer the rebuild body: a follow-up GET used to miss cache and re-queue
+      // (202 thrash after a successful rebuild — TEN-287).
+      if (isUsableTableBook(result)) {
+        remember(result);
+        return true;
+      }
       const opened = await fetchTableBook(queryClient, result.dataset_id || datasetId, id);
       remember(opened);
       return true;
@@ -3705,12 +3716,19 @@ export function TablesBuilder({
       .catch(err => {
         if (!generationIsCurrent(token, openGeneration.current)) return;
         const status = (err as Error & { status?: number })?.status;
+        const message = err instanceof Error ? err.message : '';
+        // Missing columns / plain 400: show at once — never rebuild into another long poll (TEN-287).
+        if (status === 400 || /columns not in dataset/i.test(message)) {
+          setError(message || 'Could not open that table');
+          finishOpen();
+          return;
+        }
         if (isTableSourceChanged(err) || status === 202 || status === 500) {
           // Fingerprint drift or thin/failed 202/500: rebuild on this file (TEN-253 C11).
           rebuildOpen();
           return;
         }
-        setError(err instanceof Error ? err.message : 'Could not open that table');
+        setError(message || 'Could not open that table');
         finishOpen();
       });
   }

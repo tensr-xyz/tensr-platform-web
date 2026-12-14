@@ -183,16 +183,38 @@ export function usePageTableBook(
   return useQuery({
     queryKey: [...projectQueryKeys.pageTable(datasetId || '', pageId, specId), reportFilter],
     queryFn: async ({ signal }) => {
-      const { resolveTablePayload } = await import('@/lib/tables-async');
-      // Bound so a blocked API never leaves a slide on an endless skeleton (TEN-287).
-      const timeout = AbortSignal.timeout(30_000);
+      const { asPendingTablePayload, isUsableTableBook, resolveTablePayload } =
+        await import('@/lib/tables-async');
+      const { flowFetch, readableApiError } = await import('@/lib/flow-api');
+      // Filtered opens may queue (202) on the gateway; allow time to poll the worker
+      // instead of treating a cold re-tabulate as a hard 30s failure (TEN-287).
+      const timeout = AbortSignal.timeout(reportFilter ? 120_000 : 30_000);
       const combined =
         typeof AbortSignal.any === 'function' ? AbortSignal.any([signal, timeout]) : timeout;
-      const body = await flowJson<Record<string, unknown>>(
-        tableBookPath(datasetId || '', specId, reportFilter),
-        { signal: combined }
-      );
-      return resolveTablePayload(body, { signal: combined });
+      const path = tableBookPath(datasetId || '', specId, reportFilter);
+      const response = await flowFetch(path, { signal: combined });
+      const text = await response.text();
+      let body: Record<string, unknown> = {};
+      if (text.trim()) {
+        try {
+          body = JSON.parse(text) as Record<string, unknown>;
+        } catch {
+          const err = new Error(readableApiError(text, response.statusText, response.status));
+          (err as Error & { status?: number }).status = response.status;
+          throw err;
+        }
+      }
+      if (!response.ok && response.status !== 202) {
+        const err = new Error(readableApiError(text, response.statusText, response.status));
+        (err as Error & { status?: number }).status = response.status;
+        throw err;
+      }
+      if (isUsableTableBook(body)) return body;
+      const pending = asPendingTablePayload(body, response.status);
+      if (pending) {
+        return resolveTablePayload(pending, { signal: combined, httpStatus: response.status });
+      }
+      return resolveTablePayload(body, { signal: combined, httpStatus: response.status });
     },
     enabled: Boolean(datasetId && pageId && specId),
     staleTime: PROJECT_STALE_MS.page,
@@ -223,11 +245,39 @@ export function useLiveTextBooks(datasetId: string | undefined | null, specIds: 
         reportFilter,
       ],
       queryFn: async ({ signal }: { signal?: AbortSignal }) => {
-        const { resolveTablePayload } = await import('@/lib/tables-async');
-        const body = await flowJson<Record<string, unknown>>(
-          tableBookPath(datasetId || '', specId, reportFilter)
-        );
-        return resolveTablePayload(body, { signal });
+        const { asPendingTablePayload, isUsableTableBook, resolveTablePayload } =
+          await import('@/lib/tables-async');
+        const { flowFetch, readableApiError } = await import('@/lib/flow-api');
+        const timeout = AbortSignal.timeout(reportFilter ? 120_000 : 30_000);
+        const combined =
+          typeof AbortSignal.any === 'function'
+            ? AbortSignal.any([signal, timeout].filter(Boolean) as AbortSignal[])
+            : timeout;
+        const response = await flowFetch(tableBookPath(datasetId || '', specId, reportFilter), {
+          signal: combined,
+        });
+        const text = await response.text();
+        let body: Record<string, unknown> = {};
+        if (text.trim()) {
+          try {
+            body = JSON.parse(text) as Record<string, unknown>;
+          } catch {
+            const err = new Error(readableApiError(text, response.statusText, response.status));
+            (err as Error & { status?: number }).status = response.status;
+            throw err;
+          }
+        }
+        if (!response.ok && response.status !== 202) {
+          const err = new Error(readableApiError(text, response.statusText, response.status));
+          (err as Error & { status?: number }).status = response.status;
+          throw err;
+        }
+        if (isUsableTableBook(body)) return body;
+        const pending = asPendingTablePayload(body, response.status);
+        if (pending) {
+          return resolveTablePayload(pending, { signal: combined, httpStatus: response.status });
+        }
+        return resolveTablePayload(body, { signal: combined, httpStatus: response.status });
       },
       enabled: Boolean(datasetId && specId),
       staleTime: PROJECT_STALE_MS.page,
@@ -416,7 +466,8 @@ export function fetchTableBook(
       // Worker may finish into the table-book cache while the analysis-run result stays thin
       // or the run row is marked failed after a cache write (TEN-253 C11 / QA coded stubs).
       // Several GETs so a warm cache hit opens after a cold worker (TEN-287 T6 Fails-if);
-      // keep fingerprint 409 for rebuild. Brief pauses between attempts avoid hammering.
+      // keep fingerprint 409 for rebuild. 400 (missing columns) stops immediately.
+      // Brief pauses between attempts avoid hammering.
       const maxAttempts = 8;
       let book: Record<string, unknown> | undefined;
       let lastErr: unknown;
@@ -427,7 +478,7 @@ export function fetchTableBook(
         } catch (err) {
           lastErr = err;
           const status = (err as Error & { status?: number })?.status;
-          if (status === 409) throw err;
+          if (status === 409 || status === 400) throw err;
           if (status !== 202 && status !== 500) throw err;
         }
         if (attempt + 1 < maxAttempts) {
