@@ -127,6 +127,12 @@ export type RunAgentLoopParams = {
   effort?: string | null;
   /** The output open beside the chat. An empty object clears what an earlier turn sent. */
   openTableSpec?: Record<string, unknown> | null;
+  /** Chat source picker on a stacked file (TEN-257): {column, values, side_by_side}. */
+  sourceScope?: {
+    column: string;
+    values: string[];
+    side_by_side: boolean;
+  } | null;
   sessionId?: string | null;
   resume?: boolean;
   approvedBatch?: { batch: unknown; mac: string } | null;
@@ -215,6 +221,7 @@ export async function runAgentLoop(params: RunAgentLoopParams): Promise<AgentLoo
           model: params.model ?? null,
           effort: params.effort ?? null,
           openTableSpec: params.openTableSpec ?? null,
+          sourceScope: params.sourceScope ?? null,
           sessionId: liveSessionId,
           resume: params.resume || (turnAccepted && params.agentVersion === 'v2'),
           approvedBatch: params.approvedBatch,

@@ -42,3 +42,9 @@
   margin-left: auto;
   color: var(--color-muted);
 }
+
+/* Chat reuses the Responses strip; keep it flush with the thread, not the sheet. */
+.chat-source-strip {
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-canvas);
+}
