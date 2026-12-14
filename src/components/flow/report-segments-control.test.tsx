@@ -14,7 +14,26 @@ import { useReportFilterStore } from '@/stores/report-filter-store';
 import { ReportEditor } from './report-editor';
 import { ReportSegmentsControl, applySegmentToReportFilter } from './report-segments-control';
 
-jest.mock('@/lib/flow-api', () => ({ flowJson: jest.fn() }));
+jest.mock('@/lib/flow-api', () => {
+  const flowJson = jest.fn();
+  const flowFetch = jest.fn(async (path: string, init?: RequestInit) => {
+    const body = await flowJson(path, {
+      method: init?.method,
+      body: typeof init?.body === 'string' ? init.body : undefined,
+    });
+    return {
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => JSON.stringify(body ?? {}),
+    };
+  });
+  return {
+    flowJson,
+    flowFetch,
+    readableApiError: (text: string) => text || 'error',
+  };
+});
 jest.mock('@/lib/analysis-runs', () => ({ fetchAnalysisRun: jest.fn() }));
 jest.mock('@/components/flow/run-document', () => ({
   ...jest.requireActual('@/components/flow/run-document'),

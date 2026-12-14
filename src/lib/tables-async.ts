@@ -133,12 +133,14 @@ export function tableOpenErrorFromFailedRun(
     run?.result && typeof run.result === 'object' && !Array.isArray(run.result)
       ? (run.result as Record<string, unknown>)
       : {};
-  const detail = String(run?.error || book.error || book.message || '').trim();
+  const detail = String(run?.error || book.error || book.message || book.detail || '').trim();
   const fingerprint =
     /fingerprint|built against|stored spec was not mutated/i.test(detail) ||
     /fingerprint|built against|stored spec was not mutated/i.test(String(book.detail || ''));
+  // Missing columns must stop the open loop immediately — never map to 202 re-GET (TEN-287).
+  const missingColumns = /columns not in dataset/i.test(detail);
   const err = new Error(detail || 'Tensr could not build that table. Try again in a moment.');
-  (err as Error & { status?: number }).status = fingerprint ? 409 : 202;
+  (err as Error & { status?: number }).status = fingerprint ? 409 : missingColumns ? 400 : 202;
   return err;
 }
 

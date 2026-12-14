@@ -152,6 +152,19 @@ describe('fetchTableBook pending open (TEN-253 C11)', () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['Columns not in dataset: sat_reason_codes', 'Columns not in dataset: coded_oe_brand'])(
+    'stops immediately on missing-column 400 (%s)',
+    async detail => {
+      mockFetch.mockResolvedValueOnce(jsonResponse({ detail }, 400));
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      await expect(fetchTableBook(client, 'd', 'spec-coded')).rejects.toMatchObject({
+        status: 400,
+        message: expect.stringMatching(/columns not in dataset/i),
+      });
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    }
+  );
+
   it.each([
     { name: 'thin complete shell', result: { ok: true, rows: [], banner_columns: [] } },
     { name: 'offload stub', result: { result_offloaded: true, rows: [] } },

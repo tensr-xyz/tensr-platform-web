@@ -7,9 +7,26 @@ import { ReportEditor } from './report-editor';
 
 jest.mock('@/lib/flow-api', () => ({
   flowJson: jest.fn(),
+  flowFetch: jest.fn(),
+  readableApiError: (text: string, statusText = '', status = 0) =>
+    text.trim() || statusText.trim() || `Request failed (${status})`,
 }));
 
+const flowApi = jest.requireMock('@/lib/flow-api') as {
+  flowJson: jest.Mock;
+  flowFetch: jest.Mock;
+};
 const mockedFlowJson = flowJson as jest.MockedFunction<typeof flowJson>;
+const mockedFlowFetch = flowApi.flowFetch;
+
+function jsonResponse(body: unknown, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    statusText: status === 202 ? 'Accepted' : 'OK',
+    text: async () => JSON.stringify(body),
+  };
+}
 
 type Obj = Record<string, unknown>;
 
@@ -62,10 +79,7 @@ function bookWithRows(count: number, labelOf: (index: number) => string) {
 
 function useServer(objects: Obj[], book: Obj = bookWithRows(2, i => `Word ${i + 1}`)) {
   const saved: Obj[] = [];
-  mockedFlowJson.mockImplementation((async (
-    path: string,
-    init?: { method?: string; body?: string }
-  ) => {
+  const resolvePath = async (path: string, init?: { method?: string; body?: string }) => {
     const url = String(path);
     if (init?.method === 'PUT') {
       const document = JSON.parse(String(init.body || '{}')).document;
@@ -102,7 +116,17 @@ function useServer(objects: Obj[], book: Obj = bookWithRows(2, i => `Word ${i + 
       };
     }
     return { ok: true };
-  }) as unknown as typeof flowJson);
+  };
+  mockedFlowJson.mockImplementation(((path: string, init?: { method?: string; body?: string }) =>
+    resolvePath(path, init)) as unknown as typeof flowJson);
+  // TEN-287 page/live table reads use flowFetch; keep the same fixtures as flowJson.
+  mockedFlowFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+    const body = await resolvePath(path, {
+      method: init?.method,
+      body: typeof init?.body === 'string' ? init.body : undefined,
+    });
+    return jsonResponse(body);
+  });
   return saved;
 }
 
@@ -119,6 +143,7 @@ function metaText(): string {
 
 beforeEach(() => {
   mockedFlowJson.mockReset();
+  mockedFlowFetch.mockReset();
 });
 
 describe('typing into a text box on the page', () => {
