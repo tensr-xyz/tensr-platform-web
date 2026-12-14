@@ -269,6 +269,20 @@ describe('table presentation engine', () => {
     );
   });
 
+  it('labels hide+sort rules the way chat adds them (TEN-147 C5)', () => {
+    const hide = normalizeTableRules([
+      { type: 'hide_small_bases', min_base: 30, mode: 'hide_row' },
+    ])[0]!;
+    const sortById = normalizeTableRules([{ type: 'sort', by: 'total', direction: 'desc' }])[0]!;
+    const sortByLabel = normalizeTableRules([{ type: 'sort', by: 'Total', direction: 'desc' }])[0]!;
+    expect(tableRuleLabel(hide)).toBe('Hide rows with base under 30');
+    expect(tableRuleLabel(sortById, { total: 'Total' })).toBe('Sort rows by Total (high to low)');
+    expect(tableRuleLabel(sortByLabel, { total: 'Total' })).toBe(
+      'Sort rows by Total (high to low)'
+    );
+    expect(tableRuleLabel(sortByLabel)).toBe('Sort rows by Total (high to low)');
+  });
+
   it.each([
     {
       name: 'Total-only topline',
