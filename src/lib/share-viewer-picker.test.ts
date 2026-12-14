@@ -6,6 +6,7 @@ import {
   exploreConfigFromSelection,
   filterSummary,
   normalizePickerOptions,
+  pickedChoiceColumns,
   pickedCountLabel,
   selectionFromControls,
   weightingSummary,
@@ -246,6 +247,20 @@ describe('pickedCountLabel', () => {
 });
 
 describe('combined Groups control (TEN-152 C2)', () => {
+  it('pickedChoiceColumns lists non-date filters currently on', () => {
+    expect(
+      pickedChoiceColumns(
+        options,
+        pick({
+          filters: {
+            col_a: { column: 'col_a', type: 'dropdown' },
+            col_b: { column: 'col_b', type: 'listbox' },
+          },
+        })
+      )
+    ).toEqual(['col_a', 'col_b']);
+  });
+
   it('builds market × role style options with labels and AND clauses', () => {
     const control = buildCombinedGroupControl(options, ['col_a', 'col_b']);
     expect(control).not.toBeNull();
