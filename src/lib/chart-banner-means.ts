@@ -117,12 +117,8 @@ export function meansSeriesFromExplodedContinuousBook(
     .map(row => ({ row, amount: parseNumericRowLabel(String(row.label)) }))
     .filter((item): item is { row: BookRow; amount: number } => item.amount != null);
 
-  const columns = ((book.banner_columns as BookColumn[]) || []).filter(
-    column => column?.id && column.id !== 'total'
-  );
-  const hosts = columns.length
-    ? columns
-    : ((book.banner_columns as BookColumn[]) || []).filter(column => column?.id);
+  // Keep Total so a collapsed means bar still shows the overall mean (TEN-146 C15).
+  const hosts = ((book.banner_columns as BookColumn[]) || []).filter(column => column?.id);
   if (!hosts.length) return [];
 
   const values = hosts.map(column => {
@@ -174,14 +170,53 @@ export function meanSeriesLabel(label: string): string {
   return stripped || 'Mean';
 }
 
-/** Axis title for means charts — never "Percent". */
-export function meansAxisTitle(series: BannerChartSeries[]): string {
+/**
+ * Currency / unit symbol from a variable label or metadata string.
+ * Reads (GBP)/(USD)/(EUR), ISO codes, or a leading £/$/€ — never hard-codes £.
+ */
+export function currencyUnitFromLabel(label: string | null | undefined): string | null {
+  const raw = String(label || '').trim();
+  if (!raw) return null;
+  const leading = raw.match(/^([£$€])/);
+  if (leading) return leading[1]!;
+  const paren = raw.match(/\(\s*(GBP|USD|EUR|£|\$|€)\s*\)/i);
+  if (paren) {
+    const token = paren[1]!.toUpperCase();
+    if (token === 'GBP' || token === '£') return '£';
+    if (token === 'USD' || token === '$') return '$';
+    if (token === 'EUR' || token === '€') return '€';
+  }
+  const word = raw.match(/(?:^|[^A-Za-z])(GBP|USD|EUR)(?:[^A-Za-z]|$)/i);
+  if (word) {
+    const token = word[1]!.toUpperCase();
+    if (token === 'GBP') return '£';
+    if (token === 'USD') return '$';
+    if (token === 'EUR') return '€';
+  }
+  return null;
+}
+
+/** Axis title for means charts — never "Percent"; append unit when the stub names one. */
+export function meansAxisTitle(
+  series: BannerChartSeries[],
+  opts?: { unitHint?: string | null }
+): string {
   if (!seriesIsMeansMetric(series)) return 'Percent';
+  let base = 'Mean';
   if (series.length === 1) {
     const only = series[0]!.label.trim();
-    if (only && !/^mean$/i.test(only)) return only;
+    if (only && !/^mean$/i.test(only)) base = only;
   }
-  return 'Mean';
+  const unit =
+    currencyUnitFromLabel(opts?.unitHint) ||
+    currencyUnitFromLabel(series.map(row => row.label).join(' '));
+  if (!unit) return base;
+  if (base.includes(unit)) return base;
+  // Prefer a symbol in parentheses when the label already names an ISO code.
+  if (/\(\s*(GBP|USD|EUR)\s*\)/i.test(base)) {
+    return base.replace(/\(\s*(GBP|USD|EUR)\s*\)/i, `(${unit})`);
+  }
+  return `${base} (${unit})`;
 }
 
 /**

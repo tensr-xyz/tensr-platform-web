@@ -1493,6 +1493,146 @@ describe('TableBars density legend, pie block and map shade-by', () => {
 
   it.each([
     {
+      name: 'GBP spend with Total',
+      axisLabel: 'Monthly spend on coffee out of home (GBP)',
+      series: [
+        {
+          label: 'Mean',
+          valueKind: 'mean' as const,
+          values: [
+            { name: 'Total', value: 36.5, n: 800 },
+            { name: 'North', value: 33.7, n: 154 },
+            { name: 'Midlands', value: 31.6, n: 131 },
+          ],
+        },
+      ],
+      unit: '£',
+    },
+    {
+      name: 'USD basket with Total',
+      axisLabel: 'Average basket (USD)',
+      series: [
+        {
+          label: 'Mean',
+          valueKind: 'mean' as const,
+          values: [
+            { name: 'Total', value: 48.0, n: 400 },
+            { name: 'East', value: 44.0, n: 180 },
+            { name: 'West', value: 52.0, n: 220 },
+          ],
+        },
+      ],
+      unit: '$',
+    },
+    {
+      name: 'EUR fare with Total',
+      axisLabel: 'Ticket fare (EUR)',
+      series: [
+        {
+          label: 'Mean',
+          valueKind: 'mean' as const,
+          values: [
+            { name: 'Total', value: 22.0, n: 200 },
+            { name: 'A', value: 19.5, n: 90 },
+            { name: 'B', value: 24.1, n: 110 },
+          ],
+        },
+      ],
+      unit: '€',
+    },
+  ])(
+    'Charts → Bar shows Total and unit axis for $name (TEN-146 C15)',
+    ({ series, axisLabel, unit }) => {
+      const { container, unmount } = render(
+        <TableBars series={series} axisLabel={axisLabel} title="Means table" />
+      );
+      pick('Bar');
+      const text = Array.from(container.querySelectorAll('text'))
+        .map(node => node.textContent || '')
+        .join(' ');
+      expect(text).toContain('Total');
+      expect(text).toContain(unit);
+      expect(text).not.toMatch(/\bPercent\b/i);
+      expect(text).not.toMatch(/standard deviation/i);
+      unmount();
+    }
+  );
+
+  it.each([
+    {
+      name: 'means nested Region × Gender × Age',
+      series: [
+        {
+          label: 'Mean',
+          valueKind: 'mean' as const,
+          values: [
+            { name: 'North × Male × 18-34', value: 38.5, n: 20 },
+            { name: 'North × Male × 35-54', value: 30.0, n: 30 },
+            { name: 'North × Female × 18-34', value: 28.0, n: 50 },
+            { name: 'London × Male × 18-34', value: 51.2, n: 40 },
+            { name: 'London × Female × 35-54', value: 40.0, n: 60 },
+          ],
+        },
+      ],
+      want: { North: 30.7, London: 44.48 },
+      firstLeaf: { North: 38.5, London: 51.2 },
+    },
+    {
+      name: 'means nested South / Wales',
+      series: [
+        {
+          label: 'Mean',
+          valueKind: 'mean' as const,
+          values: [
+            { name: 'South × Young', value: 10, n: 40 },
+            { name: 'South × Older', value: 20, n: 60 },
+            { name: 'Wales × Young', value: 6, n: 25 },
+            { name: 'Wales × Older', value: 12, n: 25 },
+          ],
+        },
+      ],
+      want: { South: 16, Wales: 9 },
+      firstLeaf: { South: 10, Wales: 6 },
+    },
+    {
+      name: 'means nested Midlands cells',
+      series: [
+        {
+          label: 'Mean',
+          valueKind: 'mean' as const,
+          values: [
+            { name: 'Midlands × Male', value: 40, n: 50 },
+            { name: 'Midlands × Female', value: 20, n: 50 },
+            { name: 'Scotland & Wales × Male', value: 35, n: 30 },
+            { name: 'Scotland & Wales × Female', value: 25, n: 70 },
+          ],
+        },
+      ],
+      want: { Midlands: 30, 'Scotland & Wales': 28 },
+      firstLeaf: { Midlands: 40, 'Scotland & Wales': 35 },
+    },
+  ])(
+    'Charts → Map uses region-level means for $name (TEN-146 C11)',
+    ({ series, want, firstLeaf }) => {
+      const { container, unmount } = render(<TableBars series={series} title="Nested means" />);
+      pick('Map');
+      expect(container.querySelector('[data-chart-kind="map"]')).toBeTruthy();
+      for (const [region, value] of Object.entries(want)) {
+        const mark = container.querySelector(`[data-map-region="${region}"]`);
+        expect(mark).toBeTruthy();
+        expect(Number(mark?.getAttribute('data-map-value'))).toBeCloseTo(value, 5);
+        expect(Number(mark?.getAttribute('data-map-value'))).not.toBe(
+          firstLeaf[region as keyof typeof firstLeaf]
+        );
+      }
+      // Nested leaf labels must not appear as map regions.
+      expect(container.querySelector('[data-map-region*="×"]')).toBeNull();
+      unmount();
+    }
+  );
+
+  it.each([
+    {
       name: 'decimal spend amounts',
       amounts: [1.7, 2.56, 2.69, 2.93, 5.1, 8.2, 10.5, 12, 14.25, 18, 22.5, 30, 40],
       columns: [

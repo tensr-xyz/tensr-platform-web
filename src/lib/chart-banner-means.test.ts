@@ -1,6 +1,7 @@
 import {
   bookHasExplodedContinuousValues,
   bookHasMeanRows,
+  currencyUnitFromLabel,
   meanSeriesLabel,
   meansAxisTitle,
   meansSeriesFromExplodedContinuousBook,
@@ -353,6 +354,91 @@ describe('mean label helpers', () => {
     expect(bookHasMeanRows({ rows: [{ kind: 'mean', label: 'Mean' }] })).toBe(true);
     expect(bookHasMeanRows({ rows: [{ kind: 'value', label: 'Yes' }] })).toBe(false);
     expect(meansAxisTitle([{ label: 'Spend', values: [], valueKind: 'mean' }])).toBe('Spend');
+  });
+
+  it.each([
+    { label: 'Monthly spend on coffee out of home (GBP)', unit: '£' },
+    { label: 'Household income (USD)', unit: '$' },
+    { label: 'Ticket price (EUR)', unit: '€' },
+    { label: 'Amount GBP per visit', unit: '£' },
+    { label: '£12 average basket', unit: '£' },
+    { label: 'Satisfaction score', unit: null },
+  ])('reads currency unit from "$label"', ({ label, unit }) => {
+    expect(currencyUnitFromLabel(label)).toBe(unit);
+  });
+
+  it.each([
+    {
+      name: 'GBP stub hint',
+      seriesLabel: 'Mean',
+      hint: 'Monthly spend on coffee out of home (GBP)',
+      want: 'Mean (£)',
+    },
+    {
+      name: 'USD series label',
+      seriesLabel: 'Basket size (USD)',
+      hint: undefined as string | undefined,
+      want: 'Basket size ($)',
+    },
+    {
+      name: 'no unit',
+      seriesLabel: 'Mean',
+      hint: 'Satisfaction score',
+      want: 'Mean',
+    },
+  ])('means axis title includes unit for $name', ({ seriesLabel, hint, want }) => {
+    expect(
+      meansAxisTitle([{ label: seriesLabel, values: [], valueKind: 'mean' }], { unitHint: hint })
+    ).toBe(want);
+  });
+
+  it.each([
+    {
+      name: 'spend with Total',
+      means: [
+        { id: 'total', name: 'Total', mean: 36.5, n: 800 },
+        { id: 'north', name: 'North', mean: 33.7, n: 154 },
+        { id: 'midlands', name: 'Midlands', mean: 31.6, n: 131 },
+      ],
+      hint: 'Monthly spend (GBP)',
+    },
+    {
+      name: 'score with Total',
+      means: [
+        { id: 'total', name: 'Total', mean: 4.2, n: 400 },
+        { id: 'a', name: 'Group A', mean: 3.8, n: 120 },
+        { id: 'b', name: 'Group B', mean: 4.5, n: 280 },
+      ],
+      hint: 'NPS',
+    },
+    {
+      name: 'EUR with Total',
+      means: [
+        { id: 'total', name: 'Total', mean: 22.0, n: 200 },
+        { id: 'east', name: 'East', mean: 19.5, n: 90 },
+        { id: 'west', name: 'West', mean: 24.1, n: 110 },
+      ],
+      hint: 'Fare (EUR)',
+    },
+  ])('charts Total bar and unit axis for $name', ({ means, hint }) => {
+    const book = meansBook({ label: 'Mean', means: [...means] });
+    const series = chartSeriesFromBook(book);
+    expect(series[0]!.values.map(item => item.name)).toContain('Total');
+    expect(series[0]!.values[0]!.name).toBe('Total');
+    expect(series[0]!.values.map(item => item.value)).toEqual(means.map(item => item.mean));
+    const chart = chartFromBannerSeries(series, 'bar', {
+      title: 'Means',
+      axisLabel: hint,
+    });
+    expect(chart).toMatchObject({
+      kind: 'bar_grouped',
+      categories: means.map(item => item.name),
+      value_format: 'plain',
+    });
+    const y = chart && 'y_label' in chart ? String(chart.y_label) : '';
+    expect(y).not.toMatch(/percent/i);
+    const unit = currencyUnitFromLabel(hint);
+    if (unit) expect(y).toContain(unit);
   });
 });
 
