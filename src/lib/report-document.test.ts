@@ -59,6 +59,7 @@ import {
   liveTextSignature,
   liveTextRunIds,
   liveTextSpecIds,
+  ensureLiveRunWordGaps,
   liveValueFromLabel,
   liveValueReasonText,
   liveValueShowsLabel,
@@ -2658,6 +2659,94 @@ describe('TEN-149 inspector typing and cross-page sources', () => {
     );
     const live = kept.pages[0]!.objects.find(obj => obj.binding?.kind === 'cell');
     expect(String(live?.text || '')).toContain(String(after).split('.')[0]);
+  });
+
+  it.each([
+    {
+      name: 'percent chip between words',
+      runs: [
+        { text: 'Top', binding: null },
+        {
+          text: '14.2%',
+          binding: {
+            kind: 'cell' as const,
+            rowKey: 'Brand',
+            colKey: 'Total',
+            tableSpecId: 'spec-a',
+            sourceObjectId: null,
+            runId: null,
+            pinId: null,
+            fingerprint: 'a',
+            stale: false,
+            reason: null,
+            autoRewrite: false,
+          },
+        },
+        { text: 'two box', binding: null },
+      ],
+      want: 'Top 14.2% two box',
+    },
+    {
+      name: 'integer chip before a word',
+      runs: [
+        { text: 'Reach', binding: null },
+        {
+          text: '55%',
+          binding: {
+            kind: 'cell' as const,
+            rowKey: 'Yes',
+            colKey: 'Total',
+            tableSpecId: 'spec-b',
+            sourceObjectId: null,
+            runId: null,
+            pinId: null,
+            fingerprint: 'b',
+            stale: false,
+            reason: null,
+            autoRewrite: false,
+          },
+        },
+        { text: 'today', binding: null },
+      ],
+      want: 'Reach 55% today',
+    },
+    {
+      name: 'keeps intentional tight symbols',
+      runs: [
+        { text: '(', binding: null },
+        {
+          text: '9%',
+          binding: {
+            kind: 'cell' as const,
+            rowKey: 'No',
+            colKey: 'Total',
+            tableSpecId: 'spec-c',
+            sourceObjectId: null,
+            runId: null,
+            pinId: null,
+            fingerprint: 'c',
+            stale: false,
+            reason: null,
+            autoRewrite: false,
+          },
+        },
+        { text: ')', binding: null },
+      ],
+      want: '(9%)',
+    },
+  ])('ensureLiveRunWordGaps heals mid-sentence chips ($name)', ({ runs, want }) => {
+    const healed = ensureLiveRunWordGaps(
+      runs.map(run => ({
+        text: run.text,
+        bold: false,
+        italic: false,
+        underline: false,
+        strikethrough: false,
+        href: null,
+        binding: run.binding,
+      }))
+    );
+    expect(textFromRuns(healed)).toBe(want);
   });
 
   it.each([

@@ -1247,8 +1247,9 @@ describe('ReportEditor formatting', () => {
         within(inspector).getByRole('button', { name: 'Page no.' }).getAttribute('data-active')
       ).toBe('true')
     );
-    // From + Binding both show "This report" for page_number (TEN-149 C3).
+    // From + Binding both name the report for page_number.
     expect(within(inspector).getAllByText('This report').length).toBeGreaterThanOrEqual(1);
+    expect(within(inspector).getByTestId('live-value-binding')).toBeTruthy();
 
     fireEvent.click(within(inspector).getByRole('button', { name: 'Base' }));
     await waitFor(() =>
