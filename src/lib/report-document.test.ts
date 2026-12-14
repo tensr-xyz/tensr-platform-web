@@ -1412,7 +1412,9 @@ describe('reshapeReportDocument', () => {
         significance_alpha: 0.05,
         letters: [{ row: 'Yes', col: 'Total', letters: 'a' }],
       })
-    ).toBe('Base: all respondents (380) · Weighted · Letters: 95% vs column');
+    ).toBe(
+      'Figures shown: Column %. · Base: all respondents (380) · Weighted · Letters: 95% vs column'
+    );
   });
 });
 
@@ -1816,7 +1818,9 @@ describe('pageStatesBase (TEN-154)', () => {
       weight: { weight_aware: true },
     };
     expect(tablePreviewFootnote(book)).toContain('Weighted');
-    expect(tablePreviewFootnote(book, { withoutBase: true })).toBe('Weighted');
+    expect(tablePreviewFootnote(book, { withoutBase: true })).toBe(
+      'Figures shown: Column %. · Weighted'
+    );
   });
 });
 
