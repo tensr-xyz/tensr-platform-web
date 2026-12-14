@@ -1,0 +1,130 @@
+/* TEN-253 C9 · Join files matched-counts preview
+   Paper: "TEN-253 · Sources · Join files, matched counts preview (dialog)"
+   The dialog shell (sources-stack-dialog) has padding:0; pad the join body here. */
+
+.sources-join {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 8px 24px 22px;
+}
+
+.sources-join-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.sources-join-hint {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--color-well, #f6f6f3);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.sources-join-hint p {
+  margin: 0;
+}
+
+.sources-join-report {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--color-well, #f6f6f3);
+  color: var(--color-ink, #1b1c1a);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.sources-join-report-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sources-join-report-head strong {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.sources-join-report-subhead {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted, #6a6b66);
+}
+
+.sources-join-report-table {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid var(--color-line, #e7e6e1);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--color-canvas, #ffffff);
+}
+
+.sources-join-report-table th,
+.sources-join-report-table td {
+  padding: 10px 12px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.sources-join-report-table th {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-muted, #6a6b66);
+  border-bottom: 1px solid var(--color-line, #e7e6e1);
+}
+
+.sources-join-report-table th:last-child,
+.sources-join-report-table td:last-child {
+  width: 72px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sources-join-report-table tbody tr + tr td {
+  border-top: 1px solid var(--color-line, #e7e6e1);
+}
+
+.sources-join-report-table td:last-child {
+  font-weight: 600;
+}
+
+.sources-join-report-label {
+  display: block;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.sources-join-report-examples {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+  color: var(--color-muted, #6a6b66);
+}
+
+.sources-join-report-notes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted, #6a6b66);
+}
