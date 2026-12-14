@@ -23,7 +23,11 @@ export function applySegmentToReportFilter(
   datasetId: string,
   column: BannerColumn | null,
   store: {
-    set: (datasetId: string, filter: ReportFilter) => void;
+    set: (
+      datasetId: string,
+      filter: ReportFilter,
+      options?: { segmentLabel?: string | null }
+    ) => void;
     clear: (datasetId: string) => void;
   } = useReportFilterStore.getState()
 ): ReportFilter {
@@ -32,8 +36,9 @@ export function applySegmentToReportFilter(
     return [];
   }
   const filter = reportFilterFromBannerColumn(column);
-  if (isReportFilterActive(filter)) store.set(datasetId, filter);
-  else store.clear(datasetId);
+  if (isReportFilterActive(filter)) {
+    store.set(datasetId, filter, { segmentLabel: bannerHeading(column) });
+  } else store.clear(datasetId);
   return filter;
 }
 

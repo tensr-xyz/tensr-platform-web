@@ -379,7 +379,7 @@ describe('ShareViewerPickerDialog', () => {
     expect(sent.map(row => row.type).sort()).toEqual([...wantTypes].sort());
   });
 
-  it('offers Combine filters into Groups when two filters are picked (TEN-152 C2)', async () => {
+  it('lists Groups the published page will show after Combine (TEN-152 C2)', async () => {
     serve(threeChoiceFilters);
     const onSaved = jest.fn();
     render(
@@ -394,10 +394,10 @@ describe('ShareViewerPickerDialog', () => {
     await screen.findByText('Satisfaction');
     fireEvent.click(screen.getByRole('checkbox', { name: 'Satisfaction' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'NPS' }));
-    expect(
-      screen.getByRole('checkbox', { name: 'Combine filters into Groups' })
-    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Combine filters into Groups' }));
+    const preview = await screen.findByLabelText('Groups the published page will show');
+    expect(preview.textContent).toContain('High Promoter');
+    expect(preview.textContent).toContain('Low Detractor');
     fireEvent.click(screen.getByRole('button', { name: 'Save filters' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     const patch = flowJson.mock.calls.find(call => String(call[0]).includes('viewer-controls'));

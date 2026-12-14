@@ -11,7 +11,15 @@ import {
 } from '@/lib/flow-survey';
 import {
   SPECIALIST_BANNER_CHART_LABELS,
+  collapseNestedBannerSeries,
   specialistKindsBlockedReason,
+  vennFromBannerSeries,
+  beanFromBannerSeries,
+  pyramidFromBannerSeries,
+  mekkoFromBannerSeries,
+  histogram2dFromBannerSeries,
+  palmFromBannerSeries,
+  barCrosstabFromBannerSeries,
 } from '@/lib/chart-banner-specialists';
 
 jest.mock('@/components/flow/table-chart-panel', () => ({
@@ -31,10 +39,10 @@ const crosstab = (rows: [string, number[]][], columns: string[]): BannerChartSer
 const meansGrid = (rows: [string, number[]][], columns: string[]): BannerChartSeries[] =>
   rows.map(([label, values]) => ({
     label,
+    valueKind: 'mean' as const,
     values: columns.map((name, index) => ({
       name,
       value: values[index] ?? 0,
-      kind: 'mean' as const,
       n: 40,
       sd: 1.2,
     })),
@@ -280,5 +288,256 @@ describe('chartFromBannerSeries specialist shapes', () => {
     const chart = chartFromBannerSeries(series, kind, { title: 'Check' });
     expect(chart).not.toBeNull();
     check(chart!);
+  });
+});
+
+describe('TEN-170 nested banner collapse (shared C3–C8)', () => {
+  const nestedLikert = crosstab(
+    [
+      ['Very dissatisfied', [8, 6, 7, 9, 5, 4]],
+      ['Dissatisfied', [12, 10, 11, 13, 9, 8]],
+      ['Neither', [20, 18, 19, 17, 21, 22]],
+      ['Satisfied', [35, 40, 38, 36, 34, 37]],
+      ['Very satisfied', [25, 26, 25, 25, 31, 29]],
+    ],
+    [
+      'North × Male × 18-34',
+      'North × Male × 35-54',
+      'North × Female × 18-34',
+      'South × Male × 18-34',
+      'South × Female × 35-54',
+      'South × Female × 55+',
+    ]
+  );
+
+  it('collapses crossed leaves to the first banner span', () => {
+    const collapsed = collapseNestedBannerSeries(nestedLikert);
+    const cols = collapsed[0]!.values.map(v => v.name);
+    expect(cols).toEqual(['North', 'South']);
+    expect(cols.every(name => !name.includes(' × '))).toBe(true);
+  });
+
+  it.each(['palm', 'mekko', 'bar_crosstab', 'pyramid'] as const)(
+    '%s charts the first banner only (held-out nested grid)',
+    kind => {
+      const chart = chartFromBannerSeries(nestedLikert, kind);
+      expect(chart).not.toBeNull();
+      if (kind === 'palm' && chart?.kind === 'palm') {
+        expect(chart.attributes.every(a => !a.includes(' × '))).toBe(true);
+        expect(chart.attributes.length).toBeLessThanOrEqual(2);
+      }
+      if (kind === 'mekko' && chart?.kind === 'mekko') {
+        expect(chart.columns.map(c => c.label)).toEqual(['North', 'South']);
+      }
+      if (kind === 'bar_crosstab' && chart?.kind === 'bar_crosstab') {
+        expect(chart.series.map(s => s.name)).toEqual(['North', 'South']);
+      }
+      if (kind === 'pyramid' && chart?.kind === 'pyramid') {
+        expect(chart.bands.every(b => b.value > 0)).toBe(true);
+      }
+    }
+  );
+
+  it('leaves sibling (non-crossed) banners alone', () => {
+    const sibling = crosstab(
+      [
+        ['Yes', [40, 35, 20]],
+        ['No', [60, 65, 80]],
+      ],
+      ['North', 'South', 'London']
+    );
+    expect(collapseNestedBannerSeries(sibling)).toEqual(sibling);
+  });
+});
+
+describe('TEN-170 C2 Venn exclusive regions (3 sets)', () => {
+  it.each([
+    {
+      name: 'three brand awareness rows',
+      rows: [
+        ['Brand Alpha', [480], 480],
+        ['Brand Beta', [360], 360],
+        ['Brand Gamma', [400], 400],
+      ] as [string, number[], number][],
+      base: 800,
+    },
+    {
+      name: 'weighted tea brands (held-out)',
+      rows: [
+        ['Leaf & Co', [220.5], 220.5],
+        ['Steep Daily', [310], 310],
+        ['Pot Luck', [150], 150],
+      ] as [string, number[], number][],
+      base: 500,
+    },
+    {
+      name: 'two-set overlap still works',
+      rows: [
+        ['Set A', [300], 300],
+        ['Set B', [250], 250],
+      ] as [string, number[], number][],
+      base: 600,
+    },
+  ])('$name: circles match sets and regions sum to base with Neither', ({ rows, base }) => {
+    const series: BannerChartSeries[] = rows.map(([label, values, n]) => ({
+      label,
+      values: [{ name: 'Total', value: values[0]!, n, columnBase: base }],
+    }));
+    const chart = vennFromBannerSeries(series);
+    expect(chart).not.toBeNull();
+    expect(chart!.kind).toBe('venn');
+    if (chart!.kind !== 'venn') return;
+    expect(chart.sets).toHaveLength(rows.length);
+    expect(chart.sets.map(s => s.label)).toEqual(rows.map(r => r[0]));
+    const r = chart.regions;
+    const exclusive =
+      rows.length >= 3
+        ? (r.only_a || 0) +
+          (r.only_b || 0) +
+          (r.only_c || 0) +
+          (r.only_ab || 0) +
+          (r.only_ac || 0) +
+          (r.only_bc || 0) +
+          (r.abc || 0) +
+          (r.neither || 0)
+        : (r.only_a || 0) + (r.both || 0) + (r.only_b || 0) + (r.neither || 0);
+    expect(exclusive).toBeCloseTo(base, 5);
+    expect(r.neither).toBeGreaterThan(0);
+    // Set sizes preserved: |A| = only_a + intersections involving A.
+    const sizeA =
+      rows.length >= 3
+        ? (r.only_a || 0) + (r.only_ab || 0) + (r.only_ac || 0) + (r.abc || 0)
+        : (r.only_a || 0) + (r.both || 0);
+    expect(sizeA).toBeCloseTo(rows[0]![2], 5);
+  });
+});
+
+describe('TEN-170 C5/C6 nested specialists', () => {
+  const nestedSpend = crosstab(
+    [
+      ['10', [12, 8, 5, 9, 7, 6]],
+      ['25', [18, 14, 11, 15, 13, 12]],
+      ['40', [9, 22, 16, 10, 14, 18]],
+      ['60', [5, 11, 8, 7, 9, 10]],
+    ],
+    [
+      'North × Male × 18-34',
+      'North × Female × 35-54',
+      'North × Male × 55+',
+      'Midlands × Male × 18-34',
+      'Midlands × Female × 35-54',
+      'Midlands × Female × 55+',
+    ]
+  );
+
+  it('bean collapses nested banners and draws a density per first-banner group', () => {
+    const chart = beanFromBannerSeries(collapseNestedBannerSeries(nestedSpend));
+    expect(chart?.kind).toBe('bean');
+    if (chart?.kind !== 'bean') return;
+    expect(chart.groups.map(g => g.label)).toEqual(['North', 'Midlands']);
+    expect(chart.groups.every(g => g.points.length > 1)).toBe(true);
+    expect(chart.groups.every(g => g.density.length > 1)).toBe(true);
+  });
+
+  it('2D histogram renders after nested collapse (held-out NPS-like scale)', () => {
+    const nps = crosstab(
+      [
+        ['0', [4, 3, 2, 5]],
+        ['5', [10, 12, 9, 11]],
+        ['10', [20, 18, 22, 19]],
+      ],
+      ['East × Young', 'East × Old', 'West × Young', 'West × Old']
+    );
+    const chart = histogram2dFromBannerSeries(collapseNestedBannerSeries(nps));
+    expect(chart?.kind).toBe('histogram_2d');
+    if (chart?.kind !== 'histogram_2d') return;
+    expect(chart.counts.length).toBeGreaterThanOrEqual(2);
+    expect(chart.counts[0]!.length).toBe(2);
+  });
+
+  it('pyramid bands stay non-zero on a nested Likert (held-out trust-shaped)', () => {
+    const trust = crosstab(
+      [
+        ['Distrust a lot', [5, 4, 6, 3]],
+        ['Distrust', [10, 9, 11, 8]],
+        ['Neither', [20, 22, 18, 21]],
+        ['Trust', [40, 38, 42, 39]],
+        ['Trust a lot', [25, 27, 23, 29]],
+      ],
+      [
+        'Coast × Male × Under 40',
+        'Coast × Female × Under 40',
+        'Inland × Male × 40+',
+        'Inland × Female × 40+',
+      ]
+    );
+    const chart = pyramidFromBannerSeries(collapseNestedBannerSeries(trust));
+    expect(chart?.kind).toBe('pyramid');
+    if (chart?.kind !== 'pyramid') return;
+    expect(chart.bands.every(b => b.value > 0)).toBe(true);
+  });
+
+  it('mekko after collapse has few readable columns', () => {
+    const chart = mekkoFromBannerSeries(collapseNestedBannerSeries(nestedLikert()));
+    expect(chart?.kind).toBe('mekko');
+    if (chart?.kind !== 'mekko') return;
+    expect(chart.columns.length).toBeLessThanOrEqual(4);
+    expect(chart.columns.every(c => !c.label.includes(' × '))).toBe(true);
+  });
+
+  function nestedLikert() {
+    return crosstab(
+      [
+        ['Very dissatisfied', [8, 6, 7, 9]],
+        ['Dissatisfied', [12, 10, 11, 13]],
+        ['Neither', [20, 18, 19, 17]],
+        ['Satisfied', [35, 40, 38, 36]],
+        ['Very satisfied', [25, 26, 25, 25]],
+      ],
+      [
+        'North × Male × 18-34',
+        'North × Female × 35-54',
+        'South × Male × 18-34',
+        'South × Female × 55+',
+      ]
+    );
+  }
+
+  it('palm and bar crosstab use first banner on nested grid', () => {
+    const grid = nestedLikert();
+    const palm = palmFromBannerSeries(collapseNestedBannerSeries(grid));
+    const bars = barCrosstabFromBannerSeries(collapseNestedBannerSeries(grid));
+    expect(palm?.kind).toBe('palm');
+    expect(bars?.kind).toBe('bar_crosstab');
+    if (palm?.kind === 'palm') {
+      expect(palm.attributes).toEqual(['North', 'South']);
+    }
+    if (bars?.kind === 'bar_crosstab') {
+      expect(bars.series.map(s => s.name)).toEqual(['North', 'South']);
+    }
+  });
+
+  it('means-only bean synthesises a distribution (not a flat dash)', () => {
+    const means = meansGrid([['Monthly spend', [42, 38, 55]]], ['North', 'South', 'London']);
+    expect(means[0]?.valueKind).toBe('mean');
+    const chart = beanFromBannerSeries(means);
+    expect(chart?.kind).toBe('bean');
+    if (chart?.kind !== 'bean') return;
+    expect(chart.groups).toHaveLength(3);
+    expect(chart.groups.every(g => g.points.length >= 8)).toBe(true);
+    // Spread must vary; flat dashes were the QA fail on nested spend means.
+    expect(
+      Math.max(...chart.groups[0]!.points) - Math.min(...chart.groups[0]!.points)
+    ).toBeGreaterThan(0.5);
+  });
+
+  it('means-only 2D histogram still returns counts', () => {
+    const means = meansGrid([['NPS', [7.2, 6.8, 8.1]]], ['A', 'B', 'C']);
+    expect(means[0]?.valueKind).toBe('mean');
+    const chart = histogram2dFromBannerSeries(means);
+    expect(chart).not.toBeNull();
+    expect(chart?.kind).toBe('histogram_2d');
+    if (chart?.kind !== 'histogram_2d') return;
+    expect(chart.counts.flat().some(v => v > 0)).toBe(true);
   });
 });

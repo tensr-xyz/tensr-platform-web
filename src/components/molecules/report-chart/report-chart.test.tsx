@@ -580,6 +580,40 @@ describe('ReportChart palette kinds', () => {
     expect(screen.getByText('No one selected')).toBeTruthy();
   });
 
+  it('draws a three-set venn with Neither (TEN-170 C2)', () => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'venn',
+          title: 'Aware',
+          sets: [
+            { label: 'Alpha', value: 400, cx: -0.5, cy: -0.3, r: 0.9 },
+            { label: 'Beta', value: 350, cx: 0.5, cy: -0.3, r: 0.85 },
+            { label: 'Gamma', value: 300, cx: 0, cy: 0.5, r: 0.8 },
+          ],
+          regions: {
+            only_a: 100,
+            only_b: 80,
+            only_c: 60,
+            only_ab: 50,
+            only_ac: 40,
+            only_bc: 30,
+            abc: 20,
+            both: 70,
+            neither: 120,
+          },
+        }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="venn"]')!;
+    expect(svg.getAttribute('data-venn-sets')).toBe('3');
+    expect(svg.querySelectorAll('circle').length).toBe(3);
+    expect(svg.textContent).toContain('Neither: 120');
+    expect(svg.textContent).toContain('Alpha');
+    expect(svg.textContent).toContain('Gamma');
+  });
+
   it('labels every point of a crowded labelled scatter without two labels on top of each other', () => {
     const points = Array.from({ length: 12 }, (_, i) => ({
       x: 5 + (i % 3) * 0.02,
@@ -1139,6 +1173,31 @@ describe('ReportChart palette kinds', () => {
     expect(svg?.querySelector('[data-chart-zero]')).toBeTruthy();
     expect(container.textContent).toContain(categories[0]);
     expect(container.querySelector('[data-chart-legend="series"]')).toBeTruthy();
+  });
+
+  it('splits neutral across the axis so each row spans 100% (TEN-170 C5)', () => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'bar_diverging',
+          title: 'Satisfaction',
+          x_label: 'Percent',
+          y_label: '',
+          categories: ['North', 'South'],
+          series: [
+            { name: 'Dissatisfied', values: [-20, -15] },
+            { name: 'Neither', values: [20, 20], diverging_split: true },
+            { name: 'Satisfied', values: [60, 65] },
+          ],
+        }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="bar_diverging"]');
+    expect(svg).toBeTruthy();
+    // Neutral appears once in the legend (not duplicated).
+    expect(container.textContent).toContain('Neither');
+    expect(svg?.querySelectorAll('rect').length).toBeGreaterThanOrEqual(4);
   });
 
   it('draws horizontal bars with category labels on the left', () => {

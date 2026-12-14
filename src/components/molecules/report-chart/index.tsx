@@ -1249,11 +1249,20 @@ function ChartBody({
     const hasLetters = series.some(s => s.letters?.some(letter => String(letter || '').trim()));
     const hideLegend = chart.show_legend === false || series.length < 2;
     // Per category: negatives stack left of 0 (mild nearest centre), positives right.
+    // Neutral (diverging_split) contributes half to each side so the row spans 100%.
     const leftExtents = categories.map((_, gi) =>
-      series.reduce((sum, ser) => sum + Math.min(0, ser.values[gi] ?? 0), 0)
+      series.reduce((sum, ser) => {
+        const v = ser.values[gi] ?? 0;
+        if (ser.diverging_split) return sum - Math.abs(v) / 2;
+        return sum + Math.min(0, v);
+      }, 0)
     );
     const rightExtents = categories.map((_, gi) =>
-      series.reduce((sum, ser) => sum + Math.max(0, ser.values[gi] ?? 0), 0)
+      series.reduce((sum, ser) => {
+        const v = ser.values[gi] ?? 0;
+        if (ser.diverging_split) return sum + Math.abs(v) / 2;
+        return sum + Math.max(0, v);
+      }, 0)
     );
     const dataMin = leftExtents.length ? Math.min(0, ...leftExtents) : 0;
     const dataMax = rightExtents.length ? Math.max(0, ...rightExtents) : 1;
@@ -1306,13 +1315,18 @@ function ChartBody({
     const footnoteH = footnoteLines.length ? footnoteLines.length * footnoteLineH + 6 : 0;
     const letterSize = Math.max(9, layout.fontSize - 1);
     // Series with any negative cell sit on the left; the rest with positives on the right.
+    // diverging_split (neutral) is drawn on both sides at half magnitude.
     const negSeries = series
       .map((ser, si) => ({ ser, si }))
-      .filter(({ ser }) => ser.values.some(v => v < 0));
-    const negIndexes = new Set(negSeries.map(row => row.si));
+      .filter(({ ser }) => ser.diverging_split || ser.values.some(v => v < 0));
+    const negIndexes = new Set(
+      negSeries.filter(({ ser }) => !ser.diverging_split).map(row => row.si)
+    );
     const rightDraw = series
       .map((ser, si) => ({ ser, si }))
-      .filter(({ si, ser }) => !negIndexes.has(si) && ser.values.some(v => v > 0));
+      .filter(
+        ({ si, ser }) => ser.diverging_split || (!negIndexes.has(si) && ser.values.some(v => v > 0))
+      );
 
     return (
       <svg
@@ -1330,7 +1344,8 @@ function ChartBody({
           const marks: ReactElement[] = [];
           let leftCursor = 0;
           for (const { ser, si } of [...negSeries].reverse()) {
-            const v = ser.values[gi] ?? 0;
+            const raw = ser.values[gi] ?? 0;
+            const v = ser.diverging_split ? -Math.abs(raw) / 2 : raw;
             if (!(v < 0)) continue;
             const x1 = sx(leftCursor);
             leftCursor += v;
@@ -1378,7 +1393,8 @@ function ChartBody({
           }
           let rightCursor = 0;
           for (const { ser, si } of rightDraw) {
-            const v = ser.values[gi] ?? 0;
+            const raw = ser.values[gi] ?? 0;
+            const v = ser.diverging_split ? Math.abs(raw) / 2 : raw;
             if (!(v > 0)) continue;
             const x0 = sx(rightCursor);
             rightCursor += v;
@@ -2886,10 +2902,19 @@ function ChartBody({
     const layout = baseLayout;
     const W = layout.width;
     const comfortable = layout.density === 'comfortable';
-    const H = Math.max(layout.height, comfortable ? 320 : 230);
-    const [a, b] = chart.sets;
-    const regionTotal = chart.regions.only_a + chart.regions.both + chart.regions.only_b;
-    if (!a || !b || regionTotal <= 0) {
+    const H = Math.max(layout.height, comfortable ? 340 : 250);
+    const sets = (chart.sets || []).slice(0, 3);
+    const regions = chart.regions;
+    const regionTotal =
+      (regions.only_a || 0) +
+      (regions.both || 0) +
+      (regions.only_b || 0) +
+      (regions.only_c || 0) +
+      (regions.only_ab || 0) +
+      (regions.only_ac || 0) +
+      (regions.only_bc || 0) +
+      (regions.abc || 0);
+    if (sets.length < 2 || regionTotal <= 0) {
       return (
         <svg
           data-chart-kind="venn"
@@ -2902,30 +2927,27 @@ function ChartBody({
       );
     }
     const padT = layout.titleSize + (comfortable ? 34 : 28);
-    const padB = comfortable ? 34 : 26;
-    const minX = Math.min(a.cx - a.r, b.cx - b.r);
-    const maxX = Math.max(a.cx + a.r, b.cx + b.r);
-    const spanY = 2 * Math.max(a.r, b.r) || 1;
+    const padB = comfortable ? 40 : 32;
+    const minX = Math.min(...sets.map(s => s.cx - s.r));
+    const maxX = Math.max(...sets.map(s => s.cx + s.r));
+    const minY = Math.min(...sets.map(s => s.cy - s.r));
+    const maxY = Math.max(...sets.map(s => s.cy + s.r));
     const availW = W - 2 * (comfortable ? 48 : 32);
     const availH = H - padT - padB;
-    const scale = Math.min(availW / (maxX - minX || 1), availH / spanY);
+    const scale = Math.min(availW / (maxX - minX || 1), availH / (maxY - minY || 1));
     const originX = W / 2 - ((minX + maxX) / 2) * scale;
-    const originY = padT + availH / 2;
+    const originY = padT + availH / 2 - ((minY + maxY) / 2) * scale;
     const px = (v: number) => originX + v * scale;
-    const lensL = Math.max(a.cx - a.r, b.cx - b.r);
-    const lensR = Math.min(a.cx + a.r, b.cx + b.r);
-    const onlyAx = ((a.cx - a.r + lensL) / 2) * scale + originX;
-    const onlyBx = ((lensR + b.cx + b.r) / 2) * scale + originX;
-    const bothX = ((lensL + lensR) / 2) * scale + originX;
+    const py = (v: number) => originY + v * scale;
     const fmt = (value: number) =>
       Number.isInteger(value) ? value.toLocaleString('en-US') : value.toFixed(1);
-    const regionText = (x: number, value: number, key: string, show: boolean) =>
-      show ? (
+    const regionText = (x: number, y: number, value: number, key: string, show: boolean) =>
+      show && value > 0 ? (
         <text
           key={key}
           data-venn-region={key}
           x={x}
-          y={originY + layout.fontSize * 0.35}
+          y={y + layout.fontSize * 0.35}
           textAnchor="middle"
           fill="#27272a"
           style={{ fontSize: layout.fontSize + 1, fontWeight: 600 }}
@@ -2933,61 +2955,84 @@ function ChartBody({
           {fmt(value)}
         </text>
       ) : null;
+    const [a, b, c] = sets;
     return (
       <svg
         data-chart-kind="venn"
+        data-venn-sets={sets.length}
         viewBox={`0 0 ${W} ${H}`}
         className="h-auto w-full max-w-full"
         aria-hidden
       >
         <ChartTitle layout={{ ...layout, height: H }} title={chart.title} />
-        <circle
-          cx={px(a.cx)}
-          cy={originY}
-          r={a.r * scale}
-          fill={seriesFill[0]}
-          fillOpacity={0.45}
-          stroke={seriesFill[0]}
-        />
-        <circle
-          cx={px(b.cx)}
-          cy={originY}
-          r={b.r * scale}
-          fill={seriesFill[1 % seriesFill.length]}
-          fillOpacity={0.45}
-          stroke={seriesFill[1 % seriesFill.length]}
-        />
-        {regionText(
-          onlyAx,
-          chart.regions.only_a,
-          'only_a',
-          lensL - (a.cx - a.r) > 0.12 && chart.regions.only_a > 0
-        )}
-        {regionText(bothX, chart.regions.both, 'both', chart.regions.both > 0)}
-        {regionText(
-          onlyBx,
-          chart.regions.only_b,
-          'only_b',
-          b.cx + b.r - lensR > 0.12 && chart.regions.only_b > 0
-        )}
-        <text
-          x={px(a.cx)}
-          y={originY - a.r * scale - 8}
-          textAnchor="middle"
-          fill="#3f3f46"
-          style={{ fontSize: layout.fontSize, fontWeight: 600 }}
-        >
-          {clipped(a.label, comfortable ? 28 : 20)}
-        </text>
-        <text
-          x={px(b.cx)}
-          y={originY - b.r * scale - 8}
-          textAnchor="middle"
-          fill="#3f3f46"
-          style={{ fontSize: layout.fontSize, fontWeight: 600 }}
-        >
-          {clipped(b.label, comfortable ? 28 : 20)}
-        </text>
+        {sets.map((set, index) => (
+          <circle
+            key={set.label}
+            cx={px(set.cx)}
+            cy={py(set.cy)}
+            r={set.r * scale}
+            fill={seriesFill[index % seriesFill.length]}
+            fillOpacity={0.45}
+            stroke={seriesFill[index % seriesFill.length]}
+          />
+        ))}
+        {a && b && !c
+          ? (() => {
+              const lensL = Math.max(a.cx - a.r, b.cx - b.r);
+              const lensR = Math.min(a.cx + a.r, b.cx + b.r);
+              const onlyAx = ((a.cx - a.r + lensL) / 2) * scale + originX;
+              const onlyBx = ((lensR + b.cx + b.r) / 2) * scale + originX;
+              const bothX = ((lensL + lensR) / 2) * scale + originX;
+              return (
+                <>
+                  {regionText(onlyAx, originY, regions.only_a, 'only_a', regions.only_a > 0)}
+                  {regionText(bothX, originY, regions.both, 'both', regions.both > 0)}
+                  {regionText(onlyBx, originY, regions.only_b, 'only_b', regions.only_b > 0)}
+                </>
+              );
+            })()
+          : null}
+        {a && b && c
+          ? [
+              regionText(px(a.cx - a.r * 0.45), py(a.cy), regions.only_a, 'only_a', true),
+              regionText(px(b.cx + b.r * 0.45), py(b.cy), regions.only_b, 'only_b', true),
+              regionText(px(c.cx), py(c.cy + c.r * 0.45), regions.only_c || 0, 'only_c', true),
+              regionText(
+                px((a.cx + b.cx) / 2),
+                py((a.cy + b.cy) / 2 - 0.15),
+                regions.only_ab || regions.both,
+                'only_ab',
+                true
+              ),
+              regionText(
+                px((a.cx + c.cx) / 2),
+                py((a.cy + c.cy) / 2),
+                regions.only_ac || 0,
+                'only_ac',
+                true
+              ),
+              regionText(
+                px((b.cx + c.cx) / 2),
+                py((b.cy + c.cy) / 2),
+                regions.only_bc || 0,
+                'only_bc',
+                true
+              ),
+              regionText(px(0), py(0), regions.abc || 0, 'abc', true),
+            ]
+          : null}
+        {sets.map(set => (
+          <text
+            key={`label-${set.label}`}
+            x={px(set.cx)}
+            y={py(set.cy - set.r) - 8}
+            textAnchor="middle"
+            fill="#3f3f46"
+            style={{ fontSize: layout.fontSize, fontWeight: 600 }}
+          >
+            {clipped(set.label, comfortable ? 28 : 20)}
+          </text>
+        ))}
         <text
           x={W / 2}
           y={H - 8}
@@ -2995,7 +3040,7 @@ function ChartBody({
           fill="#71717a"
           style={{ fontSize: layout.fontSize }}
         >
-          {`Neither: ${fmt(chart.regions.neither)}`}
+          {`Neither: ${fmt(regions.neither)}`}
         </text>
       </svg>
     );

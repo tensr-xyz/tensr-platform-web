@@ -897,6 +897,90 @@ describe('the deck and refresh screens', () => {
     expect(screen.getByText(/added as the last slide/)).toBeTruthy();
   });
 
+  it.each([
+    {
+      shape: 'tracker with many saved outputs',
+      outputCount: 19,
+      missingLabel: 'Do you trust Brew & Co?',
+      previous: [
+        { name: 'trust', label: 'Do you trust Brew & Co?' },
+        { name: 'sat', label: 'Satisfaction' },
+      ],
+      next: [{ name: 'sat', label: 'Satisfaction' }],
+    },
+    {
+      shape: 'single saved table, no unmatched',
+      outputCount: 1,
+      missingLabel: '',
+      previous: [{ name: 'q1', label: 'Brand awareness' }],
+      next: [{ name: 'q1', label: 'Brand awareness' }],
+    },
+    {
+      shape: 'no outputs yet still names what re-runs',
+      outputCount: 0,
+      missingLabel: '',
+      previous: [{ name: 'a', label: 'Age' }],
+      next: [{ name: 'a', label: 'Age' }],
+    },
+  ])(
+    'Sources variant shows What re-runs, not deck slide copy ($shape)',
+    ({ outputCount, previous, next, missingLabel }) => {
+      render(
+        <WaveRefresh
+          variant="sources"
+          outputCount={outputCount}
+          previous={previous}
+          next={next}
+          fileName="wave2.sav"
+          onClose={() => undefined}
+        />
+      );
+      expect(screen.getByText('Update with a new wave')).toBeTruthy();
+      const rail = screen.getByTestId('wave-refresh-reruns');
+      expect(rail.textContent).toContain('What re-runs on wave 2');
+      expect(rail.textContent).toContain('Saved tables and charts');
+      expect(rail.textContent).toContain(String(outputCount));
+      expect(rail.textContent).toMatch(/marked Outdated/i);
+      expect(screen.queryByText(/new deck keeps the slide order/i)).toBeNull();
+      if (missingLabel) {
+        expect(rail.textContent).toMatch(/Held until you match/);
+      }
+    }
+  );
+
+  it('stays on Review what moved after a successful Sources update', async () => {
+    const onBuild = jest.fn(async () => ({
+      reviewMoved: true,
+      movers: [
+        {
+          label: 'Very satisfied',
+          from_percent: 16.1,
+          to_percent: 30.2,
+          change: 14.1,
+          significant: true,
+        },
+      ],
+    }));
+    const onClose = jest.fn();
+    render(
+      <WaveRefresh
+        variant="sources"
+        outputCount={3}
+        previous={[{ name: 'sat', label: 'Satisfaction' }]}
+        next={[{ name: 'sat', label: 'Satisfaction' }]}
+        fileName="wave2.sav"
+        onBuild={onBuild}
+        onClose={onClose}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Update and re-run/ }));
+    await waitFor(() => expect(onBuild).toHaveBeenCalled());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText('3 · Review what moved').className).toMatch(/active/);
+    expect(screen.getByText('Very satisfied')).toBeTruthy();
+    expect(screen.getByText(/Saved tables, report pages/i)).toBeTruthy();
+  });
+
   it('picks a question for an unmatched one and sends it in the build plan', async () => {
     // cmdk scrolls the active item into view; jsdom has no layout.
     Element.prototype.scrollIntoView = Element.prototype.scrollIntoView || (() => undefined);

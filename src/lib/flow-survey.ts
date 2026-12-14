@@ -17,13 +17,14 @@ import { pictographChartFromBannerSeries } from './chart-banner-pictograph';
 import { specialChartFromBannerSeries } from './chart-banner-special';
 import {
   BANNER_SPECIALIST_KINDS,
+  collapseNestedBannerSeries,
   specialistChartFromBannerSeries,
   type BannerSpecialistKind,
 } from './chart-banner-specialists';
 import { tileChartFromBannerSeries } from './chart-banner-tiles';
 import { CHART_HIGHLIGHT_ACCENT, CHART_HIGHLIGHT_MUTED } from './chart-theme';
 import { cleanPersonLabel } from './flow-columns';
-import { assignLikertSides, signDivergingValues } from './likert-diverging';
+import { assignLikertSides, isDivergingNeutral, signDivergingValues } from './likert-diverging';
 import { significanceFootnoteLine, type TableSignificanceSettings } from './table-significance';
 import {
   clientMethodsNotes,
@@ -683,6 +684,9 @@ export function chartSeriesFromBook(book: Record<string, unknown> | null): Banne
 
   if (meanRows.length) {
     const sdLookup = sdLookupFromBook(allRows);
+    // Means charts keep Total so the bar matches the table (TEN-146 C15).
+    const meanColumns = bannerColumns(book);
+    const columnsForMeans = meanColumns.length ? meanColumns : columns;
     // Chart only the stubs the table asked for. Extra mean rows (e.g. a log
     // transform sitting beside spend) must not become a second series when the
     // open table's stub list names one column (TEN-146 C15).
@@ -705,7 +709,7 @@ export function chartSeriesFromBook(book: Record<string, unknown> | null): Banne
         return {
           label: paired ? stubRowHeading(row) : meanSeriesLabel(String(row.label)),
           valueKind: 'mean' as const,
-          values: columns.map(column => {
+          values: columnsForMeans.map(column => {
             const found = (row.cells || []).find(item => item.banner_id === column.id);
             const raw =
               typeof found?.mean === 'number' && Number.isFinite(found.mean) ? found.mean : null;
@@ -1105,7 +1109,8 @@ export function chartFromBannerSeries(
 ): AnalysisReportChart | null {
   if (!series.length) return null;
   const title = opts?.title || '';
-  const y_label = opts?.yLabel || meansAxisTitle(series);
+  const y_label =
+    opts?.yLabel || meansAxisTitle(series, { unitHint: opts?.axisLabel || opts?.yLabel });
   const significance_note = opts?.significanceNote?.trim() || undefined;
   const value_format: 'percent' | 'plain' = y_label === 'Percent' ? 'percent' : 'plain';
   const withFormat = <T extends AnalysisReportChart>(chart: T): T =>
@@ -1283,17 +1288,19 @@ export function chartFromBannerSeries(
   }
 
   if (kind === 'diverging') {
-    const categories = series[0]!.values.map(item => item.name);
-    const answerLabels = series.map(row => row.label);
+    // Nested Region × Gender × Age leaves are unreadable — chart the first banner (TEN-170 C5).
+    const grid = collapseNestedBannerSeries(series);
+    const categories = grid[0]!.values.map(item => item.name);
+    const answerLabels = grid.map(row => row.label);
     const sides = assignLikertSides(answerLabels);
     if (!sides) return null;
     const totals = categories.map(name =>
-      series.reduce(
+      grid.reduce(
         (sum, row) => sum + Math.abs(row.values.find(item => item.name === name)?.value ?? 0),
         0
       )
     );
-    const chartSeries = series.map(row => {
+    const chartSeries = grid.map(row => {
       const scaled = categories.map((name, gi) => {
         const raw = Math.abs(row.values.find(item => item.name === name)?.value ?? 0);
         const total = totals[gi] || 0;
@@ -1308,6 +1315,7 @@ export function chartFromBannerSeries(
       return {
         name: row.label,
         values,
+        ...(isDivergingNeutral(row.label, sides) ? { diverging_split: true as const } : {}),
         ...(letters ? { letters } : {}),
       };
     });

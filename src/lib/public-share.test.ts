@@ -1,5 +1,6 @@
 import {
   applyReportRefilter,
+  formatReadableDuration,
   formatShareUpdated,
   hiddenRunNotices,
   isEmbeddedOpen,
@@ -160,28 +161,72 @@ describe('shareUsageLabel', () => {
         page_seconds_total: 120,
         last_opened_at: '2026-12-02T11:00:00Z',
       },
-      'Opened 6 times · 3 unique viewers · 120s / 2 min on pages · last 1 hour ago',
+      'Opened 6 times · 3 unique viewers · 2m on pages · last 1 hour ago',
+    ],
+    [
+      {
+        opens: 7,
+        unique_viewers: 2,
+        page_seconds_total: 12935,
+        last_opened_at: '2026-12-02T11:00:00Z',
+      },
+      'Opened 7 times · 2 unique viewers · 3 h 35 m on pages · last 1 hour ago',
     ],
   ])('summarises %p', (usage, expected) => {
     expect(shareUsageLabel(usage, now)).toBe(expected);
   });
 });
 
+describe('formatReadableDuration', () => {
+  it.each([
+    [45, '45s'],
+    [60, '1m'],
+    [108, '1m 48s'],
+    [12935, '3 h 35 m'],
+    [7200, '2 h'],
+  ])('formats %s as %s', (seconds, expected) => {
+    expect(formatReadableDuration(seconds)).toBe(expected);
+  });
+});
+
 describe('shareUsageOwnerNote', () => {
-  it('tells the owner their own opens are excluded', () => {
-    expect(shareUsageOwnerNote()).toMatch(/private window/i);
-    expect(shareUsageOwnerNote()).toMatch(/owner/i);
+  it('says every public open is counted and no names are collected', () => {
+    expect(shareUsageOwnerNote()).toMatch(/every open/i);
+    expect(shareUsageOwnerNote()).toMatch(/no names/i);
   });
 });
 
 describe('shareUsagePageTimeRows', () => {
   it.each([
     [
-      { page_seconds: { 'page-1': 108, overview: 48, empty: 0 } },
+      {
+        page_seconds: { 'page-1': 108, overview: 48, empty: 0 },
+        page_titles: { 'page-1': 'Intro', overview: 'Overview' },
+      },
       [
-        { pageId: 'page-1', seconds: 108, label: 'Page 1' },
-        { pageId: 'overview', seconds: 48, label: 'overview' },
+        { pageId: 'page-1', seconds: 108, label: 'Intro', duration: '1m 48s' },
+        { pageId: 'overview', seconds: 48, label: 'Overview', duration: '48s' },
       ],
+    ],
+    [
+      // Held-out: hash ids resolve via page_titles, never "Page 3261cb3f1f".
+      {
+        page_seconds: { '3261cb3f1f': 9298, '29e64c6704': 120 },
+        page_titles: { '3261cb3f1f': 'Overview', '29e64c6704': 'Pricing calculator' },
+      },
+      [
+        { pageId: '3261cb3f1f', seconds: 9298, label: 'Overview', duration: '2 h 34 m' },
+        {
+          pageId: '29e64c6704',
+          seconds: 120,
+          label: 'Pricing calculator',
+          duration: '2m',
+        },
+      ],
+    ],
+    [
+      { page_seconds: { '3261cb3f1f': 60 } },
+      [{ pageId: '3261cb3f1f', seconds: 60, label: 'Untitled page', duration: '1m' }],
     ],
     [{ page_seconds: {} }, []],
     [undefined, []],

@@ -16,12 +16,171 @@ import {
   type MergePreviewResult,
   type MergeReport,
 } from '@/lib/dataset-data-ops';
-import { duplicateKeysMultiplyRows, mergeUnmatchedReportLines } from '@/lib/merge-unmatched-report';
+import { duplicateKeysMultiplyRows } from '@/lib/merge-unmatched-report';
 import { pickObviousIdColumn } from '@/lib/obvious-id-column';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
 import { showDatasetVersionUndoToast } from '@/lib/dataset-version-undo';
+import './join-files.css';
 
 type JoinColumn = { name: string; label?: string | null };
+
+const JOIN_PREVIEW_EXAMPLE_CAP = 6;
+
+export type JoinPreviewRow = {
+  label: string;
+  count: number;
+  examples?: string[];
+};
+
+export type JoinPreviewSummary = {
+  headline: string;
+  subhead?: string;
+  rows: JoinPreviewRow[];
+  notes: string[];
+};
+
+/** Cap example IDs shown under an unmatched row (muted text in the preview table). */
+export function joinPreviewExamples(
+  keys: string[] | undefined,
+  cap = JOIN_PREVIEW_EXAMPLE_CAP
+): string[] {
+  if (!keys?.length) return [];
+  return keys.slice(0, Math.max(1, cap));
+}
+
+/**
+ * Structured join preview for the Sources dialog: headline, a small matched/unmatched
+ * count table, muted example IDs, then secondary notes (Paper TEN-253 matched counts).
+ */
+export function joinPreviewSummary(report: MergeReport): JoinPreviewSummary {
+  const rows: JoinPreviewRow[] = [
+    { label: 'Rows in the result', count: report.row_count ?? 0 },
+    {
+      label: 'Unmatched on this file',
+      count: report.unmatched_left_count ?? 0,
+      examples: joinPreviewExamples(report.unmatched_left_keys),
+    },
+    {
+      label: 'Unmatched on the other file',
+      count: report.unmatched_right_count ?? 0,
+      examples: joinPreviewExamples(report.unmatched_right_keys),
+    },
+  ];
+
+  const how = String(report.how || '').trim();
+  const keyPairs = (report.key_map || [])
+    .filter(pair => pair.left && pair.right && pair.left !== pair.right)
+    .map(pair => `Key ${pair.left} matched ${pair.right}`);
+  const subheadParts = [
+    how ? `${how.charAt(0).toUpperCase()}${how.slice(1)} join` : '',
+    ...keyPairs,
+  ].filter(Boolean);
+
+  const notes: string[] = [];
+  if (report.rows_already_in_file) notes.push('These rows are already in this file');
+  const leftDups = report.duplicate_key_count_left ?? 0;
+  const rightDups = report.duplicate_key_count_right ?? 0;
+  if (leftDups || rightDups) {
+    notes.push(`Duplicate keys on this file: ${leftDups}`);
+    notes.push(`Duplicate keys on the other file: ${rightDups}`);
+    notes.push(
+      duplicateKeysMultiplyRows(report)
+        ? 'Duplicate keys multiply rows.'
+        : 'Repeated IDs are only in this file, so no rows are added.'
+    );
+  }
+  if ((report.columns_only_left || []).length) {
+    notes.push(`Only on this file: ${report.columns_only_left!.join(', ')}`);
+  }
+  if ((report.columns_only_right || []).length) {
+    notes.push(`Only on the other file: ${report.columns_only_right!.join(', ')}`);
+  }
+  // Differently named keys are already named in the subhead.
+  if (report.source_wave_column) {
+    notes.push(`Added ${report.source_wave_column} so each row keeps its source file.`);
+  }
+  for (const dup of report.duplicate_ids || []) {
+    notes.push(`Duplicate ${dup.column} across waves: ${dup.count} (${dup.ids.join(', ')}).`);
+  }
+  for (const note of report.type_coercions || []) {
+    notes.push(`${note.column}: ${note.detail}`);
+  }
+  for (const clash of report.label_conflicts || []) {
+    if (
+      clash.kind === 'same_code_different_label' &&
+      clash.code != null &&
+      clash.left_label != null &&
+      clash.right_label != null
+    ) {
+      notes.push(
+        `${clash.column} code ${clash.code} is "${clash.left_label}" here and "${clash.right_label}" in another file.`
+      );
+    } else if (clash.kind === 'code_missing' && clash.code != null) {
+      notes.push(
+        `${clash.column} code ${clash.code} is in one file's labels and missing from another.`
+      );
+    } else if (
+      clash.kind === 'same_label_different_code' &&
+      clash.label != null &&
+      clash.left_code != null &&
+      clash.right_code != null
+    ) {
+      notes.push(
+        `${clash.column} label "${clash.label}" is code ${clash.left_code} here and code ${clash.right_code} in another file.`
+      );
+    }
+  }
+
+  return {
+    headline: `${report.row_count ?? 0} rows in the result`,
+    subhead: subheadParts.length ? subheadParts.join(' · ') : undefined,
+    rows,
+    notes,
+  };
+}
+
+/** Styled matched/unmatched summary inside the Join dialog (Paper TEN-253 C9). */
+export function JoinMatchPreview({ report }: { report: MergeReport }) {
+  const summary = joinPreviewSummary(report);
+  return (
+    <div className="sources-join-report" role="status">
+      <div className="sources-join-report-head">
+        <strong>{summary.headline}</strong>
+        {summary.subhead ? <p className="sources-join-report-subhead">{summary.subhead}</p> : null}
+      </div>
+      <table className="sources-join-report-table">
+        <thead>
+          <tr>
+            <th scope="col">Match</th>
+            <th scope="col">Count</th>
+          </tr>
+        </thead>
+        <tbody>
+          {summary.rows.map(row => (
+            <tr key={row.label}>
+              <td>
+                <span className="sources-join-report-label">{row.label}</span>
+                {row.examples?.length ? (
+                  <span className="sources-join-report-examples">
+                    e.g. {row.examples.join(', ')}
+                  </span>
+                ) : null}
+              </td>
+              <td>{row.count.toLocaleString('en-GB')}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {summary.notes.length ? (
+        <ul className="sources-join-report-notes">
+          {summary.notes.map(note => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
 
 type JoinHow = 'left' | 'inner';
 
@@ -481,7 +640,6 @@ export function JoinFiles({
 
   const duplicateGate = joinDuplicateGate(report);
   const canPreview = Boolean(leftId && rightId && selectedKey && leftId !== rightId);
-  const lines = report ? mergeUnmatchedReportLines(report, true) : [];
   const fileName = (id: string) => {
     const index = files.findIndex(file => datasetRowId(file) === id);
     return index >= 0 ? fileTitles[index] : 'The file';
@@ -599,13 +757,7 @@ export function JoinFiles({
           </>
         )}
         {error ? <p className="flow-error">{error}</p> : null}
-        {lines.length ? (
-          <ul className="sources-join-report">
-            {lines.map(line => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-        ) : null}
+        {report ? <JoinMatchPreview report={report} /> : null}
         {duplicateGate === 'multiplies' ? (
           <div className="sources-join-hint" role="note">
             <strong>Repeated IDs would multiply rows</strong>

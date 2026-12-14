@@ -161,6 +161,7 @@ export async function fetchPublicShare(
       method: 'GET',
       headers: {
         Accept: 'application/json',
+        // Session still used for login-group apps; opens count for everyone now (TEN-171 C7).
         ...sessionHeaders(),
         ...passwordHeaders(password),
         ...viewerKeyHeaders(),
@@ -482,7 +483,22 @@ export type ShareUsage = {
   unique_viewers?: number;
   page_seconds_total?: number;
   page_seconds?: Record<string, number>;
+  /** Report page id → title for Time per page (TEN-171 C7). */
+  page_titles?: Record<string, string>;
 };
+
+/** One readable duration: "45s", "1m 48s", "2 h 35 m" — never "12935s / 215 min". */
+export function formatReadableDuration(totalSeconds: number): string {
+  const s = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  if (s < 60) return `${s}s`;
+  const hours = Math.floor(s / 3600);
+  const minutes = Math.floor((s % 3600) / 60);
+  const secs = s % 60;
+  if (hours > 0) {
+    return minutes > 0 ? `${hours} h ${minutes} m` : `${hours} h`;
+  }
+  return secs > 0 ? `${minutes}m ${secs}s` : `${minutes}m`;
+}
 
 /** "2 hours ago", "yesterday", "3 days ago". Empty when the time cannot be read. */
 export function relativeTimeLabel(iso?: string | null, now: number = Date.now()): string {
@@ -514,34 +530,42 @@ export function shareUsageLabel(usage?: ShareUsage | null, now: number = Date.no
   parts.push(unique === 1 ? '1 unique viewer' : `${unique} unique viewers`);
   if (embedded) parts.push(`${embedded} embedded`);
   if (pageSeconds) {
-    const minutes = Math.floor(pageSeconds / 60);
-    parts.push(
-      minutes < 1 ? `${pageSeconds}s on pages` : `${pageSeconds}s / ${minutes} min on pages`
-    );
+    parts.push(`${formatReadableDuration(pageSeconds)} on pages`);
   }
   const last = relativeTimeLabel(usage?.last_opened_at, now);
   if (last) parts.push(`last ${last}`);
   return parts.join(' · ');
 }
 
-/** Hint under the usage line: owner/member previews are excluded from opens. */
+/** Hint under the usage line (Paper C7): every public open counts; no names collected. */
 export function shareUsageOwnerNote(): string {
-  return "Opens while you're signed in as the owner aren't counted — check in a private window.";
+  return 'Every open of the public link is counted, including yours. Viewers are counted per browser; no names are collected.';
 }
 
 /** Per-page time rows for the owner usage panel (TEN-171 C7). */
 export function shareUsagePageTimeRows(
   usage?: ShareUsage | null
-): { pageId: string; seconds: number; label: string }[] {
+): { pageId: string; seconds: number; label: string; duration: string }[] {
   const pages = usage?.page_seconds;
   if (!pages || typeof pages !== 'object') return [];
+  const titles =
+    usage?.page_titles && typeof usage.page_titles === 'object' ? usage.page_titles : {};
   return Object.entries(pages)
     .map(([pageId, raw]) => {
       const seconds = Math.max(0, Math.floor(Number(raw) || 0));
+      const titled = String(titles[pageId] || '').trim();
+      // Never show raw hashes as "Page 3261cb3f1f" — fall back to Untitled page.
+      const looksLikeId = /^[0-9a-f]{8,}$/i.test(pageId) || /^[0-9a-f-]{16,}$/i.test(pageId);
+      const label =
+        titled ||
+        (looksLikeId
+          ? 'Untitled page'
+          : pageId.replace(/^page[-_]?/i, 'Page ').trim() || 'Untitled page');
       return {
         pageId,
         seconds,
-        label: pageId.replace(/^page[-_]?/i, 'Page ').trim() || pageId,
+        label,
+        duration: formatReadableDuration(seconds),
       };
     })
     .filter(row => row.seconds > 0)

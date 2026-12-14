@@ -18,11 +18,13 @@ import { flowJson } from '@/lib/flow-api';
 import { MIN_VIEWER_BASE } from '@/lib/share-viewer-controls';
 import './share-viewer-picker-extras.css';
 import {
+  buildCombinedGroupControl,
   controlsFromSelection,
   exploreConfigFromSelection,
   filterSummary,
   choiceStyleOf,
   normalizePickerOptions,
+  pickedChoiceColumns,
   pickedCountLabel,
   selectionFromControls,
   weightingSummary,
@@ -134,6 +136,14 @@ export function ShareViewerPickerDialog({
     () => (options ? pickedCountLabel(options, selection) : ''),
     [options, selection]
   );
+
+  const groupsPreview = useMemo(() => {
+    if (!options || selection.groupColumns.length < 2) return null;
+    const control = buildCombinedGroupControl(options, selection.groupColumns);
+    if (!control) return null;
+    const labels = Object.values((control.value_labels as Record<string, string>) || {});
+    return labels.filter(Boolean).slice(0, 12);
+  }, [options, selection.groupColumns]);
 
   const toggleFilter = (column: string, type: ChoiceStyle | 'date', on: boolean) => {
     setSelection(previous => {
@@ -312,13 +322,7 @@ export function ShareViewerPickerDialog({
                   onCheckedChange={value =>
                     setSelection(previous => {
                       if (value !== true) return { ...previous, groupColumns: [] };
-                      const picked = options.filters
-                        .filter(
-                          filter =>
-                            filter.type !== 'date' && Boolean(previous.filters[filter.column])
-                        )
-                        .map(filter => filter.column)
-                        .slice(0, 3);
+                      const picked = pickedChoiceColumns(options, previous).slice(0, 3);
                       return { ...previous, groupColumns: picked.length >= 2 ? picked : [] };
                     })
                   }
@@ -362,6 +366,20 @@ export function ShareViewerPickerDialog({
                       );
                     })
                 : null}
+              {groupsPreview?.length ? (
+                <div
+                  className="share-picker-groups-preview"
+                  aria-label="Groups the published page will show"
+                >
+                  <span className="share-label">On the published page</span>
+                  <ul>
+                    <li>(All)</li>
+                    {groupsPreview.map(label => (
+                      <li key={label}>{label}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
             </section>
           ) : null}
           {options && options.filters.filter(filter => filter.type !== 'date').length >= 2 ? (

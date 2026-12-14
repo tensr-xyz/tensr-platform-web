@@ -98,4 +98,75 @@ describe('runWaveDeckRefresh (TEN-296 C3)', () => {
       /wave update failed/i
     );
   });
+
+  it.each([
+    {
+      shape: 'resume a finished job without re-queueing',
+      resumeJobId: 'job-done',
+      created: {
+        dataset_id: 'child-resume',
+        wave_adopted: true,
+        job_id: 'job-done',
+        movers: [{ label: 'Trust' }],
+      },
+      polls: false,
+      expectChild: 'child-resume',
+    },
+    {
+      shape: 'resume a still-pending job and poll it',
+      resumeJobId: 'job-live',
+      created: { status: 'pending', job_id: 'job-live', message: 'Updating with the new wave' },
+      job: {
+        job_id: 'job-live',
+        dataset_id: 'parent-1',
+        status: 'complete',
+        result: { dataset_id: 'child-live', wave_adopted: true, movers: [] },
+      },
+      polls: true,
+      expectChild: 'child-live',
+    },
+    {
+      shape: 'timeout keeps the job id on the error for a later retry',
+      resumeJobId: 'job-slow',
+      created: { status: 'pending', job_id: 'job-slow' },
+      job: null,
+      polls: true,
+      expectChild: '',
+      expectTimeout: true,
+    },
+  ])('$shape', async ({ resumeJobId, created, job, polls, expectChild, expectTimeout }) => {
+    mockedFlowJson.mockResolvedValueOnce(created as never);
+    if (polls) {
+      mockedWait.mockResolvedValueOnce((job || null) as never);
+      if (!job) mockedFetch.mockResolvedValueOnce(null as never);
+    }
+    if (expectTimeout) {
+      await expect(
+        runWaveDeckRefresh('parent-1', { wave_dataset_id: 'wave-1' }, { resumeJobId })
+      ).rejects.toMatchObject({ message: expect.stringMatching(/timed out/i), jobId: resumeJobId });
+      expect(mockedFlowJson.mock.calls[0][1]).toEqual(
+        expect.objectContaining({
+          body: expect.stringContaining(`"job_id":"${resumeJobId}"`),
+        })
+      );
+      return;
+    }
+    const out = await runWaveDeckRefresh(
+      'parent-1',
+      { wave_dataset_id: 'wave-1' },
+      { resumeJobId }
+    );
+    expect(out.dataset_id).toBe(expectChild);
+    expect(String(out.job_id || '')).toBe(resumeJobId);
+    expect(mockedFlowJson.mock.calls[0][1]).toEqual(
+      expect.objectContaining({
+        body: expect.stringContaining(`"job_id":"${resumeJobId}"`),
+      })
+    );
+    if (polls) {
+      expect(mockedWait).toHaveBeenCalled();
+    } else {
+      expect(mockedWait).not.toHaveBeenCalled();
+    }
+  });
 });

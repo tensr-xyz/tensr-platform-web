@@ -130,6 +130,14 @@ export function useProjectSessions(projectId: string | undefined | null) {
   });
 }
 
+/**
+ * Client bound for report/document. Must stay well above a cold/gateway blip so
+ * Slides never flips to "Couldn't load this report" just because the GET is slow
+ * (TEN-287 Fails-if: Coffee stayed pending at 15 s). Hard failures still surface
+ * via network/HTTP errors; this is not a substitute for a fast API.
+ */
+export const REPORT_DOCUMENT_CLIENT_TIMEOUT_MS = 120_000;
+
 /** One file's stored Report, through the same cache the Report tab reads. */
 export function fetchReportDocument(
   client: QueryClient,
@@ -139,7 +147,7 @@ export function fetchReportDocument(
     queryKey: projectQueryKeys.reportDocument(datasetId),
     queryFn: () =>
       flowJson<ReportDocumentPayload>(`/datasets/${datasetId}/report/document`, {
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(REPORT_DOCUMENT_CLIENT_TIMEOUT_MS),
       }),
     staleTime: PROJECT_STALE_MS.report,
   });
@@ -153,14 +161,14 @@ export function useReportDocument(
     queryKey: projectQueryKeys.reportDocument(datasetId || ''),
     queryFn: () =>
       flowJson<ReportDocumentPayload>(`/datasets/${datasetId}/report/document`, {
-        // Bound cold loads so Slides never sits on "Loading pages…" forever.
-        signal: AbortSignal.timeout(15000),
+        // Upper bound only — never the old 15 s abort that turned slow into error.
+        signal: AbortSignal.timeout(REPORT_DOCUMENT_CLIENT_TIMEOUT_MS),
       }),
     enabled: Boolean(datasetId),
     staleTime: PROJECT_STALE_MS.report,
     refetchOnMount: true,
     refetchInterval: options?.refetchInterval,
-    // One timeout must surface the Retry state, not spin on Loading pages… (TEN-287).
+    // One hard failure must surface Retry, not spin on Loading pages… (TEN-287).
     retry: false,
   });
 }
@@ -407,8 +415,9 @@ export function fetchTableBook(
 
       // Worker may finish into the table-book cache while the analysis-run result stays thin
       // or the run row is marked failed after a cache write (TEN-253 C11 / QA coded stubs).
-      // Up to three GETs so a warm cache hit opens; keep fingerprint 409 for rebuild.
-      const maxAttempts = 3;
+      // Several GETs so a warm cache hit opens after a cold worker (TEN-287 T6 Fails-if);
+      // keep fingerprint 409 for rebuild. Brief pauses between attempts avoid hammering.
+      const maxAttempts = 8;
       let book: Record<string, unknown> | undefined;
       let lastErr: unknown;
       for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
@@ -420,6 +429,11 @@ export function fetchTableBook(
           const status = (err as Error & { status?: number })?.status;
           if (status === 409) throw err;
           if (status !== 202 && status !== 500) throw err;
+        }
+        if (attempt + 1 < maxAttempts) {
+          await new Promise<void>(resolve => {
+            setTimeout(resolve, Math.min(250 * (attempt + 1), 1500));
+          });
         }
       }
       if (book && isUsableTableBook(book)) return book;
@@ -618,7 +632,7 @@ export async function prefetchProjectTab(
           queryKey: projectQueryKeys.reportDocument(datasetId),
           queryFn: () =>
             flowJson<ReportDocumentPayload>(`/datasets/${datasetId}/report/document`, {
-              signal: AbortSignal.timeout(15000),
+              signal: AbortSignal.timeout(REPORT_DOCUMENT_CLIENT_TIMEOUT_MS),
             }),
           staleTime: PROJECT_STALE_MS.report,
         })

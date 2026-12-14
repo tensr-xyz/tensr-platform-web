@@ -190,12 +190,40 @@ function columnNames(series: BannerChartSeries[]): string[] {
   return names;
 }
 
+/** Nest segments in a banner heading ("North × Male × 18-34"). */
+export function nestPlaceSegments(text: string): string[] {
+  return String(text || '')
+    .split(/\s*[×]\s*|\s+x\s+/u)
+    .map(part => part.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Geography root for a (possibly nested) banner label.
+ * Prefers the first nest segment that matches a UK region so nested banners
+ * collapse to the region-level statistic (TEN-146 C11).
+ */
+export function regionRootFromPlaceLabel(label: string): string | null {
+  const segments = nestPlaceSegments(label);
+  for (const segment of segments) {
+    if (matchUkRegionIds(segment).length > 0) return segment;
+  }
+  if (segments.length <= 1 && matchUkRegionIds(label).length > 0) return label.trim() || null;
+  return null;
+}
+
 function placeMatchScore(labels: string[]): number {
-  return labels.reduce((sum, label) => sum + (matchUkRegionIds(label).length > 0 ? 1 : 0), 0);
+  return labels.reduce((sum, label) => {
+    if (matchUkRegionIds(label).length > 0) return sum + 1;
+    // Nested leaves still count as geography when a nest segment is a place.
+    return sum + (regionRootFromPlaceLabel(label) ? 1 : 0);
+  }, 0);
 }
 
 function toMapPlace(figure: BannerFigure): MapPlace {
-  const regionIds = matchUkRegionIds(figure.label);
+  const root = regionRootFromPlaceLabel(figure.label);
+  const matchLabel = root || figure.label;
+  const regionIds = matchUkRegionIds(matchLabel);
   return {
     label: figure.label,
     value: figure.value,
@@ -204,6 +232,94 @@ function toMapPlace(figure: BannerFigure): MapPlace {
     ...(regionIds[0] ? { regionId: regionIds[0] } : {}),
     ...(regionIds.length ? { regionIds } : {}),
   };
+}
+
+/**
+ * Collapse nested banner leaves ("North × Male × 18-34") to one place per region.
+ * Prefers an exact region column when present; otherwise a weighted mean of the
+ * nested cells (Σ value×n / Σ n). Never takes only the first nested cell.
+ */
+export function collapseNestedRegionPlaces(places: MapPlace[]): MapPlace[] {
+  if (!places.length) return places;
+  const hasNestedGeo = places.some(place => {
+    const segments = nestPlaceSegments(place.label);
+    return segments.length > 1 && Boolean(regionRootFromPlaceLabel(place.label));
+  });
+  if (!hasNestedGeo) return places;
+
+  type Acc = {
+    label: string;
+    weighted: number;
+    weight: number;
+    n: number;
+    letter?: string;
+    metric?: string;
+    regionIds: UkRegionId[];
+  };
+  const exact = new Map<string, MapPlace>();
+  const nested = new Map<string, Acc>();
+  const passthrough: MapPlace[] = [];
+
+  for (const place of places) {
+    if (isTotalColumn(place.label)) continue;
+    const root = regionRootFromPlaceLabel(place.label);
+    if (!root) {
+      passthrough.push(place);
+      continue;
+    }
+    const key = normalizePlaceLabel(root);
+    const regionIds = matchUkRegionIds(root);
+    const segments = nestPlaceSegments(place.label);
+    if (segments.length <= 1) {
+      exact.set(key, {
+        ...place,
+        label: root,
+        ...(regionIds[0] ? { regionId: regionIds[0] } : {}),
+        ...(regionIds.length ? { regionIds } : {}),
+      });
+      continue;
+    }
+    const weight =
+      typeof place.n === 'number' && Number.isFinite(place.n) && place.n > 0 ? place.n : 1;
+    const prev = nested.get(key);
+    if (!prev) {
+      nested.set(key, {
+        label: root,
+        weighted: place.value * weight,
+        weight,
+        n: typeof place.n === 'number' && Number.isFinite(place.n) ? place.n : 0,
+        ...(place.letter ? { letter: place.letter } : {}),
+        ...(place.metric ? { metric: place.metric } : {}),
+        regionIds,
+      });
+      continue;
+    }
+    prev.weighted += place.value * weight;
+    prev.weight += weight;
+    if (typeof place.n === 'number' && Number.isFinite(place.n)) prev.n += place.n;
+  }
+
+  const out: MapPlace[] = [...passthrough];
+  const keys = new Set([...exact.keys(), ...nested.keys()]);
+  for (const key of keys) {
+    const preferred = exact.get(key);
+    if (preferred) {
+      out.push(preferred);
+      continue;
+    }
+    const acc = nested.get(key);
+    if (!acc || acc.weight <= 0) continue;
+    out.push({
+      label: acc.label,
+      value: acc.weighted / acc.weight,
+      ...(acc.n > 0 ? { n: acc.n } : {}),
+      ...(acc.letter ? { letter: acc.letter } : {}),
+      ...(acc.metric ? { metric: acc.metric } : {}),
+      ...(acc.regionIds[0] ? { regionId: acc.regionIds[0] } : {}),
+      ...(acc.regionIds.length ? { regionIds: acc.regionIds } : {}),
+    });
+  }
+  return out;
 }
 
 export type MapPlace = {
@@ -241,9 +357,11 @@ export function placesFromBannerSeries(
       series.find(row => row.label === opts?.focusLabel) ||
       series.find(row => !/^(net|total|base|all|overall)$/i.test(row.label.trim())) ||
       series[0]!;
-    return columns.map(name => {
+    const places = columns.map(name => {
       const cell = focus.values.find(item => item.name === name) ?? focus.values[0];
-      const regionIds = matchUkRegionIds(name);
+      const root = regionRootFromPlaceLabel(name);
+      const matchLabel = root || name;
+      const regionIds = matchUkRegionIds(matchLabel);
       return {
         label: name,
         value: Number.isFinite(cell?.value) ? (cell?.value ?? 0) : 0,
@@ -254,9 +372,10 @@ export function placesFromBannerSeries(
         metric: focus.label,
       };
     });
+    return collapseNestedRegionPlaces(places);
   }
 
-  return figuresFromBannerSeries(series).map(toMapPlace);
+  return collapseNestedRegionPlaces(figuresFromBannerSeries(series).map(toMapPlace));
 }
 
 /** Choropleth fill from low→high using the Tensr accent ramp. */

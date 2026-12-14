@@ -1,12 +1,15 @@
 import {
+  collapseNestedRegionPlaces,
   formatMapValue,
   mapFromBannerSeries,
   mapShade,
   mapValueRange,
   matchUkRegionId,
   matchUkRegionIds,
+  nestPlaceSegments,
   normalizePlaceLabel,
   placesFromBannerSeries,
+  regionRootFromPlaceLabel,
 } from '@/lib/chart-banner-map';
 import type { BannerChartSeries } from '@/lib/flow-survey';
 import { chartFromBannerSeries } from '@/lib/flow-survey';
@@ -241,5 +244,123 @@ describe('map payloads', () => {
     const viaBanner = chartFromBannerSeries(series, 'map', { title: 'T' });
     expect(viaBanner).toEqual(direct);
     expect(viaBanner?.kind).toBe('map');
+  });
+});
+
+describe('TEN-146 C11 nested banners use region-level stats', () => {
+  it.each([
+    { label: 'North × Male × 18-34', root: 'North', segments: 3 },
+    { label: 'London × Female × 55+', root: 'London', segments: 3 },
+    { label: 'Scotland & Wales × Male', root: 'Scotland & Wales', segments: 2 },
+    { label: 'Midlands', root: 'Midlands', segments: 1 },
+  ])('reads region root from "$label"', ({ label, root, segments }) => {
+    expect(nestPlaceSegments(label)).toHaveLength(segments);
+    expect(regionRootFromPlaceLabel(label)).toBe(root);
+  });
+
+  it.each([
+    {
+      name: 'means spend nested leaves',
+      series: [
+        {
+          label: 'Mean',
+          valueKind: 'mean' as const,
+          values: [
+            { name: 'North × Male × 18-34', value: 38.5, n: 20 },
+            { name: 'North × Male × 35-54', value: 30.0, n: 30 },
+            { name: 'North × Female × 18-34', value: 28.0, n: 50 },
+            { name: 'London × Male × 18-34', value: 51.2, n: 40 },
+            { name: 'London × Female × 35-54', value: 40.0, n: 60 },
+          ],
+        },
+      ],
+      // Weighted means: North (38.5*20+30*30+28*50)/100 = 30.7; London (51.2*40+40*60)/100 = 44.48
+      expectByRegion: { North: 30.7, London: 44.48 },
+      firstLeaf: { North: 38.5, London: 51.2 },
+    },
+    {
+      name: 'percent nested with exact region preferred',
+      series: [
+        {
+          label: 'Satisfied',
+          values: [
+            { name: 'North', value: 42, n: 154 },
+            { name: 'North × Male × 18-34', value: 55, n: 20 },
+            { name: 'Midlands', value: 38, n: 131 },
+            { name: 'Midlands × Female × 55+', value: 22, n: 15 },
+          ],
+        },
+        {
+          label: 'Dissatisfied',
+          values: [
+            { name: 'North', value: 10, n: 154 },
+            { name: 'North × Male × 18-34', value: 8, n: 20 },
+            { name: 'Midlands', value: 12, n: 131 },
+            { name: 'Midlands × Female × 55+', value: 18, n: 15 },
+          ],
+        },
+      ],
+      expectByRegion: { North: 42, Midlands: 38 },
+      // Nested leaves differ — map must keep the exact region column, not 55 / 22.
+      firstLeaf: { North: 55, Midlands: 22 },
+      focus: 'Satisfied',
+    },
+    {
+      name: 'equal-weight nested when n missing',
+      series: [
+        {
+          label: 'Score',
+          valueKind: 'mean' as const,
+          values: [
+            { name: 'South × Young', value: 10 },
+            { name: 'South × Older', value: 20 },
+            { name: 'Wales × Young', value: 6 },
+            { name: 'Wales × Older', value: 12 },
+          ],
+        },
+      ],
+      expectByRegion: { South: 15, Wales: 9 },
+      firstLeaf: { South: 10, Wales: 6 },
+    },
+  ])(
+    'maps region-level values for $name (not the first nested cell)',
+    ({ series, expectByRegion, firstLeaf, focus }) => {
+      const places = placesFromBannerSeries(series, focus ? { focusLabel: focus } : undefined);
+      const byLabel = Object.fromEntries(places.map(place => [place.label, place.value]));
+      for (const [region, want] of Object.entries(expectByRegion)) {
+        expect(byLabel[region]).toBeCloseTo(want, 5);
+        expect(byLabel[region]).not.toBe(firstLeaf[region as keyof typeof firstLeaf]);
+      }
+      // Nested leaf labels must not remain as separate places once collapsed.
+      expect(places.every(place => nestPlaceSegments(place.label).length === 1)).toBe(true);
+
+      const chart = mapFromBannerSeries(series, {
+        title: 'By place',
+        ...(focus ? { focusLabel: focus } : {}),
+      });
+      expect(chart?.kind).toBe('map');
+      if (!chart || chart.kind !== 'map') return;
+      for (const [region, want] of Object.entries(expectByRegion)) {
+        const hit = chart.regions.find(item => item.label === region);
+        expect(hit?.value).toBeCloseTo(want, 5);
+        expect(hit?.value).not.toBe(firstLeaf[region as keyof typeof firstLeaf]);
+      }
+    }
+  );
+
+  it('collapseNestedRegionPlaces prefers exact region over nested leaves', () => {
+    const collapsed = collapseNestedRegionPlaces([
+      { label: 'North', value: 33.7, n: 154, regionIds: matchUkRegionIds('North') },
+      {
+        label: 'North × Male × 18-34',
+        value: 38.5,
+        n: 20,
+        regionIds: matchUkRegionIds('North'),
+      },
+      { label: 'London × Female', value: 51.2, n: 40, regionIds: matchUkRegionIds('London') },
+    ]);
+    expect(collapsed.find(place => place.label === 'North')?.value).toBe(33.7);
+    expect(collapsed.find(place => place.label === 'London')?.value).toBe(51.2);
+    expect(collapsed.some(place => place.label.includes('×'))).toBe(false);
   });
 });

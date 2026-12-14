@@ -933,10 +933,17 @@ describe('banner chart families, styling and small multiples', () => {
         for (const name of negNames) {
           const row = chart.series.find(item => item.name === name)!;
           expect(row.values[gi]!).toBeLessThanOrEqual(0);
+          expect(row.diverging_split).toBeFalsy();
         }
         for (const name of posNames) {
           const row = chart.series.find(item => item.name === name)!;
           expect(row.values[gi]!).toBeGreaterThanOrEqual(0);
+          // Neutral sits on both sides via diverging_split (TEN-170 C5).
+          if (/neither|neutral|^3$/i.test(name)) {
+            expect(row.diverging_split).toBe(true);
+          } else {
+            expect(row.diverging_split).toBeFalsy();
+          }
         }
       });
     }

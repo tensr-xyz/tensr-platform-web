@@ -60,7 +60,18 @@ import {
 } from '@/hooks/api/use-project-data';
 import { useLiveTextRuns } from '@/hooks/api/use-live-text-runs';
 import { invalidateReportDocument, projectQueryKeys } from '@/lib/project-query-cache';
-import { useReportFilterParam } from '@/stores/report-filter-store';
+import {
+  useReportFilter,
+  useReportFilterAppliedAt,
+  useReportFilterParam,
+  useReportFilterSegmentLabel,
+} from '@/stores/report-filter-store';
+import {
+  liveValueComputedWhenLabel,
+  liveValueFilterLabel,
+  liveValueSegmentLabel,
+  stampLiveValueBindingMeta,
+} from '@/lib/live-value-binding-meta';
 import {
   addPage,
   alignObjects,
@@ -1990,7 +2001,7 @@ function CanvasObjectView({
           }}
         >
           {hasRunBindings || hasRunLinks ? (
-            <span>
+            <span data-live-runs={hasRunBindings ? 'true' : undefined}>
               {obj.runs.map((run, index) =>
                 run.binding ? (
                   <LiveValueChip
@@ -2013,7 +2024,11 @@ function CanvasObjectView({
                   <span
                     key={`${obj.id}-run-${index}`}
                     data-link={run.href ? 'true' : undefined}
-                    style={run.href ? { textDecoration: 'underline' } : undefined}
+                    style={
+                      run.href
+                        ? { textDecoration: 'underline', whiteSpace: 'pre-wrap' }
+                        : { whiteSpace: 'pre-wrap' }
+                    }
                     onClick={
                       run.href && onFollowPageLink
                         ? event => {
@@ -2424,6 +2439,9 @@ export function ReportEditor({
   // Under a report filter the live numbers show the kept respondents. They are for looking
   // at only: they are never saved into the document, so clearing the filter restores them.
   const reportFilterParam = useReportFilterParam(datasetId);
+  const reportFilter = useReportFilter(datasetId);
+  const reportSegmentLabel = useReportFilterSegmentLabel(datasetId);
+  const reportFilterAppliedAt = useReportFilterAppliedAt(datasetId);
   const liveBooksKey = [
     ...liveBooks.map(query => `${query.status}:${query.dataUpdatedAt}:${query.errorUpdatedAt}`),
     ...liveRuns.map(query => `${query.status}:${query.dataUpdatedAt}:${query.errorUpdatedAt}`),
@@ -6046,6 +6064,52 @@ export function ReportEditor({
                   ? `${liveValueReasonText(selectedLive)} Re-link From above, or the value stays amber.`
                   : 'Updates when the data or wave changes. If the source table is removed, the value turns amber and says why.'}
               </p>
+              {(() => {
+                const fromLabel = liveValueFromLabel(selectedLive, pageTables, {
+                  pageTitle: page?.title,
+                  document,
+                });
+                const meta = stampLiveValueBindingMeta({
+                  tableLabel: fromLabel,
+                  binding: selectedLive,
+                  filter: reportFilter,
+                  segmentLabel: reportSegmentLabel,
+                  now: reportFilterAppliedAt ? new Date(reportFilterAppliedAt) : undefined,
+                });
+                return (
+                  <div className="report-editor-live-binding" data-testid="live-value-binding">
+                    <h3>Binding</h3>
+                    <label className="report-editor-field">
+                      <span>Table</span>
+                      <div className="report-editor-readonly">{meta.tableLabel}</div>
+                    </label>
+                    <label className="report-editor-field">
+                      <span>Cell</span>
+                      <div className="report-editor-readonly">{meta.cellLabel || '—'}</div>
+                    </label>
+                    <label className="report-editor-field">
+                      <span>Filter</span>
+                      <div className="report-editor-readonly">
+                        {liveValueFilterLabel(reportFilter)}
+                      </div>
+                    </label>
+                    <label className="report-editor-field">
+                      <span>Segment</span>
+                      <div className="report-editor-readonly">
+                        {liveValueSegmentLabel(reportSegmentLabel)}
+                      </div>
+                    </label>
+                    <label className="report-editor-field">
+                      <span>Last computed</span>
+                      <div className="report-editor-readonly">
+                        {reportFilterAppliedAt
+                          ? liveValueComputedWhenLabel(reportFilterAppliedAt)
+                          : 'Unfiltered'}
+                      </div>
+                    </label>
+                  </div>
+                );
+              })()}
               <div className="report-editor-divider" />
               <label className="report-editor-field">
                 <span>Content</span>

@@ -189,4 +189,36 @@ describe('fetchTableBook pending open (TEN-253 C11)', () => {
       expect(book.banner_columns).toHaveLength(3);
     }
   );
+
+  it.each([
+    { name: 'wide banner', attemptsBeforeHit: 4 },
+    { name: 'coded stub', attemptsBeforeHit: 5 },
+    { name: 'held-out multi banner', attemptsBeforeHit: 6 },
+  ])(
+    'TEN-287: keeps re-GETting past three thin 202s until the cache warms ($name)',
+    async ({ attemptsBeforeHit }) => {
+      jest.useFakeTimers();
+      try {
+        for (let i = 0; i < attemptsBeforeHit; i += 1) {
+          mockFetch.mockResolvedValueOnce(
+            jsonResponse({ status: 'pending', run_id: `run-late-${i}` }, 202)
+          );
+          mockWait.mockResolvedValueOnce({
+            id: `run-late-${i}`,
+            status: 'complete',
+            result: { ok: true, rows: [], banner_columns: [] },
+          });
+        }
+        mockFetch.mockResolvedValueOnce(jsonResponse(RICH, 200));
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        const pending = fetchTableBook(client, 'd', 'spec-wide');
+        await jest.runAllTimersAsync();
+        const book = await pending;
+        expect(mockFetch).toHaveBeenCalledTimes(attemptsBeforeHit + 1);
+        expect(book.banner_columns).toHaveLength(3);
+      } finally {
+        jest.useRealTimers();
+      }
+    }
+  );
 });

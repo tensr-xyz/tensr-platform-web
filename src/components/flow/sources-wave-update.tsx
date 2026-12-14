@@ -1,13 +1,21 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuItem } from '@/components/ui/rest';
-import { WaveRefresh, type WaveRefreshBuildRequest } from '@/components/flow/overview-deck';
+import {
+  WaveRefresh,
+  type WaveRefreshBuildRequest,
+  type WaveRefreshBuildResult,
+} from '@/components/flow/overview-deck';
 import { isInternalColumn } from '@/lib/flow-columns';
 import { flowJson } from '@/lib/flow-api';
 import { isAcceptedUploadExtension } from '@/lib/accepted-upload-types';
-import { uploadDatasetFile } from '@/lib/upload-dataset';
+import {
+  rememberedDatasetId,
+  uploadDatasetFile,
+  type RememberedUpload,
+} from '@/lib/upload-dataset';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
 import { moveDatasetToProject } from '@/components/flow/move-dataset';
 import { waveRefreshCanBuild } from '@/lib/wave-refresh-build';
@@ -114,6 +122,17 @@ export function SourcesWaveUpdateDialog({
   const [movers, setMovers] = useState<WaveMover[]>([]);
   const [difference, setDifference] = useState<WaveDifference | null>(null);
   const [error, setError] = useState('');
+  const rememberedWave = useRef<RememberedUpload | null>(
+    session.nextId && session.nextName
+      ? {
+          name: session.nextName,
+          size: 0,
+          lastModified: 0,
+          datasetId: session.nextId,
+        }
+      : null
+  );
+  const resumeJobId = useRef('');
   const contextLine = `Sources · ${session.parentName}`;
 
   return (
@@ -142,20 +161,32 @@ export function SourcesWaveUpdateDialog({
           setChoosing(true);
           setError('');
           try {
-            const uploaded = await uploadDatasetFile(file, token, 'workspace');
-            await moveDatasetToProject(projectId, uploaded.dataset_id);
-            const columns = await loadWaveColumns(uploaded.dataset_id);
+            const reused = rememberedDatasetId(rememberedWave.current, file);
+            let nextDatasetId = reused || '';
+            if (!nextDatasetId) {
+              const uploaded = await uploadDatasetFile(file, token, 'workspace');
+              nextDatasetId = uploaded.dataset_id;
+              rememberedWave.current = {
+                name: file.name,
+                size: file.size,
+                lastModified: file.lastModified,
+                datasetId: nextDatasetId,
+              };
+              await moveDatasetToProject(projectId, nextDatasetId);
+            }
+            const columns = await loadWaveColumns(nextDatasetId);
             setNext(columns);
             setFileName(file.name);
-            setWaveId(uploaded.dataset_id);
+            setWaveId(nextDatasetId);
             setMovers([]);
             setDifference(null);
+            resumeJobId.current = '';
             const preview = await flowJson<{
               movers?: WaveMover[];
               difference?: WaveDifference | null;
             }>(`/datasets/${session.parentId}/export/deck/movers-preview`, {
               method: 'POST',
-              body: JSON.stringify({ wave_dataset_id: uploaded.dataset_id }),
+              body: JSON.stringify({ wave_dataset_id: nextDatasetId }),
             }).catch(() => null);
             if (preview && Array.isArray(preview.movers)) setMovers(preview.movers);
             if (preview?.difference) setDifference(preview.difference);
@@ -166,29 +197,50 @@ export function SourcesWaveUpdateDialog({
             setChoosing(false);
           }
         }}
-        onBuild={async (request: WaveRefreshBuildRequest) => {
+        onBuild={async (
+          request: WaveRefreshBuildRequest,
+          helpers
+        ): Promise<WaveRefreshBuildResult> => {
           if (!waveId) throw new Error('Choose a second-wave file before updating.');
           const { columnMap, excludePrevious, variables: wanted } = request.plan;
           const specIds = await listSavedSpecIds(session.parentId);
           if (!waveRefreshCanBuild({ deckId: '', specIds }) && specIds.length === 0) {
             // Still adopt the tip when there are no saved tables yet.
           }
-          const refreshed = await runWaveDeckRefresh(session.parentId, {
-            spec_ids: specIds.length ? specIds : undefined,
-            variables: wanted,
-            wave_dataset_id: waveId,
-            column_map: columnMap,
-            exclude_previous: excludePrevious,
-          });
-          const childId = String(refreshed.dataset_id || '').trim();
-          if (childId && projectId) {
-            await flowJson(`/api/projects/${projectId}`, {
-              method: 'PATCH',
-              body: JSON.stringify({ active_dataset_id: childId }),
-            });
+          try {
+            const refreshed = await runWaveDeckRefresh(
+              session.parentId,
+              {
+                spec_ids: specIds.length ? specIds : undefined,
+                variables: wanted,
+                wave_dataset_id: waveId,
+                column_map: columnMap,
+                exclude_previous: excludePrevious,
+              },
+              {
+                onProgress: helpers.onProgress,
+                resumeJobId: resumeJobId.current || undefined,
+              }
+            );
+            resumeJobId.current = String(refreshed.job_id || resumeJobId.current || '');
+            const childId = String(refreshed.dataset_id || '').trim();
+            if (childId && projectId) {
+              await flowJson(`/api/projects/${projectId}`, {
+                method: 'PATCH',
+                body: JSON.stringify({ active_dataset_id: childId }),
+              });
+            }
+            const nextMovers = Array.isArray(refreshed.movers)
+              ? (refreshed.movers as WaveMover[])
+              : movers;
+            setMovers(nextMovers);
+            onBuilt();
+            return { movers: nextMovers, reviewMoved: true };
+          } catch (err) {
+            const failed = err as Error & { jobId?: string };
+            if (failed.jobId) resumeJobId.current = failed.jobId;
+            throw err;
           }
-          onBuilt();
-          onClose();
         }}
         onClose={onClose}
       />

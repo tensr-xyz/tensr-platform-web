@@ -240,9 +240,15 @@ function MekkoChart({
 }): ReactElement {
   const columns = chart.columns || [];
   const total = columns.reduce((sum, col) => sum + Math.max(0, Number(col.width) || 0), 0) || 1;
+  const legend = Array.from(
+    new Map(
+      columns.flatMap(col => (col.segments || []).map(seg => [seg.label, seg.label] as const))
+    ).values()
+  );
+  const legendW = legend.length ? 120 : 0;
   const width = 560;
-  const height = 280;
-  const plot = { left: 16, top: 36, right: 16, bottom: 40 };
+  const height = 300;
+  const plot = { left: 16, top: 36, right: 16 + legendW, bottom: 44 };
   const plotW = width - plot.left - plot.right;
   const plotH = height - plot.top - plot.bottom;
   let x = plot.left;
@@ -258,25 +264,53 @@ function MekkoChart({
             {segments.map((seg, si) => {
               const h = (Number(seg.share) || 0) * plotH;
               y -= h;
+              const color = PALETTE[si % PALETTE.length];
               return (
-                <rect
-                  key={seg.label}
-                  x={x}
-                  y={y}
-                  width={Math.max(0, colW - 1)}
-                  height={Math.max(0, h)}
-                  fill={PALETTE[(ci + si) % PALETTE.length]}
-                />
+                <g key={seg.label}>
+                  <rect
+                    x={x}
+                    y={y}
+                    width={Math.max(0, colW - 1)}
+                    height={Math.max(0, h)}
+                    fill={color}
+                  />
+                  {h >= 14 && colW >= 28 ? (
+                    <text
+                      data-mekko-value
+                      x={x + colW / 2}
+                      y={y + h / 2 + 4}
+                      textAnchor="middle"
+                      fill="#fff"
+                      fontSize={10}
+                    >
+                      {Math.round((Number(seg.share) || 0) * 100)}
+                    </text>
+                  ) : null}
+                </g>
               );
             })}
             <text x={x + colW / 2} y={height - 16} textAnchor="middle" fill={MUTED} fontSize={10}>
-              {fitLabel(col.label, { widthPt: colW, fontPt: 10 }).text}
+              {fitLabel(col.label, { widthPt: Math.max(24, colW), fontPt: 10 }).text}
             </text>
           </g>
         );
         x += colW;
         return node;
       })}
+      {legend.map((label, index) => (
+        <g key={label} data-mekko-legend={label}>
+          <rect
+            x={width - legendW + 8}
+            y={40 + index * 18}
+            width={10}
+            height={10}
+            fill={PALETTE[index % PALETTE.length]}
+          />
+          <text x={width - legendW + 24} y={49 + index * 18} fill={MUTED} fontSize={11}>
+            {fitLabel(label, { widthPt: legendW - 32, fontPt: 11 }).text}
+          </text>
+        </g>
+      ))}
     </svg>
   );
 }
@@ -520,9 +554,10 @@ function BarCrosstabChart({
 }): ReactElement {
   const cats = chart.categories || [];
   const series = chart.series || [];
+  const legendW = series.length ? 110 : 0;
   const width = 560;
-  const height = 260;
-  const plot = { left: 40, top: 40, right: 16, bottom: 48 };
+  const height = 280;
+  const plot = { left: 48, top: 40, right: 16 + legendW, bottom: 48 };
   const plotW = width - plot.left - plot.right;
   const plotH = height - plot.top - plot.bottom;
   const groupW = plotW / Math.max(1, cats.length);
@@ -537,6 +572,24 @@ function BarCrosstabChart({
       aria-label={chart.title}
     >
       {titleEl(chart.title, width)}
+      <line
+        x1={plot.left}
+        y1={plot.top}
+        x2={plot.left}
+        y2={plot.top + plotH}
+        stroke={LINE}
+        data-crosstab-yaxis
+      />
+      <line
+        x1={plot.left}
+        y1={plot.top + plotH}
+        x2={plot.left + plotW}
+        y2={plot.top + plotH}
+        stroke={LINE}
+      />
+      <text x={12} y={plot.top + 8} fill={MUTED} fontSize={10}>
+        {fitLabel(chart.y_label || 'Percent', { widthPt: 40, fontPt: 10 }).text}
+      </text>
       {cats.map((cat, ci) => (
         <g key={cat} data-crosstab-cat={cat}>
           {series.map((serie, si) => {
@@ -544,14 +597,27 @@ function BarCrosstabChart({
             const h = (value / max) * plotH;
             const x = plot.left + ci * groupW + si * barW + 4;
             return (
-              <rect
-                key={serie.name}
-                x={x}
-                y={plot.top + plotH - h}
-                width={Math.max(2, barW - 2)}
-                height={h}
-                fill={PALETTE[si % PALETTE.length]}
-              />
+              <g key={serie.name}>
+                <rect
+                  x={x}
+                  y={plot.top + plotH - h}
+                  width={Math.max(2, barW - 2)}
+                  height={h}
+                  fill={PALETTE[si % PALETTE.length]}
+                />
+                {h >= 12 && barW >= 14 ? (
+                  <text
+                    data-crosstab-value
+                    x={x + Math.max(2, barW - 2) / 2}
+                    y={plot.top + plotH - h - 4}
+                    textAnchor="middle"
+                    fill={INK}
+                    fontSize={9}
+                  >
+                    {Math.round(value)}
+                  </text>
+                ) : null}
+              </g>
             );
           })}
           <text
@@ -562,6 +628,20 @@ function BarCrosstabChart({
             fontSize={10}
           >
             {fitLabel(cat, { widthPt: groupW, fontPt: 10 }).text}
+          </text>
+        </g>
+      ))}
+      {series.map((serie, index) => (
+        <g key={serie.name} data-crosstab-legend={serie.name}>
+          <rect
+            x={width - legendW + 8}
+            y={44 + index * 18}
+            width={10}
+            height={10}
+            fill={PALETTE[index % PALETTE.length]}
+          />
+          <text x={width - legendW + 24} y={53 + index * 18} fill={MUTED} fontSize={11}>
+            {fitLabel(serie.name, { widthPt: legendW - 32, fontPt: 11 }).text}
           </text>
         </g>
       ))}

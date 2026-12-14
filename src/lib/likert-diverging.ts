@@ -80,8 +80,9 @@ export function assignLikertSides(labels: string[]): Map<string, LikertSide> | n
 
 /**
  * Sign raw percents for a diverging stack: negative side → negative numbers,
- * neutral and positive stay non-negative. Values are left unscaled; the chart
- * builder may normalise to 100% per category.
+ * positive stay non-negative, neutral keep a positive magnitude and are marked
+ * for a half/half split across the axis by the chart builder (TEN-170 C5).
+ * Values are left unscaled; the chart builder may normalise to 100% per category.
  */
 export function signDivergingValues(
   labels: string[],
@@ -91,6 +92,17 @@ export function signDivergingValues(
   return labels.map((label, index) => {
     const raw = Number(values[index] ?? 0);
     const absolute = Number.isFinite(raw) ? Math.abs(raw) : 0;
-    return sides.get(label) === 'neg' ? -absolute : absolute;
+    const side = sides.get(label);
+    if (side === 'neg') return -absolute;
+    return absolute;
   });
+}
+
+/** True when this answer should be drawn half left and half right of centre. */
+export function isDivergingNeutral(
+  label: string,
+  sides: Map<string, LikertSide> | null | undefined
+): boolean {
+  if (!sides) return false;
+  return sides.get(label) === 'neu';
 }

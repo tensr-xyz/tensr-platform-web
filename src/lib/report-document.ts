@@ -1581,6 +1581,39 @@ export function mergeTextRuns(runs: TextRun[]): TextRun[] {
   return out;
 }
 
+/**
+ * Keep word gaps around mid-sentence live chips (TEN-149 C3):
+ * "Top"+"14.2%"+"two" → spaces, without inventing gaps inside symbols.
+ */
+export function ensureLiveRunWordGaps(runs: TextRun[]): TextRun[] {
+  if (!runs.length) return runs;
+  const out = runs.map(run => ({ ...run }));
+  for (let i = 0; i < out.length; i += 1) {
+    if (!out[i].binding) continue;
+    const prev = i > 0 ? out[i - 1] : null;
+    const next = i < out.length - 1 ? out[i + 1] : null;
+    if (
+      prev &&
+      !prev.binding &&
+      /\w$/.test(prev.text) &&
+      /^\d/.test(out[i].text) &&
+      !/\s$/.test(prev.text)
+    ) {
+      out[i - 1] = { ...prev, text: `${prev.text} ` };
+    }
+    if (
+      next &&
+      !next.binding &&
+      /%$/.test(out[i].text) &&
+      /^\w/.test(next.text) &&
+      !/^\s/.test(next.text)
+    ) {
+      out[i + 1] = { ...next, text: ` ${next.text}` };
+    }
+  }
+  return out;
+}
+
 /** Cut runs into [start, end) pieces, keeping each piece's own marks. */
 function sliceRuns(runs: TextRun[], start: number, end: number): TextRun[] {
   const out: TextRun[] = [];
@@ -3796,26 +3829,30 @@ export function refreshLiveText(
           };
         }
         if (!next.runs.some(run => run.binding)) return next;
-        const runs = next.runs.map(run => {
-          if (!run.binding) return run;
-          const linkedTable =
-            run.binding.sourceObjectId &&
-            page.objects.find(
-              item => item.id === run.binding?.sourceObjectId && item.kind === 'table'
-            );
-          const result = refreshBinding(run.binding, {
-            source: lookupLiveSource(run.binding, page.objects, lookup),
-            pageIndex,
-            pageCount,
-            sourcesComplete: sourcesComplete && Boolean(bindingSpecId(run.binding, page.objects)),
-            language: linkedTable ? tableOutputLanguage(doc, linkedTable) : doc.outputLanguage,
-          });
-          return { ...run, text: result.text || run.text, binding: result.binding };
-        });
+        const runs = ensureLiveRunWordGaps(
+          next.runs.map(run => {
+            if (!run.binding) return run;
+            const linkedTable =
+              run.binding.sourceObjectId &&
+              page.objects.find(
+                item => item.id === run.binding?.sourceObjectId && item.kind === 'table'
+              );
+            const result = refreshBinding(run.binding, {
+              source: lookupLiveSource(run.binding, page.objects, lookup),
+              pageIndex,
+              pageCount,
+              sourcesComplete: sourcesComplete && Boolean(bindingSpecId(run.binding, page.objects)),
+              language: linkedTable ? tableOutputLanguage(doc, linkedTable) : doc.outputLanguage,
+            });
+            return { ...run, text: result.text || run.text, binding: result.binding };
+          })
+        );
+        // Keep leading/trailing author spaces around mid-sentence chips (QA: Top14.2%two).
+        const joined = textFromRuns(runs);
         return {
           ...next,
           runs,
-          text: textFromRuns(runs).trim() || next.text,
+          text: joined || next.text,
         };
       });
       return { ...page, objects };
@@ -4048,10 +4085,12 @@ export function liveTextSignature(document: ReportDocument | unknown): string {
     for (const obj of page.objects) {
       const bindings = [obj.binding, ...obj.runs.map(run => run.binding)];
       if (!bindings.some(Boolean)) continue;
+      // Include run texts so mid-sentence chips re-paint when only the number moves.
       parts.push(
         [
           obj.id,
           obj.text,
+          ...obj.runs.map(run => run.text),
           ...bindings.map(item =>
             item ? `${item.stale ? 1 : 0}${item.reason || ''}${item.fingerprint || ''}` : ''
           ),

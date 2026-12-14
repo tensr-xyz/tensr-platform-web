@@ -101,6 +101,60 @@ describe('TEN-170 specialist chart renders', () => {
     expect(screen.getByText('W2 – W3')).toBeTruthy();
   });
 
+  it('mekko shows a legend and value labels', () => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'mekko',
+          title: 'Mekko',
+          columns: [
+            {
+              label: 'North',
+              width: 0.4,
+              segments: [
+                { label: 'Satisfied', value: 40, share: 0.4 },
+                { label: 'Neutral', value: 30, share: 0.3 },
+                { label: 'Dissatisfied', value: 30, share: 0.3 },
+              ],
+            },
+            {
+              label: 'South',
+              width: 0.6,
+              segments: [
+                { label: 'Satisfied', value: 50, share: 0.5 },
+                { label: 'Neutral', value: 20, share: 0.2 },
+                { label: 'Dissatisfied', value: 30, share: 0.3 },
+              ],
+            },
+          ],
+        }}
+      />
+    );
+    expect(container.querySelector('[data-mekko-legend="Satisfied"]')).toBeTruthy();
+    expect(container.querySelectorAll('[data-mekko-value]').length).toBeGreaterThan(0);
+  });
+
+  it('bar crosstab draws axes, values and a legend', () => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'bar_crosstab',
+          title: 'Crosstab',
+          categories: ['Yes', 'No'],
+          series: [
+            { name: 'North', values: [40, 55] },
+            { name: 'South', values: [60, 45] },
+          ],
+          x_label: '',
+          y_label: 'Percent',
+        }}
+      />
+    );
+    expect(container.querySelector('[data-crosstab-yaxis]')).toBeTruthy();
+    expect(container.querySelector('[data-crosstab-legend="North"]')).toBeTruthy();
+    expect(container.querySelectorAll('[data-crosstab-value]').length).toBeGreaterThan(0);
+  });
+
   it('bar race steps through periods', () => {
     render(
       <ReportChart

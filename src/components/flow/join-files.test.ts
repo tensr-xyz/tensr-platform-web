@@ -6,6 +6,7 @@ import {
   joinKeyOptions,
   joinKeyValue,
   joinFileTitles,
+  joinPreviewSummary,
   manualJoinKey,
   noSharedColumnHint,
   sharedIdOptions,
@@ -324,5 +325,59 @@ describe('joinDuplicateGate', () => {
 
   it('counts a repeat on either side when the join type is not known', () => {
     expect(joinDuplicateGate({ duplicate_key_count_left: 1 })).toBe('multiplies');
+  });
+});
+
+describe('joinPreviewSummary', () => {
+  it('builds a count table with muted example IDs for a wave-style left join', () => {
+    const summary = joinPreviewSummary({
+      how: 'left',
+      row_count: 200,
+      unmatched_left_count: 100,
+      unmatched_right_count: 100,
+      unmatched_left_keys: ['1', '2', '3', '4', '5'],
+      unmatched_right_keys: ['201', '202', '203', '204', '205'],
+      key_map: [{ left: 'id', right: 'resp_no' }],
+      columns_only_right: ['nps'],
+    });
+    expect(summary.headline).toMatch(/200/);
+    expect(summary.rows.map(row => row.label)).toEqual([
+      'Rows in the result',
+      'Unmatched on this file',
+      'Unmatched on the other file',
+    ]);
+    expect(summary.rows.map(row => row.count)).toEqual([200, 100, 100]);
+    expect(summary.rows[1].examples).toEqual(['1', '2', '3', '4', '5']);
+    expect(summary.rows[2].examples).toEqual(['201', '202', '203', '204', '205']);
+    expect(summary.notes.some(note => /nps/i.test(note))).toBe(true);
+    expect(summary.subhead).toMatch(/id matched resp_no/i);
+  });
+
+  it('handles an inner join with no unmatched IDs and duplicate warnings', () => {
+    const summary = joinPreviewSummary({
+      how: 'inner',
+      row_count: 40,
+      unmatched_left_count: 0,
+      unmatched_right_count: 0,
+      duplicate_key_count_left: 2,
+      duplicate_key_count_right: 3,
+    });
+    expect(summary.rows[0].count).toBe(40);
+    expect(summary.rows.every(row => !row.examples?.length)).toBe(true);
+    expect(summary.notes.some(note => /Duplicate keys/i.test(note))).toBe(true);
+  });
+
+  it('caps long example lists and keeps notes for columns only on this file', () => {
+    const keys = Array.from({ length: 12 }, (_, i) => String(i + 1));
+    const summary = joinPreviewSummary({
+      how: 'outer',
+      row_count: 500,
+      unmatched_left_count: 12,
+      unmatched_right_count: 0,
+      unmatched_left_keys: keys,
+      columns_only_left: ['trust_a', 'trust_b'],
+    });
+    expect(summary.rows[1].examples!.length).toBeLessThanOrEqual(6);
+    expect(summary.notes.some(note => /Only on this file/i.test(note))).toBe(true);
   });
 });

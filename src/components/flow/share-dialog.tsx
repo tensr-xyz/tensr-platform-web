@@ -35,6 +35,8 @@ import { SharePagesDialog } from '@/components/flow/share-pages-dialog';
 import { ShareDuplicateMarketDialog } from '@/components/flow/share-duplicate-market-dialog';
 import { ShareViewerPickerDialog } from '@/components/flow/share-viewer-picker-dialog';
 import { pagesSharedLabel } from '@/lib/report-page-sharing';
+import { publishedGroupsPreview } from '@/lib/public-share-group-switcher';
+import './share-published-groups.css';
 
 type Person = { user_id: string; role: string; email: string; name: string };
 type Invite = {
@@ -58,7 +60,16 @@ type Share = {
   dataset_id?: string | null;
   title?: string | null;
   password_required?: boolean;
-  viewer_controls?: { label?: string; column?: string; type?: string }[] | null;
+  viewer_controls?:
+    | {
+        label?: string;
+        column?: string;
+        type?: string;
+        values?: string[];
+        value_labels?: Record<string, string>;
+        option_filters?: Record<string, unknown>;
+      }[]
+    | null;
   calculators?: unknown;
   small_base_message?: string | null;
   usage?: ShareUsage;
@@ -75,6 +86,10 @@ function viewerFilterLabels(share: Share | undefined): string[] {
   const rows = share?.viewer_controls;
   if (!Array.isArray(rows)) return [];
   return rows.map(row => String(row?.label || row?.column || '').trim()).filter(Boolean);
+}
+
+function groupsOnPublishedPage(share: Share | undefined) {
+  return publishedGroupsPreview(share?.viewer_controls);
 }
 
 export function ShareDialog({
@@ -130,6 +145,7 @@ export function ShareDialog({
       })
     : '';
   const filterLabels = viewerFilterLabels(settingsShare || undefined);
+  const groupsPreview = groupsOnPublishedPage(settingsShare || undefined);
 
   const loadShares = () =>
     flowJson<{ shares?: Share[] }>(`/api/projects/${projectId}/shares`)
@@ -827,6 +843,28 @@ export function ShareDialog({
                         ? `On the shared page: ${filterLabels.join(', ')}`
                         : 'Pick the filters and weighting viewers can change on the shared page'}
                     </p>
+                    {groupsPreview ? (
+                      <div
+                        className="share-published-groups"
+                        aria-label="Groups on the published page"
+                      >
+                        <span className="share-published-groups-label">
+                          {groupsPreview.label} on the published page
+                        </span>
+                        <ul className="share-published-groups-list">
+                          <li>(All)</li>
+                          {groupsPreview.options.slice(0, 24).map(label => (
+                            <li key={label}>{label}</li>
+                          ))}
+                        </ul>
+                        {!groupsPreview.combined ? (
+                          <p className="share-published-groups-note">
+                            Choose two questions (for example market × role) and combine them into
+                            Groups so one pick filters every chart.
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : null}
                     <div className="share-published-line">
                       <span>Link expires</span>
                       <strong>Never</strong>
@@ -879,11 +917,7 @@ export function ShareDialog({
                       shareUsagePageTimeRows(settingsShare.usage).map(row => (
                         <div key={row.pageId} className="share-published-line">
                           <span>{row.label}</span>
-                          <strong>
-                            {row.seconds < 60
-                              ? `${row.seconds}s`
-                              : `${Math.floor(row.seconds / 60)}m ${row.seconds % 60}s`}
-                          </strong>
+                          <strong>{row.duration}</strong>
                         </div>
                       ))
                     ) : (
