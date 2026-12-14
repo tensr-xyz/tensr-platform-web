@@ -76,6 +76,7 @@ export function CodeframeRefinePanel({
   const [instruction, setInstruction] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [retryBody, setRetryBody] = useState<Record<string, unknown> | null>(null);
   const [editing, setEditing] = useState(false);
   const [draftInclude, setDraftInclude] = useState('');
   const [draftExclude, setDraftExclude] = useState('');
@@ -153,6 +154,7 @@ export function CodeframeRefinePanel({
     if (!datasetId || !codeColumn || busy) return false;
     setBusy(true);
     setError('');
+    setRetryBody(null);
     try {
       const result = await flowJson<FrameTreeResponse & { empty?: boolean; hint?: string }>(
         `/datasets/${datasetId}/open-end/frame-refine`,
@@ -174,7 +176,11 @@ export function CodeframeRefinePanel({
       }
       return true;
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'That change did not apply.');
+      const message = err instanceof Error ? err.message : 'That change did not apply.';
+      setError(message);
+      if (message.toLowerCase().startsWith('model call failed:')) {
+        setRetryBody(body);
+      }
       return false;
     } finally {
       setBusy(false);
@@ -532,7 +538,21 @@ export function CodeframeRefinePanel({
               </Button>
             </div>
           </div>
-          {error ? <p className="codeframe-refine-error">{error}</p> : null}
+          {error ? (
+            <div className="codeframe-refine-error-row" data-testid="codeframe-model-error">
+              <p className="codeframe-refine-error">{error}</p>
+              {retryBody ? (
+                <Button
+                  type="button"
+                  className="flow-btn"
+                  disabled={busy}
+                  onClick={() => void runAction(retryBody)}
+                >
+                  Retry
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       </DialogContent>
     </Dialog>

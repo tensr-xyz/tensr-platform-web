@@ -40,6 +40,10 @@ export async function flowFetch(path: string, init?: RequestInit): Promise<Respo
 /** Map opaque server failures to a sentence a person can act on. */
 export function plainServerFailure(status: number, detail: string, statusText = ''): string {
   const text = detail.trim() || statusText.trim();
+  // Model-backed features surface the real reason + Retry (QA 13 Dec).
+  if (text.toLowerCase().startsWith('model call failed:')) {
+    return text;
+  }
   if (status >= 500 || /^internal server error$/i.test(text)) {
     return 'Tensr could not load this right now. Try again in a moment.';
   }
@@ -66,6 +70,11 @@ export function readableApiError(text: string, statusText = '', status = 0): str
     const detail = body.detail ?? body.message;
     if (typeof detail === 'string' && detail.trim()) {
       return plainServerFailure(status, detail.trim(), statusText);
+    }
+    if (detail && typeof detail === 'object' && !Array.isArray(detail)) {
+      const packed = detail as { message?: unknown; model_call?: unknown };
+      const message = typeof packed.message === 'string' ? packed.message.trim() : '';
+      if (message) return plainServerFailure(status, message, statusText);
     }
     if (Array.isArray(detail)) {
       const parts = detail

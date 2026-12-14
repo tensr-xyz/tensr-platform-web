@@ -179,6 +179,7 @@ export function InterviewsScreen({
   const [hasProjectGuide, setHasProjectGuide] = useState(Boolean(guideTextProp.trim()));
   const [summary, setSummary] = useState<InterviewSummary | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryRetryNonce, setSummaryRetryNonce] = useState(0);
   const [exportOpen, setExportOpen] = useState(false);
   const [citing, setCiting] = useState(false);
   const [view, setView] = useState<'interviews' | 'participants'>('interviews');
@@ -464,7 +465,14 @@ export function InterviewsScreen({
     return () => {
       cancelled = true;
     };
-  }, [projectId, selectedId, guideText, selected?.filename, selected?.display_label]);
+  }, [
+    projectId,
+    selectedId,
+    guideText,
+    selected?.filename,
+    selected?.display_label,
+    summaryRetryNonce,
+  ]);
 
   useEffect(() => {
     if (!selected) {
@@ -1300,6 +1308,7 @@ export function InterviewsScreen({
                 lead={summary?.lead}
                 hasGuide={hasProjectGuide || Boolean(guideText.trim())}
                 loading={summaryLoading}
+                onRetry={() => setSummaryRetryNonce(n => n + 1)}
               />
               <ImportFormatsPanel rows={rows} />
               {showTools ? (
@@ -1460,6 +1469,7 @@ export function InterviewsScreen({
               onJumpToPassages={ids => {
                 if (ids[0]) setPassageId(ids[0]);
               }}
+              onRetrySummary={() => setSummaryRetryNonce(n => n + 1)}
               codesPanel={
                 <>
                   <InterviewUncodedPanel

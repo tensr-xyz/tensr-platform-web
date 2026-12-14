@@ -36,7 +36,15 @@ export type InterviewSummary = {
   asked_count?: number;
   skipped_count?: number;
   qa_pair_count?: number;
+  model_call?: { status?: string; error?: string | null; raw_bytes?: number } | null;
 };
+
+export function isModelCallFailureText(text: string | null | undefined): boolean {
+  return String(text || '')
+    .trim()
+    .toLowerCase()
+    .startsWith('model call failed:');
+}
 
 type SideTab = 'summary' | 'qa' | 'codes';
 
@@ -86,6 +94,7 @@ type Props = {
   onGuideTextChange?: (value: string) => void;
   codesPanel: ReactNode;
   onJumpToPassages?: (passageIds: string[]) => void;
+  onRetrySummary?: () => void;
 };
 
 /** Pick the active side tab label the way I2 names them. */
@@ -110,9 +119,13 @@ export function InterviewSummaryPanel({
   onGuideTextChange,
   codesPanel,
   onJumpToPassages,
+  onRetrySummary,
 }: Props) {
   const [tab, setTab] = useState<SideTab>('summary');
   const sections = summary?.sections || [];
+  const modelFailed =
+    isModelCallFailureText(summary?.lead) ||
+    sections.some(section => section.asked && isModelCallFailureText(section.summary));
 
   return (
     <div className="interview-summary-panel" data-testid="interview-summary-panel">
@@ -138,7 +151,14 @@ export function InterviewSummaryPanel({
       ) : loading ? (
         <p className="flow-muted interview-summary-empty">Building summary…</p>
       ) : error ? (
-        <p className="flow-error">{error}</p>
+        <div className="interview-summary-empty" data-testid="interview-summary-error">
+          <p className="flow-error">{error}</p>
+          {onRetrySummary ? (
+            <Button type="button" className="flow-btn" onClick={onRetrySummary}>
+              Retry
+            </Button>
+          ) : null}
+        </div>
       ) : !summary ? (
         <div className="interview-summary-empty">
           {hasGuide ? (
@@ -169,6 +189,17 @@ export function InterviewSummaryPanel({
           <p className="interview-summary-eyebrow">
             {summary.eyebrow || `${summary.label || 'Interview'} · by guide section`}
           </p>
+          {modelFailed && onRetrySummary ? (
+            <div
+              className="interview-summary-model-error"
+              data-testid="interview-summary-model-error"
+            >
+              <p className="flow-error">{summary.lead}</p>
+              <Button type="button" className="flow-btn" onClick={onRetrySummary}>
+                Retry
+              </Button>
+            </div>
+          ) : null}
           {sections.map(section => (
             <div
               key={section.id}
@@ -242,19 +273,32 @@ export function InterviewSummaryLead({
   lead,
   hasGuide = false,
   loading = false,
+  onRetry,
 }: {
   lead?: string | null;
   /** When true, never ask the user to add a guide (Details already has one). */
   hasGuide?: boolean;
   loading?: boolean;
+  onRetry?: () => void;
 }) {
   if (lead) {
+    const failed = isModelCallFailureText(lead);
     return (
       <div className="interviews-summary" data-testid="interview-summary-lead">
         <span className="interviews-summary-label">
           <i /> Agent summary of this interview
         </span>
         <p>{lead}</p>
+        {failed && onRetry ? (
+          <Button
+            type="button"
+            className="flow-btn"
+            onClick={onRetry}
+            data-testid="interview-summary-lead-retry"
+          >
+            Retry
+          </Button>
+        ) : null}
       </div>
     );
   }
