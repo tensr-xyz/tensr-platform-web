@@ -113,6 +113,7 @@ import {
   liveTextSpecIds,
   liveValueSourceTooltip,
   liveValueFromLabel,
+  liveValueFromSelectValue,
   liveValueReasonText,
   liveValueShowsLabel,
   type LiveValueSavedTable,
@@ -3221,6 +3222,8 @@ export function ReportEditor({
     current: TextBinding | null,
     tableSpecId?: string | null
   ) => {
+    // One binding: saved table id wins. Placement ids come only from that table
+    // (never keep a stale sourceObjectId that pointed at a different page table).
     const specId = table?.tableSpecId || tableSpecId || current?.tableSpecId || null;
     const keys = defaultCellKeys(table, document.defaultLabels, cachedBook(table));
     if (kind === 'page_number') {
@@ -5839,10 +5842,7 @@ export function ReportEditor({
                   aria-label="Commentary table"
                   noun="table"
                   searchable
-                  value={
-                    selectedLive.sourceObjectId ||
-                    (selectedLive.tableSpecId ? `spec:${selectedLive.tableSpecId}` : '')
-                  }
+                  value={liveValueFromSelectValue(selectedLive, reportTables)}
                   onValueChange={nextId => {
                     if (!page) return;
                     if (!nextId) {
@@ -5858,7 +5858,7 @@ export function ReportEditor({
                     commit(
                       bindCommentary(document, page.id, selected.id, {
                         sourceObjectId: resolved.table?.id || null,
-                        tableSpecId: resolved.tableSpecId,
+                        tableSpecId: resolved.tableSpecId || resolved.table?.tableSpecId || null,
                         auto: selectedLive.auto,
                         source: cachedBook(resolved.table),
                       })
@@ -6006,6 +6006,7 @@ export function ReportEditor({
                     {liveValueFromLabel(selectedLive, pageTables, {
                       pageTitle: page?.title,
                       document,
+                      savedTables: savedTablesForTips,
                     })}
                   </div>
                 ) : (
@@ -6014,15 +6015,7 @@ export function ReportEditor({
                     aria-label="Source table"
                     noun="table"
                     searchable
-                    value={
-                      selectedLive.sourceObjectId ||
-                      reportTables.find(
-                        entry =>
-                          entry.table.tableSpecId &&
-                          entry.table.tableSpecId === selectedLive.tableSpecId
-                      )?.table.id ||
-                      (selectedLive.tableSpecId ? `spec:${selectedLive.tableSpecId}` : '')
-                    }
+                    value={liveValueFromSelectValue(selectedLive, reportTables)}
                     onValueChange={nextId => {
                       rebindLiveValue(selectedLive.kind, nextId || null);
                     }}
@@ -6069,6 +6062,7 @@ export function ReportEditor({
                 const fromLabel = liveValueFromLabel(selectedLive, pageTables, {
                   pageTitle: page?.title,
                   document,
+                  savedTables: savedTablesForTips,
                 });
                 const meta = stampLiveValueBindingMeta({
                   tableLabel: fromLabel,
@@ -6317,10 +6311,7 @@ export function ReportEditor({
                       aria-label="Commentary table"
                       noun="table"
                       searchable
-                      value={
-                        selectedLive?.sourceObjectId ||
-                        (selectedLive?.tableSpecId ? `spec:${selectedLive.tableSpecId}` : '')
-                      }
+                      value={liveValueFromSelectValue(selectedLive, reportTables)}
                       onValueChange={nextId => {
                         if (!page) return;
                         if (!nextId) {

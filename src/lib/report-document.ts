@@ -1421,13 +1421,33 @@ export function sourcesFromBooks(
   return out;
 }
 
+/**
+ * One authoritative key for a live-value binding (TEN-149 C3): the saved table
+ * id when present. Placement / run / pin ids are secondary and must not win when
+ * they disagree with tableSpecId (QA: hover T6 vs From T3 vs Binding T1).
+ */
+export function canonicalLiveTableSpecId(binding: TextBinding | null | undefined): string {
+  return cleanLabel(binding?.tableSpecId);
+}
+
 function lookupLiveSource(
   binding: TextBinding,
   pageObjects: ReportObject[],
   sources: Record<string, unknown>
 ): unknown {
+  const specId = canonicalLiveTableSpecId(binding);
+  // Saved-table bindings recompute only through that id — never a stale placement
+  // runId / sourceObjectId that points at a different table on the page.
+  if (specId && Object.prototype.hasOwnProperty.call(sources, specId)) {
+    return sources[specId];
+  }
+  if (specId) {
+    // Spec known but book not loaded yet (or gone). Do not fall through to a
+    // mismatched placement id and paint the wrong table's number.
+    return undefined;
+  }
   const keys: string[] = [];
-  for (const key of [binding.runId, binding.pinId, binding.tableSpecId, binding.sourceObjectId]) {
+  for (const key of [binding.runId, binding.pinId, binding.sourceObjectId]) {
     if (key) keys.push(key);
   }
   if (binding.sourceObjectId) {
@@ -1442,6 +1462,41 @@ function lookupLiveSource(
     if (Object.prototype.hasOwnProperty.call(sources, key)) return sources[key];
   }
   return undefined;
+}
+
+/**
+ * Heal placement / run / pin ids so they match the binding's tableSpecId.
+ * Drops conflicting ids that pointed at another table (TEN-149 C3).
+ */
+export function healLiveBindingLinks(binding: TextBinding, tables: ReportObject[]): TextBinding {
+  const specId = canonicalLiveTableSpecId(binding);
+  if (!specId) return binding;
+  const linked = tables.find(obj => obj.kind === 'table' && cleanLabel(obj.tableSpecId) === specId);
+  if (!linked) {
+    if (!binding.sourceObjectId && !binding.runId && !binding.pinId) return binding;
+    return {
+      ...binding,
+      sourceObjectId: null,
+      runId: null,
+      pinId: null,
+    };
+  }
+  const nextSource = linked.id;
+  const nextRun = linked.runId || null;
+  const nextPin = linked.pinId || null;
+  if (
+    binding.sourceObjectId === nextSource &&
+    (binding.runId || null) === nextRun &&
+    (binding.pinId || null) === nextPin
+  ) {
+    return binding;
+  }
+  return {
+    ...binding,
+    sourceObjectId: nextSource,
+    runId: nextRun,
+    pinId: nextPin,
+  };
 }
 
 export function resolveBindingText(
@@ -3526,21 +3581,36 @@ export type LiveValueSavedTable = {
   label?: string | null;
 };
 
-/** Saved T{n} for a binding, keyed by spec or run — never the page's placement index. */
+/** Saved T{n} for a binding, keyed by spec (canonical) or run — never placement. */
 export function liveValueSavedTableRef(
   binding: TextBinding | null | undefined,
   savedTables?: LiveValueSavedTable[] | null
 ): string {
   if (!binding || !savedTables?.length) return '';
-  const match = savedTables.find(
-    entry =>
-      (binding.tableSpecId &&
-        entry.specId &&
-        String(entry.specId).trim() === binding.tableSpecId) ||
-      (binding.runId && entry.runId && String(entry.runId).trim() === binding.runId)
-  );
+  const specId = canonicalLiveTableSpecId(binding);
+  const match = specId
+    ? savedTables.find(entry => entry.specId && String(entry.specId).trim() === specId)
+    : savedTables.find(
+        entry => binding.runId && entry.runId && String(entry.runId).trim() === binding.runId
+      );
   const n = Number(match?.number);
   return Number.isFinite(n) && n > 0 ? `T${n}` : '';
+}
+
+/** Controlled value for From / Written from: prefer the canonical saved-table id. */
+export function liveValueFromSelectValue(
+  binding: TextBinding | null | undefined,
+  reportTables: Array<{ table: ReportObject }> = []
+): string {
+  if (!binding) return '';
+  const specId = canonicalLiveTableSpecId(binding);
+  if (specId) {
+    const placed = reportTables.find(entry => cleanLabel(entry.table.tableSpecId) === specId);
+    if (placed) return placed.table.id;
+    return `spec:${specId}`;
+  }
+  if (binding.sourceObjectId) return binding.sourceObjectId;
+  return '';
 }
 
 /**
@@ -3570,10 +3640,12 @@ export function liveValueSourceTooltip(
   const from = liveValueFromLabel(binding, options?.pageObjects || [], {
     pageTitle: options?.pageTitle,
     document: options?.document,
+    savedTables: options?.savedTables,
   });
   const placementRef = String(from || '')
     .trim()
     .match(/^T\d+/i)?.[0];
+  // Prefer the canonical saved T{n}; fall back to From's T prefix (same binding).
   const tableRef = savedRef || placementRef || '';
   if (tableRef && rowKey) return `Source cell: ${tableRef} · ${rowKey} · ${colKey}`;
   if (tableRef) return `Source cell: ${tableRef} · ${cell}`;
@@ -3675,7 +3747,11 @@ export function insertChart(
 export function liveValueFromLabel(
   binding: TextBinding | null | undefined,
   pageObjects: ReportObject[] = [],
-  options?: { pageTitle?: string | null; document?: ReportDocument | unknown }
+  options?: {
+    pageTitle?: string | null;
+    document?: ReportDocument | unknown;
+    savedTables?: LiveValueSavedTable[] | null;
+  }
 ): string {
   if (!binding) return '';
   if (binding.kind === 'page_number') return 'This report';
@@ -3684,21 +3760,33 @@ export function liveValueFromLabel(
     reportTables.length > 0
       ? reportTables.map(entry => entry.table)
       : pageObjects.filter(obj => obj.kind === 'table');
-  const linkedEntry =
-    reportTables.find(
-      entry =>
-        (binding.sourceObjectId && entry.table.id === binding.sourceObjectId) ||
-        (binding.runId && entry.table.runId === binding.runId) ||
-        (binding.pinId && entry.table.pinId === binding.pinId) ||
-        (binding.tableSpecId && entry.table.tableSpecId === binding.tableSpecId)
-    ) || null;
+  const specId = canonicalLiveTableSpecId(binding);
+  // Canonical: tableSpecId alone. Never let a stale sourceObjectId / runId win.
+  const linkedEntry = specId
+    ? reportTables.find(entry => cleanLabel(entry.table.tableSpecId) === specId) || null
+    : reportTables.find(
+        entry =>
+          (binding.sourceObjectId && entry.table.id === binding.sourceObjectId) ||
+          (binding.runId && entry.table.runId === binding.runId) ||
+          (binding.pinId && entry.table.pinId === binding.pinId)
+      ) || null;
   const linked =
     linkedEntry?.table ||
-    (binding.sourceObjectId && tables.find(obj => obj.id === binding.sourceObjectId)) ||
-    (binding.runId && tables.find(obj => obj.runId === binding.runId)) ||
-    (binding.pinId && tables.find(obj => obj.pinId === binding.pinId)) ||
-    (binding.tableSpecId && tables.find(obj => obj.tableSpecId === binding.tableSpecId)) ||
-    null;
+    (specId
+      ? tables.find(obj => cleanLabel(obj.tableSpecId) === specId) || null
+      : (binding.sourceObjectId && tables.find(obj => obj.id === binding.sourceObjectId)) ||
+        (binding.runId && tables.find(obj => obj.runId === binding.runId)) ||
+        (binding.pinId && tables.find(obj => obj.pinId === binding.pinId)) ||
+        null);
+  const savedRef = liveValueSavedTableRef(binding, options?.savedTables);
+  const savedMeta = specId
+    ? options?.savedTables?.find(entry => entry.specId && String(entry.specId).trim() === specId)
+    : null;
+  const savedTitle = String(savedMeta?.label || '').trim();
+  if (savedRef && (savedTitle || linkedEntry?.pageTitle)) {
+    return `${savedRef} · ${savedTitle || linkedEntry?.pageTitle}`;
+  }
+  if (savedRef) return savedRef;
   if (linkedEntry) return reportTableOptionLabel(linkedEntry);
   if (linked) {
     const entry = reportTables.find(item => item.table.id === linked.id);
@@ -3708,6 +3796,7 @@ export function liveValueFromLabel(
     if (pageTitle) return `T${index + 1} · ${pageTitle}`;
     return `Table ${index + 1}`;
   }
+  if (specId) return savedTitle ? `Saved table · ${savedTitle}` : 'Saved table';
   if (tables.length === 1) {
     if (reportTables[0]) return reportTableOptionLabel(reportTables[0]);
     const pageTitle = String(options?.pageTitle || '').trim();
@@ -3768,7 +3857,22 @@ function refreshBinding(
     // Commentary is written from the table's numbers on the server; here it is only flagged.
     return { text: '', binding: finish({ stale: true, reason: 'numbers_changed' }) };
   }
-  const text = resolveBindingText(binding, {
+  // Cell bindings: when the stored keys miss (wave rename / banner rebuild),
+  // re-link by the same row and column labels in the loaded book (TEN-149 C3).
+  let working = binding;
+  if (binding.kind === 'cell') {
+    const direct = resolveBindingText(binding, {
+      source,
+      pageIndex: options.pageIndex,
+      pageCount: options.pageCount,
+      language: options.language,
+    });
+    if (!direct) {
+      const relinked = relinkCellBindingByLabels(binding, source);
+      if (relinked) working = relinked;
+    }
+  }
+  const text = resolveBindingText(working, {
     source,
     pageIndex: options.pageIndex,
     pageCount: options.pageCount,
@@ -3777,19 +3881,47 @@ function refreshBinding(
   if (text) {
     // Backfill an open row/col from the cell that answered, so the tooltip names
     // the real stub (never a fake "Category") once the table has loaded.
-    const resolved = binding.kind === 'cell' ? resolvedLiveCellKeys(binding, source) : null;
+    const resolved = working.kind === 'cell' ? resolvedLiveCellKeys(working, source) : null;
     return {
       text,
       binding: finish({
+        ...working,
         fingerprint,
         stale: false,
         reason: null,
-        ...(resolved?.rowKey && !binding.rowKey ? { rowKey: resolved.rowKey } : {}),
-        ...(resolved?.colKey && !binding.colKey ? { colKey: resolved.colKey } : {}),
+        ...(resolved?.rowKey && !working.rowKey ? { rowKey: resolved.rowKey } : {}),
+        ...(resolved?.colKey && !working.colKey ? { colKey: resolved.colKey } : {}),
       }),
     };
   }
   return { text: '', binding: finish({ stale: true, reason: 'value_missing' }) };
+}
+
+/**
+ * When a cell binding's stored keys no longer hit, find the same labels in the
+ * book and rewrite rowKey/colKey so Filters / Segments can recompute (TEN-149).
+ */
+function relinkCellBindingByLabels(binding: TextBinding, source: unknown): TextBinding | null {
+  if (binding.kind !== 'cell') return null;
+  const records = bookCellRecords(source);
+  if (!records.length) return null;
+  const wantRow = cleanLabel(binding.rowKey).toLowerCase();
+  const wantCol = cleanLabel(binding.colKey || 'Total').toLowerCase();
+  const hit = records.find(cell => {
+    const rowOk =
+      !wantRow ||
+      [cell._rowLabel, cell._rowId].some(item => cleanLabel(item).toLowerCase() === wantRow);
+    const colOk =
+      !wantCol ||
+      [cell._colLabel, cell._colId].some(item => cleanLabel(item).toLowerCase() === wantCol) ||
+      (wantCol === 'total' && isTotalColumn(cell));
+    return Boolean(rowOk && colOk);
+  });
+  if (!hit) return null;
+  const rowKey = cleanLabel(hit._rowLabel) || cleanLabel(hit._rowId) || binding.rowKey;
+  const colKey = cleanLabel(hit._colLabel) || cleanLabel(hit._colId) || binding.colKey || 'Total';
+  if (rowKey === binding.rowKey && colKey === binding.colKey) return null;
+  return { ...binding, rowKey, colKey };
 }
 
 /**
@@ -3807,23 +3939,30 @@ export function refreshLiveText(
   const lookup = sources && typeof sources === 'object' ? sources : {};
   const sourcesComplete = options?.sourcesComplete !== false;
   const pageCount = doc.pages.length;
+  const reportTables = listReportTables(doc).map(entry => entry.table);
   return {
     ...doc,
     pages: doc.pages.map((page, pageIndex) => {
       const objects = page.objects.map(obj => {
         let next = obj;
         if (obj.binding) {
+          const healed = healLiveBindingLinks(obj.binding, reportTables);
           const linkedTable =
-            obj.binding.sourceObjectId &&
-            page.objects.find(
-              item => item.id === obj.binding?.sourceObjectId && item.kind === 'table'
-            );
-          const result = refreshBinding(obj.binding, {
-            source: lookupLiveSource(obj.binding, page.objects, lookup),
+            (healed.tableSpecId &&
+              reportTables.find(
+                item => cleanLabel(item.tableSpecId) === cleanLabel(healed.tableSpecId)
+              )) ||
+            (healed.sourceObjectId &&
+              page.objects.find(
+                item => item.id === healed.sourceObjectId && item.kind === 'table'
+              )) ||
+            null;
+          const result = refreshBinding(healed, {
+            source: lookupLiveSource(healed, page.objects, lookup),
             pageIndex,
             pageCount,
             // Only a table we could have loaded can be reported as removed.
-            sourcesComplete: sourcesComplete && Boolean(bindingSpecId(obj.binding, page.objects)),
+            sourcesComplete: sourcesComplete && Boolean(bindingSpecId(healed, page.objects)),
             language: linkedTable ? tableOutputLanguage(doc, linkedTable) : doc.outputLanguage,
           });
           next = {
@@ -3837,16 +3976,22 @@ export function refreshLiveText(
         const runs = ensureLiveRunWordGaps(
           next.runs.map(run => {
             if (!run.binding) return run;
+            const healed = healLiveBindingLinks(run.binding, reportTables);
             const linkedTable =
-              run.binding.sourceObjectId &&
-              page.objects.find(
-                item => item.id === run.binding?.sourceObjectId && item.kind === 'table'
-              );
-            const result = refreshBinding(run.binding, {
-              source: lookupLiveSource(run.binding, page.objects, lookup),
+              (healed.tableSpecId &&
+                reportTables.find(
+                  item => cleanLabel(item.tableSpecId) === cleanLabel(healed.tableSpecId)
+                )) ||
+              (healed.sourceObjectId &&
+                page.objects.find(
+                  item => item.id === healed.sourceObjectId && item.kind === 'table'
+                )) ||
+              null;
+            const result = refreshBinding(healed, {
+              source: lookupLiveSource(healed, page.objects, lookup),
               pageIndex,
               pageCount,
-              sourcesComplete: sourcesComplete && Boolean(bindingSpecId(run.binding, page.objects)),
+              sourcesComplete: sourcesComplete && Boolean(bindingSpecId(healed, page.objects)),
               language: linkedTable ? tableOutputLanguage(doc, linkedTable) : doc.outputLanguage,
             });
             return { ...run, text: result.text || run.text, binding: result.binding };
