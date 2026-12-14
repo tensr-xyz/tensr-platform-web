@@ -41,7 +41,7 @@ export async function flowFetch(path: string, init?: RequestInit): Promise<Respo
 export function plainServerFailure(status: number, detail: string, statusText = ''): string {
   const text = detail.trim() || statusText.trim();
   // Model-backed features surface the real reason + Retry (QA 13 Dec).
-  if (/^Model call failed:/i.test(text)) {
+  if (text.toLowerCase().startsWith('model call failed:')) {
     return text;
   }
   if (status >= 500 || /^internal server error$/i.test(text)) {

@@ -178,7 +178,7 @@ export function CodeframeRefinePanel({
     } catch (err) {
       const message = err instanceof Error ? err.message : 'That change did not apply.';
       setError(message);
-      if (/^Model call failed:/i.test(message)) {
+      if (message.toLowerCase().startsWith('model call failed:')) {
         setRetryBody(body);
       }
       return false;

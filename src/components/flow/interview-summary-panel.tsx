@@ -40,7 +40,10 @@ export type InterviewSummary = {
 };
 
 export function isModelCallFailureText(text: string | null | undefined): boolean {
-  return /^Model call failed:/i.test(String(text || '').trim());
+  return String(text || '')
+    .trim()
+    .toLowerCase()
+    .startsWith('model call failed:');
 }
 
 type SideTab = 'summary' | 'qa' | 'codes';
