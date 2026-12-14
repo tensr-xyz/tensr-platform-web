@@ -202,4 +202,58 @@ describe('SourcesScreen upload cards (TEN-270)', () => {
       expect(uploaded.type).toBe('application/zip');
     }
   );
+
+  function mountLiveFileList(input: HTMLInputElement, files: File[]) {
+    let live = [...files];
+    const list = {
+      get length() {
+        return live.length;
+      },
+      item(index: number) {
+        return live[index] ?? null;
+      },
+      *[Symbol.iterator]() {
+        yield* live;
+      },
+    } as FileList;
+    Object.defineProperty(input, 'files', {
+      configurable: true,
+      get: () => list,
+    });
+    Object.defineProperty(input, 'value', {
+      configurable: true,
+      get: () => (live.length ? 'C:\\fakepath\\chosen' : ''),
+      set(next: string) {
+        if (next === '') live = [];
+      },
+    });
+  }
+
+  it.each([
+    ['brands.sss', 'brands.asc'],
+    ['panel.mdd', 'panel.ddf'],
+    ['wave.SSS', 'wave.dat'],
+  ])(
+    'copies a live FileList before clearing so %s+%s still uploads (TEN-158 C1)',
+    async (structureName, answersName) => {
+      uploadDatasetFile.mockResolvedValue({
+        dataset_id: 'ds-live',
+        name: 'paired.zip',
+        n_rows: 12,
+        n_cols: 4,
+      });
+      renderSources();
+      const input = screen.getByLabelText('Upload file') as HTMLInputElement;
+      mountLiveFileList(input, [
+        new File(['<sss/>'], structureName, { type: 'application/octet-stream' }),
+        new File(['11\n'], answersName, { type: 'application/octet-stream' }),
+      ]);
+      fireEvent.change(input);
+
+      await waitFor(() => expect(uploadDatasetFile).toHaveBeenCalled());
+      const uploaded = uploadDatasetFile.mock.calls[0][0] as File;
+      expect(uploaded.name).toMatch(/\.zip$/i);
+      expect(input.value).toBe('');
+    }
+  );
 });

@@ -35,6 +35,29 @@ export function inUseExportCandidates(inUseId: string | null | undefined): strin
   return reportExportCandidates([inUseId]);
 }
 
+/**
+ * Pins for the header Export dialog: only the in-use file, and only while Export
+ * is open (TEN-158 C5/C6). Passing every project dataset id fanned out /runs.
+ */
+export function exportPinFileIds(
+  exportOpen: boolean,
+  inUseId: string | null | undefined
+): string[] {
+  if (!exportOpen) return [];
+  return inUseExportCandidates(inUseId);
+}
+
+/**
+ * Report page formats wait for Pages to include; data formats (CSV / SPSS /
+ * Stata / scripts) must stay clickable while pages are still loading (TEN-158 C5).
+ */
+export function exportFormatWaitsForReportPages(formatId: string): boolean {
+  const id = String(formatId || '')
+    .trim()
+    .toLowerCase();
+  return id !== 'csv' && id !== 'sav' && id !== 'dta' && id !== 'scripts';
+}
+
 function pageCount(body: Awaited<ReturnType<ReportDocumentRead>>): number {
   if (!body?.has_document) return 0;
   const pages = body.document?.pages;

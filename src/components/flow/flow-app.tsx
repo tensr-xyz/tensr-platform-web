@@ -144,6 +144,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import {
   currentExportDatasetId,
+  exportPinFileIds,
   shouldMountExportDialog,
   inUseExportCandidates,
 } from '@/lib/report-export-source';
@@ -601,14 +602,16 @@ export function FlowApp({ slug }: { slug: string[] }) {
   // The shell has drawn, so a sign-in that led here has landed.
   useEffect(() => clearSigningIn(), []);
   const routeProjectId = slug[0] === 'p' ? slug[1] || '' : '';
+  const routeProject = projects.find(item => item.id === routeProjectId);
+  const routeFallbackFile = datasets.find(
+    row => row.project_id === routeProjectId && datasetRowId(row)
+  );
+  const routeOpenDatasetId =
+    routeProject?.active_dataset_id || (routeFallbackFile ? datasetRowId(routeFallbackFile) : '');
+  // Header Export pins: in-use file only while open (TEN-158 C5) — never every version.
   const exportPins = useProjectPins(
     routeProjectId,
-    exportOpen
-      ? datasets
-          .filter(row => row.project_id === routeProjectId)
-          .map(row => datasetRowId(row))
-          .filter(Boolean)
-      : []
+    exportPinFileIds(exportOpen, routeOpenDatasetId)
   );
 
   useEffect(() => {

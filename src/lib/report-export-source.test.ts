@@ -1,5 +1,7 @@
 import {
   currentExportDatasetId,
+  exportFormatWaitsForReportPages,
+  exportPinFileIds,
   inUseExportCandidates,
   pickReportDocumentDataset,
   reportExportCandidates,
@@ -86,6 +88,36 @@ describe('inUseExportCandidates (TEN-158 C6)', () => {
     [undefined, []],
   ] as const)('keeps only the in-use file %j → %j', (inUse, want) => {
     expect(inUseExportCandidates(inUse)).toEqual(want);
+  });
+});
+
+describe('exportPinFileIds (TEN-158 C5/C6)', () => {
+  it.each([
+    [true, 'ds-in-use', ['ds-in-use']],
+    [true, '  ds-live  ', ['ds-live']],
+    [true, '', []],
+    [true, null, []],
+    [false, 'ds-in-use', []],
+    [false, '', []],
+  ] as const)('exportOpen=%s inUse=%j → %j', (open, inUse, want) => {
+    expect(exportPinFileIds(open, inUse)).toEqual(want);
+  });
+});
+
+describe('exportFormatWaitsForReportPages (TEN-158 C5)', () => {
+  it.each([
+    ['docx', true],
+    ['pptx', true],
+    ['xlsx', true],
+    ['pdf', true],
+    ['md', true],
+    ['csv', false],
+    ['sav', false],
+    ['dta', false],
+    ['scripts', false],
+    ['SAV', false],
+  ] as const)('%s waits=%s', (id, want) => {
+    expect(exportFormatWaitsForReportPages(id)).toBe(want);
   });
 });
 

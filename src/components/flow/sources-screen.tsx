@@ -710,7 +710,7 @@ export function SourcesScreen({
   };
 
   /** Multi-file picks pair .sss/.mdd with answers by stem into a zip (TEN-158 C1). */
-  const pickUploadFiles = (list: FileList | null) => {
+  const pickUploadFiles = (list: FileList | File[] | null) => {
     void (async () => {
       const resolved = await resolveUploadSelection(list);
       if (resolved.kind === 'empty') return;
@@ -994,7 +994,8 @@ export function SourcesScreen({
             accept={`${ACCEPTED_UPLOAD_ACCEPT},${SETUP_FILE_ACCEPT},${STRUCTURE_PAIR_ACCEPT}`}
             aria-label="Upload file"
             onChange={event => {
-              const list = event.target.files;
+              // Snapshot before clearing — FileList is live and empties with value='' (TEN-158 C1).
+              const list = event.target.files ? Array.from(event.target.files) : [];
               event.target.value = '';
               pickUploadFiles(list);
             }}
@@ -1249,7 +1250,8 @@ export function SourcesScreen({
             accept={`${ACCEPTED_UPLOAD_ACCEPT},${SETUP_FILE_ACCEPT},${STRUCTURE_PAIR_ACCEPT}`}
             aria-label="Upload file"
             onChange={event => {
-              const list = event.target.files;
+              // Snapshot before clearing — FileList is live and empties with value='' (TEN-158 C1).
+              const list = event.target.files ? Array.from(event.target.files) : [];
               event.target.value = '';
               pickUploadFiles(list);
             }}

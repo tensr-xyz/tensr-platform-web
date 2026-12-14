@@ -4,8 +4,9 @@
  * is known.
  * TEN-158 C6: once the in-use file id is known, one report/document GET — never
  * a fan-out across working versions.
+ * TEN-158 C5: data formats stay enabled while Pages to include is still Loading.
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { ExportDialog } from '@/components/flow/export-dialog';
 import { runDocument } from '@/components/flow/run-document';
@@ -14,10 +15,17 @@ import { flowJson } from '@/lib/flow-api';
 
 jest.mock('@/lib/flow-api', () => ({
   flowJson: jest.fn(async () => ({})),
+  flowFetch: jest.fn(async () => ({ ok: true, json: async () => ({}) })),
 }));
 
 jest.mock('@/components/flow/survey-screens', () => ({
   downloadExport: jest.fn(async () => undefined),
+}));
+
+jest.mock('@/lib/dataset-data-export', () => ({
+  exportDatasetFormat: jest.fn(async () => undefined),
+  exportDatasetSavAndSps: jest.fn(async () => undefined),
+  exportDatasetScripts: jest.fn(async () => undefined),
 }));
 
 jest.mock('@/lib/dataset-schema-fetch', () => ({
@@ -137,5 +145,38 @@ describe('Export opens while the Report file is still being found (TEN-247)', ()
     expect(documentGets.every(call => !siblings.some(id => String(call[0]).includes(id)))).toBe(
       true
     );
+  });
+});
+
+describe('Export data formats while Pages still Loading (TEN-158 C5)', () => {
+  it.each([
+    [/Data for SPSS/i, /Export SPSS data/i],
+    [/Data for Stata/i, /Export Stata data/i],
+    [/R, Python and SPSS scripts/i, /Export scripts/i],
+    [/Respondent data with labels/i, /Export \.csv/i],
+  ] as const)('%s stays enabled while report pages hang', async (formatLabel, exportName) => {
+    const flow = flowJson as jest.Mock;
+    flow.mockImplementation(
+      () =>
+        new Promise(() => {
+          /* hang report/document so Pages stays on Loading */
+        })
+    );
+    renderDialog(
+      <ExportDialog
+        kind="report"
+        title="Coffee QA r21"
+        document={emptyDoc}
+        runIds={[]}
+        datasetId="ds-coffee"
+        datasetPending={false}
+        projectId="proj-coffee"
+        onClose={() => undefined}
+      />
+    );
+    expect(screen.getByText('Loading report')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: formatLabel }));
+    const exportBtn = screen.getByRole('button', { name: exportName });
+    expect(exportBtn).not.toBeDisabled();
   });
 });
