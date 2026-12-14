@@ -856,4 +856,71 @@ describe('TablesBuilder C11 rail open and banner rebuild', () => {
       );
     }
   );
+
+  it.each([
+    { from: 'T1', fromId: 'spec-t1', to: 'T6', toId: 'spec-t6', fromStub: 'Monthly spend' },
+    { from: 'T6', fromId: 'spec-t6', to: 'T8', toId: 'spec-t8', fromStub: 'Monthly spend' },
+    { from: 'T8', fromId: 'spec-t8', to: 'T1', toId: 'spec-t1', fromStub: 'Satisfaction reason' },
+  ])(
+    'TEN-287: opening $to shows Loader and keeps $from stub chip until the book lands',
+    async ({ from, fromId, to, toId, fromStub }) => {
+      const books: Record<string, ReturnType<typeof book>> = {
+        'spec-t1': book('spec-t1', 'spend', ['region'], 'Monthly spend', 1),
+        'spec-t6': book('spec-t6', 'spend', ['age'], 'Monthly spend', 6),
+        'spec-t8': book('spec-t8', 'sat_reason', ['age'], 'Satisfaction reason', 8),
+      };
+      loadProjectTables.mockResolvedValue([
+        {
+          id: 'spec-t1',
+          label: 'Monthly spend',
+          datasetId: 'ds-coffee',
+          filename: 'coffee.sav',
+          number: 1,
+        },
+        {
+          id: 'spec-t6',
+          label: 'Monthly spend',
+          datasetId: 'ds-coffee',
+          filename: 'coffee.sav',
+          number: 6,
+        },
+        {
+          id: 'spec-t8',
+          label: 'Satisfaction reason',
+          datasetId: 'ds-coffee',
+          filename: 'coffee.sav',
+          number: 8,
+        },
+      ]);
+      let releaseTo: (value: unknown) => void = () => undefined;
+      fetchTableBook.mockImplementation((_qc: unknown, _ds: string, id: string) => {
+        if (id === toId) {
+          return new Promise(resolve => {
+            releaseTo = resolve;
+          });
+        }
+        return Promise.resolve(books[id] || books[fromId]);
+      });
+      flowJson.mockResolvedValue({});
+
+      renderBuilder();
+      await waitFor(() => expect(screen.getByText(from)).toBeTruthy());
+      fireEvent.click(screen.getByText(from).closest('button') || screen.getByText(from));
+      await waitFor(() => expect(screen.getByText(new RegExp(`${from} ·`))).toBeTruthy());
+      expect(screen.getByLabelText(`Remove ${fromStub}`)).toBeTruthy();
+
+      fireEvent.click(screen.getByText(to).closest('button') || screen.getByText(to));
+      await waitFor(() => expect(screen.getByTestId('tables-opening')).toBeTruthy());
+      expect(screen.getByText('Opening table')).toBeTruthy();
+      // Stub chip must not flash empty / swap while the next book is still loading.
+      expect(screen.getByLabelText(`Remove ${fromStub}`)).toBeTruthy();
+      expect(screen.getByLabelText('Table stub')).toBeDisabled();
+
+      await act(async () => {
+        releaseTo(books[toId]);
+      });
+      await waitFor(() => expect(screen.queryByTestId('tables-opening')).toBeNull());
+      expect(screen.getByText(new RegExp(`${to} ·`))).toBeTruthy();
+    }
+  );
 });

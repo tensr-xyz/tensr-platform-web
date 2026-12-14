@@ -26,6 +26,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger, Skeleton } from '@/components/ui/rest';
+import { Loader } from '@/components/molecules/loading';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
@@ -3672,12 +3673,12 @@ export function TablesBuilder({
     openGeneration.current = token;
     openSpecIdRef.current = id;
     // Drop the previous book immediately so the header cannot keep saying T6 while T8 loads.
+    // Keep stub/banners until the new book lands so the stub chip does not flash empty
+    // (TEN-287 Fails-if: stub picker jumped while a saved table was still opening).
     loadingSaved.current = true;
     openingRef.current = true;
     bookRef.current = null;
     setBook(null);
-    setStub('');
-    setBanners([]);
     setDirty(false);
     setOpening(true);
     setError('');
@@ -4196,8 +4197,10 @@ export function TablesBuilder({
                     className="flow-input"
                     aria-label="Table stub"
                     searchable
+                    disabled={opening}
                     value=""
                     onValueChange={value => {
+                      if (opening) return;
                       if (value) setStub(value);
                     }}
                     options={[
@@ -4624,9 +4627,7 @@ export function TablesBuilder({
                     </div>
                     {!railReady || opening ? (
                       <div aria-busy="true" data-testid="tables-opening">
-                        <Skeleton className="mb-2 h-8 w-full" />
-                        <Skeleton className="mb-2 h-8 w-full" />
-                        <Skeleton className="h-48 w-full" />
+                        <Loader centered size="sm" message="Opening table" />
                       </div>
                     ) : book ? (
                       <>

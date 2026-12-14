@@ -16,8 +16,10 @@ import {
   fetchDatasetTableList,
   fetchMe,
   fetchProjectSessions,
+  fetchReportDocument,
   fetchTableBook,
   prefetchReportTableBooks,
+  REPORT_DOCUMENT_CLIENT_TIMEOUT_MS,
   seedTableBook,
   splitCachedTableBooks,
   fetchProjectOutputs,
@@ -615,5 +617,43 @@ describe('prefetchReportTableBooks', () => {
       false
     );
     expect(mockFlowFetch).toHaveBeenCalledTimes(12);
+  });
+});
+
+describe('report/document client timeout (TEN-287)', () => {
+  beforeEach(() => {
+    mockFlowJson.mockReset();
+    mockFlowJson.mockResolvedValue({
+      ok: true,
+      has_document: true,
+      document: { pages: [{ id: 'p1', title: 'Cover', objects: [] }] },
+    });
+  });
+
+  it.each([
+    { name: 'small deck', pages: 2 },
+    { name: 'mid deck', pages: 12 },
+    { name: 'large deck', pages: 40 },
+  ])('fetchReportDocument does not abort at 15s ($name)', async ({ pages }) => {
+    expect(REPORT_DOCUMENT_CLIENT_TIMEOUT_MS).toBeGreaterThan(15_000);
+    mockFlowJson.mockResolvedValue({
+      ok: true,
+      has_document: true,
+      document: {
+        pages: Array.from({ length: pages }, (_, i) => ({
+          id: `p${i}`,
+          title: `Page ${i}`,
+          objects: [],
+        })),
+      },
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await fetchReportDocument(client, `ds-report-${pages}`);
+    expect(mockFlowJson).toHaveBeenCalled();
+    const [, init] = mockFlowJson.mock.calls[0]!;
+    const signal = (init as { signal?: AbortSignal } | undefined)?.signal;
+    expect(signal).toBeInstanceOf(AbortSignal);
+    // The old 15 s abort turned a slow Coffee GET into "Couldn't load this report".
+    expect(REPORT_DOCUMENT_CLIENT_TIMEOUT_MS).toBeGreaterThanOrEqual(60_000);
   });
 });
