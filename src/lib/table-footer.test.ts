@@ -152,6 +152,53 @@ describe('TEN-147 C6 table footer (Q018)', () => {
     expect(line).not.toMatch(/Displayr/i);
   });
 
+  // TEN-143 C5 / Done when: how-to-read "Figures shown" must sit on Tables footer
+  // and Report table caption (not only Methods pages). Failed before the fix.
+  it.each([
+    {
+      name: 'column % default',
+      stats: ['column_proportion'],
+      language: 'fr' as const,
+      expectEn: ['Figures shown:', 'Column %'],
+      expectLocal: ['Chiffres présentés', '% colonne'],
+      missing: ['column_proportion', 'Figures shown'],
+    },
+    {
+      name: 'mean + row % held-out',
+      stats: ['mean', 'row_proportion'],
+      language: 'de' as const,
+      expectEn: ['Figures shown:', 'Mean', 'Row %'],
+      expectLocal: ['Angezeigte Werte', 'Mittelwert', 'Zeilen-%'],
+      missing: ['mean', 'row_proportion', 'Figures shown'],
+    },
+    {
+      name: 'count + median Spanish',
+      stats: ['count', 'median'],
+      language: 'es' as const,
+      expectEn: ['Figures shown:', 'Count', 'Median'],
+      expectLocal: ['Cifras mostradas', 'Recuento', 'Mediana'],
+      missing: ['count', 'median', 'Figures shown'],
+    },
+  ])(
+    'Tables + Report captions carry translated Figures shown ($name)',
+    ({ stats, language, expectEn, expectLocal, missing }) => {
+      const shaped = book({
+        spec: { low_base_threshold: 1100, statistics: stats },
+        statistics: stats,
+      });
+      const tablesLine = bannerFootnote(shaped);
+      for (const bit of expectEn) expect(tablesLine).toContain(bit);
+      expect(tablesLine).not.toMatch(/column_proportion|row_proportion/);
+
+      const reportEn = tablePreviewFootnote(shaped);
+      for (const bit of expectEn) expect(reportEn).toContain(bit);
+
+      const reportLocal = tablePreviewFootnote(shaped, { language });
+      for (const bit of expectLocal) expect(reportLocal).toContain(bit);
+      for (const bit of missing) expect(reportLocal).not.toContain(bit);
+    }
+  );
+
   it('works when banner ids are codes and labels stay human', () => {
     const line = bannerFootnote(
       book({
@@ -171,5 +218,69 @@ describe('TEN-147 C6 table footer (Q018)', () => {
     expect(line).toContain('Smallest base: 18-34');
     expect(line).toContain('Columns compared: 18-34, 35-54');
     expect(line).not.toContain('v001');
+  });
+
+  it.each([
+    {
+      name: 'empty markets mixed with thin',
+      columns: [
+        { id: 'empty_a', label: 'Harbor', n: 0 },
+        { id: 'thin', label: 'Island', n: 840 },
+        { id: 'solid', label: 'Capital', n: 2100 },
+        { id: 'empty_b', label: 'Atoll', n: 0 },
+      ],
+      threshold: 1100,
+      smallest: 'Island',
+      flagged: ['Island'],
+    },
+    {
+      name: 'empty age bands mixed with thin',
+      columns: [
+        { id: 'ghost', label: 'Under 18', n: 0 },
+        { id: 'young', label: '18-34', n: 12 },
+        { id: 'mid', label: '35-54', n: 400 },
+      ],
+      threshold: 30,
+      smallest: '18-34',
+      flagged: ['18-34'],
+    },
+    {
+      name: 'only empty leaves then solid',
+      columns: [
+        { id: 'ghost', label: 'Ghost', n: 0 },
+        { id: 'west', label: 'West', n: 2000 },
+        { id: 'east', label: 'East', n: 1800 },
+      ],
+      threshold: 50,
+      smallest: 'East',
+      flagged: [] as string[],
+    },
+  ])('ignores zero-n banner leaves for $name', ({ columns, threshold, smallest, flagged }) => {
+    const extras = tableFooterExtras({
+      banner_columns: [
+        { id: 'total', label: 'Total', bases: { column: { unweighted_n: 9000 } } },
+        ...columns.map(column => ({
+          id: column.id,
+          label: column.label,
+          bases: { column: { unweighted_n: column.n } },
+        })),
+      ],
+      base_rules: { min_base: threshold },
+      spec: { low_base_threshold: threshold },
+      significance_display: 'cell_comparisons',
+      tests: columns.map(column => ({ left: column.id, right: 'total' })),
+    });
+    expect(extras.smallestBase?.label).toBe(smallest);
+    expect(extras.smallestBase!.n).toBeGreaterThan(0);
+    expect(extras.smallBaseColumns.map(item => item.label)).toEqual(flagged);
+    const lines = tableFooterNoteLines(extras);
+    for (const column of columns.filter(item => item.n <= 0)) {
+      expect(
+        lines.some(line => line.startsWith('Smallest base:') && line.includes(column.label))
+      ).toBe(false);
+      expect(lines.some(line => line.startsWith('Low base:') && line.includes(column.label))).toBe(
+        false
+      );
+    }
   });
 });

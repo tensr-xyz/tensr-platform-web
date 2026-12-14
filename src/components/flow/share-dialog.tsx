@@ -922,7 +922,7 @@ export function ShareDialog({
                       ))
                     ) : (
                       <p className="share-published-hint">
-                        No page time yet — open the public link in a private window.
+                        No page time yet — open the public link and spend a moment on a page.
                       </p>
                     )}
                   </div>

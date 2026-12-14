@@ -1247,8 +1247,9 @@ describe('ReportEditor formatting', () => {
         within(inspector).getByRole('button', { name: 'Page no.' }).getAttribute('data-active')
       ).toBe('true')
     );
-    // From + Binding both show "This report" for page_number (TEN-149 C3).
+    // From + Binding both name the report for page_number.
     expect(within(inspector).getAllByText('This report').length).toBeGreaterThanOrEqual(1);
+    expect(within(inspector).getByTestId('live-value-binding')).toBeTruthy();
 
     fireEvent.click(within(inspector).getByRole('button', { name: 'Base' }));
     await waitFor(() =>
@@ -2990,17 +2991,38 @@ describe('typing on the canvas replaces the selected words (TEN-154)', () => {
     });
   });
 
-  it('leaves the text alone on Escape', async () => {
+  // QA 11 Dec nit: Escape must end editing and keep the draft (like blur), not revert.
+  // Failed before the fix: Escape called cancel() and dropped typed words.
+  it.each([
+    { typed: 'Kept on escape' },
+    { typed: 'Draft stays put' },
+    { typed: 'Line one\nLine two' },
+  ])('keeps typed text on Escape ($typed)', async ({ typed }) => {
     renderEditor(<ReportEditor datasetId="ds-edit" pins={[]} />);
     fireEvent.doubleClick(await screen.findByText('Second box'));
     const field = await screen.findByLabelText('Edit text');
-    fireEvent.change(field, { target: { value: 'Discarded' } });
+    fireEvent.change(field, { target: { value: typed } });
     fireEvent.keyDown(field, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByLabelText('Edit text')).toBeNull());
-    expect(screen.getAllByText('Second box').some(node => node.closest('[data-kind="text"]'))).toBe(
-      true
-    );
-    expect(screen.queryByText('Discarded')).toBeNull();
+    expect(screen.queryByText('Second box')).toBeNull();
+    const flat = (value: string) => value.replace(/\n/g, ' ').replace(/\s+/g, ' ').trim();
+    expect(
+      screen.getAllByText((_, node) => {
+        const content = node?.textContent ?? '';
+        return (
+          content === typed ||
+          flat(content) === flat(typed) ||
+          content.replace(/\n/g, '') === typed.replace(/\n/g, '')
+        );
+      }).length
+    ).toBeGreaterThan(0);
+    await waitFor(() => {
+      const puts = mockedFlowJson.mock.calls.filter(([, init]) => init?.method === 'PUT');
+      expect(puts.length).toBeGreaterThan(0);
+      expect(String(puts[puts.length - 1]?.[1]?.body)).toContain(
+        JSON.stringify(typed).slice(1, -1)
+      );
+    });
   });
 });
 
