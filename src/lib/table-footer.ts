@@ -63,7 +63,8 @@ export function columnBasesFromBook(book: Record<string, unknown>): Array<[strin
     if (['net', 'summary'].includes(String(column.kind || ''))) continue;
     const label = bannerLabel(column);
     const count = bannerColumnBase(column);
-    if (!label || count == null) continue;
+    // Empty leaves (n=0 / missing) are not a "smallest" or "low" base for clients.
+    if (!label || count == null || count <= 0) continue;
     found.push([label, count]);
   }
   return found;

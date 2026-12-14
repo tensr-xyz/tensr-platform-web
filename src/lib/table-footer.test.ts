@@ -172,4 +172,68 @@ describe('TEN-147 C6 table footer (Q018)', () => {
     expect(line).toContain('Columns compared: 18-34, 35-54');
     expect(line).not.toContain('v001');
   });
+
+  it.each([
+    {
+      name: 'empty markets mixed with thin',
+      columns: [
+        { id: 'empty_a', label: 'Harbor', n: 0 },
+        { id: 'thin', label: 'Island', n: 840 },
+        { id: 'solid', label: 'Capital', n: 2100 },
+        { id: 'empty_b', label: 'Atoll', n: 0 },
+      ],
+      threshold: 1100,
+      smallest: 'Island',
+      flagged: ['Island'],
+    },
+    {
+      name: 'empty age bands mixed with thin',
+      columns: [
+        { id: 'ghost', label: 'Under 18', n: 0 },
+        { id: 'young', label: '18-34', n: 12 },
+        { id: 'mid', label: '35-54', n: 400 },
+      ],
+      threshold: 30,
+      smallest: '18-34',
+      flagged: ['18-34'],
+    },
+    {
+      name: 'only empty leaves then solid',
+      columns: [
+        { id: 'ghost', label: 'Ghost', n: 0 },
+        { id: 'west', label: 'West', n: 2000 },
+        { id: 'east', label: 'East', n: 1800 },
+      ],
+      threshold: 50,
+      smallest: 'East',
+      flagged: [] as string[],
+    },
+  ])('ignores zero-n banner leaves for $name', ({ columns, threshold, smallest, flagged }) => {
+    const extras = tableFooterExtras({
+      banner_columns: [
+        { id: 'total', label: 'Total', bases: { column: { unweighted_n: 9000 } } },
+        ...columns.map(column => ({
+          id: column.id,
+          label: column.label,
+          bases: { column: { unweighted_n: column.n } },
+        })),
+      ],
+      base_rules: { min_base: threshold },
+      spec: { low_base_threshold: threshold },
+      significance_display: 'cell_comparisons',
+      tests: columns.map(column => ({ left: column.id, right: 'total' })),
+    });
+    expect(extras.smallestBase?.label).toBe(smallest);
+    expect(extras.smallestBase!.n).toBeGreaterThan(0);
+    expect(extras.smallBaseColumns.map(item => item.label)).toEqual(flagged);
+    const lines = tableFooterNoteLines(extras);
+    for (const column of columns.filter(item => item.n <= 0)) {
+      expect(
+        lines.some(line => line.startsWith('Smallest base:') && line.includes(column.label))
+      ).toBe(false);
+      expect(lines.some(line => line.startsWith('Low base:') && line.includes(column.label))).toBe(
+        false
+      );
+    }
+  });
 });
