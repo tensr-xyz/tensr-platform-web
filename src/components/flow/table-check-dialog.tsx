@@ -290,6 +290,10 @@ export function TableCheckDialog({
   projectName?: string;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
+  // Always POST to the live open-project id (TEN-155 C1): a stale closure after a
+  // project switch without reload used to hit the previous project's dataset.
+  const datasetIdRef = useRef(datasetId);
+  datasetIdRef.current = datasetId;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [reports, setReports] = useState<TableCheckReport[]>([]);
@@ -304,11 +308,12 @@ export function TableCheckDialog({
   }, [open, initialReports]);
 
   async function onFile(file: File | undefined) {
-    if (!file || !datasetId) return;
+    const liveDatasetId = String(datasetIdRef.current || '').trim();
+    if (!file || !liveDatasetId) return;
     setBusy(true);
     setError('');
     try {
-      const next = await flowJson<TableCheckReport>(`/datasets/${datasetId}/table-check`, {
+      const next = await flowJson<TableCheckReport>(`/datasets/${liveDatasetId}/table-check`, {
         method: 'POST',
         body: JSON.stringify({ filename: file.name, content_base64: await fileToBase64(file) }),
       });

@@ -158,7 +158,11 @@ import {
   showDatasetVersionUndoToast,
   type ProjectVersionRestoredDetail,
 } from '@/lib/dataset-version-undo';
-import { currentVersionId, withCurrentVersion } from '@/lib/current-version';
+import {
+  currentVersionId,
+  projectScopedVersionId,
+  withCurrentVersion,
+} from '@/lib/current-version';
 import {
   codingDerivedDatasetIdFromToolResults,
   editedVersionFromToolResults,
@@ -1267,6 +1271,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
                     data-project-tab="tables"
                   >
                     <TablesScreen
+                      key={projectId}
                       project={project}
                       datasets={datasets}
                       ready={projectReady === projectId}
@@ -6583,18 +6588,18 @@ function TablesScreen({
   const files = datasets.filter(row => row.project_id === project?.id && datasetRowId(row));
   // Always open on the in-use version (not the newest prepare). A coding run may add
   // "Interview code variables" without activating it (TEN-303 C8 QA 13 Dec 06:15).
-  const inUseId = currentVersionId(
-    project?.active_dataset_id,
-    files.map(row => ({
-      dataset_id: datasetRowId(row),
-      id: datasetRowId(row),
-      parent_dataset_id: row.parent_dataset_id,
-      origin_dataset_id: row.origin_dataset_id,
-      created_at: row.created_at,
-      updated_at: row.updated_at,
-    }))
-  );
-  const datasetId = chosen || inUseId || undefined;
+  // Drop a leftover File-picker id from another project after a switch without reload
+  // (TEN-155 C1 QA 12 Dec — Check someone else's tables posted to Coffee while on FT).
+  const versionFiles = files.map(row => ({
+    dataset_id: datasetRowId(row),
+    id: datasetRowId(row),
+    parent_dataset_id: row.parent_dataset_id,
+    origin_dataset_id: row.origin_dataset_id,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  }));
+  const datasetId =
+    projectScopedVersionId(chosen, versionFiles, project?.active_dataset_id) || undefined;
   // Wait for the project's files so the first /tables call can name them (no owner scan).
   // Workspace "ready" alone is not enough — that used to mount with empty fileIds (TEN-55).
   if (
