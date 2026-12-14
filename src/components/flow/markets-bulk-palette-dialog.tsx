@@ -6,7 +6,10 @@
  */
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
-import { BULK_TRANSCRIBE_LABEL, BULK_TRANSLATE_LABEL } from '@/components/flow/interviews-markets';
+import {
+  BULK_TRANSCRIBE_LABEL,
+  BULK_TRANSLATE_LABEL,
+} from '@/components/flow/interviews-markets-labels';
 
 export function MarketsBulkPaletteDialog({
   children,

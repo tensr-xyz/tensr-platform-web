@@ -374,6 +374,11 @@ export async function streamAgentLoop(
               effort: params.effort ?? null,
               // A resume hop carries no new context, so it must not wipe the turn's own.
               open_table_spec: params.resume ? null : (params.openTableSpec ?? null),
+              // TEN-257: chat source picker. Omit on bare resume so the turn keeps its scope;
+              // approve / fresh asks send the current chips.
+              ...(params.resume && !params.approvedBatch && !params.approvedToolCalls
+                ? {}
+                : { source_scope: params.sourceScope ?? null }),
             }
           : {
               message: params.message,

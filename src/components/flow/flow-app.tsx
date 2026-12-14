@@ -257,6 +257,12 @@ import { ReportSegmentsControl } from '@/components/flow/report-segments-control
 import { reportFilterErrorText, reportFilterKey, tableBookPath } from '@/lib/report-filter';
 import { useReportFilter } from '@/stores/report-filter-store';
 import { SourceStrip } from '@/components/flow/source-strip';
+import { ChatSourcePicker } from '@/components/flow/chat-source-picker';
+import {
+  EMPTY_CHAT_SOURCE,
+  chatSourceScopePayload,
+  type ChatSourceSelection,
+} from '@/components/flow/chat-source-logic';
 import { TableLevelPicker } from '@/components/flow/table-level-picker';
 import { fetchLoopMetadata } from '@/lib/custom-tables/api';
 import type { LoopDefinition } from '@/lib/custom-tables/loops';
@@ -3127,6 +3133,9 @@ function EmptyChat({
   starters,
   recipePick,
   onRecipePick,
+  sourceColumn,
+  sourceSelection,
+  onSourceSelection,
 }: {
   asker?: boolean;
   file?: DatasetRow;
@@ -3150,10 +3159,21 @@ function EmptyChat({
   onAttach: (list: FileList | null) => void;
   onRemoveAttachment: (filename: string) => void;
   attachError: string | null;
+  sourceColumn?: string | null;
+  sourceSelection?: ChatSourceSelection;
+  onSourceSelection?: (next: ChatSourceSelection) => void;
 }) {
   const name = file?.original_filename || 'this file';
   return (
     <section className="flow-thread chat-stage">
+      {ready && datasetId && sourceColumn && sourceSelection && onSourceSelection ? (
+        <ChatSourcePicker
+          datasetId={datasetId}
+          column={sourceColumn}
+          selection={sourceSelection}
+          onChange={onSourceSelection}
+        />
+      ) : null}
       {!ready ? (
         <div className="chat-hero">
           <Skeleton className="h-6 w-28" />
@@ -3318,6 +3338,14 @@ function ChatScreen({
   const chatProjectId = project?.id || '';
   const [outputStyle] = useOutputStyle(chatProjectId, project?.output_style);
   const reportPins = useProjectPins(chatProjectId, datasetId ? [datasetId] : []);
+  const chatSourceColumn = findSourceColumn(columnLabels);
+  const [chatSourceSelection, setChatSourceSelection] =
+    useState<ChatSourceSelection>(EMPTY_CHAT_SOURCE);
+  // Reset the picker when the open file changes (another merge / upload).
+  useEffect(() => {
+    setChatSourceSelection(EMPTY_CHAT_SOURCE);
+  }, [datasetId, chatSourceColumn]);
+  const chatSourceScope = chatSourceScopePayload(chatSourceColumn, chatSourceSelection);
 
   const thread = useAgentThread({
     projectId: chatProjectId,
@@ -3328,6 +3356,7 @@ function ChatScreen({
     pendingAsk,
     onAsked,
     onReportUpdated,
+    sourceScope: chatSourceScope,
     askOnly: asker,
     onFinished: result => {
       // Coding saves a themes version; put it in use so Tables/Details can see it.
@@ -3998,6 +4027,14 @@ function ChatScreen({
       ) : showThread ? (
         <>
           <section className="flow-thread">
+            {datasetId && chatSourceColumn ? (
+              <ChatSourcePicker
+                datasetId={datasetId}
+                column={chatSourceColumn}
+                selection={chatSourceSelection}
+                onChange={setChatSourceSelection}
+              />
+            ) : null}
             <AgentThreadColumn
               thread={surveyThread}
               projectHref={projectHref}
@@ -4319,6 +4356,9 @@ function ChatScreen({
           starters={starters}
           recipePick={recipePick}
           onRecipePick={pickComposerRecipe}
+          sourceColumn={chatSourceColumn}
+          sourceSelection={chatSourceSelection}
+          onSourceSelection={setChatSourceSelection}
         />
       )}
     </div>

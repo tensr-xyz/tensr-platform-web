@@ -242,6 +242,12 @@ export type AgentThreadOptions = {
   onReportUpdated?: () => void;
   /** TEN-205: Can ask is locked to Ask mode (no Plan/Agent, no write Approve). */
   askOnly?: boolean;
+  /** Chat source picker on a stacked file (TEN-257 C2). */
+  sourceScope?: {
+    column: string;
+    values: string[];
+    side_by_side: boolean;
+  } | null;
 };
 
 /** A list key. The same step name can run twice, so the index keeps the rows apart. */
@@ -421,6 +427,7 @@ export function useAgentThread({
   onFinished,
   onReportUpdated,
   askOnly = false,
+  sourceScope = null,
 }: AgentThreadOptions) {
   const [question, setQuestion] = useState('');
   const [sent, setSent] = useState('');
@@ -543,6 +550,8 @@ export function useAgentThread({
   reportPinsRef.current = reportPins;
   const datasetIdRef = useRef(datasetId);
   datasetIdRef.current = datasetId;
+  const sourceScopeRef = useRef(sourceScope);
+  sourceScopeRef.current = sourceScope;
   statusRef.current = status;
   modeRef.current = mode;
   onSessionRef.current = onSession;
@@ -1005,6 +1014,7 @@ export function useAgentThread({
           recipeId: turnRecipeId,
           // A style asked for here, else the one chosen for the project. None when nobody chose.
           outputStyle: styleQualified?.style ?? chosenOutputStyle(projectId || null),
+          sourceScope: sourceScopeRef.current,
           ...turnModelPick(),
           ...turnOpenOutput(),
           sessionId: sessionRef.current,
@@ -1287,6 +1297,7 @@ export function useAgentThread({
       agentVersion: 'v2',
       sessionId: plan.session_id || sessionRef.current,
       approvedToolCalls: calls,
+      sourceScope: sourceScopeRef.current,
       ...turnModelPick(),
       approvedBatch:
         batch && typeof batch.mac === 'string' ? { batch: batch.batch, mac: batch.mac } : null,

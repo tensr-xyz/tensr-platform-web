@@ -4,9 +4,9 @@ import { Button } from '@/components/ui/button';
 import { useEffect, useMemo, useState } from 'react';
 import { flowJson } from '@/lib/flow-api';
 import './interviews-markets.css';
+import { BULK_TRANSCRIBE_LABEL, BULK_TRANSLATE_LABEL } from './interviews-markets-labels';
 
-export const BULK_TRANSLATE_LABEL = 'Bulk translate to English';
-export const BULK_TRANSCRIBE_LABEL = 'Bulk transcribe';
+export { BULK_TRANSCRIBE_LABEL, BULK_TRANSLATE_LABEL };
 
 export type MarketRow = {
   id: string;

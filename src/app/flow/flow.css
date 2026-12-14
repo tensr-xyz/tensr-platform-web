@@ -1837,12 +1837,24 @@ body:has(.flow) [data-radix-popper-content-wrapper],
 }
 
 .tables-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   background: var(--color-well);
   border-radius: 6px;
   padding: 4px 8px;
   color: var(--color-ink);
   font-size: 13px;
   font-weight: var(--weight-medium);
+}
+
+.tables-chip span {
+  color: var(--color-muted);
+  font-weight: var(--weight-regular);
+}
+
+.tables-chip.accent span {
+  color: inherit;
 }
 
 .tables-chip.accent {
