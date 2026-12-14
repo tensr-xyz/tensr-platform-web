@@ -18,9 +18,28 @@ import { tablePreviewTitle } from '@/lib/report-document';
 import { projectQueryKeys } from '@/lib/project-query-cache';
 import { DEFAULT_TABLE_STYLE, normalizeTableEdits } from '@/lib/table-presentation';
 
-jest.mock('@/lib/flow-api', () => ({
-  flowJson: jest.fn(),
-}));
+jest.mock('@/lib/flow-api', () => {
+  const flowJson = jest.fn();
+  // TEN-287 page/live table reads use flowFetch; keep fixtures in sync with flowJson.
+  const flowFetch = jest.fn(async (path: string, init?: RequestInit) => {
+    const body = await flowJson(path, {
+      method: init?.method,
+      body: typeof init?.body === 'string' ? init.body : undefined,
+    });
+    return {
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => JSON.stringify(body ?? {}),
+    };
+  });
+  return {
+    flowJson,
+    flowFetch,
+    readableApiError: (text: string, statusText = '', status = 0) =>
+      text.trim() || statusText.trim() || `Request failed (${status})`,
+  };
+});
 
 jest.mock('@/lib/report-image-file', () => ({
   ...jest.requireActual('@/lib/report-image-file'),
