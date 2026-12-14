@@ -368,10 +368,11 @@ export function StandoutStatsPanel({
           <Button
             type="button"
             className="flow-btn standout-stats-action"
+            data-testid="standout-send-to-profile-slide"
             onClick={() => onAddProfileSlide?.()}
             disabled={!onAddProfileSlide}
           >
-            Add profile slide to deck
+            Send to profile slide
           </Button>
           <Button
             type="button"
@@ -418,13 +419,13 @@ export function standoutAudienceForFollowUp(panel: StandoutPanelData | undefined
 }
 
 /**
- * Paper 14a "Add profile slide to deck" → chat follow-up fallback (TEN-269 / TEN-206).
+ * Paper 14a / TEN-269 C6 "Send to profile slide" → chat follow-up fallback.
  * Primary path posts the typed standout card to ``/standout/profile-slide``.
  * This prompt is only used when that API call fails.
  */
 export function standoutAddProfileSlidePrompt(audienceLabel: string): string {
   const audience = String(audienceLabel || '').trim() || 'this audience';
-  return `Add a profile slide for ${audience} to the deck, using the standout stats we just found.`;
+  return `Send a profile slide for ${audience} to the deck, using the standout stats we just found.`;
 }
 
 /** Typed body for POST /datasets/{id}/standout/profile-slide (never chat text). */

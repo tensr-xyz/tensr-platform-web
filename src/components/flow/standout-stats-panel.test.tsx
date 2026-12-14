@@ -110,14 +110,33 @@ describe('StandoutStatsPanel', () => {
         compareAudienceLabel="Weekday readers"
       />
     );
-    const add = screen.getByRole('button', { name: /Add profile slide to deck/i });
+    const add = screen.getByRole('button', { name: /Send to profile slide/i });
     const compare = screen.getByRole('button', { name: /Compare with Weekday readers/i });
     expect(add).not.toBeDisabled();
     expect(compare).not.toBeDisabled();
+    expect(screen.getByTestId('standout-send-to-profile-slide')).toBe(add);
     fireEvent.click(add);
     fireEvent.click(compare);
     expect(onAdd).toHaveBeenCalledTimes(1);
     expect(onCompare).toHaveBeenCalledTimes(1);
+  });
+
+  it('TEN-269 C6: Send to profile slide is visible and clickable on three audience cards', () => {
+    const audiences = ['Segment North', 'Weekend shoppers', 'Decision makers'];
+    for (const audience of audiences) {
+      const onAdd = jest.fn();
+      const { unmount } = render(
+        <StandoutStatsPanel
+          panel={{ ...panel, audience_label: audience }}
+          onAddProfileSlide={onAdd}
+        />
+      );
+      const add = screen.getByRole('button', { name: /^Send to profile slide$/i });
+      expect(add).not.toBeDisabled();
+      fireEvent.click(add);
+      expect(onAdd).toHaveBeenCalledTimes(1);
+      unmount();
+    }
   });
 });
 
@@ -344,6 +363,25 @@ describe('standout result wiring', () => {
     expect(view.standout?.themes).toHaveLength(1);
     expect(view.standout?.lead).toMatch(/WSJ/);
     expect(standoutMetaLine(view.standout!)).toContain('Audience vs all respondents');
+  });
+
+  it('TEN-269 C6: flat stats without themes still open the standout card', () => {
+    const view = resultViewFromToolResults({
+      analysis_type: 'standout_stats',
+      lead: 'A third sleep well, 1.8x the average.',
+      audience_label: 'Segment',
+      stats: [
+        { theme: 'Health', subject: 'Sleep quality: Yes', index: 180, audience_percent: 33 },
+        { theme: 'Health', subject: 'Diet score: Yes', index: 150, audience_percent: 41 },
+        { theme: 'Travel', subject: 'Fly often: Yes', index: 140, audience_percent: 22 },
+      ],
+    });
+    expect(view.standout).toBeTruthy();
+    expect((view.standout?.themes || []).length).toBeGreaterThanOrEqual(2);
+    const subjects = (view.standout?.themes || []).flatMap(g =>
+      (g.stats || []).map(s => String(s.subject || ''))
+    );
+    expect(subjects.some(s => /sleep/i.test(s))).toBe(true);
   });
 
   it('TEN-269: meta line shows market base, people, and saved-audience disclosure', () => {
