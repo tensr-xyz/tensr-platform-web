@@ -2106,7 +2106,24 @@ export function resultViewFromToolResults(results: unknown): ResultView {
     const analysisType =
       cell(source.analysis_type) || cell(nested?.analysis_type) || procedure || kind;
     if (analysisType !== 'standout_stats') return;
-    const themes = source.themes || summary.themes;
+    let themes = source.themes || summary.themes;
+    // C6: if the book only has a flat stats list, still open the Paper 14a card
+    // so "Send to profile slide" is reachable (never a silent empty output).
+    if (!Array.isArray(themes) || !themes.length) {
+      const flat = source.stats || summary.stats;
+      if (Array.isArray(flat) && flat.length) {
+        const byTheme = new Map<string, Record<string, unknown>[]>();
+        for (const row of flat) {
+          if (!row || typeof row !== 'object') continue;
+          const item = row as Record<string, unknown>;
+          const theme = String(item.theme || 'Other').trim() || 'Other';
+          const list = byTheme.get(theme) || [];
+          list.push(item);
+          byTheme.set(theme, list);
+        }
+        themes = Array.from(byTheme.entries()).map(([theme, stats]) => ({ theme, stats }));
+      }
+    }
     if (!Array.isArray(themes) || !themes.length) return;
     view.standout = {
       themes: themes as StandoutPanelData['themes'],

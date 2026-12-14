@@ -1981,10 +1981,10 @@ export function AgentThreadColumn({
     const datasetId = String(thread.datasetId || '').trim();
     const standout = thread.resultView.standout;
     if (!datasetId || !standout) {
-      thread.setStatus('Run standout stats first, then use Add profile slide to deck.');
+      thread.setStatus('Run standout stats first, then use Send to profile slide.');
       return;
     }
-    thread.setStatus('Adding profile slide to the deck…');
+    thread.setStatus('Sending profile slide to the deck…');
     void flowJson<{
       ok?: boolean;
       answer_markdown?: string;
