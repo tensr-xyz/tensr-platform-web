@@ -49,21 +49,26 @@ function resultFromJob(job: OfficeDeckJobSnapshot | null | undefined): WaveRefre
 
 /**
  * POST /export/deck/refresh. When the gateway returns 202/pending, poll until
- * the wave tip is adopted and the dialog can close with movers.
+ * the wave tip is adopted and the dialog can show Review what moved.
+ *
+ * Pass ``resumeJobId`` on retry so a finished job is not started a second time
+ * (TEN-150 C1: dialog timeout while the worker still completed).
  */
 export async function runWaveDeckRefresh(
   parentId: string,
   body: Record<string, unknown>,
-  opts?: { onProgress?: (message: string) => void }
+  opts?: { onProgress?: (message: string) => void; resumeJobId?: string }
 ): Promise<WaveRefreshResult> {
+  const resumeJobId = String(opts?.resumeJobId || '').trim();
+  const payload = resumeJobId ? { ...body, job_id: resumeJobId } : body;
   const created = await flowJson<WaveRefreshResult>(`/datasets/${parentId}/export/deck/refresh`, {
     method: 'POST',
-    body: JSON.stringify(body),
+    body: JSON.stringify(payload),
   });
-  const jobId = String(created.job_id || '').trim();
+  const jobId = String(created.job_id || resumeJobId || '').trim();
   const pending = String(created.status || '') === 'pending' || (!created.dataset_id && !!jobId);
   if (!pending) {
-    return created;
+    return { ...created, job_id: created.job_id || jobId || undefined };
   }
   if (!jobId) {
     throw new Error(String(created.message || 'The wave update did not start.'));
@@ -74,14 +79,20 @@ export async function runWaveDeckRefresh(
   });
   const live = job || (await fetchOfficeDeckJob(parentId, jobId));
   if (!live) {
-    throw new Error('The wave update timed out. Try again.');
+    const err = new Error('The wave update timed out. Try again.');
+    (err as Error & { jobId?: string }).jobId = jobId;
+    throw err;
   }
   if (String(live.status || '') === 'failed') {
-    throw new Error(String(live.error || live.message || 'The wave update failed.'));
+    const err = new Error(String(live.error || live.message || 'The wave update failed.'));
+    (err as Error & { jobId?: string }).jobId = jobId;
+    throw err;
   }
   const resolved = resultFromJob(live);
   if (!resolved || !String(resolved.dataset_id || '').trim()) {
-    throw new Error(String(live.message || 'The wave update did not finish.'));
+    const err = new Error(String(live.message || 'The wave update did not finish.'));
+    (err as Error & { jobId?: string }).jobId = jobId;
+    throw err;
   }
-  return resolved;
+  return { ...resolved, job_id: jobId };
 }

@@ -37,15 +37,21 @@ import {
   type OverviewBuildRequest,
   type OverviewSlide,
   type WaveRefreshBuildRequest,
+  type WaveRefreshBuildResult,
 } from '@/components/flow/overview-deck';
 import { ReportTemplateEntry } from '@/components/flow/report-template-entry';
 import { flowFetch, flowJson, type FlowProject } from '@/lib/flow-api';
 import { isAcceptedUploadExtension } from '@/lib/accepted-upload-types';
-import { uploadDatasetFile } from '@/lib/upload-dataset';
+import {
+  rememberedDatasetId,
+  uploadDatasetFile,
+  type RememberedUpload,
+} from '@/lib/upload-dataset';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
 import type { WaveColumn, WaveDifference } from '@/lib/wave-match';
 import type { WaveMover } from '@/lib/wave-movers';
 import { waveRefreshCanBuild, waveRefreshSpecIds } from '@/lib/wave-refresh-build';
+import { runWaveDeckRefresh } from '@/lib/wave-refresh-job';
 import { OutdatedOutputBadge } from '@/components/flow/outdated-output-badge';
 import {
   reportTableCountLabel,
@@ -6771,6 +6777,8 @@ function ReportScreen({
   const [waveMovers, setWaveMovers] = useState<WaveMover[]>([]);
   const [waveDifference, setWaveDifference] = useState<WaveDifference | null>(null);
   const [waveChoosing, setWaveChoosing] = useState(false);
+  const waveUploadMemory = useRef<RememberedUpload | null>(null);
+  const waveResumeJobId = useRef('');
   const fileStampsAttempted = useRef('');
   const [audienceNames, setAudienceNames] = useState<string[]>([]);
   const [overviewSlides, setOverviewSlides] = useState<OverviewSlide[]>(OVERVIEW_SLIDES);
@@ -7841,8 +7849,18 @@ function ReportScreen({
               setWaveChoosing(true);
               setError('');
               try {
-                const uploaded = await uploadDatasetFile(file, token, 'workspace');
-                const nextDatasetId = uploaded.dataset_id;
+                const reused = rememberedDatasetId(waveUploadMemory.current, file);
+                let nextDatasetId = reused || '';
+                if (!nextDatasetId) {
+                  const uploaded = await uploadDatasetFile(file, token, 'workspace');
+                  nextDatasetId = uploaded.dataset_id;
+                  waveUploadMemory.current = {
+                    name: file.name,
+                    size: file.size,
+                    lastModified: file.lastModified,
+                    datasetId: nextDatasetId,
+                  };
+                }
                 const meta = await flowJson<{
                   columns?: { name?: string; label?: string | null }[];
                 }>(`/datasets/${nextDatasetId}/metadata`);
@@ -7857,6 +7875,7 @@ function ReportScreen({
                 setWaveDatasetId(nextDatasetId);
                 setWaveMovers([]);
                 setWaveDifference(null);
+                waveResumeJobId.current = '';
                 // Pre-build movers from matched tables on both waves (Paper 8b sidebar).
                 if (exportFileId && nextDatasetId) {
                   const preview = await flowJson<{
@@ -7884,7 +7903,10 @@ function ReportScreen({
                 setWaveChoosing(false);
               }
             }}
-            onBuild={async (request: WaveRefreshBuildRequest) => {
+            onBuild={async (
+              request: WaveRefreshBuildRequest,
+              helpers
+            ): Promise<WaveRefreshBuildResult> => {
               if (!exportFileId) {
                 throw new Error('Open a dataset on Report before refreshing a wave.');
               }
@@ -7900,27 +7922,33 @@ function ReportScreen({
               if (!waveRefreshCanBuild({ deckId, specIds })) {
                 throw new Error('Save a deck or tables before building a new wave version.');
               }
-              const refreshed = await flowJson<{
-                movers?: WaveMover[];
-                movers_summary?: string;
-                unmatched?: string[];
-                export_id?: string;
-                n_versions?: number;
-                dataset_id?: string;
-                parent_dataset_id?: string | null;
-                wave_adopted?: boolean;
-              }>(`/datasets/${exportFileId}/export/deck/refresh`, {
-                method: 'POST',
-                body: JSON.stringify({
-                  deck_spec_id: deckId || undefined,
-                  spec_ids: deckId ? undefined : specIds,
-                  variables: wanted,
-                  wave_dataset_id: waveDatasetId,
-                  column_map: columnMap,
-                  exclude_previous: excludePrevious,
-                }),
-              });
-              setWaveMovers(Array.isArray(refreshed.movers) ? refreshed.movers : []);
+              let refreshed;
+              try {
+                refreshed = await runWaveDeckRefresh(
+                  exportFileId,
+                  {
+                    deck_spec_id: deckId || undefined,
+                    spec_ids: deckId ? undefined : specIds,
+                    variables: wanted,
+                    wave_dataset_id: waveDatasetId,
+                    column_map: columnMap,
+                    exclude_previous: excludePrevious,
+                  },
+                  {
+                    onProgress: helpers.onProgress,
+                    resumeJobId: waveResumeJobId.current || undefined,
+                  }
+                );
+              } catch (err) {
+                const jobId = (err as Error & { jobId?: string }).jobId;
+                if (jobId) waveResumeJobId.current = jobId;
+                throw err;
+              }
+              waveResumeJobId.current = String(refreshed.job_id || waveResumeJobId.current || '');
+              const nextMovers = Array.isArray(refreshed.movers)
+                ? (refreshed.movers as WaveMover[])
+                : [];
+              setWaveMovers(nextMovers);
               const childId = String(refreshed.dataset_id || '').trim();
               if (childId && childId !== exportFileId && projectId) {
                 await flowJson(`/api/projects/${projectId}`, {
@@ -7930,7 +7958,7 @@ function ReportScreen({
                 await queryClient.invalidateQueries({ queryKey: projectQueryKeys.root });
                 setRefreshKey(value => value + 1);
               }
-              const unmatched = (refreshed.unmatched || []).filter(Boolean);
+              const unmatched = (refreshed.unmatched || []).filter(Boolean) as string[];
               const summary = String(refreshed.movers_summary || '').trim();
               setNote(
                 [
@@ -7945,11 +7973,13 @@ function ReportScreen({
                   .join(' ')
               );
               setDecksTick(value => value + 1);
+              return { reviewMoved: true, movers: nextMovers };
             }}
             onClose={() => {
               setWaveOpen(false);
               setWaveChoosing(false);
               setWaveDatasetId('');
+              waveResumeJobId.current = '';
             }}
           />
         ) : null}

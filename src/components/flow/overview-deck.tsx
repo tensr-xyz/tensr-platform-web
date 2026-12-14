@@ -30,8 +30,10 @@ import {
   type WaveRefreshPlan,
 } from '@/lib/wave-match';
 import { formatMoverChange, formatMoverDetail, type WaveMover } from '@/lib/wave-movers';
+import { waveRerunSidebarCopy, waveReviewFooter } from '@/lib/wave-refresh-reruns';
 import { ACCEPTED_UPLOAD_ACCEPT } from '@/lib/accepted-upload-types';
 import './overview-deck-profile-themes.css';
+import './wave-refresh-reruns.css';
 
 export type { OverviewBuildOutcome, OverviewDeckProgress };
 
@@ -1574,6 +1576,12 @@ export type WaveRefreshBuildRequest = {
   missing: string[];
 };
 
+/** After a successful update, stay on step 3 with the final movers (TEN-150 C1). */
+export type WaveRefreshBuildResult = {
+  movers?: WaveMover[];
+  reviewMoved?: boolean;
+};
+
 /** A new wave matched onto a saved deck. The original deck and file stay as they are. */
 export function WaveRefresh({
   previous,
@@ -1591,6 +1599,8 @@ export function WaveRefresh({
   variant = 'report',
   contextLine,
   outputCount,
+  heldCount,
+  heldQuestionLabel,
 }: {
   previous: WaveColumn[];
   next: WaveColumn[];
@@ -1604,12 +1614,18 @@ export function WaveRefresh({
   choosingFile?: boolean;
   /** Opens a file picker; parent uploads and supplies `next` + `fileName`. */
   onPickFile?: (file: File) => void | Promise<void>;
-  onBuild?: (request: WaveRefreshBuildRequest) => void | Promise<void>;
+  onBuild?: (
+    request: WaveRefreshBuildRequest,
+    helpers: { onProgress: (message: string) => void }
+  ) => void | Promise<void | WaveRefreshBuildResult>;
   onClose: () => void;
   /** Sources entry (Paper TEN-150) vs Report › Refresh wave (8b). */
   variant?: 'report' | 'sources';
   contextLine?: string;
   outputCount?: number;
+  /** Outputs held until an unmatched question is mapped (Sources rail). */
+  heldCount?: number;
+  heldQuestionLabel?: string;
 }) {
   const matched = matchWave(previous, next);
   const hasNext = next.length > 0 || Boolean(fileName);
@@ -1620,8 +1636,11 @@ export function WaveRefresh({
   const [dropped, setDropped] = useState<Record<string, boolean>>({});
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
+  const [finishedMovers, setFinishedMovers] = useState<WaveMover[] | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const shownMovers = finishedMovers ?? movers;
 
   useEffect(() => {
     if (hasNext && step === 'file') setStep('matches');
@@ -1711,20 +1730,33 @@ export function WaveRefresh({
     }
     setBusy(true);
     setError('');
+    setProgress('');
     try {
-      await onBuild({
-        kept,
-        dropped,
-        picked,
-        plan: waveRefreshPlan(previous, next, matched, choices),
-        fileName: fileName || '',
-        matchedByName: matched.byName,
-        matchedByLabel: matched.byLabel,
-        missing: matched.missing,
-      });
+      const result = await onBuild(
+        {
+          kept,
+          dropped,
+          picked,
+          plan: waveRefreshPlan(previous, next, matched, choices),
+          fileName: fileName || '',
+          matchedByName: matched.byName,
+          matchedByLabel: matched.byLabel,
+          missing: matched.missing,
+        },
+        { onProgress: setProgress }
+      );
+      if (result?.movers && Array.isArray(result.movers)) {
+        setFinishedMovers(result.movers);
+      }
+      if (result?.reviewMoved) {
+        setStep('moved');
+        setProgress('');
+        return;
+      }
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not build the new version.');
+      const failed = err as Error & { jobId?: string };
+      setError(failed instanceof Error ? failed.message : 'Could not build the new version.');
     } finally {
       setBusy(false);
     }
@@ -1732,6 +1764,14 @@ export function WaveRefresh({
 
   const stepFile = fileName ? `✓ Choose file · ${fileName}` : '1 · Choose file';
   const fromSources = variant === 'sources';
+  const rerunCopy = fromSources
+    ? waveRerunSidebarCopy({
+        tables: Math.max(0, outputCount ?? 0),
+        held: heldCount ?? matched.missing.length,
+        heldQuestionLabel:
+          heldQuestionLabel || matched.missingColumns[0]?.label || matched.missing[0] || undefined,
+      })
+    : null;
   const reportLine =
     contextLine ||
     (fromSources
@@ -1741,7 +1781,7 @@ export function WaveRefresh({
         : 'Report · Refresh with a new wave');
   const dialogTitle = fromSources ? 'Update with a new wave' : 'Refresh with a new wave';
   const stayNote = fromSources
-    ? 'The open file and every output stay as they are until you update'
+    ? 'Wave 1 is kept as an older version you can switch back to'
     : 'The current deck and data stay as they are';
   const buildLabel = (() => {
     if (busy) return fromSources ? 'Updating…' : 'Building…';
@@ -1980,6 +2020,28 @@ export function WaveRefresh({
               ) : null}
             </div>
             <aside className="wave-refresh-movers">
+              {fromSources && rerunCopy ? (
+                <div className="wave-refresh-reruns" data-testid="wave-refresh-reruns">
+                  <div>
+                    <p className="wave-refresh-reruns-title">{rerunCopy.title}</p>
+                    <p className="flow-muted">{rerunCopy.subtitle}</p>
+                  </div>
+                  <div className="wave-refresh-reruns-rows">
+                    {rerunCopy.rows.map(row => (
+                      <div
+                        key={row.label}
+                        className={
+                          row.warn ? 'wave-refresh-reruns-row warn' : 'wave-refresh-reruns-row'
+                        }
+                      >
+                        <span>{row.label}</span>
+                        <span>{row.value}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="flow-muted wave-refresh-movers-note">{rerunCopy.footer}</p>
+                </div>
+              ) : null}
               <div>
                 <p className="wave-refresh-movers-title">Biggest movers since the previous wave</p>
                 <p className="flow-muted">
@@ -1988,8 +2050,8 @@ export function WaveRefresh({
                     : 'Preview from matched questions'}
                 </p>
               </div>
-              {movers.length ? (
-                movers.slice(0, 6).map(mover => (
+              {shownMovers.length ? (
+                shownMovers.slice(0, 6).map(mover => (
                   <div key={mover.label} className="wave-refresh-mover">
                     <div className="wave-refresh-mover-head">
                       <span>{mover.label}</span>
@@ -2013,19 +2075,21 @@ export function WaveRefresh({
                   Movers appear once both waves have figures for the matched questions.
                 </p>
               )}
-              <p className="flow-muted wave-refresh-movers-note">
-                The new deck keeps the slide order and template. This summary is added as the last
-                slide.
-              </p>
+              {!fromSources ? (
+                <p className="flow-muted wave-refresh-movers-note">
+                  The new deck keeps the slide order and template. This summary is added as the last
+                  slide.
+                </p>
+              ) : null}
             </aside>
           </div>
         ) : null}
         {step === 'moved' ? (
           <div className="wave-refresh-review">
             <p className="wave-refresh-movers-title">Biggest movers since the previous wave</p>
-            {movers.length ? (
+            {shownMovers.length ? (
               <ul className="wave-refresh-review-list">
-                {movers.slice(0, 10).map(mover => (
+                {shownMovers.slice(0, 10).map(mover => (
                   <li key={mover.label}>
                     <strong>{mover.label}</strong> {formatMoverChange(mover.change)} ·{' '}
                     {formatMoverDetail(mover)}
@@ -2035,12 +2099,10 @@ export function WaveRefresh({
             ) : (
               <p className="flow-muted">No figure moved yet, or bases are still loading.</p>
             )}
-            <p className="flow-muted">
-              The new deck keeps the slide order and template. This summary is added as the last
-              slide. The original deck is unchanged.
-            </p>
+            <p className="flow-muted">{waveReviewFooter(fromSources ? 'sources' : 'report')}</p>
           </div>
         ) : null}
+        {progress ? <p className="flow-muted wave-refresh-progress">{progress}</p> : null}
         {error ? <p className="flow-error wave-refresh-error">{error}</p> : null}
         {step === 'file' ? null : (
           <div className="wave-refresh-foot">
