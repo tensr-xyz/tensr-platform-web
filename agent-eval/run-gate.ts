@@ -3,10 +3,29 @@
  * Calls the same resolveGateInOrder Jest tests. tsx loads tsconfig paths.
  *
  * Usage: npx tsx agent-eval/run-gate.ts "Hello"
+ *
+ * Menu registry (and chat-actions) side-effect import CSS that Node cannot parse.
+ * Stub .css before loading the gate so Promptfoo stays green when CI path-filters
+ * agent-eval (e.g. after touching run-agent-loop).
  */
-import { resolveGateInOrder } from '../src/lib/resolve-agent-gate';
+import Module from 'node:module';
 
-const prompt = process.argv.slice(2).join(' ');
-process.stdout.write(resolveGateInOrder(prompt));
-// chat-actions / related imports can leave handles open — force exit for CLI use.
-process.exit(0);
+const extensions = (
+  Module as typeof Module & {
+    _extensions: Record<string, (mod: NodeModule, filename: string) => void>;
+  }
+)._extensions;
+extensions['.css'] = (mod: NodeModule) => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- CJS module.exports
+  (mod as any).exports = {};
+};
+
+async function main() {
+  const { resolveGateInOrder } = await import('../src/lib/resolve-agent-gate');
+  const prompt = process.argv.slice(2).join(' ');
+  process.stdout.write(resolveGateInOrder(prompt));
+  // chat-actions / related imports can leave handles open — force exit for CLI use.
+  process.exit(0);
+}
+
+void main();
