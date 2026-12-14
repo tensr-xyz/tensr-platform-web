@@ -95,4 +95,28 @@ describe('CodingAuditPanel', () => {
       expect.stringContaining('/api/projects/proj-1/coding-audit?passage_id=p-atm')
     );
   });
+
+  it('shows model error type and message in Coding history effect (QA 14 Dec)', async () => {
+    flowJson.mockResolvedValue({
+      entries: [
+        {
+          id: 'e1',
+          created_at: new Date().toISOString(),
+          actor_kind: 'ai',
+          actor_label: 'Coder',
+          action: 'assign',
+          what_changed:
+            'Assign · Model call failed: RuntimeError: LLM_API_KEY, OPENAI_API_KEY, or OPENAI_API_KEY_SECRET_NAME is not set',
+          effect:
+            'cache miss · 0 kept · 0 returned · model=error: RuntimeError: LLM_API_KEY, OPENAI_API_KEY, or OPENAI_API_KEY_SECRET_NAME is not set · raw=0B · text=en',
+          passage_id: 'p-fail',
+        },
+      ],
+    });
+    render(<CodingAuditPanel projectId="proj-1" passageId="p-fail" title="Coding history" />);
+    await waitFor(() =>
+      expect(screen.getByText(/Model call failed: RuntimeError/i)).toBeInTheDocument()
+    );
+    expect(screen.getByText(/model=error: RuntimeError:.*OPENAI_API_KEY/i)).toBeInTheDocument();
+  });
 });
