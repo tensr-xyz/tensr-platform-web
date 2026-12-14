@@ -55,6 +55,40 @@ describe('isExportableReportPage', () => {
 });
 
 describe('pagesFromReportDocument / groupReportExportPages', () => {
+  it('omits hide_from_export pages from the Export picker (TEN-138 C3)', () => {
+    const pages = pagesFromReportDocument({
+      pages: [
+        {
+          id: 'p1',
+          title: 'Reach overview',
+          section: 'Insights',
+          objects: [{ table_spec_id: 'spec-reach' }],
+        },
+        {
+          id: 'p2',
+          title: 'Hidden page',
+          section: 'Insights',
+          hide_from_export: true,
+          objects: [{ table_spec_id: 'spec-hidden' }],
+        },
+        {
+          id: 'p3',
+          title: 'Also hidden camelCase',
+          section: 'Insights',
+          hideFromExport: true,
+          objects: [{ kind: 'chart' }],
+        },
+        {
+          id: 'p4',
+          title: 'Visible again',
+          section: 'Insights',
+          objects: [{ run_id: 'run-1' }],
+        },
+      ],
+    });
+    expect(pages.map(page => page.id)).toEqual(['p1', 'p4']);
+  });
+
   it('groups pages and keeps appendix collapsed by default', () => {
     const pages = pagesFromReportDocument({
       pages: [

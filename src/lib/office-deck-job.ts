@@ -329,6 +329,9 @@ export function pagesFromReportDocument(
   pages.forEach((page, index) => {
     if (!page || typeof page !== 'object') return;
     const record = page as Record<string, unknown>;
+    // Hidden-from-export pages must not appear (or default-tick) in Export → Pages
+    // to include (TEN-138 C3).
+    if (record.hide_from_export === true || record.hideFromExport === true) return;
     const id = String(record.id || `page-${index + 1}`).trim() || `page-${index + 1}`;
     const title = String(record.title || '').trim() || `Page ${index + 1}`;
     const section = String(record.section || '').trim();
