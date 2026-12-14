@@ -19,6 +19,7 @@ import { normalizeSlidesChartPalette, normalizeSlidesChartType } from '@/lib/sli
 import { fitText, frameToPt, wrapTextLines } from '@/lib/text-fit';
 import {
   applyTablePresentation,
+  normalizeCellFormat,
   normalizeTableEdits,
   normalizeTableRules,
   normalizeTableStyle,
@@ -26,6 +27,7 @@ import {
   tableRulesForApi,
   tableStyleForApi,
   type PresentedBook,
+  type TableCellFormat,
   type TableEdits,
   type TableRule,
   type TableStyle,
@@ -4481,6 +4483,49 @@ export function setTableStyle(
     ...obj,
     tableStyle: normalizeTableStyle({ ...obj.tableStyle, ...patch }),
   }));
+}
+
+/** Merge fill / bold / border onto one data cell; other cells stay as they are. */
+export function setTableCellFormat(
+  document: ReportDocument | unknown,
+  pageId: string,
+  objectId: string,
+  rowId: string,
+  columnId: string,
+  patch:
+    | Partial<Pick<TableCellFormat, 'fill' | 'color' | 'bold' | 'borderColor' | 'borderWidthPt'>>
+    | Record<string, unknown>
+    | null
+    | undefined
+): ReportDocument {
+  const row = String(rowId || '').trim();
+  const column = String(columnId || '').trim();
+  if (!row || !column || row === '__header__') {
+    return normalizeReportDocument(document);
+  }
+  const patchSource = patch && typeof patch === 'object' ? patch : {};
+  return patchTableObject(document, pageId, objectId, obj => {
+    const existing = obj.tableStyle.cellFormats.find(
+      fmt => fmt.rowId === row && fmt.columnId === column
+    );
+    const merged = normalizeCellFormat({
+      ...(existing || {}),
+      rowId: row,
+      columnId: column,
+      ...patchSource,
+    });
+    if (!merged) return obj;
+    const rest = obj.tableStyle.cellFormats.filter(
+      fmt => !(fmt.rowId === row && fmt.columnId === column)
+    );
+    return {
+      ...obj,
+      tableStyle: normalizeTableStyle({
+        ...obj.tableStyle,
+        cellFormats: [...rest, merged],
+      }),
+    };
+  });
 }
 
 /** Point a table at a saved table; its rules, edits and style stay as they are. */
