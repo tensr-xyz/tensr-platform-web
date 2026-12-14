@@ -1895,8 +1895,11 @@ describe('answer tables', () => {
       weight_n: 800,
       weight_w: 800,
       stub_asked_w: 470,
-      expect_n: '500',
-      expect_w: '470',
+      follow_label: 'Overall rating',
+      spend_label: 'Basket size',
+      expect_follow: '500',
+      expect_follow_w: '470',
+      expect_spend: '800',
     },
     {
       name: 'tighter routed follow-up on a larger file',
@@ -1906,8 +1909,11 @@ describe('answer tables', () => {
       weight_n: 900,
       weight_w: 900,
       stub_asked_w: 210,
-      expect_n: '220',
-      expect_w: '210',
+      follow_label: 'Follow-up',
+      spend_label: 'Universe item',
+      expect_follow: '220',
+      expect_follow_w: '210',
+      expect_spend: '900',
     },
     {
       name: 'raked weight still named when asked base wins',
@@ -1917,12 +1923,27 @@ describe('answer tables', () => {
       weight_n: 400,
       weight_w: 400,
       stub_asked_w: 175,
-      expect_n: '180',
-      expect_w: '175',
+      follow_label: 'Gate question',
+      spend_label: 'Spend',
+      expect_follow: '180',
+      expect_follow_w: '175',
+      expect_spend: '400',
     },
   ])(
-    'TEN-291 C1/C4: multi-stub asked base wins over file grand footer ($name)',
-    ({ n_asked, n_not_asked, n_total, weight_n, weight_w, stub_asked_w, expect_n, expect_w }) => {
+    'TEN-291 C1/C4: multi-stub footer lists each question base ($name)',
+    ({
+      n_asked,
+      n_not_asked,
+      n_total,
+      weight_n,
+      weight_w,
+      stub_asked_w,
+      follow_label,
+      spend_label,
+      expect_follow,
+      expect_follow_w,
+      expect_spend,
+    }) => {
       const view = resultViewFromToolResults({
         analysis_type: 'banner_table',
         base_label: 'Base: answered',
@@ -1938,8 +1959,16 @@ describe('answer tables', () => {
           weighted_n: weight_w,
         },
         stubs: [
-          { column: 'follow', base: { unweighted_n: n_asked, weighted_n: stub_asked_w } },
-          { column: 'spend', base: { unweighted_n: n_total, weighted_n: weight_w } },
+          {
+            label: follow_label,
+            column: 'follow',
+            base: { unweighted_n: n_asked, weighted_n: stub_asked_w },
+          },
+          {
+            label: spend_label,
+            column: 'spend',
+            base: { unweighted_n: n_total, weighted_n: weight_w },
+          },
         ],
         banner_columns: [{ id: 'total', label: 'Total' }],
         cells: [
@@ -1949,12 +1978,70 @@ describe('answer tables', () => {
           },
         ],
       });
-      expect(view.baseDetail).toContain(`base = ${Number(expect_n).toLocaleString('en-GB')}`);
-      expect(view.baseDetail).toContain(expect_w);
-      expect(view.baseDetail).not.toContain(`base = ${Number(weight_n).toLocaleString('en-GB')} (`);
+      // Each question block — never one collapsed tightest/file base for all.
+      expect(view.baseDetail).toContain(
+        `${follow_label}: base = ${Number(expect_follow).toLocaleString('en-GB')} (${expect_follow_w} weighted)`
+      );
+      expect(view.baseDetail).toContain(
+        `${spend_label}: base = ${Number(expect_spend).toLocaleString('en-GB')}`
+      );
+      // Unlabeled collapsed ``; base = N`` is the old wrong shape.
+      expect(view.baseDetail).not.toMatch(/(?:^|; )base = /);
       expect(view.baseDetail).toContain('Weight: Raked weight');
     }
   );
+
+  it.each([
+    {
+      name: 'trust value spend by age band',
+      stubs: [
+        { label: 'Trust score', n: 603, w: 586 },
+        { label: 'Value for money', n: 800, w: 800 },
+        { label: 'Monthly spend', n: 800, w: 790 },
+      ],
+    },
+    {
+      name: 'aware consider prefer',
+      stubs: [
+        { label: 'Aware', n: 120, w: 118 },
+        { label: 'Consider', n: 95, w: 94 },
+        { label: 'Prefer', n: 40, w: 39 },
+      ],
+    },
+    {
+      name: 'rating visits basket',
+      stubs: [
+        { label: 'Overall rating', n: 500, w: 470 },
+        { label: 'Visit frequency', n: 800, w: 800 },
+        { label: 'Basket size', n: 800, w: 812 },
+      ],
+    },
+  ])('TEN-291 C4: held-out mixed stub footers keep per-question bases ($name)', ({ stubs }) => {
+    const view = resultViewFromToolResults({
+      analysis_type: 'banner_table',
+      weight: {
+        column: 'w',
+        label: 'Design weight',
+        weight_aware: true,
+        unweighted_n: stubs[0].n,
+        weighted_n: stubs[0].w,
+      },
+      stubs: stubs.map(s => ({
+        label: s.label,
+        column: s.label.toLowerCase().replace(/\s+/g, '_'),
+        base: { unweighted_n: s.n, weighted_n: s.w },
+      })),
+      banner_columns: [{ id: 'total', label: 'Total' }],
+      cells: [{ banner_id: 'total', bases: { column: { unweighted_n: 800, weighted_n: 800 } } }],
+    });
+    for (const s of stubs) {
+      expect(view.baseDetail).toContain(
+        `${s.label}: base = ${s.n.toLocaleString('en-GB')} (${s.w.toLocaleString('en-GB')} weighted)`
+      );
+    }
+    // Unlabeled collapsed ``; base = N`` is the old wrong shape.
+    expect(view.baseDetail).not.toMatch(/(?:^|; )base = /);
+  });
 
   it('names the same weight on the chip, the base, and the footnote', () => {
     const columns = [{ name: 'design_weight', label: 'Design weight' }];

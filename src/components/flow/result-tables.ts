@@ -1176,6 +1176,12 @@ function filterText(named: unknown): string {
   return parts.join(', ');
 }
 
+type QuestionBaseBit = {
+  label: string;
+  unweighted: number;
+  weighted: number | null;
+};
+
 type SampleBits = {
   weight: string;
   n: number;
@@ -1193,6 +1199,8 @@ type SampleBits = {
   sawTableBase: boolean;
   sawTotalColumn: boolean;
   tableEss: boolean;
+  /** When stub asked bases differ, each question block gets its own base line (TEN-291 C4). */
+  questionBases: QuestionBaseBit[];
 };
 
 function wholeNumber(value: unknown): number | null {
@@ -1497,6 +1505,36 @@ function audienceColumnBase(
   return null;
 }
 
+function stubQuestionBases(record: Record<string, unknown>): QuestionBaseBit[] {
+  const stubs = Array.isArray(record.stubs) ? record.stubs : [];
+  const out: QuestionBaseBit[] = [];
+  for (const raw of stubs) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const stub = raw as {
+      label?: unknown;
+      column?: unknown;
+      base?: { unweighted_n?: unknown; weighted_n?: unknown };
+    };
+    const base = stub.base;
+    if (!base || typeof base !== 'object') continue;
+    const unweighted = wholeNumber(base.unweighted_n);
+    if (unweighted == null || unweighted <= 0) continue;
+    const label = cell(stub.label || stub.column) || 'Question';
+    out.push({
+      label,
+      unweighted,
+      weighted: wholeNumber(base.weighted_n),
+    });
+  }
+  return out;
+}
+
+function stubBasesDiffer(bases: QuestionBaseBit[]): boolean {
+  if (bases.length < 2) return false;
+  const keys = new Set(bases.map(b => `${b.unweighted}:${b.weighted ?? ''}`));
+  return keys.size > 1;
+}
+
 function rememberTableBase(record: Record<string, unknown>, sample: SampleBits): void {
   // Prefer the audience column base when a named audience is on the book — never
   // the full-file weight block that would report the universe as the table base.
@@ -1511,6 +1549,27 @@ function rememberTableBase(record: Record<string, unknown>, sample: SampleBits):
     }
   }
   const weight = record.weight;
+  // TEN-291 C4: when stub asked bases differ, list each question — never one collapsed
+  // tightest/file base for every block (QA: trust 603 vs value/spend 800).
+  if (!sample.sawTotalColumn && bannerRecord(record) && !sample.questionBases.length) {
+    const perStub = stubQuestionBases(record);
+    if (stubBasesDiffer(perStub)) {
+      sample.questionBases = perStub;
+      sample.sawTableBase = true;
+      sample.sawTotalColumn = true;
+      // Keep weight label / ESS paths; do not stamp a single tableUnweighted.
+      if (weight && typeof weight === 'object' && !Array.isArray(weight)) {
+        const block = weight as { kish_ess?: unknown };
+        const ess = Number(block.kish_ess);
+        if (Number.isFinite(ess)) {
+          sample.ess = ess;
+          sample.sawEss = true;
+          sample.tableEss = true;
+        }
+      }
+      return;
+    }
+  }
   // TEN-291 C1/C4: when routing left people unasked, prefer n_asked over a file-level
   // weight.unweighted_n so chat does not print ``base = 800 (800 weighted)`` for a
   // 500-asked stub (multi-stub books used to stamp the file grand base).
@@ -1782,7 +1841,18 @@ function formatWeightedForReader(
 function sampleLine(sample: SampleBits, universeThousands?: number): string {
   const weight = sampleWeightPhrase(sample);
   const parts = [weight];
-  if (sample.sawTableBase) {
+  if (sample.questionBases.length) {
+    const weightAware = weight !== 'Weight: Unweighted';
+    for (const q of sample.questionBases) {
+      const nText = formatBaseCount(q.unweighted);
+      if (weightAware && q.weighted != null) {
+        const wText = formatWeightedForReader(q.weighted, universeThousands, q.unweighted);
+        parts.push(`${q.label}: base = ${nText} (${wText} weighted)`);
+      } else {
+        parts.push(`${q.label}: base = ${nText}`);
+      }
+    }
+  } else if (sample.sawTableBase) {
     const weighted = sample.tableWeighted;
     const unweightedText = formatBaseCount(sample.tableUnweighted);
     // When a weight ran, always show the weighted base — even if it equals n
@@ -1808,14 +1878,22 @@ function sampleLine(sample: SampleBits, universeThousands?: number): string {
     );
   } else if (sample.sawN) parts.push(`base = ${formatBaseCount(sample.n)}`);
   else if (sample.sawTotal) parts.push(`base = ${formatBaseCount(sample.total)}`);
-  const denom = sample.sawTableBase
-    ? sample.tableUnweighted
-    : sample.sawN
-      ? sample.n
-      : sample.total;
+  const denom = sample.questionBases.length
+    ? null
+    : sample.sawTableBase
+      ? sample.tableUnweighted
+      : sample.sawN
+        ? sample.n
+        : sample.total;
   // Kish ESS only when the engine sent one. Do not invent "100%" for unweighted runs.
   // Whole effective n — never leave a trailing decimal like 15272.7 (TEN-242).
-  if ((sample.tableEss || !sample.sawTableBase) && sample.sawEss && denom) {
+  // Skip ESS on mixed-stub footers — no single denom matches every question block.
+  if (
+    !sample.questionBases.length &&
+    (sample.tableEss || !sample.sawTableBase) &&
+    sample.sawEss &&
+    denom
+  ) {
     const percent = Math.round((100 * sample.ess) / denom);
     const shown = Math.round(sample.ess).toLocaleString('en-GB');
     parts.push(`effective base = ${shown} (${percent}%)`);
@@ -2047,6 +2125,7 @@ export function resultViewFromToolResults(results: unknown): ResultView {
     sawTableBase: false,
     sawTotalColumn: false,
     tableEss: false,
+    questionBases: [],
   };
   const view: ResultView = {
     tables: [],
