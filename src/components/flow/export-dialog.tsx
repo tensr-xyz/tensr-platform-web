@@ -35,7 +35,12 @@ import {
   type OutputStyleId,
 } from '@/lib/output-styles';
 import { downloadExport } from '@/components/flow/survey-screens';
-import { exportDatasetSavAndSps } from '@/lib/dataset-data-export';
+import {
+  exportDatasetFormat,
+  exportDatasetSavAndSps,
+  exportDatasetScripts,
+} from '@/lib/dataset-data-export';
+import { exportFormatWaitsForReportPages } from '@/lib/report-export-source';
 import { flowJson } from '@/lib/flow-api';
 import { fetchDatasetMetadata, useOptionalQueryClient } from '@/hooks/api/use-project-data';
 import { fetchDatasetSchemaCounts } from '@/lib/dataset-schema-fetch';
@@ -252,7 +257,9 @@ export type ReportExportFormatId =
   | 'portrait'
   | 'md'
   | 'csv'
-  | 'sav';
+  | 'sav'
+  | 'dta'
+  | 'scripts';
 
 export function reportExportFormatMeta(): {
   id: ReportExportFormatId;
@@ -313,13 +320,25 @@ export function reportExportFormatMeta(): {
       id: 'csv',
       ext: '.CSV',
       label: 'CSV',
-      note: 'Plain numbers, one block per table',
+      note: 'Respondent data with labels',
     },
     {
       id: 'sav',
       ext: '.SAV + .SPS',
       label: 'Data for SPSS',
       note: 'Dataset with an .sps weight file',
+    },
+    {
+      id: 'dta',
+      ext: '.DTA',
+      label: 'Data for Stata',
+      note: 'Open file as Stata',
+    },
+    {
+      id: 'scripts',
+      ext: '.ZIP',
+      label: 'R, Python and SPSS scripts',
+      note: 'The steps that made this version',
     },
   ];
 }
@@ -1513,9 +1532,25 @@ export function ExportDialog({
       if (meta.id === 'csv') {
         return {
           ...meta,
-          soon: !chosen.length,
-          note: chosen.length ? meta.note : 'Include at least one table or finding',
-          run: () => downloadText(`${stem}.csv`, documentCsv(reportDoc), 'text/csv'),
+          soon: !datasetId,
+          note: datasetId ? meta.note : 'Open a file to export the dataset',
+          run: () => exportDatasetFormat(datasetId || '', stem, 'csv', { headers: 'labels' }),
+        };
+      }
+      if (meta.id === 'dta') {
+        return {
+          ...meta,
+          soon: !datasetId,
+          note: datasetId ? meta.note : 'Open a file to export the dataset',
+          run: () => exportDatasetFormat(datasetId || '', stem, 'dta'),
+        };
+      }
+      if (meta.id === 'scripts') {
+        return {
+          ...meta,
+          soon: !datasetId,
+          note: datasetId ? meta.note : 'Open a file to export the dataset',
+          run: () => exportDatasetScripts(datasetId || '', stem),
         };
       }
       return {
@@ -1526,6 +1561,7 @@ export function ExportDialog({
       };
     });
     const format = formats.find(item => item.id === reportFormat) || formats[0];
+    const formatWaitsForPages = exportFormatWaitsForReportPages(format.id);
     const updating = reportFormat === 'pptx' && deckMode === 'update' && Boolean(datasetId);
     const reviewReady = Boolean(updateFile && updateFresh && updateReview?.ok);
     const checkDeck = (file: File) => {
@@ -2251,24 +2287,27 @@ export function ExportDialog({
               type="button"
               disabled={
                 busy !== '' ||
-                datasetPending ||
+                (formatWaitsForPages && datasetPending) ||
                 (!updating &&
                   (!format.run ||
                     Boolean(format.soon) ||
-                    (format.id === 'pptx' &&
+                    (formatWaitsForPages &&
+                      format.id === 'pptx' &&
                       perGroup &&
                       (!groupColumn || !Object.values(pickedGroups).some(Boolean))) ||
-                    (format.id === 'pptx' &&
+                    (formatWaitsForPages &&
+                      format.id === 'pptx' &&
                       !perGroup &&
                       totalPageCount > 0 &&
                       selectedPageCount === 0) ||
-                    ((format.id === 'docx' || format.id === 'pdf') &&
+                    (formatWaitsForPages &&
+                      (format.id === 'docx' || format.id === 'pdf') &&
                       Boolean(datasetId) &&
                       totalPageCount > 0 &&
                       selectedPageCount === 0) ||
-                    (format.id !== 'pptx' &&
+                    (formatWaitsForPages &&
+                      format.id !== 'pptx' &&
                       format.id !== 'xlsx' &&
-                      format.id !== 'sav' &&
                       !chosen.length &&
                       totalPageCount === 0)))
               }
@@ -2303,7 +2342,11 @@ export function ExportDialog({
                         })
                       : format.id === 'sav'
                         ? 'Export SPSS data'
-                        : `Export ${format.ext.toLowerCase().split(' ')[0]}`}
+                        : format.id === 'dta'
+                          ? 'Export Stata data'
+                          : format.id === 'scripts'
+                            ? 'Export scripts'
+                            : `Export ${format.ext.toLowerCase().split(' ')[0]}`}
             </Button>
           </div>
         </DialogContent>
