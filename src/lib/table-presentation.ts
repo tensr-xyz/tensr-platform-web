@@ -321,12 +321,15 @@ export function tableRuleLabel(rule: TableRule, columnLabels?: Record<string, st
       if (by === 'average') return `Sort rows by average (${order})`;
       if (by === 'row_base') return `Sort rows by sample size (${order})`;
       // Chat may resolve to a banner id, or keep the printed label (TEN-147 C5).
-      const column =
+      // Bare ids without a label map stay "a column" (not "Sort rows by a").
+      const fromMap =
         columnLabels?.[by]?.trim() ||
         Object.values(columnLabels || {})
           .find(label => label.trim().toLowerCase() === by.toLowerCase())
           ?.trim() ||
-        by.trim();
+        '';
+      const printedLabel = /[A-Z\s]/.test(by) ? by.trim() : '';
+      const column = fromMap || printedLabel;
       return column ? `Sort rows by ${column} (${order})` : `Sort rows by a column (${order})`;
     }
     case 'show_top_k':
