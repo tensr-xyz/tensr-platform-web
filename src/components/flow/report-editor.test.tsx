@@ -968,6 +968,57 @@ describe('ReportEditor formatting', () => {
     );
   });
 
+  it('right-clicks a data cell to fill it Accent green and Amber (TEN-147 C4)', async () => {
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    expect(await screen.findByText('38%')).toBeTruthy();
+
+    fireEvent.contextMenu(screen.getByText('38%'));
+    const menu = await screen.findByRole('menu', { name: 'Row actions' });
+    expect(within(menu).getByRole('menuitem', { name: 'Fill cell Accent green' })).toBeTruthy();
+    expect(within(menu).getByRole('menuitem', { name: 'Fill cell Amber' })).toBeTruthy();
+    expect(within(menu).getByRole('menuitem', { name: 'Bold cell' })).toBeTruthy();
+    expect(within(menu).getByRole('menuitem', { name: 'Strong border' })).toBeTruthy();
+
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Fill cell Accent green' }));
+    await waitFor(() => {
+      const cell = document.querySelector('td[data-formatted="true"]') as HTMLElement | null;
+      expect(cell).toBeTruthy();
+      expect(cell?.style.background.toLowerCase()).toMatch(
+        /1e6b58|#1e6b58|rgb\(30,\s*107,\s*88\)/i
+      );
+    });
+
+    fireEvent.contextMenu(screen.getByText('62%'));
+    fireEvent.click(
+      within(await screen.findByRole('menu', { name: 'Row actions' })).getByRole('menuitem', {
+        name: 'Fill cell Amber',
+      })
+    );
+    await waitFor(() => {
+      const fills = Array.from(document.querySelectorAll('td[data-formatted="true"]')).map(cell =>
+        (cell as HTMLElement).style.background.toLowerCase()
+      );
+      expect(fills.some(fill => /1e6b58|#1e6b58|rgb\(30,\s*107,\s*88\)/i.test(fill))).toBe(true);
+      expect(fills.some(fill => /a15c12|#a15c12|rgb\(161,\s*92,\s*18\)/i.test(fill))).toBe(true);
+    });
+
+    fireEvent.contextMenu(screen.getByText('62%'));
+    fireEvent.click(
+      within(await screen.findByRole('menu', { name: 'Row actions' })).getByRole('menuitem', {
+        name: 'Bold cell',
+      })
+    );
+    await waitFor(() => {
+      const amber = Array.from(document.querySelectorAll('td[data-formatted="true"]')).find(cell =>
+        /a15c12|#a15c12|rgb\(161,\s*92,\s*18\)/i.test(
+          (cell as HTMLElement).style.background.toLowerCase()
+        )
+      ) as HTMLElement | undefined;
+      expect(amber).toBeTruthy();
+      expect(Number.parseInt(amber!.style.fontWeight || '0', 10)).toBeGreaterThanOrEqual(700);
+    });
+  });
+
   it('right-clicks a row on the page to rename it, move it and hide it', async () => {
     renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
     expect(await screen.findByText('38%')).toBeTruthy();
