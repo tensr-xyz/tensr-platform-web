@@ -216,4 +216,32 @@ describe('TableCheckDialog', () => {
       expect(screen.getByText('No tables were found in that file.')).toBeTruthy()
     );
   });
+
+  it('posts to the new in-use dataset after switching projects without a reload (TEN-155 C1)', async () => {
+    mockedFlowJson.mockResolvedValue({ ...report, filename: 'ft_tables_check_qa.xlsx' });
+    const { container, rerender } = render(
+      <TableCheckDialog
+        open
+        onOpenChange={() => undefined}
+        datasetId="ds-coffee"
+        datasetName="Coffee QA r21"
+      />
+    );
+    // Switch to FT while the dialog stays mounted (no full reload).
+    rerender(
+      <TableCheckDialog
+        open
+        onOpenChange={() => undefined}
+        datasetId="ds-ft-prepared"
+        datasetName="Prepared · 1 Dec 07:10:32"
+      />
+    );
+    expect(screen.getByText(/Check tables against Prepared/)).toBeTruthy();
+    const input = container.ownerDocument.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(['x'], 'ft_tables_check_qa.xlsx')] } });
+    await waitFor(() => expect(mockedFlowJson).toHaveBeenCalled());
+    const [path] = mockedFlowJson.mock.calls[0];
+    expect(path).toBe('/datasets/ds-ft-prepared/table-check');
+    expect(path).not.toContain('ds-coffee');
+  });
 });

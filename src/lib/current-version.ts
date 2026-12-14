@@ -24,6 +24,24 @@ export function currentVersionId(activeId: string | null | undefined, files: Ver
 }
 
 /**
+ * Tables File / Check-someone-else's-tables id for the open project (TEN-155 C1).
+ * A leftover File-picker id from another project is ignored; the in-use / active
+ * id still wins when the list has not caught up (TEN-303 just-saved).
+ */
+export function projectScopedVersionId(
+  chosen: string | null | undefined,
+  files: VersionRow[],
+  activeId?: string | null
+): string {
+  const listed = new Set(
+    files.map(row => versionRowId(row)).filter(id => Boolean(String(id || '').trim()))
+  );
+  const pick = String(chosen || '').trim();
+  if (pick && listed.has(pick)) return pick;
+  return currentVersionId(activeId, files);
+}
+
+/**
  * The project list with one project's current version set. Used when Undo puts an earlier
  * version back: every screen reads the current version from here, so it must move at once,
  * before the project is read again. Other projects, and the same list when nothing changes,

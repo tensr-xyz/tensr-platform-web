@@ -1,6 +1,7 @@
 import {
   currentVersionId,
   currentVersionRow,
+  projectScopedVersionId,
   versionRowId,
   withCurrentVersion,
   waveEntries,
@@ -20,6 +21,48 @@ describe('currentVersionId', () => {
     ['nothing when there is no file', undefined, [], ''],
   ])('reads %s', (_name, active, files, expected) => {
     expect(currentVersionId(active as string | undefined, files)).toBe(expected);
+  });
+});
+
+describe('projectScopedVersionId (TEN-155 C1)', () => {
+  it.each([
+    {
+      name: 'drops Coffee leftover chosen on FT file list',
+      chosen: 'ds-coffee',
+      files: [row('ds-ft-prepared'), row('ds-ft-upload')],
+      active: 'ds-ft-prepared',
+      expected: 'ds-ft-prepared',
+    },
+    {
+      name: 'keeps a chosen id that belongs to this project',
+      chosen: 'ds-ft-upload',
+      files: [row('ds-ft-prepared'), row('ds-ft-upload')],
+      active: 'ds-ft-prepared',
+      expected: 'ds-ft-upload',
+    },
+    {
+      name: 'keeps just-saved active before the list has it',
+      chosen: 'ds-coffee',
+      files: [row('ds-ft-upload')],
+      active: 'ds-ft-just-saved',
+      expected: 'ds-ft-just-saved',
+    },
+    {
+      name: 'uses active when chosen is empty',
+      chosen: '',
+      files: [row('ds-a'), row('ds-b')],
+      active: 'ds-b',
+      expected: 'ds-b',
+    },
+    {
+      name: 'first file when neither chosen nor active',
+      chosen: 'ds-other-project',
+      files: [row('ds-a'), row('ds-b')],
+      active: '',
+      expected: 'ds-a',
+    },
+  ])('$name', ({ chosen, files, active, expected }) => {
+    expect(projectScopedVersionId(chosen, files, active)).toBe(expected);
   });
 });
 
