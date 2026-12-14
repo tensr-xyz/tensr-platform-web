@@ -111,6 +111,7 @@ import {
   setPageLayout,
   setChartPalette,
   setChartType,
+  setTableCellFormat,
   setTableEdits,
   setTableNote,
   setTableRules,
@@ -782,6 +783,42 @@ describe('report document page model', () => {
     expect(target.tableEdits.renames.aware).toBe('Kept rename');
     expect(source.tableStyle.columnWidths).toEqual({ total: 120 });
     expect(paintTableLook(source.tableStyle, target.tableStyle).preset).toBe(style.preset);
+  });
+
+  it('setTableCellFormat merges fill then bold on the same cell (TEN-147 C4)', () => {
+    const doc = documentFromPins(pins.slice(0, 1));
+    const pageId = doc.pages[0]!.id;
+    const withTable = insertTable(doc, pageId, {
+      tableSpecId: 'spec-1',
+      tableStyle: { preset: 'default' },
+    });
+    const table = withTable.pages[0]!.objects.find(obj => obj.kind === 'table')!;
+    const filled = setTableCellFormat(withTable, pageId, table.id, 'aware', 'total', {
+      fill: '#1E6B58',
+    });
+    const bolded = setTableCellFormat(filled, pageId, table.id, 'aware', 'total', {
+      bold: true,
+    });
+    const second = setTableCellFormat(bolded, pageId, table.id, 'aware', 'young', {
+      fill: '#A15C12',
+    });
+    const obj = second.pages[0]!.objects.find(item => item.id === table.id)!;
+    expect(obj.tableStyle.cellFormats).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          rowId: 'aware',
+          columnId: 'total',
+          fill: '#1E6B58',
+          bold: true,
+        }),
+        expect.objectContaining({
+          rowId: 'aware',
+          columnId: 'young',
+          fill: '#A15C12',
+        }),
+      ])
+    );
+    expect(obj.tableStyle.cellFormats).toHaveLength(2);
   });
 
   it('stores table style, rules and edits and re-applies them to a live book', () => {

@@ -164,6 +164,7 @@ import {
   setChartPalette,
   setChartSource,
   setChartType,
+  setTableCellFormat,
   setTableEdits,
   setTableNote,
   setTableRules,
@@ -3660,6 +3661,21 @@ export function ReportEditor({
     setRowMenu(null);
   };
 
+  const formatMenuCell = (
+    patch: Partial<{
+      fill: string;
+      bold: boolean;
+      borderColor: string;
+      borderWidthPt: number;
+    }>
+  ) => {
+    if (!page || !menuTable || !rowMenu?.columnId || rowMenu.rowId === '__header__') return;
+    commit(
+      setTableCellFormat(document, page.id, menuTable.id, rowMenu.rowId, rowMenu.columnId, patch)
+    );
+    setRowMenu(null);
+  };
+
   const linkScopeNote = (() => {
     if (!selected || selected.kind !== 'text') return '';
     if (!textRange || textRange.id !== selected.id || textRange.end <= textRange.start) {
@@ -6789,6 +6805,42 @@ export function ReportEditor({
                 </Button>
               </>
             )
+          ) : null}
+          {!rowMenu.renaming && rowMenu.columnId && rowMenu.rowId !== '__header__' ? (
+            <>
+              <Button
+                type="button"
+                role="menuitem"
+                className="report-page-menu-item"
+                onClick={() => formatMenuCell({ fill: '#1E6B58' })}
+              >
+                Fill cell Accent green
+              </Button>
+              <Button
+                type="button"
+                role="menuitem"
+                className="report-page-menu-item"
+                onClick={() => formatMenuCell({ fill: '#A15C12' })}
+              >
+                Fill cell Amber
+              </Button>
+              <Button
+                type="button"
+                role="menuitem"
+                className="report-page-menu-item"
+                onClick={() => formatMenuCell({ bold: true })}
+              >
+                Bold cell
+              </Button>
+              <Button
+                type="button"
+                role="menuitem"
+                className="report-page-menu-item"
+                onClick={() => formatMenuCell({ borderColor: '#1B1C1A', borderWidthPt: 2 })}
+              >
+                Strong border
+              </Button>
+            </>
           ) : null}
           {!rowMenu.renaming && rowMenu.columnId ? (
             <>
