@@ -61,9 +61,12 @@ import {
   liveTextSpecIds,
   ensureLiveRunWordGaps,
   liveValueFromLabel,
+  liveValueFromSelectValue,
   liveValueReasonText,
   liveValueShowsLabel,
   liveValueSourceTooltip,
+  canonicalLiveTableSpecId,
+  healLiveBindingLinks,
   nextFreeTextFrame,
   normalizeTextBinding,
   reportTableOptionLabel,
@@ -2937,4 +2940,169 @@ describe('TEN-149 inspector typing and cross-page sources', () => {
       expect(overlap).toBe(false);
     }
   });
+});
+
+describe('TEN-149 C3 canonical live binding (one tableSpecId)', () => {
+  const savedTables = [
+    { specId: 'spec-income', number: 1, label: 'Income by gender' },
+    { specId: 'spec-gender', number: 3, label: 'Gender' },
+    { specId: 'spec-ft', number: 6, label: 'Financial Times' },
+  ];
+
+  function mismatchedDoc() {
+    let doc = normalizeReportDocument({
+      pages: [
+        {
+          id: 'p1',
+          title: 'Reach overview',
+          objects: [],
+        },
+      ],
+    });
+    doc = insertTable(doc, 'p1', { tableSpecId: 'spec-income' });
+    doc = insertTable(doc, 'p1', { tableSpecId: 'spec-gender' });
+    doc = insertTable(doc, 'p1', { tableSpecId: 'spec-ft' });
+    const tables = listReportTables(doc);
+    const income = tables[0]!.table;
+    const gender = tables[1]!.table;
+    const ft = tables[2]!.table;
+    // Stale placement ids disagree with the saved table id (QA 14 Dec).
+    const binding = normalizeTextBinding({
+      kind: 'cell',
+      row_key: 'Financial Times',
+      col_key: 'Total',
+      source_object_id: gender.id,
+      run_id: income.runId || 'run-income',
+      table_spec_id: 'spec-ft',
+    })!;
+    return { doc, income, gender, ft, binding, tables };
+  }
+
+  it.each([
+    { tip: 'Source cell: T6 · Financial Times · Total' },
+    { tip: 'Source cell: T6 · Financial Times · Total' },
+    { tip: 'Source cell: T6 · Financial Times · Total' },
+  ])('hover / From / Binding all name the same saved table: $tip', ({ tip }) => {
+    const { doc, binding, tables } = mismatchedDoc();
+    const pageObjects = doc.pages[0]!.objects;
+    expect(canonicalLiveTableSpecId(binding)).toBe('spec-ft');
+    expect(liveValueFromSelectValue(binding, tables)).toBe(tables[2]!.table.id);
+    const fromLabel = liveValueFromLabel(binding, pageObjects, {
+      document: doc,
+      savedTables,
+    });
+    expect(fromLabel).toMatch(/^T6 ·/);
+    expect(fromLabel).toContain('Financial Times');
+    expect(fromLabel).not.toMatch(/Income by gender|Gender/);
+    expect(liveValueSourceTooltip(binding, { document: doc, pageObjects, savedTables })).toBe(tip);
+  });
+
+  it.each([
+    {
+      name: 'heals sourceObjectId onto the tableSpecId table',
+      expectSource: 'ft',
+    },
+    {
+      name: 'drops conflicting placement when the saved table is not placed',
+      expectSource: 'none',
+    },
+    {
+      name: 'keeps a matching placement unchanged',
+      expectSource: 'already-ft',
+    },
+  ])('healLiveBindingLinks: $name', ({ expectSource }) => {
+    const { doc, binding, ft, tables } = mismatchedDoc();
+    if (expectSource === 'none') {
+      const onlyIncome = tables
+        .filter(entry => entry.table.tableSpecId !== 'spec-ft')
+        .map(e => e.table);
+      const healed = healLiveBindingLinks(binding, onlyIncome);
+      expect(healed.tableSpecId).toBe('spec-ft');
+      expect(healed.sourceObjectId).toBeNull();
+      return;
+    }
+    if (expectSource === 'already-ft') {
+      const already = { ...binding, sourceObjectId: ft.id, runId: ft.runId, pinId: ft.pinId };
+      expect(
+        healLiveBindingLinks(
+          already,
+          tables.map(e => e.table)
+        )
+      ).toBe(already);
+      return;
+    }
+    const healed = healLiveBindingLinks(
+      binding,
+      tables.map(e => e.table)
+    );
+    expect(healed.tableSpecId).toBe('spec-ft');
+    expect(healed.sourceObjectId).toBe(ft.id);
+    expect(healed.sourceObjectId).not.toBe(binding.sourceObjectId);
+  });
+
+  it.each([
+    { unfiltered: 14.2, filtered: 22.5, row: 'Financial Times' },
+    { unfiltered: 31.0, filtered: 18.4, row: 'Financial Times' },
+    { unfiltered: 9.5, filtered: 41.0, row: 'Financial Times' },
+  ])(
+    'refreshLiveText recomputes through tableSpecId under a filter ($unfiltered → $filtered)',
+    ({ unfiltered, filtered, row }) => {
+      const { doc, binding, gender } = mismatchedDoc();
+      const withLive = insertDynamicText(doc, 'p1', {
+        rowKey: binding.rowKey,
+        colKey: binding.colKey,
+        sourceObjectId: gender.id,
+        tableSpecId: 'spec-ft',
+        frame: { x: 0.1, y: 0.7, w: 0.3, h: 0.08 },
+      });
+      // Force the stale mismatch the insert may have healed.
+      const page = withLive.pages[0]!;
+      const liveObj = page.objects.find(obj => obj.binding?.kind === 'cell')!;
+      const staleDoc = {
+        ...withLive,
+        pages: [
+          {
+            ...page,
+            objects: page.objects.map(obj =>
+              obj.id === liveObj.id
+                ? {
+                    ...obj,
+                    binding: {
+                      ...obj.binding!,
+                      sourceObjectId: gender.id,
+                      tableSpecId: 'spec-ft',
+                      rowKey: row,
+                      colKey: 'Total',
+                    },
+                    text: `${unfiltered}%`,
+                  }
+                : obj
+            ),
+          },
+        ],
+      };
+      const genderBook = liveBook({
+        shape: 'presented',
+        rows: [['g1', 'Male']],
+        banners: [['total', 'Total']],
+        values: { 'g1:total': 50 },
+      });
+      const ftFiltered = liveBook({
+        shape: 'presented',
+        rows: [['ft', row]],
+        banners: [['total', 'Total']],
+        values: { [`ft:total`]: filtered },
+      });
+      Object.assign(ftFiltered, { spec_id: 'spec-ft' });
+      Object.assign(genderBook, { spec_id: 'spec-gender' });
+      const sources = sourcesFromBooks([genderBook, ftFiltered]);
+      const refreshed = refreshLiveText(staleDoc, sources, { sourcesComplete: true });
+      const next = refreshed.pages[0]!.objects.find(obj => obj.id === liveObj.id)!;
+      expect(next.text).toBe(`${filtered}%`.replace(/\.0%$/, '%'));
+      expect(next.binding?.tableSpecId).toBe('spec-ft');
+      expect(next.binding?.stale).toBe(false);
+      // Healed off the Gender placement id onto the FT table object.
+      expect(next.binding?.sourceObjectId).not.toBe(gender.id);
+    }
+  );
 });
