@@ -33,6 +33,7 @@ import {
   tableFooterNoteLines,
 } from './table-footer';
 import { bannerBaseClause } from '@/components/flow/table-base';
+import { figuresShownEnglish } from '@/lib/output-labels';
 
 export type BannerColumn = {
   id: string;
@@ -507,6 +508,10 @@ export function bannerFootnote(
   options?: { customNote?: string | null }
 ): string {
   const parts: string[] = [];
+  // TEN-143 C5 / Done when: Tables tab footer carries the how-to-read Figures shown
+  // clause (catalogue labels) so language QA can see it without a Methods page.
+  const figures = figuresShownEnglish(book);
+  if (figures) parts.push(figures);
   // Follow the table's Base menu population — never hardcode "answered" (TEN-290).
   const baseClause = bannerBaseClause({
     base_label: book.base_label as string | null | undefined,

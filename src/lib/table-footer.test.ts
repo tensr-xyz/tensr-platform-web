@@ -152,6 +152,53 @@ describe('TEN-147 C6 table footer (Q018)', () => {
     expect(line).not.toMatch(/Displayr/i);
   });
 
+  // TEN-143 C5 / Done when: how-to-read "Figures shown" must sit on Tables footer
+  // and Report table caption (not only Methods pages). Failed before the fix.
+  it.each([
+    {
+      name: 'column % default',
+      stats: ['column_proportion'],
+      language: 'fr' as const,
+      expectEn: ['Figures shown:', 'Column %'],
+      expectLocal: ['Chiffres présentés', '% colonne'],
+      missing: ['column_proportion', 'Figures shown'],
+    },
+    {
+      name: 'mean + row % held-out',
+      stats: ['mean', 'row_proportion'],
+      language: 'de' as const,
+      expectEn: ['Figures shown:', 'Mean', 'Row %'],
+      expectLocal: ['Angezeigte Werte', 'Mittelwert', 'Zeilen-%'],
+      missing: ['mean', 'row_proportion', 'Figures shown'],
+    },
+    {
+      name: 'count + median Spanish',
+      stats: ['count', 'median'],
+      language: 'es' as const,
+      expectEn: ['Figures shown:', 'Count', 'Median'],
+      expectLocal: ['Cifras mostradas', 'Recuento', 'Mediana'],
+      missing: ['count', 'median', 'Figures shown'],
+    },
+  ])(
+    'Tables + Report captions carry translated Figures shown ($name)',
+    ({ stats, language, expectEn, expectLocal, missing }) => {
+      const shaped = book({
+        spec: { low_base_threshold: 1100, statistics: stats },
+        statistics: stats,
+      });
+      const tablesLine = bannerFootnote(shaped);
+      for (const bit of expectEn) expect(tablesLine).toContain(bit);
+      expect(tablesLine).not.toMatch(/column_proportion|row_proportion/);
+
+      const reportEn = tablePreviewFootnote(shaped);
+      for (const bit of expectEn) expect(reportEn).toContain(bit);
+
+      const reportLocal = tablePreviewFootnote(shaped, { language });
+      for (const bit of expectLocal) expect(reportLocal).toContain(bit);
+      for (const bit of missing) expect(reportLocal).not.toContain(bit);
+    }
+  );
+
   it('works when banner ids are codes and labels stay human', () => {
     const line = bannerFootnote(
       book({

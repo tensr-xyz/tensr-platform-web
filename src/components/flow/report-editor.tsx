@@ -1785,8 +1785,9 @@ function InlineTextEditor({
       onKeyDown={event => {
         event.stopPropagation();
         if (event.key === 'Escape') {
+          // End editing and keep the draft — same as blur / click outside (QA 11 Dec).
           event.preventDefault();
-          cancel();
+          finish(event.currentTarget.value);
         } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
           event.preventDefault();
           finish(event.currentTarget.value);
