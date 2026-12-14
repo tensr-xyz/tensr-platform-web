@@ -21110,6 +21110,20 @@ button.audience-op {
   resize: vertical;
 }
 
+/* TEN-150 C3 · Details · Treat as wave in tests */
+.question-settings-wave-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.question-settings-wave-row > span {
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
 /* TEN-196. Copy from another project (Paper "TEN-196 · Sources · Copy from another project"). */
 .sources-copy-dialog {
   width: min(620px, 94vw);

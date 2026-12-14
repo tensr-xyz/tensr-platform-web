@@ -43,6 +43,7 @@ export const RULE_TYPES = [
   'highlight_vs_reference',
   'show_row_range',
   'stats_to_top',
+  'rolling_average',
 ] as const;
 export type TableRuleType = (typeof RULE_TYPES)[number];
 
@@ -406,6 +407,10 @@ export function tableRuleLabel(rule: TableRule, columnLabels?: Record<string, st
         : `Show rows from ${rule.start ?? 1}`;
     case 'stats_to_top':
       return 'Move bottom statistics to the top';
+    case 'rolling_average': {
+      const periods = rule.k ?? 2;
+      return `Replace values with ${periods}-wave rolling average`;
+    }
     default:
       return 'Table rule';
   }
@@ -585,6 +590,11 @@ export const TABLE_RULE_CATALOG: {
     label: 'Move bottom statistics to the top',
     rule: { type: 'stats_to_top' },
   },
+  {
+    id: 'rolling-average',
+    label: 'Replace values with 2-wave rolling average',
+    rule: { type: 'rolling_average', k: 2, statistic: 'percent', axis: 'columns' },
+  },
 ];
 
 export function normalizeTableStyle(raw: unknown): TableStyle {
@@ -720,6 +730,10 @@ export function normalizeTableRule(raw: unknown): TableRule | null {
     row_range: 'show_row_range',
     move_stats_to_top: 'stats_to_top',
     bottom_stats_to_top: 'stats_to_top',
+    rolling_avg: 'rolling_average',
+    rolling_mean: 'rolling_average',
+    replace_with_rolling_average: 'rolling_average',
+    moving_average: 'rolling_average',
   };
   type = aliases[type] || type;
   if (!RULE_TYPE_SET.has(type)) return null;
@@ -879,6 +893,16 @@ export function normalizeTableRule(raw: unknown): TableRule | null {
     if (end && end < start) [start, end] = [end, start];
     rule.start = start;
     rule.end = end || null;
+  } else if (type === 'rolling_average') {
+    rule.k = coerceInt(source.k ?? source.periods ?? source.window, 2, 2);
+    const statistic = String(source.statistic || 'percent')
+      .trim()
+      .toLowerCase() as StatKey;
+    rule.statistic = STAT_KEYS.has(statistic) ? statistic : 'percent';
+    const axis = String(source.axis || 'columns')
+      .trim()
+      .toLowerCase() as RuleAxis;
+    rule.axis = axis === 'rows' ? 'rows' : 'columns';
   }
   return rule;
 }
@@ -1661,6 +1685,12 @@ export function tableRuleSkipReason(
   if (rule.type === 'shade_alternate_spans') {
     return bannerSpanOrder(book).length < 2
       ? 'This table has only one column group to shade.'
+      : null;
+  }
+  if (rule.type === 'rolling_average') {
+    const window = Math.max(2, rule.k ?? 2);
+    return comparableBannerIds(book).length < window
+      ? 'Need at least two wave columns for a rolling average.'
       : null;
   }
   return null;
@@ -2634,6 +2664,45 @@ export function applyTablePresentation(
         position += 1;
         return position >= start && (!end || position <= end);
       });
+    } else if (rule.type === 'rolling_average') {
+      const window = Math.max(2, rule.k ?? 2);
+      const statistic = rule.statistic || 'percent';
+      const order = comparableBannerIds(out);
+      if (order.length >= window) {
+        for (const row of rows) {
+          if (isProtectedRow(row)) continue;
+          const byId = new Map<string, Record<string, unknown>>();
+          for (const cell of (Array.isArray(row.cells) ? row.cells : []) as Array<
+            Record<string, unknown>
+          >) {
+            if (cell && typeof cell === 'object') {
+              byId.set(String(cell.banner_id || ''), cell);
+            }
+          }
+          const originals = order.map(colId => cellStat(byId.get(colId), statistic));
+          order.forEach((colId, index) => {
+            const cell = byId.get(colId);
+            if (!cell) return;
+            if (index + 1 < window) {
+              cell[statistic] = null;
+              if ('text' in cell) cell.text = null;
+              return;
+            }
+            const slice = originals.slice(index - window + 1, index + 1);
+            const nums = slice.filter((value): value is number => value != null);
+            const rolled = nums.length === window ? nums.reduce((a, b) => a + b, 0) / nums.length : null;
+            cell[statistic] = rolled;
+            if ('text' in cell) {
+              cell.text =
+                rolled == null
+                  ? null
+                  : Number.isInteger(rolled)
+                    ? `${rolled}%`
+                    : `${rolled.toFixed(1)}%`;
+            }
+          });
+        }
+      }
     } else if (rule.type === 'stats_to_top') {
       let lastAnswer = -1;
       rows.forEach((row, index) => {
