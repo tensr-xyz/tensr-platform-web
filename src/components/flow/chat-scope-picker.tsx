@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { ChoiceSelect } from '@/components/ui/select';
 
 export type ChatScope = {
   segments?: string[];
@@ -76,35 +77,31 @@ export function ChatScopePicker({
       ) : null}
       {open ? (
         <div className="chat-scope-panel" data-testid="chat-scope-panel">
-          <label>
+          <label className="chat-scope-field">
             Segment
-            <select
+            <ChoiceSelect
+              aria-label="Segment filter"
               value={segment}
-              onChange={e => setSegment(e.target.value)}
-              data-testid="chat-scope-segment"
-            >
-              <option value="">Any</option>
-              {segments.map(s => (
-                <option key={s} value={s}>
-                  @{s}
-                </option>
-              ))}
-            </select>
+              placeholder="Any"
+              onValueChange={setSegment}
+              options={[
+                { value: '', label: 'Any' },
+                ...segments.map(s => ({ value: s, label: `@${s}` })),
+              ]}
+            />
           </label>
-          <label>
+          <label className="chat-scope-field">
             # Concept
-            <select
+            <ChoiceSelect
+              aria-label="Concept filter"
               value={concept}
-              onChange={e => setConcept(e.target.value)}
-              data-testid="chat-scope-concept"
-            >
-              <option value="">Any</option>
-              {concepts.map(c => (
-                <option key={c} value={c}>
-                  #{c}
-                </option>
-              ))}
-            </select>
+              placeholder="Any"
+              onValueChange={setConcept}
+              options={[
+                { value: '', label: 'Any' },
+                ...concepts.map(c => ({ value: c, label: `#${c}` })),
+              ]}
+            />
           </label>
           <Button type="button" className="chat-next-step" onClick={apply}>
             Apply to later messages
