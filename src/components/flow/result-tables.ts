@@ -45,6 +45,8 @@ export type ResultView = {
   duplication?: DuplicationPanelData;
   /** Paper 14a themed standout stats card when the run is standout_stats. */
   standout?: StandoutPanelData;
+  /** TEN-305 C17 / Q4 interviews + survey thematic answer. */
+  qualMixed?: Record<string, unknown>;
   /** The run's own headline figures (label, value), used to write the reported result in a style. */
   metrics?: Array<{ label: string; value: string }>;
   /** The figures behind a written result: test, df, group M and SD, post hoc pairs. */
@@ -2148,6 +2150,7 @@ export function resultViewFromToolResults(results: unknown): ResultView {
     weightSource: '',
     duplication: undefined,
     standout: undefined,
+    qualMixed: undefined,
   };
 
   const takeDuplicationPanel = (record: Record<string, unknown>) => {
@@ -2230,6 +2233,26 @@ export function resultViewFromToolResults(results: unknown): ResultView {
       view.audience = view.standout.audience_label;
     }
   };
+
+  const takeQualMixed = (record: Record<string, unknown>) => {
+    if (view.qualMixed) return;
+    const procedure = procedureOfRecord(record);
+    const nested =
+      record.result && typeof record.result === 'object'
+        ? (record.result as Record<string, unknown>)
+        : null;
+    const qual =
+      (record.qual_mixed && typeof record.qual_mixed === 'object'
+        ? (record.qual_mixed as Record<string, unknown>)
+        : null) ||
+      (nested?.kind === 'qual_mixed' ? nested : null) ||
+      (record.kind === 'qual_mixed' ? record : null);
+    if (!qual && procedure !== 'qual_mixed_answer') return;
+    const payload = (qual || nested || record) as Record<string, unknown>;
+    if (payload.kind !== 'qual_mixed' && procedure !== 'qual_mixed_answer') return;
+    view.qualMixed = payload;
+  };
+
   const seen = new Set<string>();
   let usedSummary = false;
   const preferred = summaryGrids(results);
@@ -2478,6 +2501,7 @@ export function resultViewFromToolResults(results: unknown): ResultView {
     }
     takeDuplicationPanel(record);
     takeStandoutPanel(record);
+    takeQualMixed(record);
     if (!view.writeUp) {
       const figures = parseWriteUp(record.write_up);
       if (figures) view.writeUp = figures;

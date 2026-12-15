@@ -1,0 +1,87 @@
+'use client';
+
+import { CheckedQuotes } from '@/components/flow/checked-quotes';
+import type { ProvenanceQuote } from '@/lib/quote-provenance';
+import './qual-mixed-answer.css';
+
+export type QualMixedTheme = {
+  label: string;
+  interviews?: string;
+  interview_person_count?: number;
+  interview_count?: number;
+  survey_percent?: number | null;
+  survey_n?: number | null;
+  segment_percent?: number | null;
+  sig_letter?: string | null;
+};
+
+export type QualMixedAnswerPayload = {
+  ok?: boolean;
+  tag?: string;
+  lead?: string;
+  themes?: QualMixedTheme[];
+  quotes?: ProvenanceQuote[];
+  interview_count?: number;
+};
+
+type QualMixedAnswerProps = {
+  payload: QualMixedAnswerPayload;
+  projectId?: string;
+};
+
+/** TEN-305 C17 / Paper Q4: interviews + survey thematic answer. */
+export function QualMixedAnswer({ payload, projectId }: QualMixedAnswerProps) {
+  const themes = payload.themes || [];
+  const quotes = payload.quotes || [];
+  return (
+    <section className="qual-mixed-answer" data-testid="qual-mixed-answer">
+      <div className="qual-mixed-answer-tag" data-testid="qual-mixed-tag">
+        {payload.tag || 'Interviews + survey'}
+      </div>
+      {payload.lead ? (
+        <p className="qual-mixed-answer-lead" data-testid="qual-mixed-lead">
+          {payload.lead}
+        </p>
+      ) : null}
+      {themes.length ? (
+        <table className="qual-mixed-answer-table" data-testid="qual-mixed-themes">
+          <thead>
+            <tr>
+              <th>Theme</th>
+              <th>Interviews</th>
+              <th>Survey · all</th>
+              <th>Segment</th>
+            </tr>
+          </thead>
+          <tbody>
+            {themes.map(theme => (
+              <tr key={theme.label}>
+                <td>{theme.label}</td>
+                <td>{theme.interviews || '—'}</td>
+                <td>
+                  {theme.survey_percent != null ? `${theme.survey_percent}%` : '—'}
+                  {theme.sig_letter ? ` ${theme.sig_letter}` : ''}
+                </td>
+                <td>
+                  {theme.segment_percent != null ? `${theme.segment_percent}%` : '—'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+      {quotes.length ? (
+        <div className="qual-mixed-answer-quotes">
+          <div className="qual-mixed-answer-quotes-label">Checked quotes</div>
+          <CheckedQuotes projectId={projectId} quotes={quotes} testId="qual-mixed-quotes" />
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+export function isQualMixedPayload(value: unknown): value is QualMixedAnswerPayload {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Record<string, unknown>;
+  return row.kind === 'qual_mixed' || Boolean((row.resultView as { qualMixed?: boolean } | undefined)?.qualMixed);
+}
