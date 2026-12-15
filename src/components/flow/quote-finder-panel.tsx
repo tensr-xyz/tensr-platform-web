@@ -39,13 +39,10 @@ export function QuoteFinderPanel({ projectId, onAskInChat }: QuoteFinderPanelPro
     setBusy(true);
     setError(null);
     try {
-      const page = await flowJson<QuoteFinderResult>(
-        `/api/projects/${projectId}/quote-finder`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ q: query }),
-        }
-      );
+      const page = await flowJson<QuoteFinderResult>(`/api/projects/${projectId}/quote-finder`, {
+        method: 'POST',
+        body: JSON.stringify({ q: query }),
+      });
       setResult(page);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Quote Finder failed.');

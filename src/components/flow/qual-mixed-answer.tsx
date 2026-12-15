@@ -62,9 +62,7 @@ export function QualMixedAnswer({ payload, projectId }: QualMixedAnswerProps) {
                   {theme.survey_percent != null ? `${theme.survey_percent}%` : '—'}
                   {theme.sig_letter ? ` ${theme.sig_letter}` : ''}
                 </td>
-                <td>
-                  {theme.segment_percent != null ? `${theme.segment_percent}%` : '—'}
-                </td>
+                <td>{theme.segment_percent != null ? `${theme.segment_percent}%` : '—'}</td>
               </tr>
             ))}
           </tbody>
@@ -83,5 +81,8 @@ export function QualMixedAnswer({ payload, projectId }: QualMixedAnswerProps) {
 export function isQualMixedPayload(value: unknown): value is QualMixedAnswerPayload {
   if (!value || typeof value !== 'object') return false;
   const row = value as Record<string, unknown>;
-  return row.kind === 'qual_mixed' || Boolean((row.resultView as { qualMixed?: boolean } | undefined)?.qualMixed);
+  return (
+    row.kind === 'qual_mixed' ||
+    Boolean((row.resultView as { qualMixed?: boolean } | undefined)?.qualMixed)
+  );
 }

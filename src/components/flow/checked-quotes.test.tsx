@@ -32,10 +32,7 @@ describe('CheckedQuotes', () => {
       'I leave when the queue gets long.'
     );
     const link = screen.getByTestId('checked-quote-open');
-    expect(link).toHaveAttribute(
-      'href',
-      '/flow/p/proj-1/interviews?interview=iv-1&passage=p1'
-    );
+    expect(link).toHaveAttribute('href', '/flow/p/proj-1/interviews?interview=iv-1&passage=p1');
     expect(link).toHaveTextContent('P01 · 18-34 · 00:01:10');
   });
 

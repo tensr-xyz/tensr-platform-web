@@ -14,6 +14,10 @@ import {
   type AgainstTheDeckPayload,
 } from '@/components/flow/against-the-deck-card';
 import {
+  ChatEvidencePanel,
+  type ChatEvidencePanelPayload,
+} from '@/components/flow/chat-evidence-panel';
+import {
   answerWithoutBase,
   answerWithoutTables,
   isDeferredResultProse,
@@ -111,6 +115,27 @@ function againstTheDeckFromResults(results: ToolResults) {
   return null;
 }
 
+function evidenceFromResults(results: ToolResults): {
+  panel: ChatEvidencePanelPayload | null;
+  markdown: string | null;
+} {
+  if (!results) return { panel: null, markdown: null };
+  const rows = Array.isArray(results) ? results : [results];
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    const panel =
+      (row as { evidence?: ChatEvidencePanelPayload }).evidence ||
+      (row as { result?: { evidence?: ChatEvidencePanelPayload } }).result?.evidence ||
+      null;
+    const markdown =
+      (row as { evidence_markdown?: string }).evidence_markdown ||
+      (row as { result?: { evidence_markdown?: string } }).result?.evidence_markdown ||
+      null;
+    if (panel) return { panel, markdown: markdown || null };
+  }
+  return { panel: null, markdown: null };
+}
+
 /** One earlier reply. Tables load from the stored run; a sentence alone stays prose. */
 export function ThreadResult({
   results,
@@ -133,14 +158,27 @@ export function ThreadResult({
   const lead = resultLead(answer, enriched, tables);
   const against = againstTheDeckFromResults(enriched as ToolResults);
   const deck = against ? <AgainstTheDeckCard card={against} /> : null;
+  const { panel: evidencePanel, markdown: evidenceMarkdown } = evidenceFromResults(
+    enriched as ToolResults
+  );
+  const evidence = evidencePanel ? (
+    <ChatEvidencePanel panel={evidencePanel} markdown={evidenceMarkdown} />
+  ) : null;
   if (!tables.length && !charts.length && !view.duplication && !view.standout) {
     // Finished numbers in the summary still count as a reply when prose was blank.
-    if (!readable && !lead) return deck;
+    if (!readable && !lead)
+      return (
+        <>
+          {deck}
+          {evidence}
+        </>
+      );
     if (!readable && lead) {
       return (
         <>
           <AnalysisResult lead={lead} tables={[]} />
           {deck}
+          {evidence}
         </>
       );
     }
@@ -148,6 +186,7 @@ export function ThreadResult({
       <>
         <FlowMarkdown className="chat-prose">{readable}</FlowMarkdown>
         {deck}
+        {evidence}
       </>
     );
   }
@@ -176,6 +215,7 @@ export function ThreadResult({
         writeUp={view.writeUp}
       />
       {deck}
+      {evidence}
     </>
   );
 }
