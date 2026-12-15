@@ -51,6 +51,7 @@ describe('reportExportFormatMeta', () => {
     expect(formats.map(item => item.id)).toEqual([
       'docx',
       'pptx',
+      'gslides',
       'xlsx',
       'pdf',
       'print_book',
@@ -62,6 +63,7 @@ describe('reportExportFormatMeta', () => {
       'dta',
       'scripts',
     ]);
+    expect(formats.find(item => item.id === 'gslides')?.label).toBe('Google Slides');
     expect(formats.find(item => item.id === 'pdf')?.note).toMatch(/Fixed layout/i);
     expect(formats.find(item => item.id === 'print_book')?.label).toMatch(/Print table book/i);
     expect(formats.find(item => item.id === 'narrative')?.label).toMatch(/Narrative PDF/i);

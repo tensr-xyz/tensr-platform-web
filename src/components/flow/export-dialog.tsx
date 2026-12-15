@@ -63,6 +63,16 @@ import {
   type DeckUpdateReview,
 } from '@/lib/deck-update';
 import {
+  applyGoogleSlidesUpdate,
+  createGoogleSlides,
+  googleSlidesUpdateGroups,
+  googleSlidesUpdateHeadline,
+  presentationIdFromInput,
+  reviewGoogleSlidesUpdate,
+  type GoogleSlidesRecord,
+  type GoogleSlidesReview,
+} from '@/lib/google-slides';
+import {
   estimateOfficeDeckSeconds,
   exportOfficeDeckAndDownload,
   groupReportExportPages,
@@ -250,6 +260,7 @@ export function deckButtonLabel(counts: {
 export type ReportExportFormatId =
   | 'docx'
   | 'pptx'
+  | 'gslides'
   | 'xlsx'
   | 'pdf'
   | 'print_book'
@@ -279,6 +290,12 @@ export function reportExportFormatMeta(): {
       ext: '.PPTX',
       label: 'PowerPoint',
       note: 'One slide per finding, chart or table',
+    },
+    {
+      id: 'gslides',
+      ext: 'SLIDES',
+      label: 'Google Slides',
+      note: 'Same pages as a Google presentation; update keeps the link',
     },
     {
       id: 'xlsx',
@@ -1194,6 +1211,12 @@ export function ExportDialog({
   const [saveBackup, setSaveBackup] = useState(true);
   const [showAllRedrawn, setShowAllRedrawn] = useState(false);
   const deckFileInput = useRef<HTMLInputElement | null>(null);
+  // Google Slides (TEN-154 C12): create, or update the same link.
+  const [slidesMode, setSlidesMode] = useState<'new' | 'update'>('new');
+  const [slidesLink, setSlidesLink] = useState('');
+  const [slidesReview, setSlidesReview] = useState<GoogleSlidesReview | null>(null);
+  const [slidesRecord, setSlidesRecord] = useState<GoogleSlidesRecord | null>(null);
+  const [slidesCreatedUrl, setSlidesCreatedUrl] = useState('');
   const stem = caption.replace(/[^\w.-]+/g, '-').slice(0, 40) || 'analysis';
   const current = { ...document, title: caption, summary: note };
   const reportGroups = useMemo(() => groupReportExportPages(reportPages), [reportPages]);
@@ -1502,6 +1525,30 @@ export function ExportDialog({
           },
         };
       }
+      if (meta.id === 'gslides') {
+        return {
+          ...meta,
+          note: datasetId ? meta.note : 'Open a file to export Google Slides',
+          soon: !datasetId,
+          run: async () => {
+            const created = await createGoogleSlides({
+              datasetId: datasetId || '',
+              title: title || stem,
+            });
+            const url = String(created.url || '').trim();
+            if (!url) throw new Error('Google Slides did not return a link. Try again.');
+            setSlidesCreatedUrl(url);
+            setSlidesRecord(created.record || null);
+            if (created.presentation_id && created.record) {
+              setSlidesLink(created.presentation_id);
+            }
+            if (typeof window !== 'undefined') {
+              window.open(url, '_blank', 'noopener,noreferrer');
+            }
+            setSaved(`Google Slides ready: ${url}`);
+          },
+        };
+      }
       if (meta.id === 'xlsx') {
         return {
           ...meta,
@@ -1563,7 +1610,12 @@ export function ExportDialog({
     const format = formats.find(item => item.id === reportFormat) || formats[0];
     const formatWaitsForPages = exportFormatWaitsForReportPages(format.id);
     const updating = reportFormat === 'pptx' && deckMode === 'update' && Boolean(datasetId);
+    const updatingSlides =
+      reportFormat === 'gslides' && slidesMode === 'update' && Boolean(datasetId);
     const reviewReady = Boolean(updateFile && updateFresh && updateReview?.ok);
+    const slidesReviewReady = Boolean(
+      presentationIdFromInput(slidesLink) && slidesReview?.ok !== false && slidesReview
+    );
     const checkDeck = (file: File) => {
       setUpdateFile(file);
       setUpdateReview(null);
@@ -1621,7 +1673,62 @@ export function ExportDialog({
         .catch(err => setError(err instanceof Error ? err.message : 'Could not update that deck'))
         .finally(() => setBusy(''));
     };
+    const checkSlidesLink = () => {
+      setSlidesReview(null);
+      setError('');
+      setSaved('');
+      const id = presentationIdFromInput(slidesLink);
+      if (!id) {
+        setError('Paste a Google Slides link exported from this report.');
+        return;
+      }
+      setBusy('Checking your Google Slides');
+      void reviewGoogleSlidesUpdate({
+        datasetId: datasetId || '',
+        presentationIdOrUrl: slidesLink,
+        existingRecord: slidesRecord,
+        title: title || stem,
+      })
+        .then(result => {
+          if (result.review?.ok === false) {
+            throw new Error(
+              result.review.refuse || 'That Google Slides deck cannot be updated from this report.'
+            );
+          }
+          setSlidesReview(result.review || { ok: true });
+          if (result.record) setSlidesRecord(result.record);
+        })
+        .catch(err =>
+          setError(err instanceof Error ? err.message : 'Could not check that Google Slides link')
+        )
+        .finally(() => setBusy(''));
+    };
+    const runSlidesUpdate = () => {
+      if (!slidesReviewReady) return;
+      setBusy('Updating Google Slides');
+      setError('');
+      void applyGoogleSlidesUpdate({
+        datasetId: datasetId || '',
+        presentationIdOrUrl: slidesLink,
+        existingRecord: slidesRecord,
+        title: title || stem,
+        makeBackup: saveBackup,
+      })
+        .then(done => {
+          if (done.record) setSlidesRecord(done.record);
+          setSaved(
+            done.backup_title
+              ? `Same Google Slides link updated. Backup: ${done.backup_title}.`
+              : 'Same Google Slides link updated.'
+          );
+        })
+        .catch(err =>
+          setError(err instanceof Error ? err.message : 'Could not update that Google Slides deck')
+        )
+        .finally(() => setBusy(''));
+    };
     const updateGroups = deckUpdateGroups(updateReview);
+    const slidesGroups = googleSlidesUpdateGroups(slidesReview);
     const headerBits = [
       title,
       fileStats?.rows
@@ -1713,6 +1820,87 @@ export function ExportDialog({
                   ) : null}
                 </div>
               ) : null}
+              {reportFormat === 'gslides' && datasetId ? (
+                <div className="xr-deck-mode" data-testid="export-gslides-mode">
+                  <span className="xp-label">Google Slides</span>
+                  <div className="xp-segment">
+                    <Button
+                      type="button"
+                      data-active={slidesMode === 'new'}
+                      onClick={() => setSlidesMode('new')}
+                    >
+                      New presentation
+                    </Button>
+                    <Button
+                      type="button"
+                      data-active={slidesMode === 'update'}
+                      onClick={() => setSlidesMode('update')}
+                    >
+                      Update the same link
+                    </Button>
+                  </div>
+                  {updatingSlides ? (
+                    <p className="xr-deck-note">
+                      Paste a link from a Tensr Google Slides export. The same presentation id is
+                      updated; Drive keeps a &quot;(before update)&quot; copy. Live Google sign-in
+                      is TEN-286 — this path uses recorded HTTP until then.
+                    </p>
+                  ) : slidesCreatedUrl ? (
+                    <p className="xr-deck-note" data-testid="export-gslides-created-url">
+                      Opened {slidesCreatedUrl}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+              {updatingSlides ? (
+                <>
+                  <label className="xp-field" data-testid="export-gslides-link">
+                    <span>Google Slides link</span>
+                    <Input
+                      value={slidesLink}
+                      onChange={event => {
+                        setSlidesLink(event.target.value);
+                        setSlidesReview(null);
+                      }}
+                      placeholder="https://docs.google.com/presentation/d/…"
+                      aria-label="Google Slides link"
+                    />
+                  </label>
+                  <div className="xr-toggles">
+                    <label className="xp-toggle">
+                      <span>
+                        <strong>Also keep a Drive backup</strong>
+                        <span className="flow-muted"> Named with (before update)</span>
+                      </span>
+                      <Switch
+                        checked={saveBackup}
+                        onCheckedChange={setSaveBackup}
+                        aria-label="Also keep a Drive backup"
+                      />
+                    </label>
+                  </div>
+                  {slidesReview ? (
+                    <div className="xr-review" data-testid="export-gslides-review">
+                      <p className="xr-review-head">{googleSlidesUpdateHeadline(slidesReview)}</p>
+                      {slidesGroups.map(group => (
+                        <div key={group.key} className="xr-review-group">
+                          <strong>{group.label}</strong>
+                          <ul>
+                            {group.rows.map(row => (
+                              <li key={row.id}>
+                                {row.title}
+                                {row.note ? (
+                                  <span className="flow-muted"> — {row.note}</span>
+                                ) : null}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </>
+              ) : null}
               {updating ? (
                 <>
                   <Input
@@ -1778,7 +1966,7 @@ export function ExportDialog({
                     </label>
                   </div>
                 </>
-              ) : (
+              ) : updatingSlides ? null : (
                 <>
                   {reportFormat === 'xlsx' ? (
                     <>
@@ -2289,6 +2477,7 @@ export function ExportDialog({
                 busy !== '' ||
                 (formatWaitsForPages && datasetPending) ||
                 (!updating &&
+                  !updatingSlides &&
                   (!format.run ||
                     Boolean(format.soon) ||
                     (formatWaitsForPages &&
@@ -2301,20 +2490,31 @@ export function ExportDialog({
                       totalPageCount > 0 &&
                       selectedPageCount === 0) ||
                     (formatWaitsForPages &&
+                      format.id === 'gslides' &&
+                      totalPageCount > 0 &&
+                      selectedPageCount === 0) ||
+                    (formatWaitsForPages &&
                       (format.id === 'docx' || format.id === 'pdf') &&
                       Boolean(datasetId) &&
                       totalPageCount > 0 &&
                       selectedPageCount === 0) ||
                     (formatWaitsForPages &&
                       format.id !== 'pptx' &&
+                      format.id !== 'gslides' &&
                       format.id !== 'xlsx' &&
                       !chosen.length &&
-                      totalPageCount === 0)))
+                      totalPageCount === 0))) ||
+                (updatingSlides && !presentationIdFromInput(slidesLink) && !slidesReviewReady)
               }
               onClick={() => {
                 if (updating) {
                   if (reviewReady) runDeckUpdate();
                   else deckFileInput.current?.click();
+                  return;
+                }
+                if (updatingSlides) {
+                  if (slidesReviewReady) runSlidesUpdate();
+                  else checkSlidesLink();
                   return;
                 }
                 if (format.run) save(format.label, format.run);
@@ -2330,23 +2530,29 @@ export function ExportDialog({
                     : updateFile
                       ? 'Choose another deck'
                       : 'Choose a deck'
-                  : format.id === 'pptx' && perGroup
-                    ? makeCopiesLabel(Object.values(pickedGroups).filter(Boolean).length)
-                    : format.id === 'pptx'
-                      ? deckButtonLabel({
-                          loading: pagesState === 'loading',
-                          selectedPages: selectedPageCount,
-                          totalPages: totalPageCount,
-                          chosenTables: chosen.length,
-                          totalTables: current.tables.length,
-                        })
-                      : format.id === 'sav'
-                        ? 'Export SPSS data'
-                        : format.id === 'dta'
-                          ? 'Export Stata data'
-                          : format.id === 'scripts'
-                            ? 'Export scripts'
-                            : `Export ${format.ext.toLowerCase().split(' ')[0]}`}
+                  : updatingSlides
+                    ? slidesReviewReady
+                      ? 'Update Google Slides'
+                      : 'Check link'
+                    : format.id === 'pptx' && perGroup
+                      ? makeCopiesLabel(Object.values(pickedGroups).filter(Boolean).length)
+                      : format.id === 'pptx'
+                        ? deckButtonLabel({
+                            loading: pagesState === 'loading',
+                            selectedPages: selectedPageCount,
+                            totalPages: totalPageCount,
+                            chosenTables: chosen.length,
+                            totalTables: current.tables.length,
+                          })
+                        : format.id === 'gslides'
+                          ? 'Export Google Slides'
+                          : format.id === 'sav'
+                            ? 'Export SPSS data'
+                            : format.id === 'dta'
+                              ? 'Export Stata data'
+                              : format.id === 'scripts'
+                                ? 'Export scripts'
+                                : `Export ${format.ext.toLowerCase().split(' ')[0]}`}
             </Button>
           </div>
         </DialogContent>
