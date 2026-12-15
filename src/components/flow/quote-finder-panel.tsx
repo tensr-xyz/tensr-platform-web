@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { flowJson } from '@/lib/flow-api';
 import { quoteOpenHref, quoteProvenanceLabel, type ProvenanceQuote } from '@/lib/quote-provenance';
 import { CheckedQuotes } from '@/components/flow/checked-quotes';
@@ -66,7 +67,7 @@ export function QuoteFinderPanel({ projectId, onAskInChat }: QuoteFinderPanelPro
         </p>
       </div>
       <div className="quote-finder-controls">
-        <input
+        <Input
           className="quote-finder-input"
           data-testid="quote-finder-input"
           value={query}
