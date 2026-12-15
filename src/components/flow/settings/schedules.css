@@ -1,0 +1,45 @@
+.schedules-list {
+  gap: 18px;
+}
+
+.schedules-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  background: var(--color-surface, #fff);
+}
+
+.schedules-card header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.schedules-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.schedules-field > span {
+  color: var(--color-muted);
+}
+
+.schedules-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+
+.schedules-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.schedules-empty {
+  padding-top: 8px;
+}

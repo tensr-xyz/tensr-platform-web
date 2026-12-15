@@ -11,6 +11,7 @@ import {
   SettingsPersonalOrganisation,
 } from '@/components/flow/settings/organisation';
 import { prefetchBillingAndUsage } from '@/components/flow/settings/billing-load';
+import { SettingsSchedules } from '@/components/flow/settings/schedules';
 import { SettingsTeams } from '@/components/flow/settings/teams';
 import { SettingsUsage } from '@/components/flow/settings/usage';
 import { TeamTemplatesScreen } from '@/components/flow/team-templates-screen';
@@ -24,6 +25,7 @@ const SECTIONS = {
   organisation: 'Organisation',
   teams: 'Teams',
   alerts: 'Alerts',
+  schedules: 'Schedules',
   // TEN-196 C2: org templates also live under Settings → Templates (same list as Projects).
   templates: 'Templates',
 } as const;
@@ -68,6 +70,7 @@ export function SettingsScreen({ section }: { section?: string }) {
     );
   else if (current === 'teams') body = <SettingsTeams />;
   else if (current === 'alerts') body = <SettingsAlerts />;
+  else if (current === 'schedules') body = <SettingsSchedules />;
   else if (current === 'templates') body = <TeamTemplatesScreen />;
   else body = <SettingsGeneral />;
 

@@ -636,7 +636,11 @@ export function OutputPage({
               <div className="output-auto">
                 <div>
                   <strong>Auto-rerun on new waves</strong>
-                  <span>Coming soon</span>
+                  <span>
+                    Connected sources refresh from{' '}
+                    <Link href="/flow/settings/schedules">Settings → Schedules</Link>. File waves use
+                    Sources → Update with a new wave.
+                  </span>
                 </div>
               </div>
             </div>
