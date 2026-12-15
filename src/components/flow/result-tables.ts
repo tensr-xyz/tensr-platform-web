@@ -47,6 +47,12 @@ export type ResultView = {
   standout?: StandoutPanelData;
   /** TEN-305 C17 / Q4 interviews + survey thematic answer. */
   qualMixed?: Record<string, unknown>;
+  /** TEN-305 C46 group comparison / qual outputs card. */
+  qualGroupComparison?: Record<string, unknown>;
+  /** TEN-305 C46 verify supporting + contradicting evidence. */
+  qualVerify?: Record<string, unknown>;
+  /** TEN-305 C46 suggested prompt groups. */
+  qualSuggestedPrompts?: Record<string, unknown>;
   /** The run's own headline figures (label, value), used to write the reported result in a style. */
   metrics?: Array<{ label: string; value: string }>;
   /** The figures behind a written result: test, df, group M and SD, post hoc pairs. */
@@ -2151,6 +2157,9 @@ export function resultViewFromToolResults(results: unknown): ResultView {
     duplication: undefined,
     standout: undefined,
     qualMixed: undefined,
+    qualGroupComparison: undefined,
+    qualVerify: undefined,
+    qualSuggestedPrompts: undefined,
   };
 
   const takeDuplicationPanel = (record: Record<string, unknown>) => {
@@ -2258,6 +2267,44 @@ export function resultViewFromToolResults(results: unknown): ResultView {
       if (quality) payload.evidence_quality = quality;
     }
     view.qualMixed = payload;
+  };
+
+  const takeQualGroupComparison = (record: Record<string, unknown>) => {
+    if (view.qualGroupComparison) return;
+    const procedure = procedureOfRecord(record);
+    const nested =
+      record.result && typeof record.result === 'object'
+        ? (record.result as Record<string, unknown>)
+        : null;
+    const qual =
+      (record.qual_group_comparison && typeof record.qual_group_comparison === 'object'
+        ? (record.qual_group_comparison as Record<string, unknown>)
+        : null) ||
+      (nested?.kind === 'qual_group_comparison' ? nested : null) ||
+      (record.kind === 'qual_group_comparison' ? record : null);
+    if (!qual && procedure !== 'qual_group_comparison' && procedure !== 'qual_chat_output') {
+      return;
+    }
+    const payload = (qual || nested || record) as Record<string, unknown>;
+    if (payload.kind === 'qual_verify') {
+      if (!view.qualVerify) view.qualVerify = payload;
+      return;
+    }
+    if (payload.kind === 'qual_suggested_prompts') {
+      if (!view.qualSuggestedPrompts) view.qualSuggestedPrompts = payload;
+      return;
+    }
+    if (
+      payload.kind !== 'qual_group_comparison' &&
+      procedure !== 'qual_group_comparison' &&
+      !(
+        procedure === 'qual_chat_output' &&
+        (payload.kind === 'qual_group_comparison' || payload.rows)
+      )
+    ) {
+      return;
+    }
+    view.qualGroupComparison = payload;
   };
 
   const seen = new Set<string>();
@@ -2509,6 +2556,7 @@ export function resultViewFromToolResults(results: unknown): ResultView {
     takeDuplicationPanel(record);
     takeStandoutPanel(record);
     takeQualMixed(record);
+    takeQualGroupComparison(record);
     if (!view.writeUp) {
       const figures = parseWriteUp(record.write_up);
       if (figures) view.writeUp = figures;

@@ -1,0 +1,47 @@
+import { render, screen } from '@testing-library/react';
+import { QualGroupComparison } from './qual-group-comparison';
+import { QualSuggestedPrompts } from './qual-suggested-prompts';
+
+describe('TEN-305 C46 QualGroupComparison', () => {
+  it('renders used line, strength rows, and charts', () => {
+    render(
+      <QualGroupComparison
+        payload={{
+          tag: 'Group comparison',
+          lead: '18-34 and 35+ on “Switching”: 1 of 2 vs 1 of 1 (similar difference).',
+          used: ['interviews'],
+          left_group: '18-34',
+          right_group: '35+',
+          rows: [
+            {
+              type: 'Similar',
+              finding: 'Similar',
+              theme: 'Switching',
+              left_of: '1 of 2',
+              right_of: '1 of 1',
+              strength: 'similar',
+              evidence: '18-34 1/2; 35+ 1/1',
+            },
+          ],
+          charts: {
+            pie: [{ label: 'Switching', value: 1, share: 1 }],
+            bar: [{ label: 'Switching', left: 1, right: 1 }],
+          },
+        }}
+      />
+    );
+    expect(screen.getByTestId('qual-group-used')).toHaveTextContent('Used: interviews');
+    expect(screen.getByTestId('qual-group-rows')).toHaveTextContent('Switching');
+    expect(screen.getByTestId('qual-group-charts')).toBeInTheDocument();
+  });
+});
+
+describe('TEN-305 C46 QualSuggestedPrompts', () => {
+  it('shows Explore through Verify tabs', () => {
+    render(<QualSuggestedPrompts />);
+    expect(screen.getByTestId('qual-suggested-prompts')).toBeInTheDocument();
+    for (const name of ['Explore', 'Analyze', 'Suggest', 'Test', 'Write', 'Verify']) {
+      expect(screen.getByRole('tab', { name })).toBeInTheDocument();
+    }
+  });
+});

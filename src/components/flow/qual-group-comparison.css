@@ -1,0 +1,101 @@
+.qual-group-comparison {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.5rem 0 1rem;
+}
+
+.qual-group-comparison-tag {
+  display: inline-flex;
+  width: fit-content;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: #e7f0f8;
+  color: #1d4f7a;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.qual-group-comparison-used,
+.qual-group-comparison-lead {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.qual-group-comparison-used {
+  color: #667085;
+  font-size: 0.8rem;
+}
+
+.qual-group-comparison-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.qual-group-comparison-table th,
+.qual-group-comparison-table td {
+  text-align: left;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid #e6e8eb;
+}
+
+.qual-group-comparison-charts {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+.qual-group-chart-label {
+  font-size: 0.75rem;
+  color: #667085;
+  margin-bottom: 0.4rem;
+}
+
+.qual-group-pie-disc {
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+}
+
+.qual-group-pie-legend {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 0;
+  font-size: 0.8rem;
+}
+
+.qual-group-bar-row {
+  display: grid;
+  gap: 0.25rem;
+  margin-bottom: 0.45rem;
+}
+
+.qual-group-bar-label {
+  font-size: 0.8rem;
+}
+
+.qual-group-bar-tracks {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.qual-group-bar {
+  height: 0.55rem;
+  border-radius: 2px;
+  min-width: 2px;
+}
+
+.qual-group-bar.left {
+  background: #1f6b45;
+}
+
+.qual-group-bar.right {
+  background: #1d4f7a;
+}
+
+.qual-group-comparison-quotes-label {
+  font-size: 0.75rem;
+  color: #667085;
+  margin-bottom: 0.35rem;
+}

@@ -1,0 +1,48 @@
+.qual-suggested-prompts {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.35rem 0 0.75rem;
+}
+
+.qual-suggested-prompts-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.qual-suggested-prompts-tab {
+  border: 1px solid #d0d5dd;
+  background: #fff;
+  color: #344054;
+  font-size: 0.75rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.qual-suggested-prompts-tab.active {
+  border-color: #1d4f7a;
+  color: #1d4f7a;
+  background: #e7f0f8;
+}
+
+.qual-suggested-prompts-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.qual-suggested-prompts-chip {
+  border: 1px solid #e6e8eb;
+  background: #f8fafc;
+  color: #1f2937;
+  font-size: 0.8rem;
+  text-align: left;
+  padding: 0.35rem 0.6rem;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.qual-suggested-prompts-chip:hover {
+  border-color: #98a2b3;
+}
