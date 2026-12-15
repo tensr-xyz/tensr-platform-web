@@ -109,7 +109,38 @@ export type InterviewRow = {
   status?: string;
   transcription_job_id?: string;
   speakers_found?: number;
+  /** Participant-quality reason keys or labels from the API list payload. */
+  quality_reasons?: string[];
+  /** Optional pre-mapped labels when the API stamps them. */
+  quality_labels?: string[];
 };
+
+/** Known C95 / participant_quality reason keys → rail labels. */
+const QUALITY_REASON_LABELS: Record<string, string> = {
+  low_effort: 'One-word or low-effort answers',
+  off_topic: 'Off-topic answers',
+  copy_paste: 'Copy-pasted answers',
+  duplicate: 'Same answers as another participant',
+  ai_written: 'Likely AI-written answer',
+  bot: 'Likely bot or copy-pasted answers',
+  survey_contradiction: 'Interview contradicts own survey answers',
+  survey_speeder: 'Speeder in the survey',
+};
+
+/** Map quality reason keys (or pass through labels) for the Interviews rail. */
+export function qualityLabelsForInterview(reasons: string[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const reason of reasons || []) {
+    const key = String(reason || '').trim();
+    if (!key) continue;
+    const label = QUALITY_REASON_LABELS[key] || key;
+    if (seen.has(label)) continue;
+    seen.add(label);
+    out.push(label);
+  }
+  return out;
+}
 
 export function interviewsAgeBandOptions(values: string[]): { value: string; label: string }[] {
   return [{ value: '', label: 'Age band' }, ...values.map(value => ({ value, label: value }))];
@@ -891,34 +922,73 @@ export function InterviewsScreen({
           Transcript tools
         </Button>
         {filtered.length ? (
-          filtered.map((row, index) => (
-            <Button
-              key={row.id}
-              className="interviews-item"
-              type="button"
-              data-active={row.id === selectedId}
-              onClick={() => {
-                setSelectedId(row.id);
-                setPassageId('');
-                setSpeaker('');
-                setEditingTranscript(false);
-              }}
-            >
-              <span className="interviews-item-top">
-                <span className="interviews-item-name">
-                  {twoDigits(index + 1)} · {interviewListLabel(row)}
-                </span>
-                <span className="flow-muted">{row.passage_count || 0}p</span>
-              </span>
-              <span className="interviews-item-codes">
-                {(row.codes || [])
-                  .map(item => item.code)
-                  .filter(Boolean)
-                  .slice(0, 3)
-                  .join(' · ') || `${row.passage_count || 0} passages`}
-              </span>
-            </Button>
-          ))
+          <div
+            className="interviews-rail-list"
+            role="listbox"
+            aria-label="Interviews"
+            tabIndex={0}
+            onKeyDown={event => {
+              if (!filtered.length) return;
+              if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+              event.preventDefault();
+              const current = Math.max(
+                0,
+                filtered.findIndex(row => row.id === selectedId)
+              );
+              const next =
+                event.key === 'ArrowDown'
+                  ? Math.min(filtered.length - 1, current + 1)
+                  : Math.max(0, current - 1);
+              const row = filtered[next];
+              if (!row) return;
+              setSelectedId(row.id);
+              setPassageId('');
+              setSpeaker('');
+              setEditingTranscript(false);
+            }}
+          >
+            {filtered.map((row, index) => {
+              const qualityLabels =
+                row.quality_labels && row.quality_labels.length
+                  ? row.quality_labels
+                  : qualityLabelsForInterview(row.quality_reasons || []);
+              return (
+                <Button
+                  key={row.id}
+                  className="interviews-item"
+                  type="button"
+                  role="option"
+                  aria-selected={row.id === selectedId}
+                  data-active={row.id === selectedId}
+                  onClick={() => {
+                    setSelectedId(row.id);
+                    setPassageId('');
+                    setSpeaker('');
+                    setEditingTranscript(false);
+                  }}
+                >
+                  <span className="interviews-item-top">
+                    <span className="interviews-item-name">
+                      {twoDigits(index + 1)} · {interviewListLabel(row)}
+                    </span>
+                    <span className="flow-muted">{row.passage_count || 0}p</span>
+                  </span>
+                  <span className="interviews-item-codes">
+                    {(row.codes || [])
+                      .map(item => item.code)
+                      .filter(Boolean)
+                      .slice(0, 3)
+                      .join(' · ') || `${row.passage_count || 0} passages`}
+                  </span>
+                  {qualityLabels.length ? (
+                    <span className="interviews-item-quality flow-muted">
+                      {qualityLabels.join(' · ')}
+                    </span>
+                  ) : null}
+                </Button>
+              );
+            })}
+          </div>
         ) : (
           <p className="flow-muted">No transcripts yet.</p>
         )}

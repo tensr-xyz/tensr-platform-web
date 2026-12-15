@@ -286,6 +286,37 @@ export const COMPOSER_STARTER_FALLBACKS: ComposerStarter[] = [
     description: 'Refresh a tracker with the newest wave.',
     when_to_use: 'Tracker wave update: a new wave for a study that already has earlier waves.',
   },
+  {
+    key: 'outlier_conflict',
+    name: 'Outlier and conflict detection',
+    description: 'Find conflicting stories and unusual participants in interviews.',
+    when_to_use:
+      'Outlier and conflict detection across depth interviews, or when stories disagree.',
+  },
+  {
+    key: 'jobs_to_be_done',
+    name: 'Jobs to be done',
+    description: 'What people are trying to get done, in their words.',
+    when_to_use: 'Jobs to be done, JTBD, or what someone was trying to accomplish.',
+  },
+  {
+    key: 'triggers_barriers',
+    name: 'Triggers and barriers',
+    description: 'What starts action and what gets in the way.',
+    when_to_use: 'Triggers and barriers, motivators and blockers, or why people start or stop.',
+  },
+  {
+    key: 'needs_occasions',
+    name: 'Needs and occasions',
+    description: 'Needs by the occasion or moment of use.',
+    when_to_use: 'Needs and occasions, usage occasions, or needs mapped to moments of use.',
+  },
+  {
+    key: 'typologies_personas',
+    name: 'Typologies and personas',
+    description: 'Group people into a few clear types from the interviews.',
+    when_to_use: 'Typologies and personas, or segments from qualitative interviews.',
+  },
 ];
 
 export function starterPickId(key: string): string {
