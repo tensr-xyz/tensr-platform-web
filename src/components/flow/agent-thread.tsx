@@ -62,6 +62,7 @@ import { AskerAnswerActions } from '@/components/flow/asker-answer-actions';
 import { clarificationOffersAskerModeSwitch } from '@/components/flow/asker-mode-switch';
 import { FlowComposer, readChatAttachments } from '@/components/flow/chat-composer';
 import { AnalysisResult } from '@/components/flow/analysis-result';
+import { QualMixedAnswer } from '@/components/flow/qual-mixed-answer';
 import {
   pickStandoutCompareAudience,
   standoutAddProfileSlidePrompt,
@@ -2344,6 +2345,11 @@ export function AgentThreadColumn({
                 <strong>Not in this data.</strong> {stripNotInDataLead(thread.answer)}
               </p>
             </div>
+          ) : thread.resultView.qualMixed ? (
+            <QualMixedAnswer
+              projectId={thread.projectId || undefined}
+              payload={thread.resultView.qualMixed}
+            />
           ) : thread.structuredTables.length ||
             thread.resultCharts.length ||
             thread.resultView.duplication ||
