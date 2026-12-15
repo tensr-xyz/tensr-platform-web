@@ -64,6 +64,10 @@ import { FlowComposer, readChatAttachments } from '@/components/flow/chat-compos
 import { ChatScopePicker, type ChatScope } from '@/components/flow/chat-scope-picker';
 import { AnalysisResult } from '@/components/flow/analysis-result';
 import { QualMixedAnswer } from '@/components/flow/qual-mixed-answer';
+import { QualGroupComparison } from '@/components/flow/qual-group-comparison';
+import { QualSuggestedPrompts } from '@/components/flow/qual-suggested-prompts';
+import { CheckedQuotes } from '@/components/flow/checked-quotes';
+import type { ProvenanceQuote } from '@/lib/quote-provenance';
 import {
   pickStandoutCompareAudience,
   standoutAddProfileSlidePrompt,
@@ -2355,6 +2359,9 @@ export function AgentThreadColumn({
           thread.resultCharts.length ||
           thread.resultView.duplication ||
           thread.resultView.standout ||
+          thread.resultView.qualMixed ||
+          thread.resultView.qualGroupComparison ||
+          thread.resultView.qualVerify ||
           thread.lead) &&
         (!thread.plan || thread.approving) ? (
           notInData ? (
@@ -2368,6 +2375,29 @@ export function AgentThreadColumn({
               projectId={thread.projectId || undefined}
               payload={thread.resultView.qualMixed}
             />
+          ) : thread.resultView.qualGroupComparison ? (
+            <QualGroupComparison
+              projectId={thread.projectId || undefined}
+              payload={thread.resultView.qualGroupComparison}
+            />
+          ) : thread.resultView.qualVerify ? (
+            <section className="qual-verify" data-testid="qual-verify">
+              <p className="qual-group-comparison-lead">
+                {String(thread.resultView.qualVerify.lead || '')}
+              </p>
+              <div className="qual-group-comparison-quotes-label">Supporting</div>
+              <CheckedQuotes
+                projectId={thread.projectId || undefined}
+                quotes={(thread.resultView.qualVerify.supporting as ProvenanceQuote[]) || []}
+                testId="qual-verify-supporting"
+              />
+              <div className="qual-group-comparison-quotes-label">Contradicting</div>
+              <CheckedQuotes
+                projectId={thread.projectId || undefined}
+                quotes={(thread.resultView.qualVerify.contradicting as ProvenanceQuote[]) || []}
+                testId="qual-verify-contradicting"
+              />
+            </section>
           ) : thread.structuredTables.length ||
             thread.resultCharts.length ||
             thread.resultView.duplication ||
@@ -2720,6 +2750,18 @@ export function AgentThreadColumn({
         concepts={['pricing', 'atmosphere', 'switching']}
         value={thread.chatScope}
         onChange={thread.setChatScope}
+      />
+      <QualSuggestedPrompts
+        payload={
+          thread.resultView.qualSuggestedPrompts as
+            | { groups?: Array<{ name: string; prompts: string[] }> }
+            | null
+            | undefined
+        }
+        onPick={prompt => {
+          thread.setQuestion(prompt);
+          void thread.send(prompt);
+        }}
       />
       <FlowComposer
         layout="thread"
