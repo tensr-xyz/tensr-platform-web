@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { Button } from '@/components/ui/button';
 import './qual-suggested-prompts.css';
 
 export type QualPromptGroup = {
@@ -66,10 +67,12 @@ export function QualSuggestedPrompts({ payload, onPick }: Props) {
     <div className="qual-suggested-prompts" data-testid="qual-suggested-prompts">
       <div className="qual-suggested-prompts-tabs" role="tablist" aria-label="Suggested prompts">
         {groups.map(group => (
-          <button
+          <Button
             key={group.name}
             type="button"
             role="tab"
+            variant="outline"
+            size="compact"
             aria-selected={group.name === active}
             className={
               group.name === active
@@ -79,19 +82,21 @@ export function QualSuggestedPrompts({ payload, onPick }: Props) {
             onClick={() => setActive(group.name)}
           >
             {group.name}
-          </button>
+          </Button>
         ))}
       </div>
       <div className="qual-suggested-prompts-list" role="tabpanel">
         {(current?.prompts || []).map(prompt => (
-          <button
+          <Button
             key={prompt}
             type="button"
+            variant="outline"
+            size="compact"
             className="qual-suggested-prompts-chip"
             onClick={() => onPick?.(prompt)}
           >
             {prompt}
-          </button>
+          </Button>
         ))}
       </div>
     </div>
