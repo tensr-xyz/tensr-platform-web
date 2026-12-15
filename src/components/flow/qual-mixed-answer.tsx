@@ -1,6 +1,10 @@
 'use client';
 
 import { CheckedQuotes } from '@/components/flow/checked-quotes';
+import {
+  ChatEvidenceQuality,
+  type ChatEvidenceQualityPayload,
+} from '@/components/flow/chat-evidence-quality';
 import type { ProvenanceQuote } from '@/lib/quote-provenance';
 import './qual-mixed-answer.css';
 
@@ -22,6 +26,7 @@ export type QualMixedAnswerPayload = {
   themes?: QualMixedTheme[];
   quotes?: ProvenanceQuote[];
   interview_count?: number;
+  evidence_quality?: ChatEvidenceQualityPayload | null;
 };
 
 type QualMixedAnswerProps = {
@@ -73,6 +78,16 @@ export function QualMixedAnswer({ payload, projectId }: QualMixedAnswerProps) {
           <div className="qual-mixed-answer-quotes-label">Checked quotes</div>
           <CheckedQuotes projectId={projectId} quotes={quotes} testId="qual-mixed-quotes" />
         </div>
+      ) : null}
+      {payload.evidence_quality ? (
+        <ChatEvidenceQuality
+          projectId={projectId}
+          quality={payload.evidence_quality}
+          quoteIds={quotes
+            .map((q, i) => String(q.passage_id || q.interview_id || `q${i}`))
+            .filter(Boolean)}
+          transcriptId={quotes[0]?.interview_id || undefined}
+        />
       ) : null}
     </section>
   );
