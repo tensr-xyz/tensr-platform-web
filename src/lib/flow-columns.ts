@@ -12,6 +12,8 @@ export type FlowColumn = {
   role?: string | null;
   /** User hid this question from pickers and Tables (TEN-161). */
   user_hidden?: boolean | null;
+  /** Details → Treat as wave in tests (TEN-150 C3). */
+  treat_as_wave?: boolean | null;
   linked_set?: string | null;
   value_labels?: Record<string, string> | null;
   /** Distinct non-blank values. Stub/banner pickers use this for unlabelled text. */

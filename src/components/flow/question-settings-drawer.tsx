@@ -117,11 +117,28 @@ export function QuestionSettingsDrawer({
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [pasteNote, setPasteNote] = useState('');
+  const [treatAsWave, setTreatAsWave] = useState(false);
+  const waveColumn = answerColumn || question.columns[0] || '';
+
+  const treatAsWaveQuery = useQuery({
+    queryKey: ['treat-as-wave', datasetId, waveColumn],
+    queryFn: () =>
+      flowJson<{ treat_as_wave?: boolean }>(
+        `/datasets/${datasetId}/columns/${encodeURIComponent(waveColumn)}/treat-as-wave`
+      ),
+    enabled: Boolean(datasetId && waveColumn),
+    staleTime: 0,
+  });
+  useEffect(() => {
+    setTreatAsWave(Boolean(treatAsWaveQuery.data?.treat_as_wave));
+  }, [treatAsWaveQuery.data?.treat_as_wave]);
 
   const grid = isGridStructure(currentStructure);
   const valueEdit = valueAttributeEdit(original, rows);
   const structureChanged = Boolean(structure && structure !== currentStructure);
-  const dirty = structureChanged || hasValueAttributeEdit(valueEdit);
+  const treatAsWaveChanged =
+    treatAsWaveQuery.isSuccess && treatAsWave !== Boolean(treatAsWaveQuery.data?.treat_as_wave);
+  const dirty = structureChanged || hasValueAttributeEdit(valueEdit) || treatAsWaveChanged;
   const unlabelled = unlabelledCount(rows);
 
   const refresh = () => {
@@ -149,6 +166,14 @@ export function QuestionSettingsDrawer({
     run(async () => {
       if (structureChanged) {
         await sendSetEdit(structureEdit(setRef, structure));
+        refresh();
+      }
+      if (treatAsWaveChanged && waveColumn) {
+        await flowJson(`/datasets/${datasetId}/columns/${encodeURIComponent(waveColumn)}/treat-as-wave`, {
+          method: 'PUT',
+          body: JSON.stringify({ enabled: treatAsWave }),
+        });
+        void queryClient.invalidateQueries({ queryKey: ['treat-as-wave', datasetId, waveColumn] });
         refresh();
       }
       if (hasValueAttributeEdit(valueEdit) && canEditAnswers) {
@@ -250,6 +275,22 @@ export function QuestionSettingsDrawer({
               />
               {pickedOption ? <span>{pickedOption.help}</span> : null}
             </div>
+          ) : null}
+          {waveColumn ? (
+            <label className="audience-field question-settings-wave">
+              <span>Treat as wave in tests</span>
+              <span className="question-settings-wave-row">
+                <Checkbox
+                  checked={treatAsWave}
+                  onCheckedChange={checked => setTreatAsWave(checked === true)}
+                  aria-label="Treat as wave in tests"
+                />
+                <span>
+                  When this question is a banner, each period is tested against the one before it
+                  (arrows on significant steps).
+                </span>
+              </span>
+            </label>
           ) : null}
           {isSet && currentStructure === 'ranking' ? (
             <div className="question-settings-answers">
