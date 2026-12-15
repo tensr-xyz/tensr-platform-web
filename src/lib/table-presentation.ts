@@ -2690,7 +2690,8 @@ export function applyTablePresentation(
             }
             const slice = originals.slice(index - window + 1, index + 1);
             const nums = slice.filter((value): value is number => value != null);
-            const rolled = nums.length === window ? nums.reduce((a, b) => a + b, 0) / nums.length : null;
+            const rolled =
+              nums.length === window ? nums.reduce((a, b) => a + b, 0) / nums.length : null;
             cell[statistic] = rolled;
             if ('text' in cell) {
               cell.text =

@@ -73,7 +73,9 @@ export function SettingsSchedules() {
           row={row}
           onSaved={next =>
             setData(current =>
-              current.map(item => (item.dataset_id === next.dataset_id ? { ...item, ...next } : item))
+              current.map(item =>
+                item.dataset_id === next.dataset_id ? { ...item, ...next } : item
+              )
             )
           }
         />

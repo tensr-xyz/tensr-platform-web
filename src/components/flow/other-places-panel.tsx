@@ -247,7 +247,7 @@ export function OtherPlacesPanel({
         </Button>
       </div>
       {error ? (
-        <p className="flow-muted" role="alert">
+        <p className="flow-warn" role="alert">
           {error}
         </p>
       ) : null}

@@ -16511,6 +16511,9 @@ body:has(.flow) :is([role='dialog'], [data-radix-popper-content-wrapper]) :where
 
 .sources-connect-dialog {
   max-width: 640px;
+  /* TEN-160 C3: keep Paste / Other places in-viewport so Add data is not an outside dismiss. */
+  max-height: min(90vh, 720px);
+  overflow-y: auto;
 }
 
 .sources-platforms {

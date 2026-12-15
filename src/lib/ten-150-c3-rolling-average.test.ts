@@ -1,6 +1,10 @@
 /** TEN-150 C3: rolling_average rule normalises and smooths wave columns. */
 
-import { applyTablePresentation, normalizeTableRule, TABLE_RULE_CATALOG } from './table-presentation';
+import {
+  applyTablePresentation,
+  normalizeTableRule,
+  TABLE_RULE_CATALOG,
+} from './table-presentation';
 
 describe('TEN-150 C3 rolling average', () => {
   it('lists a 2-wave rolling average in the Add rule catalog', () => {
