@@ -4,7 +4,10 @@ import { useRef, useState } from 'react';
 import {
   CHAT_ATTACHMENT_ACCEPT,
   CHAT_ATTACHMENT_HELP,
+  CHAT_CONTEXT_MAX_FILES,
+  chatContextLimitBytes,
   isAcceptedChatAttachment,
+  isChatContextAttachment,
 } from '@/lib/accepted-upload-types';
 import type { AgentLoopAttachment } from '@/lib/run-agent-loop';
 import { Button } from '@/components/ui/button';
@@ -25,7 +28,15 @@ import { ComposerRecipeMenu } from '@/components/flow/composer-recipe-menu';
 import type { ModelChoices } from '@/lib/model-choice';
 import type { ComposerRecipe } from '@/lib/recipe-instructions';
 
+/** Flat cap for survey/data chat attachments (context types use per-type C48 limits). */
 export const CHAT_ATTACHMENT_LIMIT = 8 * 1024 * 1024;
+
+export function attachmentChipLabel(file: AgentLoopAttachment): string {
+  if (file.role === 'context' || isChatContextAttachment(file.filename)) {
+    return `${file.filename} · context only`;
+  }
+  return file.filename;
+}
 
 function fileBytes(file: File): Promise<ArrayBuffer> {
   if (typeof file.arrayBuffer === 'function') return file.arrayBuffer();
@@ -50,14 +61,31 @@ export async function readChatAttachments(
   const accepted: AgentLoopAttachment[] = [];
   const rejected: string[] = [];
   if (!list?.length) return { accepted, rejected };
+  let contextCount = 0;
   for (const file of Array.from(list)) {
     if (!isAcceptedChatAttachment(file.name)) {
       rejected.push(`${file.name} must be ${CHAT_ATTACHMENT_HELP.replace(/\.$/, '')}`);
       continue;
     }
-    if (file.size > CHAT_ATTACHMENT_LIMIT) {
+    const context = isChatContextAttachment(file.name);
+    const contextLimit = context ? chatContextLimitBytes(file.name) : null;
+    if (context && contextLimit != null && file.size > contextLimit) {
+      const mb = contextLimit / (1024 * 1024);
+      rejected.push(`${file.name} is larger than ${mb} MB`);
+      continue;
+    }
+    if (!context && file.size > CHAT_ATTACHMENT_LIMIT) {
       rejected.push(`${file.name} is larger than 8 MB`);
       continue;
+    }
+    if (context) {
+      contextCount += 1;
+      if (contextCount > CHAT_CONTEXT_MAX_FILES) {
+        rejected.push(
+          `${file.name} was not attached (at most ${CHAT_CONTEXT_MAX_FILES} context files)`
+        );
+        continue;
+      }
     }
     const bytes = new Uint8Array(await fileBytes(file));
     let binary = '';
@@ -65,7 +93,12 @@ export async function readChatAttachments(
     for (let offset = 0; offset < bytes.length; offset += chunk) {
       binary += String.fromCharCode(...bytes.subarray(offset, offset + chunk));
     }
-    accepted.push({ filename: file.name, content_base64: btoa(binary) });
+    const row: AgentLoopAttachment = {
+      filename: file.name,
+      content_base64: btoa(binary),
+    };
+    if (context) row.role = 'context';
+    accepted.push(row);
   }
   return { accepted, rejected };
 }
@@ -195,7 +228,7 @@ export function FlowComposer({
                   type="button"
                   onClick={() => onRemoveAttachment(file.filename)}
                 >
-                  {file.filename} ×
+                  {attachmentChipLabel(file)} ×
                 </Button>
               ))}
             </div>
