@@ -37,18 +37,13 @@ export type ProvenanceQuote = {
 
 export function quoteProvenanceLabel(quote: ProvenanceQuote): string {
   const prov = quote.provenance;
-  const person =
-    prov?.pseudonym || quote.person_label || quote.interview_id || 'Participant';
+  const person = prov?.pseudonym || quote.person_label || quote.interview_id || 'Participant';
   const segment = prov?.segment || quote.segment || null;
-  const locator =
-    prov?.locator || quote.locator || quote.timestamp || quote.passage_id || null;
+  const locator = prov?.locator || quote.locator || quote.timestamp || quote.passage_id || null;
   return [person, segment, locator].filter(Boolean).join(' · ');
 }
 
-export function quoteOpenHref(
-  quote: ProvenanceQuote,
-  projectId?: string
-): string | null {
+export function quoteOpenHref(quote: ProvenanceQuote, projectId?: string): string | null {
   const target = quote.open_target || quote.provenance?.open_target || null;
   if (target?.href) return target.href;
   const interviewId = target?.interview_id || quote.interview_id;

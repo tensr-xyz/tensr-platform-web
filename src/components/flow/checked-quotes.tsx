@@ -2,11 +2,7 @@
 
 import Link from 'next/link';
 
-import {
-  quoteOpenHref,
-  quoteProvenanceLabel,
-  type ProvenanceQuote,
-} from '@/lib/quote-provenance';
+import { quoteOpenHref, quoteProvenanceLabel, type ProvenanceQuote } from '@/lib/quote-provenance';
 
 type CheckedQuotesProps = {
   quotes: ProvenanceQuote[];
