@@ -479,7 +479,16 @@ export function ParticipantsSegmentsScreen({
         <Button type="button" className="participants-nav-item" disabled>
           <span>Content report</span>
         </Button>
-        <Button type="button" className="participants-nav-item" disabled>
+        <Button
+          type="button"
+          className="participants-nav-item"
+          data-testid="participants-quote-finder-nav"
+          onClick={() => {
+            if (typeof window !== 'undefined') {
+              window.location.href = `/flow/p/${projectId}/interviews?section=interviews&view=quote-finder`;
+            }
+          }}
+        >
           <span>Quote Finder</span>
         </Button>
       </aside>
