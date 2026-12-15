@@ -31,6 +31,7 @@ import {
   type InterviewEdgeFailure,
 } from '@/components/flow/interview-edge-states';
 import { ConceptScorecardHost } from '@/components/flow/concept-scorecard-host';
+import { QuoteFinderPanel } from '@/components/flow/quote-finder-panel';
 import { ConceptsScreen } from '@/components/flow/concepts-screen';
 import { ParticipantQualityScreen } from '@/components/flow/participant-quality-screen';
 import {
@@ -199,6 +200,7 @@ export function InterviewsScreen({
     | 'scorecard'
     | 'concepts'
     | 'participant-quality'
+    | 'quote-finder'
   >('transcript');
   const [auditTick, setAuditTick] = useState(0);
   const [frameTick, setFrameTick] = useState(0);
@@ -245,9 +247,16 @@ export function InterviewsScreen({
   }, [searchParams]);
 
   // TEN-305 C16: deep-link from a checked quote → transcript at that passage.
+  // TEN-305 C47: ?view=quote-finder opens the Quote Finder tab.
   useEffect(() => {
     const interviewParam = searchParams?.get('interview') || '';
     const passageParam = searchParams?.get('passage') || '';
+    const viewParam = searchParams?.get('view') || '';
+    if (viewParam === 'quote-finder') {
+      setMainView('quote-finder');
+      setView('interviews');
+      setSection('interviews');
+    }
     if (interviewParam) {
       setSelectedId(interviewParam);
       setMainView('transcript');
@@ -1175,13 +1184,23 @@ export function InterviewsScreen({
             >
               Participant quality
             </Button>
+            <Button
+              className="interviews-chip"
+              type="button"
+              data-active={mainView === 'quote-finder'}
+              onClick={() => setMainView('quote-finder')}
+              data-testid="interviews-quote-finder-tab"
+            >
+              Quote Finder
+            </Button>
           </div>
           {mainView !== 'grids' &&
           mainView !== 'content-report' &&
           mainView !== 'scorecard' &&
           mainView !== 'concepts' &&
           mainView !== 'check-sample' &&
-          mainView !== 'participant-quality' ? (
+          mainView !== 'participant-quality' &&
+          mainView !== 'quote-finder' ? (
             <>
               <Button
                 className="interviews-chip"
@@ -1223,6 +1242,8 @@ export function InterviewsScreen({
           <InterviewGridsScreen projectId={projectId} />
         ) : mainView === 'content-report' ? (
           <InterviewContentReportScreen projectId={projectId} />
+        ) : mainView === 'quote-finder' ? (
+          <QuoteFinderPanel projectId={projectId} />
         ) : mainView === 'scorecard' ? (
           <ConceptScorecardHost projectId={projectId} />
         ) : mainView === 'concepts' ? (
