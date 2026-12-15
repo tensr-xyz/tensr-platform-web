@@ -126,9 +126,14 @@ describe('recipe picker in the chat box', () => {
   const step = { op: 'analysis', analysis_type: 'frequencies' };
   const starterNames = [
     'Brand funnel and awareness',
+    'Jobs to be done',
+    'Needs and occasions',
     'Net Promoter Score',
+    'Outlier and conflict detection',
     'Satisfaction drivers',
     'Tracker wave update',
+    'Triggers and barriers',
+    'Typologies and personas',
   ];
 
   it('lists recipes that have instructions or steps, by name, without the house style', () => {
@@ -156,10 +161,15 @@ describe('recipe picker in the chat box', () => {
         ],
         [
           'Brand funnel and awareness',
+          'Jobs to be done',
           'Kept',
+          'Needs and occasions',
           'Net Promoter Score',
+          'Outlier and conflict detection',
           'Satisfaction drivers',
           'Tracker wave update',
+          'Triggers and barriers',
+          'Typologies and personas',
         ],
       ],
     ];
@@ -192,29 +202,25 @@ describe('recipe picker in the chat box', () => {
       [{ recipe_id: 'saved', name: 'Net Promoter Score', instructions: 'Break by region.' }],
       starters
     );
-    expect(withStarter.map(item => item.name)).toEqual([
-      'Brand funnel and awareness',
-      'Net Promoter Score',
-      'Satisfaction drivers',
-      'Tracker wave update',
-    ]);
+    expect(withStarter.map(item => item.name)).toEqual(starterNames);
     expect(withStarter.find(item => item.name === 'Net Promoter Score')?.id).toBe('saved');
     expect(withStarter.find(item => item.name === 'Satisfaction drivers')?.id).toBe(
       'starter:satisfaction_drivers'
     );
     // Fallbacks keep every starter in the menu even when the API list is empty.
-    expect(composerRecipeOptions([]).map(item => item.id)).toEqual([
+    const fallbackIds = [
       'starter:brand_funnel',
+      'starter:jobs_to_be_done',
+      'starter:needs_occasions',
       'starter:nps',
+      'starter:outlier_conflict',
       'starter:satisfaction_drivers',
       'starter:tracker_wave_update',
-    ]);
-    expect(composerRecipeOptions([], starters).map(item => item.id)).toEqual([
-      'starter:brand_funnel',
-      'starter:nps',
-      'starter:satisfaction_drivers',
-      'starter:tracker_wave_update',
-    ]);
+      'starter:triggers_barriers',
+      'starter:typologies_personas',
+    ];
+    expect(composerRecipeOptions([]).map(item => item.id)).toEqual(fallbackIds);
+    expect(composerRecipeOptions([], starters).map(item => item.id)).toEqual(fallbackIds);
   });
 
   it('names the house style and the picked recipe as sent with the message', () => {
@@ -274,10 +280,15 @@ describe('recipe picker in the chat box', () => {
     expect(composerRecipeOptions(recipes).map(option => option.name)).toEqual([
       'Bases on',
       'Brand funnel and awareness',
+      'Jobs to be done',
+      'Needs and occasions',
       'Net Promoter Score',
+      'Outlier and conflict detection',
       'Plain numbers',
       'Satisfaction drivers',
       'Tracker wave update',
+      'Triggers and barriers',
+      'Typologies and personas',
     ]);
   });
 });

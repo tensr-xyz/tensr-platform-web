@@ -10722,6 +10722,20 @@ a.chat-result-top {
   font-size: 12px;
 }
 
+.interviews-item-quality {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.interviews-rail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  outline: none;
+}
+
 .interviews-item[data-active='true'] .interviews-item-codes {
   color: var(--color-accent);
 }
