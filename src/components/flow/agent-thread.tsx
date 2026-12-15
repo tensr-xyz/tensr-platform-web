@@ -61,6 +61,7 @@ import {
 import { AskerAnswerActions } from '@/components/flow/asker-answer-actions';
 import { clarificationOffersAskerModeSwitch } from '@/components/flow/asker-mode-switch';
 import { FlowComposer, readChatAttachments } from '@/components/flow/chat-composer';
+import { ChatScopePicker, type ChatScope } from '@/components/flow/chat-scope-picker';
 import { AnalysisResult } from '@/components/flow/analysis-result';
 import { QualMixedAnswer } from '@/components/flow/qual-mixed-answer';
 import {
@@ -431,6 +432,7 @@ export function useAgentThread({
   sourceScope = null,
 }: AgentThreadOptions) {
   const [question, setQuestion] = useState('');
+  const [chatScope, setChatScope] = useState<ChatScope>({ segments: [], concepts: [] });
   const [sent, setSent] = useState('');
   // TEN-174: what the latest message went out with, shown as pills under it.
   const [sentContext, setSentContext] = useState<{ labels: string[]; recipeId: string | null }>({
@@ -1241,7 +1243,21 @@ export function useAgentThread({
     };
   }, [pendingAsk, projectId, sendText]);
 
-  const send = (text?: string) => void sendText(text ?? question);
+  const withChatScope = (text: string) => {
+    const bits = [
+      ...(chatScope.segments || [])
+        .filter(Boolean)
+        .filter(seg => !new RegExp(`@${seg}\\b`, 'i').test(text))
+        .map(seg => `@${seg}`),
+      ...(chatScope.concepts || [])
+        .filter(Boolean)
+        .filter(concept => !new RegExp(`#${concept}\\b`, 'i').test(text))
+        .map(concept => `#${concept}`),
+    ];
+    if (!bits.length) return text;
+    return text.trim() ? `${text.trim()} ${bits.join(' ')}` : bits.join(' ');
+  };
+  const send = (text?: string) => void sendText(withChatScope(text ?? question));
   /** Ask with a saved recipe: its instructions apply to this one turn. */
   const sendWithRecipe = (text: string, recipeId: string) => {
     recipeRef.current = recipeId;
@@ -1833,6 +1849,8 @@ export function useAgentThread({
   return {
     question,
     setQuestion,
+    chatScope,
+    setChatScope,
     sent,
     past,
     mode,
@@ -2696,6 +2714,13 @@ export function AgentThreadColumn({
           <span className="chat-away-note-meta">· browser notification</span>
         </div>
       ) : null}
+      <ChatScopePicker
+        projectId={thread.projectId || undefined}
+        segments={['18-34', '35+']}
+        concepts={['pricing', 'atmosphere', 'switching']}
+        value={thread.chatScope}
+        onChange={thread.setChatScope}
+      />
       <FlowComposer
         layout="thread"
         value={thread.question}

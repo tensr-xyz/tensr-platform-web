@@ -2248,8 +2248,15 @@ export function resultViewFromToolResults(results: unknown): ResultView {
       (nested?.kind === 'qual_mixed' ? nested : null) ||
       (record.kind === 'qual_mixed' ? record : null);
     if (!qual && procedure !== 'qual_mixed_answer') return;
-    const payload = (qual || nested || record) as Record<string, unknown>;
+    const payload = { ...(qual || nested || record) } as Record<string, unknown>;
     if (payload.kind !== 'qual_mixed' && procedure !== 'qual_mixed_answer') return;
+    // TEN-305 C83: evidence_quality may sit on the tool row or nested result.
+    if (!payload.evidence_quality) {
+      const quality =
+        (record.evidence_quality as Record<string, unknown> | undefined) ||
+        (nested?.evidence_quality as Record<string, unknown> | undefined);
+      if (quality) payload.evidence_quality = quality;
+    }
     view.qualMixed = payload;
   };
 
