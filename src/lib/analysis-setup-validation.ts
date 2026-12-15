@@ -281,8 +281,25 @@ function appendRequiredFieldErrors(
         2, 'Select at least two categorical questions.');
       break;
     case 'cluster_analysis':
+    case 'hierarchical_cluster':
+    case 'mixed_mode_cluster':
       require(WIZARD_FIELD.columns, form.selectedCols.filter(c => numericNames.includes(c))
         .length >= 1, 'Select at least one numeric variable.');
+      break;
+    case 'segment_comparison':
+      require(WIZARD_FIELD.columns, form.selectedCols.length >= 2 ||
+        form.independentCols.length >= 2, 'Select at least two segment columns.');
+      break;
+    case 'penalty_analysis':
+    case 'quad_map':
+      require(WIZARD_FIELD.depCol, !!form.depCol?.trim(), 'Select an outcome variable.');
+      require(WIZARD_FIELD.independentCols, form.independentCols.length >=
+        1, 'Add at least one driver or attribute.');
+      break;
+    case 'segment_typing':
+      require(WIZARD_FIELD.groupCol, !!form.groupCol?.trim(), 'Select a segment column.');
+      require(WIZARD_FIELD.independentCols, form.independentCols.length >=
+        1, 'Add at least one candidate question.');
       break;
     case 'discriminant_analysis':
       require(WIZARD_FIELD.groupCol, !!form.groupCol?.trim(), 'Select a grouping variable.');
@@ -1010,7 +1027,9 @@ export function computeWizardFieldErrors(
       break;
     case 'efa':
       break;
-    case 'cluster_analysis': {
+    case 'cluster_analysis':
+    case 'hierarchical_cluster':
+    case 'mixed_mode_cluster': {
       const k = Number(form.nClusters || '3');
       if (Number.isNaN(k) || k < 2) {
         pushError(errors, WIZARD_FIELD.nClusters, 'Number of clusters must be at least 2.');
@@ -1228,7 +1247,16 @@ export function analysisRequiredFieldsSatisfied(
     case 'efa':
       return form.selectedCols.filter(c => numericNames.includes(c)).length >= 2;
     case 'cluster_analysis':
+    case 'hierarchical_cluster':
+    case 'mixed_mode_cluster':
       return form.selectedCols.filter(c => numericNames.includes(c)).length >= 1;
+    case 'segment_comparison':
+      return form.selectedCols.length >= 2 || form.independentCols.length >= 2;
+    case 'penalty_analysis':
+    case 'quad_map':
+      return !!(form.depCol?.trim() && form.independentCols.length >= 1);
+    case 'segment_typing':
+      return !!(form.groupCol?.trim() && form.independentCols.length >= 1);
     case 'discriminant_analysis':
       return !!(
         form.groupCol?.trim() && form.selectedCols.filter(c => numericNames.includes(c)).length >= 1

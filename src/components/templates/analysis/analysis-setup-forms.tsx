@@ -2874,7 +2874,16 @@ export function renderAnalysisForm(analysis: AnalysisKey, props: FormSliceProps)
     case 'efa':
       return <EfaForm {...props} />;
     case 'cluster_analysis':
+    case 'hierarchical_cluster':
+    case 'mixed_mode_cluster':
       return <ClusterForm {...props} />;
+    case 'segment_comparison':
+      return <ClusterForm {...props} />;
+    case 'penalty_analysis':
+    case 'quad_map':
+      return <MlRegressionForm {...props} />;
+    case 'segment_typing':
+      return <DiscriminantForm {...props} />;
     case 'discriminant_analysis':
       return <DiscriminantForm {...props} />;
     case 'manova':

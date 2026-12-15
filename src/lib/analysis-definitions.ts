@@ -35,6 +35,12 @@ export type AnalysisKey =
   | 'efa'
   | 'discriminant_analysis'
   | 'cluster_analysis'
+  | 'hierarchical_cluster'
+  | 'mixed_mode_cluster'
+  | 'segment_comparison'
+  | 'penalty_analysis'
+  | 'quad_map'
+  | 'segment_typing'
   | 'manova'
   | 'ancova'
   | 'decision_tree'
@@ -148,6 +154,12 @@ export const ANALYSIS_LABELS: Record<AnalysisKey, string> = {
   efa: 'Exploratory Factor Analysis',
   discriminant_analysis: 'Discriminant Analysis',
   cluster_analysis: 'Cluster Analysis',
+  hierarchical_cluster: 'Hierarchical Cluster Analysis',
+  mixed_mode_cluster: 'Mixed-mode Cluster',
+  segment_comparison: 'Segment Comparison Table',
+  penalty_analysis: 'Penalty Analysis',
+  quad_map: 'Importance vs Performance Quad Map',
+  segment_typing: 'Segment Typing Tool',
   manova: 'Multivariate ANOVA',
   ancova: 'ANCOVA',
   decision_tree: 'Decision Tree Classification',
@@ -251,6 +263,12 @@ export const SPSS_MENU_PATHS: Record<AnalysisKey, string> = {
   efa: 'Analyze → Dimension Reduction → Factor',
   discriminant_analysis: 'Analyze → Classify → Discriminant',
   cluster_analysis: 'Analyze → Classify → Hierarchical Cluster',
+  hierarchical_cluster: 'Analyze → Classify → Hierarchical Cluster',
+  mixed_mode_cluster: 'Analyze → Classify → Hierarchical Cluster',
+  segment_comparison: 'Analyze → Segments → Segment Comparison Table',
+  segment_typing: 'Analyze → Segments → Segment Typing Tool',
+  penalty_analysis: 'Analyze → Key Driver Analysis → Penalty Analysis',
+  quad_map: 'Analyze → Key Driver Analysis → Quad Map',
   manova: 'Analyze → General Linear Model → Multivariate',
   ancova: 'Analyze → General Linear Model → Univariate',
   decision_tree: 'Analyze → Classify → Tree',
@@ -371,6 +389,12 @@ export const ANALYSIS_PALETTE_CATEGORY: Record<AnalysisKey, PaletteCategoryId> =
   efa: 'describe',
   discriminant_analysis: 'compare',
   cluster_analysis: 'describe',
+  hierarchical_cluster: 'describe',
+  mixed_mode_cluster: 'describe',
+  segment_comparison: 'describe',
+  segment_typing: 'describe',
+  penalty_analysis: 'relationships',
+  quad_map: 'relationships',
   manova: 'compare',
   ancova: 'compare',
   decision_tree: 'prediction',
@@ -1169,6 +1193,53 @@ export function buildBodyFromForm(form: AnalysisFormState): Record<string, unkno
       method: clusterMethod,
       n_clusters: !Number.isNaN(k) && k >= 2 ? k : 3,
       standardize: clusterStandardize,
+      ...membershipPayload(form),
+    };
+  }
+  if (analysis === 'hierarchical_cluster') {
+    if (selectedCols.length < 1) throw new Error('Select at least one variable');
+    const k = nClusters.trim() ? Number(nClusters) : 3;
+    return {
+      columns: selectedCols,
+      n_clusters: !Number.isNaN(k) && k >= 2 ? k : 3,
+      standardize: clusterStandardize,
+      missing_handling: 'listwise',
+      ...membershipPayload(form),
+    };
+  }
+  if (analysis === 'mixed_mode_cluster') {
+    if (selectedCols.length < 1) throw new Error('Select at least one variable');
+    const k = nClusters.trim() ? Number(nClusters) : 3;
+    return {
+      columns: selectedCols,
+      n_clusters: !Number.isNaN(k) && k >= 2 ? k : 3,
+      standardize: clusterStandardize,
+      missing_handling: 'impute_mar',
+      ...membershipPayload(form),
+    };
+  }
+  if (analysis === 'segment_comparison') {
+    const segments =
+      selectedCols.length >= 2 ? selectedCols : independentCols.length >= 2 ? independentCols : [];
+    if (segments.length < 2) throw new Error('Select at least two segment columns');
+    return { segment_columns: segments };
+  }
+  if (analysis === 'penalty_analysis') {
+    if (!depCol.trim()) throw new Error('Select an outcome variable');
+    if (!independentCols.length) throw new Error('Add at least one attribute');
+    return { outcome: depCol, attributes: independentCols };
+  }
+  if (analysis === 'quad_map') {
+    if (!depCol.trim()) throw new Error('Select an outcome variable');
+    if (!independentCols.length) throw new Error('Add at least one driver');
+    return { outcome: depCol, drivers: independentCols };
+  }
+  if (analysis === 'segment_typing') {
+    if (!groupCol.trim()) throw new Error('Select a segment column');
+    if (!independentCols.length) throw new Error('Add at least one candidate question');
+    return {
+      group_column: groupCol,
+      candidates: independentCols,
       ...membershipPayload(form),
     };
   }
@@ -2614,6 +2685,27 @@ export const ANALYSIS_WIZARD_META: Record<AnalysisKey, AnalysisWizardMeta> = {
   },
   cluster_analysis: {
     summary: 'Partition cases into groups based on numeric variable similarity.',
+  },
+  hierarchical_cluster: {
+    summary: 'Ward hierarchical cluster on numeric inputs; saves segment membership.',
+  },
+  mixed_mode_cluster: {
+    summary:
+      'Cluster on mixed numeric and categorical inputs with optional MAR imputation and a dendrogram.',
+  },
+  segment_comparison: {
+    summary: 'Compare segment membership columns side by side with a cross-tab.',
+  },
+  penalty_analysis: {
+    summary:
+      'Penalty points when attribute ratings are low, versus mean outcome when they are not.',
+  },
+  quad_map: {
+    summary: 'Plot driver importance against mean performance with quadrant labels.',
+  },
+  segment_typing: {
+    summary:
+      'Pick a short question set that reproduces a segmentation, with holdout hit rate and an Excel screener.',
   },
   manova: {
     summary: 'Test whether group means differ simultaneously on two or more outcomes.',
