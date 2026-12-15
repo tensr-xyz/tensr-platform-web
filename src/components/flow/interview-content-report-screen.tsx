@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { ChoiceSelect } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { flowFetch, flowJson } from '@/lib/flow-api';
+import { CheckedQuotes } from '@/components/flow/checked-quotes';
 import './interview-content-report-screen.css';
 import { Loader } from '@/components/molecules/loading';
 
@@ -37,15 +38,28 @@ export type ReportTheme = {
 
 export type ReportQuote = {
   text?: string;
+  summary?: string;
   person_label?: string;
   segment?: string | null;
   theme?: string;
   sub_theme?: string | null;
   checked?: boolean;
+  held_back?: boolean;
+  kind?: string;
+  marker?: string;
   timestamp?: string | null;
   passage_id?: string | null;
+  interview_id?: string | null;
+  locator?: string | null;
   section_id?: string | null;
   section_number?: number | null;
+  provenance?: {
+    pseudonym?: string | null;
+    segment?: string | null;
+    locator?: string | null;
+    open_target?: { href?: string; interview_id?: string; passage_id?: string | null };
+  };
+  open_target?: { href?: string; interview_id?: string; passage_id?: string | null } | null;
 };
 
 export type ReportPage = {
@@ -523,22 +537,11 @@ export function InterviewContentReportScreen({
                   <div className="interview-content-report-muted">
                     Strongest quotes for this question · checked word for word
                   </div>
-                  <div className="interview-content-report-quote-grid">
-                    {(page?.quotes || []).slice(0, 2).map((quote, index) => (
-                      <div
-                        key={`${quote.person_label}-${index}`}
-                        className="interview-content-report-quote"
-                      >
-                        <p className="interview-content-report-quote-text">“{quote.text}”</p>
-                        <div className="interview-content-report-muted">
-                          {quote.person_label}
-                          {quote.segment ? ` · ${quote.segment}` : ''}
-                          {quote.timestamp ? ` · ${quote.timestamp}` : ''}
-                          {quote.theme ? ` · ${quote.theme}` : ''}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                  <CheckedQuotes
+                    projectId={projectId}
+                    quotes={(page?.quotes || []).slice(0, 2)}
+                    testId="interview-content-report-checked-quotes-preview"
+                  />
                 </div>
               ) : null}
             </>
@@ -550,24 +553,12 @@ export function InterviewContentReportScreen({
               <div className="interview-content-report-muted">
                 Quotes for this question · checked word for word
               </div>
-              <div className="interview-content-report-quote-grid">
-                {(page?.quotes || []).map((quote, index) => (
-                  <div
-                    key={`${quote.person_label}-${index}`}
-                    className="interview-content-report-quote"
-                  >
-                    <p className="interview-content-report-quote-text">“{quote.text}”</p>
-                    <div className="interview-content-report-muted">
-                      {quote.person_label}
-                      {quote.segment ? ` · ${quote.segment}` : ''}
-                      {quote.theme ? ` · ${quote.theme}` : ''}
-                    </div>
-                  </div>
-                ))}
-                {!page?.quotes?.length ? (
-                  <p className="interview-content-report-muted">No quotes on this question yet.</p>
-                ) : null}
-              </div>
+              <CheckedQuotes
+                projectId={projectId}
+                quotes={page?.quotes || []}
+                emptyLabel="No quotes on this question yet."
+                testId="interview-content-report-checked-quotes"
+              />
             </div>
           )}
           {error ? <p className="interview-content-report-muted">{error}</p> : null}
