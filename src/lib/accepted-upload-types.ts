@@ -79,17 +79,54 @@ export function isAcceptedUploadExtension(name: string): boolean {
  */
 export const CHAT_TABLE_DOCUMENT_EXTENSIONS = ['pptx', 'pdf', 'docx'] as const;
 
+/** TEN-305 C48: context-only files (never cited as data). */
+export const CHAT_CONTEXT_EXTENSIONS = [
+  'pptx',
+  'pdf',
+  'docx',
+  'png',
+  'jpg',
+  'jpeg',
+  'gif',
+  'webp',
+  'bmp',
+  'txt',
+  'md',
+  'markdown',
+] as const;
+
+export const CHAT_CONTEXT_MAX_FILES = 4;
+
+const MB = 1024 * 1024;
+
+/** Per-type byte caps for context attachments (TEN-305 C48). */
+export function chatContextLimitBytes(filename: string): number | null {
+  const ext = filename.split('.').pop()?.toLowerCase() || '';
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'].includes(ext)) return 5 * MB;
+  if (ext === 'pdf') return 50 * MB;
+  if (ext === 'docx' || ext === 'doc') return 30 * MB;
+  if (ext === 'pptx' || ext === 'ppt') return 25 * MB;
+  if (['txt', 'md', 'markdown'].includes(ext)) return 1 * MB;
+  return null;
+}
+
+export function isChatContextAttachment(name: string): boolean {
+  const ext = name.split('.').pop()?.toLowerCase() || '';
+  return (CHAT_CONTEXT_EXTENSIONS as readonly string[]).includes(ext);
+}
+
 export const CHAT_ATTACHMENT_ACCEPT = [
   ACCEPTED_UPLOAD_ACCEPT,
-  ...CHAT_TABLE_DOCUMENT_EXTENSIONS.map(ext => `.${ext}`),
+  ...CHAT_CONTEXT_EXTENSIONS.map(ext => `.${ext}`),
 ].join(',');
 
-export const CHAT_ATTACHMENT_HELP = `${ACCEPTED_UPLOAD_HELP.replace(/\.$/, '')}, or a PowerPoint (.pptx), PDF, or Word (.docx) file of tables to check.`;
+export const CHAT_ATTACHMENT_HELP = `${ACCEPTED_UPLOAD_HELP.replace(/\.$/, '')}, or a PowerPoint (.pptx), PDF, Word (.docx), image, or text file for context (never cited as data).`;
 
 export function isAcceptedChatAttachment(name: string): boolean {
   const ext = name.split('.').pop()?.toLowerCase() || '';
   return (
     isAcceptedUploadExtension(name) ||
+    (CHAT_CONTEXT_EXTENSIONS as readonly string[]).includes(ext) ||
     (CHAT_TABLE_DOCUMENT_EXTENSIONS as readonly string[]).includes(ext)
   );
 }

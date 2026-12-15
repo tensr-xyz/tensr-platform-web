@@ -10,6 +10,10 @@ import {
 } from '@/lib/analysis-runs';
 import { AnalysisResult } from '@/components/flow/analysis-result';
 import {
+  AgainstTheDeckCard,
+  type AgainstTheDeckPayload,
+} from '@/components/flow/against-the-deck-card';
+import {
   answerWithoutBase,
   answerWithoutTables,
   isDeferredResultProse,
@@ -94,6 +98,19 @@ export function useEnrichedToolResults<T>(results: T[] | undefined): T[] | undef
 
 type ToolResults = Parameters<typeof outputKind>[0];
 
+function againstTheDeckFromResults(results: ToolResults) {
+  if (!results) return null;
+  const rows = Array.isArray(results) ? results : [results];
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    const card =
+      (row as { against_the_deck?: unknown }).against_the_deck ||
+      (row as { result?: { against_the_deck?: unknown } }).result?.against_the_deck;
+    if (card && typeof card === 'object') return card as AgainstTheDeckPayload;
+  }
+  return null;
+}
+
 /** One earlier reply. Tables load from the stored run; a sentence alone stays prose. */
 export function ThreadResult({
   results,
@@ -114,36 +131,51 @@ export function ThreadResult({
   // Pending / "once it finishes" promises are not a finished reply (TEN-192).
   const readable = isDeferredResultProse(prose) ? '' : prose;
   const lead = resultLead(answer, enriched, tables);
+  const against = againstTheDeckFromResults(enriched as ToolResults);
+  const deck = against ? <AgainstTheDeckCard card={against} /> : null;
   if (!tables.length && !charts.length && !view.duplication && !view.standout) {
     // Finished numbers in the summary still count as a reply when prose was blank.
-    if (!readable && !lead) return null;
+    if (!readable && !lead) return deck;
     if (!readable && lead) {
-      return <AnalysisResult lead={lead} tables={[]} />;
+      return (
+        <>
+          <AnalysisResult lead={lead} tables={[]} />
+          {deck}
+        </>
+      );
     }
-    return <FlowMarkdown className="chat-prose">{readable}</FlowMarkdown>;
+    return (
+      <>
+        <FlowMarkdown className="chat-prose">{readable}</FlowMarkdown>
+        {deck}
+      </>
+    );
   }
   return (
-    <AnalysisResult
-      lead={lead}
-      tables={tables}
-      charts={charts}
-      footnote={resultFootnote(
-        view,
-        outputBaseClause(enriched, answer),
-        outputKind(enriched),
-        columns
-      )}
-      checks={view.checks}
-      script={view.script}
-      rCheck={view.rCheck}
-      rStatement={view.rStatement}
-      rReason={view.rReason}
-      runId={outputRunIds(enriched)[0]}
-      duplication={view.duplication}
-      standout={view.standout}
-      audience={view.audience}
-      metrics={view.metrics}
-      writeUp={view.writeUp}
-    />
+    <>
+      <AnalysisResult
+        lead={lead}
+        tables={tables}
+        charts={charts}
+        footnote={resultFootnote(
+          view,
+          outputBaseClause(enriched, answer),
+          outputKind(enriched),
+          columns
+        )}
+        checks={view.checks}
+        script={view.script}
+        rCheck={view.rCheck}
+        rStatement={view.rStatement}
+        rReason={view.rReason}
+        runId={outputRunIds(enriched)[0]}
+        duplication={view.duplication}
+        standout={view.standout}
+        audience={view.audience}
+        metrics={view.metrics}
+        writeUp={view.writeUp}
+      />
+      {deck}
+    </>
   );
 }
