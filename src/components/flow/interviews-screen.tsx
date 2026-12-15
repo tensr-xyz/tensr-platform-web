@@ -244,6 +244,19 @@ export function InterviewsScreen({
     if (searchParams?.get('section') === 'markets') setSection('markets');
   }, [searchParams]);
 
+  // TEN-305 C16: deep-link from a checked quote → transcript at that passage.
+  useEffect(() => {
+    const interviewParam = searchParams?.get('interview') || '';
+    const passageParam = searchParams?.get('passage') || '';
+    if (interviewParam) {
+      setSelectedId(interviewParam);
+      setMainView('transcript');
+      setView('interviews');
+      setSection('interviews');
+    }
+    if (passageParam) setPassageId(passageParam);
+  }, [searchParams]);
+
   const uploadSurveyLinkSheet = async (file: File) => {
     setSheetBusy(true);
     setSheetMessage(null);
