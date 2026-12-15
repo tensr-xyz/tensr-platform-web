@@ -281,7 +281,17 @@ export function ConnectSurveyDialog({
         if (!next) reset();
       }}
     >
-      <DialogContent className="sources-connect-dialog">
+      <DialogContent
+        className="sources-connect-dialog"
+        onPointerDownOutside={event => {
+          // TEN-160 C3: while Paste/Other places is open, outside clicks must not
+          // dismiss without a create (Drop a file closes with no POST).
+          if (place) event.preventDefault();
+        }}
+        onInteractOutside={event => {
+          if (place) event.preventDefault();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{mode === 'platform' ? title : 'Ask for another connector'}</DialogTitle>
           <DialogDescription>
@@ -293,7 +303,7 @@ export function ConnectSurveyDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {mode === 'platform' && onChooseFile ? (
+        {mode === 'platform' && onChooseFile && !place ? (
           <Button
             type="button"
             className="sources-connect-drop"

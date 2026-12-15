@@ -169,10 +169,13 @@ export function QuestionSettingsDrawer({
         refresh();
       }
       if (treatAsWaveChanged && waveColumn) {
-        await flowJson(`/datasets/${datasetId}/columns/${encodeURIComponent(waveColumn)}/treat-as-wave`, {
-          method: 'PUT',
-          body: JSON.stringify({ enabled: treatAsWave }),
-        });
+        await flowJson(
+          `/datasets/${datasetId}/columns/${encodeURIComponent(waveColumn)}/treat-as-wave`,
+          {
+            method: 'PUT',
+            body: JSON.stringify({ enabled: treatAsWave }),
+          }
+        );
         void queryClient.invalidateQueries({ queryKey: ['treat-as-wave', datasetId, waveColumn] });
         refresh();
       }
