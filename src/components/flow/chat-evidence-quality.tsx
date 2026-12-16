@@ -37,7 +37,7 @@ async function postFeedback(args: {
   targetId: string;
   rating: 'up' | 'down';
 }) {
-  const res = await fetch(`/api/projects/${args.projectId}/evidence-feedback`, {
+  const res = await fetch(`/api/projects/${args.projectId}/interviews/evidence-feedback`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

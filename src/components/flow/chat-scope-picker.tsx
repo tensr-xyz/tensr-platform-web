@@ -10,7 +10,7 @@ export type ChatScope = {
 };
 
 async function putScope(projectId: string, scope: ChatScope) {
-  const res = await fetch(`/api/projects/${projectId}/chat-scope`, {
+  const res = await fetch(`/api/projects/${projectId}/interviews/chat-scope`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
