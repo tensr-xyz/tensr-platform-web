@@ -1,6 +1,10 @@
 'use client';
 
 import { CheckedQuotes } from '@/components/flow/checked-quotes';
+import {
+  ChatEvidenceQuality,
+  type ChatEvidenceQualityPayload,
+} from '@/components/flow/chat-evidence-quality';
 import type { ProvenanceQuote } from '@/lib/quote-provenance';
 import './qual-group-comparison.css';
 
@@ -41,6 +45,7 @@ export type QualGroupComparisonPayload = {
   themes?: Array<Record<string, unknown>>;
   charts?: QualGroupCharts;
   quotes?: ProvenanceQuote[];
+  evidence_quality?: ChatEvidenceQualityPayload | null;
 };
 
 type Props = {
@@ -156,6 +161,16 @@ export function QualGroupComparison({ payload, projectId }: Props) {
           <div className="qual-group-comparison-quotes-label">Checked quotes</div>
           <CheckedQuotes projectId={projectId} quotes={payload.quotes} testId="qual-group-quotes" />
         </div>
+      ) : null}
+      {payload.evidence_quality ? (
+        <ChatEvidenceQuality
+          projectId={projectId}
+          quality={payload.evidence_quality}
+          quoteIds={(payload.quotes || [])
+            .map((q, i) => String(q.passage_id || q.interview_id || `q${i}`))
+            .filter(Boolean)}
+          transcriptId={payload.quotes?.[0]?.interview_id || undefined}
+        />
       ) : null}
     </section>
   );

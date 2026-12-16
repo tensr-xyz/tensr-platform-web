@@ -170,12 +170,14 @@ export function InterviewsScreen({
   datasetId,
   canEdit = true,
   guideText: guideTextProp = '',
+  onAskInChat,
 }: {
   projectId: string;
   datasetId?: string | null;
   /** False for Can ask / viewers — they read with pseudonyms, never edit codes. */
   canEdit?: boolean;
   guideText?: string;
+  onAskInChat?: (prompt: string) => void;
 }) {
   const searchParams = useSearchParams();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -1243,7 +1245,7 @@ export function InterviewsScreen({
         ) : mainView === 'content-report' ? (
           <InterviewContentReportScreen projectId={projectId} />
         ) : mainView === 'quote-finder' ? (
-          <QuoteFinderPanel projectId={projectId} />
+          <QuoteFinderPanel projectId={projectId} onAskInChat={onAskInChat} />
         ) : mainView === 'scorecard' ? (
           <ConceptScorecardHost projectId={projectId} />
         ) : mainView === 'concepts' ? (

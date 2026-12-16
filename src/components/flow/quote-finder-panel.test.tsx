@@ -38,4 +38,16 @@ describe('QuoteFinderPanel', () => {
     expect(screen.getByText(/Price · 1/)).toBeInTheDocument();
     expect(screen.getByText(/fixed price keeps me coming back/i)).toBeInTheDocument();
   });
+
+  it('offers Ask this in Analyse when chat is available', async () => {
+    const onAsk = jest.fn();
+    render(<QuoteFinderPanel projectId="proj" onAskInChat={onAsk} />);
+    fireEvent.change(screen.getByTestId('quote-finder-input'), {
+      target: { value: 'pricing' },
+    });
+    fireEvent.click(screen.getByTestId('quote-finder-search'));
+    await waitFor(() => expect(screen.getByTestId('quote-finder-ask-chat')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('quote-finder-ask-chat'));
+    expect(onAsk).toHaveBeenCalledWith('pricing');
+  });
 });
