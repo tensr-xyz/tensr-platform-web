@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { ChoiceSelect } from '@/components/ui/select';
 
@@ -20,6 +20,13 @@ async function putScope(projectId: string, scope: ChatScope) {
   });
   if (!res.ok) throw new Error('scope save failed');
   return res.json();
+}
+
+async function getScope(projectId: string): Promise<ChatScope | null> {
+  const res = await fetch(`/api/projects/${projectId}/interviews/chat-scope`);
+  if (!res.ok) return null;
+  const data = (await res.json()) as { scope?: ChatScope };
+  return data.scope || null;
 }
 
 /** TEN-305 C83 / Paper K2: + Filters and # concept picker for persistent chat scope. */
@@ -43,6 +50,26 @@ export function ChatScopePicker({
     ...(value?.segments || []).map(s => `@${s}`),
     ...(value?.concepts || []).map(c => `#${c}`),
   ];
+
+  useEffect(() => {
+    setSegment(value?.segments?.[0] || '');
+    setConcept(value?.concepts?.[0] || '');
+  }, [value]);
+
+  useEffect(() => {
+    if (!projectId || !onChange) return;
+    let cancelled = false;
+    void getScope(projectId)
+      .then(scope => {
+        if (!cancelled && scope) onChange(scope);
+      })
+      .catch(() => {
+        /* keep the empty local chip if load fails */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, onChange]);
 
   const apply = async () => {
     const next: ChatScope = {

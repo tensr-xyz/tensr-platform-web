@@ -2304,6 +2304,12 @@ export function resultViewFromToolResults(results: unknown): ResultView {
     ) {
       return;
     }
+    if (!payload.evidence_quality) {
+      const quality =
+        (record.evidence_quality as Record<string, unknown> | undefined) ||
+        (nested?.evidence_quality as Record<string, unknown> | undefined);
+      if (quality) payload.evidence_quality = quality;
+    }
     view.qualGroupComparison = payload;
   };
 

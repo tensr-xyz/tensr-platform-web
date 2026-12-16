@@ -34,6 +34,28 @@ describe('TEN-305 C46 QualGroupComparison', () => {
     expect(screen.getByTestId('qual-group-rows')).toHaveTextContent('Switching');
     expect(screen.getByTestId('qual-group-charts')).toBeInTheDocument();
   });
+
+  it('mounts chat evidence quality when the payload has checks', () => {
+    render(
+      <QualGroupComparison
+        projectId="proj-1"
+        payload={{
+          tag: 'Group comparison',
+          lead: '18-34 and 35+ on “Switching”.',
+          evidence_quality: {
+            kind: 'chat_evidence_quality',
+            ok: true,
+            title: 'Chat scope and evidence checks',
+            cited: 2,
+            answered: 3,
+            quantifiers: [],
+            spread: { ok: true, label: 'Citations spread across participants' },
+          },
+        }}
+      />
+    );
+    expect(screen.getByTestId('chat-evidence-quality')).toBeInTheDocument();
+  });
 });
 
 describe('TEN-305 C46 QualSuggestedPrompts', () => {

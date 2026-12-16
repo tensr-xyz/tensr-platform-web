@@ -1270,6 +1270,10 @@ export function FlowApp({ slug }: { slug: string[] }) {
                       projectId={projectId}
                       datasetId={openDatasetId || activeDatasetId}
                       canEdit={myRole !== 'asker' && myRole !== 'viewer'}
+                      onAskInChat={prompt => {
+                        setPendingAsk(prompt);
+                        if (projectId) router.push(`/flow/p/${projectId}/chat`);
+                      }}
                     />
                   </div>
                 ) : null}
