@@ -162,7 +162,7 @@ describe('Analyse this survey', () => {
     );
     fireEvent.click(await screen.findByRole('button', { name: 'Run analysis' }));
     const link = await screen.findByRole('link', { name: 'Open the Report' });
-    expect(link.getAttribute('href')).toBe('/flow/p/9/report?pane=slides');
+    expect(link.getAttribute('href')).toBe('/flow/p/9/report?pane=overview');
     expect(screen.getByText(new RegExp(`${n} findings with a chart`))).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Write the key findings' })).toBeNull();
   });
@@ -296,7 +296,7 @@ describe('Analyse this survey', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Run analysis' }));
     expect(await screen.findByText('Working on it')).toBeTruthy();
     const link = await screen.findByRole('link', { name: 'Open the Report' }, { timeout: 8000 });
-    expect(link.getAttribute('href')).toBe('/flow/p/2/report?pane=slides');
+    expect(link.getAttribute('href')).toBe('/flow/p/2/report?pane=overview');
     expect(
       mockedFlowJson.mock.calls.some(([path]) => String(path).endsWith('/survey-pass/jobs/job-1'))
     ).toBe(true);

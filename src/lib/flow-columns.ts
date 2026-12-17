@@ -234,6 +234,10 @@ export function isOpenEndColumn(column: FlowColumn): boolean {
   if (Object.keys(labels).length > 0) return false;
   const measure = String(column.measure || '').toLowerCase();
   if (measure === 'scale' || measure === 'ordinal') return false;
+  // Unlabelled closed answers (a brand list, a region) stay categories, not open ends.
+  if (isTableTextCategorical(column)) return false;
+  const nUnique = Number(column.n_unique);
+  if (Number.isFinite(nUnique) && nUnique > 0 && nUnique <= 12) return false;
   return type === 'string' || type === 'text' || type === '' || measure === 'nominal';
 }
 

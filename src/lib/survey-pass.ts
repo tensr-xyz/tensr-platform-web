@@ -236,7 +236,34 @@ export type SurveyStepRow = {
 /** One row per step, in run order: finished, failed with a reason, or still to start. */
 export function surveyStepRows(run: SurveyPassRun): SurveyStepRow[] {
   const rows: SurveyStepRow[] = [];
-  for (const [index, result] of (run.results || []).entries()) {
+  const results = run.results || [];
+  for (let index = 0; index < results.length; index += 1) {
+    const result = results[index];
+    // Older runs coded each open end as its own result. Show one Open-end coding row.
+    if (result.procedure === 'code_open_text') {
+      let end = index;
+      while (end + 1 < results.length && results[end + 1]?.procedure === 'code_open_text') end += 1;
+      const group = results.slice(index, end + 1);
+      const failed = group.find(item => item.ok === false);
+      const lines = group
+        .map(
+          item =>
+            (item.ok === false ? item.message : item.summary?.line)?.split('\n')[0]?.trim() || ''
+        )
+        .filter(Boolean);
+      const detail =
+        group.length > 1
+          ? `${failed ? 'Failed' : 'Coded'} ${group.length} open ends${lines[0] ? `. ${lines[0]}` : ''}`
+          : lines[0] || '';
+      rows.push({
+        key: `code_open_text-${index}`,
+        label: surveyStepLabel('code_open_text'),
+        state: failed ? 'failed' : 'done',
+        detail,
+      });
+      index = end;
+      continue;
+    }
     const failed = result.ok === false;
     rows.push({
       key: `${result.procedure || 'step'}-${index}`,

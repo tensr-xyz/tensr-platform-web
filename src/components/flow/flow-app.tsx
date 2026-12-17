@@ -65,6 +65,7 @@ import { loadTablesSettled, type StaleTable } from '@/components/flow/stale-tabl
 import { PaletteNoMatch } from '@/components/flow/palette-no-match';
 import { SurveyAnalysisChat, SurveyAnalysisDialog } from '@/components/flow/survey-analysis';
 import { surveyPassAskFromChat } from '@/lib/survey-pass';
+import { columnMenuBox } from '@/lib/column-menu';
 import {
   isCodedColumnName,
   isCodedOpenEndColumn,
@@ -5840,7 +5841,10 @@ function ResponsesScreen({
               {colMenu ? (
                 <div
                   className="column-menu"
-                  style={{ left: colMenu.x, top: colMenu.y }}
+                  style={columnMenuBox(colMenu.x, colMenu.y, {
+                    width: typeof window === 'undefined' ? 1200 : window.innerWidth,
+                    height: typeof window === 'undefined' ? 800 : window.innerHeight,
+                  })}
                   role="menu"
                 >
                   {columnMenuActions.suggested.length ? (

@@ -1005,6 +1005,10 @@ export function ThemesPanel({
       label: string;
       type?: string;
       measure?: string;
+      role?: string | null;
+      value_labels?: Record<string, string> | null;
+      n_unique?: number | null;
+      n_rows?: number | null;
       source_text_column?: string | null;
       coded_multi?: boolean;
       multi_response?: boolean;
@@ -1039,6 +1043,10 @@ export function ThemesPanel({
         label?: string;
         type?: string;
         measure?: string;
+        role?: string | null;
+        value_labels?: Record<string, string> | null;
+        n_unique?: number | null;
+        n_rows?: number | null;
         source_text_column?: string | null;
         coded_multi?: boolean;
         multi_response?: boolean;
@@ -1054,6 +1062,10 @@ export function ThemesPanel({
               label: column.label || column.name || '',
               type: column.type,
               measure: column.measure,
+              role: column.role,
+              value_labels: column.value_labels,
+              n_unique: column.n_unique,
+              n_rows: column.n_rows,
               source_text_column: column.source_text_column,
               coded_multi: column.coded_multi,
               multi_response: column.multi_response,

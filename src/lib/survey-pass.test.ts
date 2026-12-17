@@ -136,6 +136,18 @@ describe('survey pass steps', () => {
     for (const row of rows) expect(row.label).not.toMatch(/_/);
   });
 
+  it('shows one Open-end coding row when each open end finished separately', () => {
+    const rows = surveyStepRows({
+      results: [
+        { procedure: 'code_open_text', ok: true, summary: { line: 'Coded why: 4 themes' } },
+        { procedure: 'code_open_text', ok: true, summary: { line: 'Coded comment: 3 themes' } },
+      ],
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].label).toBe('Open-end coding');
+    expect(rows[0].detail).toContain('2 open ends');
+  });
+
   it.each([
     [[], 0],
     [[{ procedure: 'code_open_text' }, { procedure: 'code_open_text' }], 1],
