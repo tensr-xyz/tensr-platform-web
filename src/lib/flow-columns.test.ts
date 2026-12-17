@@ -2,6 +2,7 @@ import {
   cleanPersonLabel,
   dependentColumns,
   openEndColumns,
+  qualChatInScope,
   questionnaireOutline,
   stripStructuralItemQualifiers,
   stripSurveyCodeBrackets,
@@ -24,6 +25,27 @@ describe('ANOVA dependent columns', () => {
     expect(dependentColumns([{ name: 'satisfaction', type: 'string', measure: 'scale' }])).toEqual([
       'satisfaction',
     ]);
+  });
+});
+
+describe('qual chat scope', () => {
+  const closed = [
+    { name: 'region', type: 'string', measure: 'nominal', n_unique: 4, n_rows: 80 },
+    { name: 'brand_used', type: 'string', measure: 'nominal', n_unique: 6, n_rows: 80 },
+  ];
+
+  it('stays off a quant-only file with no interviews', () => {
+    expect(qualChatInScope(0, closed)).toBe(false);
+  });
+
+  it('turns on when the project has interviews or an open end', () => {
+    expect(qualChatInScope(3, closed)).toBe(true);
+    expect(
+      qualChatInScope(0, [
+        ...closed,
+        { name: 'why_score', type: 'string', n_unique: 40, n_rows: 80 },
+      ])
+    ).toBe(true);
   });
 });
 

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { ChoiceSelect } from '@/components/ui/select';
+import { flowJson } from '@/lib/flow-api';
 
 export type ChatScope = {
   segments?: string[];
@@ -10,23 +11,24 @@ export type ChatScope = {
 };
 
 async function putScope(projectId: string, scope: ChatScope) {
-  const res = await fetch(`/api/projects/${projectId}/interviews/chat-scope`, {
+  return flowJson(`/api/projects/${projectId}/interviews/chat-scope`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       segments: scope.segments || [],
       concepts: scope.concepts || [],
     }),
   });
-  if (!res.ok) throw new Error('scope save failed');
-  return res.json();
 }
 
 async function getScope(projectId: string): Promise<ChatScope | null> {
-  const res = await fetch(`/api/projects/${projectId}/interviews/chat-scope`);
-  if (!res.ok) return null;
-  const data = (await res.json()) as { scope?: ChatScope };
-  return data.scope || null;
+  try {
+    const data = await flowJson<{ scope?: ChatScope }>(
+      `/api/projects/${projectId}/interviews/chat-scope`
+    );
+    return data.scope || null;
+  } catch {
+    return null;
+  }
 }
 
 /** TEN-305 C83 / Paper K2: + Filters and # concept picker for persistent chat scope. */

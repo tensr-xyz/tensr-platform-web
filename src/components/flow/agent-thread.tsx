@@ -28,10 +28,12 @@ import { rememberedFileName } from '@/components/flow/sources-screen';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   useDatasetAudiences,
+  useDatasetColumns,
   useMe,
   useProjectMembers,
   useProjectSessions,
 } from '@/hooks/api/use-project-data';
+import { qualChatInScope, type FlowColumn } from '@/lib/flow-columns';
 import {
   invalidateAfterAgentTurn,
   invalidateProjectSessions,
@@ -255,6 +257,8 @@ export type AgentThreadOptions = {
     values: string[];
     side_by_side: boolean;
   } | null;
+  /** Qual scope and suggested prompts. Omit to decide from interviews and open ends. */
+  qualChat?: boolean;
 };
 
 /** A list key. The same step name can run twice, so the index keeps the rows apart. */
@@ -435,7 +439,48 @@ export function useAgentThread({
   onReportUpdated,
   askOnly = false,
   sourceScope = null,
+  qualChat: qualChatOverride,
 }: AgentThreadOptions) {
+  const columnsQuery = useDatasetColumns(datasetId);
+  const [interviewCount, setInterviewCount] = useState<number | null>(projectId ? null : 0);
+  useEffect(() => {
+    if (!projectId) {
+      setInterviewCount(0);
+      return;
+    }
+    let cancelled = false;
+    setInterviewCount(null);
+    void flowJson<{ interviews?: unknown[] }>(`/api/projects/${projectId}/interviews`)
+      .then(page => {
+        if (!cancelled) {
+          setInterviewCount(Array.isArray(page.interviews) ? page.interviews.length : 0);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setInterviewCount(0);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId]);
+  const scopeColumns: FlowColumn[] = (columnsQuery.data?.columns || [])
+    .filter(column => column.name)
+    .map(column => ({
+      name: column.name || '',
+      label: column.label,
+      type: column.type,
+      measure: column.measure,
+      role: column.role,
+      value_labels: column.value_labels,
+      n_unique: column.n_unique,
+      n_rows: column.n_rows,
+      multi_response: column.multi_response,
+    }));
+  const columnsKnown = !datasetId || columnsQuery.isFetched || columnsQuery.isError;
+  const qualChat =
+    qualChatOverride ??
+    (interviewCount != null &&
+      (interviewCount > 0 || (columnsKnown && qualChatInScope(0, scopeColumns))));
   const [question, setQuestion] = useState('');
   const [chatScope, setChatScope] = useState<ChatScope>({ segments: [], concepts: [] });
   const [sent, setSent] = useState('');
@@ -1926,6 +1971,7 @@ export function useAgentThread({
     resultChecks,
     datasetId,
     projectId,
+    qualChat,
   };
 }
 
@@ -2754,25 +2800,29 @@ export function AgentThreadColumn({
           <span className="chat-away-note-meta">· browser notification</span>
         </div>
       ) : null}
-      <ChatScopePicker
-        projectId={thread.projectId || undefined}
-        segments={['18-34', '35+']}
-        concepts={['pricing', 'atmosphere', 'switching']}
-        value={thread.chatScope}
-        onChange={thread.setChatScope}
-      />
-      <QualSuggestedPrompts
-        payload={
-          thread.resultView.qualSuggestedPrompts as
-            | { groups?: Array<{ name: string; prompts: string[] }> }
-            | null
-            | undefined
-        }
-        onPick={prompt => {
-          thread.setQuestion(prompt);
-          void thread.send(prompt);
-        }}
-      />
+      {thread.qualChat ? (
+        <>
+          <ChatScopePicker
+            projectId={thread.projectId || undefined}
+            segments={['18-34', '35+']}
+            concepts={['pricing', 'atmosphere', 'switching']}
+            value={thread.chatScope}
+            onChange={thread.setChatScope}
+          />
+          <QualSuggestedPrompts
+            payload={
+              thread.resultView.qualSuggestedPrompts as
+                | { groups?: Array<{ name: string; prompts: string[] }> }
+                | null
+                | undefined
+            }
+            onPick={prompt => {
+              thread.setQuestion(prompt);
+              void thread.send(prompt);
+            }}
+          />
+        </>
+      ) : null}
       <FlowComposer
         layout="thread"
         value={thread.question}
