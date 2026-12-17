@@ -23,6 +23,7 @@ These come from the owner. Where they are stricter than `AGENTS.md`, these win.
 ### Dev server
 
 - Run the UI only on localhost:3000, never on another port.
+- localhost:3000 always talks to the deployed dev API (`NEXT_PUBLIC_TENSR_API_URL=https://5qv9lg3s55.execute-api.us-east-1.amazonaws.com`). QA on localhost is real dev-backend testing. Never repoint `.env.local` at a local API (uvicorn on :8000) or change its API URL. A local API has no Stytch keys, so sign-in fails with "We couldn't load your account" (17 Dec). Running the whole stack locally is paused until Ollie says otherwise.
 
 ### UI
 
