@@ -6552,7 +6552,7 @@ export function ReportEditor({
               <h3>Saved tables</h3>
               <p className="flow-muted">Drag one onto the slide, or press Add.</p>
               {tableList.isPending || (tableList.isFetching && !tableList.data) ? (
-                <p className="flow-muted">Loading saved tables…</p>
+                <Loader size="sm" message="Loading saved tables" />
               ) : tableList.isError ? (
                 <p className="flow-muted">
                   Could not load saved tables.{' '}

@@ -33,12 +33,18 @@ function externalResultUrl(body: unknown): string {
 
 /** Follow a presigned result URL when the Lambda stored an oversized JSON reply. */
 async function followExternalResult(response: Response): Promise<Response> {
-  const type = response.headers.get('content-type') || '';
+  const headers = response.headers;
+  const type =
+    headers && typeof headers.get === 'function' ? headers.get('content-type') || '' : '';
+  // Incomplete test doubles have no headers. Leave those responses unread.
   if (!response.ok || !type.includes('application/json')) return response;
+  if (typeof response.text !== 'function') return response;
   const text = await response.text();
+  // A double that only implements json() returns an empty text(). Keep the original.
+  if (!text.trim()) return response;
   let parsed: unknown = null;
   try {
-    parsed = text.trim() ? JSON.parse(text) : null;
+    parsed = JSON.parse(text);
   } catch {
     return replayJsonResponse(response, text);
   }

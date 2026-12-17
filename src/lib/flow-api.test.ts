@@ -97,4 +97,19 @@ describe('flowJson oversized results', () => {
       n_pruned: 3,
     });
   });
+
+  it('leaves a response unread when the caller only implemented json()', async () => {
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ specs: [{ spec_id: 't1' }] }),
+      text: async () => '',
+    })) as typeof fetch;
+
+    await expect(
+      flowJson<{ specs: { spec_id: string }[] }>('/datasets/ds/tables')
+    ).resolves.toEqual({
+      specs: [{ spec_id: 't1' }],
+    });
+  });
 });
