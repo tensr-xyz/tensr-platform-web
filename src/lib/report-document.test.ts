@@ -120,6 +120,8 @@ import {
   sortPages,
   tablePreviewFootnote,
   tablePreviewTitle,
+  type ReportObject,
+  type TextBinding,
 } from './report-document';
 import { fitText, frameToPt } from './text-fit';
 
@@ -3075,6 +3077,20 @@ describe('TEN-149 C3 canonical live binding (one tableSpecId)', () => {
     expect(healed.tableSpecId).toBe('spec-ft');
     expect(healed.sourceObjectId).toBe(ft.id);
     expect(healed.sourceObjectId).not.toBe(binding.sourceObjectId);
+  });
+
+  it('keeps a base line on its own table when another table uses the same saved table', () => {
+    const tables = [
+      { id: 't-a', kind: 'table', tableSpecId: 'spec-shared' },
+      { id: 't-b', kind: 'table', tableSpecId: 'spec-shared' },
+    ] as ReportObject[];
+    const binding = {
+      kind: 'sample_size',
+      tableSpecId: 'spec-shared',
+      sourceObjectId: 't-b',
+    } as TextBinding;
+    const healed = healLiveBindingLinks(binding, tables);
+    expect(healed.sourceObjectId).toBe('t-b');
   });
 
   it.each([

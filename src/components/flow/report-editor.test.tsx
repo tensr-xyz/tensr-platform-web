@@ -4124,3 +4124,49 @@ describe('Cmd/Ctrl-click follows in-report page links (TEN-143 C7)', () => {
     expect(screen.getByLabelText(targetTitle) || screen.getByText(targetTitle)).toBeTruthy();
   });
 });
+
+describe('ReportEditor open does not rewrite a large deck', () => {
+  it('mounts a multi-object deck without an update loop or a PUT', async () => {
+    const objects = Array.from({ length: 24 }, (_, index) => ({
+      id: `obj-${index}`,
+      kind: index % 3 === 0 ? 'table' : 'text',
+      frame: { x: 0.04, y: 0.04 + (index % 8) * 0.1, w: 0.4, h: 0.08 },
+      text: index % 3 === 0 ? undefined : `Finding ${index}`,
+      table_spec_id: index % 3 === 0 ? 'spec-live' : undefined,
+      binding:
+        index % 3 === 1
+          ? { kind: 'cell', table_spec_id: 'spec-live', row_id: 'aware', banner_id: 'total' }
+          : undefined,
+      text_style: { font_size_pt: 14, bold: false },
+      z_index: index + 1,
+    }));
+    mockedFlowJson.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (String(path).includes('/report/document') && (!init?.method || init.method === 'GET')) {
+        return {
+          ok: true,
+          has_document: true,
+          document: {
+            page_footer: { base_line: true, page_numbers: true },
+            pages: [
+              { id: 'page-a', title: 'One', layout_id: 'blank', objects },
+              { id: 'page-b', title: 'Two', layout_id: 'blank', objects: objects.slice(0, 8) },
+            ],
+          },
+        };
+      }
+      return defaultFlowJson(path, init);
+    });
+    renderEditor(<ReportEditor datasetId="ds-large" pins={[]} />);
+    expect(await screen.findByText('Finding 1')).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByLabelText('One')).toBeTruthy();
+    });
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 700));
+    });
+    const puts = mockedFlowJson.mock.calls.filter(
+      call => String(call[0]).includes('/report/document') && call[1]?.method === 'PUT'
+    );
+    expect(puts).toHaveLength(0);
+  });
+});

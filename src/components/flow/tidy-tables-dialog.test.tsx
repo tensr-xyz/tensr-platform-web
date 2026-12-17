@@ -145,6 +145,13 @@ describe('TidyTablesDialog', () => {
     expect(screen.getByText('Worth a look: significant differences at 95%')).toBeTruthy();
   });
 
+  it('shows the scan error and hides the zero counts when the first request fails', async () => {
+    mockedFlowJson.mockRejectedValueOnce(new Error('Could not scan tables'));
+    render(<TidyTablesDialog datasetId="ds" open onOpenChange={() => undefined} />);
+    await waitFor(() => expect(screen.getByText('Could not scan tables')).toBeTruthy());
+    expect(screen.queryByText('0')).toBeNull();
+  });
+
   it('shows no interesting tables section when none came back', async () => {
     mockedFlowJson.mockResolvedValueOnce(answer(3, null) as never);
     render(<TidyTablesDialog datasetId="ds" open onOpenChange={() => undefined} />);

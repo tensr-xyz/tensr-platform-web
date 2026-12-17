@@ -1473,7 +1473,15 @@ function lookupLiveSource(
 export function healLiveBindingLinks(binding: TextBinding, tables: ReportObject[]): TextBinding {
   const specId = canonicalLiveTableSpecId(binding);
   if (!specId) return binding;
-  const linked = tables.find(obj => obj.kind === 'table' && cleanLabel(obj.tableSpecId) === specId);
+  // Several tables on a page can share one saved-table id. Keep the object this
+  // binding already points at when that object still reads the same table.
+  const current = binding.sourceObjectId
+    ? tables.find(obj => obj.id === binding.sourceObjectId && obj.kind === 'table')
+    : undefined;
+  const linked =
+    current && cleanLabel(current.tableSpecId) === specId
+      ? current
+      : tables.find(obj => obj.kind === 'table' && cleanLabel(obj.tableSpecId) === specId);
   if (!linked) {
     if (!binding.sourceObjectId && !binding.runId && !binding.pinId) return binding;
     return {
@@ -4064,11 +4072,15 @@ export function ensureAutoBaseLines(document: ReportDocument | unknown): ReportD
     );
     for (const table of tables) {
       const current = next.pages.find(item => item.id === page.id) || page;
-      const covered = current.objects.some(
-        obj =>
-          obj.binding?.kind === 'sample_size' &&
-          (!obj.binding.sourceObjectId || obj.binding.sourceObjectId === table.id)
+      const tablesOnPage = current.objects.filter(
+        obj => obj.kind === 'table' && (obj.runId || obj.pinId || obj.tableSpecId)
       );
+      const covered = current.objects.some(obj => {
+        if (obj.binding?.kind !== 'sample_size') return false;
+        if (obj.binding.sourceObjectId === table.id) return true;
+        // An unlinked base covers the page only when there is one table it can belong to.
+        return !obj.binding.sourceObjectId && tablesOnPage.length === 1;
+      });
       if (covered) continue;
       const liveTable = current.objects.find(obj => obj.id === table.id) || table;
       const placed = placeBaseLineUnderTable(liveTable.frame);

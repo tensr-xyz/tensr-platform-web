@@ -2469,8 +2469,13 @@ export function ReportEditor({
     ]);
     const refreshed = refreshLiveText(document, sources, { sourcesComplete: settled });
     if (liveTextSignature(refreshed) !== liveTextSignature(document)) {
-      if (reportFilterParam) setDocument(ensurePages(normalizeReportDocument(refreshed)));
-      else commit(refreshed, { recordHistory: false });
+      // Opening a report refreshes live numbers on screen. It must not write the
+      // document back. A filter is also look-only. Save only after the author edits.
+      if (reportFilterParam || !dirtyRef.current) {
+        const next = ensurePages(normalizeReportDocument(refreshed));
+        documentRef.current = next;
+        setDocument(next);
+      } else commit(refreshed, { recordHistory: false });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the book versions, not their identity
   }, [liveBooksKey, document, phase, liveSpecIds, liveRunIds, reportFilterParam]);
@@ -2486,7 +2491,12 @@ export function ReportEditor({
         (item, index) => item.objects.length !== document.pages[index]?.objects.length
       )
     ) {
-      commit(ensured, { recordHistory: false });
+      // Show the lines. Opening the report must not PUT them back.
+      if (!dirtyRef.current) {
+        const next = ensurePages(ensured);
+        documentRef.current = next;
+        setDocument(next);
+      } else commit(ensured, { recordHistory: false });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the document only
   }, [document, phase, reportFilterParam]);
@@ -3744,7 +3754,12 @@ export function ReportEditor({
     if (!el || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(entries => {
       const rect = entries[0]?.contentRect;
-      if (rect) setStageSize({ width: rect.width, height: rect.height });
+      if (!rect) return;
+      setStageSize(current =>
+        current.width === rect.width && current.height === rect.height
+          ? current
+          : { width: rect.width, height: rect.height }
+      );
     });
     observer.observe(el);
     return () => observer.disconnect();
@@ -6536,7 +6551,20 @@ export function ReportEditor({
               <div className="report-editor-divider" />
               <h3>Saved tables</h3>
               <p className="flow-muted">Drag one onto the slide, or press Add.</p>
-              {sourceOptions.length ? (
+              {tableList.isPending || (tableList.isFetching && !tableList.data) ? (
+                <p className="flow-muted">Loading saved tables…</p>
+              ) : tableList.isError ? (
+                <p className="flow-muted">
+                  Could not load saved tables.{' '}
+                  <Button
+                    type="button"
+                    className="flow-btn"
+                    onClick={() => void tableList.refetch()}
+                  >
+                    Retry
+                  </Button>
+                </p>
+              ) : sourceOptions.length ? (
                 <>
                   <Input
                     value={tableQuery}

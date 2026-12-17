@@ -3053,7 +3053,26 @@ export function TablesBuilder({
     const savedStats = Array.isArray(spec?.statistics)
       ? spec.statistics.map(String).filter(kind => kind && kind !== 'column_mean')
       : [];
-    if (savedStats.length) setStatistics(savedStats);
+    const enteredKind = String(
+      (body as { value_kind?: string }).value_kind ||
+        (spec as { entered_grid?: { value_kind?: string } } | undefined)?.entered_grid
+          ?.value_kind ||
+        ''
+    );
+    const entered = Boolean(
+      (body as { entered?: boolean }).entered ||
+      (spec as { entered?: boolean; entered_grid?: unknown } | undefined)?.entered ||
+      (spec as { entered_grid?: unknown } | undefined)?.entered_grid
+    );
+    // A finished percent table stores percents. An older save that only listed counts
+    // would paint every cell as a dash, so reopen from the figure the grid actually holds.
+    const enteredStats =
+      entered &&
+      enteredKind === 'percent' &&
+      (!savedStats.length || savedStats.every(kind => kind === 'count'))
+        ? ['column_proportion']
+        : savedStats;
+    if (enteredStats.length) setStatistics(enteredStats);
     setMeanOn(Array.isArray(spec?.statistics) && spec.statistics.includes('column_mean'));
     const savedSummaries = (
       (spec as { summary_columns?: string[] } | undefined)?.summary_columns || []
@@ -3375,10 +3394,19 @@ export function TablesBuilder({
       lastOptions.current = optionsKey;
       return;
     }
+    const enteredOpen = Boolean(
+      book &&
+      typeof book === 'object' &&
+      ((book as { entered?: unknown }).entered ||
+        (book.spec &&
+          typeof book.spec === 'object' &&
+          ((book.spec as { entered?: unknown }).entered ||
+            (book.spec as { entered_grid?: unknown }).entered_grid)))
+    );
     const plan = tablesOptionsRebuildPlan({
       optionsKey,
       lastOptionsKey: lastOptions.current,
-      loadingSaved: loadingSaved.current,
+      loadingSaved: loadingSaved.current || enteredOpen,
       hasStub: Boolean(stub),
       hasBook: Boolean(book),
     });
@@ -3932,6 +3960,11 @@ export function TablesBuilder({
         ) : (
           <p className="flow-muted">{firstRun ? 'None yet' : 'No banner books yet'}</p>
         )}
+        {books.length && (note || error) ? (
+          <p className={error ? 'flow-error' : 'flow-muted'} role="status">
+            {error || note}
+          </p>
+        ) : null}
         {projectId ? <InterviewCodeVariablesPanel projectId={projectId} /> : null}
       </aside>
       {view === 'chart' &&
