@@ -247,6 +247,15 @@ export function openEndColumns(columns: FlowColumn[]): string[] {
     .map(column => column.name);
 }
 
+/** Qual chat chips belong on a project with interviews, or a file with open-end text. */
+export function qualChatInScope(
+  interviewCount: number | null | undefined,
+  columns: FlowColumn[]
+): boolean {
+  if (Number(interviewCount) > 0) return true;
+  return openEndColumns(columns).length > 0;
+}
+
 /** System columns stay out of every picker: row ids, coding scratch, and stored theme codes. */
 export function isInternalColumn(name: unknown): boolean {
   if (typeof name !== 'string') return true;

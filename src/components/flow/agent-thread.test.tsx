@@ -40,6 +40,87 @@ function renderThread(ui: ReactElement) {
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
+describe('qual chat on the shared thread', () => {
+  const closedColumns = [
+    { name: 'region', type: 'string', measure: 'nominal', n_unique: 4, n_rows: 80 },
+    { name: 'brand_used', type: 'string', measure: 'nominal', n_unique: 6, n_rows: 80 },
+  ];
+
+  function mockScope(interviews: unknown[], columns: unknown[]) {
+    (flowJson as jest.Mock).mockImplementation((path: string) => {
+      const url = String(path);
+      if (url.includes('/interviews') && !url.includes('chat-scope')) {
+        return Promise.resolve({ interviews });
+      }
+      if (url.includes('/metadata')) return Promise.resolve({ columns });
+      return Promise.resolve({ sessions: [] });
+    });
+  }
+
+  afterEach(() => {
+    (flowJson as jest.Mock).mockImplementation(() => Promise.resolve({ sessions: [] }));
+  });
+
+  it('hides qual scope and prompts on a quant-only project', async () => {
+    mockScope([], closedColumns);
+    renderThread(
+      <AgentThread
+        projectId="project"
+        datasetId="file"
+        columnNames={['region', 'brand_used']}
+        columnLabels={[
+          { name: 'region', label: 'Region' },
+          { name: 'brand_used', label: 'Brand used' },
+        ]}
+        placeholder="Ask…"
+        projectHref="/flow/p/project"
+      />
+    );
+    await waitFor(() =>
+      expect(
+        (flowJson as jest.Mock).mock.calls.some(call => String(call[0]).includes('/metadata'))
+      ).toBe(true)
+    );
+    expect(screen.queryByTestId('chat-scope-picker')).toBeNull();
+    expect(screen.queryByTestId('qual-suggested-prompts')).toBeNull();
+    expect(screen.queryByText('What themes come up around switching?')).toBeNull();
+  });
+
+  it('shows qual scope and prompts when the file has an open end', async () => {
+    mockScope(
+      [],
+      [...closedColumns, { name: 'why_score', type: 'string', n_unique: 40, n_rows: 80 }]
+    );
+    renderThread(
+      <AgentThread
+        projectId="project"
+        datasetId="file"
+        columnNames={['why_score']}
+        columnLabels={[{ name: 'why_score', label: 'Why that score?' }]}
+        placeholder="Ask…"
+        projectHref="/flow/p/project"
+      />
+    );
+    expect(await screen.findByTestId('qual-suggested-prompts')).toBeTruthy();
+    expect(screen.getByTestId('chat-scope-picker')).toBeTruthy();
+  });
+
+  it('shows qual scope when the project has interviews', async () => {
+    mockScope([{ id: 'iv-1' }], closedColumns);
+    renderThread(
+      <AgentThread
+        projectId="project"
+        datasetId="file"
+        columnNames={['region']}
+        columnLabels={[{ name: 'region', label: 'Region' }]}
+        placeholder="Ask…"
+        projectHref="/flow/p/project"
+      />
+    );
+    expect(await screen.findByTestId('chat-scope-picker')).toBeTruthy();
+  });
+});
+
 describe('shared agent thread', () => {
   it('restores a readable step and hides a tool name', () => {
     expect(stepLines([{ name: 'data_edit', message: '' }])).toEqual(['Edited the data']);

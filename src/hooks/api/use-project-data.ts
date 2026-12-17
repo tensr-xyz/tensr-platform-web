@@ -28,8 +28,13 @@ export type DatasetColumnsPayload = {
   columns?: {
     name?: string;
     label?: string | null;
+    type?: string;
     value_labels?: Record<string, string> | null;
     measure?: string;
+    n_unique?: number | null;
+    n_rows?: number | null;
+    multi_response?: boolean;
+    role?: string | null;
   }[];
 };
 
