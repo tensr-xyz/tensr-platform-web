@@ -112,6 +112,7 @@ import {
 } from '@/components/flow/chat-output';
 import { BuildingTableCard } from '@/components/organisms/agent-panel/agent-chat-chrome';
 import { ThreadResult, useEnrichedToolResults } from '@/components/flow/use-enriched-results';
+import { ChatTurnExtras, SharedChatEvidence } from '@/components/flow/chat-turn-extras';
 import {
   answerResultTables,
   resultFootnote,
@@ -2226,6 +2227,7 @@ export function AgentThreadColumn({
                 results={item.toolResults}
                 answer={item.answer}
                 columns={thread.columnLabels}
+                projectId={thread.projectId}
               />
               {pastChanges.length && thread.projectId ? (
                 <ChatTurnChangesPanel
@@ -2445,6 +2447,14 @@ export function AgentThreadColumn({
             )
           ) : null
         ) : null}
+        {(thread.answer ||
+          thread.resultView.qualMixed ||
+          thread.resultView.qualGroupComparison ||
+          thread.resultView.qualVerify) &&
+        (!thread.plan || thread.approving) ? (
+          <ChatTurnExtras results={thread.toolResults} projectId={thread.projectId} />
+        ) : null}
+        <SharedChatEvidence projectId={thread.projectId} />
         {thread.clarificationOptions.length &&
         thread.status !== 'Thinking…' &&
         // TEN-205 C3: Can ask never sees Plan/Agent mode-switch chips (incl. Plan/Agent).
