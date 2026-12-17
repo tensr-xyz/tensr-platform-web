@@ -254,7 +254,7 @@ export function TidyTablesDialog({
           </label>
 
           <div className="tidy-dialog-reasons" aria-busy={busy}>
-            {rows.map(row => (
+            {(error && !scan ? [] : rows).map(row => (
               <div
                 key={row.reason}
                 className="tidy-dialog-reason"

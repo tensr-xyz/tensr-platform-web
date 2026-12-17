@@ -187,12 +187,54 @@ describe('TEN-299 ensureAutoBaseLines with two full-height tables', () => {
       expect(base.frame.y).toBeLessThan(0.95);
     }
 
+    // A second pass must not add another line under either table.
+    const again = ensureAutoBaseLines(doc);
+    expect(again.pages[0]!.objects.filter(obj => obj.binding?.kind === 'sample_size')).toHaveLength(
+      2
+    );
+
     // Fitting text must not crush the tables into the 0.88 / 0.12 strip.
     const fitted = fitDocumentTextFrames(doc);
     for (const table of fitted.pages[0]!.objects.filter(obj => obj.kind === 'table')) {
       expect(table.frame.y + table.frame.h).toBeGreaterThan(0.35);
       expect(table.frame.h).toBeGreaterThan(0.15);
     }
+  });
+});
+
+describe('auto base lines stay on the table they were placed under', () => {
+  it('does not grow a second line when two tables share one saved table', () => {
+    let doc = normalizeReportDocument({
+      pages: [
+        {
+          id: 'p1',
+          title: 'Shared table',
+          objects: [
+            {
+              id: 't-a',
+              kind: 'table',
+              table_spec_id: 'spec-shared',
+              frame: { x: 0.04, y: 0.08, w: 0.44, h: 0.36 },
+            },
+            {
+              id: 't-b',
+              kind: 'table',
+              table_spec_id: 'spec-shared',
+              frame: { x: 0.52, y: 0.08, w: 0.44, h: 0.36 },
+            },
+          ],
+        },
+      ],
+      page_footer: { base_line: true, page_numbers: false },
+    });
+    doc = ensureAutoBaseLines(doc);
+    const bases = doc.pages[0]!.objects.filter(obj => obj.binding?.kind === 'sample_size');
+    expect(bases).toHaveLength(2);
+    expect(new Set(bases.map(obj => obj.binding?.sourceObjectId))).toEqual(new Set(['t-a', 't-b']));
+    const again = ensureAutoBaseLines(doc);
+    expect(again.pages[0]!.objects.filter(obj => obj.binding?.kind === 'sample_size')).toHaveLength(
+      2
+    );
   });
 });
 

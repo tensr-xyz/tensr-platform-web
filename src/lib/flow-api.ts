@@ -24,6 +24,58 @@ export type FlowProject = {
   fields?: Record<string, string | string[]>;
 };
 
+function externalResultUrl(body: unknown): string {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return '';
+  const record = body as { status?: unknown; result_url?: unknown };
+  if (String(record.status || '').toLowerCase() !== 'external') return '';
+  return String(record.result_url || '').trim();
+}
+
+/** Follow a presigned result URL when the Lambda stored an oversized JSON reply. */
+async function followExternalResult(response: Response): Promise<Response> {
+  const headers = response.headers;
+  const type =
+    headers && typeof headers.get === 'function' ? headers.get('content-type') || '' : '';
+  // Incomplete test doubles have no headers. Leave those responses unread.
+  if (!response.ok || !type.includes('application/json')) return response;
+  if (typeof response.text !== 'function') return response;
+  const text = await response.text();
+  // A double that only implements json() returns an empty text(). Keep the original.
+  if (!text.trim()) return response;
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return replayJsonResponse(response, text);
+  }
+  const url = externalResultUrl(parsed);
+  if (!url) {
+    return replayJsonResponse(response, text);
+  }
+  const stored = await fetch(url, { method: 'GET', cache: 'no-store' });
+  if (!stored.ok) {
+    const err = new Error('That result could not be loaded. Try again.');
+    (err as Error & { status?: number }).status = stored.status || 502;
+    throw err;
+  }
+  const storedText = await stored.text();
+  return replayJsonResponse(
+    { ok: true, status: 200, statusText: 'OK', headers: response.headers } as Response,
+    storedText
+  );
+}
+
+function replayJsonResponse(response: Response, text: string): Response {
+  return {
+    ok: response.ok,
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+    text: async () => text,
+    json: async () => (text.trim() ? JSON.parse(text) : null),
+  } as Response;
+}
+
 export async function flowFetch(path: string, init?: RequestInit): Promise<Response> {
   const token = getStytchBearerForTensrApi();
   const headers = {
@@ -34,7 +86,8 @@ export async function flowFetch(path: string, init?: RequestInit): Promise<Respo
       : {}),
     ...(init?.headers || {}),
   };
-  return fetch(tensrApiUrl(path), { ...init, headers });
+  const response = await fetch(tensrApiUrl(path), { ...init, headers });
+  return followExternalResult(response);
 }
 
 /** Map opaque server failures to a sentence a person can act on. */

@@ -1,4 +1,9 @@
-import { plainServerFailure, readableApiError, saveFailureMessage } from './flow-api';
+jest.mock('@/utils/auth', () => ({
+  getStytchBearerForTensrApi: () => 'jwt-test',
+  getTensrApiHeaders: () => ({}),
+}));
+
+import { flowJson, plainServerFailure, readableApiError, saveFailureMessage } from './flow-api';
 
 describe('readableApiError', () => {
   it('turns a 500 Internal server error into a plain sentence', () => {
@@ -52,5 +57,59 @@ describe('saveFailureMessage', () => {
     ['Dataset not accessible in active organization', 403],
   ])('keeps a specific message: %s', (message, status) => {
     expect(saveFailureMessage(failed(message, status), fallback)).toBe(message);
+  });
+});
+
+describe('flowJson oversized results', () => {
+  const originalFetch = global.fetch;
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  it('follows a presigned result URL instead of treating the envelope as the result', async () => {
+    const jsonResponse = (body: unknown) =>
+      ({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: {
+          get: (name: string) =>
+            name.toLowerCase() === 'content-type' ? 'application/json' : null,
+        },
+        text: async () => JSON.stringify(body),
+        json: async () => body,
+      }) as unknown as Response;
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('stored-result')) {
+        return jsonResponse({ ok: true, n_pruned: 3 });
+      }
+      return jsonResponse({
+        ok: true,
+        status: 'external',
+        result_url: 'https://example.test/stored-result',
+      });
+    }) as typeof fetch;
+
+    await expect(flowJson<{ n_pruned: number }>('/datasets/ds/tables/prune')).resolves.toEqual({
+      ok: true,
+      n_pruned: 3,
+    });
+  });
+
+  it('leaves a response unread when the caller only implemented json()', async () => {
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ specs: [{ spec_id: 't1' }] }),
+      text: async () => '',
+    })) as typeof fetch;
+
+    await expect(
+      flowJson<{ specs: { spec_id: string }[] }>('/datasets/ds/tables')
+    ).resolves.toEqual({
+      specs: [{ spec_id: 't1' }],
+    });
   });
 });
