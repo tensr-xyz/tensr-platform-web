@@ -46,6 +46,9 @@ export type QualGroupComparisonPayload = {
   charts?: QualGroupCharts;
   quotes?: ProvenanceQuote[];
   evidence_quality?: ChatEvidenceQualityPayload | null;
+  segment_scope?: string[];
+  section_scope?: string[];
+  concept_scope?: string[];
 };
 
 type Props = {
@@ -166,6 +169,15 @@ export function QualGroupComparison({ payload, projectId }: Props) {
         <ChatEvidenceQuality
           projectId={projectId}
           quality={payload.evidence_quality}
+          scope={{
+            segments: [
+              ...(payload.segment_scope || []),
+              ...(payload.section_scope || []),
+              ...(payload.left_group ? [payload.left_group] : []),
+              ...(payload.right_group ? [payload.right_group] : []),
+            ],
+            concepts: payload.concept_scope || [],
+          }}
           quoteIds={(payload.quotes || [])
             .map((q, i) => String(q.passage_id || q.interview_id || `q${i}`))
             .filter(Boolean)}

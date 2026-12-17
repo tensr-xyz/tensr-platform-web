@@ -18,6 +18,7 @@ export type ChatEvidencePanelPayload = {
   title?: string;
   people?: ChatEvidencePerson[];
   answer_markdown?: string;
+  quotes?: unknown[];
 };
 
 export function ChatEvidencePanel({

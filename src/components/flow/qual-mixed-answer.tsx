@@ -27,6 +27,9 @@ export type QualMixedAnswerPayload = {
   quotes?: ProvenanceQuote[];
   interview_count?: number;
   evidence_quality?: ChatEvidenceQualityPayload | null;
+  segment_scope?: string[];
+  section_scope?: string[];
+  concept_scope?: string[];
 };
 
 type QualMixedAnswerProps = {
@@ -83,6 +86,10 @@ export function QualMixedAnswer({ payload, projectId }: QualMixedAnswerProps) {
         <ChatEvidenceQuality
           projectId={projectId}
           quality={payload.evidence_quality}
+          scope={{
+            segments: [...(payload.segment_scope || []), ...(payload.section_scope || [])],
+            concepts: payload.concept_scope || [],
+          }}
           quoteIds={quotes
             .map((q, i) => String(q.passage_id || q.interview_id || `q${i}`))
             .filter(Boolean)}
