@@ -43,6 +43,7 @@ The base branch is `development` (the Vercel preview branch). `main` is producti
 
 - Never run `git stash pop` or `git stash apply` on a stash you did not create.
 - Never touch another worktree, another agent's branch, or someone else's dev server. Check a port with `lsof -nP -iTCP:<port> -sTCP:LISTEN` and use a free one (`pnpm dev -- --port <port>`).
+- localhost:3000 always talks to the deployed dev API (`NEXT_PUBLIC_TENSR_API_URL=https://5qv9lg3s55.execute-api.us-east-1.amazonaws.com`). Never point it at a local API (uvicorn :8000) or change its API URL; a local API has no Stytch keys and sign-in breaks. Running the whole stack locally is paused until Ollie says otherwise.
 - `playwright.config.ts` serves on 3000 and `playwright.auth.config.ts` on 3001, and both reuse a server that is already listening. If another agent holds the port, do not stop it and do not test against it; leave Playwright to CI or point a throwaway config at a free port.
 - Never dispatch `deploy-prod` in `tensr-api`.
 
