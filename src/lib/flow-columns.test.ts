@@ -35,9 +35,11 @@ describe('code frame open ends', () => {
         { name: 'Q7', type: 'numeric' },
         { name: 'agree_value', type: 'string', measure: 'ordinal' },
         { name: 'comments_codes', type: 'string' },
-        { name: 'region', type: 'string', measure: 'nominal' },
+        { name: 'region', type: 'string', measure: 'nominal', n_unique: 4, n_rows: 80 },
+        { name: 'brand_used', type: 'string', measure: 'nominal', n_unique: 6, n_rows: 80 },
+        { name: 'why_score', type: 'string', n_unique: 40, n_rows: 80 },
       ])
-    ).toEqual(['comments', 'region']);
+    ).toEqual(['comments', 'why_score']);
   });
 
   it('drops labelled categoricals and multi-response copies (not open ends)', () => {

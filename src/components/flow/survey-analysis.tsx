@@ -7,7 +7,6 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { Skeleton } from '@/components/atoms/skeleton';
-import { analysisReportHref, clientDeckReportHref } from '@/components/flow/chat-output';
 import { flowJson } from '@/lib/flow-api';
 import { getDatasetIdFromTab } from '@/lib/workspace-dataset';
 import { useTabsStore } from '@/stores/tabs-store';
@@ -260,12 +259,12 @@ function StepList({ run, projectHref }: { run: SurveyPassRun; projectHref?: stri
     <div className="survey-steps">
       <StepRows rows={rows} waiting="Ready to start" />
       {projectHref && landing ? (
-        <Link className="flow-btn primary" href={clientDeckReportHref(projectHref)}>
+        <Link className="flow-btn primary" href={`${projectHref}/report?pane=overview`}>
           Open the Report
         </Link>
       ) : null}
       {projectHref && bannerRun?.run_id ? (
-        <Link className="flow-btn" href={analysisReportHref(projectHref, bannerRun.run_id)}>
+        <Link className="flow-btn" href={`${projectHref}/report?pane=overview`}>
           Open in Report
         </Link>
       ) : null}
