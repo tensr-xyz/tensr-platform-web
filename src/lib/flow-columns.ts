@@ -184,11 +184,9 @@ export function isCodedOpenEndColumn(
 ): boolean {
   const name = String(column.name || '').trim();
   if (!name) return false;
+  // Slim preview drops coding flags; stored name suffixes still mark a themes column.
+  // Labels are not the gate: a raw open end may be labelled "Codes for parking".
   if (isCodedColumnName(name) || isMainThemeColumnName(name)) return true;
-  const label = String(column.label || '');
-  if (label.startsWith('Codes for')) return true;
-  // Slim preview drops coding flags; role suffixes on the label still mark a themes column.
-  if (THEME_LABEL_SUFFIX_RE.test(label)) return true;
   const source = String(column.source_text_column || '').trim();
   if (source && source !== name) return true;
   if (column.coded_multi || column.multi_response) return true;
