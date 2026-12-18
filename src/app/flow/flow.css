@@ -19255,6 +19255,7 @@ button.audience-op {
   aspect-ratio: 16 / 9;
   background: var(--color-canvas);
   box-shadow: 0 1px 3px #1b1c1a1f;
+  overflow: hidden;
   flex-shrink: 0;
   font-family: Inter, system-ui, sans-serif;
   color: var(--color-ink);

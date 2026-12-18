@@ -280,13 +280,24 @@ function clamp01(value: unknown, fallback: number): number {
   return number;
 }
 
+function fitSpanOnPage(start: number, size: number): { start: number; size: number } {
+  const minSize = 0.02;
+  let origin = start;
+  let span = Math.max(minSize, size);
+  if (origin + span > 1) span = Math.max(minSize, 1 - origin);
+  if (origin + span > 1) origin = Math.max(0, 1 - span);
+  return { start: origin, size: Math.min(span, 1 - origin) };
+}
+
 export function normalizeFrame(raw: unknown): ReportFrame {
   const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const horizontal = fitSpanOnPage(clamp01(source.x, 0.06), clamp01(source.w ?? source.width, 0.4));
+  const vertical = fitSpanOnPage(clamp01(source.y, 0.1), clamp01(source.h ?? source.height, 0.3));
   return {
-    x: clamp01(source.x, 0.06),
-    y: clamp01(source.y, 0.1),
-    w: clamp01(source.w ?? source.width, 0.4),
-    h: clamp01(source.h ?? source.height, 0.3),
+    x: horizontal.start,
+    y: vertical.start,
+    w: horizontal.size,
+    h: vertical.size,
   };
 }
 
@@ -305,12 +316,12 @@ export function snapFrameToGrid(
     typeof options?.step === 'number' && Number.isFinite(options.step) && options.step > 0
       ? options.step
       : DEFAULT_GRID_STEP;
-  return {
+  return normalizeFrame({
     x: clamp01(snapValue(box.x, grid), box.x),
     y: clamp01(snapValue(box.y, grid), box.y),
     w: Math.max(grid, clamp01(snapValue(box.w, grid), box.w)),
     h: Math.max(grid, clamp01(snapValue(box.h, grid), box.h)),
-  };
+  });
 }
 
 export function normalizeShapeType(raw: unknown): ReportShapeType | null {
