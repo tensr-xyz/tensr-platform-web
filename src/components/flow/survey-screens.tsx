@@ -2869,7 +2869,8 @@ export function TablesBuilder({
         } else {
           const status = (openError as (Error & { status?: number }) | null)?.status;
           const message = openError instanceof Error ? openError.message : '';
-          if (status === 400 || /columns not in dataset/i.test(message)) {
+          // Missing columns are mapped to status 400 by tableOpenErrorFromFailedRun.
+          if (status === 400) {
             openSpecIdRef.current = firstId;
             setError(message || 'Could not open that table');
           } else {
