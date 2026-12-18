@@ -78,6 +78,7 @@ import {
   refreshLiveText,
   setObjectBinding,
   moveObject,
+  normalizeFrame,
   normalizeReportDocument,
   listPageLinks,
   objectAsStyleTemplate,
@@ -396,6 +397,10 @@ describe('report document page model', () => {
       w: 0.35,
       h: 0.2,
     });
+    const subtitle = normalizeFrame({ x: 0.72, y: 0.5, w: 0.84, h: 0.12 });
+    expect(subtitle.x + subtitle.w).toBeLessThanOrEqual(1);
+    expect(subtitle.y + subtitle.h).toBeLessThanOrEqual(1);
+    expect(subtitle.w).toBeGreaterThan(0.2);
 
     const doc = documentFromPins(pins.slice(0, 1));
     const pageId = doc.pages[0]!.id;
