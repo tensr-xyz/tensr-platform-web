@@ -47,6 +47,7 @@ import {
 } from '@/hooks/api/use-project-data';
 import { invalidateDatasetColumnReads, invalidateDatasetTables } from '@/lib/project-query-cache';
 import { isUsableTableBook, resolveTablePayload } from '@/lib/tables-async';
+import { storedRunProgress } from '@/lib/analysis-runs';
 import {
   bannerBookRailLabel,
   tableLabelForBannerBook,
@@ -2709,6 +2710,7 @@ export function TablesBuilder({
   const [railReady, setRailReady] = useState(false);
   const [unmatchedQuestions, setUnmatchedQuestions] = useState<string[]>([]);
   const [opening, setOpening] = useState(false);
+  const [openProgress, setOpenProgress] = useState('');
   const [view, setView] = useState<'table' | 'chart'>('table');
   /** Pin the open table's series while Chart is showing so chat cannot swap the stub (TEN-170 C2). */
   const [chartFreeze, setChartFreeze] = useState<{
@@ -2732,6 +2734,8 @@ export function TablesBuilder({
   const railUserPicked = useRef(false);
   /** True while an open is in flight — keeps openSpecIdRef across stub clears (TEN-253 C11). */
   const openingRef = useRef(false);
+  /** Spec id of the default first-table open started from the file list. */
+  const defaultOpenId = useRef('');
   const lastOptions = useRef('');
   const lastShape = useRef('');
   const fileIdsRef = useRef<string[]>([]);
@@ -2745,6 +2749,8 @@ export function TablesBuilder({
     }
     setRailReady(false);
     railUserPicked.current = false;
+    defaultOpenId.current = '';
+    setOpenProgress('');
     setUnmatchedQuestions([]);
     let live = true;
     // Questions a carry-over could not find in this version (a new wave, applied labels, a re-rake).
@@ -2802,6 +2808,66 @@ export function TablesBuilder({
       if (!early.some(item => item.spec_id || item.id)) return;
       setSpecs(early);
       setRailReady(true);
+      // Open the file's first saved table as soon as this list arrives. Waiting
+      // for the slower project merge left "Opening table" up before the GET
+      // even started (TEN-253 C11).
+      if (pendingOpen || railUserPicked.current || defaultOpenId.current) return;
+      const firstEarly = early.find(
+        item => !item.stale && (!item.dataset_id || item.dataset_id === datasetId)
+      );
+      const earlyId = String(firstEarly?.spec_id || firstEarly?.id || '');
+      if (!earlyId) return;
+      defaultOpenId.current = earlyId;
+      tableRequest.current = nextGeneration(tableRequest.current);
+      const token = nextGeneration(openGeneration.current);
+      openGeneration.current = token;
+      openingRef.current = true;
+      setOpening(true);
+      setOpenProgress('Opening table');
+      const openDataset = String(firstEarly?.dataset_id || datasetId);
+      void (async () => {
+        let opened: Record<string, unknown> | null = null;
+        let openError: unknown = null;
+        try {
+          opened = await fetchTableBook(queryClient, openDataset, earlyId, {
+            onPending: run => {
+              if (!live || !generationIsCurrent(token, openGeneration.current)) return;
+              setOpenProgress(storedRunProgress(run) || 'Building table');
+            },
+          });
+        } catch (err) {
+          openError = err;
+        }
+        if (!live) return;
+        if (!generationIsCurrent(token, openGeneration.current)) return;
+        if (railUserPicked.current) {
+          if (generationIsCurrent(token, openGeneration.current)) {
+            openingRef.current = false;
+            setOpening(false);
+            setOpenProgress('');
+          }
+          return;
+        }
+        if (opened && isUsableTableBook(opened)) {
+          remember(opened);
+        } else {
+          const status = (openError as (Error & { status?: number }) | null)?.status;
+          const message = openError instanceof Error ? openError.message : '';
+          if (status === 400) {
+            openSpecIdRef.current = earlyId;
+            setError(message || 'Could not open that table');
+          } else {
+            openSpecIdRef.current = earlyId;
+            setOpenProgress('Building table');
+            await rebuildSavedTable(earlyId);
+          }
+        }
+        if (generationIsCurrent(token, openGeneration.current)) {
+          openingRef.current = false;
+          setOpening(false);
+          setOpenProgress('');
+        }
+      })();
     });
     void Promise.all([
       firstPage,
@@ -2833,6 +2899,15 @@ export function TablesBuilder({
       setRailReady(true);
       // User already clicked a row while the project list was still loading — keep that open.
       if (railUserPicked.current && !pendingOpen) return;
+      // File-list open already started this table. Do not GET it again.
+      if (
+        !pendingOpen &&
+        firstId &&
+        defaultOpenId.current === firstId &&
+        (openingRef.current || openSpecIdRef.current === firstId || Boolean(bookRef.current))
+      ) {
+        return;
+      }
       if (firstHere?.stale && !pendingOpen && !firstId) {
         setError(firstHere.detail || 'Rebuild this table on the current file.');
       } else if (firstId) {
@@ -2844,6 +2919,8 @@ export function TablesBuilder({
         if (pendingOpen) openSpecIdRef.current = firstId;
         openingRef.current = true;
         setOpening(true);
+        setOpenProgress('Opening table');
+        defaultOpenId.current = firstId;
         // Open the table on the file it was saved against. A project-list row for
         // another dataset must not GET this file and leave a stale 202 (TEN-253 C11).
         const openRow = saved.find(item => (item.spec_id || item.id) === firstId);
@@ -2851,7 +2928,12 @@ export function TablesBuilder({
         let opened: Record<string, unknown> | null = null;
         let openError: unknown = null;
         try {
-          opened = await fetchTableBook(queryClient, openDataset, firstId);
+          opened = await fetchTableBook(queryClient, openDataset, firstId, {
+            onPending: run => {
+              if (!live || !generationIsCurrent(token, openGeneration.current)) return;
+              setOpenProgress(storedRunProgress(run) || 'Building table');
+            },
+          });
         } catch (err) {
           openError = err;
         }
@@ -2861,6 +2943,7 @@ export function TablesBuilder({
           if (generationIsCurrent(token, openGeneration.current)) {
             openingRef.current = false;
             setOpening(false);
+            setOpenProgress('');
           }
           return;
         }
@@ -2877,12 +2960,14 @@ export function TablesBuilder({
             // A cold 202, a thin book, or a failed worker must not drop the
             // builder back to an empty "Save a table" (QA 17 Dec).
             openSpecIdRef.current = firstId;
+            setOpenProgress('Building table');
             await rebuildSavedTable(firstId);
           }
         }
         if (generationIsCurrent(token, openGeneration.current)) {
           openingRef.current = false;
           setOpening(false);
+          setOpenProgress('');
         }
       }
     });
@@ -3768,16 +3853,23 @@ export function TablesBuilder({
     setBook(null);
     setDirty(false);
     setOpening(true);
+    setOpenProgress('Opening table');
     setError('');
     const finishOpen = () => {
       if (!generationIsCurrent(token, openGeneration.current)) return;
       openingRef.current = false;
       setOpening(false);
+      setOpenProgress('');
     };
     const rebuildOpen = () => {
       void rebuildSavedTable(id).finally(finishOpen);
     };
-    void fetchTableBook(queryClient, datasetId, id)
+    void fetchTableBook(queryClient, datasetId, id, {
+      onPending: run => {
+        if (!generationIsCurrent(token, openGeneration.current)) return;
+        setOpenProgress(storedRunProgress(run) || 'Building table');
+      },
+    })
       .then(body => {
         if (!generationIsCurrent(token, openGeneration.current)) return;
         // Never adopt a pending/empty shell — that painted "no banner columns yet" (TEN-253 C11).
@@ -4726,7 +4818,7 @@ export function TablesBuilder({
                     </div>
                     {!railReady || opening ? (
                       <div aria-busy="true" data-testid="tables-opening">
-                        <Loader centered size="sm" message="Opening table" />
+                        <Loader centered size="sm" message={openProgress || 'Opening table'} />
                       </div>
                     ) : book ? (
                       <>

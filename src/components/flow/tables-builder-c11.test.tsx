@@ -941,4 +941,98 @@ describe('TablesBuilder C11 rail open and banner rebuild', () => {
     expect(screen.queryByText(/^Save a table$/)).toBeNull();
     expect(screen.queryByText('This table has no banner columns yet.')).toBeNull();
   });
+
+  it('opens the first saved table from the file list before the project merge finishes', async () => {
+    const t6 = book('spec-t6', 'spend', ['age', 'gender', 'region'], 'Monthly spend', 6);
+    let releaseProject: (value: unknown) => void = () => undefined;
+    fetchDatasetTableList.mockResolvedValue({
+      specs: [
+        {
+          spec_id: 'spec-t6',
+          label: 'Monthly spend',
+          dataset_id: 'ds-coffee',
+          table_number: 6,
+        },
+      ],
+      saved_work_unmatched: [],
+    });
+    loadProjectTables.mockImplementation(
+      () =>
+        new Promise(resolve => {
+          releaseProject = resolve;
+        })
+    );
+    fetchTableBook.mockResolvedValue(t6);
+    flowJson.mockResolvedValue({});
+
+    renderBuilder();
+    await waitFor(() => expect(screen.getByText(/T6 ·/)).toBeTruthy());
+    expect(fetchTableBook.mock.calls.some(([, , id]) => id === 'spec-t6')).toBe(true);
+    expect(screen.queryByText(/^Save a table$/)).toBeNull();
+
+    await act(async () => {
+      releaseProject([
+        {
+          id: 'spec-t6',
+          label: 'Monthly spend',
+          datasetId: 'ds-coffee',
+          filename: 'coffee.sav',
+          number: 6,
+        },
+      ]);
+    });
+    await waitFor(() => expect(screen.getByText(/T6 ·/)).toBeTruthy());
+    expect(fetchTableBook.mock.calls.filter(([, , id]) => id === 'spec-t6')).toHaveLength(1);
+  });
+
+  it('shows the worker progress line while the first table is still building', async () => {
+    const t6 = book('spec-t6', 'spend', ['age'], 'Monthly spend', 6);
+    let releaseBook: (value: unknown) => void = () => undefined;
+    fetchDatasetTableList.mockResolvedValue({
+      specs: [
+        {
+          spec_id: 'spec-t6',
+          label: 'Monthly spend',
+          dataset_id: 'ds-coffee',
+          table_number: 6,
+        },
+      ],
+      saved_work_unmatched: [],
+    });
+    loadProjectTables.mockResolvedValue([
+      {
+        id: 'spec-t6',
+        label: 'Monthly spend',
+        datasetId: 'ds-coffee',
+        filename: 'coffee.sav',
+        number: 6,
+      },
+    ]);
+    fetchTableBook.mockImplementation(
+      (
+        _qc: unknown,
+        _ds: string,
+        _id: string,
+        options?: { onPending?: (run: { result?: unknown }) => void }
+      ) => {
+        options?.onPending?.({
+          result: { tables_done: 3, tables_total: 8, progress_message: '3 of 8 tables' },
+        });
+        return new Promise(resolve => {
+          releaseBook = resolve;
+        });
+      }
+    );
+    flowJson.mockResolvedValue({});
+
+    renderBuilder();
+    await waitFor(() => expect(screen.getByText('3 of 8 tables')).toBeTruthy());
+    expect(screen.getByTestId('tables-opening')).toBeTruthy();
+
+    await act(async () => {
+      releaseBook(t6);
+    });
+    await waitFor(() => expect(screen.getByText(/T6 ·/)).toBeTruthy());
+    expect(screen.queryByTestId('tables-opening')).toBeNull();
+  });
 });

@@ -79,6 +79,34 @@ describe('fetchTableBook pending open (TEN-253 C11)', () => {
     expect((book.spec as { stubs?: { column?: string }[] }).stubs?.[0]?.column).toBe('spend');
   });
 
+  it('reports the pending run so Tables can show build progress', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({ status: 'pending', run_id: 'run-progress', dataset_id: 'd' }, 202)
+    );
+    mockWait.mockImplementation(
+      async (_id: string, opts?: { onPending?: (run: unknown) => void }) => {
+        opts?.onPending?.({
+          status: 'pending',
+          result: { tables_done: 2, tables_total: 5, progress_message: '2 of 5 tables' },
+        });
+        return { id: 'run-progress', status: 'complete', result: RICH };
+      }
+    );
+    const seen: string[] = [];
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const book = await fetchTableBook(client, 'd', 'spec-wide', {
+      onPending: run => {
+        const result =
+          run?.result && typeof run.result === 'object'
+            ? (run.result as { progress_message?: string })
+            : {};
+        if (result.progress_message) seen.push(result.progress_message);
+      },
+    });
+    expect(seen).toContain('2 of 5 tables');
+    expect(book.banner_columns).toHaveLength(3);
+  });
+
   it('re-GETs when the completed run result is an empty shell, then returns the cached book', async () => {
     mockFetch
       .mockResolvedValueOnce(jsonResponse({ status: 'pending', run_id: 'run-thin' }, 202))

@@ -152,7 +152,11 @@ export function tableOpenErrorFromFailedRun(
  */
 export async function resolveTablePayload(
   body: Record<string, unknown>,
-  opts?: { signal?: AbortSignal; httpStatus?: number }
+  opts?: {
+    signal?: AbortSignal;
+    httpStatus?: number;
+    onPending?: (run: { status?: string; result?: unknown } | null) => void;
+  }
 ): Promise<Record<string, unknown>> {
   if (isExternalTablePayload(body)) {
     return fetchExternalTableBook(body, opts);
@@ -162,7 +166,11 @@ export async function resolveTablePayload(
     // Finished inline / cached book — caller (fetchTableBook) rejects empty shells.
     return body;
   }
-  const run = await waitForAnalysisRun(String(pending.run_id), { signal: opts?.signal });
+  opts?.onPending?.({ status: 'pending', result: pending });
+  const run = await waitForAnalysisRun(String(pending.run_id), {
+    signal: opts?.signal,
+    onPending: opts?.onPending,
+  });
   const status = String(run?.status || '').toLowerCase();
   if (status === 'failed') {
     throw tableOpenErrorFromFailedRun(run);
