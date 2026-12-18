@@ -605,6 +605,8 @@ export function useAgentThread({
   datasetIdRef.current = datasetId;
   const sourceScopeRef = useRef(sourceScope);
   sourceScopeRef.current = sourceScope;
+  const chatScopeRef = useRef(chatScope);
+  chatScopeRef.current = chatScope;
   statusRef.current = status;
   modeRef.current = mode;
   onSessionRef.current = onSession;
@@ -1068,6 +1070,7 @@ export function useAgentThread({
           // A style asked for here, else the one chosen for the project. None when nobody chose.
           outputStyle: styleQualified?.style ?? chosenOutputStyle(projectId || null),
           sourceScope: sourceScopeRef.current,
+          chatScope: chatScopeRef.current,
           ...turnModelPick(),
           ...turnOpenOutput(),
           sessionId: sessionRef.current,
@@ -1293,21 +1296,7 @@ export function useAgentThread({
     };
   }, [pendingAsk, projectId, sendText]);
 
-  const withChatScope = (text: string) => {
-    const bits = [
-      ...(chatScope.segments || [])
-        .filter(Boolean)
-        .filter(seg => !new RegExp(`@${seg}\\b`, 'i').test(text))
-        .map(seg => `@${seg}`),
-      ...(chatScope.concepts || [])
-        .filter(Boolean)
-        .filter(concept => !new RegExp(`#${concept}\\b`, 'i').test(text))
-        .map(concept => `#${concept}`),
-    ];
-    if (!bits.length) return text;
-    return text.trim() ? `${text.trim()} ${bits.join(' ')}` : bits.join(' ');
-  };
-  const send = (text?: string) => void sendText(withChatScope(text ?? question));
+  const send = (text?: string) => void sendText(text ?? question);
   /** Ask with a saved recipe: its instructions apply to this one turn. */
   const sendWithRecipe = (text: string, recipeId: string) => {
     recipeRef.current = recipeId;
@@ -1365,6 +1354,7 @@ export function useAgentThread({
       sessionId: plan.session_id || sessionRef.current,
       approvedToolCalls: calls,
       sourceScope: sourceScopeRef.current,
+      chatScope: chatScopeRef.current,
       ...turnModelPick(),
       approvedBatch:
         batch && typeof batch.mac === 'string' ? { batch: batch.batch, mac: batch.mac } : null,
