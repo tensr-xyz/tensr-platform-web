@@ -64,6 +64,27 @@ describe('code frame open ends', () => {
     ).toEqual(['comments', 'why_score']);
   });
 
+  it('keeps a slim-schema open end whose type is categorical and storage is string', () => {
+    expect(
+      openEndColumns([
+        {
+          name: 'why',
+          type: 'categorical',
+          measure: 'nominal',
+          storage_type: 'string',
+          open_end: true,
+        },
+        {
+          name: 'region',
+          type: 'categorical',
+          measure: 'nominal',
+          storage_type: 'numeric',
+          open_end: false,
+        },
+      ])
+    ).toEqual(['why']);
+  });
+
   it('keeps the raw question after coding stamps its own codeframe', () => {
     expect(
       openEndColumns([

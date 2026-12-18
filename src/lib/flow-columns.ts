@@ -29,6 +29,9 @@ export type FlowColumn = {
   codeframe?: { source_text_column?: string | null; codes?: unknown } | null;
   sentiment_frame?: { source_text_column?: string | null } | null;
   classifier_frame?: { source_text_column?: string | null } | null;
+  storage_type?: string | null;
+  /** Server gate: type, provenance and value shape. Prefer this over schema type. */
+  open_end?: boolean | null;
 };
 
 /** Distinct values at or below this count stay stub/banner categories when unlabelled. */
@@ -270,14 +273,20 @@ export function isOpenEndColumn(column: FlowColumn): boolean {
     isCodedOpenEndColumn(column)
   )
     return false;
+  if (typeof column.open_end === 'boolean') return column.open_end;
   const type = String(column.type || '').toLowerCase();
+  const storage = String(column.storage_type || '').toLowerCase();
+  // Slim schema types every nominal column as categorical, including open ends
+  // stored as strings. Closed choices are stored as numbers or carry labels.
+  const categoricalText =
+    type === 'categorical' && (storage === 'string' || storage === 'text' || storage === '');
   if (
     type === 'numeric' ||
     type === 'number' ||
     type === 'float' ||
     type === 'double' ||
     type === 'id' ||
-    type === 'categorical' ||
+    (type === 'categorical' && !categoricalText) ||
     type === 'likert'
   ) {
     return false;
@@ -292,7 +301,9 @@ export function isOpenEndColumn(column: FlowColumn): boolean {
   if (isTableTextCategorical(column)) return false;
   const nUnique = Number(column.n_unique);
   if (Number.isFinite(nUnique) && nUnique > 0 && nUnique <= 12) return false;
-  return type === 'string' || type === 'text' || type === '' || measure === 'nominal';
+  return (
+    type === 'string' || type === 'text' || type === '' || categoricalText || measure === 'nominal'
+  );
 }
 
 export function openEndColumns(columns: FlowColumn[]): string[] {

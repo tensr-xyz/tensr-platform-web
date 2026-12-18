@@ -40,7 +40,8 @@ export function sheetColumnHint(
   const measure = String(meta?.measure || '').toLowerCase();
   const labelled = Object.keys(meta?.value_labels || {}).length >= 2;
   // A choice question stores numbers but reads as words: it is never "123".
-  if (measure === 'nominal' || (measure === 'ordinal' && labelled)) return 'abc';
+  // Slim schema drops value labels, so ordinal still reads as a choice.
+  if (measure === 'nominal' || measure === 'ordinal') return 'abc';
   if (
     ['numeric', 'number', 'float', 'integer', 'double', 'int'].includes(type) ||
     measure === 'scale'

@@ -16,7 +16,14 @@ describe('openTextOptionsForScoring', () => {
         { name: 'weight', label: 'Design weight', numeric: true },
       ],
       schema: [
-        { name: 'sat_reason', label: 'Why that score?', type: 'string', measure: 'nominal' },
+        {
+          name: 'sat_reason',
+          label: 'Why that score?',
+          type: 'categorical',
+          measure: 'nominal',
+          storage_type: 'string',
+          open_end: true,
+        },
         {
           name: 'region',
           label: 'Region',

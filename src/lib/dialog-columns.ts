@@ -19,6 +19,8 @@ export type SchemaColumn = {
   classifier_frame?: { source_text_column?: string | null } | null;
   n_unique?: number | null;
   n_rows?: number | null;
+  storage_type?: string | null;
+  open_end?: boolean | null;
 };
 
 export type DialogColumnKind = 'any' | 'volume';

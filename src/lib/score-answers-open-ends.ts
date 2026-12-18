@@ -36,6 +36,8 @@ function asFlowColumn(column: ScoringColumn): FlowColumn {
     codeframe: column.codeframe || undefined,
     sentiment_frame: column.sentiment_frame || undefined,
     classifier_frame: column.classifier_frame || undefined,
+    storage_type: column.storage_type || undefined,
+    open_end: column.open_end ?? undefined,
   };
 }
 
