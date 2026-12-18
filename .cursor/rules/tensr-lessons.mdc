@@ -1,0 +1,40 @@
+---
+description: Owner rules and QA lessons for every change. Each lesson is a class of bug QA already caught on dev. Always applies.
+alwaysApply: true
+---
+
+# Tensr owner rules and QA lessons
+
+These come from the owner and from QA on dev (localhost:3000 against the deployed dev API). Where they are stricter than `AGENTS.md`, these win. Read them before you start a ticket.
+
+## Owner rules
+
+- **Fix the root cause.** Find out why something is slow, wrong or broken, and fix that. Never count these as a fix: raising a timeout, adding retries, catching and ignoring an error, hiding a step that failed, or making only the reported example pass. In the PR and in the Linear comment, state the root cause in one line and name a held-out example you checked that the QA report did not use.
+- **Fixes are general.** Never tune the product's agent toward the asks used in testing. Never re-read the user's message with phrase lists, regex or keyword matching to route, repair or decide an outcome. The model fills typed tool args; the compiler validates them against the data and returns an error the model fixes (v2 design). A QA fail on one wording means the contract or schema description is wrong.
+- **No real model calls locally.** Tests stub every model client. Do not run `eval:gate`, live e2e, Playwright against Stytch, or post-deploy smoke steps. Unit tests only.
+- **Never move a ticket to Done.** When the work is in, move it to In Review with one comment per acceptance criterion saying what changed. Only QA moves tickets to Done.
+- **Never cut scope.** If a criterion turns out hard, say so on the ticket and keep the rest going.
+- **localhost:3000 only, against the deployed dev API.** Never point the UI at a local API or another port.
+
+## Lessons (from QA fails)
+
+- **29 s limit.** Any request through API Gateway must answer in under 29 s. Long work (table checks, classify, new versions, coding open ends, deck builds) runs as a job: return a job id at once, the UI polls, the job reports progress and its real error. Never rely on "it saves in the background after the 500".
+- **Long jobs are resumable.** A multi-step job saves progress per step. One failed step is reported and the steps that did finish still reach the Report.
+- **Text tools take raw open ends.** Coding, sentiment, classifiers and text tools pick only raw text columns, using the column type and provenance from dataset metadata, never derived or coded outputs (theme columns, `_coding`, `_sentiment`). Pickers list only items that fit the action.
+- **Dialogs use the dataset in use.** Every dialog reads the project's in-use dataset the same way Tables does. Never show "Open a dataset first" when Responses has a file open.
+- **Lead and table agree.** The lead's numbers (p, t, %, n, NPS) come from the same result object the table shows, with the same test variant. Every lead states the headline figure in words. Leads and titles are rendered from result fields by one builder per analysis type; never regex-edit or regex-read chat text.
+- **Engine and R agree.** A result's R check uses the same base, weight and unit (counts vs percents) as the engine. A held-back R mismatch is a bug in one of them; find which.
+- **Every condition reaches the filter.** Asks with 2-3 conditions must keep all of them in the base.
+- **Never fall back silently.** If the engine drops a weight, a condition, rows or a test, the result's adjustments field says so and the lead and footer show it.
+- **No test-file words in product code.** Brand names, place names and question wording come from the file's labels, never from code. Tests check typed input or recorded tool calls, never a specific user wording.
+- **Assistant Lambdas stay light.** Code reachable from the assistant Lambdas never imports numpy, scipy or pandas at module level. Run `tests/test_table_carry_without_numpy.py` on any API change.
+- **New routes are reachable on dev.** Any `/projects/{id}/...` route in a datasets-Lambda router needs a matching API Gateway route.
+- **Caches key on the code that made them.** A cache of model or engine output keys on the prompt, tool schema and engine version, not only the input.
+- **Saving a version keeps metadata.** Value labels and variable labels of untouched columns survive a new version.
+- **React state never loops.** No setState in an effect whose dependencies that setState changes. A screen that throws "Maximum update depth exceeded" is a fail.
+- **UI uses shared components.** Never raw button, input, select, textarea or checkbox; run `pnpm exec jest native-controls`. Every loading state uses the app Loader. Every icon-only control has a tooltip.
+- **Lists and pickers behave.** Clicking an item opens that item (also while the list is loading). Selects work with a real mouse click and show the new label. Lists keep their order when something is ticked.
+- **Actions use the open object.** Chart, Export and Save on an open table or result use that object's data. A chart plots the statistic the table shows, in its unit.
+- **Exports are clean.** Exporting one result gives just that result. Unzip the file in the test and assert its text.
+- **Names are used as typed.** A name clash shows a message next to the field; never a silent default name, never an overwrite.
+- **File inputs.** Copy `event.target.files` into an array before clearing the input.
