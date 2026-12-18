@@ -15,7 +15,7 @@ The base branch is `development` (the Vercel preview branch). `main` is producti
    pnpm install --frozen-lockfile
    ```
 
-2. Keep PRs small, one task each.
+2. Bundle related tickets into one PR per round (see .cursor/rules/tensr-lessons.mdc).
 3. Before opening the PR, rebase on the latest base and run the tests relevant to your change (commands in `.cursor/commands/tensr-prepush.md`). Paste their output in the PR or your reply. CI is the final gate: `typecheck` (tsc), `menu-catalog` (Jest), and `e2e` (mocked Playwright) are required on `development`, and the PR must be up to date with it.
 
    ```bash

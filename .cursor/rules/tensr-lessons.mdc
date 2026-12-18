@@ -14,6 +14,7 @@ These come from the owner and from QA on dev (localhost:3000 against the deploye
 - **No real model calls locally.** Tests stub every model client. Do not run `eval:gate`, live e2e, Playwright against Stytch, or post-deploy smoke steps. Unit tests only.
 - **Never move a ticket to Done.** When the work is in, move it to In Review with one comment per acceptance criterion saying what changed. Only QA moves tickets to Done.
 - **Never cut scope.** If a criterion turns out hard, say so on the ticket and keep the rest going.
+- **Bundle PRs.** Group related tickets into one PR per repo per round (e.g. one api PR and one web PR), not one PR per ticket. Each PR costs a test run and a deploy, and deploys queue one at a time. Run only `test:fast` before a push; the deploy runs the full suite. Never run `ci:local` on a cloud worker.
 - **localhost:3000 only, against the deployed dev API.** Never point the UI at a local API or another port.
 
 ## Lessons (from QA fails)
