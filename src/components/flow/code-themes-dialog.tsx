@@ -49,7 +49,11 @@ export function CodeThemesDialog({
 
   useEffect(() => {
     if (!open) return;
-    setTextColumn(initialColumn || textColumns[0]?.name || '');
+    // Only pick a column that is in the open-end list (never a closed stub name).
+    const names = new Set(textColumns.map(column => column.name));
+    const preferred = String(initialColumn || '').trim();
+    const next = (preferred && names.has(preferred) ? preferred : '') || textColumns[0]?.name || '';
+    setTextColumn(next);
     setSplitSentiment(true);
     setError('');
     setBusy(false);

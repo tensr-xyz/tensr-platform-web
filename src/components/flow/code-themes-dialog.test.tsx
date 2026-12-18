@@ -97,4 +97,23 @@ describe('CodeThemesDialog', () => {
     const propose = JSON.parse(String(flowJson.mock.calls[0][1].body));
     expect(propose.split_sentiment).toBe(false);
   });
+
+  it('ignores a closed stub name and pre-selects the first open end (TEN-148)', async () => {
+    flowJson.mockResolvedValueOnce({ codes: [] });
+    render(
+      <CodeThemesDialog
+        open
+        onOpenChange={() => undefined}
+        datasetId="ds"
+        textColumns={[{ name: 'sat_reason', label: 'Why that score?' }]}
+        initialColumn="brand_used"
+      />
+    );
+    const select = screen.getByRole('combobox', { name: 'Open-end column' });
+    expect(select).toHaveTextContent('Why that score?');
+    fireEvent.click(screen.getByRole('button', { name: 'Code themes' }));
+    await waitFor(() => expect(flowJson).toHaveBeenCalled());
+    const propose = JSON.parse(String(flowJson.mock.calls[0][1].body));
+    expect(propose.text_column).toBe('sat_reason');
+  });
 });
