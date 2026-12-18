@@ -419,7 +419,10 @@ export function fetchTableBook(
   client: QueryClient,
   datasetId: string,
   specId: string,
-  options: { timeoutMs?: number } = {}
+  options: {
+    timeoutMs?: number;
+    onPending?: (run: { status?: string; result?: unknown } | null) => void;
+  } = {}
 ): Promise<Record<string, unknown>> {
   const key = projectQueryKeys.tableBook(datasetId, specId);
   // Drop a prior failed open so a second click retries the network (TEN-253 C11).
@@ -463,9 +466,15 @@ export function fetchTableBook(
         }
         const pending = asPendingTablePayload(body, response.status);
         if (pending) {
-          return resolveTablePayload(pending, { httpStatus: response.status });
+          return resolveTablePayload(pending, {
+            httpStatus: response.status,
+            onPending: options.onPending,
+          });
         }
-        return resolveTablePayload(body, { httpStatus: response.status });
+        return resolveTablePayload(body, {
+          httpStatus: response.status,
+          onPending: options.onPending,
+        });
       };
 
       // Worker may finish into the table-book cache while the analysis-run result stays thin
