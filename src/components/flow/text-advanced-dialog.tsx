@@ -58,7 +58,7 @@ export function TextAdvancedDialog({
     }
   }, [open, initialKind, initialColumn, textColumns]);
 
-  const blocker = textAdvancedBlocker({ kind, textColumn: column });
+  const blocker = textAdvancedBlocker({ kind, textColumn: column, outcomeColumn: outcome });
   const outcomes = outcomeColumns || weightColumns;
 
   async function run() {
