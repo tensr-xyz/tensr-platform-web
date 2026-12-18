@@ -1122,15 +1122,19 @@ export function ThemesPanel({
   };
   const runSeq = useRef(0);
   const run = () => {
-    if (!datasetId || !stub) return;
+    if (!datasetId || !stub || !columnsReady) return;
+    // Wait until metadata lists the stub — after Code themes, the new column
+    // arrives one fetch later; running early paints "0 themes" / empty banners.
+    if (!columns.some(column => column.name === stub)) return;
     const seq = (runSeq.current += 1);
     setError('');
     setRunning(true);
     setBook(null);
+    const meta = columns.find(column => column.name === stub);
     void flowJson<Record<string, unknown>>(`/datasets/${datasetId}/tables`, {
       method: 'POST',
       body: JSON.stringify({
-        stubs: [codedStub(stub, stubColumn)],
+        stubs: [codedStub(stub, meta)],
         banner: banner ? [{ column: banner }] : [],
         statistics: ['column_proportion'],
         significance_display: 'column_letters',
@@ -1158,11 +1162,12 @@ export function ThemesPanel({
       });
   };
   useEffect(() => {
-    if (!stub || !datasetId) return;
+    if (!stub || !datasetId || !columnsReady) return;
+    if (!columns.some(column => column.name === stub)) return;
     run();
-    // run reads stub, banner and weight; it reruns when any of them changes.
+    // run reads stub, banner, weight and column meta; rerun when any changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stub, banner, weight, datasetId]);
+  }, [stub, banner, weight, datasetId, columnsReady, columns]);
 
   return (
     <div className="themes">
@@ -1280,7 +1285,13 @@ export function ThemesPanel({
           name,
           label: columns.find(column => column.name === name)?.label || name,
         }))}
-        initialColumn={String(stubColumn?.source_text_column || '').trim() || openEnds[0] || ''}
+        initialColumn={(() => {
+          // Never pre-select a closed stub (QA: brand_used). Only raw open ends.
+          const fromStub = String(stubColumn?.source_text_column || '').trim();
+          if (fromStub && openEnds.includes(fromStub)) return fromStub;
+          if (stub && openEnds.includes(stub)) return stub;
+          return openEnds[0] || '';
+        })()}
         onApplied={(nextId, codeColumn) => {
           onUseNewer?.(nextId);
           if (codeColumn) setStub(codeColumn);
