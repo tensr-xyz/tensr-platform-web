@@ -140,6 +140,44 @@ export function availableSegmentLabels(
   return Object.keys(segmentValues || {});
 }
 
+const DERIVED_SEGMENT =
+  /\((?:centred|z-score|rank|0[–-]1)(?: within respondent)?\)|^(?:Log of |Square root of )|share of the respondent/i;
+
+/** Helper columns Tensr made (centred, z-score, rank, 0–1, log) stay behind More. */
+export function isDerivedSegmentLabel(label: string): boolean {
+  return DERIVED_SEGMENT.test(String(label || '').trim());
+}
+
+/** Show a segment chip value at 2 decimal places when it is a raw float. */
+export function formatSegmentChip(chip: string): string {
+  const text = String(chip || '');
+  const split = text.lastIndexOf(': ');
+  if (split < 0) return text;
+  const label = text.slice(0, split);
+  const value = text.slice(split + 2).trim();
+  if (!/^-?\d+\.\d+$/.test(value)) return text;
+  const number = Number(value);
+  if (!Number.isFinite(number)) return text;
+  return `${label}: ${number.toFixed(2)}`;
+}
+
+export function splitSegmentChips(chips: string[] | undefined): {
+  shown: string[];
+  derived: string[];
+} {
+  const shown: string[] = [];
+  const derived: string[] = [];
+  for (const chip of chips || []) {
+    const formatted = formatSegmentChip(chip);
+    const label = formatted.includes(': ')
+      ? formatted.slice(0, formatted.lastIndexOf(': '))
+      : formatted;
+    if (isDerivedSegmentLabel(label)) derived.push(formatted);
+    else shown.push(formatted);
+  }
+  return { shown, derived };
+}
+
 export type InterviewsSection = 'concepts' | 'grids' | 'content-report';
 
 export function ParticipantsSegmentsScreen({
@@ -455,7 +493,9 @@ export function ParticipantsSegmentsScreen({
   const unconfirmedCount =
     page?.unconfirmed_count ??
     rows.filter(row => participantStatusLabel(row) === 'Unconfirmed').length;
-  const segmentLabels = availableSegmentLabels(page?.segment_values);
+  const segmentLabels = availableSegmentLabels(page?.segment_values).filter(
+    label => !isDerivedSegmentLabel(label)
+  );
   const valueChoices = segmentFilterChoices(page?.segment_values, segmentLabel);
 
   return (
@@ -646,11 +686,28 @@ export function ParticipantsSegmentsScreen({
                     </span>
                   ) : null}
                   {(row.segment_chips || []).length
-                    ? row.segment_chips!.map(chip => (
-                        <span key={chip} className="participants-seg-chip">
-                          {chip}
-                        </span>
-                      ))
+                    ? (() => {
+                        const chips = splitSegmentChips(row.segment_chips);
+                        return (
+                          <>
+                            {chips.shown.map(chip => (
+                              <span key={chip} className="participants-seg-chip">
+                                {chip}
+                              </span>
+                            ))}
+                            {chips.derived.length ? (
+                              <details className="participants-seg-more">
+                                <summary>More</summary>
+                                {chips.derived.map(chip => (
+                                  <span key={chip} className="participants-seg-chip">
+                                    {chip}
+                                  </span>
+                                ))}
+                              </details>
+                            ) : null}
+                          </>
+                        );
+                      })()
                     : row.segments_label || 'Add segments'}
                 </div>
                 <div

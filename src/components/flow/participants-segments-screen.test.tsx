@@ -4,6 +4,9 @@
  */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
+  formatSegmentChip,
+  isDerivedSegmentLabel,
+  splitSegmentChips,
   FIX_NAMES_PLACEHOLDER,
   ParticipantsSegmentsScreen,
   availableSegmentLabels,
@@ -124,6 +127,24 @@ describe('ParticipantsSegmentsScreen helpers', () => {
       { value: 'Low', label: 'Low' },
     ]);
   });
+
+  it('rounds raw floats and keeps derived helper chips behind More', () => {
+    expect(formatSegmentChip('Trust: 0.6666666666666665')).toBe('Trust: 0.67');
+    expect(formatSegmentChip('Value: -0.3333333333333335')).toBe('Value: -0.33');
+    expect(isDerivedSegmentLabel('Trust (centred within respondent)')).toBe(true);
+    expect(isDerivedSegmentLabel('Value (0–1)')).toBe(true);
+    expect(isDerivedSegmentLabel('Age')).toBe(false);
+    expect(
+      splitSegmentChips([
+        'Age: 18–34',
+        'Trust (centred within respondent): 0.6666666666666665',
+        'Value (0–1): 0.5',
+      ])
+    ).toEqual({
+      shown: ['Age: 18–34'],
+      derived: ['Trust (centred within respondent): 0.67', 'Value (0–1): 0.50'],
+    });
+  });
 });
 
 describe('ParticipantsSegmentsScreen', () => {
@@ -153,6 +174,30 @@ describe('ParticipantsSegmentsScreen', () => {
     expect(screen.getByTestId('participants-concepts-nav')).not.toBeDisabled();
     expect(screen.getByTestId('participants-grids-nav')).not.toBeDisabled();
     expect(screen.getByTestId('participants-content-report-nav')).not.toBeDisabled();
+  });
+
+  it('shows survey chips and hides derived helper chips until More', async () => {
+    flowJson.mockResolvedValue({
+      ...page,
+      participants: [
+        {
+          person_id: 'p1',
+          name: 'Priya',
+          role: 'participant',
+          role_label: 'Participant',
+          confirmed: true,
+          confirmation_status: 'Confirmed',
+          segment_chips: ['Age: 18–34', 'Trust (centred within respondent): 0.6666666666666665'],
+        },
+      ],
+    });
+    render(<ParticipantsSegmentsScreen projectId="proj-1" interviewCount={1} />);
+    expect(await screen.findByText('Age: 18–34')).toBeInTheDocument();
+    const more = screen.getByText('More').closest('details');
+    expect(more).not.toHaveAttribute('open');
+    fireEvent.click(screen.getByText('More'));
+    expect(more).toHaveAttribute('open');
+    expect(screen.getByText('Trust (centred within respondent): 0.67')).toBeInTheDocument();
   });
 
   it('loads the participants grid with Unknown and Unconfirmed states', async () => {
