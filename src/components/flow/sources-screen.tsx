@@ -100,7 +100,11 @@ import {
   versionWhen as sharedVersionWhen,
 } from '@/components/flow/version-title';
 import { useProjectContextDocs } from '@/hooks/api/use-project-data';
-import { projectQueryKeys } from '@/lib/project-query-cache';
+import {
+  invalidateDatasetTables,
+  invalidateReportDocument,
+  projectQueryKeys,
+} from '@/lib/project-query-cache';
 import { useQueryClient } from '@tanstack/react-query';
 import { isWorkingVersion, mergeLineage } from '@/components/flow/merge-lineage';
 import { efficiencyPercent } from '@/lib/flow-survey';
@@ -1072,9 +1076,16 @@ export function SourcesScreen({
             projectId={projectId}
             session={waveSession}
             onClose={() => setWaveSession(null)}
-            onBuilt={() => {
+            onBuilt={info => {
               // Keep the dialog open so step 3 "Review what moved" can show.
+              // Drop cached report/page tables on the old and new tip (TEN-150 C1/C7).
               setWaveOffer(null);
+              const tips = [info.parentId, info.childId].filter(Boolean);
+              for (const tipId of tips) {
+                void invalidateDatasetTables(queryClient, tipId, { projectId });
+                void invalidateReportDocument(queryClient, tipId);
+              }
+              void queryClient.invalidateQueries({ queryKey: projectQueryKeys.root });
               onChanged();
             }}
           />

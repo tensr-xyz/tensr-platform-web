@@ -40,3 +40,9 @@
   font-size: 12px;
   line-height: 16px;
 }
+
+/* TEN-150 C7: Outdated chip on a Report slide table/chart. */
+.report-editor-outdated {
+  margin: 0 0 8px;
+  pointer-events: auto;
+}

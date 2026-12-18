@@ -105,6 +105,20 @@ describe('SourcesWaveUpdateDialog build path (TEN-150 C1 / TEN-296 C3)', () => {
     expect(source).toContain('rememberedDatasetId');
     expect(source).toContain('resumeJobId');
     expect(source).toContain('reviewMoved');
+    expect(source).toContain('parentId: session.parentId');
+    expect(source).toContain('childId:');
     expect(source).not.toMatch(/flowJson<\s*\{\s*movers\?[\s\S]*?\/export\/deck\/refresh/);
+  });
+});
+
+describe('Sources wave cache invalidate (TEN-150 C1)', () => {
+  it('invalidates report and page tables for parent and child after adopt', () => {
+    const source = jest
+      .requireActual('fs')
+      .readFileSync(require('path').join(__dirname, 'sources-screen.tsx'), 'utf8') as string;
+    expect(source).toContain('invalidateDatasetTables');
+    expect(source).toContain('invalidateReportDocument');
+    expect(source).toContain('info.parentId');
+    expect(source).toContain('info.childId');
   });
 });

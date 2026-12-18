@@ -102,6 +102,12 @@ type Session = {
   outputCount: number;
 };
 
+/** What Sources needs after adopt so Report/Tables drop cached wave-1 books. */
+export type SourcesWaveBuiltInfo = {
+  parentId: string;
+  childId: string;
+};
+
 /** Sources → Update with a new wave (Paper TEN-150). */
 export function SourcesWaveUpdateDialog({
   projectId,
@@ -112,7 +118,7 @@ export function SourcesWaveUpdateDialog({
   projectId: string;
   session: Session;
   onClose: () => void;
-  onBuilt: () => void;
+  onBuilt: (info: SourcesWaveBuiltInfo) => void;
 }) {
   const [previous] = useState(session.previous);
   const [next, setNext] = useState(session.next);
@@ -234,7 +240,11 @@ export function SourcesWaveUpdateDialog({
               ? (refreshed.movers as WaveMover[])
               : movers;
             setMovers(nextMovers);
-            onBuilt();
+            // Keep the dialog open for step 3; tell Sources which tips to invalidate.
+            onBuilt({
+              parentId: session.parentId,
+              childId: childId || waveId || session.parentId,
+            });
             return { movers: nextMovers, reviewMoved: true };
           } catch (err) {
             const failed = err as Error & { jobId?: string };

@@ -7802,6 +7802,16 @@ function ReportScreen({
           focusRunId={openRunId}
           projectHighlight={projectHighlight || undefined}
           fileListReady={reportLoadKey !== null}
+          staleSpecIds={staleTables.map(table => table.id)}
+          onUpdateOutdated={() => {
+            setWaveNext([]);
+            setWaveFileName('');
+            setWaveDatasetId('');
+            setWaveMovers([]);
+            setWaveDifference(null);
+            setWaveChoosing(false);
+            setWaveOpen(true);
+          }}
         />
       </section>
     );
