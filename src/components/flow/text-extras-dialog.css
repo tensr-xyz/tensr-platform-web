@@ -31,7 +31,7 @@
 .text-extras-note,
 .text-extras-result {
   margin: 0;
-  color: var(--muted, #6a6b66);
+  color: var(--ink, #1b1c1a);
   font-size: 14px;
   line-height: 1.45;
 }
@@ -52,7 +52,7 @@
   flex-direction: column;
   gap: 6px;
   font-size: 13px;
-  color: var(--muted, #6a6b66);
+  color: var(--ink, #1b1c1a);
 }
 
 .text-extras-tiles {

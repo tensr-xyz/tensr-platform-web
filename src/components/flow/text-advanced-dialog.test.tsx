@@ -1,3 +1,5 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { TextAdvancedDialog } from './text-advanced-dialog';
 
@@ -36,6 +38,30 @@ jest.mock('@/components/ui/select', () => ({
 describe('TextAdvancedDialog', () => {
   beforeEach(() => {
     flowJson.mockReset();
+  });
+
+  it('draws Advanced text field labels in ink, not faded grey', () => {
+    const css = readFileSync(join(__dirname, 'text-extras-dialog.css'), 'utf8');
+    const field = css.match(/\.text-extras-field\s*\{[^}]+\}/);
+    const copy = css.match(
+      /\.text-extras-copy,\s*\n\.text-extras-note,\s*\n\.text-extras-result\s*\{[^}]+\}/
+    );
+    expect(field?.[0]).toMatch(/color:\s*var\(--ink/);
+    expect(field?.[0]).not.toMatch(/#6a6b66/);
+    expect(copy?.[0]).toMatch(/color:\s*var\(--ink/);
+    render(
+      <TextAdvancedDialog
+        datasetId="ds1"
+        open
+        onOpenChange={() => undefined}
+        textColumns={[{ value: 'open', label: 'Open comment' }]}
+        weightColumns={[]}
+        outcomeColumns={[{ value: 'sat', label: 'Satisfaction' }]}
+        initialColumn="open"
+      />
+    );
+    expect(screen.getByText('What to run')).toBeInTheDocument();
+    expect(screen.getByText('Answers')).toBeInTheDocument();
   });
 
   it.each([
