@@ -1,4 +1,8 @@
-import { openTextOptionsForScoring, scoringEmptyColumnLabel } from '@/lib/score-answers-open-ends';
+import {
+  emptyOpenTextPickerLabel,
+  openTextOptionsForScoring,
+  scoringEmptyColumnLabel,
+} from '@/lib/score-answers-open-ends';
 
 describe('openTextOptionsForScoring', () => {
   it.each([
@@ -106,6 +110,37 @@ describe('openTextOptionsForScoring', () => {
       wantLabels: ['What would help?'],
     },
     {
+      name: 'held-out notes with provenance stay out; raw notes stay in',
+      options: [
+        { name: 'notes', label: 'Anything else?', numeric: false },
+        { name: 'visit_theme', label: 'Visit theme', numeric: false },
+      ],
+      schema: [
+        { name: 'notes', label: 'Anything else?', type: 'text' },
+        {
+          name: 'visit_theme',
+          label: 'Visit theme',
+          type: 'string',
+          source_text_column: 'notes',
+          first_theme_of: 'notes_codes',
+        },
+      ],
+      want: ['notes'],
+    },
+    {
+      name: 'raw question keeps its own codeframe',
+      options: [{ name: 'why', label: 'Why that score?', numeric: false }],
+      schema: [
+        {
+          name: 'why',
+          label: 'Why that score?',
+          type: 'text',
+          codeframe: { source_text_column: 'why' },
+        },
+      ],
+      want: ['why'],
+    },
+    {
       name: 'no open ends → empty, never Region/Gender',
       options: [
         { name: 'region', label: 'Region', numeric: false },
@@ -146,6 +181,18 @@ describe('openTextOptionsForScoring', () => {
       expect(row.label).toBeTruthy();
       expect(row.label.includes('_') && row.label === row.value).toBe(false);
     }
+  });
+
+  it('never says open a dataset when a file is in use', () => {
+    expect(
+      emptyOpenTextPickerLabel({
+        datasetId: '11111111-1111-4111-8111-111111111111',
+        hasOpenEnds: false,
+      })
+    ).toBe('This file has no open-ended answers');
+    expect(emptyOpenTextPickerLabel({ datasetId: null, hasOpenEnds: false })).toBe(
+      'Open a dataset first'
+    );
   });
 });
 
