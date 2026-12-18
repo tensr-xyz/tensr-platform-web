@@ -175,9 +175,16 @@ export function isCodedOpenEndColumn(
   // Slim preview drops coding flags; role suffixes on the label still mark a themes column.
   if (THEME_LABEL_SUFFIX_RE.test(label)) return true;
   if (String(column.source_text_column || '').trim()) return true;
-  if (column.coded_multi || column.multi_response) return true;
+  // coded_multi marks a themes column. multi_response alone is a closed set
+  // (rebase-to-NET copies, brand grids), not a coded open end.
+  if (column.coded_multi) return true;
   const frame = column.codeframe;
-  if (frame && typeof frame === 'object') return true;
+  if (frame && typeof frame === 'object') {
+    const frameSource = String(frame.source_text_column || '').trim();
+    // Coding may store the frame on the source verbatim column. That column
+    // is still the open end, not a theme.
+    if (!frameSource || frameSource !== name) return true;
+  }
   return false;
 }
 
@@ -845,11 +852,13 @@ export function themeColumns(
         own === `${source} themes (all mentioned)` ||
         own === `${source} themes (main theme)`;
       const sourceLabel = String(sourceColumn?.label || '').trim();
-      const label = !ownIsStoredName
-        ? own
-        : sourceLabel && sourceLabel !== source
-          ? sourceLabel
-          : source;
+      const stem =
+        sourceLabel && sourceLabel !== source ? sourceLabel : !ownIsStoredName ? own : source;
+      // Two coded columns for one question must not share one raw name.
+      const label =
+        sourceLabel && sourceLabel !== source
+          ? outlineCodedThemeLabel({ ...column, label: stem })
+          : stem;
       return { value: column.name, label };
     });
 }
