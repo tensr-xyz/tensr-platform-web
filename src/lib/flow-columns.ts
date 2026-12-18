@@ -27,10 +27,18 @@ export type FlowColumn = {
   code_delimiter?: string | null;
   producing_operation?: string | null;
   codeframe?: { source_text_column?: string | null; codes?: unknown } | null;
-  sentiment_frame?: { source_text_column?: string | null } | null;
-  classifier_frame?: { source_text_column?: string | null } | null;
+  sentiment_frame?: {
+    source_text_column?: string | null;
+    codes?: unknown;
+    labels?: unknown;
+  } | null;
+  classifier_frame?: {
+    source_text_column?: string | null;
+    codes?: unknown;
+    labels?: unknown;
+  } | null;
   storage_type?: string | null;
-  /** Server gate: type, provenance and value shape. Prefer this over schema type. */
+  /** Server gate: stored type and provenance. Prefer this over schema type. */
   open_end?: boolean | null;
 };
 
@@ -224,9 +232,16 @@ export function isDerivedTextProduct(
     .trim()
     .toLowerCase();
   if (DERIVED_TEXT_OPS.has(producing)) return true;
-  for (const frame of [column.sentiment_frame, column.classifier_frame, column.codeframe]) {
+  for (const frame of [column.sentiment_frame, column.classifier_frame]) {
     if (!frame || typeof frame !== 'object') continue;
     const origin = String(frame.source_text_column || '').trim();
+    if (origin && origin !== name) return true;
+    if (frame.codes || frame.labels) return true;
+  }
+  const frame = column.codeframe;
+  if (frame && typeof frame === 'object') {
+    const origin = String(frame.source_text_column || '').trim();
+    // The raw question stores the frame it was coded with. That is not a product.
     if (origin && origin !== name) return true;
   }
   return false;
@@ -266,13 +281,8 @@ export function sourceTextColumnFor(
 /** Text open ends only. Numeric, labelled categories, and multi-response stay out of the code frame. */
 export function isOpenEndColumn(column: FlowColumn): boolean {
   const name = column.name.trim();
-  if (
-    !name ||
-    isDerivedTextProduct(column) ||
-    isCodedColumnName(name) ||
-    isCodedOpenEndColumn(column)
-  )
-    return false;
+  // Type and provenance decide this. A raw question may be named comments_coding.
+  if (!name || isDerivedTextProduct(column)) return false;
   if (typeof column.open_end === 'boolean') return column.open_end;
   const type = String(column.type || '').toLowerCase();
   const storage = String(column.storage_type || '').toLowerCase();
@@ -321,13 +331,18 @@ export function qualChatInScope(
   return openEndColumns(columns).length > 0;
 }
 
-/** System columns stay out of every picker: row ids, coding scratch, and stored theme codes. */
-export function isInternalColumn(name: unknown): boolean {
+/** System columns stay out of pickers: underscore ids, and coding scratch with stored provenance. */
+export function isInternalColumn(name: unknown, column?: unknown): boolean {
   if (typeof name !== 'string') return true;
   const trimmed = name.trim();
-  return (
-    !trimmed || trimmed.startsWith('_') || trimmed.endsWith('_coding') || trimmed.endsWith('_codes')
-  );
+  if (!trimmed || trimmed.startsWith('_')) return true;
+  if (!column || typeof column !== 'object') return false;
+  const producing = String(
+    (column as { producing_operation?: string | null }).producing_operation || ''
+  )
+    .trim()
+    .toLowerCase();
+  return producing === 'open_end_coding_scratch';
 }
 
 /** Admin / system fields by name or label (Submitted On, ResponseId, …), even without a role. */
@@ -407,7 +422,8 @@ export function pickerColumns<
   T extends { name: string; label?: string | null; role?: string | null },
 >(columns: T[]): T[] {
   return columns.filter(column => {
-    if (!column || typeof column.name !== 'string' || isInternalColumn(column.name)) return false;
+    if (!column || typeof column.name !== 'string' || isInternalColumn(column.name, column))
+      return false;
     const role = String(column.role || '').toLowerCase();
     if (role === 'stacked_source' || role === 'helper' || role === 'system' || role === 'admin') {
       return false;

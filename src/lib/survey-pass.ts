@@ -518,6 +518,7 @@ type MetadataForCounts = {
     measure?: string;
     role?: string;
     linked_set?: string;
+    producing_operation?: string;
   }[];
   variable_sets?: unknown[];
   multiple_response_sets?: unknown[];
@@ -534,7 +535,7 @@ export function surveyQuestionCount(meta: MetadataForCounts | null | undefined):
   const columns: FlowColumn[] = [];
   for (const column of meta.columns) {
     const name = String(column.name || '').trim();
-    if (!name || isInternalColumn(name)) continue;
+    if (!name || isInternalColumn(name, column)) continue;
     columns.push({
       name,
       label: String(column.label || name),
