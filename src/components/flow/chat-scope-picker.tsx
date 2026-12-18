@@ -26,11 +26,114 @@ type ChatScopePayload = {
   available_concepts?: string[];
 };
 
+type InterviewListPayload = {
+  themes?: unknown;
+  interviews?: unknown;
+};
+
+function remember(into: string[], seen: Set<string>, raw: unknown) {
+  const label = String(raw ?? '').trim();
+  if (!label) return;
+  const key = label.toLowerCase();
+  if (seen.has(key)) return;
+  seen.add(key);
+  into.push(label);
+}
+
+function sortedLabels(values: string[]): string[] {
+  return [...values].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+}
+
+/** Labels already on GET /interviews, used until chat-scope returns available_* . */
+export function optionsFromInterviews(page: InterviewListPayload | null): {
+  segments: string[];
+  concepts: string[];
+} {
+  const segments: string[] = [];
+  const concepts: string[] = [];
+  const segmentSeen = new Set<string>();
+  const conceptSeen = new Set<string>();
+  if (!page) return { segments, concepts };
+  const interviews = Array.isArray(page.interviews) ? page.interviews : [];
+  for (const raw of interviews) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Record<string, unknown>;
+    const itemSegments = item.segments;
+    if (itemSegments && typeof itemSegments === 'object' && !Array.isArray(itemSegments)) {
+      for (const value of Object.values(itemSegments as Record<string, unknown>)) {
+        remember(segments, segmentSeen, value);
+      }
+    }
+    for (const key of ['segment', 'age_band', 'display_segment']) {
+      remember(segments, segmentSeen, item[key]);
+    }
+    const speakers = Array.isArray(item.speakers) ? item.speakers : [];
+    for (const speakerRaw of speakers) {
+      if (!speakerRaw || typeof speakerRaw !== 'object') continue;
+      const speaker = speakerRaw as Record<string, unknown>;
+      const role = String(speaker.role || '');
+      if (role === 'interviewer' || role === 'translator') continue;
+      const speakerSegments = speaker.segments;
+      if (
+        speakerSegments &&
+        typeof speakerSegments === 'object' &&
+        !Array.isArray(speakerSegments)
+      ) {
+        for (const value of Object.values(speakerSegments as Record<string, unknown>)) {
+          remember(segments, segmentSeen, value);
+        }
+      }
+      for (const key of ['segment', 'age_band', 'display_segment']) {
+        remember(segments, segmentSeen, speaker[key]);
+      }
+    }
+    const codes = Array.isArray(item.codes) ? item.codes : [];
+    for (const codeRaw of codes) {
+      if (!codeRaw || typeof codeRaw !== 'object') continue;
+      const row = codeRaw as Record<string, unknown>;
+      const section = String(row.section_label || row.section || '').trim();
+      if (section) remember(segments, segmentSeen, section);
+      else {
+        for (const key of ['section_id', 'guide_section_id', 'question_id']) {
+          const id = String(row[key] ?? '').trim();
+          if (id) {
+            remember(segments, segmentSeen, id);
+            break;
+          }
+        }
+      }
+      for (const key of ['concepts', 'concept_mentions']) {
+        const vals = row[key];
+        if (Array.isArray(vals)) {
+          for (const value of vals) remember(concepts, conceptSeen, value);
+        }
+      }
+      remember(concepts, conceptSeen, row.code || row.theme);
+    }
+  }
+  if (Array.isArray(page.themes)) {
+    for (const theme of page.themes) remember(concepts, conceptSeen, theme);
+  }
+  return { segments: sortedLabels(segments), concepts: sortedLabels(concepts) };
+}
+
 async function getScope(projectId: string): Promise<ChatScopePayload | null> {
   try {
     return await flowJson<ChatScopePayload>(`/api/projects/${projectId}/interviews/chat-scope`);
   } catch {
     return null;
+  }
+}
+
+async function getInterviewOptions(projectId: string): Promise<{
+  segments: string[];
+  concepts: string[];
+}> {
+  try {
+    const page = await flowJson<InterviewListPayload>(`/api/projects/${projectId}/interviews`);
+    return optionsFromInterviews(page);
+  } catch {
+    return { segments: [], concepts: [] };
   }
 }
 
@@ -69,21 +172,26 @@ export function ChatScopePicker({
   useEffect(() => {
     if (!projectId) return;
     let cancelled = false;
-    void getScope(projectId)
-      .then(payload => {
-        if (cancelled || !payload) return;
-        if (payload.scope) onChange?.(payload.scope);
-        const hasOptions =
-          Array.isArray(payload.available_segments) || Array.isArray(payload.available_concepts);
-        if (hasOptions) {
-          setLoadedSegments((payload.available_segments || []).filter(Boolean));
-          setLoadedConcepts((payload.available_concepts || []).filter(Boolean));
-          setOptionsLoaded(true);
-        }
-      })
-      .catch(() => {
-        /* keep the empty local chip if load fails */
-      });
+    void (async () => {
+      const payload = await getScope(projectId);
+      if (cancelled) return;
+      if (payload?.scope) onChange?.(payload.scope);
+      const hasOptions =
+        Array.isArray(payload?.available_segments) || Array.isArray(payload?.available_concepts);
+      if (hasOptions) {
+        setLoadedSegments((payload?.available_segments || []).filter(Boolean));
+        setLoadedConcepts((payload?.available_concepts || []).filter(Boolean));
+        setOptionsLoaded(true);
+        return;
+      }
+      const fromInterviews = await getInterviewOptions(projectId);
+      if (cancelled) return;
+      setLoadedSegments(fromInterviews.segments);
+      setLoadedConcepts(fromInterviews.concepts);
+      setOptionsLoaded(true);
+    })().catch(() => {
+      /* keep the empty local chip if load fails */
+    });
     return () => {
       cancelled = true;
     };
