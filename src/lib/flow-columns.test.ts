@@ -85,6 +85,36 @@ describe('code frame open ends', () => {
     ).toEqual(['comments_coding']);
   });
 
+  it('keeps a raw open end whose label looks like a code frame', () => {
+    expect(
+      openEndColumns([
+        {
+          name: 'parking',
+          label: 'Codes for parking',
+          type: 'text',
+          n_unique: 40,
+          n_rows: 80,
+        },
+        {
+          name: 'visit',
+          label: 'Visit themes',
+          type: 'text',
+          n_unique: 40,
+          n_rows: 80,
+        },
+        {
+          name: 'notes',
+          label: 'Notes',
+          type: 'string',
+          n_unique: 40,
+          n_rows: 80,
+          source_text_column: 'parking',
+          producing_operation: 'open_end_coding',
+        },
+      ])
+    ).toEqual(['parking', 'visit']);
+  });
+
   it('keeps a slim-schema open end whose type is categorical and storage is string', () => {
     expect(
       openEndColumns([

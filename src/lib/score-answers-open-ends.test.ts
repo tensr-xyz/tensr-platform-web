@@ -135,6 +135,24 @@ describe('openTextOptionsForScoring', () => {
       want: ['comments_coding'],
     },
     {
+      name: 'raw open end labelled Codes for stays in; provenance drops a plain name',
+      options: [
+        { name: 'parking', label: 'Codes for parking', numeric: false },
+        { name: 'notes', label: 'Notes', numeric: false },
+      ],
+      schema: [
+        { name: 'parking', label: 'Codes for parking', type: 'text' },
+        {
+          name: 'notes',
+          label: 'Notes',
+          type: 'string',
+          source_text_column: 'parking',
+          producing_operation: 'open_end_coding',
+        },
+      ],
+      want: ['parking'],
+    },
+    {
       name: 'held-out notes with provenance stay out; raw notes stay in',
       options: [
         { name: 'notes', label: 'Anything else?', numeric: false },
