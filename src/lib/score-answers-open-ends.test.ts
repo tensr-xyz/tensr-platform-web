@@ -1,4 +1,4 @@
-import { openTextOptionsForScoring } from '@/lib/score-answers-open-ends';
+import { openTextOptionsForScoring, scoringEmptyColumnLabel } from '@/lib/score-answers-open-ends';
 
 describe('openTextOptionsForScoring', () => {
   it.each([
@@ -35,6 +35,48 @@ describe('openTextOptionsForScoring', () => {
           value_labels: { '0': 'No', '1': 'Yes' },
         },
         { name: 'weight', label: 'Design weight', type: 'numeric', measure: 'scale' },
+      ],
+      want: ['sat_reason'],
+    },
+    {
+      name: 'metadata drops derived theme and sentiment',
+      options: [
+        { name: 'sat_reason', label: 'Why that score?', numeric: false },
+        {
+          name: 'sat_reason_themes_main',
+          label: 'Why that score? themes (main theme)',
+          numeric: false,
+        },
+        { name: 'sat_reason_sentiment', label: 'Sentiment for Why that score?', numeric: false },
+        { name: 'region', label: 'Region', numeric: false },
+      ],
+      schema: [
+        {
+          name: 'sat_reason',
+          label: 'Why that score?',
+          type: 'text',
+          measure: 'nominal',
+          n_unique: 180,
+        },
+        {
+          name: 'sat_reason_themes_main',
+          label: 'Why that score? themes (main theme)',
+          type: 'string',
+          source_text_column: 'sat_reason',
+          codeframe: { source_text_column: 'sat_reason', codes: [] },
+        },
+        {
+          name: 'sat_reason_sentiment',
+          label: 'Sentiment for Why that score?',
+          type: 'string',
+          source_text_column: 'sat_reason',
+        },
+        {
+          name: 'region',
+          label: 'Region',
+          type: 'categorical',
+          value_labels: { '1': 'North' },
+        },
       ],
       want: ['sat_reason'],
     },
@@ -104,5 +146,19 @@ describe('openTextOptionsForScoring', () => {
       expect(row.label).toBeTruthy();
       expect(row.label.includes('_') && row.label === row.value).toBe(false);
     }
+  });
+});
+
+describe('scoringEmptyColumnLabel', () => {
+  it('says open a dataset only when none is in use', () => {
+    expect(scoringEmptyColumnLabel({})).toBe('Open a dataset first');
+    expect(scoringEmptyColumnLabel({ datasetId: null })).toBe('Open a dataset first');
+  });
+
+  it('never says open a dataset when a file is in use', () => {
+    expect(scoringEmptyColumnLabel({ datasetId: 'ds-1', loading: true })).toBe('Fetching columns…');
+    expect(scoringEmptyColumnLabel({ datasetId: 'ds-1', hasOpenText: false })).toBe(
+      'No open-text answers in this file'
+    );
   });
 });

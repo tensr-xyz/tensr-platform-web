@@ -4127,14 +4127,32 @@ describe('Cmd/Ctrl-click follows in-report page links (TEN-143 C7)', () => {
 
 describe('ReportEditor open does not rewrite a large deck', () => {
   it('mounts a multi-object deck without an update loop or a PUT', async () => {
+    const RealResizeObserver = global.ResizeObserver;
+    // Drive fit-zoom the way the browser does (jest.setup stubs RO as a no-op).
+    global.ResizeObserver = jest.fn().mockImplementation(callback => ({
+      observe: (el: Element) => {
+        callback(
+          [
+            {
+              target: el,
+              contentRect: { width: 960, height: 640, top: 0, left: 0, bottom: 640, right: 960 },
+            },
+          ],
+          {} as ResizeObserver
+        );
+      },
+      unobserve: jest.fn(),
+      disconnect: jest.fn(),
+    }));
     const objects = Array.from({ length: 24 }, (_, index) => ({
       id: `obj-${index}`,
-      kind: index % 3 === 0 ? 'table' : 'text',
+      kind: index % 3 === 0 ? 'table' : index % 3 === 1 ? 'chart' : 'text',
       frame: { x: 0.04, y: 0.04 + (index % 8) * 0.1, w: 0.4, h: 0.08 },
-      text: index % 3 === 0 ? undefined : `Finding ${index}`,
+      text: index % 3 === 2 ? `Finding ${index}` : undefined,
       table_spec_id: index % 3 === 0 ? 'spec-live' : undefined,
+      chart_spec_id: index % 3 === 1 ? 'chart-live' : undefined,
       binding:
-        index % 3 === 1
+        index % 3 === 2
           ? { kind: 'cell', table_spec_id: 'spec-live', row_id: 'aware', banner_id: 'total' }
           : undefined,
       text_style: { font_size_pt: 14, bold: false },
@@ -4149,24 +4167,39 @@ describe('ReportEditor open does not rewrite a large deck', () => {
             page_footer: { base_line: true, page_numbers: true },
             pages: [
               { id: 'page-a', title: 'One', layout_id: 'blank', objects },
-              { id: 'page-b', title: 'Two', layout_id: 'blank', objects: objects.slice(0, 8) },
+              {
+                id: 'page-b',
+                title: 'Reach overview',
+                layout_id: 'blank',
+                objects: objects.slice(0, 8),
+              },
             ],
           },
         };
       }
       return defaultFlowJson(path, init);
     });
-    renderEditor(<ReportEditor datasetId="ds-large" pins={[]} />);
-    expect(await screen.findByText('Finding 1')).toBeTruthy();
-    await waitFor(() => {
-      expect(screen.getByLabelText('One')).toBeTruthy();
-    });
-    await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, 700));
-    });
-    const puts = mockedFlowJson.mock.calls.filter(
-      call => String(call[0]).includes('/report/document') && call[1]?.method === 'PUT'
-    );
-    expect(puts).toHaveLength(0);
+    try {
+      renderEditor(<ReportEditor datasetId="ds-large" pins={[]} />);
+      expect(await screen.findByText('Finding 2')).toBeTruthy();
+      await waitFor(() => {
+        expect(screen.getByLabelText('One')).toBeTruthy();
+      });
+      await act(async () => {
+        screen.getByLabelText('Page 2: Reach overview').click();
+        await new Promise(resolve => setTimeout(resolve, 700));
+      });
+      await waitFor(() => {
+        expect(screen.getByLabelText('Page 2: Reach overview').getAttribute('data-active')).toBe(
+          'true'
+        );
+      });
+      const puts = mockedFlowJson.mock.calls.filter(
+        call => String(call[0]).includes('/report/document') && call[1]?.method === 'PUT'
+      );
+      expect(puts).toHaveLength(0);
+    } finally {
+      global.ResizeObserver = RealResizeObserver;
+    }
   });
 });

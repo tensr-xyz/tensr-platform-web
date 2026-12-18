@@ -3805,15 +3805,17 @@ export function ReportEditor({
       : null;
 
   useEffect(() => {
+    // Observe a size that does not depend on page zoom/scrollbar. Rounding stops
+    // sub-pixel oscillation from feeding fit-zoom → overflow → ResizeObserver.
     const el = stageRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(entries => {
       const rect = entries[0]?.contentRect;
       if (!rect) return;
+      const width = Math.round(rect.width);
+      const height = Math.round(rect.height);
       setStageSize(current =>
-        current.width === rect.width && current.height === rect.height
-          ? current
-          : { width: rect.width, height: rect.height }
+        current.width === width && current.height === height ? current : { width, height }
       );
     });
     observer.observe(el);
