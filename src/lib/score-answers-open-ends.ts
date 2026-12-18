@@ -13,8 +13,16 @@ export type ScoringColumn = SchemaColumn & {
   multi_response?: boolean | null;
   producing_operation?: string | null;
   codeframe?: { source_text_column?: string | null; codes?: unknown } | null;
-  sentiment_frame?: { source_text_column?: string | null; codes?: unknown; labels?: unknown } | null;
-  classifier_frame?: { source_text_column?: string | null; codes?: unknown; labels?: unknown } | null;
+  sentiment_frame?: {
+    source_text_column?: string | null;
+    codes?: unknown;
+    labels?: unknown;
+  } | null;
+  classifier_frame?: {
+    source_text_column?: string | null;
+    codes?: unknown;
+    labels?: unknown;
+  } | null;
   storage_type?: string | null;
   open_end?: boolean | null;
 };
