@@ -17,6 +17,18 @@ describe('TEN-169 Text analysis · Advanced search', () => {
     expect(hits.some(item => item.name === name)).toBe(true);
   });
 
+  it.each([
+    ['topic', 'Topic view'],
+    ['entity', 'Entity extraction'],
+    ['keyword', 'Keywords'],
+    ['list of items', 'List of items'],
+    ['across waves', 'Across waves'],
+    ['first theme', 'First theme'],
+  ])('finds %s → %s', (query, name) => {
+    const hits = filterAnalysisItems(items, query);
+    expect(hits.some(item => item.name === name)).toBe(true);
+  });
+
   it('groups Advanced tools under Text analysis · Advanced', () => {
     const advanced = items.filter(item => item.section === 'Text analysis · Advanced');
     expect(advanced.map(item => item.name).sort()).toEqual(
