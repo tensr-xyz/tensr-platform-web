@@ -53,12 +53,19 @@ export function AnovaModal({
     return label && label.toLowerCase() !== name.toLowerCase() ? label : name;
   };
   const outcomes = useMemo(
-    () => dependentColumns(columns).filter(name => !isInternalColumn(name)),
+    () =>
+      dependentColumns(columns).filter(name => {
+        const column = columns.find(item => item.name === name);
+        return !isInternalColumn(name, column);
+      }),
     [columns]
   );
   const factors = columns
     .map(column => column.name)
-    .filter(name => name && !isInternalColumn(name) && !outcomes.includes(name));
+    .filter(name => {
+      const column = columns.find(item => item.name === name);
+      return Boolean(name) && !isInternalColumn(name, column) && !outcomes.includes(name);
+    });
   const [dependent, setDependent] = useState(outcomes[0] || '');
   const [group, setGroup] = useState(factors[0] || '');
   const [postHoc, setPostHoc] = useState<PostHoc>('none');

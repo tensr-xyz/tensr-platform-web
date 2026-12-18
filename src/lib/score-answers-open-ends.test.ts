@@ -117,6 +117,24 @@ describe('openTextOptionsForScoring', () => {
       wantLabels: ['What would help?'],
     },
     {
+      name: 'held-out raw _coding name stays in; plain coded name stays out',
+      options: [
+        { name: 'comments_coding', label: 'Any other comments?', numeric: false },
+        { name: 'notes', label: 'Notes', numeric: false },
+      ],
+      schema: [
+        { name: 'comments_coding', label: 'Any other comments?', type: 'text' },
+        {
+          name: 'notes',
+          label: 'Notes',
+          type: 'string',
+          source_text_column: 'comments_coding',
+          producing_operation: 'open_end_coding',
+        },
+      ],
+      want: ['comments_coding'],
+    },
+    {
       name: 'held-out notes with provenance stay out; raw notes stay in',
       options: [
         { name: 'notes', label: 'Anything else?', numeric: false },

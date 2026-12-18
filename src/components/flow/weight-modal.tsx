@@ -142,7 +142,7 @@ export function targetColumns(
   const weights = new Set(weightColumns);
   return columns.filter(
     column =>
-      !isInternalColumn(column.name) &&
+      !isInternalColumn(column.name, column) &&
       !isIdColumn(column.name) &&
       !isIdColumn(column.label || '') &&
       !weights.has(column.name) &&
@@ -747,7 +747,7 @@ export function WeightPanel({
         if (cancelled) return;
         setFileColumns(
           (meta.columns || [])
-            .filter(column => column.name && !isInternalColumn(column.name))
+            .filter(column => column.name && !isInternalColumn(column.name, column))
             .map(column => ({ name: column.name || '', label: column.label || '' }))
         );
       })
@@ -859,7 +859,7 @@ export function WeightPanel({
     else saveRake();
   };
 
-  const allColumns = columns.filter(column => !isInternalColumn(column.name));
+  const allColumns = columns.filter(column => !isInternalColumn(column.name, column));
   const columnOptions = (blank: string) => [
     { value: '', label: blank },
     ...allColumns.map(column => ({ value: column.name, label: columnLabel(columns, column.name) })),

@@ -2210,7 +2210,7 @@ export function isTableWeightColumn(
 /** Stub and banner choices. Ids, open text, and weight columns are not questions. */
 export function tablePickerColumns(columns: TableColumn[], weights: string[] = []): TableColumn[] {
   return columns.filter(column => {
-    if (!column.name || isInternalColumn(column.name)) return false;
+    if (!column.name || isInternalColumn(column.name, column)) return false;
     if (isIdColumn(column.name) || isIdColumn(String(column.label || ''))) return false;
     if (isAdminField(column.name, column.label)) return false;
     if (isOtherSpecifyField(column.name, column.label)) return false;

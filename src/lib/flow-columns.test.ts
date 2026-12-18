@@ -56,12 +56,33 @@ describe('code frame open ends', () => {
         { name: 'comments', type: 'string' },
         { name: 'Q7', type: 'numeric' },
         { name: 'agree_value', type: 'string', measure: 'ordinal' },
-        { name: 'comments_codes', type: 'string' },
+        {
+          name: 'comments_codes',
+          type: 'string',
+          source_text_column: 'comments',
+          coded_multi: true,
+        },
         { name: 'region', type: 'string', measure: 'nominal', n_unique: 4, n_rows: 80 },
         { name: 'brand_used', type: 'string', measure: 'nominal', n_unique: 6, n_rows: 80 },
         { name: 'why_score', type: 'string', n_unique: 40, n_rows: 80 },
       ])
     ).toEqual(['comments', 'why_score']);
+  });
+
+  it('offers a raw open end whose name ends in _coding and drops a plain coded name', () => {
+    expect(
+      openEndColumns([
+        { name: 'comments_coding', type: 'text', n_unique: 40, n_rows: 80 },
+        {
+          name: 'notes',
+          type: 'string',
+          n_unique: 40,
+          n_rows: 80,
+          source_text_column: 'comments_coding',
+          producing_operation: 'open_end_coding',
+        },
+      ])
+    ).toEqual(['comments_coding']);
   });
 
   it('keeps a slim-schema open end whose type is categorical and storage is string', () => {
@@ -139,18 +160,23 @@ describe('code frame open ends', () => {
 });
 
 describe('picker columns', () => {
-  it('drops row ids, coding scratch, stored codes, and admin fields', () => {
+  it('drops row ids, coding scratch with provenance, and admin fields', () => {
     const { pickerColumns, isInternalColumn } = jest.requireActual('./flow-columns');
     expect(
       pickerColumns([
         { name: '_row_uid' },
+        {
+          name: 'scratch_log',
+          producing_operation: 'open_end_coding_scratch',
+        },
         { name: 'comments_coding' },
         { name: 'comments_codes' },
         { name: 'region' },
         { name: 'ResponseId', role: 'admin' },
       ]).map((column: { name: string }) => column.name)
-    ).toEqual(['region']);
+    ).toEqual(['comments_coding', 'comments_codes', 'region']);
     expect(isInternalColumn('source_wave')).toBe(false);
+    expect(isInternalColumn('comments_coding')).toBe(false);
     expect(
       pickerColumns([{ name: 'region' }, { name: undefined as unknown as string }]).map(
         (column: { name: string }) => column.name

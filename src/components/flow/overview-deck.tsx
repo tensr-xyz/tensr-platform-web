@@ -605,7 +605,7 @@ export function OverviewDeck({
         const next = (body.columns || [])
           .filter(col => {
             const name = String(col.name || '');
-            if (!name || isInternalColumn(name) || isIdColumn(name)) return false;
+            if (!name || isInternalColumn(name, col) || isIdColumn(name)) return false;
             const measure = String(col.measure || '').toLowerCase();
             return measure !== 'numeric' && measure !== 'text' && measure !== 'datetime';
           })
