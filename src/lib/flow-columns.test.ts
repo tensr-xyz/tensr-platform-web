@@ -473,6 +473,70 @@ describe('picker columns', () => {
     expect(outline[1].columns).toEqual(['q_12_1', 'q_12_2', 'q_12_3']);
   });
 
+  it('keeps rebased NET copies and the raw open end out of the theme picker', () => {
+    const { themeColumns, isCodedOpenEndColumn, openEndColumns } =
+      jest.requireActual('./flow-columns');
+    const question = 'Why did you give that satisfaction score?';
+    const columns = [
+      {
+        name: 'sat_reason',
+        label: question,
+        type: 'string',
+        // Coding stores the frame on the source so Edit code frame can find it.
+        // That does not make the verbatim column a theme.
+        codeframe: { source_text_column: 'sat_reason', codes: [] },
+      },
+      {
+        name: 'aware_brewco_rebased',
+        label: 'Aware of Brew & Co (rebased to NET)',
+        type: 'categorical',
+        multi_response: true,
+      },
+      {
+        name: 'aware_daily_rebased',
+        label: 'Aware of Daily Grind (rebased to NET)',
+        type: 'categorical',
+        multi_response: true,
+      },
+      {
+        name: 'aware_bean_rebased',
+        label: 'Aware of Bean There (rebased to NET)',
+        type: 'categorical',
+        multi_response: true,
+      },
+      {
+        name: 'sat_reason_codes',
+        label: `${question} themes (all mentioned)`,
+        source_text_column: 'sat_reason',
+        coded_multi: true,
+        multi_response: true,
+      },
+      {
+        name: 'sat_reason_themes_main',
+        label: 'sat_reason themes (main theme)',
+        source_text_column: 'sat_reason',
+      },
+    ];
+    expect(isCodedOpenEndColumn(columns[0])).toBe(false);
+    expect(isCodedOpenEndColumn(columns[1])).toBe(false);
+    expect(openEndColumns(columns)).toEqual(['sat_reason']);
+    const themes = themeColumns(columns);
+    expect(themes.map((item: { value: string }) => item.value)).toEqual([
+      'sat_reason_codes',
+      'sat_reason_themes_main',
+    ]);
+    expect(themes.map((item: { label: string }) => item.label)).toEqual([
+      `${question} themes (all mentioned)`,
+      `${question} themes (main theme)`,
+    ]);
+    expect(themes.some((item: { label: string }) => /rebased to NET/i.test(item.label))).toBe(
+      false
+    );
+    expect(
+      themes.some((item: { label: string }) => item.label === 'sat_reason themes (main theme)')
+    ).toBe(false);
+  });
+
   it('offers coded open ends by their open-end name', () => {
     const { themeColumns } = jest.requireActual('./flow-columns');
     expect(
@@ -507,7 +571,10 @@ describe('picker columns', () => {
       { name: 'region', label: 'Region' },
     ];
     expect(themeColumns(columns)).toEqual([
-      { value: 'sat_reason_themes', label: 'Why did you give that satisfaction score?' },
+      {
+        value: 'sat_reason_themes',
+        label: 'Why did you give that satisfaction score? themes (all mentioned)',
+      },
       { value: 'notes_coded', label: 'Notes' },
     ]);
     expect(isCodedOpenEndColumn(columns[0])).toBe(true);
