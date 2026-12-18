@@ -19,8 +19,16 @@ function git(args: string[]): string {
 }
 
 function ensureBase(): void {
+  const verify = () => git(['rev-parse', '--verify', BASE_REF]);
   try {
-    git(['rev-parse', '--verify', BASE_REF]);
+    verify();
+    return;
+  } catch {
+    // Shallow CI checkouts only have the PR commit.
+  }
+  try {
+    git(['fetch', '--no-tags', 'origin', 'development:refs/remotes/origin/development']);
+    verify();
   } catch {
     throw new Error(
       `${BASE_REF} is missing. Fetch it so the guard can compare counts. Do not add a baseline file.`
