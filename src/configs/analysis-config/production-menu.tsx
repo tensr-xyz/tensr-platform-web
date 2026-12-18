@@ -185,7 +185,16 @@ export const PRODUCTION_MENU_ITEMS: MenuItems = {
         'Brand Funnel',
         'Open-text coding',
       ],
-      'Text analysis': ['Sentiment', 'Classifier'],
+      'Text analysis': [
+        'Sentiment',
+        'Classifier',
+        'List of items',
+        'Entity extraction',
+        'Keywords',
+        'Topic view',
+        'Across waves',
+        'First theme',
+      ],
       'Text analysis · Advanced': [
         'Map',
         'Predictive Tree',

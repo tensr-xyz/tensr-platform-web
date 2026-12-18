@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
@@ -26,6 +26,7 @@ export function TextExtrasDialog({
   waveColumns,
   weightColumns,
   initialColumn,
+  initialKind = 'list_items',
   open,
   onOpenChange,
   onSaved,
@@ -36,11 +37,12 @@ export function TextExtrasDialog({
   waveColumns: { value: string; label: string }[];
   weightColumns: { value: string; label: string }[];
   initialColumn?: string;
+  initialKind?: TextExtrasKind;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved?: (datasetId: string) => void;
 }) {
-  const [kind, setKind] = useState<TextExtrasKind>('list_items');
+  const [kind, setKind] = useState<TextExtrasKind>(initialKind);
   const [column, setColumn] = useState(initialColumn || textColumns[0]?.value || '');
   const [stub, setStub] = useState(themeColumns[0]?.value || '');
   const [wave, setWave] = useState(waveColumns[0]?.value || '');
@@ -50,6 +52,13 @@ export function TextExtrasDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<Record<string, unknown> | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setKind(initialKind);
+    setResult(null);
+    setError('');
+  }, [open, initialKind]);
 
   const blocker = textExtrasBlocker({
     kind,

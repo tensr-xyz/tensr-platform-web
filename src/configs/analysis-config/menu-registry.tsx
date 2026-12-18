@@ -93,6 +93,14 @@ import {
   TextPcaTextAdvancedMenuDialog,
   TidiedTextTextAdvancedMenuDialog,
 } from '@/components/flow/text-advanced-menu-dialog';
+import {
+  AcrossWavesMenuDialog,
+  EntityExtractionMenuDialog,
+  KeywordsMenuDialog,
+  ListItemsMenuDialog,
+  TopicViewMenuDialog,
+} from '@/components/flow/text-extras-menu-dialog';
+import { FirstThemeMenuDialog } from '@/components/flow/first-theme-menu-dialog';
 
 const chartMenuItem = (name: string): AnalysisComponent => {
   const ChartMenuItem = ({ children }: { children: ReactNode }) => (
@@ -147,6 +155,12 @@ const DIALOG_MENU: Record<string, AnalysisComponent> = {
   'Open-text coding': OpenTextCodingDialog,
   Sentiment: SentimentScoreAnswersMenuDialog,
   Classifier: ClassifierScoreAnswersMenuDialog,
+  'List of items': ListItemsMenuDialog,
+  'Entity extraction': EntityExtractionMenuDialog,
+  Keywords: KeywordsMenuDialog,
+  'Topic view': TopicViewMenuDialog,
+  'Across waves': AcrossWavesMenuDialog,
+  'First theme': FirstThemeMenuDialog,
   Map: MapTextAdvancedMenuDialog,
   'Predictive Tree': PredictiveTreeTextAdvancedMenuDialog,
   'Text PCA': TextPcaTextAdvancedMenuDialog,
