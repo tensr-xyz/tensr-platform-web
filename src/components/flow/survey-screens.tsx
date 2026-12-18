@@ -2844,7 +2844,17 @@ export function TablesBuilder({
         if (pendingOpen) openSpecIdRef.current = firstId;
         openingRef.current = true;
         setOpening(true);
-        const opened = await fetchTableBook(queryClient, datasetId, firstId).catch(() => null);
+        // Open the table on the file it was saved against. A project-list row for
+        // another dataset must not GET this file and leave a stale 202 (TEN-253 C11).
+        const openRow = saved.find(item => (item.spec_id || item.id) === firstId);
+        const openDataset = String(openRow?.dataset_id || datasetId);
+        let opened: Record<string, unknown> | null = null;
+        let openError: unknown = null;
+        try {
+          opened = await fetchTableBook(queryClient, openDataset, firstId);
+        } catch (err) {
+          openError = err;
+        }
         if (!live) return;
         if (!generationIsCurrent(token, openGeneration.current)) return;
         if (railUserPicked.current && !pendingOpen) {
@@ -2854,7 +2864,21 @@ export function TablesBuilder({
           }
           return;
         }
-        if (opened && isUsableTableBook(opened)) remember(opened);
+        if (opened && isUsableTableBook(opened)) {
+          remember(opened);
+        } else {
+          const status = (openError as (Error & { status?: number }) | null)?.status;
+          const message = openError instanceof Error ? openError.message : '';
+          if (status === 400 || /columns not in dataset/i.test(message)) {
+            openSpecIdRef.current = firstId;
+            setError(message || 'Could not open that table');
+          } else {
+            // A cold 202, a thin book, or a failed worker must not drop the
+            // builder back to an empty "Save a table" (QA 17 Dec).
+            openSpecIdRef.current = firstId;
+            await rebuildSavedTable(firstId);
+          }
+        }
         if (generationIsCurrent(token, openGeneration.current)) {
           openingRef.current = false;
           setOpening(false);

@@ -923,4 +923,22 @@ describe('TablesBuilder C11 rail open and banner rebuild', () => {
       expect(screen.getByText(new RegExp(`${to} ·`))).toBeTruthy();
     }
   );
+
+  it('fresh load rebuilds the first table instead of leaving Save a table', async () => {
+    const t6 = book('spec-t6', 'spend', ['age', 'gender', 'region'], 'Monthly spend', 6);
+    fetchTableBook.mockRejectedValue(
+      Object.assign(new Error('Tensr is still building that table.'), { status: 202 })
+    );
+    flowJson.mockImplementation((path: string) => {
+      if (String(path).includes('/rebuild')) {
+        return Promise.resolve({ ...t6, ok: true, dataset_id: 'ds-coffee' });
+      }
+      return Promise.resolve({});
+    });
+
+    renderBuilder();
+    await waitFor(() => expect(screen.getByText(/T6 ·/)).toBeTruthy());
+    expect(screen.queryByText(/^Save a table$/)).toBeNull();
+    expect(screen.queryByText('This table has no banner columns yet.')).toBeNull();
+  });
 });
