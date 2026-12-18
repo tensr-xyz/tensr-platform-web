@@ -20,12 +20,15 @@ async function putScope(projectId: string, scope: ChatScope) {
   });
 }
 
-async function getScope(projectId: string): Promise<ChatScope | null> {
+type ChatScopePayload = {
+  scope?: ChatScope;
+  available_segments?: string[];
+  available_concepts?: string[];
+};
+
+async function getScope(projectId: string): Promise<ChatScopePayload | null> {
   try {
-    const data = await flowJson<{ scope?: ChatScope }>(
-      `/api/projects/${projectId}/interviews/chat-scope`
-    );
-    return data.scope || null;
+    return await flowJson<ChatScopePayload>(`/api/projects/${projectId}/interviews/chat-scope`);
   } catch {
     return null;
   }
@@ -48,6 +51,11 @@ export function ChatScopePicker({
   const [open, setOpen] = useState(false);
   const [segment, setSegment] = useState(value?.segments?.[0] || '');
   const [concept, setConcept] = useState(value?.concepts?.[0] || '');
+  const [loadedSegments, setLoadedSegments] = useState<string[]>([]);
+  const [loadedConcepts, setLoadedConcepts] = useState<string[]>([]);
+  const [optionsLoaded, setOptionsLoaded] = useState(false);
+  const segmentOptions = optionsLoaded ? loadedSegments : segments;
+  const conceptOptions = optionsLoaded ? loadedConcepts : concepts;
   const active = [
     ...(value?.segments || []).map(s => `@${s}`),
     ...(value?.concepts || []).map(c => `#${c}`),
@@ -59,11 +67,19 @@ export function ChatScopePicker({
   }, [value]);
 
   useEffect(() => {
-    if (!projectId || !onChange) return;
+    if (!projectId) return;
     let cancelled = false;
     void getScope(projectId)
-      .then(scope => {
-        if (!cancelled && scope) onChange(scope);
+      .then(payload => {
+        if (cancelled || !payload) return;
+        if (payload.scope) onChange?.(payload.scope);
+        const hasOptions =
+          Array.isArray(payload.available_segments) || Array.isArray(payload.available_concepts);
+        if (hasOptions) {
+          setLoadedSegments((payload.available_segments || []).filter(Boolean));
+          setLoadedConcepts((payload.available_concepts || []).filter(Boolean));
+          setOptionsLoaded(true);
+        }
       })
       .catch(() => {
         /* keep the empty local chip if load fails */
@@ -115,7 +131,7 @@ export function ChatScopePicker({
               onValueChange={setSegment}
               options={[
                 { value: '', label: 'Any' },
-                ...segments.map(s => ({ value: s, label: `@${s}` })),
+                ...segmentOptions.map(s => ({ value: s, label: `@${s}` })),
               ]}
             />
           </label>
@@ -128,7 +144,7 @@ export function ChatScopePicker({
               onValueChange={setConcept}
               options={[
                 { value: '', label: 'Any' },
-                ...concepts.map(c => ({ value: c, label: `#${c}` })),
+                ...conceptOptions.map(c => ({ value: c, label: `#${c}` })),
               ]}
             />
           </label>
