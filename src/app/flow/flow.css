@@ -19246,7 +19246,7 @@ button.audience-op {
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  overflow: auto;
+  scrollbar-gutter: stable;
 }
 
 .report-editor-page {

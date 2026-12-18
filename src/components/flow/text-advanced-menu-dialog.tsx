@@ -3,8 +3,9 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { TextAdvancedDialog } from '@/components/flow/text-advanced-dialog';
 import { Button } from '@/components/ui/button';
+import { useScoringMetadataColumns } from '@/hooks/use-scoring-metadata-columns';
 import { useWorkspaceDataset } from '@/hooks/use-workspace-dataset';
-import { openTextOptionsForScoring } from '@/lib/score-answers-open-ends';
+import { openTextOptionsForScoring, scoringEmptyColumnLabel } from '@/lib/score-answers-open-ends';
 import type { TextAdvancedKind } from '@/lib/text-advanced';
 
 /** Search analyses → Text analysis · Advanced → opens the Advanced text dialog. */
@@ -15,14 +16,24 @@ export function TextAdvancedMenuDialog({
   children: ReactNode;
   initialKind?: TextAdvancedKind;
 }) {
-  const { datasetId, options, schema } = useWorkspaceDataset();
+  const { datasetId, options } = useWorkspaceDataset();
+  const { columns: metadataColumns, loading: loadingMetadata } =
+    useScoringMetadataColumns(datasetId);
   const [open, setOpen] = useState(false);
   const columns = useMemo(
     () => options.map(column => ({ value: column.name, label: column.label || column.name })),
     [options]
   );
-  // Open text only when schema is loaded — never Region / Gender / aware_* (TEN-169 C2/L14).
-  const textColumns = useMemo(() => openTextOptionsForScoring(options, schema), [options, schema]);
+  // Open text only when metadata is loaded — never Region / Gender / aware_* (TEN-169 C2/L14).
+  const textColumns = useMemo(
+    () => openTextOptionsForScoring(options, metadataColumns),
+    [options, metadataColumns]
+  );
+  const emptyLabel = scoringEmptyColumnLabel({
+    datasetId,
+    loading: loadingMetadata || (Boolean(datasetId) && metadataColumns === null),
+    hasOpenText: textColumns.length > 0,
+  });
 
   return (
     <>
@@ -33,9 +44,7 @@ export function TextAdvancedMenuDialog({
         datasetId={datasetId || undefined}
         open={open}
         onOpenChange={setOpen}
-        textColumns={
-          textColumns.length ? textColumns : [{ value: '', label: 'Open a dataset first' }]
-        }
+        textColumns={textColumns.length ? textColumns : [{ value: '', label: emptyLabel }]}
         weightColumns={columns}
         outcomeColumns={columns}
         initialColumn={textColumns[0]?.value}
