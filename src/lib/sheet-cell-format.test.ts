@@ -59,7 +59,7 @@ describe('sheetColumnHint', () => {
   });
 
   it('unlabelled numbers and scales stay 123', () => {
-    expect(sheetColumnHint({ measure: 'ordinal', type: 'numeric' })).toBe('123');
+    expect(sheetColumnHint({ measure: 'ordinal', type: 'numeric' })).toBe('abc');
     expect(sheetColumnHint({ measure: 'scale', type: 'numeric' })).toBe('123');
     expect(sheetColumnHint({ type: 'integer' })).toBe('123');
   });

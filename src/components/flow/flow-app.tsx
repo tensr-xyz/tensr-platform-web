@@ -6416,10 +6416,11 @@ function ResponsesScreen({
                     filePage ? fileWideCodeCount(filePage, counts.length) : counts.length
                   )}
                 </div>
-                <h2>{columnMeta(activeName)?.name || activeName}</h2>
-                {columnMeta(activeName)?.label &&
+                <h2>{activeLabel}</h2>
+                {columnMeta(activeName)?.name &&
+                columnMeta(activeName)?.label &&
                 columnMeta(activeName)?.label !== columnMeta(activeName)?.name ? (
-                  <p className="flow-muted variable-question">{columnMeta(activeName)?.label}</p>
+                  <p className="flow-muted variable-question">{columnMeta(activeName)?.name}</p>
                 ) : null}
                 <div className="variable-head">
                   <span className="flow-muted">Click codes to filter</span>

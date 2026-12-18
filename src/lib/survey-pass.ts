@@ -402,7 +402,7 @@ export function liveStepRows(
     // coding/result of the same procedure is already in ``partial`` (TEN-130 C2).
     if (step.procedure === job?.current) {
       if (stopped) {
-        const reason = String(job?.error || job?.message || '').trim();
+        const reason = String(job?.error || '').trim();
         return {
           key,
           label,
