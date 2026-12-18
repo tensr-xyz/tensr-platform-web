@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { flowJson } from '@/lib/flow-api';
 
 export type EvidenceQuantifierCheck = {
   word?: string;
@@ -37,17 +38,14 @@ async function postFeedback(args: {
   targetId: string;
   rating: 'up' | 'down';
 }) {
-  const res = await fetch(`/api/projects/${args.projectId}/interviews/evidence-feedback`, {
+  return flowJson(`/api/projects/${args.projectId}/interviews/evidence-feedback`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       target_kind: args.targetKind,
       target_id: args.targetId,
       rating: args.rating,
     }),
   });
-  if (!res.ok) throw new Error('feedback failed');
-  return res.json();
 }
 
 function Thumbs({

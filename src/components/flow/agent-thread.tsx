@@ -2794,8 +2794,6 @@ export function AgentThreadColumn({
         <>
           <ChatScopePicker
             projectId={thread.projectId || undefined}
-            segments={['18-34', '35+']}
-            concepts={['pricing', 'atmosphere', 'switching']}
             value={thread.chatScope}
             onChange={thread.setChatScope}
           />

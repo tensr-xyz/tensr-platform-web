@@ -1,6 +1,14 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { ChatEvidenceQuality } from './chat-evidence-quality';
 import { ChatScopePicker } from './chat-scope-picker';
+
+jest.mock('@/lib/flow-api', () => ({
+  flowJson: jest.fn(),
+}));
+
+import { flowJson } from '@/lib/flow-api';
+
+const mocked = flowJson as jest.MockedFunction<typeof flowJson>;
 
 describe('ChatEvidenceQuality', () => {
   it('shows quantifier match and spread labels', () => {
@@ -33,6 +41,28 @@ describe('ChatEvidenceQuality', () => {
     expect(screen.getByTestId('evidence-thumbs-answer')).toBeTruthy();
     expect(screen.getByTestId('evidence-thumbs-quote')).toBeTruthy();
     expect(screen.getByTestId('evidence-thumbs-transcript')).toBeTruthy();
+  });
+
+  it('sends answer feedback through the API client', async () => {
+    mocked.mockResolvedValue({ ok: true });
+    render(
+      <ChatEvidenceQuality
+        projectId="proj-1"
+        quality={{
+          title: 'Chat scope and evidence checks',
+          ok: true,
+          quantifiers: [],
+          spread: { ok: true, label: '✓ citations spread' },
+        }}
+      />
+    );
+    screen.getByTestId('evidence-thumbs-answer').querySelector('button')?.click();
+    await waitFor(() =>
+      expect(mocked).toHaveBeenCalledWith(
+        '/api/projects/proj-1/interviews/evidence-feedback',
+        expect.objectContaining({ method: 'POST' })
+      )
+    );
   });
 });
 
