@@ -14,7 +14,7 @@ export const TEXT_ADVANCED_OPTIONS: {
   hint: string;
 }[] = [
   { kind: 'co_occurrence', label: 'Word map', hint: 'Co-occurring words' },
-  { kind: 'word_tree', label: 'Predictive tree', hint: 'Next words after a seed' },
+  { kind: 'word_tree', label: 'Predictive tree', hint: 'Words that predict an outcome' },
   { kind: 'text_pca', label: 'Text PCA', hint: 'Components from the answers' },
   { kind: 'term_document', label: 'Term–document matrix', hint: 'Top terms per answer' },
   { kind: 'tidied_text', label: 'Tidied text', hint: 'Stemmed variable to save' },
