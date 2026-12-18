@@ -64,6 +64,28 @@ describe('code frame open ends', () => {
     ).toEqual(['comments', 'why_score']);
   });
 
+  it('keeps the raw question after coding stamps its own codeframe', () => {
+    expect(
+      openEndColumns([
+        {
+          name: 'why',
+          type: 'text',
+          n_unique: 40,
+          n_rows: 80,
+          codeframe: { source_text_column: 'why', codes: [] },
+        },
+        {
+          name: 'notes',
+          type: 'string',
+          n_unique: 40,
+          n_rows: 80,
+          source_text_column: 'why',
+          first_theme_of: 'why_codes',
+        },
+      ])
+    ).toEqual(['why']);
+  });
+
   it('drops labelled categoricals and multi-response copies (not open ends)', () => {
     expect(
       openEndColumns([

@@ -21,10 +21,14 @@ export type FlowColumn = {
   n_rows?: number | null;
   /** Open-end coding: the verbatim column this themes variable came from. */
   source_text_column?: string | null;
+  first_theme_of?: string | null;
   coded_multi?: boolean;
   multi_response?: boolean;
   code_delimiter?: string | null;
+  producing_operation?: string | null;
   codeframe?: { source_text_column?: string | null; codes?: unknown } | null;
+  sentiment_frame?: { source_text_column?: string | null } | null;
+  classifier_frame?: { source_text_column?: string | null } | null;
 };
 
 /** Distinct values at or below this count stay stub/banner categories when unlabelled. */
@@ -174,10 +178,54 @@ export function isCodedOpenEndColumn(
   if (label.startsWith('Codes for')) return true;
   // Slim preview drops coding flags; role suffixes on the label still mark a themes column.
   if (THEME_LABEL_SUFFIX_RE.test(label)) return true;
-  if (String(column.source_text_column || '').trim()) return true;
+  const source = String(column.source_text_column || '').trim();
+  if (source && source !== name) return true;
   if (column.coded_multi || column.multi_response) return true;
   const frame = column.codeframe;
-  if (frame && typeof frame === 'object') return true;
+  if (frame && typeof frame === 'object') {
+    const origin = String(frame.source_text_column || '').trim();
+    // The raw question stores the frame it was coded with. That is not a product.
+    if (!origin || origin !== name) return true;
+  }
+  return false;
+}
+
+const DERIVED_TEXT_OPS = new Set([
+  'open_end_coding',
+  'open_end_coding_scratch',
+  'sentiment_coding',
+  'text_classification',
+  'first_theme',
+]);
+
+/** True when metadata says this column is a coding, sentiment or classifier output. */
+export function isDerivedTextProduct(
+  column: Pick<
+    FlowColumn,
+    | 'name'
+    | 'source_text_column'
+    | 'first_theme_of'
+    | 'coded_multi'
+    | 'producing_operation'
+    | 'codeframe'
+    | 'sentiment_frame'
+    | 'classifier_frame'
+  >
+): boolean {
+  const name = String(column.name || '').trim();
+  const source = String(column.source_text_column || '').trim();
+  if (source && source !== name) return true;
+  if (String(column.first_theme_of || '').trim()) return true;
+  if (column.coded_multi) return true;
+  const producing = String(column.producing_operation || '')
+    .trim()
+    .toLowerCase();
+  if (DERIVED_TEXT_OPS.has(producing)) return true;
+  for (const frame of [column.sentiment_frame, column.classifier_frame, column.codeframe]) {
+    if (!frame || typeof frame !== 'object') continue;
+    const origin = String(frame.source_text_column || '').trim();
+    if (origin && origin !== name) return true;
+  }
   return false;
 }
 
@@ -215,7 +263,13 @@ export function sourceTextColumnFor(
 /** Text open ends only. Numeric, labelled categories, and multi-response stay out of the code frame. */
 export function isOpenEndColumn(column: FlowColumn): boolean {
   const name = column.name.trim();
-  if (!name || isCodedColumnName(name) || isCodedOpenEndColumn(column)) return false;
+  if (
+    !name ||
+    isDerivedTextProduct(column) ||
+    isCodedColumnName(name) ||
+    isCodedOpenEndColumn(column)
+  )
+    return false;
   const type = String(column.type || '').toLowerCase();
   if (
     type === 'numeric' ||

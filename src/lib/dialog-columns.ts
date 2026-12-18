@@ -10,6 +10,15 @@ export type SchemaColumn = {
   measure?: string | null;
   value_labels?: Record<string, string> | null;
   multi_response?: boolean | null;
+  source_text_column?: string | null;
+  first_theme_of?: string | null;
+  coded_multi?: boolean | null;
+  producing_operation?: string | null;
+  codeframe?: { source_text_column?: string | null } | null;
+  sentiment_frame?: { source_text_column?: string | null } | null;
+  classifier_frame?: { source_text_column?: string | null } | null;
+  n_unique?: number | null;
+  n_rows?: number | null;
 };
 
 export type DialogColumnKind = 'any' | 'volume';
