@@ -30,6 +30,8 @@ import {
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { LiveValueChip } from '@/components/flow/report-editor-live-chip';
+import { OutdatedOutputBadge } from '@/components/flow/outdated-output-badge';
+import { slideOutputIsOutdated } from '@/components/flow/report-slide-outdated';
 import { Textarea } from '@/components/ui/textarea';
 import {
   OUTPUT_LANGUAGES,
@@ -1169,6 +1171,8 @@ function ChartObjectPreview({
   pageId,
   themePalette,
   projectHighlight,
+  staleSpecIds,
+  onUpdateOutdated,
 }: {
   obj: ReportObject;
   pins: PinLike[];
@@ -1177,6 +1181,8 @@ function ChartObjectPreview({
   themePalette?: string[];
   /** Project highlighted answer: that bar uses the accent, the rest grey. */
   projectHighlight?: string;
+  staleSpecIds?: ReadonlySet<string>;
+  onUpdateOutdated?: () => void;
 }) {
   const pin =
     pins.find(
@@ -1371,6 +1377,12 @@ function ChartObjectPreview({
   const highlightFills = highlightCategoryFills(labels, projectHighlight, accentFill);
   // Compact rows once a card chart has more than a handful of share bars (TEN-279 C4).
   const compact = bars.length > 4;
+  const outdated = slideOutputIsOutdated({
+    specId,
+    staleSpecIds,
+    book: tableQuery.data as Record<string, unknown> | undefined,
+    error: tableQuery.error,
+  });
   return (
     <div
       className="report-editor-chart-preview"
@@ -1384,6 +1396,14 @@ function ChartObjectPreview({
         highlightFills ? labels.find((_, index) => highlightFills[index] === accentFill) : undefined
       }
     >
+      {outdated ? (
+        <div className="report-editor-outdated" data-testid="report-slide-outdated">
+          <OutdatedOutputBadge
+            onUpdate={onUpdateOutdated}
+            note="This slide still shows the previous wave. Update to re-run it."
+          />
+        </div>
+      ) : null}
       {bars.map((bar, index) => {
         const percent = Number(bar.percent) || 0;
         const fill = highlightFills
@@ -1428,6 +1448,8 @@ function TableObjectPreview({
   rowActions,
   frame,
   hideBase,
+  staleSpecIds,
+  onUpdateOutdated,
 }: {
   obj: ReportObject;
   datasetId: string | null;
@@ -1439,6 +1461,8 @@ function TableObjectPreview({
   frame?: ReportFrame;
   /** The page has its own base line, so the table leaves its own out. */
   hideBase?: boolean;
+  staleSpecIds?: ReadonlySet<string>;
+  onUpdateOutdated?: () => void;
 }) {
   const style = obj.tableStyle;
   const minimal = style.preset === 'compact';
@@ -1536,9 +1560,23 @@ function TableObjectPreview({
             : 'error';
 
   const showGrid = phase === 'ready' && rows.length > 0;
+  const outdated = slideOutputIsOutdated({
+    specId,
+    staleSpecIds,
+    book: linkedBook as Record<string, unknown> | undefined,
+    error: tableQuery.error,
+  });
 
   const body = (
     <div className="report-editor-table-preview" data-preset={style.preset} data-phase={phase}>
+      {outdated ? (
+        <div className="report-editor-outdated" data-testid="report-slide-outdated">
+          <OutdatedOutputBadge
+            onUpdate={onUpdateOutdated}
+            note="This slide still shows the previous wave. Update to re-run it."
+          />
+        </div>
+      ) : null}
       {questionTitle && showGrid ? (
         <p className="report-editor-table-title">{questionTitle}</p>
       ) : null}
@@ -1830,6 +1868,8 @@ function CanvasObjectView({
   figuresShownSources,
   savedTables = [],
   liveSources = {},
+  staleSpecIds,
+  onUpdateOutdated,
   onSelect,
   onFollowPageLink,
   onDoubleClick,
@@ -1857,6 +1897,8 @@ function CanvasObjectView({
   hideBase?: boolean;
   /** The text is being typed over by the in-place editor, so the box draws no text. */
   editing?: boolean;
+  staleSpecIds?: ReadonlySet<string>;
+  onUpdateOutdated?: () => void;
   /** Methods / How to read page — ensure Figures shown is visible (TEN-143 C5). */
   howToReadPage?: boolean;
   pageTitle?: string;
@@ -2106,6 +2148,8 @@ function CanvasObjectView({
             rowActions={rowActions}
             frame={box}
             hideBase={hideBase}
+            staleSpecIds={staleSpecIds}
+            onUpdateOutdated={onUpdateOutdated}
           />
         </ScaledContent>
       ) : obj.kind === 'chart' ? (
@@ -2117,6 +2161,8 @@ function CanvasObjectView({
             pageId={pageId}
             themePalette={themePalette}
             projectHighlight={projectHighlight}
+            staleSpecIds={staleSpecIds}
+            onUpdateOutdated={onUpdateOutdated}
           />
         </ScaledContent>
       ) : obj.kind === 'shape' ? (
@@ -2137,6 +2183,8 @@ export function ReportEditor({
   focusRunId = '',
   projectHighlight,
   fileListReady = true,
+  staleSpecIds,
+  onUpdateOutdated,
 }: {
   datasetId: string | null;
   pins?: PinLike[];
@@ -2152,7 +2200,14 @@ export function ReportEditor({
    * (TEN-287 C1).
    */
   fileListReady?: boolean;
+  /** Saved table ids that need a wave re-run (TEN-150 C7 Outdated on slides). */
+  staleSpecIds?: ReadonlySet<string> | string[];
+  onUpdateOutdated?: () => void;
 }) {
+  const staleSpecIdSet = useMemo(() => {
+    if (!staleSpecIds) return undefined;
+    return staleSpecIds instanceof Set ? staleSpecIds : new Set(staleSpecIds);
+  }, [staleSpecIds]);
   const queryClient = useQueryClient();
   const storedDocument = useReportDocument(datasetId);
   const [document, setDocument] = useState<ReportDocument>(() => emptyDocument());
@@ -5138,6 +5193,8 @@ export function ReportEditor({
                       pageTitle={page?.title || ''}
                       savedTables={savedTablesForTips}
                       liveSources={liveSourcesForTips}
+                      staleSpecIds={staleSpecIdSet}
+                      onUpdateOutdated={onUpdateOutdated}
                       onFollowPageLink={nextId => setPageId(nextId)}
                       onDoubleClick={
                         canEditTextInPlace(obj) ? () => startEditing(obj.id, null) : undefined
