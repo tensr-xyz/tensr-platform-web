@@ -37,9 +37,15 @@ export function useScoringMetadataColumns(datasetId: string | null | undefined) 
               n_unique: column.n_unique,
               n_rows: column.n_rows,
               source_text_column: column.source_text_column,
+              first_theme_of: column.first_theme_of,
               coded_multi: column.coded_multi,
               multi_response: column.multi_response,
+              producing_operation: column.producing_operation,
               codeframe: column.codeframe,
+              sentiment_frame: column.sentiment_frame,
+              classifier_frame: column.classifier_frame,
+              storage_type: column.storage_type,
+              open_end: column.open_end,
             }))
             .filter(column => column.name)
         );
