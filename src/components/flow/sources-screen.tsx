@@ -1073,7 +1073,7 @@ export function SourcesScreen({
             session={waveSession}
             onClose={() => setWaveSession(null)}
             onBuilt={() => {
-              setWaveSession(null);
+              // Keep the dialog open so step 3 "Review what moved" can show.
               setWaveOffer(null);
               onChanged();
             }}

@@ -722,6 +722,12 @@ describe('interview grids C84 extras', () => {
 
     fireEvent.click(screen.getByTestId('interview-grids-compute'));
     await waitFor(() => {
+      expect(flowJsonMock).toHaveBeenCalledWith(
+        '/api/projects/proj-c84/interview-grids/g84/compute',
+        expect.objectContaining({ method: 'POST' })
+      );
+    });
+    await waitFor(() => {
       expect(screen.queryByTestId('interview-grids-unfinished')).not.toBeInTheDocument();
     });
   });

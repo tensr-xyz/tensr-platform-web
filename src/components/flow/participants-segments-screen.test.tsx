@@ -132,6 +132,29 @@ describe('ParticipantsSegmentsScreen', () => {
     flowJson.mockResolvedValue(page);
   });
 
+  it('opens Concepts, Grids and Content report from the Interviews nav', async () => {
+    const onOpenSection = jest.fn();
+    render(
+      <ParticipantsSegmentsScreen
+        projectId="proj-1"
+        interviewCount={3}
+        onOpenSection={onOpenSection}
+      />
+    );
+    expect(await screen.findByText('Speaker C')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('participants-concepts-nav'));
+    fireEvent.click(screen.getByTestId('participants-grids-nav'));
+    fireEvent.click(screen.getByTestId('participants-content-report-nav'));
+    expect(onOpenSection.mock.calls.map(call => call[0])).toEqual([
+      'concepts',
+      'grids',
+      'content-report',
+    ]);
+    expect(screen.getByTestId('participants-concepts-nav')).not.toBeDisabled();
+    expect(screen.getByTestId('participants-grids-nav')).not.toBeDisabled();
+    expect(screen.getByTestId('participants-content-report-nav')).not.toBeDisabled();
+  });
+
   it('loads the participants grid with Unknown and Unconfirmed states', async () => {
     render(<ParticipantsSegmentsScreen projectId="proj-1" interviewCount={3} />);
     expect(await screen.findByText('Speaker C')).toBeInTheDocument();
