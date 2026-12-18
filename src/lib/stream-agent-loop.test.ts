@@ -101,6 +101,36 @@ describe('streamAgentLoop', () => {
     expect(body.open_table_spec).toEqual(resume ? null : spec);
   });
 
+  it('sends typed chat scope on a v2 turn and not on a bare resume', async () => {
+    (global.fetch as jest.Mock).mockResolvedValue(
+      sseFetchResponse(
+        'data: {"type":"result","response":{"status":"ok","mode":"agent","answer_markdown":"Done."}}\n\n'
+      )
+    );
+    const chatScope = { segments: ['night-shift'], concepts: ['wait-time'] };
+    await streamAgentLoop(
+      { message: 'how do they differ', mode: 'agent', agentVersion: 'v2', chatScope },
+      {}
+    );
+    const sent = JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body);
+    expect(sent.scope).toEqual(chatScope);
+    expect(sent.message).toBe('how do they differ');
+
+    (global.fetch as jest.Mock).mockClear();
+    await streamAgentLoop(
+      {
+        message: 'how do they differ',
+        mode: 'agent',
+        agentVersion: 'v2',
+        chatScope,
+        resume: true,
+      },
+      {}
+    );
+    const resumed = JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body);
+    expect(resumed.scope).toBeUndefined();
+  });
+
   it.each([
     ['apa7', 'apa7'],
     ['harvard', 'harvard'],

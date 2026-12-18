@@ -378,7 +378,15 @@ export async function streamAgentLoop(
               // approve / fresh asks send the current chips.
               ...(params.resume && !params.approvedBatch && !params.approvedToolCalls
                 ? {}
-                : { source_scope: params.sourceScope ?? null }),
+                : {
+                    source_scope: params.sourceScope ?? null,
+                    scope: params.chatScope
+                      ? {
+                          segments: params.chatScope.segments ?? [],
+                          concepts: params.chatScope.concepts ?? [],
+                        }
+                      : null,
+                  }),
             }
           : {
               message: params.message,

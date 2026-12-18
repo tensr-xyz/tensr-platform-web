@@ -133,6 +133,11 @@ export type RunAgentLoopParams = {
     values: string[];
     side_by_side: boolean;
   } | null;
+  /** Qual chat scope from the picker (TEN-305): {segments, concepts}. */
+  chatScope?: {
+    segments?: string[];
+    concepts?: string[];
+  } | null;
   sessionId?: string | null;
   resume?: boolean;
   approvedBatch?: { batch: unknown; mac: string } | null;
@@ -222,6 +227,7 @@ export async function runAgentLoop(params: RunAgentLoopParams): Promise<AgentLoo
           effort: params.effort ?? null,
           openTableSpec: params.openTableSpec ?? null,
           sourceScope: params.sourceScope ?? null,
+          chatScope: params.chatScope ?? null,
           sessionId: liveSessionId,
           resume: params.resume || (turnAccepted && params.agentVersion === 'v2'),
           approvedBatch: params.approvedBatch,
