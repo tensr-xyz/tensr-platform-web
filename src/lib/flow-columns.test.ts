@@ -516,10 +516,38 @@ describe('picker columns', () => {
     expect(sourceTextColumnFor({ name: 'open_end_codes' }, columns)).toBe('open_end');
   });
 
-  it('recognises main-theme columns by name or role label without coding flags', () => {
+  it('does not treat a raw open end as coded because of its label', () => {
+    const { isCodedOpenEndColumn, themeColumns } = jest.requireActual('./flow-columns');
+    expect(
+      isCodedOpenEndColumn({
+        name: 'parking',
+        label: 'Codes for parking',
+      })
+    ).toBe(false);
+    expect(
+      isCodedOpenEndColumn({
+        name: 'visit',
+        label: 'Visit themes',
+      })
+    ).toBe(false);
+    expect(
+      themeColumns([
+        { name: 'parking', label: 'Codes for parking' },
+        { name: 'visit', label: 'Visit themes' },
+        {
+          name: 'notes',
+          label: 'Notes',
+          source_text_column: 'parking',
+          coded_multi: true,
+        },
+      ])
+    ).toEqual([{ value: 'notes', label: 'Notes' }]);
+  });
+
+  it('recognises main-theme columns by stored name when coding flags are missing', () => {
     const { isCodedOpenEndColumn, isMainThemeColumnName, isCodedColumnName, themeColumns } =
       jest.requireActual('./flow-columns');
-    // Slim preview omits source_text_column / codeframe — name and label must still count.
+    // Slim preview omits source_text_column / codeframe — the stored name still marks the themes column. Labels are not the gate.
     expect(isMainThemeColumnName('feedback_themes_main')).toBe(true);
     expect(isMainThemeColumnName('nps_first_theme')).toBe(true);
     expect(isCodedColumnName('feedback_themes_main')).toBe(false);
