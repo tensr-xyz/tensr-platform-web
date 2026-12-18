@@ -1008,4 +1008,89 @@ describe('interview grids C14 base', () => {
       expect(added.survey_question?.label).toBe('Q14 Max monthly price');
     }
   );
+
+  it('New grid posts project interviews as All, segment, and participant rows', async () => {
+    const posts: Array<{ url: string; body: Record<string, unknown> }> = [];
+    flowJsonMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const method = (init?.method || 'GET').toUpperCase();
+      if (url.endsWith('/interview-grids') && method === 'GET') {
+        return { grids: [] };
+      }
+      if (url.endsWith('/interviews') && method === 'GET') {
+        return {
+          interviews: [
+            {
+              id: 'iv-held-1',
+              filename: 'held_one.txt',
+              speakers: [
+                {
+                  role: 'participant',
+                  name: 'Nia',
+                  segments: { Shift: 'Days' },
+                },
+              ],
+            },
+            {
+              id: 'iv-held-2',
+              filename: 'held_two.txt',
+              speakers: [
+                {
+                  role: 'participant',
+                  name: 'Omar',
+                  segments: { Shift: 'Nights' },
+                },
+              ],
+            },
+          ],
+        };
+      }
+      if (url.endsWith('/interview-grids') && method === 'POST') {
+        const body = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+        posts.push({ url, body });
+        return {
+          grid: { id: 'g-new', title: 'Untitled grid' },
+          view: {
+            id: 'g-new',
+            title: 'Untitled grid',
+            columns: [],
+            rows: [
+              { id: 'ov', kind: 'overview', label: 'All', cells: [] },
+              { id: 'd', kind: 'segment', label: 'Days', cells: [] },
+              { id: 'n', kind: 'segment', label: 'Nights', cells: [] },
+              { id: 'p1', kind: 'participant', label: 'Nia', cells: [] },
+              { id: 'p2', kind: 'participant', label: 'Omar', cells: [] },
+            ],
+          },
+        };
+      }
+      if (url.includes('/interview-grids/g-new') && method === 'GET') {
+        return { view: { id: 'g-new', title: 'Untitled grid', columns: [], rows: [] } };
+      }
+      if (url.endsWith('/chat') && method === 'GET') {
+        return { history: [], pending_action: null };
+      }
+      return {};
+    });
+
+    render(<InterviewGridsScreen projectId="proj-c14-new" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New grid' }));
+    await waitFor(() => {
+      expect(posts).toHaveLength(1);
+    });
+    const body = posts[0].body;
+    expect(body.participants).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'iv-held-1', label: 'Nia' }),
+        expect.objectContaining({ id: 'iv-held-2', label: 'Omar' }),
+      ])
+    );
+    const rows = body.rows as Array<{ kind?: string; label?: string }>;
+    expect(rows.map(row => row.kind)).toEqual(
+      expect.arrayContaining(['overview', 'segment', 'participant'])
+    );
+    expect(rows.filter(row => row.kind === 'participant').map(row => row.label)).toEqual([
+      'Nia',
+      'Omar',
+    ]);
+  });
 });

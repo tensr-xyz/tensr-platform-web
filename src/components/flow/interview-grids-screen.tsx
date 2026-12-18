@@ -468,6 +468,66 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
     setCreating(true);
     setError(null);
     try {
+      type InterviewListRow = {
+        id: string;
+        filename?: string;
+        display_label?: string;
+        speakers?: Array<{
+          name?: string;
+          role?: string;
+          survey_label?: string;
+          segments?: Record<string, string>;
+        }>;
+      };
+      let interviews: InterviewListRow[] = [];
+      try {
+        const listed = await flowJson<{ interviews?: InterviewListRow[] }>(
+          `/api/projects/${projectId}/interviews`
+        );
+        interviews = listed.interviews || [];
+      } catch {
+        interviews = [];
+      }
+      const participants = interviews
+        .filter(row => row.id)
+        .map(row => {
+          const speaker = (row.speakers || []).find(
+            item => (item.role || '').toLowerCase() === 'participant'
+          );
+          const label =
+            speaker?.survey_label ||
+            speaker?.name ||
+            row.display_label ||
+            (row.filename || row.id).replace(/\.[^.]+$/, '');
+          return {
+            id: row.id,
+            label,
+            segments: speaker?.segments || {},
+            filename: row.filename || '',
+          };
+        });
+      const rows: Array<Record<string, string>> = [{ kind: 'overview', label: 'All' }];
+      const seenSegments = new Set<string>();
+      for (const person of participants) {
+        for (const [segment, value] of Object.entries(person.segments || {})) {
+          const key = `${segment}::${value}`;
+          if (!segment || !value || seenSegments.has(key)) continue;
+          seenSegments.add(key);
+          rows.push({
+            kind: 'segment',
+            label: value,
+            segment,
+            segment_value: value,
+          });
+        }
+      }
+      for (const person of participants) {
+        rows.push({
+          kind: 'participant',
+          label: person.label,
+          participant_id: person.id,
+        });
+      }
       const page = await flowJson<{ grid?: GridListItem; view?: GridView }>(
         `/api/projects/${projectId}/interview-grids`,
         {
@@ -475,9 +535,9 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
           body: JSON.stringify({
             title: 'Untitled grid',
             guide_text: guideText,
-            rows: [{ kind: 'overview', label: 'Overview' }],
+            rows,
             columns: [],
-            participants: [],
+            participants,
           }),
         }
       );
