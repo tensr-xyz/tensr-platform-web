@@ -59,17 +59,24 @@ describe('DeleteInterviewDialog (I13 / TEN-306 C22)', () => {
     expect(screen.getByText(/kept, unlinked/)).toBeInTheDocument();
 
     const submit = screen.getByTestId('delete-interview-submit');
-    expect(submit).toBeDisabled();
+    expect(submit).not.toBeDisabled();
+
+    fireEvent.click(submit);
+    expect(await screen.findByText('Type P05 to confirm.')).toBeInTheDocument();
+    expect(flowJson).not.toHaveBeenCalledWith(
+      '/api/projects/proj-1/interviews/iv-1',
+      expect.objectContaining({ method: 'DELETE' })
+    );
 
     fireEvent.change(screen.getByTestId('delete-interview-confirm'), {
       target: { value: 'WRONG' },
     });
-    expect(submit).toBeDisabled();
+    fireEvent.click(submit);
+    expect(screen.getByText('Type P05 to confirm.')).toBeInTheDocument();
 
     fireEvent.change(screen.getByTestId('delete-interview-confirm'), {
       target: { value: 'P05' },
     });
-    expect(submit).not.toBeDisabled();
 
     fireEvent.click(submit);
     await waitFor(() => {

@@ -77,11 +77,18 @@ export function DeleteInterviewDialog({
   }, [open, projectId, interviewId]);
 
   const token = preview?.confirm_token || '';
-  const matched = confirm.trim().toLowerCase() === token.toLowerCase();
-  const canDelete = Boolean(token && matched && !busy && projectId && interviewId);
+  const matched = Boolean(token) && confirm.trim().toLowerCase() === token.toLowerCase();
 
   const apply = async () => {
-    if (!projectId || !interviewId || !canDelete) return;
+    if (!projectId || !interviewId || busy) return;
+    if (!token) {
+      setError('Could not load the confirm code. Close this dialog and try again.');
+      return;
+    }
+    if (!matched) {
+      setError(`Type ${token} to confirm.`);
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -154,7 +161,7 @@ export function DeleteInterviewDialog({
             <Button
               type="button"
               className="delete-interview-primary"
-              disabled={!canDelete}
+              disabled={busy || !preview}
               onClick={() => void apply()}
               data-testid="delete-interview-submit"
             >

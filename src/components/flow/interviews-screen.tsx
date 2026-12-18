@@ -587,10 +587,18 @@ export function InterviewsScreen({
       selected.status === 'transcribing' ||
       selected.status === 'needs_transcription' ||
       Boolean(selected.transcription_job_id);
-    if (!needsPoll && selected.status === 'ready') {
+    // The interview row can be Ready while the job record is still on Translate 92%.
+    // Prefer the interview status so the live view matches a reload (TEN-302 C5).
+    if (selected.status === 'ready') {
       setTxProgress(current =>
         current && current.status !== 'complete'
-          ? { ...current, status: 'complete', progress_pct: 100, phase: 'complete' }
+          ? {
+              ...current,
+              status: 'complete',
+              progress_pct: 100,
+              phase: 'complete',
+              message: current.message || 'Saved',
+            }
           : current
       );
       return;
@@ -611,6 +619,9 @@ export function InterviewsScreen({
         .catch(() => {
           /* keep last progress */
         });
+      // Refresh the interview list so a finished job updates the live view
+      // even when /transcription is still reporting an earlier phase.
+      load();
     };
     poll();
     const timer = window.setInterval(poll, 1200);
@@ -807,6 +818,10 @@ export function InterviewsScreen({
           projectId={projectId}
           interviewCount={(rows || []).length}
           onBackToInterviews={() => setView('interviews')}
+          onOpenSection={section => {
+            setView('interviews');
+            setMainView(section);
+          }}
         />
       </section>
     );

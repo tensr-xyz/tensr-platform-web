@@ -531,7 +531,11 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
   };
 
   const computeGrid = async () => {
-    if (!gridId || busyExtras) return;
+    if (busyExtras) return;
+    if (!gridId) {
+      setError('Open a grid before computing.');
+      return;
+    }
     setBusyExtras(true);
     setError(null);
     try {
@@ -757,7 +761,7 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                 disabled={busyExtras}
                 onClick={() => void computeGrid()}
               >
-                Compute grid
+                {busyExtras ? 'Computing…' : 'Compute grid'}
               </Button>
               <Button
                 type="button"

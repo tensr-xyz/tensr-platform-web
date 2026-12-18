@@ -140,14 +140,18 @@ export function availableSegmentLabels(
   return Object.keys(segmentValues || {});
 }
 
+export type InterviewsSection = 'concepts' | 'grids' | 'content-report';
+
 export function ParticipantsSegmentsScreen({
   projectId,
   interviewCount = 0,
   onBackToInterviews,
+  onOpenSection,
 }: {
   projectId: string;
   interviewCount?: number;
   onBackToInterviews?: () => void;
+  onOpenSection?: (section: InterviewsSection) => void;
 }) {
   const [page, setPage] = useState<ParticipantsPage | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -470,13 +474,28 @@ export function ParticipantsSegmentsScreen({
           <span>Participants</span>
           <span className="participants-nav-count">{page?.speaker_count || rows.length}</span>
         </Button>
-        <Button type="button" className="participants-nav-item" disabled>
+        <Button
+          type="button"
+          className="participants-nav-item"
+          data-testid="participants-concepts-nav"
+          onClick={() => onOpenSection?.('concepts')}
+        >
           <span>Concepts</span>
         </Button>
-        <Button type="button" className="participants-nav-item" disabled>
+        <Button
+          type="button"
+          className="participants-nav-item"
+          data-testid="participants-grids-nav"
+          onClick={() => onOpenSection?.('grids')}
+        >
           <span>Grids</span>
         </Button>
-        <Button type="button" className="participants-nav-item" disabled>
+        <Button
+          type="button"
+          className="participants-nav-item"
+          data-testid="participants-content-report-nav"
+          onClick={() => onOpenSection?.('content-report')}
+        >
           <span>Content report</span>
         </Button>
         <Button

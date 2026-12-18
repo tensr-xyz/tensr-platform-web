@@ -91,6 +91,8 @@ describe('SourcesScreen file row (TEN-150 C1)', () => {
     expect(source).toContain('SourcesWaveUpdateMenuItem');
     expect(source).toContain('startWaveUpdate');
     expect(source).toContain('SourcesWaveOfferBanner');
+    expect(source).not.toMatch(/onBuilt=\{\(\) => \{\s*setWaveSession\(null\)/);
+    expect(source).toContain('Keep the dialog open so step 3');
   });
 });
 
