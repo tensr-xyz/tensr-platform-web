@@ -93,7 +93,11 @@ function fmtNum(value: number | null | undefined, places?: number): string {
   return Number.isInteger(value) ? String(value) : Number(value).toFixed(1);
 }
 
-function fmtMean(cell: BannerBookCell): string | null {
+function fmtMean(cell: BannerBookCell, rowKind?: string): string | null {
+  if (String(rowKind || '').toLowerCase() === 'sd') {
+    if (cell.sd == null || Number.isNaN(Number(cell.sd))) return null;
+    return Number(cell.sd).toFixed(2);
+  }
   if (cell.mean == null || Number.isNaN(Number(cell.mean))) return null;
   const mean = Number(cell.mean).toFixed(2);
   if (cell.sd == null || Number.isNaN(Number(cell.sd))) return mean;
@@ -155,7 +159,7 @@ export function displayBannerTable(book: BannerBook): DisplayTable {
         const suppressed = Boolean(cell.low_base_suppressed);
         const lowBase = Boolean(cell.low_base || cell.low_base_suppressed);
         const columnValue =
-          fmtMean(cell) ?? fmtPct(cell.percent, places(book, 'column_proportion', 1));
+          fmtMean(cell, row.kind) ?? fmtPct(cell.percent, places(book, 'column_proportion', 1));
         const rowValue = fmtPct(cell.row_percent, places(book, 'row_proportion', 1));
         const totalValue = fmtPct(cell.total_percent, places(book, 'total_proportion', 1));
         const countValue = fmtNum(cell.count ?? cell.weighted_n, places(book, 'count', 0));

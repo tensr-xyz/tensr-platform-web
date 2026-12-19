@@ -347,6 +347,26 @@ export function formatUniverseThousands(thousands: number): string {
   return formatProjectedK(thousands);
 }
 
+/**
+ * A mean row quotes the mean. An SD row quotes the standard deviation.
+ * SD cells also carry the mean, so reading `mean` on both rows repeats it.
+ */
+export function bannerRowStatText(
+  cell: BannerCell | undefined,
+  rowKind: string | undefined,
+  digits: number
+): string {
+  if (!cell) return '—';
+  const kind = String(rowKind || '')
+    .trim()
+    .toLowerCase();
+  const places = Math.max(1, Number.isFinite(digits) ? Math.trunc(digits) : 1);
+  if (kind === 'sd') {
+    return cell.sd != null && Number.isFinite(cell.sd) ? Number(cell.sd).toFixed(places) : '—';
+  }
+  return cell.mean != null && Number.isFinite(cell.mean) ? Number(cell.mean).toFixed(places) : '—';
+}
+
 /** Column %, projected thousands, and index in one cell when those stats are toggled on. */
 export function mediaCellText(
   cell: BannerCell | undefined,

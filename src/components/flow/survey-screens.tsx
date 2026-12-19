@@ -146,6 +146,7 @@ import {
   extraCellStatLines,
   mediaCellLines,
   mediaCellText,
+  bannerRowStatText,
   selectionFromCell,
   themeRead,
   type BannerCell,
@@ -504,12 +505,12 @@ function cellFigure(
   figure: CellFigure,
   digits: number,
   weighted = false,
-  options?: { includeProjected?: boolean; includeIndex?: boolean }
+  options?: { includeProjected?: boolean; includeIndex?: boolean; rowKind?: string }
 ): string {
   if (!cell) return '—';
   if (figure === 'count') return displayedCount(cell, weighted);
   if (figure === 'mean') {
-    return cell.mean != null ? formatStat(cell.mean, 'mean', digits) : '—';
+    return bannerRowStatText(cell, options?.rowKind || 'mean', digits);
   }
   return mediaCellText(cell, figure, digits, options);
 }
@@ -520,7 +521,8 @@ function cellFigures(
   digits: number,
   weighted = false,
   isProjection = false,
-  statistics: string[] = []
+  statistics: string[] = [],
+  rowKind?: string
 ): string {
   const hasCount = figures.includes('count');
   const parts = figures
@@ -532,6 +534,7 @@ function cellFigures(
           figure === 'percent' &&
           statistics.includes('projected_thousands'),
         includeIndex: figure === 'percent' && statistics.includes('index'),
+        rowKind,
       })
     )
     .filter(part => part && part !== '—');
@@ -547,6 +550,7 @@ function StackedCellFigures({
   letter,
   isProjection = false,
   statistics = [],
+  rowKind,
 }: {
   cell: BannerCell | undefined;
   figures: CellFigure[];
@@ -555,6 +559,7 @@ function StackedCellFigures({
   letter?: string;
   isProjection?: boolean;
   statistics?: string[];
+  rowKind?: string;
 }) {
   const wantsPercent = figures.includes('percent');
   const hasCount = figures.includes('count');
@@ -569,7 +574,7 @@ function StackedCellFigures({
     figures.length > 1 || showProjected || showIndex || showUnweighted || inferential.length > 0;
   // Always stack when more than one figure is on (Row % used to overflow sideways).
   if (!wantsPercent || !multi) {
-    const text = cellFigures(cell, figures, digits, weighted, isProjection, statistics);
+    const text = cellFigures(cell, figures, digits, weighted, isProjection, statistics, rowKind);
     return (
       <span className="flow-cell-stack">
         <span className="flow-cell-stack-primary">
@@ -590,7 +595,7 @@ function StackedCellFigures({
     includeUnweighted: showUnweighted,
   });
   const extraText = extras
-    .map(figure => cellFigure(cell, figure, digits, weighted))
+    .map(figure => cellFigure(cell, figure, digits, weighted, { rowKind }))
     .filter(part => part && part !== '—');
   return (
     <span className="flow-cell-stack">
@@ -906,6 +911,7 @@ export function BannerGrid({
                                 isProjection={isProjection}
                                 statistics={cellStatistics}
                                 letter={letter || undefined}
+                                rowKind={row.kind}
                               />
                               {markLowBase && cell?.low_base ? ' *' : ''}
                               {arrowsShown && !letter
