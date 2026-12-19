@@ -1095,7 +1095,8 @@ function fitPageObjects(page: ReportDocument['pages'][number]): ReportDocument['
     for (const obj of ordered) {
       if (obj.kind !== 'text' || obj.hidden) continue;
       const needed = estimateTextHeightFraction(obj);
-      if (needed > obj.frame.h + 0.002) {
+      // Any shortfall clips the last line under overflow:hidden (TEN-294).
+      if (needed > obj.frame.h + 0.0005) {
         obj.frame.h = needed;
       }
       // Always keep a gap under text so wrapped lines never sit on the next frame.

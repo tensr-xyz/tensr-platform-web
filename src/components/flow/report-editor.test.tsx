@@ -2931,6 +2931,43 @@ describe('charts and tables draw something real (TEN-144)', () => {
     expect(shareBarsFromBannerBook(book as Record<string, unknown> | null)).toEqual([]);
   });
 
+  it('TEN-294 draws theme shares when the saved table has no banner columns', () => {
+    const book = {
+      rows: [
+        { label: 'Slower queues', n: 45, percent: 22.5 },
+        { label: 'Fair prices', n: 36, percent: 18 },
+      ],
+    };
+    expect(shareBarsFromBannerBook(book).map(bar => [bar.label, bar.percent])).toEqual([
+      ['Slower queues', 22.5],
+      ['Fair prices', 18],
+    ]);
+  });
+
+  it('TEN-294 draws theme share bars from coded open-end letters', () => {
+    const book = {
+      banner_columns: [{ id: 'total', label: 'Total' }],
+      rows: [
+        {
+          label: 'Slower queues',
+          kind: 'value',
+          column: 'outlet_codes',
+          cells: [{ banner_id: 'total', percent: 22.5, unweighted_n: 45 }],
+        },
+        {
+          label: 'Fair prices',
+          kind: 'value',
+          column: 'outlet_codes',
+          cells: [{ banner_id: 'total', percent: 18, unweighted_n: 36 }],
+        },
+      ],
+    };
+    expect(shareBarsFromBannerBook(book).map(bar => [bar.label, bar.percent])).toEqual([
+      ['Slower queues', 22.5],
+      ['Fair prices', 18],
+    ]);
+  });
+
   it.each(['spec-nope', 'spec-other'])(
     'says so when a chart on %s has nothing to draw',
     async spec => {

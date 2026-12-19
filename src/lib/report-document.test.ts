@@ -1170,6 +1170,39 @@ describe('reshapeReportDocument', () => {
     expect(cssFontStack('Inter')).not.toMatch(/(^|,\s*)serif\b/);
   });
 
+  it('TEN-294 grows a commentary box that is short by less than one glyph', () => {
+    const body =
+      'Most common theme for Why did you give that satisfaction score?: Positive (17.4%). Draft codeframe ready to review.';
+    const stored = 0.10358333333333333;
+    const doc = normalizeReportDocument({
+      pages: [
+        {
+          id: 'themes',
+          title: 'Themes',
+          objects: [
+            {
+              id: 'body',
+              kind: 'text',
+              text: body,
+              frame: { x: 0.06, y: 0.22, w: 0.88, h: stored },
+              text_style: { font_family: 'Inter', font_size_pt: 14, line_spacing: 1.35 },
+              z_index: 1,
+            },
+          ],
+        },
+      ],
+    });
+    const fitted = fitDocumentTextFrames(doc);
+    const text = fitted.pages[0]!.objects.find(obj => obj.id === 'body')!;
+    const needed = frameTallEnoughForParagraphs(
+      { ...text.frame, h: stored },
+      body,
+      text.textStyle
+    ).h;
+    expect(needed).toBeGreaterThan(stored);
+    expect(text.frame.h + 1e-6).toBeGreaterThanOrEqual(needed);
+  });
+
   it('promotes insight tables on Headline + chart to charts and remounts other tables', () => {
     const insight = normalizeReportDocument({
       pages: [
