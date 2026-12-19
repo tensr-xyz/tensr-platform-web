@@ -67,22 +67,28 @@ export function ProjectImportDialog({
         dataset_id?: string;
         n_ops?: number;
         n_unsupported?: number;
-        unsupported?: { code?: string; command?: string }[];
+        unsupported?: { code?: string; command?: string; reason?: string }[];
+        notes?: string[];
       }>(`/datasets/${datasetId}/sps/apply`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ syntax, apply: true }),
       });
-      const listed = (body.unsupported || [])
-        .slice(0, 3)
-        .map(item => item.code || 'unknown')
-        .join(', ');
-      setMessage(
-        `Applied ${body.n_ops || 0} command${(body.n_ops || 0) === 1 ? '' : 's'} as a new version` +
-          (body.n_unsupported
-            ? `. ${body.n_unsupported} not carried across${listed ? ` (${listed})` : ''}.`
-            : '.')
-      );
+      const skipped = (body.unsupported || []).map(item => {
+        const command = String(item.command || item.code || 'unknown').trim();
+        const reason = String(item.reason || '').trim();
+        return reason ? `${command} — ${reason}` : command;
+      });
+      const failed = (body.notes || []).filter(note => /could not run|skipped/i.test(String(note)));
+      const lines = [
+        `Applied ${body.n_ops || 0} command${(body.n_ops || 0) === 1 ? '' : 's'} as a new version.`,
+      ];
+      if (skipped.length) {
+        lines.push(`Skipped ${skipped.length}:`);
+        lines.push(...skipped);
+      }
+      if (failed.length) lines.push(...failed.map(note => String(note)));
+      setMessage(lines.join('\n'));
       await onImported({
         dataset_id: String(body.dataset_id || datasetId),
         name: 'From SPSS syntax',
@@ -152,7 +158,11 @@ export function ProjectImportDialog({
             rows={12}
           />
           {error ? <p className="project-import-error">{error}</p> : null}
-          {message ? <p className="project-import-note">{message}</p> : null}
+          {message ? (
+            <pre className="project-import-note" data-testid="sps-apply-summary">
+              {message}
+            </pre>
+          ) : null}
           <div className="project-import-actions">
             <Button type="button" className="flow-btn" onClick={() => onOpenChange(false)}>
               Cancel

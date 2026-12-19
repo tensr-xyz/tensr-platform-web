@@ -27,6 +27,8 @@
   color: #1e6b58;
   font-size: 13px;
   margin-top: 8px;
+  white-space: pre-wrap;
+  font-family: inherit;
 }
 
 .project-import-switch {

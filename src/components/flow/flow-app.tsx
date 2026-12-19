@@ -174,7 +174,7 @@ import {
   toolResultsSavedWorkingVersion,
   weightingDerivedDatasetIdFromToolResults,
 } from '@/lib/adopt-derived-dataset';
-import { tablesAdoptFile } from '@/lib/adopt-project-file';
+import { adoptProjectFile, tablesAdoptFile } from '@/lib/adopt-project-file';
 import { InterviewsScreen } from '@/components/flow/interviews-screen';
 import { FlowNotebook } from '@/components/flow/notebook-panel';
 import { AnovaModal } from '@/components/flow/anova-modal';
@@ -1389,8 +1389,25 @@ export function FlowApp({ slug }: { slug: string[] }) {
             onOpenChange={setImportOpen}
             datasetId={openDatasetId || undefined}
             onImported={async result => {
+              const nextId = String(result?.dataset_id || '');
+              const fromSyntax = String(result?.name || '') === 'From SPSS syntax';
+              if (fromSyntax && nextId && projectId) {
+                const previousId = openDatasetId || '';
+                if (nextId !== previousId) {
+                  await adoptProjectFile(projectId, nextId);
+                  showDatasetVersionUndoToast({
+                    projectId,
+                    previousDatasetId: previousId,
+                    currentDatasetId: nextId,
+                    title: 'Applied SPSS syntax as a new version',
+                  });
+                }
+                setDetailTick(tick => tick + 1);
+                void reload();
+                return;
+              }
               setImportOpen(false);
-              if (result?.dataset_id) {
+              if (nextId) {
                 setDetailTick(tick => tick + 1);
                 void reload();
               }
