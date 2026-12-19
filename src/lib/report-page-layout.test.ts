@@ -768,6 +768,63 @@ describe('TEN-299 overlap detection and tidy layout', () => {
     const { hiddenPageIds } = dropDuplicateTitledPages(doc);
     expect(hiddenPageIds.some(id => id === 'reach-a' || id === 'reach-b')).toBe(true);
   });
+
+  it('keeps same-titled profile slides visible when their sections name different audiences', () => {
+    const doc = normalizeReportDocument({
+      pages: [
+        {
+          id: 'profile-harbour',
+          title: 'Audience profile',
+          section: 'Audience overview · Harbour clinicians',
+          objects: [
+            {
+              id: 'harbour-body',
+              kind: 'text',
+              slot_id: 'content',
+              text: 'Ward rounds 42%',
+              frame: { x: 0.06, y: 0.22, w: 0.88, h: 0.68 },
+            },
+          ],
+        },
+        {
+          id: 'profile-night',
+          title: 'Audience profile',
+          section: 'Audience overview · Night dispatchers',
+          objects: [
+            {
+              id: 'night-body',
+              kind: 'text',
+              slot_id: 'content',
+              text: 'Route cover 31%',
+              frame: { x: 0.06, y: 0.22, w: 0.88, h: 0.68 },
+            },
+          ],
+        },
+        {
+          id: 'profile-depot',
+          title: 'Audience profile',
+          section: 'Audience overview · Depot planners',
+          objects: [
+            {
+              id: 'depot-body',
+              kind: 'text',
+              slot_id: 'content',
+              text: 'Stock cover 28%',
+              frame: { x: 0.06, y: 0.22, w: 0.88, h: 0.68 },
+            },
+          ],
+        },
+      ],
+    });
+    const { document: repaired, hiddenPageIds } = dropDuplicateTitledPages(doc);
+    expect(hiddenPageIds).toEqual([]);
+    const visible = repaired.pages.filter(page => !(page.hideFromExport && page.hideFromPublish));
+    expect(visible.map(page => page.section)).toEqual([
+      'Audience overview · Harbour clinicians',
+      'Audience overview · Night dispatchers',
+      'Audience overview · Depot planners',
+    ]);
+  });
 });
 
 /**
