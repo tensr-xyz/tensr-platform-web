@@ -117,6 +117,7 @@ export function QuestionSettingsDrawer({
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [pasteNote, setPasteNote] = useState('');
+  const [remapAsk, setRemapAsk] = useState<{ audiences: string[]; tables: string[] } | null>(null);
   const [treatAsWave, setTreatAsWave] = useState(false);
   const waveColumn = answerColumn || question.columns[0] || '';
 
@@ -157,7 +158,9 @@ export function QuestionSettingsDrawer({
     setBusy(true);
     setError(null);
     work()
-      .then(() => onClose())
+      .then(result => {
+        if (result !== 'stay') onClose();
+      })
       .catch(err => setError(saveFailureMessage(err, fallback)))
       .finally(() => setBusy(false));
   };
@@ -180,6 +183,23 @@ export function QuestionSettingsDrawer({
         refresh();
       }
       if (hasValueAttributeEdit(valueEdit) && canEditAnswers) {
+        if (Object.keys(valueEdit.codes).length && !remapAsk) {
+          const preview = await flowJson<{
+            will_remap?: { audiences?: string[]; tables?: string[] };
+            unmatched?: { reason?: string }[];
+          }>(answersUrl, {
+            method: 'POST',
+            body: JSON.stringify({ ...valueEdit, apply: false }),
+          });
+          if (preview.unmatched?.length) {
+            throw new Error(preview.unmatched[0]?.reason || 'That code cannot be changed.');
+          }
+          setRemapAsk({
+            audiences: preview.will_remap?.audiences || [],
+            tables: preview.will_remap?.tables || [],
+          });
+          return 'stay';
+        }
         const saved = await flowJson<{ dataset_id?: string }>(answersUrl, {
           method: 'POST',
           body: JSON.stringify({ ...valueEdit, apply: true }),
@@ -376,8 +396,28 @@ export function QuestionSettingsDrawer({
                     <span className="num">Counts</span>
                   </div>
                   {rows.map(row => (
-                    <div key={row.code} className="question-settings-row" role="row">
-                      <span className="flow-muted">{row.code}</span>
+                    <div
+                      key={row.originalCode || row.code}
+                      className="question-settings-row"
+                      role="row"
+                    >
+                      {isSet ? (
+                        <span className="flow-muted">{row.code}</span>
+                      ) : (
+                        <Input
+                          aria-label={`Code for answer ${row.originalCode || row.code}`}
+                          value={row.code}
+                          onChange={event =>
+                            setRows(current =>
+                              current.map(item =>
+                                (item.originalCode || item.code) === (row.originalCode || row.code)
+                                  ? { ...item, code: event.target.value }
+                                  : item
+                              )
+                            )
+                          }
+                        />
+                      )}
                       <Input
                         aria-label={`Label for answer ${row.code}`}
                         value={row.label}
@@ -546,8 +586,34 @@ export function QuestionSettingsDrawer({
         </div>
         <footer className="audience-footer">
           <p className="audience-try">
-            Codes in the data stay as they are. Only labels and what counts change.
+            {isSet
+              ? 'Codes in the data stay as they are. Only labels and what counts change.'
+              : 'Changing a code recodes the data. Saved filters, audiences and tables that used the old code are remapped.'}
           </p>
+          {remapAsk ? (
+            <div role="dialog" aria-label="Confirm code remap">
+              <p>These saved filters will be remapped to the new code:</p>
+              <ul>
+                {remapAsk.audiences.map(name => (
+                  <li key={`audience-${name}`}>Audience · {name}</li>
+                ))}
+                {remapAsk.tables.map(name => (
+                  <li key={`table-${name}`}>Table · {name}</li>
+                ))}
+                {!remapAsk.audiences.length && !remapAsk.tables.length ? (
+                  <li>No saved audience or table uses this code.</li>
+                ) : null}
+              </ul>
+              <Button
+                type="button"
+                className="flow-btn primary"
+                disabled={busy}
+                onClick={() => save()}
+              >
+                Save and remap
+              </Button>
+            </div>
+          ) : null}
           <div className="audience-footer-actions">
             <Button type="button" className="flow-btn" onClick={onClose}>
               Cancel
