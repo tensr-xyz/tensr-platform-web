@@ -29,6 +29,7 @@ jest.mock('@/lib/tables-async', () => {
   return {
     ...actual,
     resolveTablePayload: (...args: unknown[]) => resolveTablePayload(...args),
+    resolveTablePayloadRetry: (...args: unknown[]) => resolveTablePayload(...args),
   };
 });
 

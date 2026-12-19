@@ -29,6 +29,19 @@ jest.mock('@/lib/tables-async', () => {
   return {
     ...actual,
     resolveTablePayload: (...args: unknown[]) => resolveTablePayload(...args),
+    resolveTablePayloadRetry: async (body: unknown) => {
+      let last: unknown;
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        try {
+          return await resolveTablePayload(body);
+        } catch (err) {
+          last = err;
+          const status = (err as { status?: number })?.status;
+          if (status !== 202 && status !== 500) throw err;
+        }
+      }
+      throw last;
+    },
   };
 });
 
@@ -149,6 +162,7 @@ const META = {
 describe('TablesBuilder C11 rail open and banner rebuild', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    resolveTablePayload.mockImplementation(async (body: unknown) => body);
     fetchDatasetTableList.mockResolvedValue({ specs: [], saved_work_unmatched: [] });
     fetchDatasetBannerBooks.mockResolvedValue({ books: [] });
     fetchDatasetAudiencesCached.mockResolvedValue({ audiences: [] });
@@ -856,6 +870,86 @@ describe('TablesBuilder C11 rail open and banner rebuild', () => {
       );
     }
   );
+
+  it('Base menu → Asked lands after a thin 202 poll and does not leave the open error (TEN-163 C7)', async () => {
+    const banners = ['region', 'gender', 'age'];
+    const t9 = book('spec-t9', 'satisfaction', banners, 'How satisfied are you overall?', 9, {
+      base_population: 'answered',
+      unweighted_n: 500,
+    });
+    const asked = book('spec-t9', 'satisfaction', banners, 'How satisfied are you overall?', 9, {
+      base_population: 'asked',
+      unweighted_n: 500,
+    });
+    loadProjectTables.mockResolvedValue([
+      {
+        id: 'spec-t9',
+        label: 'How satisfied are you overall?',
+        datasetId: 'ds-coffee',
+        filename: 'coffee.sav',
+        number: 9,
+      },
+    ]);
+    fetchDatasetMetadata.mockResolvedValue({
+      ...META,
+      columns: [
+        ...META.columns,
+        {
+          name: 'satisfaction',
+          label: 'How satisfied are you overall?',
+          type: 'numeric',
+          value_labels: { '1': 'Low', '5': 'High' },
+        },
+      ],
+    });
+    fetchTableBook.mockResolvedValue(t9);
+
+    flowJson.mockImplementation((path: string, init?: RequestInit) => {
+      if (path.includes('/tables') && init?.method === 'POST') {
+        return Promise.resolve({ status: 'pending', run_id: 'run-asked' });
+      }
+      return Promise.resolve({});
+    });
+
+    let askedPolls = 0;
+    resolveTablePayload.mockImplementation(async (body: unknown) => {
+      const payload = body as { run_id?: string };
+      if (payload?.run_id === 'run-asked') {
+        askedPolls += 1;
+        if (askedPolls === 1) {
+          const err = Object.assign(
+            new Error('Tensr could not open that saved table. Try again in a moment.'),
+            { status: 202 }
+          );
+          throw err;
+        }
+        return asked;
+      }
+      return body;
+    });
+
+    renderBuilder();
+    await waitFor(() => expect(screen.getByText(/T9 ·/)).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByText(/How satisfied are you overall\? · Base:\s*answered/i)).toBeTruthy()
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Base' }));
+    const choice = await waitFor(() =>
+      screen
+        .getAllByRole('option')
+        .find(node => node.querySelector('.tables-base-option-label')?.textContent === 'Asked')
+    );
+    expect(choice).toBeTruthy();
+    fireEvent.click(choice!);
+
+    await waitFor(() => {
+      expect(screen.getByText(/How satisfied are you overall\? · Base:\s*asked/i)).toBeTruthy();
+    });
+    expect(screen.queryByText(/could not open that saved table/i)).toBeNull();
+    expect(screen.queryByText(/Base:\s*answered\s+\d+\s+of/i)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Base' }).textContent).toMatch(/Base · Asked/);
+  });
 
   it.each([
     { from: 'T1', fromId: 'spec-t1', to: 'T6', toId: 'spec-t6', fromStub: 'Monthly spend' },

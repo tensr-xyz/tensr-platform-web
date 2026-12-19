@@ -8,6 +8,7 @@ import {
   isPendingTablePayload,
   isUsableTableBook,
   resolveTablePayload,
+  resolveTablePayloadRetry,
 } from '@/lib/tables-async';
 
 jest.mock('@/lib/analysis-runs', () => ({
@@ -316,6 +317,33 @@ describe('tables-async (TEN-274 / TEN-154 C5)', () => {
         book_url: 'https://s3.example/gone.json',
       })
     ).rejects.toThrow(/table|expired|open/i);
+  });
+
+  it('retries a thin completed poll until the table book is usable (TEN-163 C7)', async () => {
+    const usable = {
+      ok: true,
+      spec: { id: 'spec-t9', stubs: [{ column: 'satisfaction' }], banners: [{ column: 'region' }] },
+      banner_columns: [{ id: 'region', label: 'Region' }],
+      rows: [{ id: 'r1', label: 'Row', cells: [{ banner_id: 'region', percent: 20 }] }],
+      base_population: 'asked',
+    };
+    wait
+      .mockResolvedValueOnce({
+        id: 'run-asked',
+        status: 'complete',
+        result: { result_offloaded: true, run_id: 'run-asked' },
+      })
+      .mockResolvedValueOnce({
+        id: 'run-asked',
+        status: 'complete',
+        result: usable,
+      });
+    const out = await resolveTablePayloadRetry(
+      { status: 'pending', run_id: 'run-asked' },
+      { httpStatus: 202, delayMs: 0 }
+    );
+    expect(out.base_population).toBe('asked');
+    expect(wait).toHaveBeenCalledTimes(2);
   });
 
   it('surfaces a hard analysis-run fetch failure instead of spinning (TEN-273 C7)', async () => {

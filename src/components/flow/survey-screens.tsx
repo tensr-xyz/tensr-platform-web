@@ -46,7 +46,7 @@ import {
   useOptionalQueryClient,
 } from '@/hooks/api/use-project-data';
 import { invalidateDatasetColumnReads, invalidateDatasetTables } from '@/lib/project-query-cache';
-import { isUsableTableBook, resolveTablePayload } from '@/lib/tables-async';
+import { isUsableTableBook, resolveTablePayloadRetry } from '@/lib/tables-async';
 import { storedRunProgress } from '@/lib/analysis-runs';
 import {
   bannerBookRailLabel,
@@ -3305,7 +3305,7 @@ export function TablesBuilder({
       method: 'POST',
       body: JSON.stringify(request),
     })
-      .then(body => resolveTablePayload(body))
+      .then(body => resolveTablePayloadRetry(body))
       .catch(() => null);
     setOpening(false);
     if (saved) tablesWritten(saved);
@@ -3443,7 +3443,7 @@ export function TablesBuilder({
                 : {}),
             save: true,
           }),
-        }).then(body => resolveTablePayload(body));
+        }).then(body => resolveTablePayloadRetry(body));
       }
       setSelectedSpecIds([]);
       setNote('Saved a new version of each selected table.');
@@ -3511,7 +3511,7 @@ export function TablesBuilder({
         save,
       }),
     })
-      .then(body => resolveTablePayload(body))
+      .then(body => resolveTablePayloadRetry(body))
       .then(body => {
         if (token !== tableRequest.current) return;
         if (!save) {
