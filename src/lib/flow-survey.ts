@@ -1172,7 +1172,7 @@ export function chartFromBannerSeries(
     const accent = opts?.accent || CHART_HIGHLIGHT_ACCENT;
     const muted = opts?.muted || CHART_HIGHLIGHT_MUTED;
     const letters = rows.map(row => row.letter);
-    return {
+    return withFormat({
       kind: 'bar_horizontal',
       title,
       x_label: y_label,
@@ -1189,7 +1189,7 @@ export function chartFromBannerSeries(
       data_labels: true,
       ...(highlight ? { highlight_category: highlight } : {}),
       ...(significance_note ? { significance_note } : {}),
-    };
+    });
   }
 
   if (kind === 'pie' || kind === 'donut') {
@@ -1234,7 +1234,7 @@ export function chartFromBannerSeries(
     const letters = series.map(row =>
       columns.map(name => row.values.find(item => item.name === name)?.letter?.trim() || '')
     );
-    return {
+    return withFormat({
       kind: 'heatmap',
       title,
       x_label: '',
@@ -1247,7 +1247,7 @@ export function chartFromBannerSeries(
       ...(letters.some(row => row.some(Boolean)) ? { letters } : {}),
       data_labels: true,
       ...(significance_note ? { significance_note } : {}),
-    };
+    });
   }
 
   if (kind === 'word_cloud') {

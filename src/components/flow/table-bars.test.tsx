@@ -1421,7 +1421,16 @@ describe('TableBars density legend, pie block and map shade-by', () => {
     },
   ])('disables pie/funnel/word cloud/map for high-cardinality numeric $name', ({ series }) => {
     const { unmount } = render(<TableBars series={series} />);
-    for (const name of ['Pie', 'Donut', 'Clustered pie', 'Funnel', 'Word cloud', 'Map']) {
+    for (const name of [
+      'Pie',
+      'Donut',
+      'Clustered pie',
+      'Funnel',
+      'Word cloud',
+      'Map',
+      '100%',
+      '100% area',
+    ]) {
       const button = screen.getByRole('button', { name });
       expect(button).toBeDisabled();
       expect(button.getAttribute('title') || '').toMatch(/numeric|places|categories/i);
@@ -1478,7 +1487,7 @@ describe('TableBars density legend, pie block and map shade-by', () => {
     'means tables keep Map only for places and block funnel/word cloud for $name',
     ({ name, series }) => {
       const { container, unmount } = render(<TableBars series={series} />);
-      for (const kind of ['Funnel', 'Word cloud', 'Pie', 'Donut']) {
+      for (const kind of ['Funnel', 'Word cloud', 'Pie', 'Donut', '100%', '100% area']) {
         expect(screen.getByRole('button', { name: kind })).toBeDisabled();
       }
       if (name === 'means spend by region') {
@@ -1966,6 +1975,74 @@ describe('TableBars TEN-146 C14 families', () => {
     ).toBe('3');
     expect(container.querySelectorAll('[data-chart-kind="histogram"]')).toHaveLength(3);
     unmount();
+  });
+
+  it('blocks 100% stacked charts on a means table so the axis stays the mean', () => {
+    const series: BannerChartSeries[] = [
+      {
+        label: 'Monthly spend',
+        valueKind: 'mean',
+        values: [
+          { name: 'North', value: 33.7, sd: 12, n: 154 },
+          { name: 'Midlands', value: 31.6, sd: 11, n: 131 },
+          { name: 'London', value: 40.2, sd: 14, n: 249 },
+        ],
+      },
+    ];
+    const { container, unmount } = render(
+      <TableBars series={series} axisLabel="Monthly spend (GBP)" />
+    );
+    for (const kind of ['100%', '100% area']) {
+      const button = screen.getByRole('button', { name: kind });
+      expect(button).toBeDisabled();
+      expect(button.getAttribute('title') || '').toMatch(/means/i);
+    }
+    const axisBits = Array.from(container.querySelectorAll('text')).map(
+      node => node.textContent || ''
+    );
+    expect(axisBits.join(' ')).not.toMatch(/\bPercent\b/i);
+    expect(axisBits.join(' ')).toMatch(/33\.7|Monthly spend/);
+    unmount();
+  });
+
+  it('keeps means units on ranked, heatmap, radar, bubble, dot and snake', () => {
+    const series: BannerChartSeries[] = [
+      {
+        label: 'Monthly spend',
+        valueKind: 'mean',
+        values: [
+          { name: 'North', value: 33.7, sd: 12, n: 154 },
+          { name: 'Midlands', value: 31.6, sd: 11, n: 131 },
+          { name: 'London', value: 40.2, sd: 14, n: 249 },
+        ],
+      },
+    ];
+    const painted = (container: HTMLElement) =>
+      Array.from(container.querySelectorAll('text')).map(node => {
+        const clone = node.cloneNode(true) as Element;
+        clone.querySelectorAll('title').forEach(title => title.remove());
+        return clone.textContent || '';
+      });
+    const hovers = (container: HTMLElement) =>
+      Array.from(container.querySelectorAll('title')).map(node => node.textContent || '');
+
+    for (const kind of ['Ranked', 'Heatmap', 'Radar', 'Dot', 'Snake'] as const) {
+      const { container, unmount } = render(
+        <TableBars series={series} axisLabel="Monthly spend (GBP)" />
+      );
+      pick(kind);
+      expect(hovers(container).join(' ')).not.toMatch(/%/);
+      expect(painted(container).join(' ')).not.toMatch(/%/);
+      expect(hovers(container).some(text => text.includes('33.7'))).toBe(true);
+      unmount();
+    }
+
+    const bubble = render(<TableBars series={series} axisLabel="Monthly spend (GBP)" />);
+    pick('Bubble');
+    const bubbleText = painted(bubble.container).join(' ');
+    expect(bubbleText).not.toMatch(/\bPercent\b/i);
+    expect(bubbleText).toMatch(/£|Mean|Monthly spend/);
+    bubble.unmount();
   });
 
   it('shows means without a percent sign on bar hovers, pictograph and dot', () => {

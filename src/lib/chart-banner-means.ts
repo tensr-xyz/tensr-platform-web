@@ -225,5 +225,5 @@ export function meansAxisTitle(
  */
 export function meansShareKindsBlockedReason(series: BannerChartSeries[]): string | null {
   if (!seriesIsMeansMetric(series)) return null;
-  return 'Pie, donut, funnel and word cloud need category shares. This table shows means — use a bar, density, violin, histogram or box instead.';
+  return 'Pie, donut, funnel, word cloud and 100% charts need category shares. This table shows means — use a bar, density, violin, histogram or box instead.';
 }

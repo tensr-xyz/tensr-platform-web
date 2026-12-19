@@ -4,7 +4,7 @@
  */
 
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
-import { seriesIsMeansMetric } from '@/lib/chart-banner-means';
+import { meansAxisTitle, seriesIsMeansMetric } from '@/lib/chart-banner-means';
 import { seriesHasPlaceLabels } from '@/lib/chart-banner-map';
 import type { BannerChartSeries, BannerChartValue } from '@/lib/flow-survey';
 
@@ -97,13 +97,13 @@ export function densityKindsBlockedReason(series: BannerChartSeries[]): string |
   return 'Density and violin need a numeric scale (spend, score, age). This stub looks categorical — use a bar, pie or radar instead.';
 }
 
-/** Funnel / word cloud need category shares, not a single mean per group. */
+/** Funnel / word cloud / 100% stacks need category shares, not a single mean per group. */
 export function shareKindsBlockedReason(series: BannerChartSeries[]): string | null {
   if (seriesIsMeansMetric(series)) {
-    return 'Funnel and word cloud need category shares. This table shows means — use a bar, density, violin, histogram or box instead.';
+    return 'Funnel, word cloud and 100% charts need category shares. This table shows means — use a bar, density, violin, histogram or box instead.';
   }
   if (seriesLooksHighCardinalityNumeric(series)) {
-    return 'Funnel and word cloud need a few categories. This stub looks numeric with many distinct values — use a bar, density, violin, histogram or box instead.';
+    return 'Funnel, word cloud and 100% charts need a few categories. This stub looks numeric with many distinct values — use a bar, density, violin, histogram or box instead.';
   }
   return null;
 }
@@ -258,7 +258,7 @@ function violinGroupFromMass(
  */
 export function bubbleFromBannerSeries(
   series: BannerChartSeries[],
-  opts?: { title?: string; significanceNote?: string }
+  opts?: { title?: string; significanceNote?: string; axisLabel?: string }
 ): AnalysisReportChart | null {
   if (!series.length) return null;
   const title = opts?.title || '';
@@ -278,10 +278,13 @@ export function bubbleFromBannerSeries(
       kind: 'scatter',
       title,
       x_label: '',
-      y_label: 'Percent',
+      y_label: seriesIsMeansMetric(series)
+        ? meansAxisTitle(series, { unitHint: opts?.axisLabel })
+        : 'Percent',
       points,
       point_size: 'weight',
       label_points: true,
+      value_format: seriesIsMeansMetric(series) ? 'plain' : 'percent',
       ...(significance_note ? { significance_note } : {}),
     };
   }
@@ -305,10 +308,15 @@ export function bubbleFromBannerSeries(
     kind: 'scatter',
     title,
     x_label: yName ? xName : '',
-    y_label: yName ? yName : 'Percent',
+    y_label: yName
+      ? yName
+      : seriesIsMeansMetric(series)
+        ? meansAxisTitle(series, { unitHint: opts?.axisLabel })
+        : 'Percent',
     points,
     point_size: 'weight',
     label_points: true,
+    value_format: seriesIsMeansMetric(series) ? 'plain' : 'percent',
     ...(significance_note ? { significance_note } : {}),
   };
 }
@@ -329,6 +337,7 @@ export function radarFromBannerSeries(
       title,
       axes: row.values.map(item => item.name),
       series: [{ name: row.label, values: row.values.map(item => item.value) }],
+      value_format: seriesIsMeansMetric(series) ? 'plain' : 'percent',
       ...(significance_note ? { significance_note } : {}),
     };
   }
@@ -345,6 +354,7 @@ export function radarFromBannerSeries(
       name,
       values: series.map(row => cellAt(row, name)?.value ?? 0),
     })),
+    value_format: seriesIsMeansMetric(series) ? 'plain' : 'percent',
     ...(significance_note ? { significance_note } : {}),
   };
 }

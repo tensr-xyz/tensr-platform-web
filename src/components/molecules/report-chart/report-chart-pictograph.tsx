@@ -4,7 +4,7 @@
 
 import type { ReactElement } from 'react';
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
-import { formatChartPercent } from '@/lib/chart-data-labels';
+import { formatChartPercent, formatChartValue } from '@/lib/chart-data-labels';
 import { chartFootnoteLines } from '@/lib/chart-error-bars';
 import type { ChartLayout } from '@/utils/chart-axis';
 import { scaleLinear, ticksInDomain } from '@/utils/chart-axis';
@@ -225,7 +225,11 @@ export function renderDotSnakeChart(
                     strokeWidth={2}
                     data-dot-mark
                   >
-                    <title>{`${label} · ${ser.name}: ${formatChartPercent(ser.values[ri] ?? 0)}`}</title>
+                    <title>{`${label} · ${ser.name}: ${formatChartValue(
+                      ser.values[ri] ?? 0,
+                      undefined,
+                      chart.value_format === 'plain' ? 'plain' : 'percent'
+                    )}`}</title>
                   </circle>
                   {letter ? (
                     <text

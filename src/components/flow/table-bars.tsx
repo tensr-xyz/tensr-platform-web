@@ -55,7 +55,12 @@ import { CHART_TEXT_SCALES, type ChartTextSize } from '@/utils/chart-axis';
 import './table-bars.css';
 
 const PIE_KINDS = new Set<BannerChartKind>(['pie', 'donut', 'clustered_pie']);
-const SHARE_KINDS = new Set<BannerChartKind>(['funnel', 'word_cloud']);
+const SHARE_KINDS = new Set<BannerChartKind>([
+  'funnel',
+  'word_cloud',
+  'stacked_100',
+  'area_stacked_100',
+]);
 const MAP_KINDS = new Set<BannerChartKind>(['map']);
 const DENSITY_KINDS = new Set<BannerChartKind>(['density', 'violin']);
 const DISTRIBUTION_KINDS = new Set<BannerChartKind>(['histogram', 'box']);
