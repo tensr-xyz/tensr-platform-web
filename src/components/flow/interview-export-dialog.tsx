@@ -10,7 +10,11 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { flowFetch } from '@/lib/flow-api';
 import './interview-export-dialog.css';
 
-export type InterviewExportKind = 'coded_passages' | 'quotes_deck';
+export type InterviewExportKind =
+  | 'coded_passages'
+  | 'quotes_deck'
+  | 'transcripts_docx'
+  | 'transcript_summaries';
 
 const OPTIONS: { id: InterviewExportKind; title: string; detail: string }[] = [
   {
@@ -23,11 +27,23 @@ const OPTIONS: { id: InterviewExportKind; title: string; detail: string }[] = [
     title: 'Quotes · .pptx',
     detail: 'One slide per quote, pseudonyms only',
   },
+  {
+    id: 'transcripts_docx',
+    title: 'Transcripts · .docx',
+    detail: 'Every language, speakers and timestamps',
+  },
+  {
+    id: 'transcript_summaries',
+    title: 'Summaries · .docx',
+    detail: 'One summary Word file per interview',
+  },
 ];
 
 export function interviewExportFilename(kinds: InterviewExportKind[]): string {
   if (kinds.length === 1 && kinds[0] === 'coded_passages') return 'interview-passages.xlsx';
   if (kinds.length === 1 && kinds[0] === 'quotes_deck') return 'interview-quotes.pptx';
+  if (kinds.length === 1 && kinds[0] === 'transcripts_docx') return 'transcripts.zip';
+  if (kinds.length === 1 && kinds[0] === 'transcript_summaries') return 'interview-summaries.zip';
   return 'interview-export.zip';
 }
 
