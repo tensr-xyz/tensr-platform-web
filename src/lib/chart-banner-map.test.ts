@@ -348,6 +348,33 @@ describe('TEN-146 C11 nested banners use region-level stats', () => {
     }
   );
 
+  it('drops Total from a means map and keeps one decimal on the region mean', () => {
+    const series: BannerChartSeries[] = [
+      {
+        label: 'Mean',
+        valueKind: 'mean',
+        values: [
+          { name: 'Total', value: 36.5, n: 800 },
+          { name: 'North', value: 33.7, n: 154 },
+          { name: 'Midlands', value: 31.6, n: 131 },
+          { name: 'London', value: 40.2, n: 249 },
+        ],
+      },
+    ];
+    const places = placesFromBannerSeries(series);
+    expect(places.map(place => place.label)).toEqual(['North', 'Midlands', 'London']);
+    expect(places.map(place => place.value)).toEqual([33.7, 31.6, 40.2]);
+    const chart = mapFromBannerSeries(series, {
+      title: 'Monthly spend by Region',
+      axisLabel: 'Monthly spend on coffee out of home (GBP)',
+    });
+    expect(chart?.kind).toBe('map');
+    if (!chart || chart.kind !== 'map') return;
+    expect(chart.regions.map(region => region.label)).toEqual(['North', 'Midlands', 'London']);
+    expect(chart.title).toMatch(/Mean \(£\)/);
+    expect(chart.title).not.toMatch(/standard deviation|percent/i);
+  });
+
   it('collapseNestedRegionPlaces prefers exact region over nested leaves', () => {
     const collapsed = collapseNestedRegionPlaces([
       { label: 'North', value: 33.7, n: 154, regionIds: matchUkRegionIds('North') },

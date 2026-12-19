@@ -4,7 +4,7 @@
  */
 
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
-import { seriesIsMeansMetric } from '@/lib/chart-banner-means';
+import { meansAxisTitle, seriesIsMeansMetric } from '@/lib/chart-banner-means';
 import {
   figuresFromBannerSeries,
   inferFigureFormat,
@@ -405,10 +405,12 @@ export function placesFromBannerSeries(
         metric: focus.label,
       };
     });
-    return collapseNestedRegionPlaces(places);
+    return collapseNestedRegionPlaces(places).filter(place => !isTotalColumn(place.label));
   }
 
-  return collapseNestedRegionPlaces(figuresFromBannerSeries(series).map(toMapPlace));
+  return collapseNestedRegionPlaces(figuresFromBannerSeries(series).map(toMapPlace)).filter(
+    place => !isTotalColumn(place.label)
+  );
 }
 
 /** Choropleth fill from low→high using the Tensr accent ramp. */
@@ -436,7 +438,7 @@ export function mapValueRange(values: number[]): { min: number; max: number } {
 
 export function mapFromBannerSeries(
   series: BannerChartSeries[],
-  opts?: { title?: string; significanceNote?: string; focusLabel?: string }
+  opts?: { title?: string; significanceNote?: string; focusLabel?: string; axisLabel?: string }
 ): AnalysisReportChart | null {
   const places = placesFromBannerSeries(series, { focusLabel: opts?.focusLabel });
   if (!places.length) return null;
@@ -448,7 +450,9 @@ export function mapFromBannerSeries(
       ? 'percent'
       : inferFigureFormat(series, values);
   const range = mapValueRange(values);
-  const metric = places.find(place => place.metric)?.metric;
+  const metric = seriesIsMeansMetric(series)
+    ? meansAxisTitle(series, { unitHint: opts?.axisLabel })
+    : places.find(place => place.metric)?.metric;
   const baseTitle = opts?.title || '';
   const title =
     metric && baseTitle && !baseTitle.toLowerCase().includes(metric.toLowerCase())
@@ -516,10 +520,15 @@ export function mapFromBannerSeries(
 export function mapChartFromBannerSeries(
   series: BannerChartSeries[],
   kind: BannerMapKind,
-  opts?: { title?: string; significanceNote?: string; focusLabel?: string }
+  opts?: { title?: string; significanceNote?: string; focusLabel?: string; axisLabel?: string }
 ): AnalysisReportChart | null {
   if (kind !== 'map') return null;
   return mapFromBannerSeries(series, opts);
+}
+
+/** Means keep one decimal so 33.7 is not drawn as 34. Whole shares stay whole. */
+export function mapLabelDecimals(values: number[]): number {
+  return values.some(value => Number.isFinite(value) && !Number.isInteger(value)) ? 1 : 0;
 }
 
 /** Reader-facing value text (labels, never codes). */

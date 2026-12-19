@@ -2005,6 +2005,41 @@ describe('TableBars TEN-146 C14 families', () => {
     unmount();
   });
 
+  it('maps means without Total and keeps one decimal on the region label', () => {
+    const series: BannerChartSeries[] = [
+      {
+        label: 'Mean',
+        valueKind: 'mean',
+        values: [
+          { name: 'Total', value: 36.5, sd: 12, n: 800 },
+          { name: 'North', value: 33.7, sd: 11, n: 154 },
+          { name: 'Midlands', value: 31.6, sd: 10, n: 131 },
+          { name: 'London', value: 40.2, sd: 14, n: 249 },
+        ],
+      },
+    ];
+    const { container, unmount } = render(
+      <TableBars
+        series={series}
+        title="Monthly spend by Region"
+        axisLabel="Monthly spend on coffee out of home (GBP)"
+      />
+    );
+    pick('Map');
+    expect(container.querySelector('[data-map-legend-item="Total"]')).toBeNull();
+    expect(container.querySelector('[data-map-label="North"]')?.textContent || '').toMatch(/33\.7/);
+    expect(container.querySelector('[data-map-legend-item="North"]')?.textContent || '').toMatch(
+      /33\.7/
+    );
+    expect(container.querySelector('[data-chart-kind="map"]')?.textContent || '').toMatch(
+      /Mean \(£\)/
+    );
+    expect(container.querySelector('[data-chart-kind="map"]')?.textContent || '').not.toMatch(
+      /North · 34/
+    );
+    unmount();
+  });
+
   it('keeps means units on ranked, heatmap, radar, bubble, dot and snake', () => {
     const series: BannerChartSeries[] = [
       {

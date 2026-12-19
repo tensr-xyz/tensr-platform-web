@@ -1309,6 +1309,7 @@ export function chartFromBannerSeries(
       title,
       significanceNote: significance_note,
       focusLabel: opts?.focusLabel,
+      axisLabel: opts?.axisLabel,
     });
   }
 

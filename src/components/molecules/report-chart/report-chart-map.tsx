@@ -1,7 +1,7 @@
 /** Geographic map marks for Tables Chart (TEN-146 C11). */
 
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
-import { formatMapValue } from '@/lib/chart-banner-map';
+import { formatMapValue, mapLabelDecimals } from '@/lib/chart-banner-map';
 import { chartAnnotationText, chartFootnoteLines } from '@/lib/chart-error-bars';
 import type { ChartLayout } from '@/utils/chart-axis';
 
@@ -57,6 +57,7 @@ export function renderMapChart(chart: MapChart, layout: ChartLayout) {
   const legendPlaces = chart.regions;
   const showLegend = legendPlaces.length > 0 && chart.show_legend !== false;
   const showLabels = chart.data_labels !== false;
+  const labelDecimals = mapLabelDecimals(chart.regions.map(region => region.value));
   const rampId = `tensr-map-ramp-${Math.round(chart.min * 100)}-${Math.round(chart.max * 100)}-${chart.regions.length}`;
 
   const shortName = (label: string) => {
@@ -156,7 +157,7 @@ export function renderMapChart(chart: MapChart, layout: ChartLayout) {
                 }
                 placed.push({ cx: item.cx, cy });
                 const valueText =
-                  item.value !== undefined ? formatMapValue(item.value, format, 0) : '';
+                  item.value !== undefined ? formatMapValue(item.value, format, labelDecimals) : '';
                 const name = shortName(item.label);
                 return (
                   <text
@@ -214,7 +215,7 @@ export function renderMapChart(chart: MapChart, layout: ChartLayout) {
                   fill="#18181b"
                   style={{ fontSize: layout.fontSize - 1 }}
                 >
-                  {`${place.label} · ${formatMapValue(place.value, format, 0)}`}
+                  {`${place.label} · ${formatMapValue(place.value, format, labelDecimals)}`}
                 </text>
               </g>
             );
