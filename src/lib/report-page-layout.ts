@@ -666,9 +666,15 @@ export function tidyDocumentPage(document: ReportDocument, pageId: string): Repo
 }
 
 function pageTitleKey(page: ReportPage): string {
-  return String(page.title || '')
+  // A section keeps same-titled pages apart (standout profile slides).
+  const title = String(page.title || '')
     .trim()
     .toLowerCase();
+  if (!title) return '';
+  const section = String(page.section || '')
+    .trim()
+    .toLowerCase();
+  return section ? `${title}\n${section}` : title;
 }
 
 function primaryTableArea(page: ReportPage): number {
