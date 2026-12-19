@@ -2108,6 +2108,91 @@ describe('TableBars TEN-146 C14 families', () => {
     meansView.unmount();
   });
 
+  it('keeps Region frequency map labels readable and inside North and Midlands', () => {
+    // Same Region · Column % shape as the live map: North 24.9, Midlands 25.6.
+    const region: BannerChartSeries[] = [
+      { label: 'North', values: [{ name: 'Total', value: 24.9, n: 154 }] },
+      { label: 'Midlands', values: [{ name: 'Total', value: 25.6, n: 131 }] },
+      { label: 'South', values: [{ name: 'Total', value: 22.7, n: 163 }] },
+      { label: 'London', values: [{ name: 'Total', value: 14.3, n: 249 }] },
+      { label: 'Scotland & Wales', values: [{ name: 'Total', value: 12.5, n: 103 }] },
+    ];
+    const { container, unmount } = render(<TableBars series={region} title="Region" />);
+    pick('Map');
+    expect(container.querySelector('[data-chart-kind="map"]')?.textContent || '').toMatch(
+      /Column %/
+    );
+
+    const luminance = (hex: string) => {
+      const raw = hex.replace('#', '');
+      const channel = (start: number) => {
+        const value = parseInt(raw.slice(start, start + 2), 16) / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
+    };
+    const contrast = (a: string, b: string) => {
+      const left = luminance(a);
+      const right = luminance(b);
+      const lighter = Math.max(left, right);
+      const darker = Math.min(left, right);
+      return (lighter + 0.05) / (darker + 0.05);
+    };
+    const pathPoints = (d: string) => {
+      const nums = d.match(/-?\d+(\.\d+)?/g)?.map(Number) || [];
+      const points: Array<[number, number]> = [];
+      for (let index = 0; index + 1 < nums.length; index += 2) {
+        points.push([nums[index]!, nums[index + 1]!]);
+      }
+      return points;
+    };
+    const insidePolygon = (x: number, y: number, points: Array<[number, number]>) => {
+      let inside = false;
+      for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+        const [xi, yi] = points[i]!;
+        const [xj, yj] = points[j]!;
+        const crosses = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi;
+        if (crosses) inside = !inside;
+      }
+      return inside;
+    };
+
+    for (const place of ['North', 'Midlands'] as const) {
+      const label = container.querySelector(`[data-map-label="${place}"]`);
+      expect(label).toBeTruthy();
+      const text = Array.from(label!.childNodes)
+        .filter(child => child.nodeType === Node.TEXT_NODE)
+        .map(child => child.textContent || '')
+        .join('');
+      expect(text).toMatch(place === 'North' ? /North · 24\.9%/ : /Midlands · 25\.6%/);
+      const ink = (label!.getAttribute('fill') || '').toUpperCase();
+      const regions = Array.from(container.querySelectorAll(`[data-map-region="${place}"]`));
+      expect(regions.length).toBeGreaterThan(0);
+      for (const regionPath of regions) {
+        const fill = (regionPath.getAttribute('fill') || '').toUpperCase();
+        expect(contrast(ink, fill)).toBeGreaterThanOrEqual(4.5);
+      }
+      const polygons = regions.map(regionPath => pathPoints(regionPath.getAttribute('d') || ''));
+      const x = Number(label!.getAttribute('x'));
+      const y = Number(label!.getAttribute('y'));
+      const font = 7.5;
+      const width = Math.max(font, text.length * font * 0.62);
+      const samples: Array<[number, number]> = [
+        [x - width / 2, y - font / 2],
+        [x + width / 2, y - font / 2],
+        [x - width / 2, y + font / 2],
+        [x + width / 2, y + font / 2],
+        [x - width / 2, y],
+        [x + width / 2, y],
+        [x, y],
+      ];
+      for (const [sx, sy] of samples) {
+        expect(polygons.some(points => insidePolygon(sx, sy, points))).toBe(true);
+      }
+    }
+    unmount();
+  });
+
   it('keeps means units on ranked, heatmap, radar, bubble, dot and snake', () => {
     const series: BannerChartSeries[] = [
       {
