@@ -1,4 +1,5 @@
 import {
+  UK_REGION_PATHS,
   collapseNestedRegionPlaces,
   formatMapValue,
   mapFromBannerSeries,
@@ -10,6 +11,7 @@ import {
   normalizePlaceLabel,
   placesFromBannerSeries,
   regionRootFromPlaceLabel,
+  type UkRegionId,
 } from '@/lib/chart-banner-map';
 import type { BannerChartSeries } from '@/lib/flow-survey';
 import { chartFromBannerSeries } from '@/lib/flow-survey';
@@ -389,5 +391,96 @@ describe('TEN-146 C11 nested banners use region-level stats', () => {
     expect(collapsed.find(place => place.label === 'North')?.value).toBe(33.7);
     expect(collapsed.find(place => place.label === 'London')?.value).toBe(51.2);
     expect(collapsed.some(place => place.label.includes('×'))).toBe(false);
+  });
+});
+
+/** Live Coffee round 19 Region frequency, development 706c3d54. */
+const liveRegionFrequency: BannerChartSeries[] = [
+  { label: 'North', values: [{ name: 'Total', value: 24.9, n: 154 }] },
+  { label: 'Midlands', values: [{ name: 'Total', value: 25.6, n: 131 }] },
+  { label: 'South', values: [{ name: 'Total', value: 22.7, n: 163 }] },
+  { label: 'London', values: [{ name: 'Total', value: 14.3, n: 249 }] },
+  { label: 'Scotland & Wales', values: [{ name: 'Total', value: 12.5, n: 103 }] },
+];
+
+const GB_NEIGHBOURS: [UkRegionId, UkRegionId][] = [
+  ['scotland', 'north_east'],
+  ['scotland', 'north_west'],
+  ['north_east', 'north_west'],
+  ['north_east', 'yorkshire'],
+  ['north_west', 'yorkshire'],
+  ['north_west', 'wales'],
+  ['yorkshire', 'east_midlands'],
+  ['yorkshire', 'west_midlands'],
+  ['east_midlands', 'west_midlands'],
+  ['east_midlands', 'east'],
+  ['west_midlands', 'wales'],
+  ['west_midlands', 'south_west'],
+  ['east', 'london'],
+  ['east', 'south_east'],
+  ['london', 'south_east'],
+  ['south_east', 'south_west'],
+  ['south_west', 'wales'],
+];
+
+function pathPoints(d: string): [number, number][] {
+  const nums = d.match(/-?\d+(\.\d+)?/g)?.map(Number) || [];
+  const points: [number, number][] = [];
+  for (let i = 0; i + 1 < nums.length; i += 2) points.push([nums[i]!, nums[i + 1]!]);
+  return points;
+}
+
+function sharedVertices(a: string, b: string): number {
+  const left = pathPoints(a);
+  const right = pathPoints(b);
+  let shared = 0;
+  for (const [x, y] of left) {
+    if (right.some(([u, v]) => Math.hypot(x - u, y - v) < 0.6)) shared += 1;
+  }
+  return shared;
+}
+
+describe('TEN-146 C11 live Region map on development 706c3d54', () => {
+  it('names Column % on a Region frequency map whose title is only Region', () => {
+    const chart = mapFromBannerSeries(liveRegionFrequency, { title: 'Region' });
+    expect(chart?.kind).toBe('map');
+    if (!chart || chart.kind !== 'map') return;
+    expect(chart.format).toBe('percent');
+    expect(chart.title).not.toBe('Region');
+    expect(chart.title).toMatch(/Region/);
+    expect(chart.title).toMatch(/Column %/);
+    expect(chart.regions.map(region => region.label)).toEqual([
+      'North',
+      'Midlands',
+      'South',
+      'London',
+      'Scotland & Wales',
+    ]);
+  });
+
+  it('draws neighbouring UK regions on a shared border, not gapped tiles', () => {
+    const byId = new Map(UK_REGION_PATHS.map(path => [path.id, path.d]));
+    for (const [left, right] of GB_NEIGHBOURS) {
+      expect(sharedVertices(byId.get(left) || '', byId.get(right) || '')).toBeGreaterThanOrEqual(2);
+    }
+    const chart = mapFromBannerSeries(liveRegionFrequency, { title: 'Region' });
+    expect(chart?.kind).toBe('map');
+    if (!chart || chart.kind !== 'map') return;
+    // Coarse markets shade the UK outline pieces, and unmatched tiles stay off.
+    expect(chart.outline.map(path => path.id).sort()).toEqual(
+      [
+        'east_midlands',
+        'london',
+        'north_east',
+        'north_west',
+        'scotland',
+        'south_east',
+        'south_west',
+        'wales',
+        'west_midlands',
+        'yorkshire',
+      ].sort()
+    );
+    expect(chart.outline.every(path => path.matched)).toBe(true);
   });
 });

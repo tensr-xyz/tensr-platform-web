@@ -2040,6 +2040,74 @@ describe('TableBars TEN-146 C14 families', () => {
     unmount();
   });
 
+  it('keeps the London and South map labels apart on the live Region and means maps', () => {
+    const overlaps = (container: HTMLElement) => {
+      const london = container.querySelector('[data-map-label="London"]');
+      const south = container.querySelector('[data-map-label="South"]');
+      expect(london).toBeTruthy();
+      expect(south).toBeTruthy();
+      const box = (node: Element) => {
+        const text = Array.from(node.childNodes)
+          .filter(child => child.nodeType === Node.TEXT_NODE)
+          .map(child => child.textContent || '')
+          .join('');
+        const x = Number(node.getAttribute('x'));
+        const y = Number(node.getAttribute('y'));
+        const font = 7.5;
+        const width = text.length * font * 0.62;
+        return {
+          left: x - width / 2,
+          right: x + width / 2,
+          top: y - font / 2,
+          bottom: y + font / 2,
+        };
+      };
+      const a = box(london!);
+      const b = box(south!);
+      return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    };
+
+    const region: BannerChartSeries[] = [
+      { label: 'North', values: [{ name: 'Total', value: 24.9, n: 154 }] },
+      { label: 'Midlands', values: [{ name: 'Total', value: 25.6, n: 131 }] },
+      { label: 'South', values: [{ name: 'Total', value: 22.7, n: 163 }] },
+      { label: 'London', values: [{ name: 'Total', value: 14.3, n: 249 }] },
+      { label: 'Scotland & Wales', values: [{ name: 'Total', value: 12.5, n: 103 }] },
+    ];
+    const regionView = render(<TableBars series={region} title="Region" />);
+    pick('Map');
+    expect(overlaps(regionView.container)).toBe(false);
+    expect(
+      regionView.container.querySelector('[data-chart-kind="map"]')?.textContent || ''
+    ).toMatch(/Column %/);
+    regionView.unmount();
+
+    const means: BannerChartSeries[] = [
+      {
+        label: 'Mean',
+        valueKind: 'mean',
+        values: [
+          { name: 'Total', value: 35.5, sd: 12, n: 800 },
+          { name: 'North', value: 34.8, sd: 11, n: 154 },
+          { name: 'Midlands', value: 31.8, sd: 10, n: 131 },
+          { name: 'South', value: 35.9, sd: 11, n: 163 },
+          { name: 'London', value: 43.2, sd: 12, n: 249 },
+          { name: 'Scotland & Wales', value: 34.3, sd: 10, n: 103 },
+        ],
+      },
+    ];
+    const meansView = render(
+      <TableBars
+        series={means}
+        title="Monthly spend on coffee out of home (GBP) by Region"
+        axisLabel="Monthly spend on coffee out of home (GBP)"
+      />
+    );
+    pick('Map');
+    expect(overlaps(meansView.container)).toBe(false);
+    meansView.unmount();
+  });
+
   it('keeps means units on ranked, heatmap, radar, bubble, dot and snake', () => {
     const series: BannerChartSeries[] = [
       {

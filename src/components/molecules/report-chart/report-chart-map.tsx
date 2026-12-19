@@ -146,23 +146,47 @@ export function renderMapChart(chart: MapChart, layout: ChartLayout) {
                 if (!prev || item.area > prev.area) best.set(key, item);
               }
               const ordered = [...best.values()].sort((a, b) => a.cy - b.cy || a.cx - b.cx);
-              const placed: { cx: number; cy: number }[] = [];
-              const minGap = 10;
+              const font = 7.5;
+              type Placed = { left: number; right: number; top: number; bottom: number };
+              const placed: Placed[] = [];
+              const boxFor = (cx: number, cy: number, text: string): Placed => {
+                const width = Math.max(font, text.length * font * 0.62);
+                return {
+                  left: cx - width / 2,
+                  right: cx + width / 2,
+                  top: cy - font / 2,
+                  bottom: cy + font / 2,
+                };
+              };
+              const hits = (box: Placed) =>
+                placed.some(
+                  other =>
+                    box.left < other.right &&
+                    box.right > other.left &&
+                    box.top < other.bottom &&
+                    box.bottom > other.top
+                );
               return ordered.map(item => {
-                let cy = item.cy;
-                for (const other of placed) {
-                  if (Math.abs(other.cx - item.cx) < 36 && Math.abs(other.cy - cy) < minGap) {
-                    cy = other.cy + minGap;
-                  }
-                }
-                placed.push({ cx: item.cx, cy });
                 const valueText =
                   item.value !== undefined ? formatMapValue(item.value, format, labelDecimals) : '';
                 const name = shortName(item.label);
+                const text = valueText ? `${name} · ${valueText}` : name;
+                let cx = item.cx;
+                let cy = item.cy;
+                // London sits inside South. Shift its label east, then keep
+                // nudging until the text boxes no longer overlap.
+                if (/^london$/i.test(item.label.trim())) cx += 18;
+                let box = boxFor(cx, cy, text);
+                for (let step = 0; step < 8 && hits(box); step += 1) {
+                  cy += font + 2;
+                  if (/south/i.test(item.label)) cx -= 8;
+                  box = boxFor(cx, cy, text);
+                }
+                placed.push(box);
                 return (
                   <text
                     key={`lbl-${item.id}`}
-                    x={item.cx}
+                    x={cx}
                     y={cy}
                     textAnchor="middle"
                     dominantBaseline="middle"
