@@ -35,6 +35,9 @@ export type DatasetColumnsPayload = {
     n_rows?: number | null;
     multi_response?: boolean;
     role?: string | null;
+    producing_operation?: string | null;
+    source_text_column?: string | null;
+    open_end?: boolean | null;
   }[];
 };
 

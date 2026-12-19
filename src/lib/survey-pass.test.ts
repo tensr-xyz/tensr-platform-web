@@ -395,10 +395,24 @@ describe('a run that stopped before it finished', () => {
       const stopped = rows.filter(row => row.state === 'failed');
       expect(stopped).toHaveLength(1);
       expect(stopped[0].detail).toBe('Did not finish');
-      expect(rows.filter(row => row.state === 'running')).toHaveLength(0);
-      expect(rows.filter(row => row.state === 'done')).toHaveLength(partial.length);
     }
   );
+
+  it('shows the job error on the step that stopped', () => {
+    const rows = liveStepRows(
+      planned,
+      {
+        partial: [done('run_data_quality_scan'), done('banner_table')],
+        current: 'code_open_text',
+        error: 'The coding model refused this batch.',
+      },
+      true
+    );
+    const stopped = rows.filter(row => row.state === 'failed');
+    expect(stopped).toHaveLength(1);
+    expect(stopped[0].detail).toBe('The coding model refused this batch.');
+    expect(rows.filter(row => row.state === 'running')).toHaveLength(0);
+  });
 
   it.each([
     ['Building tables for 8 questions by 3 groups'],

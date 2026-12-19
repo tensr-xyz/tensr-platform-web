@@ -8,9 +8,23 @@ export type ScoringColumn = SchemaColumn & {
   n_unique?: number | null;
   n_rows?: number | null;
   source_text_column?: string | null;
+  first_theme_of?: string | null;
   coded_multi?: boolean | null;
   multi_response?: boolean | null;
+  producing_operation?: string | null;
   codeframe?: { source_text_column?: string | null; codes?: unknown } | null;
+  sentiment_frame?: {
+    source_text_column?: string | null;
+    codes?: unknown;
+    labels?: unknown;
+  } | null;
+  classifier_frame?: {
+    source_text_column?: string | null;
+    codes?: unknown;
+    labels?: unknown;
+  } | null;
+  storage_type?: string | null;
+  open_end?: boolean | null;
 };
 
 function asFlowColumn(column: ScoringColumn): FlowColumn {
@@ -24,9 +38,27 @@ function asFlowColumn(column: ScoringColumn): FlowColumn {
     n_unique: column.n_unique ?? undefined,
     n_rows: column.n_rows ?? undefined,
     source_text_column: column.source_text_column || undefined,
+    first_theme_of: column.first_theme_of || undefined,
     coded_multi: Boolean(column.coded_multi),
+    producing_operation: column.producing_operation || undefined,
     codeframe: column.codeframe || undefined,
+    sentiment_frame: column.sentiment_frame || undefined,
+    classifier_frame: column.classifier_frame || undefined,
+    storage_type: column.storage_type || undefined,
+    open_end: column.open_end ?? undefined,
   };
+}
+
+/** Empty Answers picker copy. A file in use never says to open a dataset. */
+export function emptyOpenTextPickerLabel(options: {
+  datasetId?: string | null;
+  loading?: boolean;
+  hasOpenEnds: boolean;
+}): string {
+  if (!options.datasetId) return 'Open a dataset first';
+  if (options.loading) return 'Fetching columns…';
+  if (!options.hasOpenEnds) return 'This file has no open-ended answers';
+  return '';
 }
 
 /**

@@ -21,10 +21,25 @@ export type FlowColumn = {
   n_rows?: number | null;
   /** Open-end coding: the verbatim column this themes variable came from. */
   source_text_column?: string | null;
+  first_theme_of?: string | null;
   coded_multi?: boolean;
   multi_response?: boolean;
   code_delimiter?: string | null;
+  producing_operation?: string | null;
   codeframe?: { source_text_column?: string | null; codes?: unknown } | null;
+  sentiment_frame?: {
+    source_text_column?: string | null;
+    codes?: unknown;
+    labels?: unknown;
+  } | null;
+  classifier_frame?: {
+    source_text_column?: string | null;
+    codes?: unknown;
+    labels?: unknown;
+  } | null;
+  storage_type?: string | null;
+  /** Server gate: stored type and provenance. Prefer this over schema type. */
+  open_end?: boolean | null;
 };
 
 /** Distinct values at or below this count stay stub/banner categories when unlabelled. */
@@ -169,15 +184,64 @@ export function isCodedOpenEndColumn(
 ): boolean {
   const name = String(column.name || '').trim();
   if (!name) return false;
+  // Slim preview drops coding flags; stored name suffixes still mark a themes column.
+  // Labels are not the gate: a raw open end may be labelled "Codes for parking".
   if (isCodedColumnName(name) || isMainThemeColumnName(name)) return true;
-  const label = String(column.label || '');
-  if (label.startsWith('Codes for')) return true;
-  // Slim preview drops coding flags; role suffixes on the label still mark a themes column.
-  if (THEME_LABEL_SUFFIX_RE.test(label)) return true;
-  if (String(column.source_text_column || '').trim()) return true;
+  const source = String(column.source_text_column || '').trim();
+  if (source && source !== name) return true;
   if (column.coded_multi || column.multi_response) return true;
   const frame = column.codeframe;
-  if (frame && typeof frame === 'object') return true;
+  if (frame && typeof frame === 'object') {
+    const origin = String(frame.source_text_column || '').trim();
+    // The raw question stores the frame it was coded with. That is not a product.
+    if (!origin || origin !== name) return true;
+  }
+  return false;
+}
+
+const DERIVED_TEXT_OPS = new Set([
+  'open_end_coding',
+  'open_end_coding_scratch',
+  'sentiment_coding',
+  'text_classification',
+  'first_theme',
+]);
+
+/** True when metadata says this column is a coding, sentiment or classifier output. */
+export function isDerivedTextProduct(
+  column: Pick<
+    FlowColumn,
+    | 'name'
+    | 'source_text_column'
+    | 'first_theme_of'
+    | 'coded_multi'
+    | 'producing_operation'
+    | 'codeframe'
+    | 'sentiment_frame'
+    | 'classifier_frame'
+  >
+): boolean {
+  const name = String(column.name || '').trim();
+  const source = String(column.source_text_column || '').trim();
+  if (source && source !== name) return true;
+  if (String(column.first_theme_of || '').trim()) return true;
+  if (column.coded_multi) return true;
+  const producing = String(column.producing_operation || '')
+    .trim()
+    .toLowerCase();
+  if (DERIVED_TEXT_OPS.has(producing)) return true;
+  for (const frame of [column.sentiment_frame, column.classifier_frame]) {
+    if (!frame || typeof frame !== 'object') continue;
+    const origin = String(frame.source_text_column || '').trim();
+    if (origin && origin !== name) return true;
+    if (frame.codes || frame.labels) return true;
+  }
+  const frame = column.codeframe;
+  if (frame && typeof frame === 'object') {
+    const origin = String(frame.source_text_column || '').trim();
+    // The raw question stores the frame it was coded with. That is not a product.
+    if (origin && origin !== name) return true;
+  }
   return false;
 }
 
@@ -215,15 +279,22 @@ export function sourceTextColumnFor(
 /** Text open ends only. Numeric, labelled categories, and multi-response stay out of the code frame. */
 export function isOpenEndColumn(column: FlowColumn): boolean {
   const name = column.name.trim();
-  if (!name || isCodedColumnName(name) || isCodedOpenEndColumn(column)) return false;
+  // Type and provenance decide this. A raw question may be named comments_coding.
+  if (!name || isDerivedTextProduct(column)) return false;
+  if (typeof column.open_end === 'boolean') return column.open_end;
   const type = String(column.type || '').toLowerCase();
+  const storage = String(column.storage_type || '').toLowerCase();
+  // Slim schema types every nominal column as categorical, including open ends
+  // stored as strings. Closed choices are stored as numbers or carry labels.
+  const categoricalText =
+    type === 'categorical' && (storage === 'string' || storage === 'text' || storage === '');
   if (
     type === 'numeric' ||
     type === 'number' ||
     type === 'float' ||
     type === 'double' ||
     type === 'id' ||
-    type === 'categorical' ||
+    (type === 'categorical' && !categoricalText) ||
     type === 'likert'
   ) {
     return false;
@@ -238,7 +309,9 @@ export function isOpenEndColumn(column: FlowColumn): boolean {
   if (isTableTextCategorical(column)) return false;
   const nUnique = Number(column.n_unique);
   if (Number.isFinite(nUnique) && nUnique > 0 && nUnique <= 12) return false;
-  return type === 'string' || type === 'text' || type === '' || measure === 'nominal';
+  return (
+    type === 'string' || type === 'text' || type === '' || categoricalText || measure === 'nominal'
+  );
 }
 
 export function openEndColumns(columns: FlowColumn[]): string[] {
@@ -256,13 +329,18 @@ export function qualChatInScope(
   return openEndColumns(columns).length > 0;
 }
 
-/** System columns stay out of every picker: row ids, coding scratch, and stored theme codes. */
-export function isInternalColumn(name: unknown): boolean {
+/** System columns stay out of pickers: underscore ids, and coding scratch with stored provenance. */
+export function isInternalColumn(name: unknown, column?: unknown): boolean {
   if (typeof name !== 'string') return true;
   const trimmed = name.trim();
-  return (
-    !trimmed || trimmed.startsWith('_') || trimmed.endsWith('_coding') || trimmed.endsWith('_codes')
-  );
+  if (!trimmed || trimmed.startsWith('_')) return true;
+  if (!column || typeof column !== 'object') return false;
+  const producing = String(
+    (column as { producing_operation?: string | null }).producing_operation || ''
+  )
+    .trim()
+    .toLowerCase();
+  return producing === 'open_end_coding_scratch';
 }
 
 /** Admin / system fields by name or label (Submitted On, ResponseId, …), even without a role. */
@@ -342,7 +420,8 @@ export function pickerColumns<
   T extends { name: string; label?: string | null; role?: string | null },
 >(columns: T[]): T[] {
   return columns.filter(column => {
-    if (!column || typeof column.name !== 'string' || isInternalColumn(column.name)) return false;
+    if (!column || typeof column.name !== 'string' || isInternalColumn(column.name, column))
+      return false;
     const role = String(column.role || '').toLowerCase();
     if (role === 'stacked_source' || role === 'helper' || role === 'system' || role === 'admin') {
       return false;

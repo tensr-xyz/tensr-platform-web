@@ -16,6 +16,12 @@ describe('TEXT_ADVANCED_OPTIONS', () => {
       'text_setup',
     ]);
   });
+
+  it('describes the predictive tree as words that predict an outcome', () => {
+    const tree = TEXT_ADVANCED_OPTIONS.find(option => option.kind === 'word_tree');
+    expect(tree?.hint).toMatch(/outcome/i);
+    expect(tree?.hint).not.toMatch(/next words/i);
+  });
 });
 
 describe('textAdvancedBlocker', () => {
