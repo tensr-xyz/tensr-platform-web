@@ -57,8 +57,9 @@ export function SummaryTablesDialog({
         </div>
         <div className="flow-modal-body">
           <DialogDescription id="summary-tables-copy" className="summary-tables-copy">
-            Build a one-way table for every question: unweighted counts, shares, and missing. The
-            same set opens as charts from Tables → Chart, and each table can go on a report page.
+            Build a one-way table for every question: unweighted counts, shares, and missing.
+            Weights and helper variables are left out. The same set opens as charts from Tables →
+            Chart, and the run writes a summary report.
           </DialogDescription>
           {error ? <p className="summary-tables-error">{error}</p> : null}
           {note ? <p className="summary-tables-note">{note}</p> : null}
