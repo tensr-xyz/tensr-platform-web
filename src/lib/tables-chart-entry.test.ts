@@ -58,6 +58,11 @@ describe('tablesChartUsesBanner', () => {
       opts: { stub: null, book: null, openSpecId: 'table:region-gender-age' },
       want: true,
     },
+    {
+      name: 'stub removed while the chart series stay frozen',
+      opts: { stub: '', book: null, openSpecId: '', chartFrozen: true },
+      want: true,
+    },
   ])('keeps Chart on the banner path for $name', ({ opts, want }) => {
     expect(tablesChartUsesBanner(opts)).toBe(want);
   });

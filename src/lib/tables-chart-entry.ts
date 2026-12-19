@@ -16,7 +16,10 @@ export function tablesChartUsesBanner(opts: {
   stub?: string | null;
   /** Saved table id currently open or opening (TEN-146 Chart entry). */
   openSpecId?: string | null;
+  /** Chart view pinned the open table's series (TEN-146 C13). */
+  chartFrozen?: boolean;
 }): boolean {
+  if (opts.chartFrozen) return true;
   if (String(opts.openSpecId || '').trim()) return true;
   if (String(opts.stub || '').trim()) return true;
   if (chartSeriesFromBook(opts.book ?? null).length > 0) return true;
