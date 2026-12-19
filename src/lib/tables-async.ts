@@ -197,3 +197,34 @@ export async function resolveTablePayload(
   (err as Error & { status?: number }).status = 202;
   throw err;
 }
+
+/**
+ * Preview and save POSTs poll once. A completed run can still be a thin shell
+ * while the worker is writing the book, which opening a saved table already
+ * retries (TEN-253 C11). Base and option re-runs must retry the same poll
+ * instead of leaving the previous table under "could not open" (TEN-163 C7).
+ */
+export async function resolveTablePayloadRetry(
+  body: Record<string, unknown>,
+  opts?: { signal?: AbortSignal; httpStatus?: number; attempts?: number; delayMs?: number }
+): Promise<Record<string, unknown>> {
+  const attempts = Math.max(1, opts?.attempts ?? 4);
+  const delayMs = opts?.delayMs ?? 250;
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      return await resolveTablePayload(body, opts);
+    } catch (err) {
+      lastErr = err;
+      const status = (err as Error & { status?: number })?.status;
+      if (status !== 202 && status !== 500) throw err;
+      if (attempt + 1 >= attempts) throw err;
+      if (delayMs > 0) {
+        await new Promise<void>(resolve => {
+          setTimeout(resolve, delayMs * (attempt + 1));
+        });
+      }
+    }
+  }
+  throw lastErr;
+}
