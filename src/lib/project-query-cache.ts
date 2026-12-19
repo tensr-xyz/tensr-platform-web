@@ -25,8 +25,8 @@ export const projectQueryKeys = {
   /** Workspace tips list (GET /datasets?scope=all) — not required on project tabs. */
   workspaceDatasets: () => [...projectQueryKeys.root, 'workspaceDatasets'] as const,
   columns: (datasetId: string) => [...projectQueryKeys.root, 'columns', datasetId] as const,
-  overview: (projectId: string, fileKey: string) =>
-    [...projectQueryKeys.root, 'overview', projectId, fileKey] as const,
+  overview: (projectId: string, fileKey: string, epoch = 0) =>
+    [...projectQueryKeys.root, 'overview', projectId, fileKey, epoch] as const,
   sessions: (projectId: string) => [...projectQueryKeys.root, 'sessions', projectId] as const,
   /** Outputs pane list; fileKey is the joined dataset ids for that project. */
   outputs: (projectId: string, fileKey = '') =>

@@ -26,6 +26,7 @@ describe('projectQueryKeys', () => {
       'overview',
       'p1',
       'a,b',
+      0,
     ]);
     expect(projectQueryKeys.pageTable('d1', 'page-2', 'spec-9')).toEqual([
       'project-data',

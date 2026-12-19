@@ -1,6 +1,6 @@
 'use client';
 
-import { useContext } from 'react';
+import { useContext, useSyncExternalStore } from 'react';
 import {
   QueryClient,
   QueryClientContext,
@@ -19,6 +19,7 @@ import { outputRuns, uniqueRuns, type OutputRun } from '@/components/flow/report
 import { previewPageUrl } from '@/lib/dataset-open';
 import { flowJson } from '@/lib/flow-api';
 import { getFreshQueryData, PROJECT_STALE_MS, projectQueryKeys } from '@/lib/project-query-cache';
+import { subscribeSurveyPassLive, surveyPassOverviewEpoch } from '@/lib/survey-pass-live';
 import { getSessionMe } from '@/lib/session-me-cache';
 import { tableBookPath } from '@/lib/report-filter';
 import { tableListPath } from '@/lib/report-table-options';
@@ -105,8 +106,15 @@ export function useProjectOverview(
   options?: { refetchInterval?: number | false }
 ) {
   const path = overviewPath(projectId || '', fileKey);
+  // A survey pass that stops (finished or failed) bumps this, so Report does not
+  // keep the overview cached before the tables landed (TEN-130).
+  const overviewEpoch = useSyncExternalStore(
+    subscribeSurveyPassLive,
+    surveyPassOverviewEpoch,
+    () => 0
+  );
   return useQuery({
-    queryKey: projectQueryKeys.overview(projectId || '', fileKey),
+    queryKey: projectQueryKeys.overview(projectId || '', fileKey, overviewEpoch),
     // shareRequest collapses Report + Outputs + this hook when they race.
     queryFn: () =>
       shareRequest(path, () =>
@@ -670,7 +678,7 @@ export async function prefetchProjectTab(
   if ((tab === 'report' || tab === 'tables') && fileKey) {
     jobs.push(
       client.prefetchQuery({
-        queryKey: projectQueryKeys.overview(projectId, fileKey),
+        queryKey: projectQueryKeys.overview(projectId, fileKey, surveyPassOverviewEpoch()),
         queryFn: () => flowJson<ProjectOverviewPayload>(overviewPath(projectId, fileKey)),
         staleTime: PROJECT_STALE_MS.tables,
         retry: shouldRetryProjectQuery,
@@ -740,7 +748,7 @@ export async function prefetchReportTableBooks(
   datasetId: string
 ): Promise<void> {
   const overview = client.getQueryData<ProjectOverviewPayload>(
-    projectQueryKeys.overview(projectId, fileKey)
+    projectQueryKeys.overview(projectId, fileKey, surveyPassOverviewEpoch())
   );
   if (!overview?.ok || !Array.isArray(overview.tables)) return;
   const live = overview.tables
