@@ -39,69 +39,70 @@ export type MapRegionPath = {
 };
 
 /**
- * Recognisable UK choropleth regions (stylised NUTS1), not a hex / tile cartogram.
- * Coordinates share one GB+NI viewBox so neighbouring edges meet.
+ * UK choropleth regions on one GB+NI viewBox. Neighbouring regions share an
+ * edge, so the drawing reads as the United Kingdom rather than loose tiles.
+ * Northern Ireland stays separate, west of Scotland.
  */
 export const UK_REGION_PATHS: MapRegionPath[] = [
   {
     id: 'scotland',
     label: 'Scotland',
-    d: 'M108 8 L128 6 L148 14 L158 28 L152 48 L138 58 L128 52 L118 62 L102 54 L96 36 L100 18 Z',
+    d: 'M86 8 L124 4 L154 16 L164 38 L154 58 L132 68 L104 66 L82 72 L64 54 L66 28 Z',
   },
   {
     id: 'north_east',
     label: 'North East',
-    d: 'M138 58 L152 48 L160 62 L158 86 L146 98 L132 92 L128 74 Z',
+    d: 'M132 68 L154 58 L168 80 L160 104 L140 112 L124 100 L122 82 Z',
   },
   {
     id: 'north_west',
     label: 'North West',
-    d: 'M102 54 L118 62 L128 74 L132 92 L118 108 L98 104 L86 88 L88 68 Z',
+    d: 'M64 54 L82 72 L104 66 L122 82 L124 100 L108 118 L84 116 L66 98 L60 74 Z',
   },
   {
     id: 'yorkshire',
     label: 'Yorkshire and the Humber',
-    d: 'M128 74 L146 98 L152 118 L136 128 L118 120 L118 108 L132 92 Z',
+    d: 'M108 118 L124 100 L140 112 L160 104 L168 128 L150 142 L124 140 L108 132 Z',
   },
   {
     id: 'east_midlands',
     label: 'East Midlands',
-    d: 'M118 120 L136 128 L142 148 L128 162 L112 154 L108 134 Z',
+    d: 'M108 132 L124 140 L150 142 L156 164 L136 176 L112 170 L104 148 Z',
   },
   {
     id: 'west_midlands',
     label: 'West Midlands',
-    d: 'M86 112 L108 118 L112 154 L98 168 L78 158 L72 132 Z',
+    d: 'M66 118 L84 116 L108 118 L108 132 L104 148 L112 170 L90 178 L68 164 L60 140 Z',
   },
   {
     id: 'east',
     label: 'East of England',
-    d: 'M142 128 L162 118 L178 132 L176 158 L158 168 L142 162 L136 142 Z',
+    d: 'M150 142 L168 128 L184 146 L180 172 L158 184 L146 176 L156 164 Z',
   },
   {
     id: 'london',
     label: 'London',
-    d: 'M132 168 L148 164 L154 176 L144 186 L130 182 L128 172 Z',
+    d: 'M146 176 L158 184 L164 196 L150 204 L136 196 L138 184 Z',
   },
   {
     id: 'south_east',
     label: 'South East',
-    d: 'M148 164 L158 168 L176 158 L184 178 L170 202 L148 198 L136 182 L144 186 L154 176 Z',
+    d: 'M136 176 L146 176 L138 184 L136 196 L150 204 L164 196 L180 172 L188 196 L168 220 L140 216 L124 198 L128 184 Z',
   },
   {
     id: 'south_west',
     label: 'South West',
-    d: 'M72 158 L98 168 L112 154 L128 162 L136 182 L118 204 L88 210 L58 192 L62 168 Z',
+    d: 'M60 164 L68 164 L90 178 L112 170 L136 176 L128 184 L124 198 L140 216 L112 228 L78 224 L52 204 L54 180 Z',
   },
   {
     id: 'wales',
     label: 'Wales',
-    d: 'M48 108 L72 118 L78 158 L62 168 L42 156 L36 128 Z',
+    d: 'M36 112 L60 74 L66 98 L66 118 L60 140 L68 164 L60 164 L54 180 L38 168 L32 140 Z',
   },
   {
     id: 'northern_ireland',
     label: 'Northern Ireland',
-    d: 'M18 52 L42 42 L56 58 L52 86 L30 94 L14 74 Z',
+    d: 'M16 46 L40 38 L54 54 L48 80 L26 88 L10 66 Z',
   },
 ];
 
@@ -453,12 +454,15 @@ export function mapFromBannerSeries(
   const metric = seriesIsMeansMetric(series)
     ? meansAxisTitle(series, { unitHint: opts?.axisLabel })
     : places.find(place => place.metric)?.metric;
+  // A Region frequency table titles the chart "Region". Name the statistic the
+  // map draws, the same way a means map names Mean (£).
+  const measure = metric || (format === 'percent' ? 'Column %' : undefined);
   const baseTitle = opts?.title || '';
   const title =
-    metric && baseTitle && !baseTitle.toLowerCase().includes(metric.toLowerCase())
-      ? `${baseTitle} · ${metric}`
-      : metric && !baseTitle
-        ? metric
+    measure && baseTitle && !baseTitle.toLowerCase().includes(measure.toLowerCase())
+      ? `${baseTitle} · ${measure}`
+      : measure && !baseTitle
+        ? measure
         : baseTitle;
   const significance_note = opts?.significanceNote?.trim() || undefined;
 
