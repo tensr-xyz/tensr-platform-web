@@ -1,6 +1,7 @@
 import {
   formatSheetCellDisplay,
   isWeightColumnId,
+  responsesColumnTitle,
   sheetColumnHint,
   variablePanelKind,
 } from './sheet-cell-format';
@@ -62,6 +63,14 @@ describe('sheetColumnHint', () => {
     expect(sheetColumnHint({ measure: 'ordinal', type: 'numeric' })).toBe('123');
     expect(sheetColumnHint({ measure: 'scale', type: 'numeric' })).toBe('123');
     expect(sheetColumnHint({ type: 'integer' })).toBe('123');
+  });
+});
+
+describe('responsesColumnTitle', () => {
+  it('heads a labelled question with the label, not the raw name', () => {
+    expect(responsesColumnTitle({ name: 'region', label: 'Region' })).toBe('Region');
+    expect(responsesColumnTitle({ name: 'age_band', label: 'Age band' })).toBe('Age band');
+    expect(responsesColumnTitle({ name: 'spend' })).toBe('spend');
   });
 });
 
