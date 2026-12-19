@@ -1,4 +1,8 @@
-import { openTextOptionsForScoring, scoringEmptyColumnLabel } from '@/lib/score-answers-open-ends';
+import {
+  emptyOpenTextPickerLabel,
+  openTextOptionsForScoring,
+  scoringEmptyColumnLabel,
+} from '@/lib/score-answers-open-ends';
 
 describe('openTextOptionsForScoring', () => {
   it.each([
@@ -12,7 +16,14 @@ describe('openTextOptionsForScoring', () => {
         { name: 'weight', label: 'Design weight', numeric: true },
       ],
       schema: [
-        { name: 'sat_reason', label: 'Why that score?', type: 'string', measure: 'nominal' },
+        {
+          name: 'sat_reason',
+          label: 'Why that score?',
+          type: 'categorical',
+          measure: 'nominal',
+          storage_type: 'string',
+          open_end: true,
+        },
         {
           name: 'region',
           label: 'Region',
@@ -106,6 +117,73 @@ describe('openTextOptionsForScoring', () => {
       wantLabels: ['What would help?'],
     },
     {
+      name: 'held-out raw _coding name stays in; plain coded name stays out',
+      options: [
+        { name: 'comments_coding', label: 'Any other comments?', numeric: false },
+        { name: 'notes', label: 'Notes', numeric: false },
+      ],
+      schema: [
+        { name: 'comments_coding', label: 'Any other comments?', type: 'text' },
+        {
+          name: 'notes',
+          label: 'Notes',
+          type: 'string',
+          source_text_column: 'comments_coding',
+          producing_operation: 'open_end_coding',
+        },
+      ],
+      want: ['comments_coding'],
+    },
+    {
+      name: 'raw open end labelled Codes for stays in; provenance drops a plain name',
+      options: [
+        { name: 'parking', label: 'Codes for parking', numeric: false },
+        { name: 'notes', label: 'Notes', numeric: false },
+      ],
+      schema: [
+        { name: 'parking', label: 'Codes for parking', type: 'text' },
+        {
+          name: 'notes',
+          label: 'Notes',
+          type: 'string',
+          source_text_column: 'parking',
+          producing_operation: 'open_end_coding',
+        },
+      ],
+      want: ['parking'],
+    },
+    {
+      name: 'held-out notes with provenance stay out; raw notes stay in',
+      options: [
+        { name: 'notes', label: 'Anything else?', numeric: false },
+        { name: 'visit_theme', label: 'Visit theme', numeric: false },
+      ],
+      schema: [
+        { name: 'notes', label: 'Anything else?', type: 'text' },
+        {
+          name: 'visit_theme',
+          label: 'Visit theme',
+          type: 'string',
+          source_text_column: 'notes',
+          first_theme_of: 'notes_codes',
+        },
+      ],
+      want: ['notes'],
+    },
+    {
+      name: 'raw question keeps its own codeframe',
+      options: [{ name: 'why', label: 'Why that score?', numeric: false }],
+      schema: [
+        {
+          name: 'why',
+          label: 'Why that score?',
+          type: 'text',
+          codeframe: { source_text_column: 'why' },
+        },
+      ],
+      want: ['why'],
+    },
+    {
       name: 'no open ends → empty, never Region/Gender',
       options: [
         { name: 'region', label: 'Region', numeric: false },
@@ -146,6 +224,18 @@ describe('openTextOptionsForScoring', () => {
       expect(row.label).toBeTruthy();
       expect(row.label.includes('_') && row.label === row.value).toBe(false);
     }
+  });
+
+  it('never says open a dataset when a file is in use', () => {
+    expect(
+      emptyOpenTextPickerLabel({
+        datasetId: '11111111-1111-4111-8111-111111111111',
+        hasOpenEnds: false,
+      })
+    ).toBe('This file has no open-ended answers');
+    expect(emptyOpenTextPickerLabel({ datasetId: null, hasOpenEnds: false })).toBe(
+      'Open a dataset first'
+    );
   });
 });
 

@@ -56,12 +56,106 @@ describe('code frame open ends', () => {
         { name: 'comments', type: 'string' },
         { name: 'Q7', type: 'numeric' },
         { name: 'agree_value', type: 'string', measure: 'ordinal' },
-        { name: 'comments_codes', type: 'string' },
+        {
+          name: 'comments_codes',
+          type: 'string',
+          source_text_column: 'comments',
+          coded_multi: true,
+        },
         { name: 'region', type: 'string', measure: 'nominal', n_unique: 4, n_rows: 80 },
         { name: 'brand_used', type: 'string', measure: 'nominal', n_unique: 6, n_rows: 80 },
         { name: 'why_score', type: 'string', n_unique: 40, n_rows: 80 },
       ])
     ).toEqual(['comments', 'why_score']);
+  });
+
+  it('offers a raw open end whose name ends in _coding and drops a plain coded name', () => {
+    expect(
+      openEndColumns([
+        { name: 'comments_coding', type: 'text', n_unique: 40, n_rows: 80 },
+        {
+          name: 'notes',
+          type: 'string',
+          n_unique: 40,
+          n_rows: 80,
+          source_text_column: 'comments_coding',
+          producing_operation: 'open_end_coding',
+        },
+      ])
+    ).toEqual(['comments_coding']);
+  });
+
+  it('keeps a raw open end whose label looks like a code frame', () => {
+    expect(
+      openEndColumns([
+        {
+          name: 'parking',
+          label: 'Codes for parking',
+          type: 'text',
+          n_unique: 40,
+          n_rows: 80,
+        },
+        {
+          name: 'visit',
+          label: 'Visit themes',
+          type: 'text',
+          n_unique: 40,
+          n_rows: 80,
+        },
+        {
+          name: 'notes',
+          label: 'Notes',
+          type: 'string',
+          n_unique: 40,
+          n_rows: 80,
+          source_text_column: 'parking',
+          producing_operation: 'open_end_coding',
+        },
+      ])
+    ).toEqual(['parking', 'visit']);
+  });
+
+  it('keeps a slim-schema open end whose type is categorical and storage is string', () => {
+    expect(
+      openEndColumns([
+        {
+          name: 'why',
+          type: 'categorical',
+          measure: 'nominal',
+          storage_type: 'string',
+          open_end: true,
+        },
+        {
+          name: 'region',
+          type: 'categorical',
+          measure: 'nominal',
+          storage_type: 'numeric',
+          open_end: false,
+        },
+      ])
+    ).toEqual(['why']);
+  });
+
+  it('keeps the raw question after coding stamps its own codeframe', () => {
+    expect(
+      openEndColumns([
+        {
+          name: 'why',
+          type: 'text',
+          n_unique: 40,
+          n_rows: 80,
+          codeframe: { source_text_column: 'why', codes: [] },
+        },
+        {
+          name: 'notes',
+          type: 'string',
+          n_unique: 40,
+          n_rows: 80,
+          source_text_column: 'why',
+          first_theme_of: 'why_codes',
+        },
+      ])
+    ).toEqual(['why']);
   });
 
   it('drops labelled categoricals and multi-response copies (not open ends)', () => {
@@ -96,18 +190,23 @@ describe('code frame open ends', () => {
 });
 
 describe('picker columns', () => {
-  it('drops row ids, coding scratch, stored codes, and admin fields', () => {
+  it('drops row ids, coding scratch with provenance, and admin fields', () => {
     const { pickerColumns, isInternalColumn } = jest.requireActual('./flow-columns');
     expect(
       pickerColumns([
         { name: '_row_uid' },
+        {
+          name: 'scratch_log',
+          producing_operation: 'open_end_coding_scratch',
+        },
         { name: 'comments_coding' },
         { name: 'comments_codes' },
         { name: 'region' },
         { name: 'ResponseId', role: 'admin' },
       ]).map((column: { name: string }) => column.name)
-    ).toEqual(['region']);
+    ).toEqual(['comments_coding', 'comments_codes', 'region']);
     expect(isInternalColumn('source_wave')).toBe(false);
+    expect(isInternalColumn('comments_coding')).toBe(false);
     expect(
       pickerColumns([{ name: 'region' }, { name: undefined as unknown as string }]).map(
         (column: { name: string }) => column.name
@@ -417,10 +516,38 @@ describe('picker columns', () => {
     expect(sourceTextColumnFor({ name: 'open_end_codes' }, columns)).toBe('open_end');
   });
 
-  it('recognises main-theme columns by name or role label without coding flags', () => {
+  it('does not treat a raw open end as coded because of its label', () => {
+    const { isCodedOpenEndColumn, themeColumns } = jest.requireActual('./flow-columns');
+    expect(
+      isCodedOpenEndColumn({
+        name: 'parking',
+        label: 'Codes for parking',
+      })
+    ).toBe(false);
+    expect(
+      isCodedOpenEndColumn({
+        name: 'visit',
+        label: 'Visit themes',
+      })
+    ).toBe(false);
+    expect(
+      themeColumns([
+        { name: 'parking', label: 'Codes for parking' },
+        { name: 'visit', label: 'Visit themes' },
+        {
+          name: 'notes',
+          label: 'Notes',
+          source_text_column: 'parking',
+          coded_multi: true,
+        },
+      ])
+    ).toEqual([{ value: 'notes', label: 'Notes' }]);
+  });
+
+  it('recognises main-theme columns by stored name when coding flags are missing', () => {
     const { isCodedOpenEndColumn, isMainThemeColumnName, isCodedColumnName, themeColumns } =
       jest.requireActual('./flow-columns');
-    // Slim preview omits source_text_column / codeframe — name and label must still count.
+    // Slim preview omits source_text_column / codeframe — the stored name still marks the themes column. Labels are not the gate.
     expect(isMainThemeColumnName('feedback_themes_main')).toBe(true);
     expect(isMainThemeColumnName('nps_first_theme')).toBe(true);
     expect(isCodedColumnName('feedback_themes_main')).toBe(false);

@@ -25,7 +25,7 @@ const BLANK: AudienceCondition = { column: '', op: '=', value: '', exclude: fals
 export function audienceQuestions(columns: FlowColumn[]): FlowColumn[] {
   return columns.filter(column => {
     const name = column.name?.trim();
-    if (!name || isInternalColumn(name) || isIdColumn(name)) return false;
+    if (!name || isInternalColumn(name, column) || isIdColumn(name)) return false;
     if (String(column.role || '').toLowerCase() === 'weight') return false;
     const label = String(column.label || '').trim();
     if (!label || label === name) return false;

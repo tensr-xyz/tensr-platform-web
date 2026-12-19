@@ -1320,7 +1320,7 @@ export function ExportDialog({
       const flowColumns: FlowColumn[] = (meta.columns || [])
         .map(column => {
           const name = String(column.name || '').trim();
-          if (!name || isInternalColumn(name)) return null;
+          if (!name || isInternalColumn(name, column)) return null;
           return {
             name,
             label: String(column.label || name),
@@ -1352,7 +1352,7 @@ export function ExportDialog({
         const next = (body.columns || [])
           .filter(col => {
             const name = String(col.name || '');
-            if (!name || isInternalColumn(name) || isIdColumn(name)) return false;
+            if (!name || isInternalColumn(name, col) || isIdColumn(name)) return false;
             const measure = String(col.measure || '').toLowerCase();
             return measure !== 'numeric' && measure !== 'text' && measure !== 'datetime';
           })

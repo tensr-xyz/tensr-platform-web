@@ -3318,8 +3318,8 @@ function ChatScreen({
     if (!datasetId) return [] as string[];
     if (!columnsQuery.data) return columnsQuery.isPending ? null : [];
     return (columnsQuery.data.columns || [])
-      .map(column => column.name || '')
-      .filter(name => name && !isInternalColumn(name));
+      .filter(column => column.name && !isInternalColumn(column.name, column))
+      .map(column => column.name || '');
   }, [datasetId, columnsQuery.data, columnsQuery.isPending]);
   const columnLabels = useMemo(() => {
     if (!columnsQuery.data) return [];
@@ -4679,7 +4679,7 @@ function ResponsesScreen({
   const needle = query.trim().toLowerCase();
   const visibleNames = names
     .map((name, index) => ({ name, index }))
-    .filter(column => !isInternalColumn(column.name));
+    .filter(column => !isInternalColumn(column.name, column));
   const headerHits = visibleNames.filter(
     column => !needle || column.name.toLowerCase().includes(needle)
   );
@@ -6294,7 +6294,7 @@ function ResponsesScreen({
           <FiltersPanel
             datasetId={datasetId}
             columns={columns
-              .filter(column => !isInternalColumn(column.name))
+              .filter(column => !isInternalColumn(column.name, column))
               .map(column => ({ ...column, label: column.label || undefined }))}
             filters={filters}
             onChange={setFilters}
@@ -6416,10 +6416,11 @@ function ResponsesScreen({
                     filePage ? fileWideCodeCount(filePage, counts.length) : counts.length
                   )}
                 </div>
-                <h2>{columnMeta(activeName)?.name || activeName}</h2>
-                {columnMeta(activeName)?.label &&
+                <h2>{activeLabel}</h2>
+                {columnMeta(activeName)?.name &&
+                columnMeta(activeName)?.label &&
                 columnMeta(activeName)?.label !== columnMeta(activeName)?.name ? (
-                  <p className="flow-muted variable-question">{columnMeta(activeName)?.label}</p>
+                  <p className="flow-muted variable-question">{columnMeta(activeName)?.name}</p>
                 ) : null}
                 <div className="variable-head">
                   <span className="flow-muted">Click codes to filter</span>
@@ -6552,7 +6553,7 @@ function ResponsesScreen({
       ) : null}
       <NewVariableDialog
         datasetId={datasetId || undefined}
-        questions={columns.filter(column => !isInternalColumn(column.name))}
+        questions={columns.filter(column => !isInternalColumn(column.name, column))}
         weightNames={weightColumns}
         open={newVariableOpen}
         onOpenChange={setNewVariableOpen}
@@ -7928,14 +7929,21 @@ function ReportScreen({
                   };
                 }
                 const meta = await flowJson<{
-                  columns?: { name?: string; label?: string | null }[];
+                  columns?: {
+                    name?: string;
+                    label?: string | null;
+                    producing_operation?: string | null;
+                  }[];
                 }>(`/datasets/${nextDatasetId}/metadata`);
                 const columns: WaveColumn[] = (meta.columns || [])
+                  .filter(column => {
+                    const name = String(column.name || '').trim();
+                    return Boolean(name) && !isInternalColumn(name, column);
+                  })
                   .map(column => ({
                     name: String(column.name || '').trim(),
                     label: String(column.label || column.name || '').trim(),
-                  }))
-                  .filter(column => column.name && !isInternalColumn(column.name));
+                  }));
                 setWaveNext(columns);
                 setWaveFileName(file.name);
                 setWaveDatasetId(nextDatasetId);
@@ -8167,16 +8175,23 @@ function ReportScreen({
                   setWaveChoosing(false);
                   if (exportFileId) {
                     void flowJson<{
-                      columns?: { name?: string; label?: string | null }[];
+                      columns?: {
+                        name?: string;
+                        label?: string | null;
+                        producing_operation?: string | null;
+                      }[];
                     }>(`/datasets/${exportFileId}/metadata`)
                       .then(meta =>
                         setWavePrevious(
                           (meta.columns || [])
+                            .filter(column => {
+                              const name = String(column.name || '').trim();
+                              return Boolean(name) && !isInternalColumn(name, column);
+                            })
                             .map(column => ({
                               name: String(column.name || '').trim(),
                               label: String(column.label || column.name || '').trim(),
                             }))
-                            .filter(column => column.name && !isInternalColumn(column.name))
                         )
                       )
                       .catch(() => setWavePrevious([]));
@@ -8352,18 +8367,23 @@ function ReportScreen({
                                 setWaveChoosing(false);
                                 if (exportFileId) {
                                   void flowJson<{
-                                    columns?: { name?: string; label?: string | null }[];
+                                    columns?: {
+                                      name?: string;
+                                      label?: string | null;
+                                      producing_operation?: string | null;
+                                    }[];
                                   }>(`/datasets/${exportFileId}/metadata`)
                                     .then(meta =>
                                       setWavePrevious(
                                         (meta.columns || [])
+                                          .filter(column => {
+                                            const name = String(column.name || '').trim();
+                                            return Boolean(name) && !isInternalColumn(name, column);
+                                          })
                                           .map(column => ({
                                             name: String(column.name || '').trim(),
                                             label: String(column.label || column.name || '').trim(),
                                           }))
-                                          .filter(
-                                            column => column.name && !isInternalColumn(column.name)
-                                          )
                                       )
                                     )
                                     .catch(() => setWavePrevious([]));

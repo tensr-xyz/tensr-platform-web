@@ -1011,10 +1011,24 @@ export function ThemesPanel({
       n_unique?: number | null;
       n_rows?: number | null;
       source_text_column?: string | null;
+      first_theme_of?: string | null;
       coded_multi?: boolean;
       multi_response?: boolean;
+      producing_operation?: string | null;
       code_delimiter?: string | null;
-      codeframe?: { source_text_column?: string | null } | null;
+      codeframe?: { source_text_column?: string | null; codes?: unknown } | null;
+      sentiment_frame?: {
+        source_text_column?: string | null;
+        codes?: unknown;
+        labels?: unknown;
+      } | null;
+      classifier_frame?: {
+        source_text_column?: string | null;
+        codes?: unknown;
+        labels?: unknown;
+      } | null;
+      storage_type?: string | null;
+      open_end?: boolean | null;
     }[]
   >([]);
   const [stub, setStub] = useState(initialStub);
@@ -1049,10 +1063,24 @@ export function ThemesPanel({
         n_unique?: number | null;
         n_rows?: number | null;
         source_text_column?: string | null;
+        first_theme_of?: string | null;
         coded_multi?: boolean;
         multi_response?: boolean;
+        producing_operation?: string | null;
         code_delimiter?: string | null;
-        codeframe?: { source_text_column?: string | null } | null;
+        codeframe?: { source_text_column?: string | null; codes?: unknown } | null;
+        sentiment_frame?: {
+          source_text_column?: string | null;
+          codes?: unknown;
+          labels?: unknown;
+        } | null;
+        classifier_frame?: {
+          source_text_column?: string | null;
+          codes?: unknown;
+          labels?: unknown;
+        } | null;
+        storage_type?: string | null;
+        open_end?: boolean | null;
       }[];
     }>(`/datasets/${datasetId}/metadata`)
       .then(meta => {
@@ -1068,10 +1096,16 @@ export function ThemesPanel({
               n_unique: column.n_unique,
               n_rows: column.n_rows,
               source_text_column: column.source_text_column,
+              first_theme_of: column.first_theme_of,
               coded_multi: column.coded_multi,
               multi_response: column.multi_response,
+              producing_operation: column.producing_operation,
               code_delimiter: column.code_delimiter,
               codeframe: column.codeframe,
+              sentiment_frame: column.sentiment_frame,
+              classifier_frame: column.classifier_frame,
+              storage_type: column.storage_type,
+              open_end: column.open_end,
             }))
             .filter(column => column.name)
         );
@@ -2204,7 +2238,7 @@ export function isTableWeightColumn(
 /** Stub and banner choices. Ids, open text, and weight columns are not questions. */
 export function tablePickerColumns(columns: TableColumn[], weights: string[] = []): TableColumn[] {
   return columns.filter(column => {
-    if (!column.name || isInternalColumn(column.name)) return false;
+    if (!column.name || isInternalColumn(column.name, column)) return false;
     if (isIdColumn(column.name) || isIdColumn(String(column.label || ''))) return false;
     if (isAdminField(column.name, column.label)) return false;
     if (isOtherSpecifyField(column.name, column.label)) return false;

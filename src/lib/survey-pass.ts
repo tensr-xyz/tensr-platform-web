@@ -389,7 +389,7 @@ function runningDetail(message: string | undefined): string {
 /** One row per planned step while the job runs: finished, working now, or waiting. */
 export function liveStepRows(
   planned: SurveyPassStep[],
-  job: Pick<SurveyPassJob, 'partial' | 'current' | 'message'> | null,
+  job: Pick<SurveyPassJob, 'partial' | 'current' | 'message' | 'error'> | null,
   /** The run ended without finishing: the step that was working did not complete. */
   stopped = false
 ): SurveyStepRow[] {
@@ -402,7 +402,13 @@ export function liveStepRows(
     // coding/result of the same procedure is already in ``partial`` (TEN-130 C2).
     if (step.procedure === job?.current) {
       if (stopped) {
-        return { key, label, state: 'failed', detail: 'Did not finish' } as SurveyStepRow;
+        const reason = String(job?.error || '').trim();
+        return {
+          key,
+          label,
+          state: 'failed',
+          detail: reason || 'Did not finish',
+        } as SurveyStepRow;
       }
       return {
         key,
@@ -512,6 +518,7 @@ type MetadataForCounts = {
     measure?: string;
     role?: string;
     linked_set?: string;
+    producing_operation?: string;
   }[];
   variable_sets?: unknown[];
   multiple_response_sets?: unknown[];
@@ -528,7 +535,7 @@ export function surveyQuestionCount(meta: MetadataForCounts | null | undefined):
   const columns: FlowColumn[] = [];
   for (const column of meta.columns) {
     const name = String(column.name || '').trim();
-    if (!name || isInternalColumn(name)) continue;
+    if (!name || isInternalColumn(name, column)) continue;
     columns.push({
       name,
       label: String(column.label || name),

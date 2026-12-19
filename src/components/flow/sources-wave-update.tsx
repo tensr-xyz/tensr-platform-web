@@ -30,15 +30,18 @@ import {
 import './sources-wave-update.css';
 
 async function loadWaveColumns(datasetId: string): Promise<WaveColumn[]> {
-  const meta = await flowJson<{ columns?: { name?: string; label?: string | null }[] }>(
-    `/datasets/${datasetId}/metadata`
-  );
+  const meta = await flowJson<{
+    columns?: { name?: string; label?: string | null; producing_operation?: string | null }[];
+  }>(`/datasets/${datasetId}/metadata`);
   return (meta.columns || [])
+    .filter(column => {
+      const name = String(column.name || '').trim();
+      return Boolean(name) && !isInternalColumn(name, column);
+    })
     .map(column => ({
       name: String(column.name || '').trim(),
       label: String(column.label || column.name || '').trim(),
-    }))
-    .filter(column => column.name && !isInternalColumn(column.name));
+    }));
 }
 
 async function listSavedSpecIds(datasetId: string): Promise<string[]> {
