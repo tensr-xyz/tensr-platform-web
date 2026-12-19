@@ -97,13 +97,13 @@ export function densityKindsBlockedReason(series: BannerChartSeries[]): string |
   return 'Density and violin need a numeric scale (spend, score, age). This stub looks categorical — use a bar, pie or radar instead.';
 }
 
-/** Funnel / word cloud need category shares, not a single mean per group. */
+/** Funnel / word cloud / 100% stacks need category shares, not a single mean per group. */
 export function shareKindsBlockedReason(series: BannerChartSeries[]): string | null {
   if (seriesIsMeansMetric(series)) {
-    return 'Funnel and word cloud need category shares. This table shows means — use a bar, density, violin, histogram or box instead.';
+    return 'Funnel, word cloud and 100% charts need category shares. This table shows means — use a bar, density, violin, histogram or box instead.';
   }
   if (seriesLooksHighCardinalityNumeric(series)) {
-    return 'Funnel and word cloud need a few categories. This stub looks numeric with many distinct values — use a bar, density, violin, histogram or box instead.';
+    return 'Funnel, word cloud and 100% charts need a few categories. This stub looks numeric with many distinct values — use a bar, density, violin, histogram or box instead.';
   }
   return null;
 }
