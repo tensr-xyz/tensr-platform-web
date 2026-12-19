@@ -16,8 +16,17 @@ describe('TEN-169 Text analysis · Sentiment / Classifier search', () => {
     expect(hits.some(item => item.name === name)).toBe(true);
   });
 
-  it('groups Sentiment and Classifier under Text analysis', () => {
+  it('groups Sentiment, Classifier, and the text tools under Text analysis', () => {
     const text = items.filter(item => item.section === 'Text analysis');
-    expect(text.map(item => item.name).sort()).toEqual(['Classifier', 'Sentiment']);
+    expect(text.map(item => item.name).sort()).toEqual([
+      'Across waves',
+      'Classifier',
+      'Entity extraction',
+      'First theme',
+      'Keywords',
+      'List of items',
+      'Sentiment',
+      'Topic view',
+    ]);
   });
 });
