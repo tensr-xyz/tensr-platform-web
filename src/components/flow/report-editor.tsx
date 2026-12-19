@@ -1138,7 +1138,18 @@ export function shareBarsFromBannerBook(
   // column still draws instead of leaving an empty chart frame.
   const totalId =
     banners.find(col => String(col.id || '') === 'total')?.id || String(banners[0]?.id || '');
-  if (!totalId) return [];
+  if (!totalId) {
+    // Theme tables saved before the banner book keep the share on the row.
+    const direct: Array<{ label: string; percent: number }> = [];
+    for (const row of Array.isArray(book.rows) ? book.rows : []) {
+      if (!row || typeof row !== 'object') continue;
+      const label = String((row as { label?: unknown }).label || '').trim();
+      const percent = Number((row as { percent?: unknown }).percent);
+      if (!label || !Number.isFinite(percent)) continue;
+      direct.push({ label, percent });
+    }
+    return direct.slice(0, 12);
+  }
   const rows = preferAffirmativeRowFirst(
     (Array.isArray(book.rows) ? book.rows : []).filter(
       row => row && typeof row === 'object'
