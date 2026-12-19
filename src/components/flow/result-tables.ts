@@ -771,11 +771,13 @@ function onlyTheFunnel(tables: RunTable[]): RunTable[] {
 
 /** A second copy of the same rows, usually the grid beside its markdown twin. */
 function withoutRepeatedTables(tables: RunTable[]): RunTable[] {
-  const isBaseLabel = (label: string) => /^(base|effective base)\b/i.test(label.trim());
+  const isBaseLabel = (label: string) =>
+    /^(unweighted |weighted |effective )?base\b/i.test(label.trim());
+  const plainStub = (label: string) => label.trim().replace(/\s+\([A-Z]\)$/, '');
   const stubs = (table: RunTable) =>
     table.rows
       .filter(row => !isBaseLabel(row[0] || ''))
-      .map(row => (row[0] || '').trim())
+      .map(row => plainStub(row[0] || ''))
       .join('\n');
   const hasLetters = (table: RunTable) =>
     table.rows.some(row => row.some(value => /%\s*[A-Za-z]\b/.test(value || '')));
@@ -786,8 +788,14 @@ function withoutRepeatedTables(tables: RunTable[]): RunTable[] {
     if (!labels) return true;
     return !tables.some((other, otherIndex) => {
       if (otherIndex === index || stubs(other) !== labels) return false;
+      const sameTitle = table.title.trim().toLowerCase() === other.title.trim().toLowerCase();
       const tableScore = richness(table);
       const otherScore = richness(other);
+      // The lettered copy of the same reach rows is the table to keep.
+      if (sameTitle && otherScore !== tableScore) return otherScore > tableScore;
+      if (sameTitle && otherScore === tableScore && other.rows.length !== table.rows.length) {
+        return other.rows.length > table.rows.length;
+      }
       if (otherScore !== tableScore) return otherScore > tableScore;
       if (other.columns.length < table.columns.length) return false;
       if (other.columns.length === table.columns.length && otherIndex > index) return false;
@@ -2750,6 +2758,12 @@ export function resultViewFromToolResults(results: unknown): ResultView {
   }
   view.tables = onlyTheFunnel(oneFunnel(oneNpsBreakdown(view.tables)));
   view.tables = withoutRepeatedTables(view.tables);
+  // Pairwise tests nested in a banner book are not a second result table.
+  if (view.tables.some(table => table.title.trim() !== 'Test')) {
+    view.tables = view.tables.filter(
+      table => !(table.title.trim() === 'Test' && table.rows.length === 1)
+    );
+  }
   const total = largestFrequencyTotal(view);
   const used = Number(view.base.replace(/[^\d.]/g, ''));
   if (total && used && used < total / 2) view.base = '';

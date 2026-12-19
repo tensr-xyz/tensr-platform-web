@@ -24,6 +24,8 @@ import {
   resolvedDecimalPlaces,
 } from '@/lib/output-preferences';
 import { presentOpenReport } from '@/lib/stored-report-display';
+import { flowJson } from '@/lib/flow-api';
+import { normalizeProjectTableSettings } from '@/lib/project-table-settings';
 import { reportApproachCopy } from '@/lib/report-approach-copy';
 import { ApproachText } from './approach-text';
 import {
@@ -565,7 +567,27 @@ export function AnalysisReportView({
     resolvedDecimalPlaces(loadOutputPreferences(), styleId)
   );
   React.useLayoutEffect(() => {
-    const apply = () => setPlaces(resolvedDecimalPlaces(loadOutputPreferences(), styleId));
+    const apply = () => {
+      const prefs = loadOutputPreferences();
+      if (typeof prefs.decimalPlaces === 'number') {
+        setPlaces(resolvedDecimalPlaces(prefs, styleId));
+        return;
+      }
+      setPlaces(resolvedDecimalPlaces(prefs, styleId));
+      const projectId = projectIdFromLocation();
+      if (!projectId) return;
+      void flowJson<{ project?: { table_settings?: unknown } }>(
+        `/api/projects/${encodeURIComponent(projectId)}`
+      )
+        .then(page => {
+          const projectPlaces = normalizeProjectTableSettings(page.project?.table_settings).decimals
+            ?.decimal_places;
+          if (typeof projectPlaces === 'number' && loadOutputPreferences().decimalPlaces == null) {
+            setPlaces(Math.max(0, Math.min(6, Math.round(projectPlaces))));
+          }
+        })
+        .catch(() => undefined);
+    };
     apply();
     window.addEventListener(OUTPUT_PREFERENCES_EVENT, apply);
     return () => window.removeEventListener(OUTPUT_PREFERENCES_EVENT, apply);
