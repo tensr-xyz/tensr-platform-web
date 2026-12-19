@@ -208,13 +208,16 @@ export function planCategoryLabels(
 
   // Floor so multi-select charts still show readable stems, not 2–3 letters.
   const minChars = density === 'comfortable' ? 24 : 14;
+  // A reach chart of a dozen titles keeps every label in full (TEN-242 C6).
+  const showAll = labels.length <= 12;
+  const fullPad = Math.max(basePadB, Math.round(fontSize * 0.55 * longest * 0.75 + 18));
 
-  if (density === 'comfortable' || longest <= rotChars + 2) {
+  if (showAll || density === 'comfortable' || longest <= rotChars + 2) {
     return {
       rotate: true,
-      maxChars: Math.max(rotChars, minChars),
+      maxChars: showAll ? Math.max(rotChars, minChars, longest) : Math.max(rotChars, minChars),
       showEvery: 1,
-      padB: rotatePad,
+      padB: showAll ? fullPad : rotatePad,
     };
   }
 

@@ -60,12 +60,22 @@ export function resolvedDecimalPlaces(
 }
 
 /** Decimal places control: style default first, then 0–4 overrides (setup, card, export). */
-export function decimalPlaceOptions(styleId: OutputStyleId): { value: string; label: string }[] {
+export function decimalPlaceOptions(
+  styleId: OutputStyleId,
+  projectPlaces?: number | null
+): { value: string; label: string }[] {
   const style = OUTPUT_STYLES[styleId] ?? OUTPUT_STYLES[DEFAULT_OUTPUT_STYLE];
+  const project =
+    typeof projectPlaces === 'number' && Number.isFinite(projectPlaces)
+      ? Math.max(0, Math.min(6, Math.round(projectPlaces)))
+      : null;
   return [
     {
       value: '',
-      label: `${style.label} default (${style.defaultDecimals})`,
+      label:
+        project === null
+          ? `${style.label} default (${style.defaultDecimals})`
+          : `Project default (${project})`,
     },
     ...[0, 1, 2, 3, 4].map(places => ({
       value: String(places),

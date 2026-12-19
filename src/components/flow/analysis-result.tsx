@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { flowJson } from '@/lib/flow-api';
+import { normalizeProjectTableSettings } from '@/lib/project-table-settings';
 import './analysis-result.css';
 import { Button } from '@/components/ui/button';
 import { Table } from '@/components/ui/table';
@@ -108,6 +110,7 @@ export function AnalysisResult({
   outputStyle,
   metrics,
   writeUp,
+  projectDecimalPlaces,
 }: {
   lead?: string;
   tables: RunTable[];
@@ -140,6 +143,8 @@ export function AnalysisResult({
   metrics?: ReportedMetric[];
   /** The figures behind a written result, so the write-up names the test, df, M and SD. */
   writeUp?: WriteUpFigures | null;
+  /** Project table decimals. Used when this card has no override of its own. */
+  projectDecimalPlaces?: number | null;
 }) {
   const [projectStyle] = useOutputStyle(projectId);
   const style = getOutputStyle(outputStyle ?? projectStyle);
@@ -150,10 +155,35 @@ export function AnalysisResult({
     if (saved !== undefined) return saved;
     return loadOutputPreferences().decimalPlaces;
   });
+  const [loadedProjectPlaces, setLoadedProjectPlaces] = useState<number | null>(
+    typeof projectDecimalPlaces === 'number' ? projectDecimalPlaces : null
+  );
+  useEffect(() => {
+    if (typeof projectDecimalPlaces === 'number' && Number.isFinite(projectDecimalPlaces)) {
+      setLoadedProjectPlaces(projectDecimalPlaces);
+      return;
+    }
+    if (!projectId) return;
+    let cancelled = false;
+    void flowJson<{ project?: { table_settings?: unknown } }>(
+      `/api/projects/${encodeURIComponent(projectId)}`
+    )
+      .then(page => {
+        const places = normalizeProjectTableSettings(page.project?.table_settings).decimals
+          ?.decimal_places;
+        if (!cancelled && typeof places === 'number') setLoadedProjectPlaces(places);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, projectDecimalPlaces]);
   const places =
     typeof decimalOverride === 'number'
       ? decimalOverride
-      : resolvedDecimalPlaces({ decimalPlaces: null }, styleId);
+      : typeof loadedProjectPlaces === 'number' && Number.isFinite(loadedProjectPlaces)
+        ? Math.max(0, Math.min(6, Math.round(loadedProjectPlaces)))
+        : resolvedDecimalPlaces({ decimalPlaces: null }, styleId);
   const [checksOpen, setChecksOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportNote, setExportNote] = useState('');
@@ -589,7 +619,7 @@ export function AnalysisResult({
             className="flow-input analysis-decimals-select"
             value={decimalOverride === null ? '' : String(decimalOverride)}
             onValueChange={value => setCardDecimals(value === '' ? null : Number(value))}
-            options={decimalPlaceOptions(styleId)}
+            options={decimalPlaceOptions(styleId, loadedProjectPlaces)}
           />
         </label>
       ) : null}

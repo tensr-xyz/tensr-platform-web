@@ -451,10 +451,70 @@ function chartTitleKey(title: unknown): string {
   return text.replace(/^Weighted\s+/i, '');
 }
 
+/** Banner column letters on a stub ("Harbour Press (A)") are not part of the title label. */
+function plainCategory(label: unknown): string {
+  return String(label || '')
+    .trim()
+    .replace(/\s+\([A-Z]\)$/, '');
+}
+
+function chartCategories(chart: AnalysisReportChart): string[] | null {
+  if (!('categories' in chart) || !Array.isArray(chart.categories)) return null;
+  return chart.categories.map(plainCategory);
+}
+
+function chartValues(chart: AnalysisReportChart): number[] | null {
+  const record = chart as unknown as Record<string, unknown>;
+  if (Array.isArray(record.values) && record.values.every(value => typeof value === 'number')) {
+    return record.values as number[];
+  }
+  const series = record.series;
+  if (!Array.isArray(series) || !series.length) return null;
+  const first = series[0];
+  if (!first || typeof first !== 'object') return null;
+  const values = (first as { values?: unknown }).values;
+  if (!Array.isArray(values) || !values.every(value => typeof value === 'number')) return null;
+  return values as number[];
+}
+
+function letteredCategories(chart: AnalysisReportChart): boolean {
+  if (!('categories' in chart) || !Array.isArray(chart.categories)) return false;
+  return chart.categories.some(label => /\s+\([A-Z]\)$/.test(String(label || '').trim()));
+}
+
+function withPlainCategories(chart: AnalysisReportChart): AnalysisReportChart {
+  if (!letteredCategories(chart) || !('categories' in chart) || !Array.isArray(chart.categories)) {
+    return chart;
+  }
+  return { ...chart, categories: chart.categories.map(plainCategory) };
+}
+
+/** A shorter bar chart of the same titles and shares is the partial copy of the full chart. */
+function partialBarOf(smaller: AnalysisReportChart, larger: AnalysisReportChart): boolean {
+  if (smaller.kind !== larger.kind) return false;
+  const smallTitle = 'title' in smaller ? chartTitleKey(smaller.title) : '';
+  const largeTitle = 'title' in larger ? chartTitleKey(larger.title) : '';
+  if (!smallTitle || smallTitle !== largeTitle) return false;
+  const smallCats = chartCategories(smaller);
+  const largeCats = chartCategories(larger);
+  const smallValues = chartValues(smaller);
+  const largeValues = chartValues(larger);
+  if (!smallCats || !largeCats || !smallValues || !largeValues) return false;
+  if (smallCats.length >= largeCats.length || smallCats.length !== smallValues.length) return false;
+  if (largeCats.length !== largeValues.length) return false;
+  const large = new Map(largeCats.map((label, index) => [label, largeValues[index]!]));
+  return smallCats.every((label, index) => {
+    const value = large.get(label);
+    return value != null && Math.abs(value - smallValues[index]!) < 0.05;
+  });
+}
+
 /** What a chart draws, without its title or axis names. */
 function chartDataKey(chart: AnalysisReportChart): string {
-  const { title: _title, x_label: _x, y_label: _y, ...data } = chart as Record<string, unknown>;
-  return JSON.stringify(data);
+  const record = chart as unknown as Record<string, unknown>;
+  const { title: _title, x_label: _x, y_label: _y, categories, ...data } = record;
+  const plain = Array.isArray(categories) ? categories.map(plainCategory) : categories;
+  return JSON.stringify({ ...data, categories: plain });
 }
 
 /**
@@ -495,7 +555,7 @@ export function dedupeSameFigures(list: AnalysisReportChart[]): AnalysisReportCh
     const key = JSON.stringify({
       kind: chart.kind,
       title: 'title' in chart ? chartTitleKey(chart.title) : '',
-      categories: 'categories' in chart ? chart.categories : undefined,
+      categories: chartCategories(chart) ?? undefined,
     });
     const dataKey = JSON.stringify({ kind: chart.kind, data: chartDataKey(chart) });
     const mapKey = mapIdentity(chart);
@@ -504,6 +564,8 @@ export function dedupeSameFigures(list: AnalysisReportChart[]): AnalysisReportCh
       const oldTitle = 'title' in charts[prior] ? String(charts[prior].title || '') : '';
       const newTitle = 'title' in chart ? String(chart.title || '') : '';
       if (/^Weighted\s+/i.test(newTitle) && !/^Weighted\s+/i.test(oldTitle)) {
+        charts[prior] = withPlainCategories(chart);
+      } else if (letteredCategories(charts[prior]!) && !letteredCategories(chart)) {
         charts[prior] = chart;
       }
       continue;
@@ -513,7 +575,13 @@ export function dedupeSameFigures(list: AnalysisReportChart[]): AnalysisReportCh
     if (mapKey) seen.set(mapKey, charts.length);
     charts.push(chart);
   }
-  return charts;
+  const kept: AnalysisReportChart[] = [];
+  for (const chart of charts) {
+    const fuller = charts.find(other => other !== chart && partialBarOf(chart, other));
+    if (fuller) continue;
+    kept.push(withPlainCategories(chart));
+  }
+  return kept;
 }
 
 /** Charts attached to tool results / stored runs for Flow cards. */

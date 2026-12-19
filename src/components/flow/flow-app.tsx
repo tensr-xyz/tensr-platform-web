@@ -41,6 +41,7 @@ import {
 } from '@/components/flow/overview-deck';
 import { ReportTemplateEntry } from '@/components/flow/report-template-entry';
 import { flowFetch, flowJson, type FlowProject } from '@/lib/flow-api';
+import { normalizeProjectTableSettings } from '@/lib/project-table-settings';
 import { isAcceptedUploadExtension } from '@/lib/accepted-upload-types';
 import {
   rememberedDatasetId,
@@ -4178,6 +4179,10 @@ function ChatScreen({
                       duplication={resultView.duplication}
                       audience={resultView.audience}
                       outputStyle={outputStyle}
+                      projectDecimalPlaces={
+                        normalizeProjectTableSettings(project?.table_settings).decimals
+                          ?.decimal_places ?? null
+                      }
                       metrics={resultView.metrics}
                       writeUp={resultView.writeUp}
                     />
