@@ -168,6 +168,8 @@ export function TableBars({
   axisLabel,
   settingsKey,
   onAddToReport,
+  chartKind,
+  onChartKindChange,
 }: {
   series: BannerChartSeries[];
   title?: string;
@@ -185,8 +187,16 @@ export function TableBars({
   /** Persist data labels / annotation across reload for this table. */
   settingsKey?: string;
   onAddToReport?: () => void;
+  /** Tables keeps the chosen type when the stub chip is cleared (TEN-146 C13). */
+  chartKind?: BannerChartKind;
+  onChartKindChange?: (kind: BannerChartKind) => void;
 }) {
-  const [kind, setKind] = useState<BannerChartKind>('bar');
+  const [innerKind, setInnerKind] = useState<BannerChartKind>('bar');
+  const kind = chartKind ?? innerKind;
+  const setKind = (next: BannerChartKind) => {
+    setInnerKind(next);
+    onChartKindChange?.(next);
+  };
   const [added, setAdded] = useState(false);
   const [palette, setPalette] = useState<PaletteMode>('default');
   const [sort, setSort] = useState<BannerChartSort>('table');

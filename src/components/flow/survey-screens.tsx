@@ -150,6 +150,7 @@ import {
   selectionFromCell,
   themeRead,
   type BannerCell,
+  type BannerChartKind,
   type BannerChartSeries,
   type BannerColumn,
   type BannerRow,
@@ -2760,6 +2761,7 @@ export function TablesBuilder({
     significanceNote?: string;
     runKey?: string;
   } | null>(null);
+  const [chartKind, setChartKind] = useState<BannerChartKind>('bar');
   const viewRef = useRef<'table' | 'chart'>('table');
   viewRef.current = view;
   const [summaryBusy, setSummaryBusy] = useState(false);
@@ -3602,6 +3604,11 @@ export function TablesBuilder({
     }
     lastShape.current = shapeKey;
     if (shouldClearBookOnShapeChange(stub)) {
+      // Chart keeps the open book and the chosen type after the stub chip is cleared (TEN-146 C13).
+      if (viewRef.current === 'chart') {
+        setDirty(false);
+        return;
+      }
       setBook(null);
       // Keep the target id while a rail open is in flight (TEN-253 C11 / L22).
       if (!openingRef.current) openSpecIdRef.current = '';
@@ -3690,6 +3697,12 @@ export function TablesBuilder({
     setView(current => {
       if (current === 'chart') {
         setChartFreeze(null);
+        setChartKind('bar');
+        // Stub cleared on Chart keeps the open book; leaving Chart drops it.
+        if (shouldClearBookOnShapeChange(stub)) {
+          setBook(null);
+          if (!openingRef.current) openSpecIdRef.current = '';
+        }
         return 'table';
       }
       const series = chartSeriesFromBook(book);
@@ -4148,7 +4161,12 @@ export function TablesBuilder({
         {projectId ? <InterviewCodeVariablesPanel projectId={projectId} /> : null}
       </aside>
       {view === 'chart' &&
-      !tablesChartUsesBanner({ book, stub, openSpecId: openSpecIdRef.current }) ? (
+      !tablesChartUsesBanner({
+        book,
+        stub,
+        openSpecId: openSpecIdRef.current,
+        chartFrozen: Boolean(chartFreeze?.series.length),
+      }) ? (
         <TableChart
           datasetId={datasetId}
           projectId={projectId}
@@ -4416,8 +4434,9 @@ export function TablesBuilder({
                         aria-label={`Remove ${labelFor(stub)}`}
                         onClick={() => {
                           setStub('');
-                          // Empty builder — never fall through to the raw scatter chart.
-                          setView('table');
+                          // Chart keeps the type that was showing (TEN-146 C13).
+                          // Table view stays on the empty builder, never the scatter chart.
+                          if (viewRef.current !== 'chart') setView('table');
                         }}
                       >
                         ×
@@ -4916,6 +4935,8 @@ export function TablesBuilder({
                                 : undefined
                             }
                             projectHighlight={projectHighlight}
+                            chartKind={chartKind}
+                            onChartKindChange={setChartKind}
                             onAddToReport={
                               projectId && datasetId && (book.run_id || specId)
                                 ? () => {
