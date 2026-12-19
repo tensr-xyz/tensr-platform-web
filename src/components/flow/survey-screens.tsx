@@ -4158,7 +4158,16 @@ export function TablesBuilder({
             {error || note}
           </p>
         ) : null}
-        {projectId ? <InterviewCodeVariablesPanel projectId={projectId} /> : null}
+        {projectId ? (
+          <InterviewCodeVariablesPanel
+            projectId={projectId}
+            activeDatasetId={datasetId}
+            onUseNewer={nextId => {
+              onAdopted?.(nextId);
+              onFile?.(nextId);
+            }}
+          />
+        ) : null}
       </aside>
       {view === 'chart' &&
       !tablesChartUsesBanner({
