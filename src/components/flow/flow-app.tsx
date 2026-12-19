@@ -78,6 +78,7 @@ import {
 import { columnValuesRequestPath, resolveDatasetColumnName } from '@/lib/dataset-column-name';
 import {
   formatSheetCellDisplay,
+  responsesColumnTitle,
   sheetColumnHint,
   variablePanelKind,
 } from '@/lib/sheet-cell-format';
@@ -5716,7 +5717,9 @@ function ResponsesScreen({
                                   });
                                 }}
                               >
-                                <span className="sheet-col-name">{column.name}</span>
+                                <span className="sheet-col-name">
+                                  {responsesColumnTitle(columnMeta(column.name), column.name)}
+                                </span>
                                 <span className="sheet-col-label">
                                   {sheetColumnHint(columnMeta(column.name))}
                                 </span>
@@ -6416,11 +6419,7 @@ function ResponsesScreen({
                     filePage ? fileWideCodeCount(filePage, counts.length) : counts.length
                   )}
                 </div>
-                <h2>{columnMeta(activeName)?.name || activeName}</h2>
-                {columnMeta(activeName)?.label &&
-                columnMeta(activeName)?.label !== columnMeta(activeName)?.name ? (
-                  <p className="flow-muted variable-question">{columnMeta(activeName)?.label}</p>
-                ) : null}
+                <h2>{responsesColumnTitle(columnMeta(activeName), activeName)}</h2>
                 <div className="variable-head">
                   <span className="flow-muted">Click codes to filter</span>
                   <span className="flow-muted">
