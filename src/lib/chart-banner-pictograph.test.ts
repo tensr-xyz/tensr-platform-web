@@ -112,3 +112,46 @@ describe('TEN-146 C13/C14 histogram and box', () => {
     }
   );
 });
+
+describe('TEN-146 C14/C15 means units and histogram panels', () => {
+  const spendByShift: BannerChartSeries[] = [
+    {
+      label: 'Hours',
+      valueKind: 'mean',
+      values: [
+        { name: 'Total', value: 7.4, sd: 1.2, n: 90 },
+        { name: 'Early', value: 6.8, sd: 1.1, n: 30 },
+        { name: 'Late', value: 8.1, sd: 1.4, n: 28 },
+        { name: 'Night', value: 7.2, sd: 1.0, n: 32 },
+      ],
+    },
+  ];
+
+  it('keeps plain units on pictograph and dot, and keeps Total on the dot', () => {
+    const icons = chartFromBannerSeries(spendByShift, 'pictograph');
+    const dots = chartFromBannerSeries(spendByShift, 'dot');
+    expect(icons).toMatchObject({ kind: 'pictograph', value_format: 'plain' });
+    expect(dots).toMatchObject({ kind: 'dot', value_format: 'plain' });
+    expect(dots && 'series' in dots ? dots.series.map(item => item.name) : []).toEqual([
+      'Total',
+      'Early',
+      'Late',
+      'Night',
+    ]);
+  });
+
+  it('builds one histogram per group when the series is split', () => {
+    const panels = ['Early', 'Late', 'Night'].map(name => {
+      const panel = spendByShift.map(row => ({
+        ...row,
+        values: row.values.filter(item => item.name === name),
+      }));
+      return chartFromBannerSeries(panel, 'histogram', { title: name });
+    });
+    expect(panels.every(chart => chart?.kind === 'histogram')).toBe(true);
+    const starts = panels.map(chart =>
+      chart && 'bins' in chart ? chart.bins.map(bin => bin.start).join(',') : ''
+    );
+    expect(new Set(starts).size).toBe(3);
+  });
+});

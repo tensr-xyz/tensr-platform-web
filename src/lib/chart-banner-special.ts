@@ -5,6 +5,7 @@
 
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import { seriesIsMeansMetric } from '@/lib/chart-banner-means';
+import { seriesHasPlaceLabels } from '@/lib/chart-banner-map';
 import type { BannerChartSeries, BannerChartValue } from '@/lib/flow-survey';
 
 export type BannerSpecialKind = 'bubble' | 'radar' | 'density' | 'violin' | 'clustered_pie';
@@ -112,6 +113,9 @@ export function shareKindsBlockedReason(series: BannerChartSeries[]): string | n
  * Means × region stays allowed (TEN-146 C11); high-cardinality numeric % rows do not.
  */
 export function mapKindsBlockedReason(series: BannerChartSeries[]): string | null {
+  if (!seriesHasPlaceLabels(series)) {
+    return 'Map needs a geography on the banner or the stub. Age groups and other categories are not places.';
+  }
   if (seriesIsMeansMetric(series)) return null;
   if (!seriesLooksHighCardinalityNumeric(series)) return null;
   return 'Map needs places or a means table by region. This stub looks numeric with many distinct values — use a bar, density or box instead.';

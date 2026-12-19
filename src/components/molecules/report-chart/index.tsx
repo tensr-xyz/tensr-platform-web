@@ -397,10 +397,11 @@ function pointTip(
   seriesName: string | undefined,
   value: number,
   showSeries: boolean,
-  count?: number | null
+  count?: number | null,
+  format: 'percent' | 'plain' = 'percent'
 ): string {
   const name = showSeries && seriesName ? `${category ?? ''} · ${seriesName}` : (category ?? '');
-  const tip = `${name}: ${formatPercentLabel(value)}`;
+  const tip = `${name}: ${formatPercentLabel(value, undefined, format)}`;
   if (typeof count === 'number' && Number.isFinite(count)) {
     return `${tip} · n ${formatCountLabel(count)}`;
   }
@@ -1362,7 +1363,9 @@ function ChartBody({
                   fill={seriesFill[si % seriesFill.length]}
                   rx={1}
                 >
-                  <title>{pointTip(cat, ser.name, Math.abs(v), true)}</title>
+                  <title>
+                    {pointTip(cat, ser.name, Math.abs(v), true, undefined, valueFormatOf(chart))}
+                  </title>
                 </rect>
                 {showDataLabels && segW >= letterSize * 2 ? (
                   <text
@@ -1411,7 +1414,9 @@ function ChartBody({
                   fill={seriesFill[si % seriesFill.length]}
                   rx={1}
                 >
-                  <title>{pointTip(cat, ser.name, Math.abs(v), true)}</title>
+                  <title>
+                    {pointTip(cat, ser.name, Math.abs(v), true, undefined, valueFormatOf(chart))}
+                  </title>
                 </rect>
                 {showDataLabels && segW >= letterSize * 2 ? (
                   <text
@@ -1632,7 +1637,9 @@ function ChartBody({
                   fill={fill}
                   rx={1}
                 >
-                  <title>{pointTip(cat, ser.name, v, series.length > 1)}</title>
+                  <title>
+                    {pointTip(cat, ser.name, v, series.length > 1, undefined, valueFormatOf(chart))}
+                  </title>
                 </rect>
                 {ends ? (
                   <g stroke="#27272a" strokeWidth={1.2} data-chart-error-bar>
@@ -2016,7 +2023,14 @@ function ChartBody({
                           data-chart-marker
                         >
                           <title>
-                            {pointTip(categories[gi], ser.name, labelValue, series.length > 1)}
+                            {pointTip(
+                              categories[gi],
+                              ser.name,
+                              labelValue,
+                              series.length > 1,
+                              undefined,
+                              valueFormatOf(chart)
+                            )}
                           </title>
                         </circle>
                         {showLabels ? (
@@ -2089,7 +2103,16 @@ function ChartBody({
                         fill={seriesFill[si % seriesFill.length]}
                         rx={si === ns - 1 || si === 0 ? 1 : 0}
                       >
-                        <title>{pointTip(categories[gi], ser.name, v, true)}</title>
+                        <title>
+                          {pointTip(
+                            categories[gi],
+                            ser.name,
+                            v,
+                            true,
+                            undefined,
+                            valueFormatOf(chart)
+                          )}
+                        </title>
                       </rect>
                       {showLabels && v > 0 && segH >= letterSize + 2 ? (
                         <text
@@ -2161,7 +2184,16 @@ function ChartBody({
                         fill={barFill}
                         rx={1}
                       >
-                        <title>{pointTip(categories[gi], ser.name, v, series.length > 1)}</title>
+                        <title>
+                          {pointTip(
+                            categories[gi],
+                            ser.name,
+                            v,
+                            series.length > 1,
+                            undefined,
+                            valueFormatOf(chart)
+                          )}
+                        </title>
                       </rect>
                       {ends ? (
                         <g stroke="#27272a" strokeWidth={1.2} data-chart-error-bar>
