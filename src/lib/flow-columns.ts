@@ -926,13 +926,11 @@ export function themeColumns(
         own === `${source} themes (all mentioned)` ||
         own === `${source} themes (main theme)`;
       const sourceLabel = String(sourceColumn?.label || '').trim();
-      const stem =
-        sourceLabel && sourceLabel !== source ? sourceLabel : !ownIsStoredName ? own : source;
-      // Two coded columns for one question must not share one raw name.
-      const label =
-        sourceLabel && sourceLabel !== source
-          ? outlineCodedThemeLabel({ ...column, label: stem })
-          : stem;
+      const label = !ownIsStoredName
+        ? own
+        : sourceLabel && sourceLabel !== source
+          ? sourceLabel
+          : source;
       return { value: column.name, label };
     });
 }

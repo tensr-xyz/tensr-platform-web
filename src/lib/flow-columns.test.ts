@@ -525,10 +525,7 @@ describe('picker columns', () => {
       'sat_reason_codes',
       'sat_reason_themes_main',
     ]);
-    expect(themes.map((item: { label: string }) => item.label)).toEqual([
-      `${question} themes (all mentioned)`,
-      `${question} themes (main theme)`,
-    ]);
+    expect(themes.map((item: { label: string }) => item.label)).toEqual([question, question]);
     expect(themes.some((item: { label: string }) => /rebased to NET/i.test(item.label))).toBe(
       false
     );
@@ -571,10 +568,7 @@ describe('picker columns', () => {
       { name: 'region', label: 'Region' },
     ];
     expect(themeColumns(columns)).toEqual([
-      {
-        value: 'sat_reason_themes',
-        label: 'Why did you give that satisfaction score? themes (all mentioned)',
-      },
+      { value: 'sat_reason_themes', label: 'Why did you give that satisfaction score?' },
       { value: 'notes_coded', label: 'Notes' },
     ]);
     expect(isCodedOpenEndColumn(columns[0])).toBe(true);
