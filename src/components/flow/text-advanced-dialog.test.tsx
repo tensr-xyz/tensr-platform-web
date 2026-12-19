@@ -74,6 +74,9 @@ describe('TextAdvancedDialog', () => {
     );
     expect(screen.getByText(/Text analysis · Advanced/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: new RegExp(label, 'i') }));
+    if (label === 'Predictive tree') {
+      fireEvent.change(screen.getByLabelText('Predict outcome'), { target: { value: 'sat' } });
+    }
     fireEvent.click(screen.getByRole('button', { name: 'Run' }));
     await waitFor(() => expect(flowJson).toHaveBeenCalled());
     const [url] = flowJson.mock.calls[0];

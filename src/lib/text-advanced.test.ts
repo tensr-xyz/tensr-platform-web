@@ -16,6 +16,12 @@ describe('TEXT_ADVANCED_OPTIONS', () => {
       'text_setup',
     ]);
   });
+
+  it('describes the predictive tree as words that predict an outcome', () => {
+    const tree = TEXT_ADVANCED_OPTIONS.find(option => option.kind === 'word_tree');
+    expect(tree?.hint).toBe('Words that predict an outcome');
+    expect(tree?.hint).not.toMatch(/next words/i);
+  });
 });
 
 describe('textAdvancedBlocker', () => {
@@ -23,6 +29,8 @@ describe('textAdvancedBlocker', () => {
     [{ kind: 'co_occurrence' as const, textColumn: '' }, 'Choose the answers'],
     [{ kind: 'text_pca' as const, textColumn: 'open' }, ''],
     [{ kind: 'tidied_text' as const, textColumn: 'reason' }, ''],
+    [{ kind: 'word_tree' as const, textColumn: 'sat_reason' }, 'Choose the outcome'],
+    [{ kind: 'word_tree' as const, textColumn: 'sat_reason', outcomeColumn: 'sat_brewco' }, ''],
   ])('for %#', (input, needle) => {
     const message = textAdvancedBlocker(input);
     if (!needle) expect(message).toBe('');
