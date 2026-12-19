@@ -189,7 +189,9 @@ export function isCodedOpenEndColumn(
   if (isCodedColumnName(name) || isMainThemeColumnName(name)) return true;
   const source = String(column.source_text_column || '').trim();
   if (source && source !== name) return true;
-  if (column.coded_multi || column.multi_response) return true;
+  // coded_multi marks a themes column. multi_response alone is a closed set
+  // (rebase-to-NET copies, brand grids), not a coded open end.
+  if (column.coded_multi) return true;
   const frame = column.codeframe;
   if (frame && typeof frame === 'object') {
     const origin = String(frame.source_text_column || '').trim();
