@@ -2,7 +2,7 @@
 
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import { chartFootnoteLines } from '@/lib/chart-error-bars';
-import { formatChartPercent } from '@/lib/chart-data-labels';
+import { formatChartPercent, formatChartValue } from '@/lib/chart-data-labels';
 import { fitLabel } from '@/lib/text-fit';
 import type { ChartLayout } from '@/utils/chart-axis';
 
@@ -46,10 +46,15 @@ function pointTip(
   _group: string | undefined,
   value: number,
   _isPercent: boolean,
-  n?: number
+  n?: number,
+  format: 'percent' | 'plain' = 'percent'
 ): string {
-  const base = `${label}: ${formatChartPercent(value, 1)}`;
+  const base = `${label}: ${formatChartValue(value, 1, format)}`;
   return typeof n === 'number' && Number.isFinite(n) ? `${base} · n ${Math.round(n)}` : base;
+}
+
+function valueFormatOf(chart: AnalysisReportChart): 'percent' | 'plain' {
+  return 'value_format' in chart && chart.value_format === 'plain' ? 'plain' : 'percent';
 }
 
 export function renderRadarChart(
@@ -186,7 +191,14 @@ export function renderRadarChart(
                 fill={fill}
               >
                 <title>
-                  {pointTip(axes[index] || item.name, item.name, item.values[index] ?? 0, true)}
+                  {pointTip(
+                    axes[index] || item.name,
+                    item.name,
+                    item.values[index] ?? 0,
+                    true,
+                    undefined,
+                    valueFormatOf(chart)
+                  )}
                 </title>
               </circle>
             ))}

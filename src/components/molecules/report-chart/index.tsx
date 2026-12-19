@@ -2579,7 +2579,7 @@ function ChartBody({
                     rx={2}
                   >
                     <title>
-                      {`${rowLabel} · ${name}: ${formatPercentLabel(v)}${letter ? ` ${letter}` : ''}`}
+                      {`${rowLabel} · ${name}: ${formatPercentLabel(v, undefined, valueFormat)}${letter ? ` ${letter}` : ''}`}
                     </title>
                   </rect>
                   {showLabels || letter ? (
