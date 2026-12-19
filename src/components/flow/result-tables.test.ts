@@ -974,6 +974,60 @@ describe('result tables', () => {
     expect(nps.tables.filter(table => table.title === 'NPS by group')).toHaveLength(1);
   });
 
+  it('keeps each NPS split when the charts show more than the overall row', () => {
+    // Held-out groups, not the coffee Region / Gender / Age band charts.
+    const split = (rows: string[][], categories: string[]): Record<string, unknown> => ({
+      procedure: 'nps',
+      summary: {
+        table: [
+          {
+            title: 'NPS by group',
+            columns: ['Group', 'NPS', '% promoters', '% passives', '% detractors', 'n'],
+            rows,
+          },
+        ],
+      },
+      report: {
+        charts: [
+          {
+            kind: 'bar_grouped',
+            title: 'NPS score',
+            categories,
+            series: [{ name: 'NPS', values: categories.map(() => -4) }],
+          },
+        ],
+      },
+    });
+    const view = resultViewFromToolResults([
+      split([['Total', '-12.0', '20.0', '30.0', '50.0', '240']], ['Total']),
+      split(
+        [
+          ['Harbour', '-4.0', '30.0', '36.0', '34.0', '80'],
+          ['Quay', '-18.0', '16.0', '28.0', '56.0', '90'],
+          ['Depot', '-9.0', '22.0', '31.0', '47.0', '70'],
+        ],
+        ['Harbour', 'Quay', 'Depot']
+      ),
+      split(
+        [
+          ['Desk', '-6.0', '28.0', '34.0', '38.0', '110'],
+          ['Floor', '-15.0', '18.0', '29.0', '53.0', '130'],
+        ],
+        ['Desk', 'Floor']
+      ),
+    ]);
+    const labels = view.tables
+      .filter(table => table.columns.some(column => column.trim().toLowerCase() === 'nps'))
+      .flatMap(table => table.rows.map(row => row[0]));
+    expect(labels).toEqual(
+      expect.arrayContaining(['Total', 'Harbour', 'Quay', 'Depot', 'Desk', 'Floor'])
+    );
+    const chartGroups = view.charts.flatMap(chart =>
+      'categories' in chart && Array.isArray(chart.categories) ? chart.categories : []
+    );
+    expect(chartGroups).toEqual(expect.arrayContaining(['Harbour', 'Desk']));
+  });
+
   it('keeps one NPS breakdown when the groups also build a table', () => {
     const view = resultViewFromToolResults({
       result: {
