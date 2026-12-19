@@ -3,6 +3,7 @@ import {
   isSurveyPassLive,
   setSurveyPassLive,
   subscribeSurveyPassLive,
+  surveyPassOverviewEpoch,
 } from './survey-pass-live';
 
 describe('survey pass live flag', () => {
@@ -35,5 +36,13 @@ describe('survey pass live flag', () => {
 
   it('refetches Report every two seconds while live', () => {
     expect(SURVEY_PASS_LIVE_REFETCH_MS).toBe(2000);
+  });
+
+  it('bumps the Report overview cache when a pass stops', () => {
+    const before = surveyPassOverviewEpoch();
+    setSurveyPassLive(true);
+    expect(surveyPassOverviewEpoch()).toBe(before);
+    setSurveyPassLive(false);
+    expect(surveyPassOverviewEpoch()).toBe(before + 1);
   });
 });
