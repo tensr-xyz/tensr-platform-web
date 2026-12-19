@@ -860,13 +860,35 @@ function oneFunnel(tables: RunTable[]): RunTable[] {
   return tables.filter(table => !isStageFunnel(table) || table === kept);
 }
 
-/** One NPS-by-group table. A second breakdown of the same groups is the same table. */
+/** Group labels on an NPS breakdown, so two copies of the same split collapse. */
+function npsBreakdownKey(table: RunTable): string {
+  const groupAt = table.columns.findIndex(column => {
+    const name = column.trim().toLowerCase();
+    return name === 'group' || name.startsWith('group ');
+  });
+  const index = groupAt >= 0 ? groupAt : 0;
+  return table.rows.map(row => (row[index] || '').trim().toLowerCase()).join('\u0001');
+}
+
+/** One table per NPS split. The same groups twice are one table; a new split stays. */
 function oneNpsBreakdown(tables: RunTable[]): RunTable[] {
   const breakdowns = tables.filter(isNpsBreakdown);
   if (breakdowns.length < 2) return tables;
-  const kept =
-    breakdowns.find(table => table.title.trim().toLowerCase() !== 'nps') || breakdowns[0];
-  return tables.filter(table => !isNpsBreakdown(table) || table === kept);
+  const kept = new Map<string, RunTable>();
+  for (const table of breakdowns) {
+    const key = npsBreakdownKey(table);
+    const prior = kept.get(key);
+    if (!prior) {
+      kept.set(key, table);
+      continue;
+    }
+    // A bare "NPS" table is the groups copy. Keep the titled breakdown.
+    if (prior.title.trim().toLowerCase() === 'nps' && table.title.trim().toLowerCase() !== 'nps') {
+      kept.set(key, table);
+    }
+  }
+  const keep = new Set(kept.values());
+  return tables.filter(table => !isNpsBreakdown(table) || keep.has(table));
 }
 
 function npsTable(groups: unknown): RunTable | null {
@@ -2343,11 +2365,15 @@ export function resultViewFromToolResults(results: unknown): ResultView {
     ) {
       return;
     }
-    if (
-      title === 'nps by group' &&
-      view.tables.some(item => item.title.trim().toLowerCase() === title)
-    ) {
-      return;
+    if (title === 'nps by group') {
+      const key = npsBreakdownKey(table);
+      if (
+        view.tables.some(
+          item => item.title.trim().toLowerCase() === title && npsBreakdownKey(item) === key
+        )
+      ) {
+        return;
+      }
     }
     const key = `${table.title}\n${table.columns.join('\t')}\n${table.rows.map(row => row.join('\t')).join('\n')}`;
     if (seen.has(key)) return;
