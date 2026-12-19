@@ -780,6 +780,33 @@ describe('flow survey grid', () => {
     expect(chartSeriesFromBook(book)[0]?.values[0]).toEqual({ name: 'East', value: 60 });
     expect(chartSignificanceNote(book)).toBeUndefined();
   });
+
+  it('names the column means test on a means chart footnote', () => {
+    const book = {
+      significance_display: 'column_letters',
+      letter_test:
+        'Column proportions test at 95%. A letter marks a value significantly higher than that column.',
+      letters: [{ banner_id: 'early', letter: 'A' }],
+      banner_columns: [
+        { id: 'total', label: 'Total' },
+        { id: 'early', label: 'Early' },
+      ],
+      rows: [
+        {
+          id: 'hours:mean',
+          label: 'Mean',
+          kind: 'mean',
+          column: 'hours',
+          cells: [
+            { banner_id: 'total', mean: 7.4, unweighted_n: 90 },
+            { banner_id: 'early', mean: 6.8, unweighted_n: 30 },
+          ],
+        },
+      ],
+    };
+    expect(chartSignificanceNote(book)).toMatch(/column means test/i);
+    expect(chartSignificanceNote(book)).not.toMatch(/column proportions/i);
+  });
 });
 
 describe('theme read', () => {

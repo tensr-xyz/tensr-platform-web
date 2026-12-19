@@ -1474,22 +1474,29 @@ describe('TableBars density legend, pie block and map shade-by', () => {
         },
       ],
     },
-  ])('means tables keep Map and block funnel/word cloud for $name', ({ series }) => {
-    const { container, unmount } = render(<TableBars series={series} />);
-    for (const name of ['Funnel', 'Word cloud', 'Pie', 'Donut']) {
-      expect(screen.getByRole('button', { name })).toBeDisabled();
+  ])(
+    'means tables keep Map only for places and block funnel/word cloud for $name',
+    ({ name, series }) => {
+      const { container, unmount } = render(<TableBars series={series} />);
+      for (const kind of ['Funnel', 'Word cloud', 'Pie', 'Donut']) {
+        expect(screen.getByRole('button', { name: kind })).toBeDisabled();
+      }
+      if (name === 'means spend by region') {
+        expect(screen.getByRole('button', { name: 'Map' })).not.toBeDisabled();
+      } else {
+        expect(screen.getByRole('button', { name: 'Map' })).toBeDisabled();
+      }
+      expect(screen.getByRole('button', { name: 'Density' })).not.toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Bar' })).not.toBeDisabled();
+      // Default bar plots the means, never a fake percent axis.
+      expect(container.querySelector('[data-chart-kind]')).toBeTruthy();
+      const axisBits = Array.from(container.querySelectorAll('text')).map(
+        node => node.textContent || ''
+      );
+      expect(axisBits.join(' ')).not.toMatch(/\bPercent\b/i);
+      unmount();
     }
-    expect(screen.getByRole('button', { name: 'Map' })).not.toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Density' })).not.toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Bar' })).not.toBeDisabled();
-    // Default bar plots the means, never a fake percent axis.
-    expect(container.querySelector('[data-chart-kind]')).toBeTruthy();
-    const axisBits = Array.from(container.querySelectorAll('text')).map(
-      node => node.textContent || ''
-    );
-    expect(axisBits.join(' ')).not.toMatch(/\bPercent\b/i);
-    unmount();
-  });
+  );
 
   it.each([
     {
@@ -1936,6 +1943,60 @@ describe('TableBars TEN-146 C14 families', () => {
     expect(container.querySelector('[data-chart-kind="dot"]')).toBeTruthy();
     pick('Snake');
     expect(container.querySelector('[data-chart-kind="snake"]')).toBeTruthy();
+    unmount();
+  });
+
+  it('splits a means histogram into one panel per group', () => {
+    const series: BannerChartSeries[] = [
+      {
+        label: 'Hours',
+        valueKind: 'mean',
+        values: [
+          { name: 'Early', value: 6.8, sd: 1.1 },
+          { name: 'Late', value: 8.1, sd: 1.4 },
+          { name: 'Night', value: 7.2, sd: 1.0 },
+        ],
+      },
+    ];
+    const { container, unmount } = render(<TableBars series={series} />);
+    pick('Histogram');
+    fireEvent.click(screen.getByRole('button', { name: 'Small multiples' }));
+    expect(
+      container.querySelector('[data-small-multiples]')?.getAttribute('data-small-multiples')
+    ).toBe('3');
+    expect(container.querySelectorAll('[data-chart-kind="histogram"]')).toHaveLength(3);
+    unmount();
+  });
+
+  it('shows means without a percent sign on bar hovers, pictograph and dot', () => {
+    const series: BannerChartSeries[] = [
+      {
+        label: 'Hours',
+        valueKind: 'mean',
+        values: [
+          { name: 'Total', value: 7.4, sd: 1.2 },
+          { name: 'Early', value: 6.8, sd: 1.1 },
+          { name: 'Late', value: 8.1, sd: 1.4 },
+        ],
+      },
+    ];
+    const { container, unmount } = render(<TableBars series={series} />);
+    const hover = Array.from(container.querySelectorAll('title'))
+      .map(node => node.textContent || '')
+      .join(' ');
+    expect(hover).toMatch(/7\.4/);
+    expect(hover).not.toMatch(/%/);
+    pick('Pictograph');
+    const icons = container.textContent || '';
+    expect(icons).toMatch(/7\.4/);
+    expect(icons).not.toMatch(/7\.4%/);
+    expect(icons).not.toMatch(/1 icon = [\d.]+%/);
+    pick('Dot');
+    const ticks = Array.from(container.querySelectorAll('text')).map(
+      node => node.textContent || ''
+    );
+    expect(ticks.some(text => text.includes('%'))).toBe(false);
+    expect(container.querySelectorAll('[data-dot-mark]').length).toBeGreaterThanOrEqual(3);
     unmount();
   });
 

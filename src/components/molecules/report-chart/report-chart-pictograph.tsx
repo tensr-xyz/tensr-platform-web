@@ -179,7 +179,9 @@ export function renderDotSnakeChart(
             fill="#71717A"
             style={{ fontSize: layout.fontSize - 1 }}
           >
-            {`${Math.round(tick)}%`}
+            {chart.value_format === 'plain'
+              ? String(Math.round(tick * 10) / 10)
+              : `${Math.round(tick)}%`}
           </text>
         </g>
       ))}

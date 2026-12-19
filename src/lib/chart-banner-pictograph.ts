@@ -86,8 +86,8 @@ export function dotFromBannerSeries(
   opts?: { title?: string; significanceNote?: string }
 ): AnalysisReportChart | null {
   if (series.length < 1) return null;
-  const columns = columnNames(series).filter(name => !/^total$/i.test(name));
-  const groups = columns.length ? columns : columnNames(series);
+  // Keep Total. A means chart of age bands plots Total beside each group (TEN-146 C14).
+  const groups = columnNames(series);
   if (!groups.length) return null;
   const categories = series.map(row => row.label);
   return {

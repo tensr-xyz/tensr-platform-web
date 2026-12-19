@@ -8,6 +8,7 @@ import { applyBannerErrorBars, applyBannerTrendLine } from './chart-banner-overl
 import { mapChartFromBannerSeries } from './chart-banner-map';
 import { distributionFromBannerSeries } from './chart-banner-distribution';
 import {
+  bookHasMeanRows,
   meanSeriesLabel,
   meansAxisTitle,
   meansSeriesFromExplodedContinuousBook,
@@ -648,6 +649,12 @@ export function chartSignificanceNote(book: Record<string, unknown> | null): str
   if (book.paired_within_items || named.toLowerCase().startsWith('paired')) {
     return named || 'Paired McNemar test at 95%. Letters mark significant differences.';
   }
+  // A means table is tested with a column-means test, even when an older book
+  // stored the proportions footnote (TEN-146 C15).
+  if (bookHasMeanRows(book)) {
+    if (named && !/column proportions/i.test(named)) return named;
+    return 'Column means test at 95%. Letters mark columns whose mean is significantly higher.';
+  }
   return (
     named || 'Column proportions test at 95%. Letters mark columns that are significantly higher.'
   );
@@ -1262,11 +1269,12 @@ export function chartFromBannerSeries(
   }
 
   if (kind === 'pictograph' || kind === 'dot' || kind === 'snake') {
-    return pictographChartFromBannerSeries(series, kind, {
+    const built = pictographChartFromBannerSeries(series, kind, {
       title,
       significanceNote: significance_note,
       pictographStyle: opts?.pictographStyle,
     });
+    return built ? withFormat(built) : null;
   }
 
   if (kind === 'number_tile' || kind === 'gauge') {

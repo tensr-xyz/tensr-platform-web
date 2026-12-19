@@ -254,7 +254,11 @@ describe('TEN-146 C13 suitability for means tables', () => {
       expect(pieKindsBlockedReason(series)).toMatch(/means/i);
       expect(shareKindsBlockedReason(series)).toMatch(/means/i);
       expect(meansShareKindsBlockedReason(series)).toMatch(/means/i);
-      expect(mapKindsBlockedReason(series)).toBeNull();
+      if (/north|london|region/i.test(means.map(item => item.name).join(' '))) {
+        expect(mapKindsBlockedReason(series)).toBeNull();
+      } else {
+        expect(mapKindsBlockedReason(series)).toMatch(/geography|places/i);
+      }
       expect(densityKindsBlockedReason(series)).toBeNull();
       const density = densityFromBannerSeries(series, { title: 'Dist' });
       expect(density?.kind).toBe('density');

@@ -212,7 +212,7 @@ export function regionRootFromPlaceLabel(label: string): string | null {
   return null;
 }
 
-function placeMatchScore(labels: string[]): number {
+export function placeMatchScore(labels: string[]): number {
   return labels.reduce((sum, label) => {
     if (matchUkRegionIds(label).length > 0) return sum + 1;
     // Nested leaves still count as geography when a nest segment is a place.
@@ -334,6 +334,39 @@ export type MapPlace = {
   /** Stub answer used when places are banner columns of a crosstab. */
   metric?: string;
 };
+
+/**
+ * Place check for offering Map. Exact region names, or a longer label that
+ * contains a region name. A one-letter group must not match because "wales"
+ * happens to contain "a".
+ */
+function labelIsPlace(label: string): boolean {
+  const segments = nestPlaceSegments(label);
+  const parts = segments.length ? segments : [label];
+  return parts.some(part => {
+    const key = normalizePlaceLabel(part);
+    if (!key) return false;
+    if (UK_ALIASES[key]) return true;
+    for (const alias of Object.keys(UK_ALIASES)) {
+      if (alias.length < 4) continue;
+      if (key.includes(alias)) return true;
+    }
+    return false;
+  });
+}
+
+/** True when a banner column or a stub row is a place the outline can shade. */
+export function seriesHasPlaceLabels(series: BannerChartSeries[]): boolean {
+  if (!series.length) return false;
+  const columns: string[] = [];
+  for (const row of series) {
+    for (const item of row.values) {
+      if (!columns.includes(item.name)) columns.push(item.name);
+    }
+  }
+  const rowLabels = series.map(row => row.label);
+  return columns.some(labelIsPlace) || rowLabels.some(labelIsPlace);
+}
 
 /**
  * One place per geography (or figure) from the banner table.
