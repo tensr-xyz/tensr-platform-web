@@ -140,6 +140,51 @@ describe('banner table renderer model', () => {
     expect(table.rows[0].cells[0].bases).toMatch(/n=40/);
   });
 
+  it('shows the standard deviation on an SD row, not the mean', () => {
+    const table = displayBannerTable({
+      ...BOOK,
+      banner_columns: [{ id: 'total', label: 'Total' }],
+      rows: [
+        {
+          id: 'fare:mean',
+          label: 'Mean',
+          kind: 'mean',
+          cells: [
+            {
+              banner_id: 'total',
+              stub_row_id: 'fare:mean',
+              mean: 42.5,
+              sd: 11.25,
+              unweighted_n: 60,
+              weighted_n: 60,
+              kish_ess: 60,
+              low_base_suppressed: false,
+            },
+          ],
+        },
+        {
+          id: 'fare:sd',
+          label: 'Standard deviation',
+          kind: 'sd',
+          cells: [
+            {
+              banner_id: 'total',
+              stub_row_id: 'fare:sd',
+              mean: 42.5,
+              sd: 11.25,
+              unweighted_n: 60,
+              weighted_n: 60,
+              kish_ess: 60,
+              low_base_suppressed: false,
+            },
+          ],
+        },
+      ],
+    });
+    expect(table.rows[0].cells[0].columnPercent).toBe('42.50 (SD 11.25)');
+    expect(table.rows[1].cells[0].columnPercent).toBe('11.25');
+  });
+
   it('keeps stub group header rows as labels without percents', () => {
     const table = displayBannerTable({
       ...BOOK,

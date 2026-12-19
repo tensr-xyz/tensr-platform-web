@@ -1,6 +1,7 @@
 import {
   bannerFootnote,
   bannerHeading,
+  bannerRowStatText,
   chartAxisTitles,
   chartFromBannerSeries,
   chartSeriesFromBook,
@@ -24,6 +25,13 @@ import {
 import { percentErrorEnds, wilsonPercentCi } from './chart-banner-overlays';
 
 describe('flow survey grid', () => {
+  it('quotes the standard deviation on an SD row and the mean on a mean row', () => {
+    const cell = { banner_id: 'age=fare', mean: 42.5, sd: 11.25 };
+    expect(bannerRowStatText(cell, 'mean', 1)).toBe('42.5');
+    expect(bannerRowStatText(cell, 'sd', 1)).toBe('11.3');
+    expect(bannerRowStatText(cell, 'sd', 1)).not.toBe(bannerRowStatText(cell, 'mean', 1));
+  });
+
   it('prefers the value label over a stored banner code', () => {
     expect(
       bannerHeading({

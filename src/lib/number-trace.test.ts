@@ -58,6 +58,18 @@ describe('numberTraceFromCell', () => {
     ]);
   });
 
+  it('traces an SD row to the standard deviation, not the mean', () => {
+    const trace = numberTraceFromCell(
+      book,
+      { id: 'fare:sd', label: 'Standard deviation', kind: 'sd' },
+      column,
+      { ...cell, mean: 42.5, sd: 11.25 },
+      '',
+      { digits: 1, figure: 'mean' }
+    );
+    expect(trace?.value).toBe('11.3');
+  });
+
   it('names a filter with the column label, not the variable name', () => {
     const filtered = {
       ...book,

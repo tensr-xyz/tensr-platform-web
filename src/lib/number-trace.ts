@@ -1,6 +1,7 @@
 import {
   bannerColumns,
   bannerHeading,
+  bannerRowStatText,
   type BannerCell,
   type BannerColumn,
   type BannerRow,
@@ -209,10 +210,11 @@ function rCheckRow(book: Record<string, unknown>): NumberTraceRow | null {
 function cellValueText(
   cell: BannerCell,
   digits: number,
-  figure: 'percent' | 'count' | 'mean'
+  figure: 'percent' | 'count' | 'mean',
+  rowKind?: string
 ): string {
-  if (figure === 'mean' && cell.mean != null && Number.isFinite(cell.mean)) {
-    return Number(cell.mean).toFixed(Math.max(1, digits));
+  if (figure === 'mean') {
+    return bannerRowStatText(cell, rowKind || 'mean', digits);
   }
   if (figure === 'count') {
     const raw = cell.count ?? cell.unweighted_n;
@@ -287,7 +289,7 @@ export function numberTraceFromCell(
   if (rRow) rows.push(rRow);
 
   return {
-    value: cellValueText(cell, digits, figure),
+    value: cellValueText(cell, digits, figure, row.kind),
     context: `${stub} · ${banner}`,
     rows,
     respondentCount: respondents,
