@@ -58,6 +58,22 @@ export function sheetColumnHint(
 }
 
 /**
+ * Responses heading: the question label when the file has one, otherwise the
+ * stored name. The inspector and the sheet header both read this, so a raw
+ * column name is never the large title.
+ */
+export function responsesColumnTitle(
+  meta?: { name?: string | null; label?: string | null } | null,
+  fallback = ''
+): string {
+  const label = String(meta?.label || '').trim();
+  if (label) return label;
+  const name = String(meta?.name || '').trim();
+  if (name) return name;
+  return String(fallback || '').trim();
+}
+
+/**
  * Responses inspector type (TEN-253): single choice / multiple / numeric / text.
  * Never "scale" for a categorical — labelled codes are single choice.
  */
