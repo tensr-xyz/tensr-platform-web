@@ -682,12 +682,21 @@ function summaryFromStoredRun(
     (typeof book.letter_test === 'string' && book.letter_test.trim()) ||
     (typeof prior.letter_test === 'string' && prior.letter_test.trim()) ||
     '';
+  const catalogTitle =
+    typeof (report.meta as { title?: unknown } | undefined)?.title === 'string'
+      ? String((report.meta as { title?: string }).title).trim()
+      : '';
+  const priorTitle = typeof prior.title === 'string' ? prior.title.trim() : '';
+  const bookTitle = typeof book.title === 'string' ? book.title.trim() : '';
+  // A stored report title that is only the analysis name must not replace the
+  // finding already on the chat card (TEN-292 C3/C6).
+  const catalogOnly =
+    Boolean(catalogTitle) && !/\d/.test(catalogTitle) && catalogTitle.split(/\s+/).length <= 6;
   const title =
-    (typeof book.title === 'string' && book.title.trim()) ||
-    (typeof (report.meta as { title?: unknown } | undefined)?.title === 'string'
-      ? String((report.meta as { title?: string }).title)
-      : '') ||
-    (typeof prior.title === 'string' ? prior.title : '');
+    bookTitle ||
+    (catalogOnly && priorTitle && /\d/.test(priorTitle) ? priorTitle : '') ||
+    catalogTitle ||
+    priorTitle;
   const line =
     answer.trim() ||
     (typeof book.lead === 'string' && book.lead.trim()) ||

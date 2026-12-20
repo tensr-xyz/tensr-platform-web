@@ -289,6 +289,56 @@ describe('chat output panel', () => {
     expect(outputKind(results)).toBe('TURF');
   });
 
+  it('TEN-292: a pricing card title is the revenue finding, not Purchase curve and 1 more', () => {
+    const results = [
+      {
+        procedure: 'gabor_granger',
+        summary: {
+          title: 'Revenue peaks at 2.49',
+          line: 'Revenue-maximising price is £2.49. At that price 35.5% would buy. n = 400.',
+          table: [
+            { title: 'Purchase curve by price', rows: [['2.49', '35.5%']] },
+            { title: 'Revenue by price', rows: [['2.49', '0.88']] },
+          ],
+        },
+      },
+    ];
+    expect(outputTitle(results, results[0].summary.line)).toBe('Revenue peaks at 2.49');
+    expect(outputTitle(results, results[0].summary.line)).not.toMatch(/and 1 more/);
+  });
+
+  it('TEN-292: a chi-square card title is the finding, not the test name', () => {
+    const results = [
+      {
+        procedure: 'chi_square',
+        request_body: { column_a: 'sat_score', column_b: 'area' },
+        summary: {
+          title: 'χ²(16, N = 240) = 31.2, p = 0.014, unlikely',
+          line: 'Area by Satisfaction: χ²(16, N = 240) = 31.2, p = 0.014, unlikely to be chance.',
+        },
+      },
+    ];
+    const title = outputTitle(results, results[0].summary.line, [
+      { name: 'sat_score', label: 'Satisfaction' },
+      { name: 'area', label: 'Area' },
+    ]);
+    expect(title).toContain('χ²');
+    expect(title).not.toMatch(/^Chi-square:/);
+  });
+
+  it('TEN-292: an ANOVA card title stays the finding after the catalog name is gone', () => {
+    const finding = 'Weighted F(2, 237) = 12.098, p < .001, η² = 0.093, unlikely';
+    const results = [
+      {
+        procedure: 'anova_oneway',
+        request_body: { value_column: 'spend_month', group_column: 'age_band' },
+        summary: { title: finding, line: finding },
+      },
+    ];
+    expect(outputTitle(results, finding)).toBe(finding);
+    expect(outputTitle(results, finding)).not.toBe('One-Way ANOVA');
+  });
+
   it('TEN-292: ANOVA card title is a finding, never Post hoc and 1 more', () => {
     const results = [
       {

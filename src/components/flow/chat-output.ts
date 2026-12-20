@@ -1141,6 +1141,17 @@ export function outputTitle(
   // Association cards name the analysis and the two questions — never the
   // Observed / Expected counts sub-table list (TEN-40).
   if (preferredProcedure(items) === 'chi_square') {
+    for (const item of items) {
+      if (procedureOf(item) !== 'chi_square') continue;
+      const finding = summaryOf(item).title;
+      if (
+        typeof finding === 'string' &&
+        /\d/.test(finding) &&
+        !/^chi-square\b/i.test(finding.trim())
+      ) {
+        return cardTitleText(finding.trim());
+      }
+    }
     const chiTitle = chiSquareCardTitle(items, columns);
     if (chiTitle) return chiTitle;
   }
@@ -1148,22 +1159,24 @@ export function outputTitle(
   // Frequency multi-question shortening only for frequencies cards (TEN-292 C3/C6).
   // ANOVA/drivers sub-tables are named "Post hoc" / "Driver importance" — never the card title.
   const useFrequencyTitles =
-    preferred === 'frequencies' ||
-    (!preferred && items.some(isFrequencyResult)) ||
-    (preferred !== 'anova_oneway' &&
-      preferred !== 'anova_twoway' &&
-      preferred !== 'anova_repeated' &&
-      preferred !== 'anova_mixed' &&
-      preferred !== 'anova_threeway' &&
-      preferred !== 'drivers' &&
-      preferred !== 'ttest_independent' &&
-      preferred !== 'ttest_paired' &&
-      preferred !== 'ttest_one_sample' &&
-      preferred !== 'correlation' &&
-      preferred !== 'linear_regression' &&
-      preferred !== 'logistic_regression' &&
-      items.some(isFrequencyResult) &&
-      !KIND_LABELS[preferred]);
+    preferred !== 'gabor_granger' &&
+    preferred !== 'van_westendorp' &&
+    (preferred === 'frequencies' ||
+      (!preferred && items.some(isFrequencyResult)) ||
+      (preferred !== 'anova_oneway' &&
+        preferred !== 'anova_twoway' &&
+        preferred !== 'anova_repeated' &&
+        preferred !== 'anova_mixed' &&
+        preferred !== 'anova_threeway' &&
+        preferred !== 'drivers' &&
+        preferred !== 'ttest_independent' &&
+        preferred !== 'ttest_paired' &&
+        preferred !== 'ttest_one_sample' &&
+        preferred !== 'correlation' &&
+        preferred !== 'linear_regression' &&
+        preferred !== 'logistic_regression' &&
+        items.some(isFrequencyResult) &&
+        !KIND_LABELS[preferred]));
   if (useFrequencyTitles) {
     const questions = frequencyQuestions(results).map(question =>
       titledWithQuestion(question, columns)

@@ -59,6 +59,40 @@ describe('attachStoredRuns', () => {
     expect(String(summary.letter_test)).toContain('higher');
     expect(String(summary.title)).toContain('Reach of');
   });
+
+  it('TEN-292: a stored ANOVA run keeps the finding title, not One-Way ANOVA', () => {
+    const finding = 'Weighted F(2, 237) = 12.098, p < .001, η² = 0.093, unlikely';
+    const runs: StoredAnalysisRun[] = [
+      {
+        id: 'run-anova',
+        dataset_id: '11111111-1111-4111-8111-111111111111',
+        op: 'anova_oneway',
+        created_at: '2026-01-01T00:00:00.000Z',
+        status: 'complete',
+        result: { f_statistic: 12.098 },
+        report: {
+          answer:
+            'Monthly spend differs by Age band. Monthly spend by Age band: Weighted F(2, 237) = 12.098, p < .001, unlikely to be chance.',
+          answer_from_result: true,
+          meta: { title: 'One-Way ANOVA' },
+        } as StoredAnalysisRun['report'],
+      },
+    ];
+    const attached = attachStoredRuns(
+      [
+        {
+          procedure: 'anova_oneway',
+          run_id: 'run-anova',
+          summary: { title: finding, line: finding },
+          result: { run_id: 'run-anova' },
+        },
+      ],
+      runs
+    ) as Array<Record<string, unknown>>;
+    const summary = attached[0].summary as Record<string, unknown>;
+    expect(String(summary.title)).toBe(finding);
+    expect(String(summary.title)).not.toBe('One-Way ANOVA');
+  });
 });
 
 describe('normalizeAnalysisRunSummary', () => {
