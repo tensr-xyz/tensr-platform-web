@@ -15,7 +15,6 @@ import {
   type BannerChartSeries,
 } from '@/lib/flow-survey';
 import { specialistKindsBlockedReason, vennFromBannerSeries } from '@/lib/chart-banner-specialists';
-import { chartPptxBytes } from '@/lib/chart-pptx';
 
 jest.mock('@/lib/api-client', () => ({
   apiClient: {
@@ -493,20 +492,52 @@ describe('TEN-170 QA 17 Dec chart picker', () => {
     expect(root?.getAttribute('data-bar-race-period')).toBe('Wave 2');
   });
 
-  it('PPTX: the open specialist chart exports as that chart kind', async () => {
+  it('PPTX: the open specialist chart drawing is in the PowerPoint file', async () => {
     const chart = chartFromBannerSeries(satisfactionByRegion, 'sankey', {
       title: 'T72 · Satisfaction by Region',
       axisLabel: 'Satisfaction',
     });
     expect(chart?.kind).toBe('sankey');
     if (chart?.kind !== 'sankey') return;
-    const bytes = await chartPptxBytes(chart, chart.title);
-    const zip = await JSZip.loadAsync(bytes);
-    const slide = await zip.file('ppt/slides/slide1.xml')!.async('string');
-    expect(slide).toContain('Chart kind: sankey');
-    expect(slide).toMatch(/Asked ·/);
-    render(<TableBars series={satisfactionByRegion} title="Satisfaction by Region" />);
+    const { container } = render(
+      <TableBars series={satisfactionByRegion} title="Satisfaction by Region" />
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Sankey' }));
-    expect(screen.getByRole('button', { name: 'PowerPoint' })).toBeTruthy();
+    const openChart = container.querySelector('svg[data-chart-kind="sankey"]');
+    expect(openChart).toBeTruthy();
+    const blobs: Blob[] = [];
+    const createObjectURL = URL.createObjectURL;
+    const revokeObjectURL = URL.revokeObjectURL;
+    const click = HTMLAnchorElement.prototype.click;
+    URL.createObjectURL = (blob: Blob | MediaSource) => {
+      blobs.push(blob as Blob);
+      return 'blob:ten-170-chart';
+    };
+    URL.revokeObjectURL = () => undefined;
+    HTMLAnchorElement.prototype.click = () => undefined;
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'PowerPoint' }));
+      await waitFor(() => expect(blobs.length).toBe(1));
+    } finally {
+      URL.createObjectURL = createObjectURL;
+      URL.revokeObjectURL = revokeObjectURL;
+      HTMLAnchorElement.prototype.click = click;
+    }
+    const zip = await JSZip.loadAsync(blobs[0]!);
+    const slide = await zip.file('ppt/slides/slide1.xml')!.async('string');
+    expect(slide).toContain('<p:pic>');
+    expect(slide).toContain('Chart kind: sankey');
+    const svgPart = zip.file('ppt/media/chart.svg');
+    const pngPart = zip.file('ppt/media/chart.png');
+    expect(svgPart || pngPart).toBeTruthy();
+    if (svgPart) {
+      const drawing = await svgPart.async('string');
+      expect(drawing).toContain('data-chart-kind="sankey"');
+      expect(drawing).toMatch(/Asked ·/);
+      expect(drawing).toMatch(/Satisfied|Region/);
+    } else {
+      const png = await pngPart!.async('uint8array');
+      expect(Array.from(png.slice(0, 8))).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+    }
   });
 });

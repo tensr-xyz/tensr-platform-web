@@ -4877,12 +4877,35 @@ export function TablesBuilder({
                           className="flow-btn"
                           type="button"
                           onClick={() => {
+                            const chartTitle = String(openSaved?.label || title || 'chart');
+                            const filename = `${chartTitle.replace(/[^\w.-]+/g, ' ').trim() || 'chart'}.pptx`;
+                            if (view === 'chart') {
+                              const root = document.querySelector('.table-chart');
+                              void import('@/lib/chart-pptx')
+                                .then(({ downloadChartPptx, findOpenChartSvg }) => {
+                                  if (!findOpenChartSvg(root) || !chartKind) {
+                                    setError('Open the chart before exporting it to PowerPoint.');
+                                    return;
+                                  }
+                                  return downloadChartPptx(
+                                    { kind: chartKind, title: chartTitle },
+                                    filename,
+                                    root
+                                  );
+                                })
+                                .catch(err =>
+                                  setError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Could not export the chart to PowerPoint'
+                                  )
+                                );
+                              return;
+                            }
                             if (!datasetId || !specId) {
                               setError('Save the table before exporting.');
                               return;
                             }
-                            const title = String(openSaved?.label || 'table');
-                            const filename = `${title.replace(/[^\w.-]+/g, ' ').trim() || 'table'}.pptx`;
                             void downloadExport(
                               `/datasets/${datasetId}/tables/${specId}/export.pptx`,
                               filename

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import { Button } from '@/components/ui/button';
@@ -235,6 +235,7 @@ export function TableBars({
   const [customColours, setCustomColours] = useState<string[]>(CUSTOM_START);
   const [hydrated, setHydrated] = useState(!settingsKey);
   const [vennChart, setVennChart] = useState<AnalysisReportChart | null>(null);
+  const chartRoot = useRef<HTMLDivElement>(null);
   const panels = useMemo(() => smallMultipleSeries(series), [series]);
   const canSplit = panels.length > 1;
   const splitting = multiples && canSplit;
@@ -510,7 +511,7 @@ export function TableBars({
   const textScale = CHART_TEXT_SCALES[textSize];
 
   return (
-    <div className="table-chart">
+    <div className="table-chart" ref={chartRoot}>
       <div className="table-chart-head">
         <div className="chart-types" role="group" aria-label="Chart type">
           {BANNER_CHART_KINDS.map(option => {
@@ -578,7 +579,7 @@ export function TableBars({
             disabled={!chart}
             onClick={() => {
               if (!chart) return;
-              void downloadChartPptx(chart, `${title || 'chart'}.pptx`);
+              void downloadChartPptx(chart, `${title || 'chart'}.pptx`, chartRoot.current);
             }}
           >
             PowerPoint
