@@ -1,4 +1,10 @@
-import { buildExplainThisPanel, careLinesFromChecks, seedChatDraft } from './explain-this';
+import {
+  buildExplainThisPanel,
+  careLinesFromChecks,
+  explainThisChatPrompt,
+  seedChatDraft,
+  sendExplainToChat,
+} from './explain-this';
 
 describe('explain this panel (Paper 10g)', () => {
   it('builds sections from lead, warn checks, and footnote without inventing numbers', () => {
@@ -39,5 +45,36 @@ describe('explain this panel (Paper 10g)', () => {
     const href = seedChatDraft('proj-1', 'Explain this warning');
     expect(href).toBe('/flow/p/proj-1/chat');
     expect(setItem).toHaveBeenCalledWith('tensr-chat-draft:proj-1', 'Explain this warning');
+  });
+
+  it('puts the warning and the output context on the chat prompt', () => {
+    const prompt = explainThisChatPrompt({
+      title: 'T7 · Satisfaction by region',
+      lead: 'London is lower than the total.',
+      checks: ['Low base on Wales'],
+      footnote: 'weighted data',
+    });
+    expect(prompt.startsWith('Explain this warning in plain language: Low base on Wales')).toBe(
+      true
+    );
+    expect(prompt).toContain('T7 · Satisfaction by region');
+    expect(prompt).toContain('weighted data');
+  });
+
+  it('stores a chat send and returns the chat path', () => {
+    const setItem = jest.fn();
+    const dispatch = jest.fn();
+    Object.defineProperty(window, 'sessionStorage', {
+      configurable: true,
+      value: { setItem, getItem: jest.fn(), removeItem: jest.fn() },
+    });
+    window.dispatchEvent = dispatch;
+    const href = sendExplainToChat('proj-1', 'Explain this warning in plain language: Low base');
+    expect(href).toBe('/flow/p/proj-1/chat');
+    expect(setItem).toHaveBeenCalledWith(
+      'tensr-chat-send:proj-1',
+      'Explain this warning in plain language: Low base'
+    );
+    expect(dispatch).toHaveBeenCalled();
   });
 });

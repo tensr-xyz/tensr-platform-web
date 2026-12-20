@@ -787,6 +787,36 @@ export function FlowApp({ slug }: { slug: string[] }) {
 
   const section = slug[0] === 'p' ? slug[2] || 'chat' : slug[0] || 'projects';
   const projectId = slug[0] === 'p' ? slug[1] : '';
+  useEffect(() => {
+    if (!projectId) return;
+    const take = (prompt: string) => {
+      const text = prompt.trim();
+      if (!text) return;
+      setPendingAsk(text);
+      router.push(`/flow/p/${projectId}/chat`);
+    };
+    const onSend = (event: Event) => {
+      const detail = (event as CustomEvent<{ projectId?: string; prompt?: string }>).detail;
+      if (!detail || detail.projectId !== projectId || !detail.prompt) return;
+      try {
+        window.sessionStorage.removeItem(`tensr-chat-send:${projectId}`);
+      } catch {
+        // The pending ask still carries the prompt.
+      }
+      take(detail.prompt);
+    };
+    window.addEventListener('tensr-chat-send', onSend);
+    try {
+      const stored = window.sessionStorage.getItem(`tensr-chat-send:${projectId}`) || '';
+      if (stored) {
+        window.sessionStorage.removeItem(`tensr-chat-send:${projectId}`);
+        take(stored);
+      }
+    } catch {
+      // No stored explain prompt.
+    }
+    return () => window.removeEventListener('tensr-chat-send', onSend);
+  }, [projectId, router]);
   const project = projects.find(item => item.id === projectId);
   const [projectReady, setProjectReady] = useState('');
   const [visitedTabs, setVisitedTabs] = useState<Set<string>>(() => new Set(['chat']));
