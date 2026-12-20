@@ -87,6 +87,8 @@ describe('production menu false-door sweep', () => {
       'Pivot table',
       'Summary tables',
       'Interesting tables',
+      'Table of differences',
+      'Table of means',
     ]);
     expect(PRODUCTION_MENU_ITEMS.analyze.sections['Descriptive Statistics']).toEqual([
       'Descriptives',

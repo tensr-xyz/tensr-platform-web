@@ -94,6 +94,18 @@ export const Q_PROCEDURES: readonly QProcedure[] = [
     chatPhrases: ['interesting tables', 'identify interesting tables', 'most interesting tables'],
   },
   {
+    menuLabel: 'Table of differences',
+    analysisType: 'table_of_differences',
+    dialogOnly: true,
+    chatPhrases: ['table of differences', 'wave vs wave', 'segment vs total'],
+  },
+  {
+    menuLabel: 'Table of means',
+    analysisType: 'table_of_means',
+    dialogOnly: true,
+    chatPhrases: ['table of means', 'means table'],
+  },
+  {
     menuLabel: 'Summary tables',
     analysisType: null,
     dialogOnly: true,
