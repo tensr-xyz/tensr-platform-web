@@ -893,11 +893,14 @@ export function frameTallEnoughForParagraphs(
   const sizePt = Math.max(8, Number(textStyle.fontSizePt) || DEFAULT_TEXT_STYLE.fontSizePt);
   const lineSpacing = Math.max(1, Number(textStyle.lineSpacing) || DEFAULT_TEXT_STYLE.lineSpacing);
   // .report-editor-object uses padding 4px + border 1.5px each side.
-  const chromePt = 12;
+  // Canvas padding 4px + border 1.5px each side, plus a little so a scaled page
+  // still keeps line 3 inside overflow:hidden (TEN-143 C10).
+  const chromePt = 18;
   const widthPt = Math.max(40, frame.w * PAGE_WIDTH_IN * 72 - chromePt);
   const source = String(text || '');
   const wrapped = wrapTextLines(source, sizePt, widthPt, Boolean(textStyle.bold));
-  const lineCount = Math.max(1, wrapped.length || source.split(/\n/).length || 1);
+  const paraLines = options?.paragraphs?.length || source.split(/\n/).length || 1;
+  const lineCount = Math.max(1, wrapped.length || paraLines, paraLines);
   const paras = options?.paragraphs;
   const hasList =
     textStyle.listStyle !== 'none' ||
@@ -905,7 +908,7 @@ export function frameTallEnoughForParagraphs(
     Boolean(paras?.some(p => p.listStyle !== 'none' || p.listIndent > 0));
   // Spare fraction of a line so the last glyph never sits under the clip edge.
   const heightPt =
-    lineCount * sizePt * lineSpacing + chromePt + sizePt * 0.5 + (hasList ? sizePt * 0.35 : 0);
+    lineCount * sizePt * lineSpacing + chromePt + sizePt * 0.75 + (hasList ? sizePt * 0.35 : 0);
   const needed = Math.min(
     0.85,
     Math.max(options?.minFraction ?? 0, frame.h, heightPt / (PAGE_HEIGHT_IN * 72))

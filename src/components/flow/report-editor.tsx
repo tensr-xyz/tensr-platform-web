@@ -1883,6 +1883,7 @@ function CanvasObjectView({
   onUpdateOutdated,
   onSelect,
   onFollowPageLink,
+  onPickListLine,
   onDoubleClick,
   onPointerDown,
   onContextMenu,
@@ -1922,6 +1923,8 @@ function CanvasObjectView({
   onSelect: () => void;
   /** Cmd/Ctrl-click a page: link jumps to that page (TEN-143 C7). */
   onFollowPageLink?: (pageId: string) => void;
+  /** Click a painted paragraph so the List stepper follows that line (TEN-143 C10). */
+  onPickListLine?: (lineIndex: number) => void;
   onDoubleClick?: () => void;
   onPointerDown?: (event: ReactPointerEvent<HTMLElement>) => void;
   onContextMenu?: (event: ReactMouseEvent<HTMLElement>) => void;
@@ -2119,7 +2122,7 @@ function CanvasObjectView({
             >
               {shownText}
             </LiveValueChip>
-          ) : hasList ? (
+          ) : hasList || paragraphs.length > 1 ? (
             paragraphs.map((para, index) => {
               const line = shownRunText(para.text);
               const marker =
@@ -2133,9 +2136,15 @@ function CanvasObjectView({
                   key={`${obj.id}-para-${index}`}
                   className="report-editor-text-para"
                   data-list={para.listStyle}
+                  data-line-index={index}
                   style={{
                     display: 'block',
                     paddingLeft: para.listIndent * 16 * scale || undefined,
+                  }}
+                  onClick={event => {
+                    event.stopPropagation();
+                    onSelect();
+                    onPickListLine?.(index);
                   }}
                 >
                   {marker ? <span aria-hidden="true">{marker} </span> : null}
@@ -2310,6 +2319,10 @@ export function ReportEditor({
   const [linkPageId, setLinkPageId] = useState('');
   /** Words selected inside the text box last typed into; a link goes on just these. */
   const [textRange, setTextRange] = useState<TextRange | null>(null);
+  /** Line the List · this line stepper shows; Bullets apply here unless several lines are selected. */
+  const [listLineIndex, setListLineIndex] = useState(0);
+  const listLineIndexRef = useRef(0);
+  listLineIndexRef.current = listLineIndex;
   const [editCells, setEditCells] = useState(false);
   const [addingRule, setAddingRule] = useState(false);
   const [rowDraft, setRowDraft] = useState('');
@@ -2821,27 +2834,35 @@ export function ReportEditor({
               text: objectPlainText(obj),
             }
           : null;
+    const lineCount = Math.max(
+      1,
+      (obj.paragraphs && obj.paragraphs.length) || objectPlainText(obj).split('\n').length || 1
+    );
+    const stepperLine = Math.max(0, Math.min(lineCount - 1, listLineIndexRef.current));
     if (range) {
       const indexes = lineIndexesInRange(range.text, range.start, range.end);
-      commit(setObjectParagraphList(doc, page.id, selected.id, indexes, patch));
-      return;
-    }
-    if (patch.listIndentDelta !== undefined) {
-      // Whole box: bump every paragraph from its own level.
-      const indexes = (obj.paragraphs || obj.text.split('\n')).map((_, i) => i);
+      // A multi-line selection still bullets every covered line. A collapsed caret
+      // follows the List stepper, not a leftover caret at the end of the box.
+      const multi = indexes.length > 1;
       commit(
-        setObjectParagraphList(doc, page.id, selected.id, indexes, {
-          listIndentDelta: patch.listIndentDelta,
-        })
+        setObjectParagraphList(doc, page.id, selected.id, multi ? indexes : [stepperLine], patch)
       );
       return;
     }
-    commit(
-      setObjectTextStyle(doc, page.id, selected.id, {
-        ...(patch.listStyle !== undefined ? { listStyle: patch.listStyle } : {}),
-        ...(patch.listIndent !== undefined ? { listIndent: patch.listIndent } : {}),
-      })
-    );
+    commit(setObjectParagraphList(doc, page.id, selected.id, [stepperLine], patch));
+  };
+
+  const selectListLine = (index: number) => {
+    if (!selected || selected.kind !== 'text') return;
+    const text = objectPlainText(selected);
+    const lines = text.split('\n');
+    const line = Math.max(0, Math.min(Math.max(0, lines.length - 1), index));
+    let start = 0;
+    for (let i = 0; i < line; i++) start += (lines[i] || '').length + 1;
+    listLineIndexRef.current = line;
+    setListLineIndex(line);
+    liveCaretRef.current = { text, start, end: start };
+    setTextRange({ id: selected.id, start, end: start });
   };
 
   const selectedTable = selected?.kind === 'table' ? selected : null;
@@ -2957,11 +2978,13 @@ export function ReportEditor({
       return;
     }
     if (!current || !page) return;
-    const target = page.objects.find(item => item.id === current.id);
+    const latest = documentRef.current;
+    const host = latest.pages.find(item => item.id === page.id) || page;
+    const target = host.objects.find(item => item.id === current.id);
     if (!target || text === objectPlainText(target)) return;
     commit(
       setObjectText(
-        document,
+        latest,
         page.id,
         current.id,
         target.runs.length ? { text, runs: replaceRunsText(target.runs, text) } : { text }
@@ -2979,6 +3002,10 @@ export function ReportEditor({
     }
     setSelectedId(objectId);
     setTextRange(prev => (prev && prev.id === objectId ? prev : null));
+    if (selectedId !== objectId) {
+      listLineIndexRef.current = 0;
+      setListLineIndex(0);
+    }
     setSelectedRowIds([]);
     setAddingRule(false);
     setInspectorTab('page');
@@ -5209,6 +5236,10 @@ export function ReportEditor({
                       staleSpecIds={staleSpecIdSet}
                       onUpdateOutdated={onUpdateOutdated}
                       onFollowPageLink={nextId => setPageId(nextId)}
+                      onPickListLine={index => {
+                        listLineIndexRef.current = index;
+                        setListLineIndex(index);
+                      }}
                       onDoubleClick={
                         canEditTextInPlace(obj) ? () => startEditing(obj.id, null) : undefined
                       }
@@ -5235,11 +5266,11 @@ export function ReportEditor({
                     }}
                     onRange={(start, end) => {
                       setTextRange({ id: editingObject.id, start, end });
-                      liveCaretRef.current = {
-                        text: liveCaretRef.current?.text ?? objectPlainText(editingObject),
-                        start,
-                        end,
-                      };
+                      const text = liveCaretRef.current?.text ?? objectPlainText(editingObject);
+                      liveCaretRef.current = { text, start, end };
+                      const line = lineIndexesInRange(text, start, end)[0] ?? 0;
+                      listLineIndexRef.current = line;
+                      setListLineIndex(line);
                     }}
                     onDraft={text => {
                       setEditingDraft(text);
@@ -5257,7 +5288,13 @@ export function ReportEditor({
                         editingObject.frame,
                         text,
                         editingObject.textStyle,
-                        { paragraphs: editingObject.paragraphs }
+                        {
+                          paragraphs: text.split('\n').map((line, index) => ({
+                            text: line,
+                            listStyle: editingObject.paragraphs?.[index]?.listStyle || 'none',
+                            listIndent: editingObject.paragraphs?.[index]?.listIndent || 0,
+                          })),
+                        }
                       );
                       if (needed.h > editingObject.frame.h + 0.001) {
                         commit(
@@ -6225,7 +6262,9 @@ export function ReportEditor({
                   onChange={event => {
                     if (!page) return;
                     commit(
-                      setObjectText(document, page.id, selected.id, { text: event.target.value })
+                      setObjectText(documentRef.current, page.id, selected.id, {
+                        text: event.target.value,
+                      })
                     );
                   }}
                   onSelect={event => {
@@ -6240,6 +6279,14 @@ export function ReportEditor({
                       start: field.selectionStart ?? 0,
                       end: field.selectionEnd ?? 0,
                     });
+                    const line =
+                      lineIndexesInRange(
+                        field.value,
+                        field.selectionStart ?? 0,
+                        field.selectionEnd ?? 0
+                      )[0] ?? 0;
+                    listLineIndexRef.current = line;
+                    setListLineIndex(line);
                   }}
                   onKeyUp={event => {
                     const field = event.currentTarget;
@@ -6248,6 +6295,14 @@ export function ReportEditor({
                       start: field.selectionStart ?? field.value.length,
                       end: field.selectionEnd ?? field.value.length,
                     };
+                    const line =
+                      lineIndexesInRange(
+                        field.value,
+                        field.selectionStart ?? field.value.length,
+                        field.selectionEnd ?? field.value.length
+                      )[0] ?? 0;
+                    listLineIndexRef.current = line;
+                    setListLineIndex(line);
                   }}
                   onKeyDown={event => {
                     if (event.key !== 'Tab') return;
@@ -6277,15 +6332,7 @@ export function ReportEditor({
                       { value: 'none', label: 'None' },
                     ] as { value: ListStyle; label: string }[]
                   ).map(option => {
-                    const caretLine =
-                      liveCaretRef.current &&
-                      (editing?.id === selected.id || textRange?.id === selected.id)
-                        ? (lineIndexesInRange(
-                            liveCaretRef.current.text || objectPlainText(selected),
-                            liveCaretRef.current.start,
-                            liveCaretRef.current.end
-                          )[0] ?? 0)
-                        : 0;
+                    const caretLine = Math.max(0, listLineIndex);
                     const lineStyle =
                       (selected.paragraphs || [])[caretLine]?.listStyle ||
                       selected.textStyle.listStyle;
@@ -6306,6 +6353,42 @@ export function ReportEditor({
                 <div
                   className="report-editor-row report-editor-list-level"
                   role="group"
+                  aria-label="List line"
+                >
+                  <Button
+                    type="button"
+                    className="report-editor-pill"
+                    aria-label="Previous line"
+                    onMouseDown={event => event.preventDefault()}
+                    onClick={() => selectListLine(listLineIndexRef.current - 1)}
+                  >
+                    ←
+                  </Button>
+                  <span className="report-editor-list-level-label">
+                    {(() => {
+                      const count = Math.max(
+                        1,
+                        (selected.paragraphs && selected.paragraphs.length) ||
+                          objectPlainText(selected).split('\n').length ||
+                          1
+                      );
+                      const line = Math.max(0, Math.min(count - 1, listLineIndex));
+                      return `${line + 1} of ${count}`;
+                    })()}
+                  </span>
+                  <Button
+                    type="button"
+                    className="report-editor-pill"
+                    aria-label="Next line"
+                    onMouseDown={event => event.preventDefault()}
+                    onClick={() => selectListLine(listLineIndexRef.current + 1)}
+                  >
+                    →
+                  </Button>
+                </div>
+                <div
+                  className="report-editor-row report-editor-list-level"
+                  role="group"
                   aria-label="List level"
                 >
                   <Button
@@ -6317,21 +6400,13 @@ export function ReportEditor({
                   >
                     ←
                   </Button>
-                  <span className="report-editor-list-level-label">
+                  <span className="report-editor-list-indent-label">
                     {(() => {
-                      const caretLine =
-                        liveCaretRef.current &&
-                        (editing?.id === selected.id || textRange?.id === selected.id)
-                          ? (lineIndexesInRange(
-                              liveCaretRef.current.text || objectPlainText(selected),
-                              liveCaretRef.current.start,
-                              liveCaretRef.current.end
-                            )[0] ?? 0)
-                          : 0;
+                      const line = Math.max(0, listLineIndex);
                       const level =
-                        ((selected.paragraphs || [])[caretLine]?.listIndent ??
+                        ((selected.paragraphs || [])[line]?.listIndent ??
                           selected.textStyle.listIndent) + 1;
-                      return `${level} of 3`;
+                      return `Level ${level}`;
                     })()}
                   </span>
                   <Button
@@ -6345,8 +6420,8 @@ export function ReportEditor({
                   </Button>
                 </div>
                 <p className="report-editor-list-hint">
-                  Tab / Shift+Tab change the level of the line you&apos;re on. The box grows to fit
-                  its text.
+                  ← → choose the line Bullets changes. Tab / Shift+Tab change the level of that
+                  line. The box grows to fit its text.
                 </p>
               </div>
               <h3>Align and spacing · whole box</h3>
