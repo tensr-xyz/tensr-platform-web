@@ -2849,7 +2849,10 @@ export function TablesBuilder({
           dataset_id: String(raw.dataset_id || datasetId),
           filename: String(raw.filename || ''),
           number: Number(raw.table_number || raw.number || 0) || undefined,
-          stale: Boolean(raw.stale),
+          stale:
+            Boolean(raw.stale) ||
+            (Array.isArray((raw as { missing_questions?: unknown }).missing_questions) &&
+              ((raw as { missing_questions?: unknown[] }).missing_questions || []).length > 0),
           detail: String(raw.detail || ''),
           parked: Boolean(raw.parked),
           hidden: Boolean(raw.hidden),

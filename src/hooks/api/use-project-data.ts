@@ -53,6 +53,7 @@ export type ProjectOverviewPayload = {
     table_number?: number | null;
     stale?: boolean;
     detail?: string;
+    missing_questions?: string[];
   }[];
   findings?: { id: string; title: string; number?: number | null }[];
   runs?: { id?: string; dataset_id?: string; in_report?: boolean; report_pin?: unknown }[];

@@ -1,4 +1,4 @@
-import { slideOutputIsOutdated } from './report-slide-outdated';
+import { slideOutputIsOutdated, specIdsWithMissingQuestions } from './report-slide-outdated';
 
 describe('slideOutputIsOutdated (TEN-150 C7)', () => {
   it.each([
@@ -37,5 +37,17 @@ describe('slideOutputIsOutdated (TEN-150 C7)', () => {
     },
   ])('$shape → $expect', ({ args, expect: wanted }) => {
     expect(slideOutputIsOutdated(args)).toBe(wanted);
+  });
+
+  it('lists the satisfaction-by-Region table when Region was left unpicked', () => {
+    expect(
+      specIdsWithMissingQuestions([
+        {
+          spec_id: 'spec-sat-region',
+          missing_questions: ['Region'],
+        },
+        { spec_id: 'spec-other', missing_questions: [] },
+      ])
+    ).toEqual(['spec-sat-region']);
   });
 });

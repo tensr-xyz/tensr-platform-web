@@ -24,3 +24,25 @@ export function slideOutputIsOutdated(args: {
   if (Array.isArray(missing) && missing.length > 0) return true;
   return false;
 }
+
+/** Spec ids whose saved table still names a question this wave does not have. */
+export function specIdsWithMissingQuestions(
+  specs:
+    | Array<{
+        spec_id?: unknown;
+        id?: unknown;
+        missing_questions?: unknown;
+        missingQuestions?: unknown;
+      }>
+    | null
+    | undefined
+): string[] {
+  const ids: string[] = [];
+  for (const spec of specs || []) {
+    const missing = spec.missing_questions ?? spec.missingQuestions;
+    if (!Array.isArray(missing) || missing.length === 0) continue;
+    const id = String(spec.spec_id || spec.id || '').trim();
+    if (id) ids.push(id);
+  }
+  return ids;
+}
