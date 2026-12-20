@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import { Button } from '@/components/ui/button';
 import { fitLabel } from '@/lib/text-fit';
@@ -94,8 +94,12 @@ function TimeWindowChart({
   const series = chart.series || [];
   const [start, setStart] = useState(Math.max(0, Number(chart.window_start) || 0));
   const [end, setEnd] = useState(
-    Math.min(Math.max(0, periods.length - 1), Number(chart.window_end) || 0)
+    Math.min(
+      Math.max(0, periods.length - 1),
+      Number.isFinite(Number(chart.window_end)) ? Number(chart.window_end) : periods.length - 1
+    )
   );
+  const dragEdge = useRef<'start' | 'end' | null>(null);
   const width = 560;
   const height = 280;
   const plot = { left: 48, top: 40, right: 16, bottom: 56 };
@@ -104,11 +108,67 @@ function TimeWindowChart({
   const lo = Math.min(start, end);
   const hi = Math.max(start, end);
   const max = Math.max(1, ...series.flatMap(s => s.values.slice(lo, hi + 1)));
+  const last = Math.max(0, periods.length - 1);
+  const periodAt = (clientX: number, svg: SVGSVGElement) => {
+    const box = svg.getBoundingClientRect();
+    const x = ((clientX - box.left) / Math.max(1, box.width)) * width;
+    const t = (x - plot.left) / Math.max(1, plotW);
+    return Math.max(0, Math.min(last, Math.round(t * last)));
+  };
+  const moveEdge = (clientX: number, svg: SVGSVGElement) => {
+    const edge = dragEdge.current;
+    if (!edge) return;
+    const index = periodAt(clientX, svg);
+    if (edge === 'start') setStart(Math.min(index, end));
+    else setEnd(Math.max(index, start));
+  };
+  const xAt = (index: number) =>
+    last <= 0 ? plot.left + plotW / 2 : plot.left + (index / last) * plotW;
   return (
-    <div data-chart-kind="time_window">
-      <svg width={width} height={height} role="img" aria-label={chart.title}>
+    <div data-chart-kind="time_window" data-time-window={`${lo}-${hi}`}>
+      <svg
+        width={width}
+        height={height}
+        role="img"
+        aria-label={chart.title}
+        onPointerMove={event => moveEdge(event.clientX, event.currentTarget)}
+        onPointerUp={() => {
+          dragEdge.current = null;
+        }}
+        onPointerLeave={() => {
+          dragEdge.current = null;
+        }}
+      >
         {titleEl(chart.title, width)}
         <rect x={plot.left} y={plot.top} width={plotW} height={plotH} fill={WELL} stroke={LINE} />
+        <rect
+          data-time-window-handle="start"
+          x={xAt(lo) - 6}
+          y={plot.top}
+          width={12}
+          height={plotH}
+          fill={ACCENT}
+          opacity={0.35}
+          style={{ cursor: 'ew-resize' }}
+          onPointerDown={event => {
+            dragEdge.current = 'start';
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+          }}
+        />
+        <rect
+          data-time-window-handle="end"
+          x={xAt(hi) - 6}
+          y={plot.top}
+          width={12}
+          height={plotH}
+          fill={ACCENT}
+          opacity={0.35}
+          style={{ cursor: 'ew-resize' }}
+          onPointerDown={event => {
+            dragEdge.current = 'end';
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+          }}
+        />
         {series.map((item, si) => {
           const pts = item.values
             .map((value, i) => {
@@ -656,14 +716,26 @@ function BarRaceChart({
 }): ReactElement {
   const frames = chart.frames || [];
   const [index, setIndex] = useState(0);
+  const [playing, setPlaying] = useState(false);
   const frame = frames[Math.min(index, Math.max(0, frames.length - 1))];
   const bars = useMemo(() => frame?.bars || [], [frame]);
   const max = Math.max(1, ...bars.map(b => Number(b.value) || 0));
   const width = 520;
   const rowH = 26;
   const height = 48 + bars.length * rowH;
+  useEffect(() => {
+    if (!playing || frames.length < 2) return;
+    const timer = window.setInterval(() => {
+      setIndex(current => (current + 1) % frames.length);
+    }, 700);
+    return () => window.clearInterval(timer);
+  }, [playing, frames.length]);
   return (
-    <div data-chart-kind="bar_race">
+    <div
+      data-chart-kind="bar_race"
+      data-bar-race-period={frame?.period || ''}
+      data-bar-race-playing={playing ? 'true' : 'false'}
+    >
       <svg width={width} height={height} role="img" aria-label={chart.title}>
         {titleEl(`${chart.title} — ${frame?.period || ''}`, width)}
         {bars.map((bar, bi) => {
@@ -691,8 +763,21 @@ function BarRaceChart({
           type="button"
           variant="outline"
           size="sm"
+          aria-label={playing ? 'Pause race' : 'Play race'}
+          onClick={() => setPlaying(value => !value)}
+          disabled={frames.length < 2}
+        >
+          {playing ? 'Pause' : 'Play'}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
           aria-label="Previous period"
-          onClick={() => setIndex(i => Math.max(0, i - 1))}
+          onClick={() => {
+            setPlaying(false);
+            setIndex(i => Math.max(0, i - 1));
+          }}
           disabled={index <= 0}
         >
           Prev
@@ -705,7 +790,10 @@ function BarRaceChart({
           variant="outline"
           size="sm"
           aria-label="Next period"
-          onClick={() => setIndex(i => Math.min(frames.length - 1, i + 1))}
+          onClick={() => {
+            setPlaying(false);
+            setIndex(i => Math.min(frames.length - 1, i + 1));
+          }}
           disabled={index >= frames.length - 1}
         >
           Next

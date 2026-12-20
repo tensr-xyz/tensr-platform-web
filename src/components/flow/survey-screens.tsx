@@ -3710,9 +3710,9 @@ export function TablesBuilder({
         setChartFreeze({
           series,
           stub,
-          title: String(book?.title || labelFor(stub) || 'Chart'),
+          title: String(title || book?.title || labelFor(stub) || 'Chart'),
           significanceNote: chartSignificanceNote(book),
-          runKey: book?.run_id ? String(book.run_id) : specId ? `table:${specId}` : undefined,
+          runKey: specId ? `table:${specId}` : book?.run_id ? String(book.run_id) : undefined,
         });
       }
       return 'chart';
@@ -4873,6 +4873,30 @@ export function TablesBuilder({
                         >
                           Export
                         </Button>
+                        <Button
+                          className="flow-btn"
+                          type="button"
+                          onClick={() => {
+                            if (!datasetId || !specId) {
+                              setError('Save the table before exporting.');
+                              return;
+                            }
+                            const title = String(openSaved?.label || 'table');
+                            const filename = `${title.replace(/[^\w.-]+/g, ' ').trim() || 'table'}.pptx`;
+                            void downloadExport(
+                              `/datasets/${datasetId}/tables/${specId}/export.pptx`,
+                              filename
+                            ).catch(err =>
+                              setError(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Could not export the table to PowerPoint'
+                              )
+                            );
+                          }}
+                        >
+                          PowerPoint
+                        </Button>
                       </div>
                     </div>
                     {!railReady || opening ? (
@@ -4922,12 +4946,19 @@ export function TablesBuilder({
                               chartFreeze?.significanceNote || chartSignificanceNote(book)
                             }
                             settingsKey={
-                              chartFreeze?.runKey ||
-                              (book.run_id
-                                ? String(book.run_id)
-                                : specId
-                                  ? `table:${specId}`
-                                  : undefined)
+                              specId
+                                ? `table:${specId}`
+                                : chartFreeze?.runKey ||
+                                  (book.run_id ? String(book.run_id) : undefined)
+                            }
+                            datasetId={datasetId}
+                            weightColumn={
+                              typeof book.resolved_weight === 'string'
+                                ? book.resolved_weight
+                                : typeof (book.weight as { column?: string } | undefined)
+                                      ?.column === 'string'
+                                  ? (book.weight as { column?: string }).column
+                                  : null
                             }
                             highlightAnswer={
                               typeof book.highlight_answer === 'string'

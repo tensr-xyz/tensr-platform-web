@@ -8,6 +8,8 @@ import type { BannerErrorBarMode, BannerTrendMode } from '@/lib/chart-banner-ove
 import type { ChartDataLabelDecimals, ChartDataLabelPosition } from '@/lib/chart-data-labels';
 
 export type ChartViewSettings = {
+  /** Tables chart type, kept across reload with the other view choices. */
+  chartKind?: string;
   dataLabels?: boolean | null;
   labelPosition?: ChartDataLabelPosition;
   labelDecimals?: ChartDataLabelDecimals;

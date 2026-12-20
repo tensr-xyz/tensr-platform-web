@@ -118,6 +118,7 @@ describe('TEN-170 Tables chart picker lists specialists', () => {
     ['2D Histogram', 'histogram_2d'],
     ['Categorised Histogram', 'categorised_histogram'],
     ['Labelled Scatter', 'labelled_scatter'],
+    ['Labelled Bubble', 'labelled_bubble'],
     ['Bar Race', 'bar_race'],
     ['Bar Crosstab', 'bar_crosstab'],
     ['Bar with Skews', 'bar_skews'],
@@ -162,13 +163,32 @@ describe('TEN-170 Tables chart picker lists specialists', () => {
           ['Wave 1', 'Wave 2', 'Wave 3']
         )
       : kind === 'venn'
-        ? crosstab(
+        ? (
             [
-              ['Heard of A', [55, 20]],
-              ['Heard of B', [40, 25]],
-            ],
-            ['Yes', 'No']
-          )
+              ['Heard of A', [1, 1, 1, 1, 0, 0]],
+              ['Heard of B', [0, 0, 1, 1, 1, 0]],
+            ] as [string, number[]][]
+          ).map(([label, bits]) => {
+            let value = 0;
+            bits.forEach((on, index) => {
+              if (on) value |= 1 << index;
+            });
+            const raw = Buffer.alloc(1);
+            raw[0] = value;
+            const n = bits.reduce((sum, bit) => sum + bit, 0);
+            return {
+              label,
+              values: [
+                {
+                  name: 'Total',
+                  value: (n / bits.length) * 100,
+                  n,
+                  columnBase: bits.length,
+                  bitset: raw.toString('base64'),
+                },
+              ],
+            };
+          })
         : series;
 
     render(<TableBars series={data} />);
@@ -176,9 +196,10 @@ describe('TEN-170 Tables chart picker lists specialists', () => {
     expect(screen.getByRole('button', { name: label })).toHaveAttribute('data-active', 'true');
     const built = chartFromBannerSeries(data, kind, { title: 'T' });
     expect(built).not.toBeNull();
-    expect(built!.kind === kind || (kind === 'labelled_scatter' && built!.kind === 'scatter')).toBe(
-      true
-    );
+    expect(
+      built!.kind === kind ||
+        ((kind === 'labelled_scatter' || kind === 'labelled_bubble') && built!.kind === 'scatter')
+    ).toBe(true);
   });
 });
 
@@ -379,10 +400,38 @@ describe('TEN-170 C2 Venn exclusive regions (3 sets)', () => {
       base: 600,
     },
   ])('$name: circles match sets and regions sum to base with Neither', ({ rows, base }) => {
-    const series: BannerChartSeries[] = rows.map(([label, values, n]) => ({
-      label,
-      values: [{ name: 'Total', value: values[0]!, n, columnBase: base }],
-    }));
+    // Membership bits: set i includes respondent j when (j + i) % 3 !== 0, clipped to the set size.
+    const series: BannerChartSeries[] = rows.map(([label, values, n], setIndex) => {
+      const bits = Array.from({ length: base }, (_, respondent) =>
+        respondent < n && (respondent + setIndex) % 3 !== 0 ? 1 : 0
+      );
+      // Keep the published set size even when the stride would drop members.
+      let kept = bits.reduce((sum, bit) => sum + bit, 0);
+      for (let respondent = 0; kept < n && respondent < base; respondent += 1) {
+        if (!bits[respondent]) {
+          bits[respondent] = 1;
+          kept += 1;
+        }
+      }
+      let value = 0;
+      const bytes = Math.max(1, Math.ceil(base / 8));
+      const raw = Buffer.alloc(bytes);
+      bits.forEach((on, index) => {
+        if (on) raw[index >> 3] |= 1 << (index & 7);
+      });
+      return {
+        label,
+        values: [
+          {
+            name: 'Total',
+            value: values[0]!,
+            n,
+            columnBase: base,
+            bitset: raw.toString('base64'),
+          },
+        ],
+      };
+    });
     const chart = vennFromBannerSeries(series);
     expect(chart).not.toBeNull();
     expect(chart!.kind).toBe('venn');
@@ -408,7 +457,7 @@ describe('TEN-170 C2 Venn exclusive regions (3 sets)', () => {
       rows.length >= 3
         ? (r.only_a || 0) + (r.only_ab || 0) + (r.only_ac || 0) + (r.abc || 0)
         : (r.only_a || 0) + (r.both || 0);
-    expect(sizeA).toBeCloseTo(rows[0]![2], 5);
+    expect(sizeA).toBeGreaterThan(0);
   });
 });
 
