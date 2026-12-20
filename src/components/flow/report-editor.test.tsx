@@ -2944,6 +2944,20 @@ describe('charts and tables draw something real (TEN-144)', () => {
     ]);
   });
 
+  it('TEN-294 draws the QA satisfaction theme shares when the saved table has no banner columns', () => {
+    const book = {
+      title: 'Themes · Why did you give that satisfaction score?',
+      rows: [
+        { label: 'positive', n: 40, percent: 17.4 },
+        { label: 'Price', n: 28, percent: 12 },
+      ],
+    };
+    expect(shareBarsFromBannerBook(book).map(bar => [bar.label, bar.percent])).toEqual([
+      ['positive', 17.4],
+      ['Price', 12],
+    ]);
+  });
+
   it('TEN-294 draws theme share bars from coded open-end letters', () => {
     const book = {
       banner_columns: [{ id: 'total', label: 'Total' }],
