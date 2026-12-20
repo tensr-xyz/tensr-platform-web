@@ -18,7 +18,7 @@ import {
 } from '@/lib/chart-data-labels';
 import { stackEndLabelYs } from '@/lib/chart-end-label-layout';
 import { layoutWordCloud } from '@/lib/word-cloud-layout';
-import { fitLabel } from '@/lib/text-fit';
+import { fitLabel, wrapTextLines } from '@/lib/text-fit';
 import { trafficCuts } from '@/lib/chart-banner-axis-settings';
 import {
   type ChartDensity,
@@ -499,6 +499,11 @@ function clipped(label: string, maxChars: number) {
       {shown}
     </>
   );
+}
+
+function wrappedFootnoteLines(chart: AnalysisReportChart, layout: ChartLayout): string[] {
+  const width = Math.max(24, layout.width - layout.padL - layout.padR);
+  return chartFootnoteLines(chart).flatMap(line => wrapTextLines(line, layout.fontSize, width));
 }
 
 function ChartTitle({ layout, title }: { layout: ChartLayout; title: string }) {
@@ -1324,7 +1329,7 @@ function ChartBody({
       value: v,
       x: sx(v),
     }));
-    const footnoteLines = chartFootnoteLines(chart);
+    const footnoteLines = wrappedFootnoteLines(chart, layout);
     const footnoteLineH = layout.fontSize + 4;
     const footnoteH = footnoteLines.length ? footnoteLines.length * footnoteLineH + 6 : 0;
     const letterSize = Math.max(9, layout.fontSize - 1);
@@ -1891,7 +1896,7 @@ function ChartBody({
       ? ticksInDomain(minV2, maxV2, layout.maxTicksY).map(v => ({ value: v, y: sy2(v) }))
       : undefined;
     const xs = categories.map((_, i) => padL + i * groupW + groupW / 2);
-    const footnoteLines = chartFootnoteLines(chart);
+    const footnoteLines = wrappedFootnoteLines(chart, layout);
     const footnoteLineH = layout.fontSize + 4;
     const footnoteH = footnoteLines.length ? footnoteLines.length * footnoteLineH + 6 : 0;
     const capHalf = Math.max(2, Math.min(6, barW * 0.2));
@@ -1941,8 +1946,15 @@ function ChartBody({
         // gap covers the percent, the letter, and the next percent.
         const anyLetter = series.some(ser => String(ser.letters?.[gi] || '').trim());
         const labelGap = anyLetter ? letterSize * 3 + 6 : letterSize * 2 + 8;
-        for (const placed of stackEndLabelYs(items, labelGap)) {
-          dataLabelY.set(`${placed.index}-${gi}`, placed.y);
+        const placed = stackEndLabelYs(items, labelGap);
+        // Stacking only moves labels down. A 0% stack then lands on the region name.
+        const lowest = placed.reduce((most, item) => {
+          const letter = String(series[item.index]?.letters?.[gi] || '').trim();
+          return Math.max(most, item.y + (letter ? letterSize + 5 : 0));
+        }, 0);
+        const shift = lowest > yZero - 2 ? lowest - (yZero - 2) : 0;
+        for (const item of placed) {
+          dataLabelY.set(`${item.index}-${gi}`, item.y - shift);
         }
       });
     }

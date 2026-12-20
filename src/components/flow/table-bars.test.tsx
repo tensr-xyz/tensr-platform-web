@@ -2316,6 +2316,7 @@ describe('TEN-146 live chart layout', () => {
       <TableBars
         series={SATISFACTION_BY_REGION}
         title="How satisfied are you with Brew & Co overall? × Region"
+        significanceNote={SATISFACTION_FOOTNOTE}
       />
     );
     pick('Line');
@@ -2352,6 +2353,46 @@ describe('TEN-146 live chart layout', () => {
       }
     }
     expect(hits).toEqual([]);
+    const categoryLabels = Array.from(container.querySelectorAll('[data-chart-kind="line"] text'))
+      .filter(node => /^(North|Midlands|South|London|Scotland & Wales)$/.test(paintedText(node)))
+      .map(node => ({
+        text: paintedText(node),
+        x: Number(node.getAttribute('x') || 0),
+        y: Number(node.getAttribute('y') || 0),
+      }));
+    const axisHits: string[] = [];
+    for (const mark of marks) {
+      for (const category of categoryLabels) {
+        // Rotated region names start just under the axis. A 0% label used to sit on them.
+        if (Math.abs(mark.left + (mark.right - mark.left) / 2 - category.x) < 36) {
+          if (mark.bottom > category.y - 8) axisHits.push(`${mark.text} / ${category.text}`);
+        }
+      }
+    }
+    expect(axisHits).toEqual([]);
+    unmount();
+  });
+
+  it('keeps the satisfaction line footnote inside the chart', async () => {
+    const { container, unmount } = render(
+      <TableBars
+        series={SATISFACTION_BY_REGION}
+        title="How satisfied are you with Brew & Co overall? × Region"
+        significanceNote={SATISFACTION_FOOTNOTE}
+      />
+    );
+    pick('Line');
+    fireEvent.click(await screen.findByRole('button', { name: 'Secondary Y' }));
+    const svg = container.querySelector('[data-chart-kind="line"]');
+    const viewBox = (svg?.getAttribute('viewBox') || '0 0 0 0').split(/\s+/).map(Number);
+    const width = viewBox[2] || 0;
+    const footnotes = Array.from(svg?.querySelectorAll('[data-chart-footnote]') || []);
+    expect(footnotes.map(node => paintedText(node)).join(' ')).toContain(
+      'significantly higher than that column'
+    );
+    for (const node of footnotes) {
+      expect(measureTextWidth(paintedText(node), 12)).toBeLessThanOrEqual(width - 48);
+    }
     unmount();
   });
 
@@ -2404,7 +2445,8 @@ describe('TEN-146 live chart layout', () => {
     for (const panel of panels) {
       const texts = Array.from(panel.querySelectorAll('text')).map(node => node.textContent || '');
       expect(texts.some(text => /^Mean\b/.test(text))).toBe(false);
-      expect(texts.some(text => /spend/i.test(text) && /GBP|£/.test(text))).toBe(true);
+      expect(texts.some(text => /…|\.\.\./.test(text))).toBe(false);
+      expect(texts.some(text => text === 'Spend (£)')).toBe(true);
     }
     unmount();
   });

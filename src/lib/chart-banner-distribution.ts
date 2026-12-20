@@ -23,14 +23,10 @@ function cellAt(row: BannerChartSeries, name: string) {
   return row.values.find(item => item.name === name) ?? row.values[0];
 }
 
-/** Spend axis for a means histogram. The mean is the table statistic, not the bin scale. */
+/** Spend axis for a means histogram. Small-multiple panels clip a long stub name. */
 function histogramSpendTitle(series: BannerChartSeries[], axisLabel?: string): string {
-  const hint = String(axisLabel || '').trim();
-  if (hint && !/^mean\b/i.test(hint)) return hint;
-  const named = series.map(row => row.label.trim()).find(label => label && !/^mean$/i.test(label));
-  if (named) return named;
-  const unit =
-    currencyUnitFromLabel(hint) || currencyUnitFromLabel(series.map(row => row.label).join(' '));
+  const hint = [axisLabel, ...series.map(row => row.label)].filter(Boolean).join(' ');
+  const unit = currencyUnitFromLabel(hint);
   return unit ? `Spend (${unit})` : 'Spend';
 }
 
