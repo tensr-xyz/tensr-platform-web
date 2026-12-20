@@ -5,8 +5,8 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/rest';
-import { flowJson } from '@/lib/flow-api';
 import type { TableCheckReport } from '@/lib/dataset-data-ops';
+import { checkUploadedTables } from '@/lib/table-check-job';
 import {
   TABLE_CHECK_ACCEPT,
   TABLE_CHECK_FILE_HELP,
@@ -313,9 +313,9 @@ export function TableCheckDialog({
     setBusy(true);
     setError('');
     try {
-      const next = await flowJson<TableCheckReport>(`/datasets/${liveDatasetId}/table-check`, {
-        method: 'POST',
-        body: JSON.stringify({ filename: file.name, content_base64: await fileToBase64(file) }),
+      const next = await checkUploadedTables(liveDatasetId, {
+        filename: file.name,
+        content_base64: await fileToBase64(file),
       });
       setReports([{ ...next, filename: next.filename || file.name }]);
       setCurrent(0);

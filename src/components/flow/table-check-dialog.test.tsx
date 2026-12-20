@@ -244,4 +244,55 @@ describe('TableCheckDialog', () => {
     expect(path).toBe('/datasets/ds-ft-prepared/table-check');
     expect(path).not.toContain('ds-coffee');
   });
+
+  it('polls the FT workbook until the planted NYT cell is ready (TEN-155)', async () => {
+    mockedFlowJson
+      .mockResolvedValueOnce({
+        status: 'pending',
+        job_id: 'job-ft',
+        message: 'Checking tables against this file',
+      })
+      .mockResolvedValueOnce({
+        status: 'complete',
+        job_id: 'job-ft',
+        filename: 'ft_tables_check_qa.xlsx',
+        n_tables: 1,
+        ok: false,
+        summary: { matched: 17, differs: 1, cant_tell: 0, rounding: 0 },
+        cause_labels: {},
+        tables: [
+          {
+            title: 'Financial Times (Brand) (Total Reach) ~ Past 30 days reach',
+            ok: false,
+            summary: { matched: 17, differs: 1, cant_tell: 0, rounding: 0 },
+            cells: [
+              {
+                stub_label: 'The New York Times',
+                banner_label: 'Total',
+                uploaded: { percent: 33, raw: '33%' },
+                expected: { percent: 29 },
+                status: 'differs',
+                cause_label: 'Differs',
+              },
+            ],
+          },
+        ],
+      });
+    const { container } = render(
+      <TableCheckDialog
+        open
+        onOpenChange={() => undefined}
+        datasetId="ds-ft"
+        datasetName="FT IGI demo v3"
+      />
+    );
+    const input = container.ownerDocument.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(['x'], 'ft_tables_check_qa.xlsx')] } });
+    await waitFor(() =>
+      expect(screen.getByText('Check: ft_tables_check_qa.xlsx against FT IGI demo v3')).toBeTruthy()
+    );
+    expect(mockedFlowJson.mock.calls[0]?.[0]).toBe('/datasets/ds-ft/table-check');
+    expect(mockedFlowJson.mock.calls[1]?.[0]).toBe('/datasets/ds-ft/table-check/jobs/job-ft');
+    expect(screen.getByText('The New York Times')).toBeTruthy();
+  });
 });
