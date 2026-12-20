@@ -360,6 +360,29 @@ export function isHardAnalysisRunFetchError(error: unknown): boolean {
   );
 }
 
+/**
+ * Lambda replies over the guard limit come back as HTTP 200
+ * `{ status: "external", result_url }`. The analysis-run poll uses apiClient,
+ * which does not follow that envelope. Leaving it unread keeps Tables on the
+ * opening loader, with the previous stub and an empty Banner (TEN-156 C1).
+ */
+async function followExternalAnalysisRun(row: unknown): Promise<unknown> {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+  const record = row as { status?: unknown; result_url?: unknown };
+  if (String(record.status || '').toLowerCase() !== 'external') return row;
+  const url = String(record.result_url || '').trim();
+  if (!url) return row;
+  const response = await fetch(url, { method: 'GET', cache: 'no-store' });
+  if (!response.ok) {
+    const err = new Error('That table result could not be loaded. Try again.');
+    (err as Error & { status?: number }).status = response.status || 502;
+    throw err;
+  }
+  const text = await response.text();
+  if (!text.trim()) return null;
+  return JSON.parse(text) as unknown;
+}
+
 export async function fetchAnalysisRun(
   runId: string,
   options?: { reportFilter?: string | null }
@@ -376,6 +399,7 @@ export async function fetchAnalysisRun(
     } else {
       row = await apiClient.datasets.analyze.get(runId);
     }
+    row = await followExternalAnalysisRun(row);
     return normalizeStoredAnalysisRun(row);
   } catch (error) {
     // A 413 / auth failure must surface so the preview stops spinning (TEN-273 C7).
