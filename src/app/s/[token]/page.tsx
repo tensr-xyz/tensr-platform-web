@@ -87,6 +87,7 @@ export default function PublicSharePage() {
   const [passwordError, setPasswordError] = useState('');
   const [embedded, setEmbedded] = useState(false);
   const allViewBootstrapped = useRef(false);
+  const filterRequest = useRef(0);
 
   useEffect(() => {
     allViewBootstrapped.current = false;
@@ -193,11 +194,14 @@ export default function PublicSharePage() {
   };
 
   const applyFilters = (next: Record<string, unknown>) => {
+    const requestId = ++filterRequest.current;
     setFilterValues(next);
     setFilterBusy(true);
     setFilterError('');
     void fetchPublicShareView(token, next, sharePassword || undefined)
       .then(body => {
+        // A slower All bootstrap must not overwrite a later country or group pick.
+        if (requestId !== filterRequest.current) return;
         if (body.runs || body.hidden) {
           // A published report: one pick re-ran every output on its pages.
           setRefilter({ runs: body.runs, hidden: body.hidden, unfiltered: body.unfiltered });
@@ -215,9 +219,12 @@ export default function PublicSharePage() {
         );
       })
       .catch(err => {
+        if (requestId !== filterRequest.current) return;
         setFilterError(err instanceof Error ? err.message : 'Could not apply filters');
       })
-      .finally(() => setFilterBusy(false));
+      .finally(() => {
+        if (requestId === filterRequest.current) setFilterBusy(false);
+      });
   };
 
   // TEN-171 C1: All (unfiltered) must use the same /view path as a group pick when

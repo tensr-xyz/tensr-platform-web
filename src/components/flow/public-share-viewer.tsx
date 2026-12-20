@@ -33,7 +33,13 @@ import {
   groupSwitcherControl,
 } from '@/lib/public-share-group-switcher';
 import type { PageNavKind } from '@/lib/report-document';
+import { plainQuestionLabel } from '@/lib/question-label';
 import type { PublicViewerControl, SavedViewerView } from '@/lib/share-viewer-controls';
+
+/** Page title a reader sees: no [NET] tag and no trailing variable code. */
+function readerPageTitle(title: string | undefined, fallback: string): string {
+  return plainQuestionLabel(String(title || '')) || fallback;
+}
 
 /** Page / filter base the public Base line shows — drill-down must use the same n. */
 function pageBaseFromRun(
@@ -250,7 +256,8 @@ export function PublicShareViewer({
   const textObjects = pageTextObjects(activePage);
   const headlineSegments = publicTextSegments(textObjects[0], sharedPageIds);
   const insightBlocks = textObjects.slice(1).map(obj => publicTextSegments(obj, sharedPageIds));
-  const headlineFallback = activePage?.title || payload.share.title || projectName;
+  const headlineFallback =
+    readerPageTitle(activePage?.title, '') || payload.share.title || projectName;
   const runMap = payload.report?.runs || {};
   const pageRunIdList = pageRunIds(activePage);
   const pageRuns = pageRunIdList
@@ -379,7 +386,6 @@ export function PublicShareViewer({
               <PublicShareGroupRail
                 control={groupControl}
                 value={filterValues[groupControl.id]}
-                busy={filterBusy}
                 onPick={next => {
                   const values = { ...filterValues };
                   if (next === '__all__') delete values[groupControl.id];
@@ -403,7 +409,7 @@ export function PublicShareViewer({
                         data-active={selected ? 'true' : 'false'}
                         onClick={() => goToPage(String(page.id || ''))}
                       >
-                        {index + 1} · {page.title || 'Page'}
+                        {index + 1} · {readerPageTitle(page.title, 'Page')}
                       </Button>
                     );
                   })}
@@ -506,7 +512,7 @@ export function PublicShareViewer({
                         className="pv-evidence-link"
                         onClick={() => goToPage(String(page.id || ''))}
                       >
-                        {page.title || 'Evidence'}
+                        {readerPageTitle(page.title, 'Evidence')}
                       </Button>
                     ))}
                   </nav>
