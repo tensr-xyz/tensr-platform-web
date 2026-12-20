@@ -2047,19 +2047,27 @@ describe('TableBars TEN-146 C14 families', () => {
       expect(london).toBeTruthy();
       expect(south).toBeTruthy();
       const box = (node: Element) => {
-        const text = Array.from(node.childNodes)
-          .filter(child => child.nodeType === Node.TEXT_NODE)
-          .map(child => child.textContent || '')
-          .join('');
+        const stacked = node.getAttribute('data-map-label-lines') === '2';
+        const lines = stacked
+          ? Array.from(node.querySelectorAll('tspan')).map(part => part.textContent || '')
+          : [
+              Array.from(node.childNodes)
+                .filter(child => child.nodeType === Node.TEXT_NODE)
+                .map(child => child.textContent || '')
+                .join(''),
+            ];
+        const font = Number.parseFloat(
+          (node.getAttribute('style') || '').match(/font-size:\s*([\d.]+)/)?.[1] || '7.5'
+        );
         const x = Number(node.getAttribute('x'));
         const y = Number(node.getAttribute('y'));
-        const font = 7.5;
-        const width = text.length * font * 0.62;
+        const width = Math.max(...lines.map(line => line.length), 1) * font * 0.62;
+        const half = stacked ? font * 1.05 : font / 2;
         return {
           left: x - width / 2,
           right: x + width / 2,
-          top: y - font / 2,
-          bottom: y + font / 2,
+          top: y - half,
+          bottom: y + half,
         };
       };
       const a = box(london!);
@@ -2191,6 +2199,113 @@ describe('TableBars TEN-146 C14 families', () => {
       }
     }
     unmount();
+  });
+
+  it('keeps the London map label readable on the Region and means maps', () => {
+    // Same live maps: Region · Column % London 14.3, and monthly-spend means London 43.2.
+    // London's outline is about 28 units wide, so "London · 14.3%" cannot sit on one line.
+    const pathPoints = (d: string) => {
+      const nums = d.match(/-?\d+(\.\d+)?/g)?.map(Number) || [];
+      const points: Array<[number, number]> = [];
+      for (let index = 0; index + 1 < nums.length; index += 2) {
+        points.push([nums[index]!, nums[index + 1]!]);
+      }
+      return points;
+    };
+    const insidePolygon = (x: number, y: number, points: Array<[number, number]>) => {
+      let inside = false;
+      for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+        const [xi, yi] = points[i]!;
+        const [xj, yj] = points[j]!;
+        const crosses = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi;
+        if (crosses) inside = !inside;
+      }
+      return inside;
+    };
+    const luminance = (hex: string) => {
+      const raw = hex.replace('#', '');
+      const channel = (start: number) => {
+        const value = parseInt(raw.slice(start, start + 2), 16) / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
+    };
+    const contrast = (a: string, b: string) => {
+      const left = luminance(a);
+      const right = luminance(b);
+      return (Math.max(left, right) + 0.05) / (Math.min(left, right) + 0.05);
+    };
+    const assertLondon = (container: HTMLElement, value: RegExp) => {
+      const label = container.querySelector('[data-map-label="London"]');
+      expect(label).toBeTruthy();
+      const text = label!.textContent || '';
+      expect(text).toMatch(value);
+      const regions = Array.from(container.querySelectorAll('[data-map-region="London"]'));
+      expect(regions.length).toBeGreaterThan(0);
+      const polygons = regions.map(regionPath => pathPoints(regionPath.getAttribute('d') || ''));
+      const fill = (regions[0]!.getAttribute('fill') || '').toUpperCase();
+      const ink = (label!.getAttribute('fill') || '').toUpperCase();
+      expect(contrast(ink, fill)).toBeGreaterThanOrEqual(4.5);
+      const x = Number(label!.getAttribute('x'));
+      const y = Number(label!.getAttribute('y'));
+      expect(polygons.some(points => insidePolygon(x, y, points))).toBe(true);
+      const stacked = label!.getAttribute('data-map-label-lines') === '2';
+      const font = Number.parseFloat(
+        (label!.getAttribute('style') || '').match(/font-size:\s*([\d.]+)/)?.[1] || '7.5'
+      );
+      const lines = stacked
+        ? Array.from(label!.querySelectorAll('tspan')).map(part => part.textContent || '')
+        : [text.replace(/\s+/g, ' ').trim()];
+      const width = Math.max(...lines.map(line => line.length), 1) * font * 0.62;
+      const half = stacked ? font * 1.05 : font / 2;
+      const samples: Array<[number, number]> = [
+        [x - width / 2, y - half],
+        [x + width / 2, y - half],
+        [x - width / 2, y + half],
+        [x + width / 2, y + half],
+        [x, y],
+      ];
+      for (const [sx, sy] of samples) {
+        expect(polygons.some(points => insidePolygon(sx, sy, points))).toBe(true);
+      }
+    };
+
+    const region: BannerChartSeries[] = [
+      { label: 'North', values: [{ name: 'Total', value: 24.9, n: 154 }] },
+      { label: 'Midlands', values: [{ name: 'Total', value: 25.6, n: 131 }] },
+      { label: 'South', values: [{ name: 'Total', value: 22.7, n: 163 }] },
+      { label: 'London', values: [{ name: 'Total', value: 14.3, n: 249 }] },
+      { label: 'Scotland & Wales', values: [{ name: 'Total', value: 12.5, n: 103 }] },
+    ];
+    const regionView = render(<TableBars series={region} title="Region" />);
+    pick('Map');
+    assertLondon(regionView.container, /14\.3%/);
+    regionView.unmount();
+
+    const means: BannerChartSeries[] = [
+      {
+        label: 'Mean',
+        valueKind: 'mean',
+        values: [
+          { name: 'Total', value: 35.5, sd: 12, n: 800 },
+          { name: 'North', value: 34.8, sd: 11, n: 154 },
+          { name: 'Midlands', value: 31.8, sd: 10, n: 131 },
+          { name: 'South', value: 35.9, sd: 11, n: 163 },
+          { name: 'London', value: 43.2, sd: 12, n: 249 },
+          { name: 'Scotland & Wales', value: 34.3, sd: 10, n: 103 },
+        ],
+      },
+    ];
+    const meansView = render(
+      <TableBars
+        series={means}
+        title="Monthly spend on coffee out of home (GBP) by Region"
+        axisLabel="Monthly spend on coffee out of home (GBP)"
+      />
+    );
+    pick('Map');
+    assertLondon(meansView.container, /43\.2/);
+    meansView.unmount();
   });
 
   it('keeps means units on ranked, heatmap, radar, bubble, dot and snake', () => {

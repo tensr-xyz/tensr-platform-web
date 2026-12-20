@@ -97,6 +97,26 @@ function labelBoxInside(
   return samples.every(([x, y]) => polygons.some(points => pointInPolygon(x, y, points)));
 }
 
+function stackedBoxInside(
+  cx: number,
+  cy: number,
+  name: string,
+  value: string,
+  font: number,
+  polygons: MapPoint[][]
+): boolean {
+  const width = Math.max(font, name.length * font * 0.62, value.length * font * 0.62);
+  const half = font * 1.05;
+  const samples: MapPoint[] = [
+    [cx - width / 2, cy - half],
+    [cx + width / 2, cy - half],
+    [cx - width / 2, cy + half],
+    [cx + width / 2, cy + half],
+    [cx, cy],
+  ];
+  return samples.every(([x, y]) => polygons.some(points => pointInPolygon(x, y, points)));
+}
+
 /** Keep the value label inside the shaded place, including coarse North / Midlands cuts. */
 function placeLabelInside(
   cx: number,
@@ -104,10 +124,12 @@ function placeLabelInside(
   text: string,
   font: number,
   polygons: MapPoint[][]
-): { cx: number; cy: number } {
-  if (!polygons.length || labelBoxInside(cx, cy, text, font, polygons)) return { cx, cy };
+): { cx: number; cy: number; fitted: boolean } {
+  if (!polygons.length || labelBoxInside(cx, cy, text, font, polygons)) {
+    return { cx, cy, fitted: true };
+  }
   const flat = polygons.flat();
-  if (!flat.length) return { cx, cy };
+  if (!flat.length) return { cx, cy, fitted: false };
   const minX = Math.min(...flat.map(point => point[0]));
   const maxX = Math.max(...flat.map(point => point[0]));
   const minY = Math.min(...flat.map(point => point[1]));
@@ -120,7 +142,35 @@ function placeLabelInside(
       if (!best || dist < best.dist) best = { cx: x, cy: y, dist };
     }
   }
-  return best ? { cx: best.cx, cy: best.cy } : { cx, cy };
+  return best ? { cx: best.cx, cy: best.cy, fitted: true } : { cx, cy, fitted: false };
+}
+
+/** London is narrower than "London · 14.3%". Stack the name and the value when one line cannot fit. */
+function placeStackedInside(
+  cx: number,
+  cy: number,
+  name: string,
+  value: string,
+  font: number,
+  polygons: MapPoint[][]
+): { cx: number; cy: number; fitted: boolean } {
+  if (!polygons.length) return { cx, cy, fitted: false };
+  if (stackedBoxInside(cx, cy, name, value, font, polygons)) return { cx, cy, fitted: true };
+  const flat = polygons.flat();
+  if (!flat.length) return { cx, cy, fitted: false };
+  const minX = Math.min(...flat.map(point => point[0]));
+  const maxX = Math.max(...flat.map(point => point[0]));
+  const minY = Math.min(...flat.map(point => point[1]));
+  const maxY = Math.max(...flat.map(point => point[1]));
+  let best: { cx: number; cy: number; dist: number } | null = null;
+  for (let y = minY; y <= maxY; y += 1) {
+    for (let x = minX; x <= maxX; x += 1) {
+      if (!stackedBoxInside(x, y, name, value, font, polygons)) continue;
+      const dist = (x - cx) ** 2 + (y - cy) ** 2;
+      if (!best || dist < best.dist) best = { cx: x, cy: y, dist };
+    }
+  }
+  return best ? { cx: best.cx, cy: best.cy, fitted: true } : { cx, cy, fitted: false };
 }
 
 export function renderMapChart(chart: MapChart, layout: ChartLayout) {
@@ -270,25 +320,62 @@ export function renderMapChart(chart: MapChart, layout: ChartLayout) {
                 const text = valueText ? `${name} · ${valueText}` : name;
                 let cx = item.cx;
                 let cy = item.cy;
-                // London sits inside South. Shift its label east, then keep
-                // nudging until the text boxes no longer overlap.
-                if (/^london$/i.test(item.label.trim())) cx += 18;
-                let box = boxFor(cx, cy, text);
-                for (let step = 0; step < 8 && hits(box); step += 1) {
-                  cy += font + 2;
-                  if (/south/i.test(item.label)) cx -= 8;
-                  box = boxFor(cx, cy, text);
-                }
                 const key = item.label.trim().toLowerCase();
                 const polygons = polygonsByLabel.get(key) || [];
+                let stacked = false;
+                let labelFont = font;
                 if (!labelBoxInside(cx, cy, text, font, polygons)) {
                   const fitted = placeLabelInside(cx, cy, text, font, polygons);
-                  cx = fitted.cx;
-                  cy = fitted.cy;
-                  box = boxFor(cx, cy, text);
+                  if (fitted.fitted) {
+                    cx = fitted.cx;
+                    cy = fitted.cy;
+                  } else if (valueText) {
+                    for (const nextFont of [font, 6.5, 5.5, 5, 4.5]) {
+                      const stackedFit = placeStackedInside(
+                        item.cx,
+                        item.cy,
+                        name,
+                        valueText,
+                        nextFont,
+                        polygons
+                      );
+                      if (!stackedFit.fitted) continue;
+                      stacked = true;
+                      labelFont = nextFont;
+                      cx = stackedFit.cx;
+                      cy = stackedFit.cy;
+                      break;
+                    }
+                  }
+                }
+                let box = stacked
+                  ? {
+                      left: cx - Math.max(name.length, valueText.length) * labelFont * 0.31,
+                      right: cx + Math.max(name.length, valueText.length) * labelFont * 0.31,
+                      top: cy - labelFont * 1.05,
+                      bottom: cy + labelFont * 1.05,
+                    }
+                  : boxFor(cx, cy, text);
+                // Nudge only while the label stays on its own place. A London
+                // shift of +18 used to park the value on the South East tile.
+                for (let step = 0; step < 8 && hits(box); step += 1) {
+                  const nextY = cy + labelFont + 2;
+                  const nextBox = stacked
+                    ? { ...box, top: box.top + labelFont + 2, bottom: box.bottom + labelFont + 2 }
+                    : boxFor(cx, nextY, text);
+                  const stays = stacked
+                    ? stackedBoxInside(cx, nextY, name, valueText, labelFont, polygons)
+                    : labelBoxInside(cx, nextY, text, labelFont, polygons);
+                  if (!stays) break;
+                  cy = nextY;
+                  box = nextBox;
                 }
                 placed.push(box);
                 const ink = mapLabelInk(fillByLabel.get(key) || '#E8F1ED');
+                const halo = ink === '#FFFFFF' ? '#18181b' : '#FFFFFF';
+                const outside = stacked
+                  ? !stackedBoxInside(cx, cy, name, valueText, labelFont, polygons)
+                  : !labelBoxInside(cx, cy, text, labelFont, polygons);
                 return (
                   <text
                     key={`lbl-${item.id}`}
@@ -297,10 +384,27 @@ export function renderMapChart(chart: MapChart, layout: ChartLayout) {
                     textAnchor="middle"
                     dominantBaseline="middle"
                     fill={ink}
-                    style={{ fontSize: 7.5, fontWeight: 600 }}
+                    stroke={outside ? halo : undefined}
+                    strokeWidth={outside ? 2.4 : undefined}
+                    paintOrder={outside ? 'stroke' : undefined}
+                    style={{ fontSize: labelFont, fontWeight: 600 }}
                     data-map-label={item.label}
+                    data-map-label-lines={stacked ? '2' : '1'}
                   >
-                    {valueText ? `${name} · ${valueText}` : name}
+                    {stacked ? (
+                      <>
+                        <tspan x={cx} dy="-0.45em">
+                          {name}
+                        </tspan>
+                        <tspan x={cx} dy="1.15em">
+                          {valueText}
+                        </tspan>
+                      </>
+                    ) : valueText ? (
+                      `${name} · ${valueText}`
+                    ) : (
+                      name
+                    )}
                     <title>
                       {item.value !== undefined
                         ? `${item.label}: ${formatMapValue(item.value, format, 1)}`
