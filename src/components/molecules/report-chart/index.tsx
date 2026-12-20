@@ -1936,7 +1936,12 @@ function ChartBody({
             label: ser.name,
           };
         });
-        for (const placed of stackEndLabelYs(items, letterSize + 3)) {
+        // Live boxes are about 19px tall. letterSize+3 left 21.7% on 21.9%.
+        // A letter sits under its own percent, clear of that box, so the stack
+        // gap covers the percent, the letter, and the next percent.
+        const anyLetter = series.some(ser => String(ser.letters?.[gi] || '').trim());
+        const labelGap = anyLetter ? letterSize * 3 + 6 : letterSize * 2 + 8;
+        for (const placed of stackEndLabelYs(items, labelGap)) {
           dataLabelY.set(`${placed.index}-${gi}`, placed.y);
         }
       });
@@ -2095,7 +2100,11 @@ function ChartBody({
                           <text
                             data-chart-letter
                             x={xs[gi]}
-                            y={markY - 6}
+                            y={
+                              showLabels && dataLabelY.has(`${si}-${gi}`)
+                                ? (dataLabelY.get(`${si}-${gi}`) ?? markY) + letterSize + 5
+                                : markY - 6
+                            }
                             textAnchor="middle"
                             fill="#27272a"
                             style={{ fontSize: letterSize, fontWeight: 600 }}

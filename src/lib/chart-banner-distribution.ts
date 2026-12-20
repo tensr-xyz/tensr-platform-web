@@ -6,7 +6,7 @@
 
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import { densityFromMeanSd, parseScaleValue } from '@/lib/chart-banner-special';
-import { meansAxisTitle, seriesIsMeansMetric } from '@/lib/chart-banner-means';
+import { currencyUnitFromLabel, seriesIsMeansMetric } from '@/lib/chart-banner-means';
 import type { BannerChartSeries } from '@/lib/flow-survey';
 
 export type BannerDistributionKind = 'histogram' | 'box';
@@ -21,6 +21,17 @@ function columnNames(series: BannerChartSeries[]): string[] {
 
 function cellAt(row: BannerChartSeries, name: string) {
   return row.values.find(item => item.name === name) ?? row.values[0];
+}
+
+/** Spend axis for a means histogram. The mean is the table statistic, not the bin scale. */
+function histogramSpendTitle(series: BannerChartSeries[], axisLabel?: string): string {
+  const hint = String(axisLabel || '').trim();
+  if (hint && !/^mean\b/i.test(hint)) return hint;
+  const named = series.map(row => row.label.trim()).find(label => label && !/^mean$/i.test(label));
+  if (named) return named;
+  const unit =
+    currencyUnitFromLabel(hint) || currencyUnitFromLabel(series.map(row => row.label).join(' '));
+  return unit ? `Spend (${unit})` : 'Spend';
 }
 
 /** Histogram bins from Normal(mean, sd) samples for a means table. */
@@ -59,7 +70,8 @@ function histogramFromMeans(
   return {
     kind: 'histogram',
     title: opts?.title || '',
-    x_label: meansAxisTitle(series, { unitHint: opts?.axisLabel }),
+    // Histogram bins are spend values, not the group mean.
+    x_label: histogramSpendTitle(series, opts?.axisLabel),
     bins,
     value_format: 'plain',
     ...(opts?.significanceNote ? { significance_note: opts.significanceNote } : {}),

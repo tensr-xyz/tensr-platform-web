@@ -2197,7 +2197,7 @@ const SATISFACTION_BY_REGION: BannerChartSeries[] = [
       { name: 'North', value: 2.5, n: 154 },
       { name: 'Midlands', value: 0, n: 131 },
       { name: 'South', value: 1.5, n: 163 },
-      { name: 'London', value: 2.2, n: 249 },
+      { name: 'London', value: 2.2, n: 249, letter: 'B' },
       { name: 'Scotland & Wales', value: 0, n: 103 },
     ],
   },
@@ -2207,7 +2207,7 @@ const SATISFACTION_BY_REGION: BannerChartSeries[] = [
       { name: 'North', value: 8.6, n: 154 },
       { name: 'Midlands', value: 4.3, n: 131 },
       { name: 'South', value: 12.4, n: 163 },
-      { name: 'London', value: 17.4, n: 249 },
+      { name: 'London', value: 17.4, n: 249, letter: 'Be' },
       { name: 'Scotland & Wales', value: 3.7, n: 103 },
     ],
   },
@@ -2218,7 +2218,7 @@ const SATISFACTION_BY_REGION: BannerChartSeries[] = [
       { name: 'Midlands', value: 37.0, n: 131 },
       { name: 'South', value: 41.9, n: 163 },
       { name: 'London', value: 33.1, n: 249 },
-      { name: 'Scotland & Wales', value: 24.5, n: 103 },
+      { name: 'Scotland & Wales', value: 24.5, n: 103, letter: 'cd' },
     ],
   },
   {
@@ -2227,14 +2227,14 @@ const SATISFACTION_BY_REGION: BannerChartSeries[] = [
       { name: 'North', value: 45.3, n: 154 },
       { name: 'Midlands', value: 41.2, n: 131 },
       { name: 'South', value: 34.6, n: 163 },
-      { name: 'London', value: 37.0, n: 249 },
-      { name: 'Scotland & Wales', value: 50.2, n: 103 },
+      { name: 'London', value: 37.0, n: 249, letter: 'a' },
+      { name: 'Scotland & Wales', value: 50.2, n: 103, letter: 'd' },
     ],
   },
   {
     label: 'Very satisfied',
     values: [
-      { name: 'North', value: 21.7, n: 154 },
+      { name: 'North', value: 21.7, n: 154, letter: 'cd' },
       { name: 'Midlands', value: 17.5, n: 131 },
       { name: 'South', value: 9.6, n: 163 },
       { name: 'London', value: 10.3, n: 249 },
@@ -2311,7 +2311,7 @@ describe('TEN-146 live chart layout', () => {
     unmount();
   });
 
-  it('keeps satisfaction line data labels from overprinting', () => {
+  it('keeps satisfaction line data labels from overprinting', async () => {
     const { container, unmount } = render(
       <TableBars
         series={SATISFACTION_BY_REGION}
@@ -2319,20 +2319,35 @@ describe('TEN-146 live chart layout', () => {
       />
     );
     pick('Line');
+    fireEvent.click(await screen.findByRole('button', { name: 'Secondary Y' }));
     pick('Data labels');
-    const labels = Array.from(container.querySelectorAll('[data-chart-data-label]')).map(node => ({
-      text: paintedText(node),
-      x: Number(node.getAttribute('x') || 0),
-      y: Number(node.getAttribute('y') || 0),
-    }));
-    expect(labels.length).toBeGreaterThan(5);
+    const marks = Array.from(
+      container.querySelectorAll('[data-chart-data-label], [data-chart-letter]')
+    ).map(node => {
+      const font = Number.parseFloat(
+        (node.getAttribute('style') || '').match(/font-size:\s*([\d.]+)/)?.[1] || '11'
+      );
+      const text = paintedText(node);
+      const x = Number(node.getAttribute('x') || 0);
+      const y = Number(node.getAttribute('y') || 0);
+      const width = Math.max(font, text.length * font * 0.62);
+      // SVG text y is the baseline. The live North labels were 19px tall and 14px apart.
+      return {
+        text,
+        left: x - width / 2,
+        right: x + width / 2,
+        top: y - font,
+        bottom: y + font * 0.35,
+      };
+    });
+    expect(marks.length).toBeGreaterThan(5);
     const hits: string[] = [];
-    for (let i = 0; i < labels.length; i += 1) {
-      for (let j = i + 1; j < labels.length; j += 1) {
-        const a = labels[i]!;
-        const b = labels[j]!;
-        if (Math.abs(a.x - b.x) < 8 && Math.abs(a.y - b.y) < 11) {
-          hits.push(`${a.text} / ${b.text} at x ${a.x}`);
+    for (let i = 0; i < marks.length; i += 1) {
+      for (let j = i + 1; j < marks.length; j += 1) {
+        const a = marks[i]!;
+        const b = marks[j]!;
+        if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) {
+          hits.push(`${a.text} / ${b.text}`);
         }
       }
     }
@@ -2388,8 +2403,8 @@ describe('TEN-146 live chart layout', () => {
     expect(panels).toHaveLength(6);
     for (const panel of panels) {
       const texts = Array.from(panel.querySelectorAll('text')).map(node => node.textContent || '');
-      expect(texts.some(text => text === 'Mean')).toBe(false);
-      expect(texts.some(text => /£|GBP|spend/i.test(text))).toBe(true);
+      expect(texts.some(text => /^Mean\b/.test(text))).toBe(false);
+      expect(texts.some(text => /spend/i.test(text) && /GBP|£/.test(text))).toBe(true);
     }
     unmount();
   });
