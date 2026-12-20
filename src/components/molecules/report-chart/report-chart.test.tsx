@@ -229,9 +229,10 @@ describe('ReportChart palette kinds', () => {
       nodes.length
     );
     for (const node of nodes) {
-      // Wrapped lines still expose each word; never an ellipsis crop.
+      // The chart shows the full statement, wrapped, never an ellipsis crop.
+      const shown = String(node.full_label || node.label || '');
       expect(container.textContent || '').not.toContain('…');
-      expect(container.textContent || '').toContain(node.label.split(/\s+/)[0]);
+      expect(container.textContent || '').toContain(shown.split(/\s+/)[0]);
     }
     if (note) {
       expect(container.querySelector('[data-network-note]')?.textContent).toBe(note);
@@ -242,6 +243,122 @@ describe('ReportChart palette kinds', () => {
       expect(x).toBeGreaterThanOrEqual(0);
       expect(x).toBeLessThanOrEqual(880);
     }
+  });
+
+  it('shows every word of a full network statement', () => {
+    const statement = 'Coffee shops near me are good value for money';
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'network',
+          title: 'Network of statements',
+          nodes: [
+            {
+              id: 'trust',
+              x: 0.2,
+              y: 0.35,
+              label: 'Value',
+              full_label: statement,
+            },
+            {
+              id: 'value',
+              x: 0.8,
+              y: 0.35,
+              label: 'Brew & Co is a brand I trust',
+              full_label: 'Brew & Co is a brand I trust',
+            },
+            { id: 'sat', x: 0.5, y: 0.75, label: 'Overall satisfaction with the shop' },
+          ],
+          edges: [{ from: 'sat', to: 'trust', weight: 0.62, label: '0.62' }],
+        }}
+        density="comfortable"
+      />
+    );
+    const visible = Array.from(container.querySelectorAll('[data-chart-kind="network"] text'))
+      .map(node => node.textContent || '')
+      .join(' ');
+    for (const word of statement.split(/\s+/)) {
+      expect(visible).toContain(word);
+    }
+    expect(visible).toContain('Brew');
+    expect(visible).toContain('trust');
+    expect(visible).not.toContain('…');
+  });
+
+  it('keeps full network statements inside the frame', () => {
+    const nodes = [
+      {
+        id: 'trust',
+        x: 0,
+        y: 0.92,
+        label: 'Value',
+        full_label: 'Brew & Co is a brand I trust',
+      },
+      {
+        id: 'value',
+        x: 1,
+        y: 0.92,
+        label: 'Value',
+        full_label: 'Coffee shops near me are good value for money',
+      },
+      {
+        id: 'sat',
+        x: 0,
+        y: 0.72,
+        label: 'Satisfaction',
+        full_label: 'How satisfied are you with Brew & Co overall?',
+      },
+      {
+        id: 'nps',
+        x: 1,
+        y: 0,
+        label: 'Recommend',
+        full_label: 'How likely are you to recommend Brew & Co to a friend? (0-10)',
+      },
+    ];
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'network',
+          title: 'Network of statements',
+          nodes,
+          edges: [{ from: 'sat', to: 'nps', weight: 0.77, label: '0.77' }],
+          note: 'not linked at r ≥ 0.3',
+        }}
+        density="comfortable"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="network"]') as SVGSVGElement;
+    const box = String(svg.getAttribute('viewBox') || '')
+      .split(/\s+/)
+      .map(Number);
+    const width = box[2] || 880;
+    const height = box[3] || 360;
+    const fontSize = 12;
+    for (const text of Array.from(svg.querySelectorAll('text'))) {
+      const line = text.textContent || '';
+      if (
+        !line ||
+        line === 'Network of statements' ||
+        line === '0.77' ||
+        line.startsWith('not linked')
+      ) {
+        continue;
+      }
+      const x = Number(text.getAttribute('x') || 0);
+      const y = Number(text.getAttribute('y') || 0);
+      const half = (line.length * fontSize * 0.58) / 2;
+      expect(x - half).toBeGreaterThanOrEqual(0);
+      expect(x + half).toBeLessThanOrEqual(width);
+      expect(y).toBeGreaterThanOrEqual(fontSize);
+      expect(y).toBeLessThanOrEqual(height);
+    }
+    const visible = Array.from(svg.querySelectorAll('text'))
+      .map(node => node.textContent || '')
+      .join(' ');
+    expect(visible).toContain('recommend');
+    expect(visible).toContain('money');
+    expect(visible).not.toContain('…');
   });
 
   it('draws a sankey with source and target nodes', () => {
