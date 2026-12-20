@@ -30,8 +30,12 @@ import {
 import { flowJson } from '@/lib/flow-api';
 import './analysis-history-screen.css';
 
-function toRow(run: AnalysisRunSummary, tables: HistoryTableName[]): HistoryRunRow {
-  const named = historyRunTitle(run, tables);
+function toRow(
+  run: AnalysisRunSummary,
+  tables: HistoryTableName[],
+  body?: Record<string, unknown> | null
+): HistoryRunRow {
+  const named = historyRunTitle({ ...run, body }, tables);
   return {
     id: run.id,
     title: named || formatRunLabel(run) || run.title || run.op,
@@ -110,7 +114,17 @@ export function AnalysisHistoryScreen({
         for (const run of list) {
           if (seen.has(run.id)) continue;
           seen.add(run.id);
-          collected.push(toRow(run, tables));
+          const genericBanner =
+            (run.op === 'banner_table' ||
+              run.op === 'batch_banner_tables' ||
+              run.op === 'crosstab') &&
+            !/^T\d+\s·\s/.test(String(run.title || ''));
+          let body: Record<string, unknown> | null = null;
+          if (genericBanner && tables.length > 1) {
+            const full = await fetchAnalysisRun(run.id);
+            body = full?.body && typeof full.body === 'object' ? full.body : null;
+          }
+          collected.push(toRow(run, tables, body));
         }
       }
       if (gen !== loadGen.current) return;

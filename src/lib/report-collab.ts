@@ -55,29 +55,52 @@ export function applyRemoteText(share: TextShare, updateBase64: string): string 
   return share.text.toString();
 }
 
+type ReportObjectLike = {
+  id?: string;
+  frame?: { x: number; y: number; w: number; h: number };
+  text?: string;
+  [key: string]: unknown;
+};
+
 type DocLike = {
   pages?: {
     id?: string;
-    objects?: {
-      id?: string;
-      frame?: { x: number; y: number; w: number; h: number };
-      text?: string;
-    }[];
+    objects?: ReportObjectLike[];
+    [key: string]: unknown;
   }[];
 };
+
+function objectRest(object: ReportObjectLike): string {
+  const { frame: _frame, ...rest } = object;
+  return JSON.stringify(rest);
+}
+
+function pageRest(page: NonNullable<DocLike['pages']>[number]): string {
+  const { objects: _objects, ...rest } = page;
+  return JSON.stringify(rest);
+}
 
 /** Object edits to send on the hub. Text itself travels as a Yjs update. */
 export function reportOpsBetween(prev: DocLike, next: DocLike): Record<string, unknown>[] {
   const ops: Record<string, unknown>[] = [];
-  const before = new Map<
-    string,
-    {
-      pageId: string;
-      object: NonNullable<DocLike['pages']>[number]['objects'] extends (infer O)[] | undefined
-        ? O
-        : never;
+  const prevPages = new Map((prev.pages || []).map(page => [String(page.id || ''), page]));
+  const nextPages = new Map((next.pages || []).map(page => [String(page.id || ''), page]));
+  for (const page of next.pages || []) {
+    const pageId = String(page.id || '');
+    if (!pageId) continue;
+    const prior = prevPages.get(pageId);
+    if (!prior) {
+      ops.push({ kind: 'upsert_page', pageId, page });
+      continue;
     }
-  >();
+    if (pageRest(prior) !== pageRest(page)) {
+      ops.push({ kind: 'upsert_page', pageId, page });
+    }
+  }
+  for (const pageId of prevPages.keys()) {
+    if (pageId && !nextPages.has(pageId)) ops.push({ kind: 'delete_page', pageId });
+  }
+  const before = new Map<string, { pageId: string; object: ReportObjectLike }>();
   for (const page of prev.pages || []) {
     for (const object of page.objects || []) {
       if (object?.id) before.set(object.id, { pageId: String(page.id || ''), object });
@@ -85,13 +108,19 @@ export function reportOpsBetween(prev: DocLike, next: DocLike): Record<string, u
   }
   const seen = new Set<string>();
   for (const page of next.pages || []) {
+    const pageId = String(page.id || '');
+    const pageIsNew = Boolean(pageId) && !prevPages.has(pageId);
     for (const object of page.objects || []) {
       if (!object?.id) continue;
       seen.add(object.id);
+      if (pageIsNew) continue;
       const prior = before.get(object.id);
       if (!prior) {
         ops.push({ kind: 'upsert_object', pageId: page.id, object });
         continue;
+      }
+      if (objectRest(prior.object) !== objectRest(object)) {
+        ops.push({ kind: 'upsert_object', pageId: page.id, object });
       }
       const frame = object.frame;
       const old = prior.object.frame;

@@ -96,10 +96,15 @@ export function useReportCollab({
       if (!wsService.isSocketOpen) return;
       subscribe();
     }, 800);
+    const retryAgain = window.setTimeout(() => {
+      if (!wsService.isSocketOpen) return;
+      subscribe();
+    }, 1800);
     return () => {
       stop();
       stopReady();
       window.clearTimeout(retry);
+      window.clearTimeout(retryAgain);
       wsService.unsubscribeFromReport(datasetId);
       setConnected(false);
     };

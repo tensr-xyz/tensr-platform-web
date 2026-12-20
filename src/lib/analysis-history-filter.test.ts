@@ -93,4 +93,39 @@ describe('analysis history filters', () => {
       ])
     ).toBe('T1 · How satisfied are you with the coffee? by Region');
   });
+
+  it('names each Custom Tables row from its own saved table', () => {
+    const tables = [
+      {
+        table_number: 1,
+        label: 'How satisfied are you with the coffee? by Region',
+        definition: { stub_key: '["sat"]', banners: ['{"column":"region"}'] },
+      },
+      {
+        table_number: 2,
+        label: 'Have you heard of this coffee? by Age',
+        definition: { stub_key: '["aware"]', banners: ['{"column":"age"}'] },
+      },
+    ];
+    expect(
+      historyRunTitle(
+        {
+          op: 'banner_table',
+          title: 'Custom Tables',
+          body: { stubs: [{ column: 'sat' }], banner: [{ column: 'region' }] },
+        },
+        tables
+      )
+    ).toBe('T1 · How satisfied are you with the coffee? by Region');
+    expect(
+      historyRunTitle(
+        {
+          op: 'banner_table',
+          title: 'Custom Tables',
+          body: { stubs: [{ column: 'aware' }], banner: [{ column: 'age' }] },
+        },
+        tables
+      )
+    ).toBe('T2 · Have you heard of this coffee? by Age');
+  });
 });

@@ -1296,6 +1296,14 @@ describe('ReportEditor formatting', () => {
     expect(within(inspector).getByText('T3 · Awareness by age')).toBeTruthy();
   });
 
+  it('opens where a clicked report number came from', async () => {
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    fireEvent.click(await screen.findByText('62%'));
+    const panel = await screen.findByTestId('provenance-inspector-panel');
+    expect(within(panel).getByText('Where this number came from')).toBeTruthy();
+    expect(within(panel).getByText('62%')).toBeTruthy();
+  });
+
   it('inserts a live value from the 9a toolbar and binds it in the inspector', async () => {
     renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
 

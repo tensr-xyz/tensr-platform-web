@@ -193,6 +193,7 @@ import { useReportCollab } from '@/hooks/ui/use-report-collab';
 import { reportOpsBetween } from '@/lib/report-collab';
 import { ProvenanceInspectorPanel } from '@/components/flow/provenance-inspector-panel';
 import { CellCommentDock } from '@/components/flow/cell-comment-dock';
+import { bannerColumns } from '@/lib/flow-survey';
 import { provenanceInspectorFromCell, type ProvenanceInspector } from '@/lib/number-trace';
 import type { ReportDocument as ReportDocumentShape } from '@/lib/report-document';
 import { fitText, frameToPt } from '@/lib/text-fit';
@@ -930,8 +931,8 @@ function LiveTableGrid({
                       onClick={
                         onValueCell && valueCell
                           ? event => {
-                              event.stopPropagation();
                               onValueCell(row.id, cell.columnId, shownText);
+                              if (actions && !isHeader) actions.onRowClick(row.id, event);
                             }
                           : actions && !isHeader
                             ? event => actions.onRowClick(row.id, event)
@@ -2299,13 +2300,9 @@ export function ReportEditor({
     const rows = Array.isArray(info.book.rows)
       ? (info.book.rows as { id?: string; cells?: { banner_id?: string; column_id?: string }[] }[])
       : [];
-    const columns = Array.isArray(info.book.columns)
-      ? (info.book.columns as { id?: string; name?: string }[])
-      : [];
+    const columns = bannerColumns(info.book);
     const row = rows.find(item => String(item.id || '') === info.rowId);
-    const column = columns.find(
-      item => String(item.id || '') === info.columnId || String(item.name || '') === info.columnId
-    );
+    const column = columns.find(item => String(item.id || '') === info.columnId);
     const cell =
       (row?.cells || []).find(
         item => String(item.banner_id || item.column_id || '') === info.columnId

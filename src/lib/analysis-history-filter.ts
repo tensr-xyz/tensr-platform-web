@@ -83,7 +83,76 @@ export function formatHistoryWhen(iso: string, now = new Date()): string {
 export type HistoryTableName = {
   table_number?: number | null;
   label?: string | null;
+  definition?: {
+    stub_key?: string | null;
+    banners?: string[] | null;
+  } | null;
 };
+
+function bodyColumns(value: unknown): string[] {
+  const names: string[] = [];
+  const walk = (node: unknown) => {
+    if (typeof node === 'string' && node.trim()) {
+      names.push(node.trim());
+      return;
+    }
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+      return;
+    }
+    const row = node as { column?: unknown; name?: unknown; columns?: unknown };
+    const named = String(row.column || row.name || '').trim();
+    if (named) names.push(named);
+    if (Array.isArray(row.columns)) row.columns.forEach(walk);
+  };
+  walk(value);
+  return Array.from(new Set(names));
+}
+
+function runTableColumns(body: Record<string, unknown> | null | undefined): {
+  stubs: string[];
+  banners: string[];
+} {
+  if (!body) return { stubs: [], banners: [] };
+  const stubs =
+    bodyColumns(body.stubs).length > 0
+      ? bodyColumns(body.stubs)
+      : bodyColumns(body.stub_columns).length > 0
+        ? bodyColumns(body.stub_columns)
+        : bodyColumns(body.stub_column || body.stub || body.column_a);
+  const banners =
+    bodyColumns(body.banner).length > 0
+      ? bodyColumns(body.banner)
+      : bodyColumns(body.banners).length > 0
+        ? bodyColumns(body.banners)
+        : bodyColumns(body.banner_column || body.column_b);
+  return { stubs, banners };
+}
+
+function tableMatchesBody(
+  table: HistoryTableName,
+  body: Record<string, unknown> | null | undefined
+) {
+  const { stubs, banners } = runTableColumns(body);
+  if (!stubs.length) return false;
+  const stubKey = String(table.definition?.stub_key || '').trim();
+  if (stubKey) {
+    try {
+      const wanted = JSON.parse(stubKey) as unknown;
+      if (JSON.stringify(wanted) !== JSON.stringify(stubs)) return false;
+    } catch {
+      return false;
+    }
+  } else {
+    return false;
+  }
+  const atoms = Array.isArray(table.definition?.banners) ? table.definition?.banners || [] : [];
+  if (banners.length && atoms.length) {
+    return banners.every(column => atoms.some(atom => String(atom).includes(column)));
+  }
+  return true;
+}
 
 function genericHistoryTitle(title: string, op: string): boolean {
   const folded = title.trim().toLowerCase();
@@ -96,23 +165,26 @@ function genericHistoryTitle(title: string, op: string): boolean {
 
 /** History What: the saved table's T number and question, never only Custom Tables. */
 export function historyRunTitle(
-  run: { op: string; title?: string },
+  run: { op: string; title?: string; body?: Record<string, unknown> | null },
   tables: HistoryTableName[] = []
 ): string {
   const title = String(run.title || '').trim();
   if (/^T\d+\s·\s/.test(title)) return title;
   const named = tables
     .map(table => ({
+      ...table,
       number: Number(table.table_number) || 0,
       label: String(table.label || '').trim(),
     }))
     .filter(table => table.number > 0 && table.label);
+  const matched = run.body ? named.find(table => tableMatchesBody(table, run.body)) : undefined;
   const exact = named.find(
     table => table.label === title || title.includes(table.label) || table.label.includes(title)
   );
   const banner =
     run.op === 'banner_table' || run.op === 'batch_banner_tables' || run.op === 'crosstab';
   const chosen =
+    matched ||
     exact ||
     (banner && genericHistoryTitle(title, run.op) && named.length === 1 ? named[0] : undefined);
   if (chosen) return `T${chosen.number} · ${chosen.label}`;
