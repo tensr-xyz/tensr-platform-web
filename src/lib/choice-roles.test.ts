@@ -103,6 +103,7 @@ describe('choice column roles', () => {
       'price',
     ]);
     expect(roles.respondent).toBe('respondent');
+    expect(suggestChoiceRoles(['resp_id', 'md_t1_best', 'md_t1_worst']).resp_id).toBe('respondent');
     expect(roles.task).toBe('task');
     expect(roles.chosen).toBe('chosen');
     expect(roles.brand).toBe('attribute');
@@ -159,6 +160,26 @@ describe('choice column roles', () => {
       'set_columns',
       'worst_column',
     ]);
+    const latent = maxdiffAnalyzeBody({
+      roles: {
+        resp_id: 'respondent',
+        md_t1_best: 'best',
+        md_t1_worst: 'worst',
+        md_t1_shown1: 'shown',
+      },
+      columns: ['resp_id', 'md_t1_best', 'md_t1_worst', 'md_t1_shown1'],
+      items: '',
+      individual: false,
+      choiceModel: 'latent_class',
+      nClasses: 2,
+    });
+    expect(latent.op).toBe('maxdiff_mnl');
+    expect(latent.body).toMatchObject({
+      respondent_column: 'resp_id',
+      choice_model: 'latent_class',
+      n_classes: 2,
+      set_columns: ['md_t1_shown1'],
+    });
 
     const conjoint = rolesFromSavedChoiceBody({
       __op: 'conjoint_mnl',
@@ -220,6 +241,25 @@ describe('save choice variables', () => {
     expect(body.items).toEqual(['Red', 'Blue']);
     expect(body).not.toHaveProperty('k_alternatives');
     expect(body).not.toHaveProperty('n_classes');
+  });
+
+  it('sends shown columns and an RLH cutoff for a wide MaxDiff save', () => {
+    const body = choiceVariablesBody({
+      mode: 'maxdiff',
+      roles: {
+        resp_id: 'respondent',
+        md_t1_best: 'best',
+        md_t1_worst: 'worst',
+        md_t1_shown1: 'shown',
+        md_t1_shown2: 'shown',
+      },
+      columns: ['resp_id', 'md_t1_best', 'md_t1_worst', 'md_t1_shown1', 'md_t1_shown2'],
+      kinds: ['rlh_keep'],
+      rlhCutoff: 0.2,
+    });
+    expect(body.set_columns).toEqual(['md_t1_shown1', 'md_t1_shown2']);
+    expect(body.respondent_column).toBe('resp_id');
+    expect(body.rlh_cutoff).toBe(0.2);
   });
 
   it('builds a conjoint body from every attribute column and sends segments only when asked', () => {

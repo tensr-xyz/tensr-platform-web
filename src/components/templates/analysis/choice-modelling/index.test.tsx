@@ -109,6 +109,19 @@ describe('choice modelling dialog', () => {
     expect(body.weight_column).toBe('weight');
   });
 
+  it('offers latent class and rank-ordered logit on MaxDiff Analyse', () => {
+    render(
+      <ChoiceModellingDialog mode="maxdiff">
+        <button type="button">Open MaxDiff</button>
+      </ChoiceModellingDialog>
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Open MaxDiff' }));
+    fireEvent.click(screen.getByRole('combobox', { name: /Method/i }));
+    expect(screen.getByRole('option', { name: 'Latent class' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Rank-ordered logit' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Covariates' })).toBeInTheDocument();
+  });
+
   it('offers every CBC design algorithm and partial-profile size on Design', () => {
     const fs = require('node:fs') as typeof import('node:fs');
     const path = require('node:path') as typeof import('node:path');

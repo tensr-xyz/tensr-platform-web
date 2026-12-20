@@ -124,10 +124,19 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
   const [roles, setRoles] = useState<Record<string, ChoiceRole>>({});
   const [price, setPrice] = useState('');
   const [segment, setSegment] = useState('');
-  const [estimate, setEstimate] = useState<'mnl' | 'utilities' | 'counting'>(
-    mode === 'cbc' ? 'mnl' : 'counting'
-  );
-  const individual = estimate === 'utilities';
+  const [estimate, setEstimate] = useState<
+    | 'mnl'
+    | 'utilities'
+    | 'counting'
+    | 'latent_class'
+    | 'multiclass_hb'
+    | 'varying'
+    | 'covariates'
+    | 'rank_ordered'
+  >(mode === 'cbc' ? 'mnl' : 'counting');
+  const individual = estimate === 'utilities' || estimate === 'multiclass_hb';
+  const [classCount, setClassCount] = useState('2');
+  const [rlhCutoff, setRlhCutoff] = useState('0.25');
   const [summary, setSummary] = useState('');
   const [saveKinds, setSaveKinds] = useState<ChoiceVariableKey[]>([]);
   const [kAlternatives, setKAlternatives] = useState('4');
@@ -147,13 +156,24 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
     const saved = rolesFromSavedChoiceBody(initialBody);
     if (Object.keys(saved.roles).length) setRoles(saved.roles);
     if (saved.items) setItems(saved.items);
-    if (saved.savedOp === 'conjoint_hb' || saved.savedOp === 'maxdiff_hb' || saved.individual) {
+    if (saved.choiceModel === 'latent_class') setEstimate('latent_class');
+    else if (saved.choiceModel === 'multiclass_hb') setEstimate('multiclass_hb');
+    else if (saved.choiceModel === 'varying') setEstimate('varying');
+    else if (saved.choiceModel === 'rank_ordered') setEstimate('rank_ordered');
+    else if (saved.covariate) setEstimate(mode === 'cbc' ? 'varying' : 'covariates');
+    else if (
+      saved.savedOp === 'conjoint_hb' ||
+      saved.savedOp === 'maxdiff_hb' ||
+      saved.individual
+    ) {
       setEstimate('utilities');
     } else if (saved.savedOp === 'conjoint_mnl' || saved.savedOp === 'maxdiff_mnl') {
       setEstimate('mnl');
     } else if (saved.savedOp === 'maxdiff_count') {
       setEstimate('counting');
     }
+    if (saved.nClasses) setClassCount(String(saved.nClasses));
+    if (saved.covariate) setSegment(saved.covariate);
     setSavedOp(saved.savedOp);
     setSavedSets(saved.setColumns);
   }, [open, initialBody]);
@@ -275,6 +295,17 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
       Object.entries(current).find(([, value]) => value === role)?.[0];
     if (mode === 'maxdiff') {
       if (!named('best') || !named('worst')) throw new Error('Mark the best and worst columns');
+      const choiceModel =
+        estimate === 'latent_class'
+          ? 'latent_class'
+          : estimate === 'rank_ordered'
+            ? 'rank_ordered'
+            : estimate === 'multiclass_hb'
+              ? 'multiclass_hb'
+              : undefined;
+      if ((estimate === 'covariates' || estimate === 'varying') && !segment) {
+        throw new Error('Pick the covariate column');
+      }
       const built = maxdiffAnalyzeBody({
         roles: current,
         columns,
@@ -284,10 +315,21 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
         savedOp:
           estimate === 'counting'
             ? 'maxdiff_count'
-            : estimate === 'utilities'
+            : estimate === 'utilities' || estimate === 'multiclass_hb'
               ? 'maxdiff_hb'
-              : 'maxdiff_mnl',
+              : estimate === 'mnl' ||
+                  estimate === 'latent_class' ||
+                  estimate === 'rank_ordered' ||
+                  estimate === 'covariates'
+                ? 'maxdiff_mnl'
+                : undefined,
         savedSetColumns: savedSets,
+        choiceModel,
+        nClasses:
+          estimate === 'latent_class' || estimate === 'multiclass_hb'
+            ? Number(classCount) || 2
+            : undefined,
+        covariateColumn: estimate === 'covariates' ? segment : undefined,
       });
       const op = built.op;
       const parameters = built.body;
@@ -330,6 +372,9 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
     if (op === 'conjoint_hb' && layout === 'wide') {
       throw new Error('Individual utilities need long data, one row per alternative');
     }
+    if ((estimate === 'varying' || estimate === 'covariates') && !segment) {
+      throw new Error('Pick the covariate column');
+    }
     const wideAlternatives =
       layout === 'wide'
         ? wideLines
@@ -361,6 +406,9 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
             task_column: named('task'),
             respondent_column: named('respondent') || 'respondent',
             attribute_columns: attributeColumns,
+            ...(estimate === 'multiclass_hb'
+              ? { choice_model: 'multiclass_hb', n_classes: Number(classCount) || 2 }
+              : {}),
           }
         : {
             chosen_column: layout === 'wide' ? 'chosen' : named('chosen'),
@@ -369,6 +417,12 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
             price_attribute: price || undefined,
             segment_column: segment || undefined,
             respondent_column: named('respondent'),
+            ...(estimate === 'latent_class'
+              ? { choice_model: 'latent_class', n_classes: Number(classCount) || 2 }
+              : {}),
+            ...(estimate === 'varying'
+              ? { choice_model: 'varying', covariate_column: segment }
+              : {}),
             wide_map: wideAlternatives.length
               ? {
                   respondent: named('respondent'),
@@ -425,6 +479,7 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
         kAlternatives: Number(kAlternatives) || undefined,
         topItems: Number(topItems) || undefined,
         segments: segmentCount,
+        rlhCutoff: Number(rlhCutoff),
       }),
       getAccessToken()
     );
@@ -683,7 +738,19 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
               Method
               <Select
                 value={estimate}
-                onValueChange={value => setEstimate(value as 'mnl' | 'utilities' | 'counting')}
+                onValueChange={value =>
+                  setEstimate(
+                    value as
+                      | 'mnl'
+                      | 'utilities'
+                      | 'counting'
+                      | 'latent_class'
+                      | 'multiclass_hb'
+                      | 'varying'
+                      | 'covariates'
+                      | 'rank_ordered'
+                  )
+                }
               >
                 <SelectTrigger className="mt-1 w-full text-sm">
                   <SelectValue />
@@ -693,17 +760,44 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
                     <>
                       <SelectItem value="mnl">MNL</SelectItem>
                       <SelectItem value="utilities">Individual utilities</SelectItem>
+                      <SelectItem value="latent_class">Latent class</SelectItem>
+                      <SelectItem value="multiclass_hb">
+                        Multi-class individual utilities
+                      </SelectItem>
+                      <SelectItem value="varying">Varying coefficients</SelectItem>
                     </>
                   ) : (
                     <>
                       <SelectItem value="counting">Counting</SelectItem>
                       <SelectItem value="mnl">MNL</SelectItem>
                       <SelectItem value="utilities">Individual utilities</SelectItem>
+                      <SelectItem value="latent_class">Latent class</SelectItem>
+                      <SelectItem value="multiclass_hb">
+                        Multi-class individual utilities
+                      </SelectItem>
+                      <SelectItem value="covariates">Covariates</SelectItem>
+                      <SelectItem value="rank_ordered">Rank-ordered logit</SelectItem>
                     </>
                   )}
                 </SelectContent>
               </Select>
             </Label>
+            {estimate === 'latent_class' || estimate === 'multiclass_hb' ? (
+              <Label className="flex items-center gap-2 text-sm font-normal">
+                Classes
+                <Input
+                  className="h-8 w-16"
+                  inputMode="numeric"
+                  value={classCount}
+                  onChange={event => setClassCount(event.target.value)}
+                />
+              </Label>
+            ) : null}
+            {estimate === 'covariates' || estimate === 'varying' ? (
+              <p className="text-xs text-muted-foreground">
+                Pick the covariate in Segment by, under advanced options.
+              </p>
+            ) : null}
             <ul className="max-h-48 space-y-1 overflow-auto">
               {columns.map(column => (
                 <li key={column} className="flex items-center gap-2">
@@ -889,6 +983,18 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
                           {option.label}
                         </label>
                       ))}
+                      {group.title === 'How well it fits each person' &&
+                      saveKinds.includes('rlh_keep') ? (
+                        <Label className="flex items-center gap-2 text-sm font-normal text-muted-foreground">
+                          Keep when root likelihood is at least
+                          <Input
+                            className="h-8 w-16"
+                            inputMode="decimal"
+                            value={rlhCutoff}
+                            onChange={event => setRlhCutoff(event.target.value)}
+                          />
+                        </Label>
+                      ) : null}
                       {group.title === 'Preference shares' &&
                       saveKinds.includes('preference_shares_k') ? (
                         <Label className="flex items-center gap-2 text-sm font-normal text-muted-foreground">
