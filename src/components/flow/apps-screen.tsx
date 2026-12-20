@@ -453,6 +453,8 @@ export function AppsScreen({
   const [columnSets, setColumnSets] = useState<Record<string, ColumnChoice[]>>({});
   const columnSetsRef = useRef<Record<string, ColumnChoice[]>>({});
   const [note, setNote] = useState('');
+  const [linkPassword, setLinkPassword] = useState('');
+  const [passwordBusy, setPasswordBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const draftRef = useRef<ClientApp | null>(null);
@@ -809,6 +811,28 @@ export function AppsScreen({
       .catch(() => setError('Could not publish the app.'));
   };
 
+  const saveAppPassword = () => {
+    if (!appShare) return;
+    const password = linkPassword.trim();
+    if (!password) {
+      setError('Enter a password, then save it.');
+      return;
+    }
+    setPasswordBusy(true);
+    setError('');
+    void flowJson(`/api/projects/${projectId}/shares/${appShare.id}/password`, {
+      method: 'PATCH',
+      body: JSON.stringify({ password }),
+    })
+      .then(() => loadShares())
+      .then(() => {
+        setLinkPassword('');
+        setNote('Password saved. Viewers must enter it.');
+      })
+      .catch(() => setError('Could not save the password.'))
+      .finally(() => setPasswordBusy(false));
+  };
+
   const unpublish = () => {
     if (!draft) return;
     void flowJson(`/api/projects/${projectId}/shares/revoke-kind`, {
@@ -1134,6 +1158,25 @@ export function AppsScreen({
                             Unpublish
                           </Button>
                         </div>
+                        <Input
+                          type="password"
+                          autoComplete="new-password"
+                          aria-label="Link password"
+                          placeholder="Set a password"
+                          value={linkPassword}
+                          onChange={event => setLinkPassword(event.target.value)}
+                          onKeyDown={event => {
+                            if (event.key === 'Enter') saveAppPassword();
+                          }}
+                        />
+                        <Button
+                          type="button"
+                          className="flow-btn"
+                          disabled={passwordBusy || !linkPassword.trim()}
+                          onClick={saveAppPassword}
+                        >
+                          Save password
+                        </Button>
                       </>
                     ) : (
                       <Button type="button" className="flow-btn primary" onClick={publish}>

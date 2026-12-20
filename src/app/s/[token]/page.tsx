@@ -16,6 +16,7 @@ import {
   evaluatePublicShareCalculator,
   fetchPublicShareView,
   hiddenRunNotices,
+  embeddedObjectId,
   isEmbeddedOpen,
   recalledSharePassword,
   rememberSharePassword,
@@ -86,6 +87,7 @@ export default function PublicSharePage() {
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [passwordError, setPasswordError] = useState('');
   const [embedded, setEmbedded] = useState(false);
+  const [objectId, setObjectId] = useState('');
   const allViewBootstrapped = useRef(false);
 
   useEffect(() => {
@@ -102,6 +104,7 @@ export default function PublicSharePage() {
     const remembered = recalledSharePassword(token);
     const embeddedOpen = isEmbeddedOpen();
     setEmbedded(embeddedOpen);
+    setObjectId(embeddedObjectId());
     fetchPublicShare(token, remembered || undefined, { embedded: embeddedOpen })
       .then(body => {
         if (!live) return;
@@ -367,6 +370,7 @@ export default function PublicSharePage() {
       <PublicShareViewer
         token={token}
         embedded={embedded}
+        objectId={objectId}
         payload={shown.payload ?? payload}
         hiddenRuns={shown.hiddenRuns}
         controls={controls}
@@ -411,6 +415,7 @@ export default function PublicSharePage() {
     <PublicShareViewer
       token={token}
       embedded={embedded}
+      objectId={objectId}
       payload={shown.payload ?? payload}
       hiddenRuns={shown.hiddenRuns}
       controls={controls}
