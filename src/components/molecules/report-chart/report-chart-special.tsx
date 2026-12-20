@@ -3,7 +3,7 @@
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import { chartFootnoteLines } from '@/lib/chart-error-bars';
 import { formatChartPercent, formatChartValue } from '@/lib/chart-data-labels';
-import { fitLabel } from '@/lib/text-fit';
+import { fitLabel, measureTextWidth, wrapTextLines } from '@/lib/text-fit';
 import type { ChartLayout } from '@/utils/chart-axis';
 
 function clipped(
@@ -78,10 +78,35 @@ export function renderRadarChart(
   }
   const showLegend = chart.show_legend !== false && series.length > 1;
   const legendMax = layout.density === 'comfortable' ? 22 : 14;
-  const footnoteLines = chartFootnoteLines(chart);
+  const footnoteWidth = Math.max(24, layout.width - layout.padL - layout.padR);
+  const footnoteLines = chartFootnoteLines(chart).flatMap(line =>
+    wrapTextLines(line, layout.fontSize, footnoteWidth)
+  );
   const footnoteLineH = layout.fontSize + 4;
   const footnoteH = footnoteLines.length ? footnoteLines.length * footnoteLineH + 6 : 0;
-  const legendH = showLegend ? layout.fontSize + 14 : 0;
+  const legendItems = showLegend
+    ? series.map(item => ({
+        name: item.name,
+        width: 16 + measureTextWidth(item.name, layout.fontSize) + 12,
+      }))
+    : [];
+  const legendRows: { name: string; width: number }[][] = [];
+  if (legendItems.length) {
+    let row: { name: string; width: number }[] = [];
+    let rowW = 0;
+    const maxW = Math.max(24, layout.width - layout.padL - layout.padR);
+    for (const item of legendItems) {
+      if (row.length && rowW + item.width > maxW) {
+        legendRows.push(row);
+        row = [];
+        rowW = 0;
+      }
+      row.push(item);
+      rowW += item.width;
+    }
+    if (row.length) legendRows.push(row);
+  }
+  const legendH = legendRows.length ? legendRows.length * (layout.fontSize + 8) + 8 : 0;
   const titleClearance = chart.title ? Math.max(18, layout.padT * 0.7) : 8;
   const cx = layout.padL + layout.plotW / 2;
   // Leave room for the top spoke label and the series legend under the plot.
@@ -210,22 +235,34 @@ export function renderRadarChart(
           transform={`translate(${layout.padL} ${layout.height - legendH + 2})`}
           data-chart-legend="series"
         >
-          {series.map((item, index) => (
-            <g key={item.name} transform={`translate(${index * 88} 0)`}>
-              <rect width={8} height={8} fill={seriesFill[index % seriesFill.length]} rx={1} />
-              <text x={12} y={7} fill="#52525b" style={{ fontSize: layout.fontSize }}>
-                {(() => {
-                  const fit = clipped(item.name, 12);
-                  return (
-                    <>
-                      {fit.truncated ? <title>{fit.full}</title> : null}
-                      {fit.shown}
-                    </>
+          {legendRows.map((row, rowIndex) => {
+            let x = 0;
+            return (
+              <g
+                key={`legend-row-${rowIndex}`}
+                transform={`translate(0 ${rowIndex * (layout.fontSize + 8)})`}
+              >
+                {row.map(item => {
+                  const index = series.findIndex(ser => ser.name === item.name);
+                  const node = (
+                    <g key={item.name} transform={`translate(${x} 0)`}>
+                      <rect
+                        width={8}
+                        height={8}
+                        fill={seriesFill[Math.max(0, index) % seriesFill.length]}
+                        rx={1}
+                      />
+                      <text x={12} y={7} fill="#52525b" style={{ fontSize: layout.fontSize }}>
+                        {item.name}
+                      </text>
+                    </g>
                   );
-                })()}
-              </text>
-            </g>
-          ))}
+                  x += item.width;
+                  return node;
+                })}
+              </g>
+            );
+          })}
         </g>
       ) : null}
       {footnoteLines.map((line, index) => (

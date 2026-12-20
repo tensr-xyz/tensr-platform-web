@@ -6,7 +6,7 @@
 
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import { densityFromMeanSd, parseScaleValue } from '@/lib/chart-banner-special';
-import { seriesIsMeansMetric } from '@/lib/chart-banner-means';
+import { meansAxisTitle, seriesIsMeansMetric } from '@/lib/chart-banner-means';
 import type { BannerChartSeries } from '@/lib/flow-survey';
 
 export type BannerDistributionKind = 'histogram' | 'box';
@@ -59,7 +59,7 @@ function histogramFromMeans(
   return {
     kind: 'histogram',
     title: opts?.title || '',
-    x_label: opts?.axisLabel?.trim() || row.label || 'Value',
+    x_label: meansAxisTitle(series, { unitHint: opts?.axisLabel }),
     bins,
     value_format: 'plain',
     ...(opts?.significanceNote ? { significance_note: opts.significanceNote } : {}),

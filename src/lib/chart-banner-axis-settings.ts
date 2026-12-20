@@ -97,6 +97,19 @@ function meanOf(values: number[]): number {
   return finite.reduce((sum, v) => sum + v, 0) / finite.length;
 }
 
+/** Traffic thirds of the reference values. Same cuts as the marker fills. */
+export function trafficCuts(values: number[]): { lo: number; hi: number } | null {
+  const sorted = values
+    .filter(Number.isFinite)
+    .slice()
+    .sort((a, b) => a - b);
+  if (!sorted.length) return null;
+  return {
+    lo: sorted[Math.floor((sorted.length - 1) / 3)]!,
+    hi: sorted[Math.ceil(((sorted.length - 1) * 2) / 3)]!,
+  };
+}
+
 /**
  * One fill per value. Above-mean uses accent vs muted; traffic splits into
  * low / mid / high thirds of the reference set (defaults to `values`).
@@ -112,13 +125,9 @@ export function conditionalFills(
     const mean = meanOf(reference);
     return values.map(v => (Number.isFinite(v) && v >= mean ? FILL_HIGH : FILL_LOW));
   }
-  const sorted = reference
-    .filter(Number.isFinite)
-    .slice()
-    .sort((a, b) => a - b);
-  if (!sorted.length) return values.map(() => FILL_MID);
-  const lo = sorted[Math.floor((sorted.length - 1) / 3)]!;
-  const hi = sorted[Math.ceil(((sorted.length - 1) * 2) / 3)]!;
+  const cuts = trafficCuts(reference);
+  if (!cuts) return values.map(() => FILL_MID);
+  const { lo, hi } = cuts;
   return values.map(v => {
     if (!Number.isFinite(v)) return FILL_MID;
     if (v <= lo) return FILL_LOW;

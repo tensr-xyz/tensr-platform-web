@@ -19,6 +19,7 @@ import {
 import { stackEndLabelYs } from '@/lib/chart-end-label-layout';
 import { layoutWordCloud } from '@/lib/word-cloud-layout';
 import { fitLabel } from '@/lib/text-fit';
+import { trafficCuts } from '@/lib/chart-banner-axis-settings';
 import {
   type ChartDensity,
   type ChartLayout,
@@ -351,7 +352,19 @@ function AxisFrame({
           transform={`rotate(90 ${layout.width - 12} ${padT + plotH / 2})`}
           data-secondary-y-label
         >
-          {clipped(y2AxisLabel, layout.density === 'comfortable' ? 40 : 28)}
+          {(() => {
+            const fitted = fitLabel(y2AxisLabel, {
+              widthPt: Math.max(24, plotH),
+              fontPt: fontSize,
+              minFontPt: Math.max(9, fontSize - 2),
+            });
+            return (
+              <>
+                {fitted.truncated ? <title>{y2AxisLabel}</title> : null}
+                {fitted.text}
+              </>
+            );
+          })()}
         </text>
       ) : null}
     </g>
@@ -1902,6 +1915,32 @@ function ChartBody({
       chart.conditional_colour &&
       chart.conditional_colour !== 'none' &&
       series.some(ser => ser.point_fills?.length);
+    const trafficBand =
+      showConditionalKey && chart.conditional_colour === 'traffic'
+        ? trafficCuts(series.flatMap(ser => ser.values.filter(Number.isFinite)))
+        : null;
+    const bandText = (value: number) =>
+      percentY ? formatChartPercent(value, 1) : formatChartValue(value, 1, valueFormat);
+    const dataLabelY = new Map<string, number>();
+    if (showLabels && isLine) {
+      categories.forEach((_, gi) => {
+        const items = series.map((ser, index) => {
+          const v = isStackedArea ? (stackedTops[index]?.[gi] ?? 0) : (ser.values[gi] ?? 0);
+          const markY = yOf(ser, v);
+          const letter = String(ser.letters?.[gi] || '').trim();
+          return {
+            index,
+            y:
+              verticalBarLabelY(labelPosition, markY, yZero, letterSize) -
+              (letter && (labelPosition ?? 'outside') === 'outside' ? letterSize + 2 : 0),
+            label: ser.name,
+          };
+        });
+        for (const placed of stackEndLabelYs(items, letterSize + 3)) {
+          dataLabelY.set(`${placed.index}-${gi}`, placed.y);
+        }
+      });
+    }
     const bottomLegendH = (showLegend && useSecondaryY ? 22 : 0) + (showConditionalKey ? 18 : 0);
 
     return (
@@ -2039,10 +2078,11 @@ function ChartBody({
                             data-label-position={labelPosition || 'outside'}
                             x={xs[gi]}
                             y={
+                              dataLabelY.get(`${si}-${gi}`) ??
                               verticalBarLabelY(labelPosition, markY, yZero, letterSize) -
-                              (letter && (labelPosition ?? 'outside') === 'outside'
-                                ? letterSize + 2
-                                : 0)
+                                (letter && (labelPosition ?? 'outside') === 'outside'
+                                  ? letterSize + 2
+                                  : 0)
                             }
                             textAnchor="middle"
                             fill="#52525b"
@@ -2308,16 +2348,30 @@ function ChartBody({
             </text>
             {(chart.conditional_colour === 'traffic'
               ? [
-                  { fill: '#A1A1AA', label: 'Low' },
-                  { fill: '#A15C12', label: 'Mid' },
-                  { fill: '#1E6B58', label: 'High' },
+                  {
+                    fill: '#A1A1AA',
+                    label: trafficBand ? `Low ≤ ${bandText(trafficBand.lo)}` : 'Low',
+                  },
+                  {
+                    fill: '#A15C12',
+                    label: trafficBand
+                      ? `Mid ${bandText(trafficBand.lo)}–${bandText(trafficBand.hi)}`
+                      : 'Mid',
+                  },
+                  {
+                    fill: '#1E6B58',
+                    label: trafficBand ? `High ≥ ${bandText(trafficBand.hi)}` : 'High',
+                  },
                 ]
               : [
                   { fill: '#A1A1AA', label: 'Below mean' },
                   { fill: '#1E6B58', label: 'Above mean' },
                 ]
             ).map((item, index) => (
-              <g key={item.label} transform={`translate(${56 + index * 72} 0)`}>
+              <g
+                key={item.label}
+                transform={`translate(${56 + index * (chart.conditional_colour === 'traffic' ? 118 : 72)} 0)`}
+              >
                 <circle cx={5} cy={3} r={4} fill={item.fill} />
                 <text
                   x={14}

@@ -108,6 +108,14 @@ describe('chart view settings persist', () => {
     });
   });
 
+  it('keys a saved table by spec id when the run id changes', async () => {
+    const { chartViewSettingsKey } = await import('@/lib/chart-view-settings');
+    expect(chartViewSettingsKey({ specId: 'spec-t4', runId: 'run-open-1' })).toBe('table:spec-t4');
+    expect(chartViewSettingsKey({ specId: 'spec-t4', runId: 'run-save-2' })).toBe('table:spec-t4');
+    expect(chartViewSettingsKey({ runId: 'run-preview-1' })).toBe('run-preview-1');
+    expect(chartViewSettingsKey({})).toBeUndefined();
+  });
+
   it('ignores empty keys and bad JSON', () => {
     expect(loadChartViewSettings('')).toBeNull();
     expect(loadChartViewSettings(null)).toBeNull();
