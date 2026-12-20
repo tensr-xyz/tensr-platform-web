@@ -87,6 +87,7 @@ describe('pagesFromReportDocument / groupReportExportPages', () => {
       ],
     });
     expect(pages.map(page => page.id)).toEqual(['p1', 'p4']);
+    expect(pages.find(page => page.id === 'p4')?.runId).toBe('run-1');
   });
 
   it('groups pages and keeps appendix collapsed by default', () => {

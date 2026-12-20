@@ -250,6 +250,8 @@ export type ReportExportPage = {
   title: string;
   section: string;
   tableSpecId?: string;
+  /** Run-linked pages have no saved table id. Excel sections group them by this. */
+  runId?: string;
 };
 
 export type ReportPageGroupKey = 'summary' | 'insights' | 'appendix' | 'other';
@@ -336,6 +338,7 @@ export function pagesFromReportDocument(
     const title = String(record.title || '').trim() || `Page ${index + 1}`;
     const section = String(record.section || '').trim();
     let tableSpecId = '';
+    let runId = '';
     let hasContent = false;
     const objects = Array.isArray(record.objects) ? record.objects : [];
     for (const obj of objects) {
@@ -344,9 +347,17 @@ export function pagesFromReportDocument(
       if (row.hidden === true) continue;
       const specId = String(row.table_spec_id || row.tableSpecId || '').trim();
       if (specId && !tableSpecId) tableSpecId = specId;
+      const linkedRun = String(row.run_id || row.runId || '').trim();
+      if (linkedRun && !runId) runId = linkedRun;
       if (pageObjectHasContent(row, title)) hasContent = true;
     }
-    const next: ReportExportPage = { id, title, section, ...(tableSpecId ? { tableSpecId } : {}) };
+    const next: ReportExportPage = {
+      id,
+      title,
+      section,
+      ...(tableSpecId ? { tableSpecId } : {}),
+      ...(runId ? { runId } : {}),
+    };
     if (!isExportableReportPage({ ...next, hasContent })) return;
     out.push(next);
   });

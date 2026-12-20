@@ -3,6 +3,9 @@ import {
   bannerBookFromTables,
   bannerBookMembershipIds,
   clipboardItemsForOfficePaste,
+  tableCellsFromHtml,
+  tableCellsToPngBytes,
+  tableHtmlToPngBlob,
   DEFAULT_EXCEL_OPTIONS,
   EXCEL_LAYOUT_CHOICES,
   EXCEL_TABLE_STYLE_CHOICES,
@@ -1188,6 +1191,26 @@ describe('Excel export options', () => {
     expect(excelSectionsFromReportDocument({ pages: [] })).toEqual([]);
   });
 
+  it('groups run-linked pages that have no saved table id', () => {
+    const pages = [
+      {
+        id: 'p1',
+        title: 'Themes',
+        section: 'Findings',
+        objects: [{ kind: 'table', run_id: 'run-themes' }],
+      },
+      {
+        id: 'p2',
+        title: 'Reach',
+        section: 'Findings',
+        objects: [{ kind: 'table', run_id: 'run-turf' }],
+      },
+    ];
+    expect(excelSectionsFromReportDocument({ pages })).toEqual([
+      { title: 'Findings', spec_ids: ['run-themes', 'run-turf'] },
+    ]);
+  });
+
   it.each([
     { layout: 'one_sheet' as const, hasSections: false },
     { layout: 'sheet_per_section' as const, hasSections: true },
@@ -1297,6 +1320,22 @@ describe('clipboardItemsForOfficePaste (TEN-138 C8)', () => {
     );
     if (png) expect(types).toContain('image/png');
     else expect(types).not.toContain('image/png');
+  });
+
+  it('reads a copied table and can draw a PNG for Office paste', async () => {
+    const html =
+      '<table><tr><th>Theme</th><th>Weighted %</th></tr><tr><td>Taste</td><td>10.7</td></tr></table>';
+    expect(tableCellsFromHtml(html)).toEqual([
+      ['Theme', 'Weighted %'],
+      ['Taste', '10.7'],
+    ]);
+    const bytes = tableCellsToPngBytes(tableCellsFromHtml(html));
+    expect(Array.from(bytes.subarray(0, 8))).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+    const png = await tableHtmlToPngBlob(html);
+    expect(png).not.toBeNull();
+    expect(png?.type).toBe('image/png');
+    const item = await clipboardItemsForOfficePaste({ html, plain: 'Taste 10.7', png });
+    expect(item.types as string[]).toEqual(expect.arrayContaining(['text/html', 'image/png']));
   });
 });
 
