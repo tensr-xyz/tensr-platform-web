@@ -4,6 +4,7 @@ import { ANALYSIS_LABELS, type AnalysisKey } from '@/lib/analysis-definitions';
 import { getDatasetIdFromTab } from '@/lib/workspace-dataset';
 import { isRetiredFromUi, retiredFromUiUserMessage } from '@/lib/retired-from-ui';
 import { openAnalysisResultTab } from '@/lib/open-analysis-result-tab';
+import { reportWithBannerBookRows } from '@/lib/stored-report-display';
 import { useTabsStore, ViewType, type AgentAnalysisHistoryEntry } from '@/stores/tabs-store';
 
 export type ProvenanceTraceState =
@@ -377,7 +378,7 @@ export async function fetchAnalysisRun(
     } else {
       row = await apiClient.datasets.analyze.get(runId);
     }
-    return normalizeStoredAnalysisRun(row);
+    return hydrateStoredAnalysisRun(row);
   } catch (error) {
     // A 413 / auth failure must surface so the preview stops spinning (TEN-273 C7).
     if (isHardAnalysisRunFetchError(error)) {
@@ -568,13 +569,15 @@ export function normalizeStoredAnalysisRun(row: unknown): StoredAnalysisRun | nu
   if (!id || !dataset_id || !op) return null;
   const created_at = String(r.created_at ?? '');
   const report = r.report as AnalysisReport | undefined;
+  const result = (r.result as Record<string, unknown>) ?? {};
+  const storedReport = report?.meta ? report : stubReportForOp(op, created_at);
   return {
     id,
     dataset_id,
     op,
     created_at,
-    report: report?.meta ? report : stubReportForOp(op, created_at),
-    result: (r.result as Record<string, unknown>) ?? {},
+    report: reportWithBannerBookRows(storedReport, result),
+    result,
     provenance: displayedProvenance(r.provenance, r.result),
     body:
       r.body && typeof r.body === 'object'
@@ -585,6 +588,20 @@ export function normalizeStoredAnalysisRun(row: unknown): StoredAnalysisRun | nu
     status: r.status == null || r.status === '' ? undefined : String(r.status),
     ...(typeof r.error === 'string' && r.error.trim() ? { error: r.error.trim() } : {}),
   };
+}
+
+/** Follow an offloaded book, then refill table rows the wire slim removed. */
+export async function hydrateStoredAnalysisRun(row: unknown): Promise<StoredAnalysisRun | null> {
+  const run = normalizeStoredAnalysisRun(row);
+  if (!run) return null;
+  const result = run.result;
+  const status = String(result.status || '').toLowerCase();
+  const bookUrl = String(result.book_url || '').trim();
+  if (status !== 'external' || !bookUrl) return run;
+  const { fetchExternalTableBook } = await import('@/lib/tables-async');
+  const book = await fetchExternalTableBook({ ...result, book_url: bookUrl });
+  if (!row || typeof row !== 'object') return run;
+  return normalizeStoredAnalysisRun({ ...(row as Record<string, unknown>), result: book });
 }
 
 /** The stream keeps the summary and the run id. The stored run still has every table. */

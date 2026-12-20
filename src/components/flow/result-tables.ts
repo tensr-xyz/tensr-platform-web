@@ -1283,7 +1283,7 @@ function isTotalBannerLeaf(column: { id?: unknown; label?: unknown }): boolean {
  * non-Total leaf uses short headers "000s" / "Index"; several named leaves
  * keep the leaf label on those extra columns.
  */
-function bannerBookTable(record: Record<string, unknown>): RunTable | null {
+export function bannerBookTable(record: Record<string, unknown>): RunTable | null {
   // Incomplete-audience retries marked superseded must not become a second grid (TEN-276 C4).
   if (record.superseded === true) return null;
   const columns = Array.isArray(record.banner_columns)
