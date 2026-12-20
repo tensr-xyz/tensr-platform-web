@@ -195,6 +195,15 @@ type DatasetRow = {
   project_id?: string;
 };
 
+/** Filter chip wording. WinCross `sex=Male` is stored as op `=`, which is "is". */
+export function tableFilterVerb(op: string | undefined): string {
+  const key = String(op || '')
+    .trim()
+    .toLowerCase();
+  if (key === 'in' || key === '=' || key === '==' || key === 'eq' || key === 'is') return 'is';
+  return 'is not';
+}
+
 export function datasetRowId(row: DatasetRow): string {
   return row.dataset_id || row.id || '';
 }
@@ -2768,6 +2777,10 @@ export function TablesBuilder({
   const loadingSaved = useRef(false);
   const weightFromTable = useRef(false);
   const bookRef = useRef<Record<string, unknown> | null>(null);
+  const stubRef = useRef(stub);
+  stubRef.current = stub;
+  const bannersRef = useRef(banners);
+  bannersRef.current = banners;
   /** Survives setBook(null) / preview races so Save updates the open table (TEN-253 C11). */
   const openSpecIdRef = useRef('');
   /** Drops late fetchTableBook / remember from an older rail click. */
@@ -3515,7 +3528,8 @@ export function TablesBuilder({
       .then(body => {
         if (token !== tableRequest.current) return;
         if (!save) {
-          if (!previewMatchesOpenShape(body, stub, bannerKeys)) return;
+          if (!previewMatchesOpenShape(body, stubRef.current, tableBannerKeys(bannersRef.current)))
+            return;
           const stamped = stampOpenSpecOnBook(body, openId);
           bookRef.current = stamped;
           setBook(stamped);
@@ -3626,6 +3640,9 @@ export function TablesBuilder({
   });
   useEffect(() => {
     if (!datasetId || !stub || !banners.length || book) return;
+    // Opening a saved table clears the book while the previous stub is still showing.
+    // A preview of that stub would land on the table being opened (TEN-158 C2).
+    if (openingRef.current || loadingSaved.current) return;
     void runTable(false);
     // The first preview runs once a stub and a banner are both set.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -4343,7 +4360,7 @@ export function TablesBuilder({
                       {tableFilter.filters
                         .map(
                           item =>
-                            `${item.column} ${item.op === 'in' ? 'is' : 'is not'} ${
+                            `${item.column} ${tableFilterVerb(item.op)} ${
                               Array.isArray(item.value) ? item.value.join(', ') : item.value
                             }`
                         )
