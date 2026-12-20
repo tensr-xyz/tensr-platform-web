@@ -219,7 +219,11 @@ export function arrowForCell(
   bannerId: string
 ): '' | '↑' | '↓' {
   if (!book || bannerId === 'total') return '';
+  const previousWave =
+    String((book.significance_pairs as { mode?: string } | undefined)?.mode || '') ===
+    'previous_wave';
   if (
+    !previousWave &&
     showAsFromDisplay(
       book.significance_display,
       (book.spec as { comparison_type?: string } | undefined)?.comparison_type
@@ -227,6 +231,7 @@ export function arrowForCell(
   ) {
     return '';
   }
+  if (String(book.significance_display || '') === 'none') return '';
   const testsBlock = book.tests;
   const items: SigTest[] = Array.isArray(testsBlock)
     ? (testsBlock as SigTest[])
@@ -235,33 +240,35 @@ export function arrowForCell(
       : Array.isArray(book.cell_comparisons)
         ? (book.cell_comparisons as SigTest[])
         : [];
-  const hit = items.find(
-    test =>
-      test.stub_row_id === rowId &&
-      test.left === bannerId &&
-      (test.right === 'total' || test.right == null) &&
-      test.significant === true
-  );
+  const hit = items.find(test => {
+    if (test.stub_row_id !== rowId || test.significant !== true) return false;
+    if (previousWave) {
+      // The later wave carries the arrow. Pair order is previous, then current.
+      return test.right === bannerId && Boolean(test.left) && test.left !== 'total';
+    }
+    return test.left === bannerId && (test.right === 'total' || test.right == null);
+  });
   if (!hit) return '';
   const rows = (book.rows as { id?: string; cells?: SigCell[] }[]) || [];
   const row = rows.find(item => item.id === rowId);
   const cell = (row?.cells || []).find(item => item.banner_id === bannerId);
-  const total = (row?.cells || []).find(item => item.banner_id === 'total');
+  const baselineId = previousWave ? String(hit.left || '') : 'total';
+  const baseline = (row?.cells || []).find(item => item.banner_id === baselineId);
   const cellLevel =
     typeof cell?.mean === 'number'
       ? cell.mean
       : typeof cell?.percent === 'number'
         ? cell.percent
         : null;
-  const totalLevel =
-    typeof total?.mean === 'number'
-      ? total.mean
-      : typeof total?.percent === 'number'
-        ? total.percent
+  const baselineLevel =
+    typeof baseline?.mean === 'number'
+      ? baseline.mean
+      : typeof baseline?.percent === 'number'
+        ? baseline.percent
         : null;
-  if (cellLevel == null || totalLevel == null) return '↑';
-  if (cellLevel === totalLevel) return '↑';
-  return cellLevel > totalLevel ? '↑' : '↓';
+  if (cellLevel == null || baselineLevel == null) return '↑';
+  if (cellLevel === baselineLevel) return '↑';
+  return cellLevel > baselineLevel ? '↑' : '↓';
 }
 
 /** Stricter uppercase cutoff for a two-level letter display (matches API defaults). */
@@ -346,6 +353,16 @@ export function significanceFootnoteLine(
   const columns = ((book.banner_columns as { id?: string }[]) || []).filter(
     column => column.id && column.id !== 'total'
   ).length;
+  const previousWaveEarly =
+    String((book.significance_pairs as { mode?: string } | undefined)?.mode || '') ===
+      'previous_wave' ||
+    /previous wave/i.test(namedEarly) ||
+    /kish effective base/i.test(namedEarly);
+  // Wave arrows compare with the previous wave, not the total.
+  if (previousWaveEarly && !pairedEarly && (showAs === 'arrows' || showAs === 'letters')) {
+    if (namedEarly) return namedEarly;
+    return `Arrows: higher or lower than the previous wave at ${confidence}%`;
+  }
   // Arrows vs total always describe the chosen confidence — never a stale McNemar line.
   if (showAs === 'arrows' && !pairedEarly) {
     const correction =
