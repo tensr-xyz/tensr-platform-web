@@ -61,7 +61,50 @@ const ENUM_LABELS: Record<string, string> = {
   pairwise: 'Exclude pairwise',
   multiple_imputation: 'Multiple imputation',
   dummy_adjustment: 'Dummy-variable adjustment',
+  gaussian: 'Gaussian',
+  binomial: 'Binomial',
+  poisson: 'Poisson',
+  quasipoisson: 'Quasi-Poisson',
+  gamma: 'Gamma',
+  multinomial: 'Multinomial logit',
+  none: 'None',
+  HC0: 'HC0',
+  HC1: 'HC1',
+  HC2: 'HC2',
+  HC3: 'HC3',
+  linear_regression: 'Linear regression (OLS)',
+  random_forest_regression: 'Random forest',
+  gradient_boosting: 'Gradient boosting',
 };
+
+const SAVE_KIND_LABELS: Record<string, string> = {
+  fitted: 'Fitted values',
+  predicted: 'Predicted values',
+  residuals: 'Residuals',
+  probability: 'Class probabilities',
+  predicted_class: 'Predicted class',
+  discriminant: 'Discriminant scores',
+  propensity_weight: 'Propensity weight',
+};
+
+const COMPARE_MODEL_IDS = [
+  'linear_regression',
+  'random_forest_regression',
+  'gradient_boosting',
+] as const;
+
+function saveKindsFor(analysisKey: string | undefined): string[] {
+  if (analysisKey === 'linear_regression') return ['fitted', 'predicted', 'residuals'];
+  if (analysisKey === 'logistic_regression') return ['probability', 'predicted_class', 'residuals'];
+  if (analysisKey === 'multinomial_logit') return ['probability', 'predicted_class'];
+  if (analysisKey === 'random_forest_regression') return ['predicted', 'residuals'];
+  if (analysisKey === 'random_forest_classification' || analysisKey === 'svm_classification') {
+    return ['probability', 'predicted_class'];
+  }
+  if (analysisKey === 'discriminant_analysis') return ['discriminant'];
+  if (analysisKey === 'propensity_weights') return ['propensity_weight'];
+  return ['fitted', 'predicted', 'residuals', 'probability', 'predicted_class'];
+}
 
 /** Plain words for a spec enum. The stored value stays the route id. */
 export function specEnumLabel(paramName: string, value: string): string {
@@ -149,6 +192,74 @@ function ParamField({
           allowEmpty={param.role !== 'required' || isWeightParam(param)}
           emptyLabel="None"
         />
+      </div>
+    );
+  }
+
+  if (param.name === 'save_variables') {
+    const selected = asColumns(value);
+    return (
+      <div className="flex flex-col gap-1.5">
+        <FieldLabel param={param} changed={changed} htmlFor={fieldId} />
+        <div className="flex flex-col gap-1.5">
+          {saveKindsFor(analysisKey).map(kind => {
+            const id = `${fieldId}-${kind}`;
+            const checked = selected.includes(kind);
+            return (
+              <div key={kind} className="flex items-center gap-2">
+                <Checkbox
+                  id={id}
+                  checked={checked}
+                  onCheckedChange={next => {
+                    const on = next === true;
+                    onChange(
+                      on
+                        ? [...selected.filter(item => item !== kind), kind]
+                        : selected.filter(item => item !== kind)
+                    );
+                  }}
+                />
+                <Label htmlFor={id} className="text-sm font-normal">
+                  {SAVE_KIND_LABELS[kind] || kind}
+                </Label>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  if (param.name === 'models') {
+    const selected = asColumns(value);
+    return (
+      <div className="flex flex-col gap-1.5">
+        <FieldLabel param={param} changed={changed} htmlFor={fieldId} />
+        <div className="flex flex-col gap-1.5">
+          {COMPARE_MODEL_IDS.map(modelId => {
+            const id = `${fieldId}-${modelId}`;
+            const checked = selected.includes(modelId);
+            return (
+              <div key={modelId} className="flex items-center gap-2">
+                <Checkbox
+                  id={id}
+                  checked={checked}
+                  onCheckedChange={next => {
+                    const on = next === true;
+                    onChange(
+                      on
+                        ? [...selected.filter(item => item !== modelId), modelId]
+                        : selected.filter(item => item !== modelId)
+                    );
+                  }}
+                />
+                <Label htmlFor={id} className="text-sm font-normal">
+                  {specEnumLabel('models', modelId)}
+                </Label>
+              </div>
+            );
+          })}
+        </div>
       </div>
     );
   }
