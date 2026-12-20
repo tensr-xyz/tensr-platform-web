@@ -9,6 +9,7 @@ import {
   maxdiffAnalyzeBody,
   rolesFromSavedChoiceBody,
   suggestChoiceRoles,
+  wideCbcFromColumns,
 } from './choice-roles';
 
 describe('choice column roles', () => {
@@ -308,6 +309,36 @@ describe('save choice variables', () => {
         topItems: 0,
       })
     ).toBe('Say how many top items to flag (1 or more)');
+  });
+
+  it('finds wide choice tasks from names and from renamed labels', () => {
+    const named = wideCbcFromColumns([
+      'person',
+      'wide_t1_choice',
+      'wide_t1_opt1_brand',
+      'wide_t1_opt2_brand',
+      'wide_t2_choice',
+      'wide_t2_opt1_brand',
+      'wide_t2_opt2_brand',
+    ]);
+    expect(named?.choiceColumns).toEqual(['wide_t1_choice', 'wide_t2_choice']);
+    expect(named?.attributeColumns).toEqual(['wide_t1_opt1_brand']);
+    const incomplete = wideCbcFromColumns(['v001', 'v002', 'v004'], {
+      v001: 'Choice task 1: which option would you choose?',
+      v002: 'Choice task 1 option 1: brand',
+      v004: 'Choice task 2: which option would you choose?',
+    });
+    expect(incomplete).toBeNull();
+    const labelled = wideCbcFromColumns(['v001', 'v002', 'v003', 'v004', 'v005', 'v006'], {
+      v001: 'Choice task 1: which option would you choose?',
+      v002: 'Choice task 1 option 1: brand',
+      v003: 'Choice task 1 option 2: brand',
+      v004: 'Choice task 2: which option would you choose?',
+      v005: 'Choice task 2 option 1: brand',
+      v006: 'Choice task 2 option 2: brand',
+    });
+    expect(labelled?.choiceColumns).toEqual(['v001', 'v004']);
+    expect(wideCbcFromColumns(['respondent', 'task', 'chosen', 'brand'])).toBeNull();
   });
 
   it('offers only labelled options and keeps shares to item-style choices', () => {

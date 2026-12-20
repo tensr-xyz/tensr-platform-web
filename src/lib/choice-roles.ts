@@ -29,6 +29,119 @@ const ROLE_HINTS: { role: ChoiceRole; pattern: RegExp }[] = [
   { role: 'segment', pattern: /^segment$|_segment$/i },
 ];
 
+const WIDE_CBC_CHOICE = /^(.*?)(\d+)_(?:choice|chosen|pick)$/i;
+const WIDE_CBC_ATTR =
+  /^(.*?)(\d+)_(?:alt|opt|option|concept)(\d+)_([A-Za-z][A-Za-z0-9_]*)$/i;
+const WIDE_CBC_CHOICE_LABEL = /task\s+(\d+)\s*:.*(?:choose|choice|chosen|pick)/i;
+const WIDE_CBC_ATTR_LABEL =
+  /task\s+(\d+)\s+(?:option|concept|alt(?:ernative)?)\s+(\d+)\s*:\s*(.+)$/i;
+
+export type WideCbcLayout = {
+  choiceColumns: string[];
+  attributeColumns: string[];
+};
+
+/**
+ * Wide choice tasks kept one row per person: a choice column per task, then each
+ * option's attribute columns. Names are enough; labels still name the task when
+ * the columns were renamed.
+ */
+export function wideCbcFromColumns(
+  columns: string[],
+  labels?: Record<string, string | null | undefined>
+): WideCbcLayout | null {
+  const folded = new Set(columns.map(column => column.toLowerCase()));
+  if (folded.has('chosen') && (folded.has('task') || folded.has('task_id') || folded.has('profile_id'))) {
+    return null;
+  }
+  return layoutFromWideNames(columns) || layoutFromWideLabels(columns, labels);
+}
+
+function layoutFromWideNames(columns: string[]): WideCbcLayout | null {
+  const tasks = new Map<number, { choice: string | null; alts: Map<number, Record<string, string>> }>();
+  const attrs = new Map<string, string>();
+  for (const name of columns) {
+    const choice = name.match(WIDE_CBC_CHOICE);
+    if (choice) {
+      const task = Number(choice[2]);
+      const bag = tasks.get(task) || { choice: null, alts: new Map() };
+      bag.choice = name;
+      tasks.set(task, bag);
+      continue;
+    }
+    const attr = name.match(WIDE_CBC_ATTR);
+    if (!attr) continue;
+    const task = Number(attr[2]);
+    const alt = Number(attr[3]);
+    const key = attr[4].toLowerCase();
+    attrs.set(key, attr[4]);
+    const bag = tasks.get(task) || { choice: null, alts: new Map() };
+    const option = bag.alts.get(alt) || {};
+    option[key] = name;
+    bag.alts.set(alt, option);
+    tasks.set(task, bag);
+  }
+  return finishWideLayout(tasks, attrs);
+}
+
+function layoutFromWideLabels(
+  columns: string[],
+  labels?: Record<string, string | null | undefined>
+): WideCbcLayout | null {
+  if (!labels) return null;
+  const tasks = new Map<number, { choice: string | null; alts: Map<number, Record<string, string>> }>();
+  const attrs = new Map<string, string>();
+  for (const name of columns) {
+    const label = String(labels[name] || '').trim();
+    if (!label) continue;
+    const choice = label.match(WIDE_CBC_CHOICE_LABEL);
+    if (choice) {
+      const task = Number(choice[1]);
+      const bag = tasks.get(task) || { choice: null, alts: new Map() };
+      bag.choice = name;
+      tasks.set(task, bag);
+      continue;
+    }
+    const attr = label.match(WIDE_CBC_ATTR_LABEL);
+    if (!attr) continue;
+    const task = Number(attr[1]);
+    const alt = Number(attr[2]);
+    const shown = attr[3].trim();
+    const key = shown.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'attribute';
+    attrs.set(key, name);
+    const bag = tasks.get(task) || { choice: null, alts: new Map() };
+    const option = bag.alts.get(alt) || {};
+    option[key] = name;
+    bag.alts.set(alt, option);
+    tasks.set(task, bag);
+  }
+  return finishWideLayout(tasks, attrs);
+}
+
+function finishWideLayout(
+  tasks: Map<number, { choice: string | null; alts: Map<number, Record<string, string>> }>,
+  attrs: Map<string, string>
+): WideCbcLayout | null {
+  const choiceColumns: string[] = [];
+  const attributeColumns: string[] = [];
+  for (const task of [...tasks.keys()].sort((a, b) => a - b)) {
+    const bag = tasks.get(task);
+    if (!bag?.choice) continue;
+    const alts = [...bag.alts.entries()].sort((a, b) => a[0] - b[0]);
+    if (alts.length < 2) continue;
+    if (alts.some(([, columns]) => Object.keys(columns).length !== attrs.size)) continue;
+    choiceColumns.push(bag.choice);
+    if (!attributeColumns.length) {
+      for (const key of attrs.keys()) {
+        const column = alts[0][1][key];
+        if (column) attributeColumns.push(column);
+      }
+    }
+  }
+  if (!choiceColumns.length || !attributeColumns.length) return null;
+  return { choiceColumns, attributeColumns };
+}
+
 export function suggestChoiceRoles(columns: string[]): Record<string, ChoiceRole> {
   const roles: Record<string, ChoiceRole> = {};
   const used = new Set<ChoiceRole>();

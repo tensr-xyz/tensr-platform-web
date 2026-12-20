@@ -33,6 +33,7 @@ import {
   maxdiffAnalyzeBody,
   rolesFromSavedChoiceBody,
   suggestChoiceRoles,
+  wideCbcFromColumns,
   type ChoiceRole,
   type ChoiceVariableKey,
 } from '@/lib/choice-roles';
@@ -327,6 +328,46 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
       return;
     }
     const op = individual ? 'conjoint_hb' : 'conjoint_mnl';
+    const wideTasks = wideCbcFromColumns(columns);
+    if (wideTasks) {
+      const parameters: Record<string, unknown> =
+        op === 'conjoint_hb'
+          ? {
+              chosen_column: wideTasks.choiceColumns[0],
+              task_column: wideTasks.choiceColumns[0],
+              respondent_column: named('respondent') || 'respondent',
+              attribute_columns: wideTasks.attributeColumns,
+            }
+          : {
+              chosen_column: wideTasks.choiceColumns[0],
+              profile_id_column: wideTasks.choiceColumns[0],
+              attribute_columns: wideTasks.attributeColumns,
+              price_attribute: price || undefined,
+              segment_column: segment || undefined,
+              respondent_column: named('respondent'),
+            };
+      const payload = await apiClient.datasets.analyze.run(datasetId, op, parameters);
+      const raw = (payload.result || {}) as {
+        method_note?: string;
+        hb_note?: string;
+        utilities?: Record<string, number>;
+        attribute_importance?: { attribute: string; importance: number }[];
+      };
+      if (raw.utilities) setUtilities(raw.utilities);
+      const importance = (raw.attribute_importance || [])
+        .map(item => `${item.attribute} ${Number(item.importance).toFixed(1)}%`)
+        .join(', ');
+      setSummary(raw.hb_note || raw.method_note || importance);
+      openAnalysisResultTab({
+        op,
+        envelope: payload,
+        parameters,
+        sourceDatasetId: datasetId,
+        sourceTabName: tabName,
+        activate: true,
+      });
+      return;
+    }
     if (op === 'conjoint_hb' && layout === 'wide') {
       throw new Error('Individual utilities need long data, one row per alternative');
     }
