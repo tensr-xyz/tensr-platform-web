@@ -214,6 +214,7 @@ describe('AnalysisResult with a MaxDiff run', () => {
     );
     const panel = screen.getByTestId('maxdiff-panel');
     expect(panel).toHaveTextContent('Preference share');
+    expect(panel).not.toHaveTextContent('Items are shown by label, never by code');
     expect(panel).toHaveTextContent('Best and worst counts');
     for (const [label] of input.shares) expect(panel).toHaveTextContent(label);
     for (const title of MAXDIFF_PANEL_TABLES) {
