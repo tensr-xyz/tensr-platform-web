@@ -1038,6 +1038,12 @@ function GlmFamilyForm({ form, setForm, schema, allNames, errors }: FormSlicePro
           aria-label="Robust standard errors"
         />
       </div>
+      <WeightColumnPicker
+        value={form.weightCol}
+        onChange={weightCol => setForm(f => ({ ...f, weightCol }))}
+        schema={schema}
+        names={allNames}
+      />
     </section>
   );
 }

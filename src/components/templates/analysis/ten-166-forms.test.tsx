@@ -116,6 +116,26 @@ describe('TEN-166 C1–C4 forms and shared diagnostic charts', () => {
     expect(screen.getByText('HC3')).toBeTruthy();
   });
 
+  it('GLM form can turn the weight off so HC3 is reachable', () => {
+    const schema: SchemaColumn[] = [
+      ...SCHEMA,
+      { name: 'wt', type: 'numeric', missing_count: 0, role: 'weight', label: 'Design weight' },
+    ];
+    render(
+      <>
+        {renderAnalysisForm('generalized_linear_model', {
+          form: { ...formFor('generalized_linear_model'), weightCol: '' },
+          setForm: () => undefined,
+          schema: schema as never,
+          allNames: schema.map(c => c.name),
+          errors: {},
+        })}
+      </>
+    );
+    expect(screen.getByText('Weight')).toBeTruthy();
+    expect(screen.getByText('Unweighted')).toBeTruthy();
+  });
+
   it('linear Options option lists pair internal codes with plain labels (fails if raw codes only)', () => {
     const src = fs.readFileSync(path.join(__dirname, 'analysis-setup-forms.tsx'), 'utf8');
     expect(src).toMatch(/value:\s*'multiple_imputation'[\s\S]*?label:\s*'Multiple imputation'/);
