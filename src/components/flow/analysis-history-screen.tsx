@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -14,9 +14,11 @@ import { Skeleton } from '@/components/ui/rest';
 import {
   filterHistoryRuns,
   formatHistoryWhen,
+  historyRunTitle,
   historyStatusLabel,
   historyTypeLabel,
   type HistoryRunRow,
+  type HistoryTableName,
 } from '@/lib/analysis-history-filter';
 import {
   fetchAnalysisRun,
@@ -28,16 +30,34 @@ import {
 import { flowJson } from '@/lib/flow-api';
 import './analysis-history-screen.css';
 
-function toRow(run: AnalysisRunSummary): HistoryRunRow {
+function toRow(run: AnalysisRunSummary, tables: HistoryTableName[]): HistoryRunRow {
+  const named = historyRunTitle(run, tables);
   return {
     id: run.id,
-    title: formatRunLabel(run) || run.title || run.op,
+    title: named || formatRunLabel(run) || run.title || run.op,
     op: run.op,
     created_at: run.created_at,
     status: run.status,
-    who: 'You',
+    who: run.who || 'You',
     source: 'project',
   };
+}
+
+async function tablesForFile(datasetId: string): Promise<HistoryTableName[]> {
+  try {
+    const page = await flowJson<{
+      specs?: HistoryTableName[];
+      tables?: HistoryTableName[];
+    }>(`/datasets/${datasetId}/tables`);
+    const rows = Array.isArray(page?.specs)
+      ? page.specs
+      : Array.isArray(page?.tables)
+        ? page.tables
+        : [];
+    return rows;
+  } catch {
+    return [];
+  }
 }
 
 export function AnalysisHistoryScreen({
@@ -60,34 +80,50 @@ export function AnalysisHistoryScreen({
   const [status, setStatus] = useState('any');
   const [busyId, setBusyId] = useState('');
   const fileKey = files.map(file => file.id).join('|');
+  const filesRef = useRef(files);
+  filesRef.current = files;
+  const loadGen = useRef(0);
+  const hasRows = useRef(false);
 
   const load = useCallback(async () => {
-    if (!files.length) {
+    const currentFiles = filesRef.current;
+    const gen = ++loadGen.current;
+    if (!currentFiles.length) {
+      if (gen !== loadGen.current) return;
       setRuns([]);
+      hasRows.current = false;
       setPhase(ready ? 'ready' : 'loading');
       return;
     }
-    setPhase('loading');
+    // A parent re-render hands a new files array with the same ids. Keep the
+    // rows on screen; only the first load shows the grey placeholder.
+    if (!hasRows.current) setPhase('loading');
     setError('');
     try {
       const collected: HistoryRunRow[] = [];
       const seen = new Set<string>();
-      for (const file of files) {
-        const list = await listDatasetAnalysisRuns(file.id, { fresh: true });
+      for (const file of currentFiles) {
+        const [list, tables] = await Promise.all([
+          listDatasetAnalysisRuns(file.id, { fresh: true }),
+          tablesForFile(file.id),
+        ]);
         for (const run of list) {
           if (seen.has(run.id)) continue;
           seen.add(run.id);
-          collected.push(toRow(run));
+          collected.push(toRow(run, tables));
         }
       }
+      if (gen !== loadGen.current) return;
       collected.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+      hasRows.current = collected.length > 0;
       setRuns(collected);
       setPhase('ready');
     } catch (err) {
+      if (gen !== loadGen.current) return;
       setError(err instanceof Error ? err.message : 'Could not load analysis history');
       setPhase('error');
     }
-  }, [fileKey, ready, files]);
+  }, [fileKey, ready]);
 
   useEffect(() => {
     void load();

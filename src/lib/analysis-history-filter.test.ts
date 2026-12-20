@@ -1,6 +1,7 @@
 import {
   filterHistoryRuns,
   formatHistoryWhen,
+  historyRunTitle,
   historyStatusLabel,
   historyTypeLabel,
 } from './analysis-history-filter';
@@ -83,5 +84,13 @@ describe('analysis history filters', () => {
     expect(historyStatusLabel('complete')).toEqual({ label: 'Checked in R', tone: 'ok' });
     expect(historyStatusLabel('outdated')).toEqual({ label: 'Outdated · new wave', tone: 'warn' });
     expect(historyStatusLabel('failed')).toEqual({ label: 'Failed', tone: 'fail' });
+  });
+
+  it('names a Custom Tables row with the saved table number and question', () => {
+    expect(
+      historyRunTitle({ op: 'banner_table', title: 'Custom Tables' }, [
+        { table_number: 1, label: 'How satisfied are you with the coffee? by Region' },
+      ])
+    ).toBe('T1 · How satisfied are you with the coffee? by Region');
   });
 });

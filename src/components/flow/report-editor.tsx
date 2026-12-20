@@ -189,6 +189,12 @@ import {
   type TextBoxStyle,
   type VerticalAlign,
 } from '@/lib/report-document';
+import { useReportCollab } from '@/hooks/ui/use-report-collab';
+import { reportOpsBetween } from '@/lib/report-collab';
+import { ProvenanceInspectorPanel } from '@/components/flow/provenance-inspector-panel';
+import { CellCommentDock } from '@/components/flow/cell-comment-dock';
+import { provenanceInspectorFromCell, type ProvenanceInspector } from '@/lib/number-trace';
+import type { ReportDocument as ReportDocumentShape } from '@/lib/report-document';
 import { fitText, frameToPt } from '@/lib/text-fit';
 import { lineIndexesInRange } from '@/lib/report-text-paragraphs';
 import {
@@ -773,11 +779,13 @@ function LiveTableGrid({
   style,
   minimal,
   actions,
+  onValueCell,
 }: {
   grid: CanvasGrid;
   style: ReportObject['tableStyle'];
   minimal: boolean;
   actions?: TableRowActions;
+  onValueCell?: (rowId: string, columnId: string, text: string) => void;
 }) {
   const fit = useContext(TableFitContext);
   const columnIds = grid.rows[0]?.cells.map(cell => cell.columnId) ?? [];
@@ -920,9 +928,14 @@ function LiveTableGrid({
                         textAlign: colIndex === 0 ? 'left' : 'right',
                       }}
                       onClick={
-                        actions && !isHeader
-                          ? event => actions.onRowClick(row.id, event)
-                          : undefined
+                        onValueCell && valueCell
+                          ? event => {
+                              event.stopPropagation();
+                              onValueCell(row.id, cell.columnId, shownText);
+                            }
+                          : actions && !isHeader
+                            ? event => actions.onRowClick(row.id, event)
+                            : undefined
                       }
                       onContextMenu={
                         actions
@@ -1000,6 +1013,7 @@ function AnalysisRunTablePreview({
   rowActions,
   frame,
   hideBase,
+  onInspectCell,
 }: {
   obj: ReportObject;
   runId: string;
@@ -1012,6 +1026,12 @@ function AnalysisRunTablePreview({
   frame?: ReportFrame;
   /** The page has its own base line, so the table leaves its own out. */
   hideBase?: boolean;
+  onInspectCell?: (info: {
+    book: Record<string, unknown>;
+    rowId: string;
+    columnId: string;
+    text: string;
+  }) => void;
 }) {
   const query = useRunTablePage(runId, datasetId);
   const page = query.data || null;
@@ -1092,7 +1112,23 @@ function AnalysisRunTablePreview({
             minimal={minimal}
           />
         ) : grid.rows.length ? (
-          <LiveTableGrid grid={grid} style={style} minimal={minimal} actions={rowActions} />
+          <LiveTableGrid
+            grid={grid}
+            style={style}
+            minimal={minimal}
+            actions={rowActions}
+            onValueCell={
+              onInspectCell && book
+                ? (rowId, columnId, text) =>
+                    onInspectCell({
+                      book: book as Record<string, unknown>,
+                      rowId,
+                      columnId,
+                      text,
+                    })
+                : undefined
+            }
+          />
         ) : (
           <p className="report-editor-table-empty">Every row or column of this table is hidden.</p>
         )}
@@ -1461,6 +1497,7 @@ function TableObjectPreview({
   hideBase,
   staleSpecIds,
   onUpdateOutdated,
+  onInspectCell,
 }: {
   obj: ReportObject;
   datasetId: string | null;
@@ -1474,6 +1511,12 @@ function TableObjectPreview({
   hideBase?: boolean;
   staleSpecIds?: ReadonlySet<string>;
   onUpdateOutdated?: () => void;
+  onInspectCell?: (info: {
+    book: Record<string, unknown>;
+    rowId: string;
+    columnId: string;
+    text: string;
+  }) => void;
 }) {
   const style = obj.tableStyle;
   const minimal = style.preset === 'compact';
@@ -1556,6 +1599,7 @@ function TableObjectPreview({
         rowActions={rowActions}
         frame={frame}
         hideBase={hideBase}
+        onInspectCell={onInspectCell}
       />
     );
   }
@@ -1592,7 +1636,18 @@ function TableObjectPreview({
         <p className="report-editor-table-title">{questionTitle}</p>
       ) : null}
       {showGrid ? (
-        <LiveTableGrid grid={grid} style={style} minimal={minimal} actions={rowActions} />
+        <LiveTableGrid
+          grid={grid}
+          style={style}
+          minimal={minimal}
+          actions={rowActions}
+          onValueCell={
+            onInspectCell && linkedBook
+              ? (rowId, columnId, text) =>
+                  onInspectCell({ book: linkedBook, rowId, columnId, text })
+              : undefined
+          }
+        />
       ) : phase === 'loading' ? (
         <div className="report-editor-table-skeleton" aria-busy="true" aria-label="Preparing table">
           <div className="report-editor-table-skeleton-bar" />
@@ -1881,6 +1936,7 @@ function CanvasObjectView({
   liveSources = {},
   staleSpecIds,
   onUpdateOutdated,
+  onInspectCell,
   onSelect,
   onFollowPageLink,
   onDoubleClick,
@@ -1910,6 +1966,12 @@ function CanvasObjectView({
   editing?: boolean;
   staleSpecIds?: ReadonlySet<string>;
   onUpdateOutdated?: () => void;
+  onInspectCell?: (info: {
+    book: Record<string, unknown>;
+    rowId: string;
+    columnId: string;
+    text: string;
+  }) => void;
   /** Methods / How to read page — ensure Figures shown is visible (TEN-143 C5). */
   howToReadPage?: boolean;
   pageTitle?: string;
@@ -2161,6 +2223,7 @@ function CanvasObjectView({
             hideBase={hideBase}
             staleSpecIds={staleSpecIds}
             onUpdateOutdated={onUpdateOutdated}
+            onInspectCell={onInspectCell}
           />
         </ScaledContent>
       ) : obj.kind === 'chart' ? (
@@ -2189,6 +2252,7 @@ function CanvasObjectView({
 
 export function ReportEditor({
   datasetId,
+  projectId = null,
   pins = [],
   labelsRevision = 0,
   focusRunId = '',
@@ -2198,6 +2262,7 @@ export function ReportEditor({
   onUpdateOutdated,
 }: {
   datasetId: string | null;
+  projectId?: string | null;
   pins?: PinLike[];
   /** Bumped after find/replace so the editor reloads the saved document. */
   labelsRevision?: number;
@@ -2222,6 +2287,50 @@ export function ReportEditor({
   const queryClient = useQueryClient();
   const storedDocument = useReportDocument(datasetId);
   const [document, setDocument] = useState<ReportDocument>(() => emptyDocument());
+  const [reportInspect, setReportInspect] = useState<ProvenanceInspector | null>(null);
+  const [reportCommentAnchor, setReportCommentAnchor] = useState('');
+  const [reportCommentRunId, setReportCommentRunId] = useState('');
+  const inspectReportCell = (info: {
+    book: Record<string, unknown>;
+    rowId: string;
+    columnId: string;
+    text: string;
+  }) => {
+    const rows = Array.isArray(info.book.rows)
+      ? (info.book.rows as { id?: string; cells?: { banner_id?: string; column_id?: string }[] }[])
+      : [];
+    const columns = Array.isArray(info.book.columns)
+      ? (info.book.columns as { id?: string; name?: string }[])
+      : [];
+    const row = rows.find(item => String(item.id || '') === info.rowId);
+    const column = columns.find(
+      item => String(item.id || '') === info.columnId || String(item.name || '') === info.columnId
+    );
+    const cell =
+      (row?.cells || []).find(
+        item => String(item.banner_id || item.column_id || '') === info.columnId
+      ) || null;
+    const inspector =
+      row && column && cell
+        ? provenanceInspectorFromCell(info.book, row as never, column as never, cell as never)
+        : null;
+    if (!inspector) return;
+    setReportInspect(inspector);
+    setReportCommentRunId(
+      String(info.book.run_id || info.book.analysis_run_id || datasetId || '').trim()
+    );
+  };
+  const collab = useReportCollab({
+    datasetId,
+    projectId,
+    enabled: Boolean(datasetId && projectId),
+    onDocument: remote => {
+      const ensured = ensurePages(normalizeReportDocument(remote));
+      documentRef.current = ensured;
+      collabBase.current = ensured;
+      setDocument(ensured);
+    },
+  });
   const [pageId, setPageId] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   /** The text box being typed into on the page, and the key that opened it, if any. */
@@ -2369,6 +2478,10 @@ export function ReportEditor({
     return doc.pages.find(item => item.id === pageId) || doc.pages[0] || null;
   }, [pageId]);
 
+  const collabRef = useRef<ReturnType<typeof useReportCollab> | null>(null);
+  const collabBase = useRef<ReportDocumentShape | null>(null);
+  collabRef.current = collab;
+
   const persist = useCallback(() => {
     if (!datasetId) return;
     if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -2377,6 +2490,16 @@ export function ReportEditor({
 
     const sendLatest = () => {
       flushSave.current = null;
+      const live = collabRef.current;
+      if (live?.connected && collabBase.current) {
+        for (const op of reportOpsBetween(collabBase.current, documentRef.current)) {
+          live.sendOp(op);
+        }
+        collabBase.current = documentRef.current;
+        dirtyRef.current = false;
+        setSaveNote('Saved');
+        return;
+      }
       if (saveInFlight.current) {
         // A PUT is already on the wire. Send documentRef again when it finishes —
         // never start a second PUT that could finish out of order and wipe edits.
@@ -2703,6 +2826,7 @@ export function ReportEditor({
     }
 
     setDocument(next);
+    if (!collabBase.current) collabBase.current = next;
     const focus = String(focusRunId || '').trim();
     const focusedPage = focus
       ? next.pages.find(page => page.objects.some(obj => obj.runId === focus))
@@ -2959,6 +3083,7 @@ export function ReportEditor({
     if (!current || !page) return;
     const target = page.objects.find(item => item.id === current.id);
     if (!target || text === objectPlainText(target)) return;
+    collab.sendText(current.id, objectPlainText(target), text);
     commit(
       setObjectText(
         document,
@@ -5093,7 +5218,37 @@ export function ReportEditor({
             onContextMenu={event => {
               if (event.target === event.currentTarget) openActionMenu(event);
             }}
+            onPointerMove={event => {
+              const box = event.currentTarget.getBoundingClientRect();
+              if (!box.width || !box.height || !page) return;
+              collab.sendCursor({
+                pageId: page.id,
+                objectId: selectedId || undefined,
+                x: (event.clientX - box.left) / box.width,
+                y: (event.clientY - box.top) / box.height,
+              });
+            }}
           >
+            {collab.cursors
+              .filter(cursor => !cursor.pageId || cursor.pageId === page?.id)
+              .map(cursor => (
+                <span
+                  key={cursor.userId}
+                  className="report-collab-cursor"
+                  data-testid="report-collab-cursor"
+                  style={{
+                    position: 'absolute',
+                    left: `${(cursor.x || 0) * 100}%`,
+                    top: `${(cursor.y || 0) * 100}%`,
+                    pointerEvents: 'none',
+                    zIndex: 8,
+                    fontSize: 11,
+                    color: '#1d4ed8',
+                  }}
+                >
+                  {cursor.userName}
+                </span>
+              ))}
             {isEmpty ? (
               <div className="report-editor-empty" data-testid="report-editor-empty">
                 <p className="report-editor-empty-title">No pages yet</p>
@@ -5201,6 +5356,9 @@ export function ReportEditor({
                       hideBase={
                         obj.kind === 'table' && pageHasBaseLineFor(page?.objects || [], obj.id)
                       }
+                      onInspectCell={
+                        obj.kind === 'table' ? info => inspectReportCell(info) : undefined
+                      }
                       editing={editing?.id === obj.id}
                       howToReadPage={isHowToReadReportPage(page)}
                       pageTitle={page?.title || ''}
@@ -5242,6 +5400,7 @@ export function ReportEditor({
                       };
                     }}
                     onDraft={text => {
+                      collab.sendText(editingObject.id, objectPlainText(editingObject), text);
                       setEditingDraft(text);
                       liveCaretRef.current = {
                         text,
@@ -7166,6 +7325,29 @@ export function ReportEditor({
           snapOn={snapOn}
           onRun={runAction}
           onClose={() => setActionMenu(null)}
+        />
+      ) : null}
+
+      {reportInspect ? (
+        <ProvenanceInspectorPanel
+          inspector={reportInspect}
+          onClose={() => {
+            setReportInspect(null);
+            setReportCommentAnchor('');
+            setReportCommentRunId('');
+          }}
+          onComment={() =>
+            setReportCommentAnchor(`${reportInspect.value} · ${reportInspect.context}`)
+          }
+        />
+      ) : null}
+      {reportCommentAnchor && projectId && datasetId && reportCommentRunId ? (
+        <CellCommentDock
+          projectId={projectId}
+          datasetId={datasetId}
+          runId={reportCommentRunId}
+          anchorLabel={reportCommentAnchor}
+          onClose={() => setReportCommentAnchor('')}
         />
       ) : null}
     </div>

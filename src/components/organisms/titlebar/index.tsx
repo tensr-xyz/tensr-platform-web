@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { useAnalysisSetupStore } from '@/stores/analysis-setup-store';
 import { ProjectMenu } from '@/components/organisms/project-menu';
@@ -6,16 +6,11 @@ import { ScrollArea, ScrollBar } from '@/components/atoms/scroll-area';
 import { Tabs } from '@/components/molecules/tabs';
 import { useTabsStore, Tab } from '@/stores/tabs-store';
 import { Button } from '@/components/atoms/button';
-import { Home, Search, Sparkles, Users, X } from 'lucide-react';
+import { Home, Search, Sparkles, X } from 'lucide-react';
 import { cn } from '@/utils';
 import { useAnalysisPaletteShortcut } from '@/hooks/ui/use-analysis-palette-shortcut';
-import { useRouter, usePathname, useSearchParams } from 'next/navigation';
+import { useRouter, usePathname } from 'next/navigation';
 import { ViewType } from '@/stores/tabs-store';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/atoms/popover';
-import { SessionAvatarGroup } from '@/components/molecules/session-avatar-group';
-import { useProjectStore } from '@/stores/project-store';
-import { useSession } from '@/hooks/ui/use-session';
-import { useAuth } from '@/hooks/api/use-auth';
 
 const AnalysisCommandPalette = dynamic(
   () =>
@@ -24,9 +19,6 @@ const AnalysisCommandPalette = dynamic(
     ),
   { ssr: false }
 );
-const CollaborationPanel = dynamic(() => import('@/components/organisms/collaboration-panel'), {
-  ssr: false,
-});
 
 interface SpreadsheetTab extends Tab {
   type: ViewType.SPREADSHEET;
@@ -42,24 +34,6 @@ interface TitlebarProps {
 
 function isSpreadsheetTab(tab: Tab): tab is SpreadsheetTab {
   return tab.type === ViewType.SPREADSHEET && tab.data != null;
-}
-
-function extractFileId(filePath?: string): string | null {
-  if (!filePath) return null;
-
-  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-  if (uuidRegex.test(filePath)) {
-    return null;
-  }
-
-  if (filePath.includes('/')) {
-    const parts = filePath.split('/');
-    if (parts.length >= 3) {
-      return parts[2];
-    }
-  }
-
-  return filePath;
 }
 
 function extractProjectId(tab: Tab): string | null {
@@ -140,29 +114,12 @@ const Titlebar = ({
   onTabClose,
 }: TitlebarProps) => {
   const { updateTab, setActiveTab } = useTabsStore();
-  const { currentProject } = useProjectStore();
-  const { currentSession, sessionLive } = useSession();
-  const { user } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
-  const searchParams = useSearchParams();
   const isHomePage = pathname === '/';
   const analysisPaletteOpen = useAnalysisSetupStore(s => s.commandPaletteOpen);
   const setAnalysisPaletteOpen = useAnalysisSetupStore(s => s.setCommandPaletteOpen);
-  const sessionParticipants = currentSession?.participants ?? [];
-  // Show live chrome when we have a session object, or when the URL says we should
-  // (guest may still be restoring after join redirect).
-  const inLiveSession = !!currentSession || !!searchParams.get('session')?.trim();
-  const [collabOpen, setCollabOpen] = useState(false);
-
   useAnalysisPaletteShortcut();
-
-  const currentFileId =
-    activeTab && isSpreadsheetTab(activeTab)
-      ? extractFileId(activeTab.data?.filePath)
-      : activeTab?.path
-        ? extractFileId(activeTab.path)
-        : null;
 
   const createDebouncedHandler = useCallback(
     (tab: SpreadsheetTab) => {
@@ -349,76 +306,6 @@ const Titlebar = ({
             ⌘K
           </span>
         </Button>
-
-        {activeTab && isSpreadsheetTab(activeTab) ? (
-          <div className="flex shrink-0 items-stretch border-l border-border">
-            <Popover open={collabOpen} onOpenChange={setCollabOpen}>
-              <PopoverTrigger asChild>
-                <Button
-                  size="compact"
-                  variant="ghost"
-                  className={cn(
-                    'h-11 shrink-0 gap-2 rounded-none px-3 font-normal',
-                    inLiveSession
-                      ? 'min-w-0 text-foreground hover:bg-muted/80'
-                      : 'size-11 px-0 justify-center'
-                  )}
-                  aria-label={
-                    inLiveSession
-                      ? `Collaboration session · ${sessionParticipants.length} people`
-                      : 'Start collaboration'
-                  }
-                >
-                  {inLiveSession ? (
-                    <>
-                      {sessionParticipants.length > 0 ? (
-                        <SessionAvatarGroup
-                          participants={sessionParticipants}
-                          currentUserId={user?.userId}
-                          max={3}
-                        />
-                      ) : (
-                        <Users className="h-4 w-4 text-emerald-600" />
-                      )}
-                      <span className="hidden items-center gap-1.5 text-xs text-muted-foreground sm:inline-flex">
-                        <span
-                          className={cn(
-                            'size-1.5 rounded-full',
-                            sessionLive
-                              ? 'bg-emerald-500'
-                              : currentSession
-                                ? 'animate-pulse bg-amber-500'
-                                : 'bg-muted-foreground'
-                          )}
-                          aria-hidden
-                        />
-                        {sessionLive ? 'Live' : currentSession ? 'Connecting' : 'Joining'}
-                        {sessionParticipants.length > 0 ? (
-                          <span className="tabular-nums text-foreground/80">
-                            {sessionParticipants.length}
-                          </span>
-                        ) : null}
-                      </span>
-                    </>
-                  ) : (
-                    <Users className="h-4 w-4" />
-                  )}
-                  <span className="sr-only">
-                    {inLiveSession ? 'Open collaboration session' : 'Toggle User Collaboration'}
-                  </span>
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent align="end" onOpenAutoFocus={e => e.preventDefault()}>
-                {collabOpen ? (
-                  <CollaborationPanel
-                    projectId={currentProject?.id || currentFileId || ''}
-                    activeTab={activeTab}
-                  />
-                ) : null}
-              </PopoverContent>
-            </Popover>
-          </div>
-        ) : null}
       </header>
     </>
   );

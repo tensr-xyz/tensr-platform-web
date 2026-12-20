@@ -77,4 +77,53 @@ describe('AnalysisHistoryScreen', () => {
     render(<AnalysisHistoryScreen projectId="p1" files={[{ id: 'd1', name: 'Coffee' }]} ready />);
     await waitFor(() => expect(screen.getByText('No analyses yet')).toBeInTheDocument());
   });
+
+  it('keeps the loaded rows when the parent passes a new files array', async () => {
+    const { rerender } = render(
+      <AnalysisHistoryScreen projectId="p1" files={[{ id: 'd1', name: 'Coffee' }]} ready />
+    );
+    await waitFor(() => expect(screen.getAllByTestId('analysis-history-row')).toHaveLength(3));
+    rerender(<AnalysisHistoryScreen projectId="p1" files={[{ id: 'd1', name: 'Coffee' }]} ready />);
+    expect(screen.getAllByTestId('analysis-history-row')).toHaveLength(3);
+    expect(screen.getByText('Satisfaction by region')).toBeInTheDocument();
+    expect(document.querySelector('.animate-pulse, [data-slot="skeleton"]')).toBeNull();
+  });
+
+  it('names a crosstab row with its table number and question', async () => {
+    const { listDatasetAnalysisRuns } = jest.requireMock('@/lib/analysis-runs') as {
+      listDatasetAnalysisRuns: jest.Mock;
+    };
+    listDatasetAnalysisRuns.mockResolvedValueOnce([
+      {
+        id: 'r-banner',
+        dataset_id: 'd1',
+        op: 'banner_table',
+        created_at: '2026-12-17T21:40:00Z',
+        title: 'Custom Tables',
+        status: 'complete',
+      },
+    ]);
+    const { flowJson } = jest.requireMock('@/lib/flow-api') as { flowJson: jest.Mock };
+    flowJson.mockImplementation(async (path: string) => {
+      if (String(path).includes('/tables')) {
+        return {
+          specs: [
+            {
+              spec_id: 's1',
+              table_number: 1,
+              label: 'How satisfied are you with the coffee? by Region',
+            },
+          ],
+        };
+      }
+      return {};
+    });
+    render(<AnalysisHistoryScreen projectId="p1" files={[{ id: 'd1', name: 'Coffee' }]} ready />);
+    await waitFor(() =>
+      expect(
+        screen.getByText('T1 · How satisfied are you with the coffee? by Region')
+      ).toBeInTheDocument()
+    );
+    expect(screen.queryByText('Custom Tables')).not.toBeInTheDocument();
+  });
 });

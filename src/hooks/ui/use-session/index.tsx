@@ -83,6 +83,7 @@ class WebSocketService {
   // `op_rejected`, `snapshot_saved`, and any `error` — routed here instead of the
   // session-specific emitters above. See `subscribeToSheet`/`sendSheetOp`/`onSheetMessage`.
   private sheetEmitter = new EventEmitter<Record<string, any>>();
+  private reportEmitter = new EventEmitter<Record<string, any>>();
   private _wsReady: boolean = false;
   /** True after session-flavored `initial_state` — roster/presence come from WS, not REST polls. */
   private _sessionRealtimeBound = false;
@@ -97,6 +98,7 @@ class WebSocketService {
   // Sheet ids subscribed on this single connection — re-sent on reconnect so
   // live-sheet sync survives dropped connections transparently.
   private _subscribedSheetIds = new Set<string>();
+  private _subscribedReports = new Map<string, string>();
   private _reconnectAttempts = 0;
   private _reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private _backgroundSyncStarted = false;
@@ -356,6 +358,9 @@ class WebSocketService {
       if (this._projectId) {
         this.sendProjectJoin();
       }
+      for (const [datasetId, projectId] of this._subscribedReports) {
+        this.sendJson({ type: 'subscribe_report', datasetId, projectId });
+      }
       // Prove the message Lambda can post back (join uses the same path).
       this.sendJson({ type: 'ping' });
       window.setTimeout(() => {
@@ -458,6 +463,13 @@ class WebSocketService {
             this.sheetEmitter.emit(message);
             break;
 
+          case 'report_state':
+          case 'report_text_applied':
+          case 'report_op_applied':
+          case 'report_cursor':
+            this.reportEmitter.emit(message);
+            break;
+
           case 'pong':
             devLog('[wsService] ← pong (message Lambda + post_to_connection OK)');
             break;
@@ -498,8 +510,13 @@ class WebSocketService {
       this.presenceEmitter.emit(new Map());
 
       const shouldRetry =
-        Boolean(this._session || this._subscribedSheetIds.size > 0 || this._pendingSessionId) &&
-        this._reconnectAttempts < WebSocketService.MAX_RECONNECT_ATTEMPTS;
+        Boolean(
+          this._session ||
+          this._subscribedSheetIds.size > 0 ||
+          this._pendingSessionId ||
+          this._projectId ||
+          this._subscribedReports.size > 0
+        ) && this._reconnectAttempts < WebSocketService.MAX_RECONNECT_ATTEMPTS;
 
       if (!shouldRetry) {
         if (this._reconnectAttempts >= WebSocketService.MAX_RECONNECT_ATTEMPTS) {
@@ -557,6 +574,24 @@ class WebSocketService {
 
   sendSheetMessage(message: Record<string, any>) {
     this.sendJson(message);
+  }
+
+  sendReportMessage(message: Record<string, unknown>) {
+    const type = typeof message.type === 'string' ? message.type : '';
+    const datasetId = typeof message.datasetId === 'string' ? message.datasetId : '';
+    const projectId = typeof message.projectId === 'string' ? message.projectId : '';
+    if (type === 'subscribe_report' && datasetId && projectId) {
+      this._subscribedReports.set(datasetId, projectId);
+    }
+    this.sendJson(message);
+  }
+
+  unsubscribeFromReport(datasetId: string) {
+    this._subscribedReports.delete(datasetId);
+  }
+
+  onReportMessage(callback: (message: Record<string, any>) => void) {
+    return this.reportEmitter.subscribe(callback);
   }
 
   onSheetMessage(callback: (message: Record<string, any>) => void) {

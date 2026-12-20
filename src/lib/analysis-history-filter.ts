@@ -80,6 +80,46 @@ export function formatHistoryWhen(iso: string, now = new Date()): string {
   }
 }
 
+export type HistoryTableName = {
+  table_number?: number | null;
+  label?: string | null;
+};
+
+function genericHistoryTitle(title: string, op: string): boolean {
+  const folded = title.trim().toLowerCase();
+  if (!folded) return true;
+  if (folded === 'custom tables' || folded === 'banner table' || folded === 'banner_table')
+    return true;
+  const raw = op.replace(/_/g, ' ').toLowerCase();
+  return folded === raw || folded === op.toLowerCase();
+}
+
+/** History What: the saved table's T number and question, never only Custom Tables. */
+export function historyRunTitle(
+  run: { op: string; title?: string },
+  tables: HistoryTableName[] = []
+): string {
+  const title = String(run.title || '').trim();
+  if (/^T\d+\s·\s/.test(title)) return title;
+  const named = tables
+    .map(table => ({
+      number: Number(table.table_number) || 0,
+      label: String(table.label || '').trim(),
+    }))
+    .filter(table => table.number > 0 && table.label);
+  const exact = named.find(
+    table => table.label === title || title.includes(table.label) || table.label.includes(title)
+  );
+  const banner =
+    run.op === 'banner_table' || run.op === 'batch_banner_tables' || run.op === 'crosstab';
+  const chosen =
+    exact ||
+    (banner && genericHistoryTitle(title, run.op) && named.length === 1 ? named[0] : undefined);
+  if (chosen) return `T${chosen.number} · ${chosen.label}`;
+  if (title && !genericHistoryTitle(title, run.op)) return title;
+  return title || run.op;
+}
+
 export function filterHistoryRuns(runs: HistoryRunRow[], filters: HistoryFilters): HistoryRunRow[] {
   const query = filters.query.trim().toLowerCase();
   const who = filters.who.trim().toLowerCase();
