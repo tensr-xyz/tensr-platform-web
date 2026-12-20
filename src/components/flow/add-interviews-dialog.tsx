@@ -602,6 +602,8 @@ export function AddInterviewsDialog({
                       setSpeakerCheck({
                         id: first.id,
                         filename: first.filename,
+                        display_label: first.display_label,
+                        pseudonym: first.pseudonym,
                         speakers: first.speakers,
                         speakers_found: first.speakers_found,
                         status: first.status,
@@ -682,6 +684,8 @@ export function AddInterviewsDialog({
                             setSpeakerCheck({
                               id: row.id,
                               filename: row.filename,
+                              display_label: row.display_label,
+                              pseudonym: row.pseudonym,
                               speakers: row.speakers,
                               speakers_found: row.speakers_found,
                               status: row.status,
@@ -731,6 +735,8 @@ export function AddInterviewsDialog({
                             setSpeakerCheck({
                               id: row.id,
                               filename: row.filename,
+                              display_label: row.display_label,
+                              pseudonym: row.pseudonym,
                               speakers: row.speakers,
                               speakers_found: row.speakers_found,
                               status: row.status,
