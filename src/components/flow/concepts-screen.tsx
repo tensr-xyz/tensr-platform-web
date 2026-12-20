@@ -84,7 +84,7 @@ export function ConceptsScreen({
 }: {
   projectId: string;
   guideText?: string;
-  interviews?: { id: string; filename?: string }[];
+  interviews?: { id: string; filename?: string; display_label?: string; pseudonym?: string }[];
 }) {
   const [concepts, setConcepts] = useState<QualConcept[]>([]);
   const [cards, setCards] = useState<ConceptCard[]>([]);
@@ -105,7 +105,8 @@ export function ConceptsScreen({
     () =>
       interviews.map(row => ({
         value: row.id,
-        label: (row.filename || row.id).replace(/\.[^.]+$/, ''),
+        label:
+          row.display_label || row.pseudonym || (row.filename || row.id).replace(/\.[^.]+$/, ''),
       })),
     [interviews]
   );

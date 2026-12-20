@@ -42,8 +42,7 @@ export function defaultPrivacyPayload(): InterviewPrivacyPayload {
     redaction_count: 0,
     region_note:
       'Files stay in the EU. Audio is sent to the transcription service only, deleted there after 24 hours.',
-    visibility_note:
-      'Only you and editors see real names. Viewers and shared reports see pseudonyms.',
+    visibility_note: 'The Interviews view, chat, reports, and exports use pseudonyms.',
   };
 }
 
@@ -99,9 +98,11 @@ export function InterviewsPrivacyPanel({
             data-testid="interviews-privacy-pseudonym-list"
           >
             {participants.map(row => (
-              <div key={`${row.pseudonym}-${row.real_name}`} className="interviews-privacy-map-row">
-                <span>{row.real_name}</span>
-                <span>→ {row.display || row.pseudonym}</span>
+              <div
+                key={`${row.pseudonym}-${row.role || ''}`}
+                className="interviews-privacy-map-row"
+              >
+                <span>{row.display || row.pseudonym}</span>
               </div>
             ))}
           </div>

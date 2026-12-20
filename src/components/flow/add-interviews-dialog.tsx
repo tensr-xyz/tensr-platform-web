@@ -29,6 +29,8 @@ import './add-interviews-dialog.css';
 export type InterviewUploadRow = {
   id: string;
   filename: string;
+  display_label?: string;
+  pseudonym?: string;
   speakers_found?: string;
   status?: string;
   status_label?: string;
@@ -335,6 +337,8 @@ export function AddInterviewsDialog({
   ): InterviewUploadRow => ({
     id: String(interview.id || fallbackName),
     filename: String(interview.filename || fallbackName),
+    display_label: interview.display_label,
+    pseudonym: interview.pseudonym,
     speakers_found: interview.speakers_found,
     status: interview.status,
     status_label: interview.status_label,
@@ -645,7 +649,7 @@ export function AddInterviewsDialog({
                 return (
                   <div key={row.id} className="add-interviews-table-row" role="row">
                     <span role="cell">
-                      <strong>{row.filename}</strong>
+                      <strong>{row.display_label || row.pseudonym || row.filename}</strong>
                       <span className="flow-muted">
                         {row.language === 'fr'
                           ? 'French'

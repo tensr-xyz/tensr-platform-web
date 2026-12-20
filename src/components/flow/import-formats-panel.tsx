@@ -5,6 +5,8 @@ import './import-formats-panel.css';
 export type ImportFormatRow = {
   id: string;
   filename?: string;
+  display_label?: string;
+  pseudonym?: string;
   label_style?: string;
   label_style_label?: string;
   read_status?: string;
@@ -36,7 +38,7 @@ export function importFormatTone(row: ImportFormatRow): 'ok' | 'warn' {
 
 /** Paper L2 · How each file was read — label style + reliability per interview. */
 export function ImportFormatsPanel({ rows }: { rows: ImportFormatRow[] }) {
-  const shown = rows.filter(row => row.filename);
+  const shown = rows.filter(row => row.display_label || row.pseudonym || row.filename);
   if (!shown.length) return null;
 
   return (
@@ -51,7 +53,7 @@ export function ImportFormatsPanel({ rows }: { rows: ImportFormatRow[] }) {
           return (
             <div key={row.id} className="import-formats-row" role="row" data-tone={tone}>
               <span className="import-formats-file" role="cell">
-                {row.filename}
+                {row.display_label || row.pseudonym || row.filename}
               </span>
               <span className="import-formats-style" role="cell">
                 {importFormatStyleLabel(row)}
