@@ -115,7 +115,10 @@ describe('tables-async (TEN-274 / TEN-154 C5)', () => {
       result: { ok: true, rows: [{ id: 'row-1', cells: [{ column_percent: 12 }] }] },
     });
     const out = await resolveTablePayload({ status: 'pending', run_id: 'run-9' });
-    expect(wait).toHaveBeenCalledWith('run-9', expect.any(Object));
+    expect(wait).toHaveBeenCalledWith(
+      'run-9',
+      expect.objectContaining({ intervalMs: 400, maxIntervalMs: 1000 })
+    );
     expect(out.rows).toHaveLength(1);
   });
 
