@@ -1824,6 +1824,33 @@ export function ClusterForm({ form, setForm, schema, errors }: FormSliceProps) {
   );
 }
 
+export function SegmentTypingForm({ form, setForm, schema, allNames, errors }: FormSliceProps) {
+  return (
+    <section className="space-y-3">
+      <ColumnSelect
+        label="Segment column"
+        value={form.groupCol}
+        onChange={groupCol => setForm(f => ({ ...f, groupCol }))}
+        schema={schema}
+        names={allNames}
+        expectedType="categorical"
+        errors={errors[WIZARD_FIELD.groupCol]}
+      />
+      <FormSectionLabel>Candidate questions</FormSectionLabel>
+      <MultiColumnPicker
+        selected={form.independentCols}
+        onChange={independentCols => setForm(f => ({ ...f, independentCols }))}
+        schema={schema}
+        filterSlot="numeric"
+        showTypeShortcuts
+        minSelected={1}
+        errors={errors[WIZARD_FIELD.independentCols]}
+      />
+      <SaveMembershipField form={form} setForm={setForm} idPrefix="segment-typing" />
+    </section>
+  );
+}
+
 export function DiscriminantForm({ form, setForm, schema, allNames, errors }: FormSliceProps) {
   return (
     <section className="space-y-3">
@@ -2883,7 +2910,7 @@ export function renderAnalysisForm(analysis: AnalysisKey, props: FormSliceProps)
     case 'quad_map':
       return <MlRegressionForm {...props} />;
     case 'segment_typing':
-      return <DiscriminantForm {...props} />;
+      return <SegmentTypingForm {...props} />;
     case 'discriminant_analysis':
       return <DiscriminantForm {...props} />;
     case 'manova':
