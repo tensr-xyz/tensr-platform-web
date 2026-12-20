@@ -92,6 +92,7 @@ export function turnEndedWithoutAnswer(turn: {
   ) {
     return false;
   }
+  if (isToolsRanDenial(turn.answer_markdown || '')) return true;
   const shown = readableTurnAnswer(
     turn.status,
     turn.answer_markdown || '',

@@ -205,6 +205,7 @@ export function isToolsRanDenial(text: string): boolean {
     .toLowerCase();
   if (!low) return false;
   if (low.includes('usable answer') && low.includes('steps that ran')) return true;
+  if (low.includes('nothing finished i can show')) return true;
   return /that did not produce a usable answer/i.test(low);
 }
 
@@ -518,7 +519,8 @@ export function readableTurnAnswer(
     // no table landed — that is not a lead. Keep the full denial instead.
     if (
       isToolsRanDenial(kept) &&
-      (isToolsRanDenial(salvaged) || /usable answer|steps that ran/i.test(salvaged))
+      (isToolsRanDenial(salvaged) ||
+        /usable answer|steps that ran|nothing finished i can show/i.test(salvaged))
     ) {
       return kept;
     }

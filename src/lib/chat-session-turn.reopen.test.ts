@@ -65,6 +65,11 @@ describe('TEN-277: a turn that ended with nothing to follow up offers no next st
       answer_markdown:
         'This took much longer than it should and did not produce a table. Narrow the questions.',
     },
+    {
+      status: 'ok',
+      answer_markdown:
+        'I ran the steps for that ask but nothing finished I can show. Related questions I found: CBC task 2 option 3: pack size. Name the columns to use, or say what to try next.',
+    },
   ])('$status with "$answer_markdown" and no table', turn => {
     expect(turnEndedWithoutAnswer(turn)).toBe(true);
   });

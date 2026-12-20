@@ -93,6 +93,35 @@ describe('conjointPanelFromTables', () => {
     }
   });
 
+  it('uses the level-utility labels when importance rows still name the codes', () => {
+    const panel = conjointPanelFromTables(
+      tables({
+        importance: [
+          ['brand', '20.034'],
+          ['price', '43.464'],
+          ['pack', '36.502'],
+        ],
+        levels: [
+          ['Brand', 'Field Fresh', '0.000'],
+          ['Brand', 'Oat Co', '0.259'],
+          ['Price', '£1.99', '0.000'],
+          ['Price', '£3.49', '-0.724'],
+          ['Pack', '1 litre', '0.000'],
+          ['Pack', '500 ml', '-1.792'],
+        ],
+      })
+    );
+    expect(panel?.importance.map(row => row.label)).toEqual(['Brand', 'Price', 'Pack']);
+    expect(panel?.levels.map(row => row.attribute)).toEqual([
+      'Brand',
+      'Brand',
+      'Price',
+      'Price',
+      'Pack',
+      'Pack',
+    ]);
+  });
+
   it('is absent without both conjoint tables', () => {
     expect(conjointPanelFromTables([])).toBeNull();
     expect(

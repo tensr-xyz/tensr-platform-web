@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import type { RunTable } from '@/components/flow/run-document';
+import { withConjointAttributeLabels } from '@/lib/conjoint-labels';
 import { ChoiceSelect } from '@/components/ui/select';
 import './conjoint-panel.css';
 
@@ -58,8 +59,9 @@ function formatShare(share: number, raw: string): string {
  * output page, Add to Report and Excel share figures.
  */
 export function conjointPanelFromTables(tables: RunTable[]): ConjointPanelData | null {
-  const importanceTable = find(tables, 'Attribute importance');
-  const levelTable = find(tables, 'Level utilities');
+  const labelled = withConjointAttributeLabels('conjoint_mnl', tables);
+  const importanceTable = find(labelled, 'Attribute importance');
+  const levelTable = find(labelled, 'Level utilities');
   if (!importanceTable || !levelTable) return null;
 
   const attrCol = importanceTable.columns.findIndex(item => item.trim().toLowerCase() === 'attribute');

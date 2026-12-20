@@ -14,6 +14,7 @@ import {
   type WriteUpFigures,
 } from '@/lib/output-styles';
 import { cardReportBlocksFromTables, type CardReportCurveChart } from '@/lib/card-report-blocks';
+import { withConjointAttributeLabels } from '@/lib/conjoint-labels';
 
 export type RunTable = {
   title: string;
@@ -168,11 +169,11 @@ export function runDocument(run: Record<string, unknown>): RunDocument {
     string,
     unknown
   >;
-  const tables = [
+  const tables = withConjointAttributeLabels(text(run.op), [
     ...((Array.isArray(report.tables) ? report.tables : [])
       .map(tableFromReport)
       .filter(Boolean) as RunTable[]),
-  ];
+  ]);
   const groups = groupTable(engine);
   const anova = anovaTable(engine);
   if (groups && !tables.some(table => table.title === groups.title)) tables.unshift(groups);
