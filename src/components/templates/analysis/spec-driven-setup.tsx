@@ -44,6 +44,36 @@ function asText(value: unknown): string {
   return String(value);
 }
 
+const RESIDUAL_PLOT_LABELS: Record<string, string> = {
+  none: 'None',
+  residuals_fitted: 'Residuals vs fitted',
+  qq: 'Q-Q plot',
+  both: 'Both',
+  all: 'All eight diagnostic plots',
+};
+
+const ENUM_LABELS: Record<string, string> = {
+  enter: 'Enter',
+  forward: 'Forward',
+  backward: 'Backward',
+  stepwise: 'Stepwise',
+  listwise: 'Exclude listwise',
+  pairwise: 'Exclude pairwise',
+  multiple_imputation: 'Multiple imputation',
+  dummy_adjustment: 'Dummy-variable adjustment',
+};
+
+/** Plain words for a spec enum. The stored value stays the route id. */
+export function specEnumLabel(paramName: string, value: string): string {
+  if (paramName === 'residual_plots' && RESIDUAL_PLOT_LABELS[value]) {
+    return RESIDUAL_PLOT_LABELS[value];
+  }
+  if (ENUM_LABELS[value]) return ENUM_LABELS[value];
+  if (!value.includes('_')) return value;
+  const words = value.replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 function asColumns(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.filter((item): item is string => typeof item === 'string');
@@ -199,7 +229,7 @@ function ParamField({
           <SelectContent className="z-[250]">
             {(param.enum ?? []).map(option => (
               <SelectItem key={option} value={option}>
-                {option}
+                {specEnumLabel(param.name, option)}
               </SelectItem>
             ))}
           </SelectContent>
