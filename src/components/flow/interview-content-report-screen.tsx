@@ -7,6 +7,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { flowJson } from '@/lib/flow-api';
 import { downloadStartedJob } from '@/lib/dataset-job';
 import { CheckedQuotes } from '@/components/flow/checked-quotes';
+import { guideMarkdownFromSections } from '@/components/flow/interview-summary-panel';
 import './interview-content-report-screen.css';
 import { Loader } from '@/components/molecules/loading';
 
@@ -147,6 +148,31 @@ export function InterviewContentReportScreen({
   useEffect(() => {
     setGuideDraft(guideText);
   }, [guideText]);
+
+  useEffect(() => {
+    if (guideText.trim()) return;
+    let cancelled = false;
+    void flowJson<{
+      guide?: {
+        sections?: {
+          index?: number;
+          title?: string;
+          blurb?: string;
+          questions?: string[];
+          objectives?: string[];
+        }[];
+      } | null;
+    }>(`/api/projects/${projectId}/discussion-guide`)
+      .then(page => {
+        if (cancelled) return;
+        const markdown = guideMarkdownFromSections(page?.guide?.sections);
+        if (markdown.trim()) setGuideDraft(markdown);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, guideText]);
 
   const loadList = async () => {
     const page = await flowJson<{ reports?: ReportListItem[] }>(

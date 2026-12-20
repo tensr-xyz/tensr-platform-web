@@ -1093,4 +1093,51 @@ describe('interview grids C14 base', () => {
       'Omar',
     ]);
   });
+
+  it('New grid posts the project discussion guide when the screen has no guide text', async () => {
+    const posts: Array<Record<string, unknown>> = [];
+    flowJsonMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const method = (init?.method || 'GET').toUpperCase();
+      if (url.endsWith('/interview-grids') && method === 'GET') {
+        return { grids: [] };
+      }
+      if (url.endsWith('/interviews') && method === 'GET') {
+        return { interviews: [] };
+      }
+      if (url.endsWith('/discussion-guide') && method === 'GET') {
+        return {
+          guide: {
+            sections: [
+              {
+                index: 2,
+                title: 'Choice drivers',
+                questions: ['What would make you change provider?'],
+              },
+            ],
+          },
+        };
+      }
+      if (url.endsWith('/interview-grids') && method === 'POST') {
+        posts.push(JSON.parse(String(init?.body || '{}')) as Record<string, unknown>);
+        return {
+          grid: { id: 'g-guide', title: 'Untitled grid' },
+          view: { id: 'g-guide', title: 'Untitled grid', columns: [], rows: [] },
+        };
+      }
+      if (url.includes('/interview-grids/g-guide')) {
+        return { view: { id: 'g-guide', title: 'Untitled grid', columns: [], rows: [] } };
+      }
+      if (url.endsWith('/chat')) {
+        return { history: [], pending_action: null };
+      }
+      return {};
+    });
+
+    render(<InterviewGridsScreen projectId="proj-guide-grid" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New grid' }));
+    await waitFor(() => {
+      expect(posts).toHaveLength(1);
+    });
+    expect(String(posts[0].guide_text || '')).toContain('What would make you change provider?');
+  });
 });

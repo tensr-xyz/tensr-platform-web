@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { flowJson } from '@/lib/flow-api';
+import { guideMarkdownFromSections } from '@/components/flow/interview-summary-panel';
 import './interview-grids-screen.css';
 import './interview-grids-extras.css';
 import './interview-grids-c14.css';
@@ -528,13 +529,28 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
           participant_id: person.id,
         });
       }
+      let guideForGrid = guideText;
+      if (!guideForGrid.trim()) {
+        const discussion = await flowJson<{
+          guide?: {
+            sections?: {
+              index?: number;
+              title?: string;
+              blurb?: string;
+              questions?: string[];
+              objectives?: string[];
+            }[];
+          } | null;
+        }>(`/api/projects/${projectId}/discussion-guide`).catch(() => null);
+        guideForGrid = guideMarkdownFromSections(discussion?.guide?.sections);
+      }
       const page = await flowJson<{ grid?: GridListItem; view?: GridView }>(
         `/api/projects/${projectId}/interview-grids`,
         {
           method: 'POST',
           body: JSON.stringify({
             title: 'Untitled grid',
-            guide_text: guideText,
+            guide_text: guideForGrid,
             rows,
             columns: [],
             participants,
