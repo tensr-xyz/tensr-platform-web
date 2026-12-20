@@ -19,6 +19,7 @@ export type PublicSharePageObject = {
   binding?: Record<string, unknown> | null;
   runs?: PublicShareTextRun[];
   run_id?: string | null;
+  table_spec_id?: string | null;
   frame?: { x?: number; y?: number; w?: number; h?: number };
 };
 
