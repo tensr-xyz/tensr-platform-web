@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { flowJson } from '@/lib/flow-api';
 import {
   markMentionsSeen,
@@ -11,6 +11,7 @@ import {
 
 /** Tell the signed-in member when a cell comment @-names them, on any project page. */
 export function MentionNoticeHost() {
+  const [notice, setNotice] = useState('');
   useEffect(() => {
     let live = true;
     const load = () => {
@@ -26,6 +27,7 @@ export function MentionNoticeHost() {
             )
           );
           if (first) {
+            setNotice(`${first.author_name || 'Someone'} mentioned you`);
             notifyMentionReceived({
               authorName: first.author_name || 'Someone',
               text: first.text,
@@ -42,5 +44,10 @@ export function MentionNoticeHost() {
       window.clearInterval(timer);
     };
   }, []);
-  return null;
+  if (!notice) return null;
+  return (
+    <p className="output-mentions-banner" role="status" data-testid="mention-notice">
+      {notice}
+    </p>
+  );
 }

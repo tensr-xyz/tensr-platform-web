@@ -1820,6 +1820,7 @@ function InlineTextEditor({
   onRange,
   onDraft,
   onIndentDelta,
+  remoteText,
 }: {
   obj: ReportObject;
   frame: ReportFrame;
@@ -1833,6 +1834,8 @@ function InlineTextEditor({
   onDraft?: (text: string) => void;
   /** Tab / Shift+Tab change the level of the selected line(s) (TEN-143 C10). */
   onIndentDelta?: (delta: number) => void;
+  /** Merged words from the other editor, shown while this box stays open. */
+  remoteText?: string | null;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const finished = useRef(false);
@@ -1849,6 +1852,10 @@ function InlineTextEditor({
     // Only on open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => {
+    if (remoteText == null) return;
+    setValue(current => (current === remoteText ? current : remoteText));
+  }, [remoteText]);
   const finish = (text: string) => {
     if (finished.current) return;
     finished.current = true;
@@ -2317,6 +2324,7 @@ export function ReportEditor({
       String(info.book.run_id || info.book.analysis_run_id || datasetId || '').trim()
     );
   };
+  const [remoteEditText, setRemoteEditText] = useState<string | null>(null);
   const collab = useReportCollab({
     datasetId,
     projectId,
@@ -2326,6 +2334,12 @@ export function ReportEditor({
       documentRef.current = ensured;
       collabBase.current = ensured;
       setDocument(ensured);
+    },
+    onRemoteText: (objectId, text) => {
+      setEditing(current => {
+        if (current?.id === objectId) setRemoteEditText(text);
+        return current;
+      });
     },
   });
   const [pageId, setPageId] = useState('');
@@ -3073,6 +3087,7 @@ export function ReportEditor({
     const current = editing;
     setEditing(null);
     setEditingDraft(null);
+    setRemoteEditText(null);
     if (skipEditFinishRef.current) {
       skipEditFinishRef.current = false;
       return;
@@ -5386,6 +5401,7 @@ export function ReportEditor({
                     onCancel={() => {
                       setEditing(null);
                       setEditingDraft(null);
+                      setRemoteEditText(null);
                       liveCaretRef.current = null;
                     }}
                     onRange={(start, end) => {
@@ -5396,9 +5412,11 @@ export function ReportEditor({
                         end,
                       };
                     }}
+                    remoteText={remoteEditText}
                     onDraft={text => {
                       collab.sendText(editingObject.id, objectPlainText(editingObject), text);
                       setEditingDraft(text);
+                      setRemoteEditText(null);
                       liveCaretRef.current = {
                         text,
                         start: liveCaretRef.current?.start ?? text.length,

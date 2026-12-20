@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { MentionNoticeHost } from './mention-notice';
 
 const notify = jest.fn();
@@ -28,6 +28,11 @@ jest.mock('@/lib/comment-mentions', () => {
 });
 
 describe('MentionNoticeHost', () => {
+  beforeEach(() => {
+    window.sessionStorage.clear();
+    notify.mockClear();
+  });
+
   it('notifies the mentioned member', async () => {
     render(<MentionNoticeHost />);
     await waitFor(() => expect(notify).toHaveBeenCalled());
@@ -35,5 +40,10 @@ describe('MentionNoticeHost', () => {
       authorName: 'Ada',
       text: '@Bea check this base',
     });
+  });
+
+  it('shows the mention on screen while the tab is open', async () => {
+    render(<MentionNoticeHost />);
+    expect(await screen.findByRole('status')).toHaveTextContent('Ada mentioned you');
   });
 });

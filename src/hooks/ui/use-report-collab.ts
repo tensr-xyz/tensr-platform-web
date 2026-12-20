@@ -24,11 +24,13 @@ export function useReportCollab({
   projectId,
   enabled,
   onDocument,
+  onRemoteText,
 }: {
   datasetId: string | null;
   projectId: string | null;
   enabled: boolean;
   onDocument: (document: ReportDocument) => void;
+  onRemoteText?: (objectId: string, text: string) => void;
 }) {
   const [connected, setConnected] = useState(false);
   const [cursors, setCursors] = useState<ReportCursor[]>([]);
@@ -36,6 +38,8 @@ export function useReportCollab({
   const texts = useRef<Record<string, string>>({});
   const onDocumentRef = useRef(onDocument);
   onDocumentRef.current = onDocument;
+  const onRemoteTextRef = useRef(onRemoteText);
+  onRemoteTextRef.current = onRemoteText;
 
   useEffect(() => {
     if (!enabled || !datasetId || !projectId) {
@@ -66,6 +70,13 @@ export function useReportCollab({
         if (objectId && update) texts.current[objectId] = update;
         const share = shares.current.get(objectId);
         if (share && update) applyRemoteText(share, update);
+        const shown =
+          typeof message.text === 'string' && message.text
+            ? message.text
+            : share
+              ? share.text.toString()
+              : '';
+        if (objectId && shown) onRemoteTextRef.current?.(objectId, shown);
         if (message.document) onDocumentRef.current(message.document as ReportDocument);
         return;
       }
