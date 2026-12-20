@@ -4093,6 +4093,144 @@ describe('TEN-149 From lists tables on other pages', () => {
     expect(created).toBeTruthy();
     expect(created!.frame.y).toBeGreaterThan(title!.frame.y + 0.1);
   });
+
+  it('Add text box on Coffee QA r21 slide 2 stays off the headline and does not raise Objects overlap', async () => {
+    const headline = 'Satisfaction holds, but younger drinkers are less loyal than last wave';
+    const coffeeDoc = {
+      ok: true,
+      has_document: true,
+      document: {
+        pages: [
+          {
+            id: 'page-cover',
+            title: 'Coffee QA r21',
+            layout_id: 'title_page',
+            objects: [
+              {
+                id: 'cover-title',
+                kind: 'text',
+                slot_id: 'title',
+                frame: { x: 0.06, y: 0.3, w: 0.88, h: 0.2 },
+                text: 'Coffee QA r21',
+                text_style: { font_size_pt: 36, bold: true },
+                z_index: 1,
+              },
+            ],
+          },
+          {
+            id: 'page-finding',
+            title: headline,
+            layout_id: 'title_and_content',
+            objects: [
+              {
+                id: 'finding-headline',
+                kind: 'text',
+                slot_id: 'title',
+                frame: { x: 0.06, y: 0.06, w: 0.88, h: 0.12 },
+                text: headline,
+                text_style: { font_size_pt: 28, bold: true },
+                z_index: 1,
+              },
+              {
+                id: 'finding-table',
+                kind: 'table',
+                slot_id: 'content',
+                table_spec_id: 'spec-live',
+                frame: { x: 0.06, y: 0.22, w: 0.88, h: 0.58 },
+                table_style: { preset: 'default' },
+                table_rules: [],
+                table_edits: {},
+                z_index: 2,
+              },
+              {
+                id: 'finding-base',
+                kind: 'text',
+                frame: { x: 0.06, y: 0.88, w: 0.88, h: 0.08 },
+                text: 'Base: all respondents (n=1,204)',
+                text_style: { font_size_pt: 12 },
+                z_index: 3,
+              },
+            ],
+          },
+        ],
+        default_labels: { net: 'NET', total: 'Total' },
+      },
+    };
+    const saved: Array<{
+      pages: Array<{
+        objects: Array<{
+          id: string;
+          text?: string;
+          frame: { x: number; y: number; w: number; h: number };
+        }>;
+      }>;
+    }> = [];
+    mockedFlowJson.mockImplementation(
+      async (path: string, init?: { method?: string; body?: string }) => {
+        if (String(path).includes('/report/document') && (!init?.method || init.method === 'GET')) {
+          return coffeeDoc;
+        }
+        if (init?.method === 'PUT') {
+          const document = JSON.parse(String(init.body || '{}')).document;
+          saved.push(document);
+          return { ok: true, document, n_pages: document.pages.length };
+        }
+        return defaultFlowJson(path, init);
+      }
+    );
+
+    renderEditor(<ReportEditor datasetId="ds-coffee-r21" pins={[]} />);
+    await screen.findByRole('toolbar', { name: 'Report formatting' });
+    fireEvent.click(await screen.findByRole('button', { name: `Page 2: ${headline}` }));
+    const slide = (await screen.findByLabelText(headline)) as HTMLElement;
+    await within(slide).findByText(headline);
+    await waitFor(() => expect(slide.querySelector('[data-kind="table"]')).toBeTruthy());
+    // Rest-of-deck fit runs after first paint and snaps the base under the table.
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add text box' }));
+    await within(slide).findByText('New text');
+
+    const frameOf = (node: Element) => {
+      const el = node as HTMLElement;
+      return {
+        x: parseFloat(el.style.left) / 100,
+        y: parseFloat(el.style.top) / 100,
+        w: parseFloat(el.style.width) / 100,
+        h: parseFloat(el.style.height) / 100,
+      };
+    };
+    const overlaps = (
+      a: { x: number; y: number; w: number; h: number },
+      b: { x: number; y: number; w: number; h: number }
+    ) =>
+      a.x < b.x + b.w - 0.01 &&
+      a.x + a.w > b.x + 0.01 &&
+      a.y < b.y + b.h - 0.01 &&
+      a.y + a.h > b.y + 0.01;
+
+    const headlineNode = within(slide)
+      .getByText(headline)
+      .closest('.report-editor-object') as HTMLElement;
+    const createdNode = within(slide)
+      .getByText('New text')
+      .closest('.report-editor-object') as HTMLElement;
+    expect(headlineNode).toBeTruthy();
+    expect(createdNode).toBeTruthy();
+    expect(overlaps(frameOf(createdNode), frameOf(headlineNode))).toBe(false);
+    expect(screen.queryByTestId('report-overlap-banner')).toBeNull();
+    expect(screen.queryByText('Objects overlap.')).toBeNull();
+
+    await waitFor(() => expect(saved.length).toBeGreaterThan(0));
+    const page = saved[saved.length - 1]!.pages[1]!;
+    const title = page.objects.find(obj => obj.id === 'finding-headline');
+    const created = page.objects.find(obj => obj.text === 'New text');
+    expect(title).toBeTruthy();
+    expect(created).toBeTruthy();
+    expect(overlaps(created!.frame, title!.frame)).toBe(false);
+  });
 });
 
 describe('Cmd/Ctrl-click follows in-report page links (TEN-143 C7)', () => {
