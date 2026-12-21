@@ -293,6 +293,7 @@ export type AnalysisRunSummary = {
   created_at: string;
   title: string;
   status?: string;
+  who?: string;
 };
 
 const RUNS_TTL_MS = 30_000;
@@ -554,6 +555,7 @@ export function normalizeAnalysisRunSummary(row: unknown): AnalysisRunSummary | 
     created_at: String(r.created_at ?? ''),
     title: catalogRunTitle(op, storedTitle),
     status: r.status == null || r.status === '' ? undefined : String(r.status),
+    who: String(r.who ?? '').trim() || undefined,
   };
 }
 

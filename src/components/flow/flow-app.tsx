@@ -234,6 +234,7 @@ import {
 } from '@/lib/recipe-instructions';
 import { resolveComposerRecipePick } from '@/lib/composer-recipe-pick';
 import { ProjectPresenceAvatars, useProjectPresence } from '@/components/flow/project-presence';
+import { MentionNoticeHost } from '@/components/flow/mention-notice';
 import {
   documentStyled,
   enrichPinFromRunDocument,
@@ -1067,6 +1068,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
                   <span className="flow-k">⌘K</span>
                 </Button>
                 <div className="proj-actions">
+                  <MentionNoticeHost />
                   <ProjectPresenceAvatars view={presenceView} />
                   {myRole === 'asker' ? <span className="output-badge">Can ask</span> : null}
                   {findReplaceAllowed && myRole !== 'asker' ? (
@@ -7818,6 +7820,7 @@ function ReportScreen({
         <ReportFilterBanner datasetId={exportFileId || null} />
         <ReportEditor
           datasetId={exportFileId || null}
+          projectId={projectId}
           pins={reportPins}
           labelsRevision={labelsRevision}
           focusRunId={openRunId}
