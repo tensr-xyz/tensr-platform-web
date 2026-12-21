@@ -1,6 +1,6 @@
-import { flowFetch, flowJson } from '@/lib/flow-api';
+import { flowJson } from '@/lib/flow-api';
 import { createOfficeDeck } from '@/lib/office-deck-job';
-import { downloadExport } from '@/components/flow/survey-screens';
+import { downloadJobFile, pollDatasetJob, type DatasetJob } from '@/lib/dataset-job';
 
 /** What the API says it will do to each slide of a deck the person already has. */
 export type DeckUpdateSlide = {
@@ -165,7 +165,11 @@ export async function buildFreshDeckBase64(
   onProgress?: (message: string) => void
 ): Promise<{ base64: string; deckSpecId: string }> {
   const created = await createOfficeDeck(datasetId, stem, body, { onProgress });
-  const response = await flowFetch(`/exports/${created.exportId}`);
+  const downloadUrl = String(
+    (created.result as { download_url?: string }).download_url || ''
+  ).trim();
+  if (!downloadUrl) throw new Error('Could not read the rebuilt PowerPoint. Try again.');
+  const response = await fetch(downloadUrl);
   if (!response.ok) throw new Error('Could not read the rebuilt PowerPoint. Try again.');
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (!bytes.length) throw new Error('The rebuilt PowerPoint came back empty. Try again.');
@@ -207,19 +211,18 @@ export async function applyDeckUpdate(
   args: UpdateArgs & { saveBackup: boolean }
 ): Promise<{ filename: string; backupFilename: string | null }> {
   const existing = await fileToBase64Payload(args.file);
-  const body = await flowJson<{ export_id?: string; filename?: string }>(
+  const created = await flowJson<DatasetJob & { filename?: string }>(
     `/datasets/${args.datasetId}/export/deck/update`,
     { method: 'POST', body: updateBody(args, existing, false) }
   );
-  const exportId = String(body.export_id || '').trim();
-  if (!exportId) throw new Error('The updated PowerPoint did not come back. Try again.');
-  const filename = String(body.filename || args.file.name);
+  const job = await pollDatasetJob(args.datasetId, created);
+  const filename = String(job.filename || created.filename || args.file.name);
   let backup: string | null = null;
   if (args.saveBackup) {
     backup = backupDeckName(args.file.name);
     saveFile(args.file, backup);
   }
-  await downloadExport(`/exports/${exportId}`, filename);
+  await downloadJobFile(job, filename);
   return { filename, backupFilename: backup };
 }
 

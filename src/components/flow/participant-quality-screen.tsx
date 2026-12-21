@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { flowFetch, flowJson } from '@/lib/flow-api';
+import { flowJson } from '@/lib/flow-api';
 import './participant-quality-screen.css';
 
 export type QualityDecision = 'keep' | 'review' | 'remove';
@@ -196,16 +196,12 @@ export function ParticipantQualityScreen({
 
   const exportList = async () => {
     try {
-      const response = await flowFetch(
-        `/api/projects/${projectId}/participant-quality/removal-list.csv`
+      const { downloadStartedJob } = await import('@/lib/dataset-job');
+      await downloadStartedJob(
+        `/api/projects/${projectId}/participant-quality/removal-list.csv`,
+        'removal-list.csv',
+        { method: 'POST', body: JSON.stringify({}) }
       );
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = 'removal-list.csv';
-      link.click();
-      URL.revokeObjectURL(url);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Export failed.');
     }

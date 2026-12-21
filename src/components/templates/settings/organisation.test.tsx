@@ -13,7 +13,7 @@ const mockOrg = {
   slug: 'prolific',
   settings: {},
   role: 'MEMBER' as 'ADMIN' | 'MEMBER',
-  agentVersion: undefined as 'v1' | 'v2' | undefined,
+  agentVersion: undefined as 'v2' | undefined,
 };
 const mockWorkspace = {
   org: mockOrg as typeof mockOrg | null,
@@ -26,7 +26,7 @@ const mockUserState = {
     createdAt: '',
     updatedAt: '',
     status: 'ACTIVE',
-    agentVersion: 'v1' as 'v1' | 'v2',
+    agentVersion: 'v2' as 'v2',
   },
   setUser: mockSetUser,
 };
@@ -55,13 +55,6 @@ jest.mock('@/lib/business-api', () => ({
   NeedsEmailError: class NeedsEmailError extends Error {},
 }));
 
-function chooseAgentVersion(next: 'v1' | 'v2') {
-  const trigger = screen.getByLabelText('Agent version');
-  fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' });
-  fireEvent.click(trigger);
-  fireEvent.click(screen.getByRole('option', { name: next }));
-}
-
 describe('OrganizationSettings', () => {
   beforeAll(() => {
     Element.prototype.hasPointerCapture = () => false;
@@ -77,7 +70,7 @@ describe('OrganizationSettings', () => {
     mockOrg.name = 'Prolific';
     mockWorkspace.org = mockOrg;
     mockWorkspace.personal = false;
-    mockUserState.user.agentVersion = 'v1';
+    mockUserState.user.agentVersion = 'v2';
   });
 
   it('does not offer a URL slug field the API cannot save', () => {
@@ -118,38 +111,9 @@ describe('OrganizationSettings', () => {
     expect(push).toHaveBeenCalledWith('/dashboard');
   });
 
-  it('hides the agent version from members', () => {
+  it('does not offer an agent version setting', () => {
+    mockOrg.role = 'ADMIN';
     render(<OrganizationSettings />);
     expect(screen.queryByLabelText('Agent version')).not.toBeInTheDocument();
-  });
-
-  it('lets an admin set the agent version through the organisation update', async () => {
-    mockOrg.role = 'ADMIN';
-    updateOrganization.mockResolvedValue({
-      ...mockOrg,
-      agentVersion: 'v1',
-    });
-    render(<OrganizationSettings />);
-
-    expect(screen.getByLabelText('Agent version')).toHaveTextContent('v2');
-    chooseAgentVersion('v1');
-
-    await waitFor(() =>
-      expect(updateOrganization).toHaveBeenCalledWith('org-1', { agent_version: 'v1' })
-    );
-  });
-
-  it('lets a personal workspace save the agent version on the user', async () => {
-    mockWorkspace.org = null;
-    mockWorkspace.personal = true;
-    const saved = { ...mockUserState.user, agentVersion: 'v2' as const };
-    mockUpdateProfile.mockResolvedValue(saved);
-    render(<OrganizationSettings />);
-
-    expect(screen.getByLabelText('Agent version')).toHaveTextContent('v1');
-    chooseAgentVersion('v2');
-
-    await waitFor(() => expect(mockUpdateProfile).toHaveBeenCalledWith({ agentVersion: 'v2' }));
-    expect(mockSetUser).toHaveBeenCalledWith(saved);
   });
 });

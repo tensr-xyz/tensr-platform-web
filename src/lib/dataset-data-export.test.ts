@@ -4,9 +4,9 @@ import {
   exportStemFromVersion,
   scriptFilesFrom,
 } from '@/lib/dataset-data-export';
-import { downloadExport } from '@/components/flow/survey-screens';
+import { runDatasetJobDownload } from '@/lib/dataset-job';
 
-jest.mock('@/components/flow/survey-screens', () => ({ downloadExport: jest.fn() }));
+jest.mock('@/lib/dataset-job', () => ({ runDatasetJobDownload: jest.fn() }));
 
 describe('dataset data export helpers', () => {
   it('builds a download stem from the file name', () => {
@@ -43,34 +43,30 @@ describe('dataset data export helpers', () => {
 });
 
 describe('exportDatasetFormat', () => {
-  beforeEach(() => jest.mocked(downloadExport).mockReset());
+  beforeEach(() => jest.mocked(runDatasetJobDownload).mockReset());
 
   it.each([
-    ['xlsx', undefined, '/datasets/d1/export?format=xlsx', 'wave.xlsx'],
-    ['dta', undefined, '/datasets/d1/export?format=dta', 'wave.dta'],
-    [
-      'csv',
-      { headers: 'names' as const },
-      '/datasets/d1/export?format=csv&headers=names',
-      'wave.csv',
-    ],
-    ['csv', undefined, '/datasets/d1/export?format=csv&headers=labels', 'wave.csv'],
+    ['xlsx', undefined, 'wave.xlsx', { format: 'xlsx' }],
+    ['dta', undefined, 'wave.dta', { format: 'dta' }],
+    ['csv', { headers: 'names' as const }, 'wave.csv', { format: 'csv', headers: 'names' }],
+    ['csv', undefined, 'wave.csv', { format: 'csv', headers: 'labels' }],
     [
       'xlsx',
       { values: 'labels' as const },
-      '/datasets/d1/export?format=xlsx&values=labels',
       'wave-labels.xlsx',
+      { format: 'xlsx', values: 'labels' },
     ],
-    ['xlsx', { values: 'codes' as const }, '/datasets/d1/export?format=xlsx', 'wave.xlsx'],
-    [
-      'csv',
-      { values: 'labels' as const },
-      '/datasets/d1/export?format=csv&headers=labels',
-      'wave.csv',
-    ],
-  ])('asks for %s with the right query', async (format, opts, path, filename) => {
+    ['xlsx', { values: 'codes' as const }, 'wave.xlsx', { format: 'xlsx' }],
+    ['csv', { values: 'labels' as const }, 'wave.csv', { format: 'csv', headers: 'labels' }],
+  ])('starts one export job for %s', async (format, opts, filename, body) => {
     await exportDatasetFormat('d1', 'wave', format as 'xlsx' | 'dta' | 'csv', opts);
-    expect(downloadExport).toHaveBeenCalledWith(path, filename);
+    expect(runDatasetJobDownload).toHaveBeenCalledWith(
+      'd1',
+      '/datasets/d1/export',
+      body,
+      filename,
+      { onProgress: undefined }
+    );
   });
 
   it('refuses to export before a file is open', async () => {

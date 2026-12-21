@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { useScoringMetadataColumns } from '@/hooks/use-scoring-metadata-columns';
 import { useWorkspaceDataset } from '@/hooks/use-workspace-dataset';
 import { adoptDerivedDataset } from '@/lib/adopt-derived-dataset';
-import { themeColumns } from '@/lib/flow-columns';
+import { themeColumns, wavePickerColumns } from '@/lib/flow-columns';
 import { openTextOptionsForScoring, scoringEmptyColumnLabel } from '@/lib/score-answers-open-ends';
 import type { TextExtrasKind } from '@/lib/text-extras';
 
@@ -23,7 +23,12 @@ export function TextExtrasMenuDialog({
     useScoringMetadataColumns(datasetId);
   const [open, setOpen] = useState(false);
   const columns = useMemo(
-    () => options.map(column => ({ value: column.name, label: column.label || column.name })),
+    () =>
+      options.map(column => ({
+        value: column.name,
+        label: column.label || column.name,
+        treat_as_wave: false as boolean | null,
+      })),
     [options]
   );
   const textColumns = useMemo(
@@ -44,11 +49,18 @@ export function TextExtrasMenuDialog({
     );
   }, [metadataColumns]);
   const waves = useMemo(() => {
-    const waved = columns.filter(column =>
-      /wave|period|source/.test(`${column.value} ${column.label}`.toLowerCase())
-    );
-    return waved.length ? waved : columns;
-  }, [columns]);
+    const source = metadataColumns?.length
+      ? metadataColumns.map(column => ({
+          value: column.name,
+          label: column.label || column.name,
+          treat_as_wave: column.treat_as_wave,
+        }))
+      : columns;
+    return wavePickerColumns(source).map(column => ({
+      value: column.value,
+      label: column.label,
+    }));
+  }, [columns, metadataColumns]);
   const emptyLabel = scoringEmptyColumnLabel({
     datasetId,
     loading: loadingMetadata || (Boolean(datasetId) && metadataColumns === null),

@@ -5,8 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/rest';
-import { flowJson } from '@/lib/flow-api';
-import type { TableCheckReport } from '@/lib/dataset-data-ops';
+import { checkDatasetTables, type TableCheckReport } from '@/lib/dataset-data-ops';
 import {
   TABLE_CHECK_ACCEPT,
   TABLE_CHECK_FILE_HELP,
@@ -295,6 +294,7 @@ export function TableCheckDialog({
   const datasetIdRef = useRef(datasetId);
   datasetIdRef.current = datasetId;
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
   const [reports, setReports] = useState<TableCheckReport[]>([]);
   const [current, setCurrent] = useState(0);
@@ -311,18 +311,22 @@ export function TableCheckDialog({
     const liveDatasetId = String(datasetIdRef.current || '').trim();
     if (!file || !liveDatasetId) return;
     setBusy(true);
+    setProgress('Checking tables');
     setError('');
     try {
-      const next = await flowJson<TableCheckReport>(`/datasets/${liveDatasetId}/table-check`, {
-        method: 'POST',
-        body: JSON.stringify({ filename: file.name, content_base64: await fileToBase64(file) }),
-      });
+      const next = await checkDatasetTables(
+        liveDatasetId,
+        { filename: file.name, content_base64: await fileToBase64(file) },
+        null,
+        { onProgress: setProgress }
+      );
       setReports([{ ...next, filename: next.filename || file.name }]);
       setCurrent(0);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not check that file');
     } finally {
       setBusy(false);
+      setProgress('');
       if (fileRef.current) fileRef.current.value = '';
     }
   }
@@ -380,6 +384,7 @@ export function TableCheckDialog({
         ) : null}
         {busy ? (
           <div className="tab-spec-list" aria-busy="true">
+            {progress ? <p>{progress}</p> : null}
             <Skeleton className="tab-spec-skeleton" />
             <Skeleton className="tab-spec-skeleton" />
             <Skeleton className="tab-spec-skeleton short" />

@@ -214,7 +214,7 @@ describe('a result prints in the chosen academic style (TEN-251)', () => {
     weighted: true,
   };
 
-  it('writes the full write-up from the result figures and does not repeat them in the lead', () => {
+  it('writes the full write-up from the result figures and shows the API lead unchanged', () => {
     const { container } = render(
       <AnalysisResult
         outputStyle="apa7"
@@ -239,10 +239,9 @@ describe('a result prints in the chosen academic style (TEN-251)', () => {
     expect(reported.innerHTML).toContain('<i>F</i>(4, 495)');
     expect(reported.innerHTML).not.toContain('<i>η²</i>');
     const lead = container.querySelector('.analysis-lead')?.textContent ?? '';
-    expect(lead).toContain('differs by Region');
-    expect(lead).toContain('n = 500');
-    expect(lead).not.toContain('7.505');
-    expect(lead).not.toContain('Means:');
+    expect(lead).toBe(
+      'Overall satisfaction differs by Region. Overall satisfaction by Region: Weighted F(4, 495) = 7.505, p < .001, η² = 0.057, unlikely to be chance. Means: Scotland & Wales 3.960, London 3.320. n = 500.'
+    );
   });
 
   it('italicises statistic symbols in the heading row for styles that do', () => {

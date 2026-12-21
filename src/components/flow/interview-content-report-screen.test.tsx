@@ -15,7 +15,12 @@ jest.mock('@/lib/flow-api', () => ({
   flowFetch: jest.fn(),
 }));
 
+jest.mock('@/lib/dataset-job', () => ({
+  downloadStartedJob: jest.fn(async () => ({})),
+}));
+
 import { flowFetch, flowJson } from '@/lib/flow-api';
+import { downloadStartedJob } from '@/lib/dataset-job';
 
 const flowJsonMock = flowJson as jest.MockedFunction<typeof flowJson>;
 const flowFetchMock = flowFetch as jest.MockedFunction<typeof flowFetch>;
@@ -267,8 +272,10 @@ describe('interview content report C44', () => {
 
     fireEvent.click(screen.getByTestId('interview-content-report-excel'));
     await waitFor(() => {
-      expect(flowFetchMock).toHaveBeenCalledWith(
-        expect.stringContaining('/interview-content-report/r2/export.xlsx')
+      expect(downloadStartedJob).toHaveBeenCalledWith(
+        expect.stringContaining('/interview-content-report/r2/export.xlsx'),
+        'content-analysis.xlsx',
+        expect.objectContaining({ method: 'POST' })
       );
     });
   });

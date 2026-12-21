@@ -8,11 +8,6 @@ export function answerIsNotInData(answer: string | undefined | null): boolean {
   return text.startsWith('not in this data') || text.startsWith('that is not in this data');
 }
 
-/** Drop the lead phrase so the callout can show the reason on its own. */
-export function stripNotInDataLead(answer: string): string {
-  return String(answer || '').replace(/^(that is )?not in this data\.?\s*/i, '');
-}
-
 /** Plain Can ask write refusal — no Download slide / Copy table chrome (TEN-205 C3). */
 export function answerIsAskerWriteRefusal(answer: string | undefined | null): boolean {
   const text = String(answer || '')

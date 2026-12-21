@@ -87,9 +87,6 @@ import {
   pageHref,
   pagesForExport,
   POWERPOINT_UPDATE_NOT_YET,
-  asksNewClientDeckBuild,
-  asksPowerpointUpdateInPlace,
-  parseReportReshapeRequest,
   pasteObjects,
   placeObjectInSlot,
   presentTableObject,
@@ -261,6 +258,7 @@ describe('report document page model', () => {
         { label: 'Unweighted base', percent: 218 },
         { label: 'DEFF', percent: 1.1 },
       ],
+      baseFooter: 'Base: n = 218, weighted 4.82m',
       deck: true,
     });
     expect(page?.layoutId).toBe('title_and_content');
@@ -992,75 +990,6 @@ describe('reshapeReportDocument', () => {
     expect(implBody.trimStart().startsWith('• ')).toBe(false);
   });
 
-  it('parses board and short reshape prompts', () => {
-    const board = parseReportReshapeRequest(
-      'Make a 5 slide version for the board, one headline per slide, a chart on each, final slide with 3 recommendations'
-    );
-    expect(board?.kind).toBe('board');
-    expect(board?.maxSlides).toBe(5);
-    expect(board?.includeRecommendations).toBe(true);
-    expect(board?.recommendationCount).toBe(3);
-
-    const qa = parseReportReshapeRequest(
-      'Make a 5 slide version of the findings for the board, one headline per slide, a chart on each, and the final slide with 3 recommendations. Keep the full report as it is.'
-    );
-    expect(qa?.kind).toBe('board');
-    expect(qa?.maxSlides).toBe(5);
-    expect(qa?.includeRecommendations).toBe(true);
-    expect(qa?.recommendationCount).toBe(3);
-
-    const short = parseReportReshapeRequest('Build a short version of the report');
-    expect(short?.kind).toBe('short');
-    expect(short?.includeRecommendations).toBe(false);
-
-    expect(parseReportReshapeRequest('What does region mean?')).toBeNull();
-  });
-
-  it.each([
-    'Build a short client deck on the Heavy buyers segment: size, media, and why Brand A wins on index',
-    'Create a PowerPoint presentation using the Weekend travellers audience — who they are and what they read',
-    'Export a .pptx deck for an advertiser pitch about our Urban professionals saved audience',
-    'Put together a short client-deck for a retail media pitch on Weekend shoppers: profile, title reach, and Brand Z vs total with index',
-    'Generate a slide deck that sells the Metro professionals audience to a luxury advertiser',
-    'Make me a deck for an advertiser pitch about our high-net-worth travellers: size, titles, and what sets them apart',
-    'Put together a deck on the Weekend shoppers audience: who they are and what they read',
-    'Build me a deck that sells Urban professionals to a luxury advertiser with brand index',
-  ])('does not treat a new deck / PowerPoint ask as reshape: %s', message => {
-    expect(asksNewClientDeckBuild(message)).toBe(true);
-    expect(asksPowerpointUpdateInPlace(message)).toBe(false);
-    expect(parseReportReshapeRequest(message)).toBeNull();
-  });
-
-  it.each([
-    'Update the existing PowerPoint with the new wave numbers',
-    'Push the latest figures into our exported client deck',
-    'PowerPoint Update for this report keeping the client edits',
-    'Update in place the uploaded .pptx and refresh every chart',
-    'Refresh numbers in the existing deck the client already has',
-  ])('treats update-in-place asks as Export path, not reshape: %s', message => {
-    expect(asksPowerpointUpdateInPlace(message)).toBe(true);
-    expect(asksNewClientDeckBuild(message)).toBe(false);
-    expect(parseReportReshapeRequest(message)).toBeNull();
-    const copy = POWERPOINT_UPDATE_NOT_YET.toLowerCase();
-    expect(copy).not.toContain('not available yet');
-    expect(copy).toMatch(/export/);
-    expect(copy).toMatch(/update a deck/);
-  });
-
-  it.each([
-    ['Build a short version of the report', 'short'],
-    [
-      'Make a 5 slide version of the findings for the board, one headline per slide, keep the full report as it is',
-      'board',
-    ],
-    ['Refine for a different audience', 'audience'],
-  ] as const)('still parses explicit reshape asks: %s', (message, kind) => {
-    expect(asksNewClientDeckBuild(message)).toBe(false);
-    expect(asksPowerpointUpdateInPlace(message)).toBe(false);
-    const parsed = parseReportReshapeRequest(message);
-    expect(parsed?.kind).toBe(kind);
-  });
-
   it('refreshes sample-size, page-number and cell-bound live text', () => {
     const doc = documentFromPins(pins.slice(0, 1));
     const pageId = doc.pages[0]!.id;
@@ -1068,6 +997,7 @@ describe('reshapeReportDocument', () => {
     const table = withTable.pages[0]!.objects.find(obj => obj.kind === 'table')!;
     const bookV1 = {
       base_label: 'Unweighted, n = 100',
+      base_footer: 'Unweighted, n = 100',
       cells: [{ stub_label: 'Aware', banner_label: 'Total', percent: 42, count: 42 }],
     };
     const withBase = insertSampleSizeDescription(withTable, pageId, {
@@ -1094,6 +1024,7 @@ describe('reshapeReportDocument', () => {
 
     const bookV2 = {
       base_label: 'base 180 weighted (unweighted 150)',
+      base_footer: 'Base: 180 weighted (unweighted 150)',
       weight: {
         weight_aware: true,
         weighted_n: 180,
@@ -1480,9 +1411,9 @@ describe('reshapeReportDocument', () => {
     expect(firstOnly.pages[1]!.objects[0]!.frame.h).toBe(0.08);
   });
 
-  it('builds table preview title and footnote from the book, not house style', () => {
+  it('shows the table preview title and the footer the API stamped', () => {
     expect(tablePreviewTitle({ title: 'Frequency Table: Patient culture' })).toBe(
-      'Patient culture'
+      'Frequency Table: Patient culture'
     );
     expect(
       tablePreviewFootnote({
@@ -1491,10 +1422,9 @@ describe('reshapeReportDocument', () => {
         significance_display: 'column_letters',
         significance_alpha: 0.05,
         letters: [{ row: 'Yes', col: 'Total', letters: 'a' }],
+        base_footer: 'Base: all respondents (380) · Weighted · Letters: 95% vs column',
       })
-    ).toBe(
-      'Figures shown: Column %. · Base: all respondents (380) · Weighted · Letters: 95% vs column'
-    );
+    ).toBe('Base: all respondents (380) · Weighted · Letters: 95% vs column');
   });
 });
 
@@ -1892,14 +1822,15 @@ describe('pageStatesBase (TEN-154)', () => {
     expect(pageStatesBase({ objects })).toBe(expected);
   });
 
-  it('leaves the base out of the table footnote on request', () => {
+  it('shows the stamped table footnote even when the page already states the base', () => {
     const book = {
       base_label: 'Base: all adults (800)',
       weight: { weight_aware: true },
+      base_footer: 'Base: all adults (800) · Weighted',
     };
     expect(tablePreviewFootnote(book)).toContain('Weighted');
     expect(tablePreviewFootnote(book, { withoutBase: true })).toBe(
-      'Figures shown: Column %. · Weighted'
+      'Base: all adults (800) · Weighted'
     );
   });
 });
@@ -2146,6 +2077,7 @@ describe('links on part of a text box', () => {
 describe('live numbers inside a sentence (TEN-149)', () => {
   const awarenessBook = {
     base_label: 'Base: all respondents (1,204)',
+    base_footer: 'Base: all respondents (1,204)',
     weight: { weight_aware: true, weighted_n: 1204 },
     banner_columns: [
       { id: 'total', label: 'Total' },

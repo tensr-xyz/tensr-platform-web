@@ -14,12 +14,8 @@ import { ChoiceSelect } from '@/components/ui/select';
 import { flowJson } from '@/lib/flow-api';
 import { fetchDatasetMetadata, useOptionalQueryClient } from '@/hooks/api/use-project-data';
 import { invalidateDatasetColumnReads } from '@/lib/project-query-cache';
-import {
-  isAdminField,
-  isIdColumn,
-  isInternalColumn,
-  isOtherSpecifyField,
-} from '@/lib/flow-columns';
+import { acceptsWeightColumn, columnKind } from '@/lib/column-kind';
+import { isInternalColumn } from '@/lib/flow-columns';
 import { efficiencyPercent } from '@/lib/flow-survey';
 import { RAKE_COPY } from '@/lib/rake-weights';
 import {
@@ -136,17 +132,22 @@ export function rakeOutputColumn(names: string[]): string {
 
 /** Columns a target can use: no ids, no weights, no system columns. */
 export function targetColumns(
-  columns: { name: string; label?: string }[],
+  columns: {
+    name: string;
+    label?: string;
+    role?: string | null;
+    column_kind?: string | null;
+    producing_operation?: string | null;
+  }[],
   weightColumns: string[]
 ): { name: string; label?: string }[] {
   const weights = new Set(weightColumns);
   return columns.filter(
     column =>
       !isInternalColumn(column.name, column) &&
-      !isIdColumn(column.name) &&
-      !isIdColumn(column.label || '') &&
+      columnKind(column) !== 'id' &&
       !weights.has(column.name) &&
-      !/(^|_)(weight|wt|wgt)s?($|_)/i.test(column.name)
+      !acceptsWeightColumn(column)
   );
 }
 
@@ -156,6 +157,8 @@ export type WeightColumn = {
   type?: string;
   measure?: string;
   role?: string | null;
+  column_kind?: string | null;
+  producing_operation?: string | null;
   n_unique?: number | null;
   /** How many answer labels the column carries. */
   label_count?: number;
@@ -178,11 +181,7 @@ export function groupingColumns(
   const rows = Number(nRows);
   return targetColumns(columns, weightColumns).filter(raw => {
     const column = raw as WeightColumn;
-    const label = column.label || '';
-    if (isAdminField(column.name, label) || isOtherSpecifyField(column.name, label)) return false;
-    if (isIdColumn(column.name) || isIdColumn(label)) return false;
-    const role = String(column.role || '').toLowerCase();
-    if (role === 'weight' || role === 'id') return false;
+    if (columnKind(column) === 'id' || columnKind(column) === 'weight') return false;
     if (column.multi_response) return false;
     const type = String(column.type || '').toLowerCase();
     if (type === 'text') return false;
@@ -395,6 +394,8 @@ export function WeightPanel({
         type?: string;
         measure?: string;
         role?: string | null;
+        column_kind?: string | null;
+        producing_operation?: string | null;
         n_unique?: number | null;
         multi_response?: boolean;
         value_labels?: Record<string, string> | null;
@@ -415,6 +416,8 @@ export function WeightPanel({
             type: column.type,
             measure: column.measure,
             role: column.role,
+            column_kind: column.column_kind,
+            producing_operation: column.producing_operation,
             n_unique: column.n_unique,
             multi_response: column.multi_response,
             label_count: Object.keys(column.value_labels || {}).length,

@@ -71,30 +71,19 @@ export async function getSavedTable(datasetId: string, specId: string, token?: s
   return resolveTablePayload(body);
 }
 
-export function downloadTableExport(
+export async function downloadTableExport(
   datasetId: string,
   specId: string,
   kind: 'xlsx' | 'pptx' | 'docx',
   token?: string | null
 ) {
-  return fetch(tensrApiUrl(`/datasets/${datasetId}/tables/${specId}/export.${kind}`), {
-    method: 'GET',
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  }).then(async res => {
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(formatApiErrorMessage(new Error(text || `Request failed (${res.status})`)));
-    }
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download =
-      kind === 'xlsx' ? 'banner.xlsx' : kind === 'pptx' ? 'banner.pptx' : 'methodology.docx';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+  void token;
+  const { downloadStartedJob } = await import('@/lib/dataset-job');
+  const filename =
+    kind === 'xlsx' ? 'banner.xlsx' : kind === 'pptx' ? 'banner.pptx' : 'methodology.docx';
+  await downloadStartedJob(`/datasets/${datasetId}/tables/${specId}/export.${kind}`, filename, {
+    method: 'POST',
+    body: JSON.stringify({}),
   });
 }
 

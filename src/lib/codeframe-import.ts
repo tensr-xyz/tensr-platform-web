@@ -38,13 +38,13 @@ export const CODEFRAME_IMPORT_MODES: {
   { id: 'keep_precoded', label: 'Keep pre-coded answers' },
 ];
 
-export function textColumnFromCodeColumn(codeColumn: string): string {
-  const name = String(codeColumn || '').trim();
-  if (name.endsWith('_codes')) return name.slice(0, -'_codes'.length);
-  if (name.endsWith('_themes_main')) return name.slice(0, -'_themes_main'.length);
-  if (name.endsWith('_first_theme')) return name.slice(0, -'_first_theme'.length);
-  if (name.endsWith('_themes')) return name.slice(0, -'_themes'.length);
-  return name;
+export function textColumnFromCodeColumn(
+  codeColumn: string,
+  column?: { source_text_column?: string | null } | null
+): string {
+  const source = String(column?.source_text_column || '').trim();
+  if (source) return source;
+  return String(codeColumn || '').trim();
 }
 
 function themeKey(theme: Pick<CodeframeTheme, 'id' | 'label'>): string {

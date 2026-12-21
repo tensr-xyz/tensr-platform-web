@@ -3,13 +3,7 @@
  * Lead, Copy and metrics must use the same row (TEN-251 C3 / lesson L5).
  */
 
-import {
-  parseWriteUp,
-  reportedResultFromMetrics,
-  writeUpSentence,
-  type OutputStyleId,
-  type WriteUpFigures,
-} from '@/lib/output-styles';
+import { type WriteUpFigures } from '@/lib/output-styles';
 
 export type ChosenIndependentTtest = {
   tStatistic: number | null;
@@ -202,37 +196,6 @@ export function writeUpFiguresFromTtestRecord(
     groups: groupsFromRecord(record),
     weighted: false,
   };
-}
-
-/**
- * Results sentence for the Open page / Copy: built from write-up figures after
- * syncing to the Levene-chosen row, then formatted in the project style (L5, L27).
- */
-export function reportedIndependentTtestLead(args: {
-  style: OutputStyleId | string | null | undefined;
-  decimals?: number | null;
-  writeUp?: WriteUpFigures | WriteUpLike | null;
-  metrics?: Array<{ label: string; value: string }>;
-  record: Record<string, unknown> | null | undefined;
-}): string {
-  const record = unwrapTtestRecord(args.record) || args.record;
-  if (!record || !isIndependentTtestRecord(record)) return '';
-  const fromStored = args.writeUp
-    ? writeUpWithChosenTtest(args.writeUp as WriteUpFigures, record)
-    : null;
-  const figures =
-    (fromStored && fromStored.statistic?.value != null ? (fromStored as WriteUpFigures) : null) ||
-    writeUpFiguresFromTtestRecord(record) ||
-    parseWriteUp(record.write_up);
-  if (figures?.statistic) {
-    const synced = writeUpWithChosenTtest(figures, record) || figures;
-    return writeUpSentence(args.style, synced as WriteUpFigures, {
-      decimals: args.decimals,
-      markup: 'plain',
-    });
-  }
-  const metrics = metricsWithChosenTtest(args.metrics, record) || args.metrics;
-  return reportedResultFromMetrics(metrics, args.style, { decimals: args.decimals }) || '';
 }
 
 type TableLike = { id?: string; title: string; columns: string[]; rows: string[][] };

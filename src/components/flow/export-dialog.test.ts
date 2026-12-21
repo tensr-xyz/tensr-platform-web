@@ -36,6 +36,7 @@ jest.mock('@/lib/report-export', () => ({
 
 const flowJson = jest.fn();
 const downloadExport = jest.fn(async () => undefined);
+const downloadJobFile = jest.fn(async () => undefined);
 
 jest.mock('@/lib/flow-api', () => ({
   flowJson: (...args: unknown[]) => flowJson(...args),
@@ -43,6 +44,10 @@ jest.mock('@/lib/flow-api', () => ({
 
 jest.mock('@/components/flow/survey-screens', () => ({
   downloadExport: (...args: unknown[]) => downloadExport(...args),
+}));
+
+jest.mock('@/lib/dataset-job', () => ({
+  downloadJobFile: (...args: unknown[]) => downloadJobFile(...args),
 }));
 
 describe('reportExportFormatMeta', () => {
@@ -728,6 +733,7 @@ describe('everySavedTableRefs across the files of a project', () => {
         status: 'complete',
         export_id: 'exp-x',
         filename: 'book.xlsx',
+        download_url: 'https://files.example/book.xlsx',
       },
     });
     await bannerBookFromTables('ds-2', 'x', { projectId: 'proj-9', everySaved: true });
@@ -744,6 +750,7 @@ describe('bannerBookFromTables', () => {
   beforeEach(() => {
     flowJson.mockReset();
     downloadExport.mockClear();
+    downloadJobFile.mockClear();
   });
 
   it('POSTs a banner book then downloads via export_id', async () => {
@@ -766,6 +773,7 @@ describe('bannerBookFromTables', () => {
         status: 'complete',
         export_id: 'exp-1',
         filename: 'audience-banner-book.xlsx',
+        download_url: 'https://files.example/audience-banner-book.xlsx',
       });
     await bannerBookFromTables('ds-1', 'audience', { pageIds: ['p1'] });
     expect(flowJson).toHaveBeenCalledWith('/datasets/ds-1/banner-books', {
@@ -797,7 +805,13 @@ describe('bannerBookFromTables', () => {
         },
       ],
     });
-    expect(downloadExport).toHaveBeenCalledWith('/exports/exp-1', 'audience-banner-book.xlsx');
+    expect(downloadJobFile).toHaveBeenCalledWith(
+      {
+        download_url: 'https://files.example/audience-banner-book.xlsx',
+        filename: 'audience-banner-book.xlsx',
+      },
+      'audience-banner-book.xlsx'
+    );
   });
 
   it.each([
@@ -875,6 +889,7 @@ describe('bannerBookFromTables', () => {
           status: 'complete',
           export_id: 'exp-pages',
           filename: 'pages-banner-book.xlsx',
+          download_url: 'https://files.example/pages-banner-book.xlsx',
         },
         '/datasets/ds-1/tables': {
           specs: [
@@ -925,6 +940,7 @@ describe('bannerBookFromTables', () => {
         status: 'complete',
         export_id: 'exp-all',
         filename: 'overview-banner-book.xlsx',
+        download_url: 'https://files.example/overview-banner-book.xlsx',
       },
     });
     const ready = await bannerBookFromTables('ds-1', 'overview', {
@@ -945,8 +961,18 @@ describe('bannerBookFromTables', () => {
         ],
       }),
     });
-    expect(downloadExport).toHaveBeenCalledWith('/exports/exp-all', 'overview-banner-book.xlsx');
-    expect(ready).toEqual({ exportId: 'exp-all', filename: 'overview-banner-book.xlsx' });
+    expect(downloadJobFile).toHaveBeenCalledWith(
+      {
+        download_url: 'https://files.example/overview-banner-book.xlsx',
+        filename: 'overview-banner-book.xlsx',
+      },
+      'overview-banner-book.xlsx'
+    );
+    expect(ready).toEqual({
+      exportId: 'exp-all',
+      filename: 'overview-banner-book.xlsx',
+      downloadUrl: 'https://files.example/overview-banner-book.xlsx',
+    });
   });
 
   it('throws when there are no tables to export', async () => {
@@ -954,7 +980,7 @@ describe('bannerBookFromTables', () => {
       .mockResolvedValueOnce({ has_document: false, document: null })
       .mockResolvedValueOnce({ specs: [] });
     await expect(bannerBookFromTables('ds-1', 'empty')).rejects.toThrow(/save a table/i);
-    expect(downloadExport).not.toHaveBeenCalled();
+    expect(downloadJobFile).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -982,6 +1008,7 @@ describe('bannerBookFromTables', () => {
         status: 'complete',
         export_id: 'exp-f',
         filename: 'filtered-banner-book.xlsx',
+        download_url: 'https://files.example/filtered-banner-book.xlsx',
       },
     });
     await bannerBookFromTables('ds-1', 'filtered', {
@@ -1111,7 +1138,12 @@ describe('Excel export options', () => {
         },
       })
       .mockResolvedValueOnce({ book: { id: 'book-1' } })
-      .mockResolvedValueOnce({ status: 'complete', export_id: 'exp-1', filename: 'b.xlsx' });
+      .mockResolvedValueOnce({
+        status: 'complete',
+        export_id: 'exp-1',
+        filename: 'b.xlsx',
+        download_url: 'https://files.example/b.xlsx',
+      });
     await bannerBookFromTables('ds-1', 'b', {
       excel: { ...DEFAULT_EXCEL_OPTIONS, layout, tableStyle: style },
     });
@@ -1206,7 +1238,12 @@ describe('Excel export options', () => {
           },
         })
         .mockResolvedValueOnce({ book: { id: 'book-1' } })
-        .mockResolvedValueOnce({ status: 'complete', export_id: 'exp-1', filename: 'b.xlsx' });
+        .mockResolvedValueOnce({
+          status: 'complete',
+          export_id: 'exp-1',
+          filename: 'b.xlsx',
+          download_url: 'https://files.example/b.xlsx',
+        });
       await bannerBookFromTables('ds-1', 'b', {
         excel: { ...DEFAULT_EXCEL_OPTIONS, layout, hideNetSumRows: true },
       });

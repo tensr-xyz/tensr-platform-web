@@ -166,13 +166,13 @@ export function isNonAnswerTheme(label: string | undefined, id?: string): boolea
 export function reviewRowsFromPreview(
   page: PreviewPage,
   textColumn: string,
-  codeColumn: string
+  codeColumn: string,
+  scratchColumn?: string
 ): ReviewRow[] {
+  void codeColumn;
   const names = page.variable_names || [];
   const textAt = names.indexOf(textColumn);
-  const provAt = names.indexOf(
-    codeColumn.endsWith('_codes') ? `${codeColumn.slice(0, -6)}_coding` : `${codeColumn}_coding`
-  );
+  const provAt = names.indexOf(String(scratchColumn || '').trim());
   const respondentAt = names.indexOf('respondent_id');
   const out: ReviewRow[] = [];
   for (const cells of page.rows || []) {

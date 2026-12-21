@@ -1,7 +1,6 @@
 import type { AnalysisReport, DatasetPreview, SchemaColumn } from '@/lib/analysis-report-types';
 import { isListedColumn, isWeightColumn, schemaColumnSlotType } from '@/lib/analysis-column-types';
-import { isIdColumn, type StarterColumn } from '@/lib/agent-starter-prompts';
-import { isIdColumn as isFlowIdColumn } from '@/lib/flow-columns';
+import { columnKind } from '@/lib/column-kind';
 
 export type AnalysisKey =
   | 'descriptives'
@@ -1820,15 +1819,6 @@ function observedUniqueCount(
   return seen.size;
 }
 
-function asStarterColumn(column: SchemaColumn, preview?: DatasetPreview | null): StarterColumn {
-  return {
-    id: column.name,
-    header: column.label || column.name,
-    type: column.type,
-    uniqueCount: observedUniqueCount(column, preview),
-  };
-}
-
 /** Same cutoff starter crosstab chips use to keep Age off a table. */
 const CONTINUOUS_LEVELS = 12;
 
@@ -1875,15 +1865,16 @@ export function categoricalColumnNames(
   return schema
     .filter(column => {
       if (!isListedColumn(column) || isWeightColumn(column)) return false;
+      if (columnKind(column) === 'derived') return false;
       const measure = String(column.measure || '').toLowerCase();
       if (measure === 'scale') return false;
       if (measure === 'nominal' || measure === 'ordinal') {
-        return !isIdColumn(asStarterColumn(column, preview));
+        return columnKind(column) !== 'id';
       }
       if (declaredNumeric(column) || isHighCardinalityNumeric(column, preview)) return false;
       const slot = schemaColumnSlotType(column);
       if (slot !== 'categorical' && slot !== 'string') return false;
-      return !isIdColumn(asStarterColumn(column, preview));
+      return columnKind(column) !== 'id';
     })
     .map(column => column.name);
 }
@@ -1900,10 +1891,8 @@ export function isIdLikeSchemaColumn(
   column: SchemaColumn,
   preview?: DatasetPreview | null
 ): boolean {
-  return (
-    isFlowIdColumn(column.name, previewValues(column.name, preview)) ||
-    isIdColumn(asStarterColumn(column, preview))
-  );
+  void preview;
+  return columnKind(column) === 'id' || column.name.trim().startsWith('_');
 }
 
 /** Columns a setup slot may start on: everything except ids. */
@@ -1995,7 +1984,7 @@ function numericColumnNames(schema: SchemaColumn[], preview?: DatasetPreview | n
   );
   return usable
     .filter(column => {
-      if (isWeightColumn(column)) return false;
+      if (isWeightColumn(column) || columnKind(column) === 'derived') return false;
       const measure = String(column.measure || '').toLowerCase();
       if (measure === 'nominal') return false;
       if (measure === 'ordinal' || measure === 'scale') return true;

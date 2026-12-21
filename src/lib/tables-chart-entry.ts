@@ -3,7 +3,7 @@
  * Banner tables must open TableBars, never the raw scatter builder with an ID axis.
  */
 
-import { isIdColumn } from '@/lib/flow-columns';
+import { columnKind, type ColumnKindRecord } from '@/lib/column-kind';
 import { chartSeriesFromBook } from '@/lib/flow-survey';
 
 /**
@@ -28,13 +28,13 @@ export function tablesChartUsesBanner(opts: {
 }
 
 /** Axis picks for the legacy respondent-level chart: never default to an ID column. */
-export function pickNonIdChartAxes(columns: { name: string; label?: string }[]): {
+export function pickNonIdChartAxes(
+  columns: Array<{ name: string; label?: string } & ColumnKindRecord>
+): {
   x: string;
   y: string;
 } {
-  const usable = columns.filter(
-    column => !isIdColumn(column.name) && !isIdColumn(String(column.label || ''))
-  );
+  const usable = columns.filter(column => columnKind(column) !== 'id');
   const pool = usable.length ? usable : columns;
   return {
     x: pool[0]?.name || '',

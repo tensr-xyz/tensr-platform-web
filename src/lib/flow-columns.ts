@@ -2,6 +2,7 @@
 
 import { labelledMeasure, orderedValueLabels } from '@/lib/measure-level';
 import { pickerLabelWithQuestionNumber } from '@/lib/picker-question-number';
+import { acceptsTableColumn, columnKind } from '@/lib/column-kind';
 
 export type FlowColumn = {
   name: string;
@@ -40,6 +41,8 @@ export type FlowColumn = {
   storage_type?: string | null;
   /** Server gate: stored type and provenance. Prefer this over schema type. */
   open_end?: boolean | null;
+  /** Column type stamped on the API record. */
+  column_kind?: string | null;
 };
 
 /** Distinct values at or below this count stay stub/banner categories when unlabelled. */
@@ -72,8 +75,8 @@ export function isTableTextCategorical(
 export function isDependentColumn(column: FlowColumn): boolean {
   const name = column.name.trim();
   if (!name) return false;
-  if (String(column.role || '').toLowerCase() === 'weight') return false;
-  if (name.endsWith('_numeric')) return true;
+  const kind = columnKind(column);
+  if (kind === 'weight' || kind === 'id' || kind === 'derived') return false;
   const measure = String(column.measure || '').toLowerCase();
   if (measure === 'nominal') return false;
   if (measure === 'scale' || measure === 'ordinal') return true;
@@ -87,17 +90,17 @@ export function dependentColumns(columns: FlowColumn[]): string[] {
     .map(column => column.name);
 }
 
-/** Agent and apply coding store themes as `*_codes` or `*_themes`. */
-export function isCodedColumnName(name: string): boolean {
-  const trimmed = String(name || '').trim();
-  // `*_themes_main` is the single-code sibling — not an all-mentioned column.
-  if (/_themes_main$/i.test(trimmed)) return false;
-  return trimmed.endsWith('_codes') || trimmed.endsWith('_themes');
-}
-
-/** Single-code first-theme / main-theme columns from open-end coding. */
-export function isMainThemeColumnName(name: string): boolean {
-  return /(_first_theme|_themes_main)$/i.test(String(name || '').trim());
+/** True when provenance says this column is a single-code first theme. */
+export function isMainThemeColumn(
+  column: Pick<FlowColumn, 'first_theme_of' | 'producing_operation' | 'coded_multi'>
+): boolean {
+  if (column.coded_multi) return false;
+  if (String(column.first_theme_of || '').trim()) return true;
+  return (
+    String(column.producing_operation || '')
+      .trim()
+      .toLowerCase() === 'first_theme'
+  );
 }
 
 const THEME_LABEL_SUFFIX_RE =
@@ -124,15 +127,13 @@ export function isCodedMultiThemeColumn(
     | 'multi_response'
     | 'code_delimiter'
     | 'source_text_column'
+    | 'first_theme_of'
+    | 'producing_operation'
     | 'codeframe'
   >,
   kind?: string
 ): boolean {
-  if (isMainThemeColumnName(column.name)) return false;
-  const label = String(column.label || '');
-  if (/\bfirst theme$/i.test(label) || /\bthemes \(main theme\)$/i.test(label)) {
-    return false;
-  }
+  if (isMainThemeColumn(column)) return false;
   const kindKey = String(kind || '')
     .trim()
     .toLowerCase();
@@ -140,8 +141,6 @@ export function isCodedMultiThemeColumn(
   if (kindKey === 'single' || kindKey.startsWith('scale')) return false;
   if (kindKey === 'multi') return true;
   if (column.coded_multi || column.multi_response || column.code_delimiter) return true;
-  // ``*_themes`` / ``*_codes`` without multi flags is often a main-theme column.
-  if (isCodedColumnName(column.name)) return false;
   return false;
 }
 
@@ -155,6 +154,8 @@ export function outlineCodedThemeLabel(
     | 'name'
     | 'label'
     | 'source_text_column'
+    | 'first_theme_of'
+    | 'producing_operation'
     | 'coded_multi'
     | 'multi_response'
     | 'code_delimiter'
@@ -163,7 +164,7 @@ export function outlineCodedThemeLabel(
   kind?: string
 ): string {
   const raw = String(column.label || column.name || '').trim();
-  if (!isCodedOpenEndColumn(column) && !isMainThemeColumnName(column.name)) {
+  if (!isCodedOpenEndColumn(column) && !isMainThemeColumn(column)) {
     return raw;
   }
   const multi = isCodedMultiThemeColumn(column, kind);
@@ -179,14 +180,23 @@ export function outlineCodedThemeLabel(
 export function isCodedOpenEndColumn(
   column: Pick<
     FlowColumn,
-    'name' | 'label' | 'source_text_column' | 'coded_multi' | 'multi_response' | 'codeframe'
+    | 'name'
+    | 'label'
+    | 'source_text_column'
+    | 'first_theme_of'
+    | 'producing_operation'
+    | 'coded_multi'
+    | 'multi_response'
+    | 'codeframe'
   >
 ): boolean {
   const name = String(column.name || '').trim();
   if (!name) return false;
-  // Slim preview drops coding flags; stored name suffixes still mark a themes column.
-  // Labels are not the gate: a raw open end may be labelled "Codes for parking".
-  if (isCodedColumnName(name) || isMainThemeColumnName(name)) return true;
+  if (String(column.first_theme_of || '').trim()) return true;
+  const producing = String(column.producing_operation || '')
+    .trim()
+    .toLowerCase();
+  if (DERIVED_TEXT_OPS.has(producing)) return true;
   const source = String(column.source_text_column || '').trim();
   if (source && source !== name) return true;
   // coded_multi marks a themes column. multi_response alone is a closed set
@@ -259,23 +269,8 @@ export function sourceTextColumnFor(
     const fromFrame = String(frame.source_text_column || '').trim();
     if (fromFrame) return fromFrame;
   }
-  const name = String(column.name || '').trim();
-  if (name.endsWith('_codes')) {
-    const source = name.slice(0, -'_codes'.length);
-    if (!columns.length || columns.some(item => item.name === source)) return source;
-    return source;
-  }
-  if (name.endsWith('_themes')) {
-    const source = name.slice(0, -'_themes'.length);
-    if (!columns.length || columns.some(item => item.name === source)) return source;
-    return source;
-  }
-  if (isMainThemeColumnName(name)) {
-    const source = name.replace(/_first_theme$/i, '');
-    if (!columns.length || columns.some(item => item.name === source)) return source;
-    return source;
-  }
-  return name;
+  void columns;
+  return String(column.name || '').trim();
 }
 
 /** Text open ends only. Numeric, labelled categories, and multi-response stay out of the code frame. */
@@ -345,28 +340,10 @@ export function isInternalColumn(name: unknown, column?: unknown): boolean {
   return producing === 'open_end_coding_scratch';
 }
 
-/** Admin / system fields by name or label (Submitted On, ResponseId, …), even without a role. */
-const ADMIN_FIELD_RE =
-  /^(response|respondent|record|case|participant|panel|user|row|serial|unique)?(id|uuid|no|number|serial)$|^(respondent|pid|psid|panelid|respid)$|^(start|end|recorded|submitted)(date|on|at)?$|^(ip|location)(address|latitude|longitude)?$|^(status|progress|finished|duration.*|distributionchannel|userlanguage|recipient(lastname|firstname|email)|external(data)?reference|tags?|tickets?|q_recaptchascore|q_relevantid.*|meta_.*)$/i;
-
-const OTHER_SPECIFY_RE = /\bother\b.*\b(please\s+)?specify\b|\bother\s+choice\b|\bother\b\s*$/i;
-
-function fieldKey(text: string): string {
-  return text
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '');
-}
-
-/** True for Qualtrics admin columns and similar system fields. */
-export function isAdminField(name: string, label = ''): boolean {
-  if (!name.trim()) return false;
-  return ADMIN_FIELD_RE.test(fieldKey(name)) || ADMIN_FIELD_RE.test(fieldKey(label));
-}
-
-/** Free-text "Other Choice" / "Other (please specify)" columns stay off the stub picker. */
-export function isOtherSpecifyField(name: string, label = ''): boolean {
-  return OTHER_SPECIFY_RE.test(name) || OTHER_SPECIFY_RE.test(label);
+/** Wave columns the user marked. Name and label are not used. */
+export function wavePickerColumns<T extends { treat_as_wave?: boolean | null }>(columns: T[]): T[] {
+  const waved = columns.filter(column => column.treat_as_wave === true);
+  return waved.length ? waved : columns;
 }
 
 /** Split "Question - Option" / "Question: Option" labels into left and right. */
@@ -428,7 +405,7 @@ export function pickerColumns<
     if (role === 'stacked_source' || role === 'helper' || role === 'system' || role === 'admin') {
       return false;
     }
-    if (isAdminField(column.name, String(column.label || ''))) return false;
+    if (columnKind(column) === 'id') return false;
     return true;
   });
 }
@@ -489,9 +466,8 @@ function inferredLabelSets(columns: FlowColumn[]): OutlineSetWithStructure[] {
   const candidates: { name: string; label: string; parts: [string, string] }[] = [];
   for (const column of columns) {
     // Coded theme columns share a stem on purpose (single vs multi). Keep them separate.
-    if (isCodedOpenEndColumn(column) || isMainThemeColumnName(column.name)) continue;
+    if (isCodedOpenEndColumn(column) || isMainThemeColumn(column)) continue;
     const label = String(column.label || column.name || '');
-    if (isOtherSpecifyField(column.name, label)) continue;
     const parts = labelAxisParts(label);
     if (!parts) continue;
     // Numbered form boxes ("Question - 1") are open-end slots, not tick-box options.
@@ -546,11 +522,11 @@ function inferredLabelSets(columns: FlowColumn[]): OutlineSetWithStructure[] {
   const identicalGroups = new Map<string, { stem: string; members: string[] }>();
   for (const column of columns) {
     if (claimed.has(column.name)) continue;
-    if (isCodedOpenEndColumn(column) || isMainThemeColumnName(column.name)) continue;
+    if (isCodedOpenEndColumn(column) || isMainThemeColumn(column)) continue;
     const label = String(column.label || '')
       .trim()
       .replace(/\s+/g, ' ');
-    if (!label || label.length < 8 || isOtherSpecifyField(column.name, label)) continue;
+    if (!label || label.length < 8) continue;
     const stem = slashJoinedStem(label) || label;
     const key = label.toLowerCase();
     const group = identicalGroups.get(key) || { stem, members: [] };
@@ -592,28 +568,11 @@ function inferredLabelSets(columns: FlowColumn[]): OutlineSetWithStructure[] {
   return sets;
 }
 
-/** True when name, role, or label marks the column as a survey weight (not a question). */
+/** True when the API record says this column is a weight. */
 export function looksLikeWeightColumn(
-  column: Pick<FlowColumn, 'name' | 'label' | 'role'>
+  column: Pick<FlowColumn, 'name' | 'label' | 'role' | 'column_kind' | 'producing_operation'>
 ): boolean {
-  const name = String(column.name || '')
-    .trim()
-    .toLowerCase();
-  if (!name) return false;
-  if (String(column.role || '').toLowerCase() === 'weight') return true;
-  if (
-    name === 'weight' ||
-    name === 'wt' ||
-    name === 'wgt' ||
-    name === 'wght' ||
-    name.endsWith('_wt')
-  ) {
-    return true;
-  }
-  if (name.includes('weight')) return true;
-  return String(column.label || '')
-    .toLowerCase()
-    .includes('weight');
+  return columnKind(column) === 'weight';
 }
 
 /** True for SPSS-style short codes (S4, Q22, B1a) and snake_case column names. */
@@ -785,10 +744,9 @@ export function questionnaireOutline(
   const weightName = String(options.weightName || '').trim();
   const kinds = options.kinds || {};
   const visible = pickerColumns(columns).filter(column => {
-    if (column.name === weightName || looksLikeWeightColumn(column)) return false;
+    if (column.name === weightName || columnKind(column) === 'weight') return false;
+    if (!acceptsTableColumn(column)) return false;
     if (column.linked_set) return false;
-    if (isIdColumn(column.name) || isIdColumn(String(column.label || ''))) return false;
-    if (isOtherSpecifyField(column.name, String(column.label || ''))) return false;
     return true;
   });
   const byName = new Map(visible.map(column => [column.name, column]));
@@ -857,7 +815,7 @@ export function questionnaireOutline(
     }
     const kind = kinds[column.name] || questionKind(column, []);
     const outlineLabel =
-      isCodedOpenEndColumn(column) || isMainThemeColumnName(column.name)
+      isCodedOpenEndColumn(column) || isMainThemeColumn(column)
         ? outlineCodedThemeLabel(column, kind)
         : cleanPersonLabel(String(column.label || column.name), column.name);
     units.push({
@@ -944,13 +902,19 @@ export function defaultThemeColumn(
   columns: Array<
     Pick<
       FlowColumn,
-      'name' | 'label' | 'source_text_column' | 'coded_multi' | 'multi_response' | 'codeframe'
+      | 'name'
+      | 'label'
+      | 'source_text_column'
+      | 'first_theme_of'
+      | 'producing_operation'
+      | 'coded_multi'
+      | 'multi_response'
+      | 'codeframe'
     >
   >
 ): string {
   const coded = columns.filter(column => isCodedOpenEndColumn(column));
-  const isMain = (column: (typeof coded)[number]) =>
-    isMainThemeColumnName(column.name) || /\(main theme\)\s*$/i.test(String(column.label || ''));
+  const isMain = (column: (typeof coded)[number]) => isMainThemeColumn(column);
   const main = coded.filter(isMain);
   const pick = main.length ? main : coded;
   return pick.length ? pick[pick.length - 1].name : '';
@@ -1045,25 +1009,11 @@ export function questionKind(
   return 'open';
 }
 
-/** A respondent or record id: by name, or because every loaded value is different. */
-export function isIdColumn(name: string, values: unknown[] = []): boolean {
-  if (!name.trim()) return false;
-  if (isInternalColumn(name)) return true;
-  const key = name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '');
-  if (
-    /^(resp|respondent|record|case|response|participant|panel|user|row|serial|unique)?(id|uuid|no|number|serial)$/.test(
-      key
-    ) ||
-    /^(respondent|pid|psid|panelid|respid)$/.test(key) ||
-    /(^|[_\s-])id$/i.test(name.trim())
-  ) {
-    return true;
-  }
-  const seen = values
-    .map(value => (value == null ? '' : String(value).trim()))
-    .filter(value => value !== '' && value !== 'null');
-  return seen.length >= 20 && new Set(seen).size === seen.length;
+/** A respondent or record id from the API record. Name and loaded values are not used. */
+export function isIdColumn(
+  column: { name?: string; column_kind?: string | null; role?: string | null } | string,
+  _values: unknown[] = []
+): boolean {
+  if (typeof column === 'string') return isInternalColumn(column);
+  return columnKind(column) === 'id' || isInternalColumn(column.name || '');
 }

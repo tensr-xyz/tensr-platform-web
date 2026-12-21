@@ -10,7 +10,7 @@ describe('AnalysisReportChatCard excel download', () => {
         excelDownload={{
           filename: 'banner.xlsx',
           mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          excelBase64: 'QQ==',
+          downloadUrl: 'https://files.example/banner.xlsx',
         }}
         onOpen={() => undefined}
       />

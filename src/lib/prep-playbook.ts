@@ -26,19 +26,6 @@ export type PlaybookStepResult = {
   stats?: Record<string, unknown>;
 };
 
-// Mirrors app/assistant/prep_playbook.py's _TRIGGER_RE — kept in sync so the panel can
-// start the playbook instantly (no network round trip) for obvious asks, the same way
-// shouldRouteMessageToDataIntent() short-circuits parse-intent for spreadsheet asks.
-// The backend still recognises the same phrases via parse-intent for any other caller.
-const TRIGGER_RE =
-  /\b(clean(?:\s+up)?\s+(?:this|the|my)?\s*(?:dataset|data)|prepare\s+(?:this|the|my)?\s*(?:dataset|data)|prep\s+(?:this|the|my)?\s*(?:dataset|data)|wrangle(?:\s+(?:this|the|my)?\s*(?:dataset|data))?|data\s+prep(?:aration)?|tidy\s+up\s+(?:this|the|my)?\s*(?:dataset|data))\b/i;
-
-export function isPrepPlaybookTrigger(message: string): boolean {
-  const text = (message || '').trim();
-  if (!text) return false;
-  return TRIGGER_RE.test(text);
-}
-
 export async function fetchPlaybookStep(
   datasetId: string,
   step?: PrepPlaybookStep

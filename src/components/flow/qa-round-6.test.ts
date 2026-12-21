@@ -169,7 +169,7 @@ describe('QA round 6', () => {
       n_rows_matched: 3,
       truncated: false,
     };
-    const queue = reviewRowsFromPreview(page, 'comments', 'comments_codes');
+    const queue = reviewRowsFromPreview(page, 'comments', 'comments_codes', 'comments_coding');
     expect(queue).toHaveLength(1);
     expect(uncodedTotal(page, queue.length)).toBe(1);
     expect(uncodedTotal({ ...page, truncated: true, n_rows_matched: 50 }, queue.length)).toBe(48);

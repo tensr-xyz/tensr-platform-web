@@ -97,6 +97,7 @@ async function defaultFlowJson(path: string, init?: { method?: string; body?: st
       ok: true,
       title: 'Frequency Table: Prompted awareness',
       base_label: 'Base: all respondents (1,204)',
+      base_footer: 'Base: all respondents (1,204) · Weighted · Letters: 95% vs column',
       weight: { weight_aware: true, weighted_n: 1204, unweighted_n: 1204 },
       significance_display: 'column_letters',
       significance_alpha: 0.05,
@@ -687,7 +688,7 @@ describe('labelledPageTableFromRunTables', () => {
 
   it('page tables carry the question label above the grid, never a frequency code', () => {
     expect(tablePreviewTitle({ title: 'Frequency Table: Prompted awareness by age' })).toBe(
-      'Prompted awareness by age'
+      'Frequency Table: Prompted awareness by age'
     );
     expect(tablePreviewTitle({ title: 'Does culture shape advice?' })).toBe(
       'Does culture shape advice?'
@@ -753,6 +754,7 @@ describe('labelledPageTableFromRunTables', () => {
     ({ columns, rows, audience, expectHeader }) => {
       const labelled = labelledPageTableFromRunTables([{ title: 'Reach', columns, rows }], {
         audienceLabel: audience,
+        baseFooter: 'Base: n = 88',
       });
       expect(labelled?.rows[0]).toEqual(expectHeader);
       expect(labelled?.rows.slice(1).every(row => !/base|deff/i.test(row[0] || ''))).toBe(true);
@@ -2439,6 +2441,7 @@ describe('live text follows its table in the editor (TEN-149)', () => {
   const book = (percent: number, base: string) => ({
     ok: true,
     base_label: base,
+    base_footer: base,
     banner_columns: [
       { id: 'total', label: 'Total' },
       { id: 'north', label: 'North' },
@@ -3287,6 +3290,7 @@ describe('on-canvas titles follow report language (TEN-143 C3)', () => {
       ok: true,
       title: opts.title,
       base_label: opts.baseLabel,
+      base_footer: `${opts.baseLabel} · Weighted · Letters: 95% vs column`,
       weight: {
         weight_aware: true,
         weighted_n: opts.weighted,
@@ -3318,9 +3322,9 @@ describe('on-canvas titles follow report language (TEN-143 C3)', () => {
       baseLabel: 'Base: answered · 6,522,467 weighted (unweighted 4,875)',
       weighted: 6522467,
       unweighted: 4875,
-      expectTitleHas: ['Favourable', 'répondants', 'pondéré', '4 875'],
-      expectSlideHas: ['Slide', 'répondants', 'pondéré'],
-      expectMissing: ['answered', 'weighted (unweighted'],
+      expectTitleHas: ['Favourable', 'answered', '4,875'],
+      expectSlideHas: ['Slide', 'answered'],
+      expectMissing: [],
     },
     {
       name: 'German asked base in title',
@@ -3330,9 +3334,9 @@ describe('on-canvas titles follow report language (TEN-143 C3)', () => {
       baseLabel: 'Base: asked, n = 210',
       weighted: 210,
       unweighted: 180,
-      expectTitleHas: ['Reach', 'Befragte', '210'],
-      expectSlideHas: ['Reach', 'Befragte'],
-      expectMissing: ['asked', 'Frequency Table'],
+      expectTitleHas: ['Reach', 'asked', '210'],
+      expectSlideHas: ['Reach', 'asked'],
+      expectMissing: [],
     },
     {
       name: 'Spanish answered n in title',
@@ -3342,12 +3346,12 @@ describe('on-canvas titles follow report language (TEN-143 C3)', () => {
       baseLabel: 'Base: answered, n = 40',
       weighted: 40,
       unweighted: 40,
-      expectTitleHas: ['Brand pick', 'respondieron', '40'],
-      expectSlideHas: ['Pick', 'respondieron'],
-      expectMissing: ['answered'],
+      expectTitleHas: ['Brand pick', 'answered', '40'],
+      expectSlideHas: ['Pick', 'answered'],
+      expectMissing: [],
     },
   ])(
-    'Report canvas shows translated table and slide titles ($name)',
+    'Report canvas shows the API table title and stamped footer ($name)',
     async ({
       language,
       title,
@@ -3500,8 +3504,9 @@ describe('a table does not repeat the base the page already states (TEN-154)', (
     }) as typeof flowJson);
     renderEditor(<ReportEditor datasetId="ds-base" pins={[]} />);
     await screen.findByText('62%');
-    expect(screen.getAllByText(/Base: all respondents \(1,204\)/)).toHaveLength(1);
-    expect(screen.getByText(/Weighted · Letters: 95% vs column/)).toBeTruthy();
+    expect(
+      screen.getByText(/Base: all respondents \(1,204\) · Weighted · Letters: 95% vs column/)
+    ).toBeTruthy();
   });
 });
 

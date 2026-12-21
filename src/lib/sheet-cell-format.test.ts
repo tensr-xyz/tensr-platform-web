@@ -1,6 +1,6 @@
 import {
   formatSheetCellDisplay,
-  isWeightColumnId,
+  isWeightColumnRecord,
   responsesColumnTitle,
   sheetColumnHint,
   variablePanelKind,
@@ -8,10 +8,10 @@ import {
 
 describe('formatSheetCellDisplay', () => {
   it('shows weight cells to two decimal places', () => {
-    expect(formatSheetCellDisplay(1.05123456789, 'weight')).toBe('1.05');
-    expect(formatSheetCellDisplay('0.987654321', 'weight_5')).toBe('0.99');
-    expect(formatSheetCellDisplay(1.15, 'design_weight')).toBe('1.15');
-    expect(formatSheetCellDisplay(1.08, '_weight')).toBe('1.08');
+    expect(formatSheetCellDisplay(1.05123456789, { column_kind: 'weight' })).toBe('1.05');
+    expect(formatSheetCellDisplay('0.987654321', { role: 'weight' })).toBe('0.99');
+    expect(formatSheetCellDisplay(1.15, { producing_operation: 'rake' })).toBe('1.15');
+    expect(formatSheetCellDisplay(1.08, { column_kind: 'weight' })).toBe('1.08');
   });
 
   it('leaves other columns as typed', () => {
@@ -25,10 +25,10 @@ describe('formatSheetCellDisplay', () => {
     expect(formatSheetCellDisplay('10.0', 'id')).toBe('10');
   });
 
-  it('recognises weight column ids', () => {
-    expect(isWeightColumnId('weight')).toBe(true);
-    expect(isWeightColumnId('raked_weight')).toBe(true);
-    expect(isWeightColumnId('gender')).toBe(false);
+  it('recognises a weight from the API record', () => {
+    expect(isWeightColumnRecord({ column_kind: 'weight' })).toBe(true);
+    expect(isWeightColumnRecord({ role: 'weight' })).toBe(true);
+    expect(isWeightColumnRecord({ column_kind: 'raw_question' })).toBe(false);
   });
 });
 

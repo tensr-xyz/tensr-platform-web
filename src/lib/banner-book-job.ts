@@ -1,22 +1,14 @@
 import { flowJson } from '@/lib/flow-api';
-import { downloadExport } from '@/components/flow/survey-screens';
+import { downloadJobFile, jobProgress, pollDatasetJob, type DatasetJob } from '@/lib/dataset-job';
 
 const BANNER_BOOK_POLL_MS = 1500;
 /** ~5 minutes for multi-table weighted books on the 180s worker. */
 const BANNER_BOOK_POLL_LIMIT = 200;
 
-export type BannerBookJobSnapshot = {
+export type BannerBookJobSnapshot = DatasetJob & {
   ok?: boolean;
-  job_id?: string;
-  status?: string;
-  stage?: string;
-  message?: string;
   tables_done?: number;
   tables_total?: number;
-  export_id?: string;
-  filename?: string;
-  error?: string;
-  result?: Record<string, unknown>;
 };
 
 export function bannerBookProgressLine(job: BannerBookJobSnapshot | null | undefined): string {
@@ -33,9 +25,10 @@ export async function fetchBannerBookJob(
   bookId: string,
   jobId: string
 ): Promise<BannerBookJobSnapshot | null> {
+  void bookId;
   try {
     return await flowJson<BannerBookJobSnapshot>(
-      `/datasets/${datasetId}/banner-books/${encodeURIComponent(bookId)}/export/jobs/${encodeURIComponent(jobId)}`
+      `/datasets/${encodeURIComponent(datasetId)}/jobs/${encodeURIComponent(jobId)}`
     );
   } catch {
     return null;
@@ -52,27 +45,29 @@ export async function waitForBannerBookJob(
     onProgress?: (message: string) => void;
   }
 ): Promise<BannerBookJobSnapshot | null> {
-  const intervalMs = opts?.intervalMs ?? BANNER_BOOK_POLL_MS;
-  const attempts = opts?.attempts ?? BANNER_BOOK_POLL_LIMIT;
-  let last = '';
-  for (let i = 0; i < attempts; i += 1) {
-    const job = await fetchBannerBookJob(datasetId, bookId, jobId);
-    const status = String(job?.status || 'pending');
-    const line = bannerBookProgressLine(job);
-    if (line && line !== last) {
-      opts?.onProgress?.(line);
-      last = line;
-    }
-    if (job && status !== 'pending' && status !== 'running') return job;
-    if (i + 1 >= attempts) return job;
-    await new Promise(resolve => setTimeout(resolve, intervalMs));
+  void bookId;
+  try {
+    return (await pollDatasetJob(
+      datasetId,
+      { job_id: jobId, status: 'pending' },
+      {
+        intervalMs: opts?.intervalMs ?? BANNER_BOOK_POLL_MS,
+        attempts: opts?.attempts ?? BANNER_BOOK_POLL_LIMIT,
+        onProgress: next => {
+          const line = bannerBookProgressLine(next as BannerBookJobSnapshot) || jobProgress(next);
+          if (line) opts?.onProgress?.(line);
+        },
+      }
+    )) as BannerBookJobSnapshot;
+  } catch {
+    return null;
   }
-  return null;
 }
 
 export type BannerBookExportReady = {
   exportId: string;
   filename: string;
+  downloadUrl: string;
 };
 
 /** Card / dialog copy after a finished job — file is ready even if the click-download was blocked. */
@@ -84,10 +79,8 @@ export function bannerBookReadyLine(filename?: string | null): string {
 export type BannerBookExportFormat = 'xlsx' | 'docx' | 'pptx';
 
 /**
- * POST banner-book export.{xlsx|docx|pptx}. When the gateway returns a pending
- * job, poll until the file is ready (or failed / timed out with a clear reason).
- * Returns the ready export so the card can keep a Ready · Download state when
- * a long poll means the browser blocks the automatic download.
+ * POST banner-book export.{xlsx|docx|pptx}. The start returns a job id.
+ * The one job path polls until done or failed, then downloads the presigned file.
  */
 export async function exportBannerBookAndDownload(
   datasetId: string,
@@ -107,55 +100,58 @@ export async function exportBannerBookAndDownload(
 ): Promise<BannerBookExportReady> {
   const format: BannerBookExportFormat = opts?.format || 'xlsx';
   opts?.onProgress?.('Preparing the banner book');
-  const created = await flowJson<{
-    export_id?: string;
-    filename?: string;
-    status?: string;
-    job_id?: string;
-    message?: string;
-    detail?: string;
-    tables_done?: number;
-    tables_total?: number;
-  }>(`/datasets/${datasetId}/banner-books/${bookId}/export.${format}`, {
-    method: 'POST',
-    body: JSON.stringify(body),
-  });
+  const created = await flowJson<BannerBookJobSnapshot>(
+    `/datasets/${datasetId}/banner-books/${bookId}/export.${format}`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }
+  );
 
   let exportId = String(created.export_id || '').trim();
   let filename = String(created.filename || `${stem}-banner-book.${format}`).trim();
+  let downloadUrl = String(created.download_url || '').trim();
   const jobId = String(created.job_id || '').trim();
 
-  if (!exportId && (created.status === 'pending' || jobId)) {
+  if (!downloadUrl && (created.status === 'pending' || jobId)) {
     if (!jobId) {
       throw new Error(
         String(created.message || created.detail || 'The banner book did not start.')
       );
     }
     opts?.onProgress?.(String(created.message || 'Preparing the banner book'));
-    const job = await waitForBannerBookJob(datasetId, bookId, jobId, {
-      onProgress: message => opts?.onProgress?.(message),
-      intervalMs: opts?.pollIntervalMs,
-      attempts: opts?.pollAttempts,
-    });
-    if (!job) {
-      throw new Error('The banner book timed out. Try again.');
+    try {
+      const job = (await pollDatasetJob(datasetId, created, {
+        onProgress: next => {
+          const line = bannerBookProgressLine(next as BannerBookJobSnapshot);
+          if (line) opts?.onProgress?.(line);
+        },
+        intervalMs: opts?.pollIntervalMs,
+        attempts: opts?.pollAttempts,
+      })) as BannerBookJobSnapshot;
+      const fromResult =
+        job.result && typeof job.result === 'object'
+          ? String((job.result as { export_id?: string }).export_id || '').trim()
+          : '';
+      exportId = String(job.export_id || fromResult || '').trim();
+      filename = String(job.filename || filename || `${stem}-banner-book.${format}`);
+      downloadUrl = String(
+        job.download_url ||
+          (job.result && typeof job.result === 'object'
+            ? (job.result as { download_url?: string }).download_url
+            : '') ||
+          ''
+      ).trim();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '';
+      if (message.includes('still running')) {
+        throw new Error('The banner book timed out. Try again.');
+      }
+      throw err instanceof Error ? err : new Error('Building the banner book failed.');
     }
-    const finalStatus = String(job.status || '');
-    if (finalStatus === 'failed') {
-      throw new Error(String(job.error || job.message || 'Building the banner book failed.'));
-    }
-    if (finalStatus === 'pending' || finalStatus === 'running') {
-      throw new Error('The banner book timed out. Try again.');
-    }
-    const fromResult =
-      job.result && typeof job.result === 'object'
-        ? String((job.result as { export_id?: string }).export_id || '').trim()
-        : '';
-    exportId = String(job.export_id || fromResult || '').trim();
-    filename = String(job.filename || filename || `${stem}-banner-book.${format}`);
   }
 
-  if (!exportId) {
+  if (!downloadUrl) {
     throw new Error(
       String(created.message || created.detail || 'The banner book did not build. Try again.')
     );
@@ -163,11 +159,18 @@ export async function exportBannerBookAndDownload(
   const ready: BannerBookExportReady = {
     exportId,
     filename: filename || `${stem}-banner-book.${format}`,
+    downloadUrl,
   };
   opts?.onProgress?.(bannerBookReadyLine(ready.filename));
   if (opts?.download !== false) {
     try {
-      await downloadExport(`/exports/${ready.exportId}`, ready.filename);
+      await downloadJobFile(
+        {
+          download_url: downloadUrl,
+          filename: ready.filename,
+        },
+        ready.filename
+      );
     } catch {
       // Long polls lose the user-gesture; browsers often block the automatic
       // save. The file is still ready — Overview keeps Ready · Download so a

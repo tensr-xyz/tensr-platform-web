@@ -601,10 +601,9 @@ export function AnalysisReportView({
       }),
     [report, places, styleId, rawResult]
   );
-  // presentOpenReport already rebuilds independent-t leads in the project style;
-  // restyleProseP still covers other analyses whose summary only needs p reprinting.
-  const styledSummary = shown.summary ? restyleProseP(shown.summary, styleId) : shown.summary;
-  const styledAnswer = shown.answer ? restyleProseP(shown.answer, styleId) : shown.answer;
+  // The lead sentence stays the API text.
+  const styledSummary = shown.summary;
+  const styledAnswer = shown.answer;
   const styledMetrics = (shown.metrics || []).map(metric => {
     if (!/\bp\b|sig/i.test(metric.label)) return metric;
     const p = parsePValue(metric.value);

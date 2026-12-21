@@ -19,15 +19,16 @@ jest.mock('@/lib/flow-api', () => ({
   flowJson: jest.fn(),
 }));
 
-jest.mock('@/components/flow/survey-screens', () => ({
-  downloadExport: jest.fn(async () => undefined),
-}));
+jest.mock('@/lib/dataset-job', () => {
+  const actual = jest.requireActual('@/lib/dataset-job');
+  return { ...actual, downloadJobFile: jest.fn(async () => undefined) };
+});
 
 import { flowJson } from '@/lib/flow-api';
-import { downloadExport } from '@/components/flow/survey-screens';
+import { downloadJobFile } from '@/lib/dataset-job';
 
 const mockFlowJson = flowJson as jest.Mock;
-const mockDownload = downloadExport as jest.Mock;
+const mockDownload = downloadJobFile as jest.Mock;
 
 describe('reportPageGroupKey', () => {
   it('maps executive summary, insights and appendix sections', () => {
@@ -453,10 +454,14 @@ describe('a many-market overview build that only partly finishes (TEN-206)', () 
         job_id: 'job-ok',
         export_id: 'exp-all',
         filename: 'all.zip',
-        result: { n_copies: 4 },
+        download_url: 'https://files.example/all.zip',
+        result: { n_copies: 4, download_url: 'https://files.example/all.zip' },
       });
     const out = await exportOverviewDeckAndDownload('ds-1', 'overview', { audience: 'Readers' });
-    expect(mockDownload).toHaveBeenCalledWith('/exports/exp-all', 'all.zip');
+    expect(mockDownload).toHaveBeenCalledWith(
+      { download_url: 'https://files.example/all.zip', filename: 'all.zip' },
+      'all.zip'
+    );
     expect((out.outcome as { partial: boolean }).partial).toBe(false);
   });
 

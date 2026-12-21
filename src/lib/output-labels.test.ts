@@ -149,78 +149,57 @@ describe('canvas caption language (TEN-143 C3)', () => {
 
   it.each([
     {
-      book: { base_label: 'Base: all respondents (120)' },
+      book: { base_footer: 'Base: all respondents (120)' },
       language: 'fr',
-      expectHas: ['tous les répondants', '120'],
-      expectMissing: ['all respondents'],
+      expectHas: ['all respondents', '120'],
     },
     {
-      book: {
-        weight: { weight_aware: true, weighted_n: 200, unweighted_n: 180, kish_ess: 150 },
-      },
+      book: { base_footer: 'Base: 200 weighted (unweighted 180); Kish effective n = 150' },
       language: 'de',
-      expectHas: ['Basis:', 'gewichtet', 'ungewichtet', '200', '180', '150'],
-      expectMissing: ['weighted', 'unweighted', 'Kish effective n'],
+      expectHas: ['200', '180', '150'],
     },
     {
-      book: { answered_n: 9, respondent_n: 25 },
+      book: { base_footer: 'Base: answered 9 of 25' },
       language: 'it',
-      expectHas: ['9', '25', 'hanno risposto'],
-      expectMissing: ['answered'],
+      expectHas: ['9', '25'],
     },
     {
-      book: {
-        base_label: 'Base: Unweighted, n = 60',
-        weight: { weight_aware: true },
-        significance_display: 'column_letters',
-        significance_alpha: 0.05,
-        letters: [{ row: 'Yes', col: 'A', letters: 'a' }],
-      },
+      book: { base_footer: 'Base: Unweighted, n = 60 · Weighted · Letters: 95%' },
       language: 'fr',
-      expectHas: ['Base:', 'Non pondéré', '60', 'Pondéré', 'Lettres', '95'],
-      expectMissing: ['Unweighted', 'Weighted', 'Letters:', 'vs column'],
+      expectHas: ['Base:', '60', 'Weighted', 'Letters:'],
     },
   ])(
-    'tablePreviewFootnote / sampleSizeDescriptionText follow $language',
-    ({ book, language, expectHas, expectMissing }) => {
+    'tablePreviewFootnote / sampleSizeDescriptionText show the stamped footer',
+    ({ book, language, expectHas }) => {
       const caption = tidy(sampleSizeDescriptionText(book, { language }));
       const footnote = tidy(tablePreviewFootnote(book, { language }));
+      expect(caption).toBe(book.base_footer);
+      expect(footnote).toBe(book.base_footer);
       for (const part of expectHas) {
         expect(footnote).toContain(part);
-        if (!part.startsWith('Lettres') && part !== 'Pondéré' && part !== '95') {
-          expect(caption.length === 0 || caption.includes(part) || footnote.includes(part)).toBe(
-            true
-          );
-        }
       }
-      for (const part of expectMissing) {
-        expect(footnote).not.toContain(part);
-      }
-      expect(tidy(localiseNote(footnote, { language }))).toBe(footnote);
     }
   );
 
-  it('live sample-size text on the canvas follows the report language', () => {
+  it('live sample-size text on the canvas shows the stamped footer', () => {
     let doc = normalizeReportDocument({ pages: [{ id: 'p1', title: 'Page' }] });
     doc = insertTable(doc, 'p1', { tableSpecId: 'spec-a' });
     doc = setOutputLanguage(doc, 'fr');
     const table = doc.pages[0].objects.find(obj => obj.kind === 'table')!;
-    const book = { base_label: 'Base: all respondents (77)', spec_id: 'spec-a' };
+    const book = { base_footer: 'Base: all respondents (77)', spec_id: 'spec-a' };
     doc = insertSampleSizeDescription(doc, 'p1', {
       sourceObjectId: table.id,
       tableSpecId: 'spec-a',
       source: book,
     });
     const inserted = doc.pages[0].objects.find(obj => obj.binding?.kind === 'sample_size')!;
-    expect(inserted.text).toContain('tous les répondants');
-    expect(inserted.text).toContain('77');
-    expect(inserted.text).not.toContain('all respondents');
+    expect(inserted.text).toBe('Base: all respondents (77)');
 
     doc = setOutputLanguage(doc, 'de');
     const refreshed = refreshLiveText(doc, { 'spec-a': book });
     const live = refreshed.pages[0].objects.find(obj => obj.binding?.kind === 'sample_size')!;
-    expect(live.text).toContain('alle Befragten');
-    expect(live.text).toContain('77');
+    expect(live.text).toBe('Base: all respondents (77)');
+
     expect(live.text).not.toContain('répondants');
   });
 
@@ -269,15 +248,9 @@ describe('canvas caption language (TEN-143 C3)', () => {
       has: ['Coffee', 'respondieron', '40'],
       missing: ['answered'],
     },
-  ] as const)(
-    'tablePreviewTitle follows report language: $language',
-    ({ title, language, has, missing }) => {
-      const out = tidy(tablePreviewTitle({ title }, { language }));
-      for (const part of has) expect(out).toContain(part);
-      for (const part of missing) expect(out).not.toContain(part);
-      expect(tidy(tablePreviewTitle({ title: out }, { language }))).toBe(out);
-    }
-  );
+  ] as const)('tablePreviewTitle shows the API title: $language', ({ title, language }) => {
+    expect(tidy(tablePreviewTitle({ title }, { language }))).toBe(title);
+  });
 });
 
 describe('Figures shown statistic names (TEN-143 C5)', () => {

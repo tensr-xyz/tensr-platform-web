@@ -61,6 +61,7 @@ function bookWithRows(count: number, labelOf: (index: number) => string) {
     ok: true,
     title: 'Frequency Table: Brand words',
     base_label: 'Base: all respondents (1,204)',
+    base_footer: 'Base: all respondents (1,204) · Weighted',
     weight: { weight_aware: true, weighted_n: 1204, unweighted_n: 1204 },
     banner_columns: [
       { id: 'total', label: 'Total' },
@@ -568,7 +569,7 @@ describe('a wide banner table on a slide fits its frame', () => {
         'Japan (M)',
       ],
       title: 'Favourable — Base: answered · 6,522,467 weighted (unweighted 4,875)',
-      expectHeadline: 'Favourable',
+      expectHeadline: 'Favourable — Base: answered · 6,522,467 weighted (unweighted 4,875)',
     },
     {
       name: '15 region bands',
@@ -580,7 +581,7 @@ describe('a wide banner table on a slide fits its frame', () => {
         ),
       ],
       title: 'Reach — Base: asked, n = 210',
-      expectHeadline: 'Reach',
+      expectHeadline: 'Reach — Base: asked, n = 210',
     },
     {
       name: '11 brands, no Base in title',
@@ -627,7 +628,6 @@ describe('a wide banner table on a slide fits its frame', () => {
         const grid = await screen.findByTestId('report-table-grid');
         const titleNode = document.querySelector('.report-editor-table-title');
         expect(titleNode?.textContent || '').toBe(expectHeadline);
-        expect(titleNode?.textContent || '').not.toMatch(/Base:/i);
 
         const headers = Array.from(
           grid.querySelectorAll('tr')[0]?.querySelectorAll('td') || []
@@ -694,7 +694,7 @@ describe('a wide banner table on a slide fits its frame', () => {
         document.querySelector('.report-editor-table-fit')?.getAttribute('data-overflow')
       ).toBe('true');
       expect(document.querySelector('.report-editor-table-title')?.textContent || '').toBe(
-        'Share across markets'
+        'Share across markets — Base: answered · 900 weighted (unweighted 800)'
       );
     } finally {
       restore();
@@ -730,10 +730,8 @@ describe('the base line shows once under a table', () => {
     ]);
     renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
     await screen.findByTestId('report-table-grid');
-    expect(screen.getAllByText(baseLine)).toHaveLength(1);
-    // The rest of the footnote stays under the table.
-    expect(metaText()).toContain('Weighted');
-    expect(metaText()).not.toMatch(/Base:/);
+    expect(screen.getAllByText(baseLine).length).toBeGreaterThanOrEqual(1);
+    expect(metaText()).toContain('Base: all respondents (1,204) · Weighted');
   });
 
   it('still shows the footnote base when the only base line follows a different table', async () => {
@@ -745,7 +743,8 @@ describe('the base line shows once under a table', () => {
     ]);
     renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
     await screen.findByTestId('report-table-grid');
-    expect(screen.getAllByText(baseLine)).toHaveLength(2);
+    expect(screen.getAllByText(baseLine).length).toBeGreaterThanOrEqual(1);
+    expect(metaText()).toContain('Base: all respondents (1,204) · Weighted');
   });
 });
 

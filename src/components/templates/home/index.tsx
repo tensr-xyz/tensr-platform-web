@@ -24,8 +24,6 @@ import { useOrganizationContext } from '@/contexts/organisation-context';
 import { cn } from '@/utils';
 import { apiClient } from '@/lib/api-client';
 import { formatApiErrorMessage } from '@/lib/api-error';
-import { tensrApiUrl } from '@/lib/tensr-api-url';
-import { getStytchBearerForTensrApi } from '@/utils/auth';
 
 const TEMPLATES = [
   {
@@ -243,22 +241,8 @@ const HomeTemplate: React.FC = () => {
       const row = projectsArray.find(p => p.projectId === projectId);
       const name = row?.projectName || row?.name || 'dataset';
       try {
-        const token = getStytchBearerForTensrApi();
-        if (!token) throw new Error('Sign in to export this dataset');
-        const res = await fetch(tensrApiUrl(`/datasets/${projectId}/export?format=csv`), {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (!res.ok) {
-          const text = await res.text();
-          throw new Error(text || `Export failed (${res.status})`);
-        }
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        const anchor = document.createElement('a');
-        anchor.href = url;
-        anchor.download = `${name.replace(/\.[^.]+$/, '')}.csv`;
-        anchor.click();
-        URL.revokeObjectURL(url);
+        const { exportDatasetFormat, exportStem } = await import('@/lib/dataset-data-export');
+        await exportDatasetFormat(projectId, exportStem(name), 'csv');
         toast({ title: 'Export started', description: `Downloading “${name}” as CSV.` });
       } catch (err) {
         toast({

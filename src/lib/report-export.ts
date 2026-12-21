@@ -623,6 +623,19 @@ export function reportToHtml(
 </html>`;
 }
 
+function reportFileStem(title: string): string {
+  let out = '';
+  for (const ch of title) {
+    const code = ch.charCodeAt(0);
+    const letter =
+      (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+    out += letter ? ch : '_';
+  }
+  while (out.startsWith('_')) out = out.slice(1);
+  while (out.endsWith('_')) out = out.slice(0, -1);
+  return out || 'report';
+}
+
 export async function downloadReportXlsx(
   report: AnalysisReport,
   options: {
@@ -631,15 +644,9 @@ export async function downloadReportXlsx(
     raw?: Record<string, unknown> | null;
   } = {}
 ): Promise<void> {
-  const { tensrApiUrl } = await import('@/lib/tensr-api-url');
-  const { getStytchBearerForTensrApi } = await import('@/utils/auth');
-  const token = getStytchBearerForTensrApi();
-  const res = await fetch(tensrApiUrl('/reports/export.xlsx'), {
+  const { downloadStartedJob } = await import('@/lib/dataset-job');
+  await downloadStartedJob('/reports/export.xlsx', `${reportFileStem(report.meta.title)}.xlsx`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
     body: JSON.stringify({
       report,
       provenance: options.provenance ?? null,
@@ -647,22 +654,6 @@ export async function downloadReportXlsx(
       raw: options.raw ?? null,
     }),
   });
-  if (!res.ok) {
-    throw new Error(`Excel export failed (${res.status})`);
-  }
-  const blob = await res.blob();
-  const disposition = res.headers.get('Content-Disposition') || '';
-  const named = disposition.match(/filename="([^"]+)"/);
-  const slug = report.meta.title.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '') || 'report';
-  const filename = named?.[1] || `${slug}.xlsx`;
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
 }
 
 export function pipelineExportRequest(args: {
@@ -733,31 +724,13 @@ export async function downloadPipelineReport(
   format: 'docx' | 'pdf' | 'html',
   body: Record<string, unknown>
 ): Promise<void> {
-  const { tensrApiUrl } = await import('@/lib/tensr-api-url');
-  const { getStytchBearerForTensrApi } = await import('@/utils/auth');
-  const token = getStytchBearerForTensrApi();
-  const res = await fetch(tensrApiUrl(`/datasets/reports/pipeline/export?format=${format}`), {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) {
-    throw new Error(`Report export failed (${res.status})`);
-  }
-  const blob = await res.blob();
+  const { downloadStartedJob } = await import('@/lib/dataset-job');
   const filename =
     format === 'pdf' ? 'report.pdf' : format === 'html' ? 'report.html' : 'report.docx';
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  await downloadStartedJob(`/datasets/reports/pipeline/export?format=${format}`, filename, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
 }
 
 export function downloadTextFile(

@@ -39,6 +39,7 @@ describe('bannerBaseClause / bannerFootnote follow Base population (TEN-290)', (
         answered_n,
         respondent_n,
         weight: { weight_aware: true, weighted_n: 1, unweighted_n },
+        base_footer: `${expectClause} · Weight: on`,
       };
       expect(bannerBaseClause(book)).toBe(expectClause);
       const line = bannerFootnote(book);

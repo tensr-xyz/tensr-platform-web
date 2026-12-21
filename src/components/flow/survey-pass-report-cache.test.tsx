@@ -95,7 +95,7 @@ describe('TEN-130 Report after a survey pass that built tables then stopped', ()
       if (url.endsWith('/survey-pass')) return proposal() as never;
       if (url.endsWith('/metadata')) return { columns: [] } as never;
       if (url.endsWith('/survey-pass/run')) return { status: 'pending', job_id: 'job-c2' } as never;
-      if (url.includes('/survey-pass/jobs/')) {
+      if (url.includes('/jobs/')) {
         const next = jobs.shift();
         // Tables land while coding is still running, then the worker dies.
         if (next && next.status === 'running' && next.current === 'code_open_text') {

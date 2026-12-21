@@ -46,6 +46,7 @@ export function useScoringMetadataColumns(datasetId: string | null | undefined) 
               classifier_frame: column.classifier_frame,
               storage_type: column.storage_type,
               open_end: column.open_end,
+              treat_as_wave: column.treat_as_wave,
             }))
             .filter(column => column.name)
         );

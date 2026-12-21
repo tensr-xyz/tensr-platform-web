@@ -14,21 +14,32 @@ jest.mock('@/lib/open-analysis-result-tab', () => ({
   openAnalysisResultTab: jest.fn(),
 }));
 
+const MAXDIFF_COLUMNS = [
+  'md_t1_best',
+  'md_t1_worst',
+  'md_t1_shown1',
+  'md_t2_best',
+  'md_t2_worst',
+  'md_t2_shown1',
+  'weight',
+];
+
 jest.mock('@/hooks/use-workspace-dataset', () => ({
   useWorkspaceDataset: () => ({
     datasetId: 'ds-maxdiff',
-    columns: [
-      'md_t1_best',
-      'md_t1_worst',
-      'md_t1_shown1',
-      'md_t2_best',
-      'md_t2_worst',
-      'md_t2_shown1',
-      'weight',
-    ],
+    columns: MAXDIFF_COLUMNS,
+    schema: MAXDIFF_COLUMNS.map(name => ({
+      name,
+      column_kind: name === 'weight' ? 'weight' : 'raw_question',
+    })),
     tabName: 'Data',
   }),
 }));
+
+async function markRole(column: string, role: string) {
+  fireEvent.click(screen.getByRole('combobox', { name: `Role for ${column}` }));
+  fireEvent.click(await screen.findByRole('option', { name: role }));
+}
 
 jest.mock('@/stores/analysis-setup-store', () => ({
   useAnalysisSetupStore: (select: (state: { setupInitialBody: null }) => unknown) =>
@@ -36,6 +47,13 @@ jest.mock('@/stores/analysis-setup-store', () => ({
 }));
 
 describe('choice modelling dialog', () => {
+  beforeAll(() => {
+    Element.prototype.hasPointerCapture = () => false;
+    Element.prototype.setPointerCapture = () => {};
+    Element.prototype.releasePointerCapture = () => {};
+    Element.prototype.scrollIntoView = () => {};
+  });
+
   it('explains MaxDiff from the best, worst, and set columns', () => {
     render(
       <ChoiceModellingDialog mode="maxdiff">
@@ -94,6 +112,13 @@ describe('choice modelling dialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open MaxDiff' }));
     // Method defaults to Counting — same as chat preference-share MaxDiff.
     expect(screen.getByRole('combobox', { name: /Method/i })).toHaveTextContent('Counting');
+    expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled();
+    await markRole('md_t1_best', 'best');
+    await markRole('md_t1_worst', 'worst');
+    await markRole('md_t1_shown1', 'shown');
+    await markRole('md_t2_best', 'best');
+    await markRole('md_t2_worst', 'worst');
+    await markRole('md_t2_shown1', 'shown');
     fireEvent.click(screen.getByRole('button', { name: 'Run' }));
     await waitFor(() => expect(apiClient.datasets.analyze.run).toHaveBeenCalled());
     expect(openAnalysisResultTab).toHaveBeenCalledWith(
@@ -107,6 +132,7 @@ describe('choice modelling dialog', () => {
     expect(body.best_column).toBe('md_t1_best');
     expect(body.worst_column).toBe('md_t1_worst');
     expect(body.weight_column).toBe('weight');
+    expect(body.set_columns).toEqual(['md_t1_shown1', 'md_t2_shown1']);
   });
 
   it('offers every CBC design algorithm and partial-profile size on Design', () => {

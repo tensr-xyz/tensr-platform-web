@@ -237,9 +237,18 @@ export function CustomTablesDialog({ children }: { children: ReactNode }) {
               Refresh
             </Button>
             {(['xlsx', 'pptx', 'docx'] as const).map(kind => (
-              <a key={kind} href={apiClient.datasets.tables.exportUrl(datasetId, specId, kind)}>
+              <Button
+                key={kind}
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  void import('@/lib/custom-tables/api').then(({ downloadTableExport }) =>
+                    downloadTableExport(datasetId, specId, kind)
+                  );
+                }}
+              >
                 {kind.toUpperCase()}
-              </a>
+              </Button>
             ))}
           </div>
         ) : null}

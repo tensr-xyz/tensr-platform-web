@@ -29,9 +29,7 @@ describe('TEN-205 C3 asker mode-switch detection', () => {
     'Corrected sentence: Switch the chat to Agent mode and create the recode.',
     'Reach is 40%. Corrected sentence: use Agent mode.',
     'CORRECTION: earlier figure was wrong.',
-  ])('strips corrected-sentence / correction leaks from asker-visible text (%s)', text => {
-    const cleaned = guardUserText(text);
-    expect(cleaned.toLowerCase()).not.toContain('corrected sentence');
-    expect(cleaned.toLowerCase()).not.toContain('correction:');
+  ])('shows the API text unchanged (%s)', text => {
+    expect(guardUserText(text)).toBe(text);
   });
 });

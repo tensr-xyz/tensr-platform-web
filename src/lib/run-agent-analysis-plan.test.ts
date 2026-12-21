@@ -1,4 +1,3 @@
-import { resolveChatAction } from './chat-actions';
 import { isRetiredFromUi } from './retired-from-ui';
 import {
   assistantUpdateFromParseIntent,
@@ -18,11 +17,8 @@ describe('assistantUpdateFromParseIntent unsupported fallback', () => {
     );
     expect(update.type).toBe('unsupported');
     if (update.type === 'unsupported') {
-      expect(update.content).toContain('not supported');
-      expect(update.content).toMatch(/Closest option|Cohen/i);
-      expect(update.content).toMatch(/won't open it automatically|will not open/i);
+      expect(update.content).toBe('This request is not supported by the current analysis set.');
     }
-    expect(resolveChatAction(message).kind).toBe('analysis');
   });
 
   it('returns unsupported when no chat action matches', () => {
@@ -129,25 +125,5 @@ describe('retired analysis ops are not agent-runnable', () => {
     expect(isRetiredFromUi('mcnemar')).toBe(false);
     expect(isRetiredFromUi('stepwise_regression')).toBe(false);
     expect(isRetiredFromUi('loglinear')).toBe(false);
-  });
-});
-
-describe('resolveChatAction new synonyms', () => {
-  it('matches independent samples t-test phrasing', () => {
-    const action = resolveChatAction(
-      'Run an independent samples t-test comparing outcome by group'
-    );
-    expect(action.kind).toBe('analysis');
-    if (action.kind === 'analysis') {
-      expect(action.op).toBe('ttest_independent');
-    }
-  });
-
-  it('matches predicting phrasing to linear regression', () => {
-    const action = resolveChatAction('Run a linear regression predicting outcome from x1 and x2');
-    expect(action.kind).toBe('analysis');
-    if (action.kind === 'analysis') {
-      expect(action.op).toBe('linear_regression');
-    }
   });
 });

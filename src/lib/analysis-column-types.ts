@@ -1,4 +1,5 @@
 import type { SchemaColumn } from '@/lib/analysis-report-types';
+import { columnKind } from '@/lib/column-kind';
 
 /** Column slot types used in analysis dialog badges and validation. */
 export type ColumnSlotType = 'numeric' | 'categorical' | 'date/time' | 'string';
@@ -13,8 +14,12 @@ export function isListedColumn(column: { name: string; role?: string | null }): 
 }
 
 /** A weight is not a default factor. The weight control still offers it. */
-export function isWeightColumn(column: { role?: string | null }): boolean {
-  return String(column.role || '').toLowerCase() === 'weight';
+export function isWeightColumn(column: {
+  role?: string | null;
+  column_kind?: string | null;
+  producing_operation?: string | null;
+}): boolean {
+  return columnKind(column) === 'weight';
 }
 
 /**
@@ -23,6 +28,7 @@ export function isWeightColumn(column: { role?: string | null }): boolean {
  */
 export function isNumericOutcome(column: SchemaColumn | undefined): boolean {
   if (!column || !isListedColumn(column) || isWeightColumn(column)) return false;
+  if (columnKind(column) === 'derived' || columnKind(column) === 'id') return false;
   const measure = String(column.measure || '').toLowerCase();
   if (measure === 'nominal') return false;
   if (measure === 'ordinal' || measure === 'scale') return true;

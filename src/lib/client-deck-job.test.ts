@@ -23,8 +23,8 @@ jest.mock('@/lib/api-client', () => ({
   },
 }));
 
-jest.mock('@/components/flow/survey-screens', () => ({
-  downloadExport: jest.fn().mockResolvedValue(undefined),
+jest.mock('@/lib/dataset-job', () => ({
+  downloadJobFile: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('@/lib/office-deck-job', () => ({
@@ -32,17 +32,17 @@ jest.mock('@/lib/office-deck-job', () => ({
 }));
 
 import { apiClient } from '@/lib/api-client';
-import { downloadExport } from '@/components/flow/survey-screens';
+import { downloadJobFile } from '@/lib/dataset-job';
 import { exportOfficeDeckAndDownload } from '@/lib/office-deck-job';
 
 const clientDeckJob = apiClient.datasets.clientDeckJob as jest.Mock;
-const downloadExportMock = downloadExport as jest.Mock;
+const downloadJobFileMock = downloadJobFile as jest.Mock;
 const exportOfficeMock = exportOfficeDeckAndDownload as jest.Mock;
 
 describe('client-deck-job', () => {
   beforeEach(() => {
     clientDeckJob.mockReset();
-    downloadExportMock.mockClear();
+    downloadJobFileMock.mockClear();
     exportOfficeMock.mockClear();
   });
 
@@ -631,7 +631,7 @@ describe('client-deck-job', () => {
     ]);
   });
 
-  it('Export again prefers the stored export_id over rebuilding', async () => {
+  it('Export again downloads the stored presigned file', async () => {
     const results = [
       {
         name: 'build_client_deck',
@@ -640,17 +640,21 @@ describe('client-deck-job', () => {
           procedure: 'build_client_deck',
           export_id: 'exp-240',
           filename: 'client-deck.pptx',
-          key: 'exports/excel/x/client-deck.pptx',
+          download_url: 'https://files.example/client-deck.pptx',
         },
       },
     ];
     expect(clientDeckExportRef(results)).toEqual({
       exportId: 'exp-240',
-      key: 'exports/excel/x/client-deck.pptx',
+      key: '',
       filename: 'client-deck.pptx',
+      downloadUrl: 'https://files.example/client-deck.pptx',
     });
     await exportClientDeckAgain('ds-1', results);
-    expect(downloadExportMock).toHaveBeenCalledWith('/exports/exp-240', 'client-deck.pptx');
+    expect(downloadJobFileMock).toHaveBeenCalledWith(
+      { download_url: 'https://files.example/client-deck.pptx', filename: 'client-deck.pptx' },
+      'client-deck.pptx'
+    );
     expect(exportOfficeMock).not.toHaveBeenCalled();
   });
 
@@ -723,6 +727,7 @@ describe('client-deck-job', () => {
           procedure: 'build_client_deck',
           report_pages: 8,
           export_id: 'exp-wave',
+          download_url: 'https://files.example/wave.pptx',
           answer_markdown: 'Done · 8 slides\n• Wave awareness is flat.',
         },
       },

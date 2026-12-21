@@ -76,7 +76,7 @@ describe('TEN-277: a retry after the server opened the turn resumes it', () => {
     expect(stream.mock.calls[1][0].sessionId).toBe('sess-earlier-turn');
   });
 
-  it('does not turn an older agent version into a resume', async () => {
+  it('resumes after the server opened the turn', async () => {
     stream
       .mockImplementationOnce(async (_params, handlers) => {
         handlers?.onSession?.('sess-v1');
@@ -88,6 +88,6 @@ describe('TEN-277: a retry after the server opened the turn resumes it', () => {
     await jest.advanceTimersByTimeAsync(1000);
     await pending;
 
-    expect(stream.mock.calls[1][0].resume).toBeFalsy();
+    expect(stream.mock.calls[1][0].resume).toBe(true);
   });
 });

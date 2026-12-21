@@ -42,10 +42,7 @@ function isStreamingProxyPath(pathSegments: string[]): boolean {
   const joined = pathSegments.join('/').toLowerCase();
   if (joined.includes('/analyze/') && joined.endsWith('/stream')) return true;
   return (
-    joined.endsWith('assistant/agent-loop/stream') ||
-    joined.endsWith('assistant/agent-loop-v2/stream') ||
-    joined.endsWith('agent-loop/stream') ||
-    joined.endsWith('agent-loop-v2/stream')
+    joined.endsWith('assistant/agent-loop-v2/stream') || joined.endsWith('agent-loop-v2/stream')
   );
 }
 
@@ -161,7 +158,15 @@ function reportProxyException(error: unknown, pathSegments: string[]): void {
   }
 }
 
+function isRemovedV1AgentPath(pathSegments: string[]): boolean {
+  const joined = pathSegments.join('/');
+  return joined === 'assistant/agent-loop' || joined === 'assistant/agent-loop/stream';
+}
+
 async function proxyRequest(req: NextRequest, pathSegments: string[]): Promise<NextResponse> {
+  if (isRemovedV1AgentPath(pathSegments)) {
+    return NextResponse.json({ detail: 'Chat uses the v2 stream.' }, { status: 404 });
+  }
   const { url: targetUrl, upstream } = buildTarget(pathSegments, req.nextUrl.search);
   const streamPath = isStreamingProxyPath(pathSegments);
 

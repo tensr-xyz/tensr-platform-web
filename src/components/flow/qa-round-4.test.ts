@@ -90,10 +90,16 @@ describe('QA round 4', () => {
 
   it('4/15: Split by leaves out ids, open ends and the theme', () => {
     const columns = [
-      { name: 'respondent_id', label: 'Respondent id', type: 'numeric' },
+      { name: 'respondent_id', label: 'Respondent id', type: 'numeric', column_kind: 'id' },
       { name: 'region', label: 'Region', type: 'string', measure: 'nominal' },
       { name: 'why', label: 'Why', type: 'string', measure: 'open_end' },
-      { name: 'why_codes', label: 'Codes for Why', type: 'string' },
+      {
+        name: 'why_codes',
+        label: 'Codes for Why',
+        type: 'string',
+        source_text_column: 'why',
+        producing_operation: 'open_end_coding',
+      },
     ];
     const names = splitColumns(columns, 'why_codes').map(column => column.name);
     expect(names).toEqual(['region']);

@@ -85,12 +85,28 @@ export async function downloadDatasetVersion(
   token: string,
   fileName?: string
 ): Promise<{ downloadUrl: string; fileName: string; expiresAt: string }> {
-  const res = await authedFetch(datasetExportPath(versionId), token);
-  const blob = await res.blob();
-  const downloadUrl = URL.createObjectURL(blob);
+  void token;
+  const { pollDatasetJob } = await import('@/lib/dataset-job');
+  const { flowJson } = await import('@/lib/flow-api');
+  const created = await flowJson<{
+    job_id?: string;
+    status?: string;
+    poll_url?: string;
+    download_url?: string;
+    filename?: string;
+  }>(datasetExportPath(versionId), {
+    method: 'POST',
+    body: JSON.stringify({ format: 'csv' }),
+  });
+  const job = await pollDatasetJob(versionId, created);
+  const url = String(job.download_url || '').trim();
+  if (!url) throw new Error('The job finished without a download.');
+  const response = await fetch(url);
+  if (!response.ok) throw new Error('The download failed. Try again.');
+  const blob = await response.blob();
   return {
-    downloadUrl,
-    fileName: fileName || 'dataset.csv',
+    downloadUrl: URL.createObjectURL(blob),
+    fileName: fileName || job.filename || 'dataset.csv',
     expiresAt: '',
   };
 }

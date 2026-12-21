@@ -39,7 +39,7 @@ function serve({ proposal, run, metadata, jobs = [] }: Served) {
       if (run instanceof Error) throw run;
       return run as never;
     }
-    if (path.includes('/survey-pass/jobs/')) return queue.shift() as never;
+    if (path.includes('/jobs/')) return queue.shift() as never;
     if (path.endsWith('/survey-pass')) return proposal as never;
     if (path.endsWith('/metadata')) {
       if (metadata === undefined) throw new Error('no metadata');
@@ -64,19 +64,25 @@ describe('Analyse this survey', () => {
     async (qs, gs, n) => {
       serve({
         proposal: proposalFor(qs, gs, n),
-        run: {
-          ok: true,
-          results: [
-            {
-              procedure: 'run_data_quality_scan',
+        run: { status: 'pending', job_id: 'job-card' },
+        jobs: [
+          {
+            status: 'complete',
+            result: {
               ok: true,
-              run_id: 'r1',
-              summary: { line: 'Checked' },
+              results: [
+                {
+                  procedure: 'run_data_quality_scan',
+                  ok: true,
+                  run_id: 'r1',
+                  summary: { line: 'Checked' },
+                },
+                { procedure: 'banner_table', ok: true, run_id: 'r2', summary: { line: 'Built' } },
+              ],
+              pending: [{ procedure: 'code_open_text' }],
             },
-            { procedure: 'banner_table', ok: true, run_id: 'r2', summary: { line: 'Built' } },
-          ],
-          pending: [{ procedure: 'code_open_text' }],
-        },
+          },
+        ],
       });
       const onAsk = jest.fn();
       render(
@@ -136,21 +142,27 @@ describe('Analyse this survey', () => {
   ])('links to the Report when key findings landed pages: %j', async (report, n) => {
     serve({
       proposal: proposalFor(['A', 'B'], ['G'], 80),
-      run: {
-        ok: true,
-        results: [
-          { procedure: 'banner_table', ok: true, run_id: 'r2', summary: { line: 'Built' } },
-          {
-            procedure: 'key_findings',
+      run: { status: 'pending', job_id: 'job-report' },
+      jobs: [
+        {
+          status: 'complete',
+          result: {
             ok: true,
-            run_id: 'r3',
-            n_findings: n,
-            report,
-            summary: { line: `${n} findings with a chart and a lead each` },
+            results: [
+              { procedure: 'banner_table', ok: true, run_id: 'r2', summary: { line: 'Built' } },
+              {
+                procedure: 'key_findings',
+                ok: true,
+                run_id: 'r3',
+                n_findings: n,
+                report,
+                summary: { line: `${n} findings with a chart and a lead each` },
+              },
+            ],
+            pending: [{ procedure: 'code_open_text' }],
           },
-        ],
-        pending: [{ procedure: 'code_open_text' }],
-      },
+        },
+      ],
     });
     render(
       <SurveyAnalysisChat
@@ -170,19 +182,25 @@ describe('Analyse this survey', () => {
   it('shows no Report link when nothing landed', async () => {
     serve({
       proposal: proposalFor(['A'], ['G'], 40),
-      run: {
-        ok: true,
-        results: [
-          {
-            procedure: 'key_findings',
+      run: { status: 'pending', job_id: 'job-none' },
+      jobs: [
+        {
+          status: 'complete',
+          result: {
             ok: true,
-            n_findings: 0,
-            report: { finding_pages: 0, reused_pages: 0 },
-            summary: { line: 'No difference between groups was big enough to report.' },
+            results: [
+              {
+                procedure: 'key_findings',
+                ok: true,
+                n_findings: 0,
+                report: { finding_pages: 0, reused_pages: 0 },
+                summary: { line: 'No difference between groups was big enough to report.' },
+              },
+            ],
+            pending: [],
           },
-        ],
-        pending: [],
-      },
+        },
+      ],
     });
     render(
       <SurveyAnalysisChat
@@ -201,7 +219,7 @@ describe('Analyse this survey', () => {
     // columns, sets, expected question count (a multi-select or grid is one question)
     [
       [
-        { name: 'rid', label: 'Respondent ID' },
+        { name: 'rid', label: 'Respondent ID', column_kind: 'id' },
         { name: 'a', label: 'Overall, how satisfied are you?', measure: 'ordinal' },
         { name: 'wt', label: 'Weight', role: 'weight' },
         { name: 'b', label: 'Which region do you live in?', measure: 'nominal' },
@@ -211,7 +229,7 @@ describe('Analyse this survey', () => {
     ],
     [
       [
-        { name: 'rid', label: 'Respondent ID' },
+        { name: 'rid', label: 'Respondent ID', column_kind: 'id' },
         { name: 'm1', label: 'Brands you know', measure: 'nominal' },
         { name: 'm2', label: 'Brands you know', measure: 'nominal' },
         { name: 'm3', label: 'Brands you know', measure: 'nominal' },
@@ -297,9 +315,9 @@ describe('Analyse this survey', () => {
     expect(await screen.findByText('Working on it')).toBeTruthy();
     const link = await screen.findByRole('link', { name: 'Open the Report' }, { timeout: 8000 });
     expect(link.getAttribute('href')).toBe('/flow/p/2/report?pane=overview');
-    expect(
-      mockedFlowJson.mock.calls.some(([path]) => String(path).endsWith('/survey-pass/jobs/job-1'))
-    ).toBe(true);
+    expect(mockedFlowJson.mock.calls.some(([path]) => String(path).endsWith('/jobs/job-1'))).toBe(
+      true
+    );
   });
 
   it('shows the plain reason when the job fails and lets the person run it again', async () => {

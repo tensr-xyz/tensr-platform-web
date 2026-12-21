@@ -80,7 +80,7 @@ describe('pickNonIdChartAxes', () => {
     {
       name: 'resp_id first',
       columns: [
-        { name: 'resp_id', label: 'Respondent ID' },
+        { name: 'resp_id', label: 'Respondent ID', column_kind: 'id' },
         { name: 'region', label: 'Region' },
         { name: 'score', label: 'Score' },
       ],
@@ -90,7 +90,7 @@ describe('pickNonIdChartAxes', () => {
     {
       name: 'id then brand',
       columns: [
-        { name: 'id', label: 'ID' },
+        { name: 'id', label: 'ID', column_kind: 'id' },
         { name: 'brand', label: 'Brand' },
         { name: 'visits', label: 'Visits' },
       ],
@@ -100,7 +100,7 @@ describe('pickNonIdChartAxes', () => {
     {
       name: 'serial_no only with a measure',
       columns: [
-        { name: 'serial_no', label: 'Serial' },
+        { name: 'serial_no', label: 'Serial', column_kind: 'id' },
         { name: 'nps', label: 'NPS' },
       ],
       x: 'nps',

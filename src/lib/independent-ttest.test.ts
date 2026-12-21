@@ -2,7 +2,6 @@ import {
   chosenIndependentTtest,
   dedupeLeveneTables,
   metricsWithChosenTtest,
-  reportedIndependentTtestLead,
   writeUpWithChosenTtest,
 } from '@/lib/independent-ttest';
 
@@ -67,48 +66,6 @@ describe('chosen independent t-test (TEN-251:C3)', () => {
     expect(next.statistic.value).toBe(1.754);
     expect(next.statistic.df).toEqual([798]);
   });
-
-  it.each([
-    ['apa equal', equalAssumed, 'apa7', 't(798)', 'p = .080', '599.9'],
-    ['harvard equal', equalAssumed, 'harvard', 't(798)', 'p = 0.080', '1.721'],
-    ['welch shape', welchNeeded, 'apa7', 't(88.4)', 'p = .041', 't(120)'],
-  ] as const)(
-    'rebuilds the Open-page lead from the table row (%s)',
-    (_name, raw, style, expectFrag, expectP, forbid) => {
-      const staleWriteUp = {
-        kind: 'comparison' as const,
-        test: 'Welch t test',
-        outcome: 'spend',
-        grouping: 'region',
-        statistic: {
-          symbol: 't',
-          value: Number(raw.t_statistic),
-          df: [Number(raw.degrees_of_freedom)],
-          p: Number(raw.p_value),
-          effects: [['d', 0.12] as [string, number]],
-          n: null,
-        },
-        groups: [],
-        weighted: false,
-      };
-      const lead = reportedIndependentTtestLead({
-        style,
-        decimals: 1,
-        writeUp: staleWriteUp,
-        metrics: [
-          { label: 't statistic (Welch)', value: String(raw.t_statistic) },
-          { label: 'p-value', value: String(raw.p_value) },
-        ],
-        record: raw,
-      });
-      expect(lead).toContain(expectFrag);
-      expect(lead).toContain(expectP);
-      expect(lead).not.toContain(forbid);
-      expect(lead.toLowerCase().includes('welch')).toBe(
-        raw === welchNeeded || raw === flagOnlyWelch
-      );
-    }
-  );
 
   it('drops a bare Test table when Levene already lists the same F and p', () => {
     const tables = [

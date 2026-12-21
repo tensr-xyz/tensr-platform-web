@@ -6,13 +6,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { flowJson, type FlowProject } from '@/lib/flow-api';
 import { mapApiInvitation } from '@/lib/organization-invitations';
 import {
-  looksLikeWeightColumn,
   questionKind,
   questionnaireOutline,
   type FlowColumn,
   type OutlineQuestion,
   type OutlineSet,
 } from '@/lib/flow-columns';
+import { columnKind as apiColumnKind } from '@/lib/column-kind';
 import { datasetRowId, downloadExport, fileToBase64 } from '@/components/flow/survey-screens';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -334,7 +334,7 @@ export function DetailsScreen({
     const listed = (meta.columns || []) as FlowColumn[];
     const weightColumn =
       listed.find(column => column.name === activeWeight) ||
-      listed.find(column => looksLikeWeightColumn(column));
+      listed.find(column => apiColumnKind(column) === 'weight');
     const weightName = activeWeight || String(weightColumn?.name || '');
     return {
       columns: listed,

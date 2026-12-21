@@ -44,12 +44,8 @@ import { exportFormatWaitsForReportPages } from '@/lib/report-export-source';
 import { flowJson } from '@/lib/flow-api';
 import { fetchDatasetMetadata, useOptionalQueryClient } from '@/hooks/api/use-project-data';
 import { fetchDatasetSchemaCounts } from '@/lib/dataset-schema-fetch';
-import {
-  isIdColumn,
-  isInternalColumn,
-  questionnaireOutline,
-  type FlowColumn,
-} from '@/lib/flow-columns';
+import { columnKind } from '@/lib/column-kind';
+import { isInternalColumn, questionnaireOutline, type FlowColumn } from '@/lib/flow-columns';
 import { valueLabel, type ColumnValues } from '@/components/flow/filters-panel-logic';
 import {
   applyDeckUpdate,
@@ -513,24 +509,16 @@ export async function deckBatchFromTables(
   if (!ids.length) {
     throw new Error('Save a table in Tables first. Each copy uses the same saved tables.');
   }
-  const created = await flowJson<{ export_id?: string; filename?: string; n_copies?: number }>(
-    `/datasets/${datasetId}/export/deck/batch`,
-    {
-      method: 'POST',
-      body: deckBatchPayload({
-        specIds: ids,
-        groupColumn,
-        values,
-        name: stem,
-        commentary,
-      }),
-    }
-  );
-  if (!created.export_id) throw new Error('The copies did not build. Try again.');
-  await downloadExport(
-    `/exports/${created.export_id}`,
-    created.filename || (created.n_copies === 1 ? `${stem}.pptx` : `${stem}-by-group.zip`)
-  );
+  await downloadExport(`/datasets/${datasetId}/export/deck/batch`, `${stem}.pptx`, {
+    method: 'POST',
+    body: deckBatchPayload({
+      specIds: ids,
+      groupColumn,
+      values,
+      name: stem,
+      commentary,
+    }),
+  });
 }
 
 /** Spec ids linked on Report pages, using the same page ids as the export picker. */
@@ -996,7 +984,7 @@ export async function bannerBookFromTables(
     /** Office format — Excel by default; Word and PowerPoint for TEN-156 C6. */
     format?: 'xlsx' | 'docx' | 'pptx';
   }
-): Promise<{ exportId: string; filename: string }> {
+): Promise<{ exportId: string; filename: string; downloadUrl: string }> {
   if (!datasetId) throw new Error('Open a file first.');
   let specIds = uniqueSpecIds(opts?.specIds || []);
   const pageIds = (opts?.pageIds || []).map(id => String(id || '').trim()).filter(Boolean);
@@ -1345,14 +1333,21 @@ export function ExportDialog({
     if (!datasetId || kind !== 'report' || reportFormat !== 'pptx' || !perGroup) return;
     let live = true;
     void fetchDatasetMetadata<{
-      columns?: { name?: string; label?: string; measure?: string }[];
+      columns?: {
+        name?: string;
+        label?: string;
+        measure?: string;
+        column_kind?: string | null;
+        role?: string | null;
+        producing_operation?: string | null;
+      }[];
     }>(queryClient, datasetId)
       .then(body => {
         if (!live) return;
         const next = (body.columns || [])
           .filter(col => {
             const name = String(col.name || '');
-            if (!name || isInternalColumn(name, col) || isIdColumn(name)) return false;
+            if (!name || isInternalColumn(name, col) || columnKind(col) === 'id') return false;
             const measure = String(col.measure || '').toLowerCase();
             return measure !== 'numeric' && measure !== 'text' && measure !== 'datetime';
           })

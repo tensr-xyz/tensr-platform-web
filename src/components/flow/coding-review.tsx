@@ -7,6 +7,8 @@ import { Segmented } from '@/components/ui/segmented';
 import { Skeleton } from '@/components/ui/rest';
 import { flowJson } from '@/lib/flow-api';
 import { fetchDatasetMetadata, useOptionalQueryClient } from '@/hooks/api/use-project-data';
+import { columnKind } from '@/lib/column-kind';
+import { isInternalColumn } from '@/lib/flow-columns';
 import {
   buildOverrides,
   codesForApply,
@@ -110,21 +112,47 @@ export function CodingReview({
       .then(([meta, page]) => {
         if (!live) return;
         const frame = frameCodes(meta.column_metadata?.[codeColumn]);
-        const queue = reviewRowsFromPreview(page, textColumn, codeColumn);
+        const scratch = Object.entries(meta.column_metadata || {}).find(([, info]) => {
+          const producing = String(
+            (info as { producing_operation?: string | null } | null)?.producing_operation || ''
+          )
+            .trim()
+            .toLowerCase();
+          return producing === 'open_end_coding_scratch';
+        })?.[0];
+        const queue = reviewRowsFromPreview(page, textColumn, codeColumn, scratch);
         setCodes(frame);
         setRows(queue);
         setTotalUncoded(uncodedTotal(page, queue.length));
         setCurrentRow(queue[0]?.row ?? null);
-        const columns = Object.entries(meta.column_metadata || {}).map(([name, info]) => ({
-          name,
-          label: String((info as { label?: string } | null)?.label || name),
-        }));
+        const columns = Object.entries(meta.column_metadata || {}).map(([name, info]) => {
+          const record = (info || {}) as {
+            label?: string;
+            column_kind?: string | null;
+            column_type?: string | null;
+            role?: string | null;
+            producing_operation?: string | null;
+            source_text_column?: string | null;
+            first_theme_of?: string | null;
+          };
+          return {
+            name,
+            label: String(record.label || name),
+            column_kind: record.column_kind,
+            column_type: record.column_type,
+            role: record.role,
+            producing_operation: record.producing_operation,
+            source_text_column: record.source_text_column,
+            first_theme_of: record.first_theme_of,
+          };
+        });
         setFilterColumns(
           columns.filter(
             column =>
               column.name !== textColumn &&
               column.name !== codeColumn &&
-              !column.name.endsWith('_coding')
+              !isInternalColumn(column.name, column) &&
+              columnKind(column) !== 'derived'
           )
         );
         setPhase('ready');

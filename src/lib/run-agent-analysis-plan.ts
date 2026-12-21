@@ -11,7 +11,6 @@ import { isAnalysisKey } from '@/lib/analysis-definitions';
 import { isQAgentAnalysisType } from '@/configs/analysis-config/q-program-catalog';
 import { interpretProgressMessage } from '@/lib/agent-analysis-progress';
 import { streamAgentAnalysisRun } from '@/lib/stream-agent-analysis';
-import { resolveChatAction } from '@/lib/chat-actions';
 import { formatUnsupportedWithClosest } from '@/lib/agent-capabilities';
 import { isRetiredFromUi, retiredFromUiUserMessage } from '@/lib/retired-from-ui';
 import { captureProductEvent, captureProductException, errorClass } from '@/lib/product-analytics';
@@ -134,15 +133,7 @@ export function assistantUpdateFromParseIntent(
   if (intent.status === 'unsupported') {
     // Honest message first. Optionally mention a closest menu item, but never
     // silently open a menu as if it answered the question.
-    let closestName: string | null = null;
-    if (triggerMessage?.trim()) {
-      const fallbackAction = resolveChatAction(triggerMessage);
-      if (fallbackAction.kind === 'analysis') {
-        closestName = fallbackAction.menuName;
-      } else if (fallbackAction.kind === 'dialog') {
-        closestName = fallbackAction.menuName;
-      }
-    }
+    const closestName: string | null = null;
     return {
       type: 'unsupported',
       content: formatUnsupportedWithClosest(

@@ -155,7 +155,7 @@ describe('TEN-277: a table with no written lead is not a finished turn', () => {
     (global.fetch as jest.Mock).mockReset();
   });
 
-  const table = (line: string) => [{ procedure: 'banner_table', summary: { line } }];
+  const table = (line: string) => [{ procedure: 'banner_table', summary: { lead: line, line } }];
 
   it.each([
     {
@@ -164,7 +164,7 @@ describe('TEN-277: a table with no written lead is not a finished turn', () => {
       lead: 'Alpha reaches 41% of managers, ahead of Beta at 22%.',
     },
     {
-      saved: 'The results are ready.',
+      saved: 'The reply did not finish. Ask again.',
       line: 'banner_table; flags: weighted',
       lead: 'Among 3,100 weighted respondents, Gamma reaches 18%.',
     },
@@ -186,7 +186,7 @@ describe('TEN-277: a table with no written lead is not a finished turn', () => {
               mode: 'agent',
               session_id: 'sess-table',
               answer_markdown: lead,
-              tool_results: table(line),
+              tool_results: table(lead),
               turn_state: { stop_reason: 'finished_ok' },
             })
           )
@@ -196,7 +196,7 @@ describe('TEN-277: a table with no written lead is not a finished turn', () => {
         mode: 'agent' as const,
         session_id: 'sess-table',
         answer_markdown: saved,
-        tool_results: table(line),
+        tool_results: [{ procedure: 'banner_table', summary: {} }],
       }));
 
       const result = await streamAgentLoop(

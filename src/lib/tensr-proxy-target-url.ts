@@ -17,10 +17,7 @@ export function buildTensrProxyTargetUrl(
   return search ? `${target}${search}` : target;
 }
 
-const AGENT_LOOP_STREAMS = new Set([
-  'assistant/agent-loop/stream',
-  'assistant/agent-loop-v2/stream',
-]);
+const AGENT_LOOP_STREAMS = new Set(['assistant/agent-loop-v2/stream']);
 
 /**
  * Upstream for the agent-loop SSE when `TENSR_ASSISTANT_STREAM_URL` (the API's

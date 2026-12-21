@@ -63,15 +63,7 @@ export function joinHeaderLetter(name: string, letter: string | null | undefined
  * "Base: answered · …"; that belongs in the footnote, not a third clipped line.
  */
 export function slideTableHeadline(title: string): string {
-  let clean = String(title || '').trim();
-  if (!clean) return '';
-  clean = clean.replace(/^Frequency Table:\s*/i, '').trim();
-  clean = clean
-    .replace(/\s*[—–-]\s*Base\s*:.*$/i, '')
-    .replace(/\s*·\s*Base\s*:.*$/i, '')
-    .replace(/\s+Base\s*:.*$/i, '')
-    .trim();
-  return clean;
+  return String(title || '').trim();
 }
 
 function estimateTextWidthPx(text: string, fontPx: number, bold = false): number {

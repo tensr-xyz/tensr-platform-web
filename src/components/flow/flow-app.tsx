@@ -62,17 +62,14 @@ import {
   uniqueStale,
 } from '@/components/flow/project-tables';
 import { namedProjectFileKey } from '@/lib/project-named-files';
+import { columnKind } from '@/lib/column-kind';
 import { loadTablesSettled, type StaleTable } from '@/components/flow/stale-table';
 import { PaletteNoMatch } from '@/components/flow/palette-no-match';
 import { SurveyAnalysisChat, SurveyAnalysisDialog } from '@/components/flow/survey-analysis';
-import { surveyPassAskFromChat } from '@/lib/survey-pass';
 import { columnMenuBox } from '@/lib/column-menu';
 import {
-  isCodedColumnName,
   isCodedOpenEndColumn,
-  isIdColumn,
   isInternalColumn,
-  isMainThemeColumnName,
   sourceTextColumnFor,
   type FlowColumn,
 } from '@/lib/flow-columns';
@@ -3585,14 +3582,9 @@ function ChatScreen({
   );
   const routeSend = useCallback(
     (text?: string): undefined => {
-      const ask = surveyPassAskFromChat(text ?? question, datasetId);
-      if (ask) {
-        openSurveyPass(ask);
-        return undefined;
-      }
       return send(text);
     },
-    [datasetId, question, openSurveyPass, send]
+    [send]
   );
   const surveyThread = useMemo(() => ({ ...thread, send: routeSend }), [thread, routeSend]);
   const leaveSurveyPass = useCallback(
@@ -4636,7 +4628,13 @@ function ResponsesScreen({
     }
     let cancelled = false;
     void fetchDatasetMetadata<{
-      columns?: { name?: string; label?: string; role?: string | null }[];
+      columns?: {
+        name?: string;
+        label?: string;
+        role?: string | null;
+        column_kind?: string | null;
+        producing_operation?: string | null;
+      }[];
       weight_columns?: string[];
       active_weight_column?: string | null;
     }>(queryClient, datasetId)
@@ -4645,10 +4643,24 @@ function ResponsesScreen({
         const listed = tableWeightChoices(meta.weight_columns, meta.active_weight_column || '');
         const fromRole = (meta.columns || [])
           .filter(
-            (column): column is { name: string; label?: string; role?: string | null } =>
+            (
+              column
+            ): column is {
+              name: string;
+              label?: string;
+              role?: string | null;
+              column_kind?: string | null;
+              producing_operation?: string | null;
+            } =>
               Boolean(column.name) &&
               isTableWeightColumn(
-                { name: column.name || '', label: column.label, role: column.role || undefined },
+                {
+                  name: column.name || '',
+                  label: column.label,
+                  role: column.role || undefined,
+                  column_kind: column.column_kind,
+                  producing_operation: column.producing_operation,
+                },
                 listed
               )
           )
@@ -4831,11 +4843,7 @@ function ResponsesScreen({
   const firstSubstantive = Math.max(
     0,
     shownCols.findIndex(
-      column =>
-        !isIdColumn(
-          column.name,
-          preview.map(row => row[column.index])
-        ) && !isIdColumn(columnMeta(column.name)?.name || '', [])
+      column => columnKind(columnMeta(column.name) || { name: column.name }) !== 'id'
     )
   );
   const pickedCol = colPicked ? selectedCol : firstSubstantive;
@@ -4944,22 +4952,6 @@ function ResponsesScreen({
           isCodedOpenEndColumn(column)
       );
       if (match) return match;
-      // ThemesPanel has full metadata; slim preview may omit coding flags. Name suffix is enough.
-      if (
-        isCodedColumnName(resolvedFrame) ||
-        isMainThemeColumnName(resolvedFrame) ||
-        isCodedColumnName(frameName) ||
-        isMainThemeColumnName(frameName)
-      ) {
-        const name =
-          isCodedColumnName(resolvedFrame) || isMainThemeColumnName(resolvedFrame)
-            ? resolvedFrame
-            : frameName;
-        return {
-          name,
-          label: columns.find(column => column.name === name)?.label || name,
-        } as FlowColumn;
-      }
     }
     const resolvedActive = resolveDatasetColumnName(activeName, columns, {
       variableNames,
@@ -5019,9 +5011,10 @@ function ResponsesScreen({
   );
   const projectDatasets = datasets.filter(row => !project || row.project_id === project.id);
   const uidIndex = names.indexOf('_row_uid');
-  const idIndex = names.findIndex(name =>
-    ['id', 'respondent_id', 'respid', 'respondentid'].includes(name.toLowerCase())
-  );
+  const idColumn = columns.find(column => columnKind(column) === 'id');
+  const idIndex = idColumn
+    ? names.findIndex(name => name === idColumn.name || name === idColumn.label)
+    : -1;
   const evidenceIds = new Set(evidenceSheet.ids);
   const evidenceColumn = surveyCell?.textColumn || '';
   const columnMarked = (name: string, index: number) =>
@@ -5488,16 +5481,20 @@ function ResponsesScreen({
               datasetId={datasetId}
               projectId={project?.id || null}
               codeColumn={
-                isCodedOpenEndColumn({ name: reviewing })
+                isCodedOpenEndColumn(
+                  columns.find(column => column.name === reviewing) || { name: reviewing }
+                )
                   ? reviewing
                   : columns.find(
                       column =>
                         isCodedOpenEndColumn(column) &&
                         sourceTextColumnFor(column, columns) === reviewing
-                    )?.name || `${reviewing}_themes`
+                    )?.name || reviewing
               }
               textColumn={
-                isCodedOpenEndColumn({ name: reviewing })
+                isCodedOpenEndColumn(
+                  columns.find(column => column.name === reviewing) || { name: reviewing }
+                )
                   ? sourceTextColumnFor(
                       columns.find(column => column.name === reviewing) || { name: reviewing },
                       columns
@@ -5853,7 +5850,7 @@ function ResponsesScreen({
                                 ) : (
                                   formatSheetCellDisplay(
                                     row[column.index],
-                                    fieldAt(column.index, column.name)
+                                    columnMeta(fieldAt(column.index, column.name))
                                   )
                                 )}
                               </td>
@@ -6867,9 +6864,11 @@ function ReportScreen({
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState('');
   /** Finished banner-book export kept for Ready · Download when auto-save is blocked. */
-  const [bannerReady, setBannerReady] = useState<{ exportId: string; filename: string } | null>(
-    null
-  );
+  const [bannerReady, setBannerReady] = useState<{
+    exportId: string;
+    filename: string;
+    downloadUrl: string;
+  } | null>(null);
   const router = useRouter();
   const searchParams = useSearchParams();
   const paneParam = searchParams.get('pane');
@@ -7696,7 +7695,11 @@ function ReportScreen({
   const downloadReadyBannerBook = async () => {
     if (!bannerReady) return;
     setError('');
-    await downloadExport(`/exports/${bannerReady.exportId}`, bannerReady.filename);
+    const { downloadJobFile } = await import('@/lib/dataset-job');
+    await downloadJobFile(
+      { download_url: bannerReady.downloadUrl, filename: bannerReady.filename },
+      bannerReady.filename
+    );
     setNote('Banner book downloaded.');
   };
 
@@ -8104,13 +8107,17 @@ function ReportScreen({
           <MarketDecksPanel
             decks={marketDecks}
             onDownload={async deck => {
-              if (!deck.export_id) return;
+              if (!deck.download_url) return;
               const stem = (deck.group_label || deck.name || 'audience-overview')
                 .replace(/[^\w\s-]+/g, '')
                 .trim()
                 .replace(/\s+/g, '-');
-              await downloadExport(
-                `/exports/${deck.export_id}`,
+              const { downloadJobFile } = await import('@/lib/dataset-job');
+              await downloadJobFile(
+                {
+                  download_url: deck.download_url,
+                  filename: `${stem || 'audience-overview'}.pptx`,
+                },
                 `${stem || 'audience-overview'}.pptx`
               );
             }}

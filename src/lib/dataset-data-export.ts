@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 
-import { downloadExport } from '@/components/flow/survey-screens';
 import { ApiRequestError, formatApiErrorMessage } from '@/lib/api-error';
+import { runDatasetJobDownload } from '@/lib/dataset-job';
 import { flowFetch } from '@/lib/flow-api';
 
 const FILE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -44,15 +44,6 @@ export function exportStemFromVersion(file: {
   return exportStem(undefined);
 }
 
-async function fetchExportBlob(path: string): Promise<Blob> {
-  const response = await flowFetch(path);
-  if (!response.ok) {
-    const body = await response.text();
-    throw new Error(formatApiErrorMessage(new ApiRequestError(response.status, body)));
-  }
-  return response.blob();
-}
-
 function triggerBlobDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
@@ -62,25 +53,30 @@ function triggerBlobDownload(blob: Blob, filename: string) {
   URL.revokeObjectURL(url);
 }
 
-/** One data file from GET /datasets/{id}/export. */
+/** One data file. The POST returns a job; the file comes from the presigned URL. */
 export async function exportDatasetFormat(
   datasetId: string,
   stem: string,
   format: 'csv' | 'sav' | 'dta' | 'xlsx' | 'sps' | 'json',
-  opts?: { headers?: 'labels' | 'names'; values?: 'codes' | 'labels' }
+  opts?: {
+    headers?: 'labels' | 'names';
+    values?: 'codes' | 'labels';
+    onProgress?: (message: string) => void;
+  }
 ) {
   if (!datasetId) throw new Error('Open a file first.');
-  const headers =
-    format === 'csv' && opts?.headers === 'names'
-      ? '&headers=names'
-      : format === 'csv'
-        ? '&headers=labels'
-        : '';
-  // Excel for reading: answer words and question labels. The default Excel keeps codes so it re-imports.
   const readable = format === 'xlsx' && opts?.values === 'labels';
-  await downloadExport(
-    `/datasets/${datasetId}/export?format=${format}${headers}${readable ? '&values=labels' : ''}`,
-    readable ? `${stem}-labels.xlsx` : `${stem}.${format}`
+  const filename = readable ? `${stem}-labels.xlsx` : `${stem}.${format}`;
+  await runDatasetJobDownload(
+    datasetId,
+    `/datasets/${datasetId}/export`,
+    {
+      format,
+      ...(format === 'csv' ? { headers: opts?.headers === 'names' ? 'names' : 'labels' } : {}),
+      ...(readable ? { values: 'labels' } : {}),
+    },
+    filename,
+    { onProgress: opts?.onProgress }
   );
 }
 
@@ -125,13 +121,10 @@ export async function exportDatasetScripts(datasetId: string, stem: string) {
  */
 export async function exportDatasetSavAndSps(datasetId: string, stem: string) {
   if (!datasetId) throw new Error('Open a file first.');
-  const [sav, sps] = await Promise.all([
-    fetchExportBlob(`/datasets/${datasetId}/export?format=sav`),
-    fetchExportBlob(`/datasets/${datasetId}/export?format=sps`),
-  ]);
-  const zip = new JSZip();
-  zip.file(`${stem}.sav`, sav);
-  zip.file(`${stem}.sps`, sps);
-  const packed = await zip.generateAsync({ type: 'blob' });
-  triggerBlobDownload(packed, `${stem}-spss.zip`);
+  await runDatasetJobDownload(
+    datasetId,
+    `/datasets/${datasetId}/export`,
+    { format: 'sav_sps' },
+    `${stem}-spss.zip`
+  );
 }

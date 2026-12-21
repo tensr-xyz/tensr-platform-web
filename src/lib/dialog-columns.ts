@@ -14,6 +14,9 @@ export type SchemaColumn = {
   first_theme_of?: string | null;
   coded_multi?: boolean | null;
   producing_operation?: string | null;
+  column_kind?: string | null;
+  column_type?: string | null;
+  role?: string | null;
   codeframe?: { source_text_column?: string | null } | null;
   sentiment_frame?: { source_text_column?: string | null } | null;
   classifier_frame?: { source_text_column?: string | null } | null;

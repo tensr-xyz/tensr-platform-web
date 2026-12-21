@@ -43,13 +43,13 @@ describe('flow survey grid', () => {
     expect(bannerHeading({ id: 'region=1', codes: [{ code: '1' }] })).toBe('1');
   });
 
-  it('treats a coded open end as a multi-response stub', () => {
-    expect(codedStub('open_end_codes')).toEqual({
+  it('treats a coded open end as a multi-response stub from the API record', () => {
+    expect(codedStub('open_end_codes', { coded_multi: true })).toEqual({
       column: 'open_end_codes',
       multiple_response: true,
       value_delimiter: '|',
     });
-    expect(codedStub('sat_reason_themes')).toEqual({
+    expect(codedStub('sat_reason_themes', { source_text_column: 'sat_reason' })).toEqual({
       column: 'sat_reason_themes',
       multiple_response: true,
       value_delimiter: '|',
@@ -60,6 +60,8 @@ describe('flow survey grid', () => {
       value_delimiter: '|',
     });
     expect(codedStub('measure')).toEqual({ column: 'measure' });
+    expect(codedStub('open_end_codes')).toEqual({ column: 'open_end_codes' });
+    expect(codedStub('sat_reason_themes')).toEqual({ column: 'sat_reason_themes' });
   });
 
   it('keeps the cell percent, base, and n for the evidence drill', () => {
@@ -286,6 +288,7 @@ describe('flow survey grid', () => {
         letter_test: 'Paired McNemar test at 95%.',
         significance_display: 'column_letters',
         letters: [{ stub_row_id: 'a:1', banner_id: 'total', letter: 'B' }],
+        base_footer: 'Paired McNemar test at 95%.',
       })
     ).toContain('Paired McNemar test at 95%');
   });
@@ -315,7 +318,12 @@ describe('flow survey grid', () => {
   ])(
     'adds client-safe methods notes only ($display)',
     ({ notes, display, expectIn, expectOut }) => {
-      const book = { significance_display: display, methods_notes: notes, answered_n: 10 };
+      const book = {
+        significance_display: display,
+        methods_notes: notes,
+        answered_n: 10,
+        base_footer: 'Arrows use no multiple-comparison correction.',
+      };
       const line = bannerFootnote(book);
       for (const note of expectIn) {
         expect(line).toContain(note);
@@ -335,6 +343,7 @@ describe('flow survey grid', () => {
         letter_test: 'Paired McNemar test at 95%.',
         significance_display: 'none',
         letters: [],
+        base_footer: 'Paired McNemar test at 95%.',
       })
     ).toContain('Paired McNemar test at 95%');
   });

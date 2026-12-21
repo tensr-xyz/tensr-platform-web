@@ -1,7 +1,4 @@
 import {
-  baseFooterFromTable,
-  clientBaseFooterFromTable,
-  coefficientBaseFooter,
   documentApa,
   documentCsv,
   documentMarkdown,
@@ -211,6 +208,7 @@ describe('saved run document', () => {
       op: 'banner',
       report: {
         summary: 'NYT leads WSJ on reach.',
+        base_footer: 'Base: n = 218, weighted 4.82m',
         meta: { title: 'Reach of NYT and WSJ' },
         tables: [
           {
@@ -365,10 +363,6 @@ describe('saved run document', () => {
       expect(slide?.columns).toEqual(expectColumns);
       expect(slide?.rows.every(row => !/base|deff/i.test(row[0] || ''))).toBe(true);
       expect(JSON.stringify(slide?.rows)).not.toMatch(/idx/i);
-      const footer = clientBaseFooterFromTable(table, { audienceLabel: audience });
-      expect(footer).toMatch(/^Base:/);
-      expect(footer).not.toMatch(/deff/i);
-      if (audience) expect(footer).toContain(audience);
       expect(stripSlideCellIndex('49.7% idx 100')).toBe('49.7%');
       expect(stripSlideCellIndex('53.3% · idx 230')).toBe('53.3%');
       expect(stripSlideCellIndex('18.6%')).toBe('18.6%');
@@ -411,6 +405,7 @@ describe('saved run document', () => {
         op,
         report: {
           summary: 'Among the audience, the leaders differ.',
+          base_footer: 'Base: n = 500',
           meta: { title: 'Reach by audience' },
           tables: [{ title: 'Reach by audience', columns, rows }],
         },
@@ -473,6 +468,7 @@ describe('saved run document', () => {
           summary,
           answer: summary,
           answer_from_result: true,
+          base_footer: `Base: Design weight, n = ${expectN.toLocaleString('en-GB')}`,
           meta: { title },
           tables: [{ title, columns, rows }],
         },
@@ -480,11 +476,9 @@ describe('saved run document', () => {
       });
       expect(pinFindingHeadline(document, title)).toBe(expectHeadline);
       expect(pairwiseNFromTables(document.tables)).toBe(expectN);
-      const footer = coefficientBaseFooter(document, { weightLabel: 'Design weight' });
-      expect(footer).toMatch(/^Base:/);
-      expect(footer).toContain(`n = ${expectN.toLocaleString('en-GB')}`);
-      expect(footer).toContain('Design weight');
-      expect(footer).not.toContain('n = 800');
+      expect(document.baseFooter).toContain(`n = ${expectN.toLocaleString('en-GB')}`);
+      expect(document.baseFooter).toContain('Design weight');
+      expect(document.baseFooter).not.toContain('n = 800');
       const enriched = enrichPinFromRunDocument(
         {
           id: 'pin-coeff',
@@ -539,24 +533,28 @@ describe('saved run document', () => {
     );
   });
 
-  it.each([
-    { ess: '204.2', expect: '204' },
-    { ess: '6347.8', expect: '6,348' },
-    { ess: '88.4', expect: '88' },
-  ])('TEN-242: Kish footer rounds $ess to a whole count', ({ ess, expect: shown }) => {
-    const footer = baseFooterFromTable({
-      title: 'Reach',
-      columns: ['Item', 'Total'],
-      rows: [
-        ['Title A', '40.0'],
-        ['Weighted base', '1200'],
-        ['Unweighted base', '100'],
-        ['Effective base (Kish)', ess],
-        ['DEFF', '1.20'],
-      ],
+  it('shows the footer the API stamped on the run', () => {
+    const document = runDocument({
+      op: 'banner',
+      report: {
+        summary: 'Title A leads.',
+        base_footer: 'Base: Effective base (Kish) 204',
+        meta: { title: 'Reach' },
+        tables: [
+          {
+            title: 'Reach',
+            columns: ['Item', 'Total'],
+            rows: [
+              ['Title A', '40.0'],
+              ['Weighted base', '1200'],
+              ['Unweighted base', '100'],
+              ['Effective base (Kish)', '204.2'],
+            ],
+          },
+        ],
+      },
+      result: {},
     });
-    expect(footer).toContain(`Effective base (Kish) ${shown}`);
-    expect(footer).not.toContain(ess);
-    expect(footer).toMatch(/DEFF 1\.2/);
+    expect(pinStory(document).baseFooter).toBe('Base: Effective base (Kish) 204');
   });
 });

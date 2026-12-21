@@ -290,7 +290,6 @@ import {
 import '@/components/flow/report-calc-objects.css';
 import {
   fitTableToFrame,
-  footnoteWithoutBase,
   isValueCellText,
   pageHasBaseLineFor,
   slideTableHeadline,
@@ -302,11 +301,7 @@ import { Segmented } from '@/components/ui/segmented';
 import { chartFromBannerBook } from '@/lib/flow-result-charts';
 import { highlightCategoryFills, HIGHLIGHT_PEER_GREY } from '@/lib/project-highlight';
 import { getPageLayout } from '@/lib/report-theme';
-import {
-  clientBaseFooterFromTable,
-  isBaseChartLabel,
-  slideTableFromRunTable,
-} from '@/components/flow/run-document';
+import { isBaseChartLabel, slideTableFromRunTable } from '@/components/flow/run-document';
 
 const STYLE_PRESETS: { id: string; label: string; style: Partial<TextBoxStyle> }[] = [
   { id: 'headline', label: 'Headline', style: { fontFamily: 'Inter', fontSizePt: 22, bold: true } },
@@ -649,7 +644,7 @@ function RunTableGrid({
  */
 export function labelledPageTableFromRunTables(
   tables: Array<{ title?: string; columns?: string[]; rows?: string[][] }> | null | undefined,
-  options?: { audienceLabel?: string; op?: string }
+  options?: { audienceLabel?: string; op?: string; baseFooter?: string }
 ): { title: string; rows: string[][]; baseFooter?: string } | null {
   if (!Array.isArray(tables) || !tables.length) return null;
   const keyMap = new Map<string, string>();
@@ -742,9 +737,7 @@ export function labelledPageTableFromRunTables(
       return {
         title: slide.title,
         rows: [slide.columns, ...slide.rows],
-        baseFooter: clientBaseFooterFromTable(resolved, {
-          audienceLabel: options?.audienceLabel,
-        }),
+        baseFooter: String(options?.baseFooter || '').trim(),
       };
     }
   }
@@ -986,12 +979,9 @@ function useRunTablePage(runId: string, datasetId?: string | null) {
         result: run.result,
         created_at: run.created_at,
       });
-      const audienceMatch = document.summary.match(
-        /(?:among|for|audience[:\s]+)\s*([^.(]{3,80}?)(?:\.|,|$)/i
-      );
       const labelled = labelledPageTableFromRunTables(document.tables, {
-        audienceLabel: audienceMatch?.[1]?.trim() || '',
         op: run.op || document.op || '',
+        baseFooter: document.baseFooter,
       });
       if (!labelled?.rows.length) return null;
       return {
@@ -1081,9 +1071,7 @@ function AnalysisRunTablePreview({
         customNote: obj.tableNote || '',
       })
     : '';
-  const rawCaption = hideBase
-    ? footnoteWithoutBase((liveCaption || pinFooter || page.footer || '').trim())
-    : (liveCaption || pinFooter || page.footer || '').trim();
+  const rawCaption = (liveCaption || pinFooter || page.footer || '').trim();
   const caption = localiseNote(rawCaption, { language: outputLanguage });
   const tableTitle = slideTableHeadline(
     localiseNote(page.title || '', { language: outputLanguage })

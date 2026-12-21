@@ -871,20 +871,11 @@ export function AgentPanel({ variant = 'default', compactHeader = false }: Agent
           // same report markdown is the live double-render bug — keep Plan in
           // content, report once in resultMarkdown.
           const { markdown } = analysisResultMarkdown(envelope);
-          primaryChatFields =
-            agentVersion === 'v2'
-              ? v2FinalAnswerFields({
-                  answer: response.answer_markdown || '',
-                  reportMarkdown: markdown,
-                  hasReportCard: Boolean(primaryReportCard),
-                })
-              : chatFieldsAfterRunAnalysis({
-                  priorContent: priorContent,
-                  planSummary,
-                  whyThisTest,
-                  reportMarkdown: markdown,
-                  answerMarkdown: response.answer_markdown,
-                });
+          primaryChatFields = v2FinalAnswerFields({
+            answer: response.answer_markdown || '',
+            reportMarkdown: markdown,
+            hasReportCard: Boolean(primaryReportCard),
+          });
         }
 
         wireAnalysisChainLinks(openedTabs);

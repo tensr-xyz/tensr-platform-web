@@ -1,8 +1,10 @@
 /** Starter chips from the open dataset, not a hardcoded NBA example. */
 
+import { columnKind, type ColumnKindRecord } from '@/lib/column-kind';
+
 const HIDDEN = new Set(['_row_uid', '_source_row_uids', '_weight', 'select', 'id']);
 
-export type StarterColumn = {
+export type StarterColumn = ColumnKindRecord & {
   id?: string;
   header?: string;
   type?: string;
@@ -13,37 +15,38 @@ function label(column: StarterColumn): string {
   return (column.header || column.id || '').trim();
 }
 
-function isNumeric(column: StarterColumn): boolean {
-  return /number|numeric|float|int|decimal/i.test(column.type || '');
+function typeText(column: StarterColumn): string {
+  return String(column.type || '')
+    .trim()
+    .toLowerCase();
 }
 
-function nameLooksLikeId(name: string): boolean {
-  for (const part of name.split(/[^A-Za-z0-9]+/).filter(Boolean)) {
-    if (/^(id|uid|uuid)$/i.test(part)) return true;
-    if (/(ID|Id)$/.test(part)) return true;
-    if (
-      /id$/i.test(part) &&
-      /^(resp|response|respondent|user|participant|case|record|session)/i.test(part)
-    ) {
-      return true;
-    }
-  }
-  return false;
+function isNumeric(column: StarterColumn): boolean {
+  const type = typeText(column);
+  return (
+    type.includes('number') ||
+    type.includes('numeric') ||
+    type.includes('float') ||
+    type.includes('int') ||
+    type.includes('decimal')
+  );
 }
 
 function isHighUniquenessInteger(column: StarterColumn): boolean {
   if (typeof column.uniqueCount !== 'number' || column.uniqueCount < 40) return false;
-  return isNumeric(column) || /int/i.test(column.type || '');
+  return isNumeric(column) || typeText(column).includes('int');
 }
 
 export function isIdColumn(column: StarterColumn): boolean {
-  const raw = `${column.id || ''} ${column.header || ''}`;
-  return nameLooksLikeId(raw) || isHighUniquenessInteger(column);
+  if (columnKind(column) === 'id') return true;
+  const id = String(column.id || '').trim();
+  if (id.startsWith('_')) return true;
+  return isHighUniquenessInteger(column);
 }
 
 function isDateColumn(column: StarterColumn): boolean {
-  const blob = `${column.type || ''} ${column.id || ''} ${column.header || ''}`.toLowerCase();
-  return /date|datetime|timestamp/.test(blob);
+  const type = typeText(column);
+  return type.includes('date') || type.includes('datetime') || type.includes('timestamp');
 }
 
 /** More than about 12 distinct values is a continuous column, such as Age. */

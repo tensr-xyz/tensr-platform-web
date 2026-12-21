@@ -6,7 +6,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { flowFetch, flowJson } from '@/lib/flow-api';
+import { flowJson } from '@/lib/flow-api';
 import './interview-grids-screen.css';
 import './interview-grids-extras.css';
 import './interview-grids-c14.css';
@@ -574,20 +574,16 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
 
   const exportFile = async (kind: 'xlsx' | 'pptx') => {
     if (!gridId) return;
-    const res = await flowFetch(
-      `/api/projects/${projectId}/interview-grids/${gridId}/export.${kind}`
-    );
-    if (!res.ok) {
+    try {
+      const { downloadStartedJob } = await import('@/lib/dataset-job');
+      await downloadStartedJob(
+        `/api/projects/${projectId}/interview-grids/${gridId}/export.${kind}`,
+        `${view?.title || 'grid'}.${kind}`,
+        { method: 'POST', body: JSON.stringify({}) }
+      );
+    } catch {
       setError(`Could not export .${kind}`);
-      return;
     }
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `${view?.title || 'grid'}.${kind}`;
-    anchor.click();
-    URL.revokeObjectURL(url);
   };
 
   const computeGrid = async () => {

@@ -1,17 +1,18 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { InterviewExportDialog, interviewExportFilename } from './interview-export-dialog';
 
-jest.mock('@/lib/flow-api', () => ({
-  flowFetch: jest.fn(),
+jest.mock('@/lib/dataset-job', () => ({
+  downloadStartedJob: jest.fn(async () => ({})),
 }));
 
-import { flowFetch } from '@/lib/flow-api';
+import { downloadStartedJob } from '@/lib/dataset-job';
 
-const mockFetch = flowFetch as jest.MockedFunction<typeof flowFetch>;
+const mockDownload = downloadStartedJob as jest.MockedFunction<typeof downloadStartedJob>;
 
 describe('InterviewExportDialog (I13 / TEN-307 C94)', () => {
   beforeEach(() => {
-    mockFetch.mockReset();
+    mockDownload.mockReset();
+    mockDownload.mockResolvedValue({} as never);
   });
 
   it('names single and multi exports', () => {
@@ -20,18 +21,7 @@ describe('InterviewExportDialog (I13 / TEN-307 C94)', () => {
     expect(interviewExportFilename(['coded_passages', 'quotes_deck'])).toBe('interview-export.zip');
   });
 
-  it('posts selected kinds and downloads the blob', async () => {
-    const blob = new Blob(['xlsx'], { type: 'application/octet-stream' });
-    mockFetch.mockResolvedValue({
-      ok: true,
-      blob: async () => blob,
-    } as Response);
-
-    const createObjectURL = jest.fn(() => 'blob:test');
-    const revoke = jest.fn();
-    Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, writable: true });
-    Object.defineProperty(URL, 'revokeObjectURL', { value: revoke, writable: true });
-
+  it('posts selected kinds and downloads the job file', async () => {
     const onOpenChange = jest.fn();
     render(
       <InterviewExportDialog
@@ -47,9 +37,10 @@ describe('InterviewExportDialog (I13 / TEN-307 C94)', () => {
     fireEvent.click(screen.getByLabelText(/Quotes · \.pptx/i));
     fireEvent.click(screen.getByRole('button', { name: /Export 1 file/i }));
 
-    await waitFor(() => expect(mockFetch).toHaveBeenCalled());
-    expect(mockFetch).toHaveBeenCalledWith(
+    await waitFor(() => expect(mockDownload).toHaveBeenCalled());
+    expect(mockDownload).toHaveBeenCalledWith(
       '/api/projects/proj-1/interviews/export',
+      'interview-passages.xlsx',
       expect.objectContaining({
         method: 'POST',
         body: JSON.stringify({ kinds: ['coded_passages'] }),

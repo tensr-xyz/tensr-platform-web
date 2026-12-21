@@ -2,14 +2,12 @@ jest.mock('@/lib/flow-api', () => ({ flowJson: jest.fn() }));
 
 import { flowJson } from '@/lib/flow-api';
 import {
-  asksOverallSurveyRead,
   chipLabels,
   liveStepRows,
   plannedSteps,
   runSurveyPass,
   surveyFollowUps,
   surveyInclude,
-  surveyPassAskFromChat,
   surveyPassBody,
   surveyReportLanding,
   surveyStepRows,
@@ -22,58 +20,6 @@ import {
 const proposal = (labels: string[], chosen: string[]): SurveyPassProposal => ({
   selected: { questions: chosen, groups: [] },
   options: { questions: labels.map(label => ({ column: label.toLowerCase(), label })), groups: [] },
-});
-
-describe('survey pass chat routing', () => {
-  it.each([
-    "what's the story here?",
-    'Summarise this survey',
-    'Give me a full read of this survey, the main story and what stands out',
-    'Analyze the whole survey for me',
-    'Can I get an overview of our survey?',
-    'Analyse this survey',
-    'full survey analysis please',
-    'What is the story of this survey?',
-    // QA bounce (7 Dec): "overall story" / "big picture" must not fall through to headline_findings.
-    "What's the overall story in this survey? Give me the big picture.",
-    'Paint me the big picture of this survey',
-    'Give me the overall story from this survey',
-    'What does this survey say overall?',
-    'Walk me through the big themes in the study',
-    'I need a high-level take on everything we asked',
-    // TEN-277 QA 8 Dec: this wording must open survey-pass, never agent headline_findings.
-    "What's the big picture story of this survey?",
-  ])('opens the survey pass for an overall read: %s', message => {
-    expect(asksOverallSurveyRead(message)).toBe(true);
-  });
-
-  it.each([
-    'Give me the headline findings',
-    'What stands out about high spenders?',
-    'Summarise brand_tracker_wave3.csv.',
-    'Summarise the numeric columns',
-    'Summarise this dataset and flag outliers',
-    'Key findings to take to the client',
-    'Run descriptives on Age',
-    'What should I look at first in the file?',
-    'Chart awareness by region',
-    'How many people completed the survey?',
-  ])('leaves other asks alone: %s', message => {
-    expect(asksOverallSurveyRead(message)).toBe(false);
-  });
-
-  it.each([
-    ["What's the overall story in this survey? Give me the big picture.", 'ds-1'],
-    ['Paint me the big picture of this survey', 'ds-2'],
-    ['I need a high-level take on everything we asked', 'proj-a'],
-  ])('surveyPassAskFromChat returns the ask when a file is open: %s', (message, datasetId) => {
-    expect(surveyPassAskFromChat(message, datasetId)).toBe(message);
-  });
-
-  it('surveyPassAskFromChat stays closed with no dataset', () => {
-    expect(surveyPassAskFromChat("What's the overall story in this survey?", null)).toBeNull();
-    expect(surveyPassAskFromChat('Summarise this survey', '')).toBeNull();
-  });
 });
 
 describe('survey pass form helpers', () => {
@@ -238,11 +184,9 @@ describe('running the survey pass as a job', () => {
   });
   const fast = { intervalMs: 0 };
 
-  it('returns an inline answer without polling', async () => {
+  it('requires a job id from the start response', async () => {
     mockedFlowJson.mockResolvedValueOnce({ ok: true, results: [{ procedure: 'banner_table' }] });
-    const out = await runSurveyPass('ds', body, fast);
-    expect(out.results).toHaveLength(1);
-    expect(mockedFlowJson).toHaveBeenCalledTimes(1);
+    await expect(runSurveyPass('ds', body, fast)).rejects.toThrow('The analysis did not start');
   });
 
   it.each([1, 3, 6])('polls %i times while the job runs, then returns its result', async n => {
@@ -258,13 +202,13 @@ describe('running the survey pass as a job', () => {
     });
     expect(out.ok).toBe(true);
     expect(seen).toHaveLength(n + 1);
-    expect(String(mockedFlowJson.mock.calls[1][0])).toBe('/datasets/ds/survey-pass/jobs/j%201');
+    expect(String(mockedFlowJson.mock.calls[1][0])).toBe('/datasets/ds/jobs/j%201');
   });
 
   it.each([
-    [0, 'j 1', '/datasets/ds/survey-pass/jobs/j%201?include=result'],
-    [2, 'job-b', '/datasets/ds/survey-pass/jobs/job-b?include=result'],
-    [5, 'a/b', '/datasets/ds/survey-pass/jobs/a%2Fb?include=result'],
+    [0, 'j 1', '/datasets/ds/jobs/j%201?include=result'],
+    [2, 'job-b', '/datasets/ds/jobs/job-b?include=result'],
+    [5, 'a/b', '/datasets/ds/jobs/a%2Fb?include=result'],
   ])(
     'reads the finished result once after %i progress polls, never on a progress poll',
     async (n, jobId, resultUrl) => {
@@ -296,31 +240,24 @@ describe('running the survey pass as a job', () => {
   it.each([
     [{ status: 'failed', error: 'The analysis did not finish. Try again.' }, /did not finish/],
     [{ status: 'failed', message: 'Dataset not found' }, /Dataset not found/],
-    [{ status: 'failed' }, /did not finish/],
+    [{ status: 'failed' }, /failed/],
   ])('throws the plain reason when the job fails: %j', async (job, reason) => {
     mockedFlowJson.mockResolvedValueOnce({ status: 'pending', job_id: 'j' });
     mockedFlowJson.mockResolvedValueOnce(job);
     await expect(runSurveyPass('ds', body, fast)).rejects.toThrow(reason);
   });
 
-  it('survives a few dropped polls but gives up after five in a row', async () => {
-    mockedFlowJson.mockResolvedValueOnce({ status: 'pending', job_id: 'j' });
-    mockedFlowJson.mockRejectedValueOnce(new Error('network'));
-    mockedFlowJson.mockRejectedValueOnce(new Error('network'));
-    mockedFlowJson.mockResolvedValueOnce({ status: 'complete', result: { ok: true } });
-    await expect(runSurveyPass('ds', body, fast)).resolves.toMatchObject({ ok: true });
-
-    mockedFlowJson.mockReset();
+  it('stops when a poll fails', async () => {
     mockedFlowJson.mockResolvedValueOnce({ status: 'pending', job_id: 'j' });
     mockedFlowJson.mockRejectedValue(new Error('network'));
-    await expect(runSurveyPass('ds', body, fast)).rejects.toThrow(/Lost touch/);
+    await expect(runSurveyPass('ds', body, fast)).rejects.toThrow(/network/);
   });
 
   it('stops waiting after the attempt limit with a plain line', async () => {
     mockedFlowJson.mockResolvedValueOnce({ status: 'pending', job_id: 'j' });
     mockedFlowJson.mockResolvedValue({ status: 'running' });
     await expect(runSurveyPass('ds', body, { ...fast, attempts: 4 })).rejects.toThrow(
-      /still running after a long wait/
+      /still running/
     );
   });
 
@@ -339,7 +276,7 @@ describe('running the survey pass as a job', () => {
           Math.floor((19 * 60 * 1000) / intervalMs) - 2
         );
         await jest.advanceTimersByTimeAsync(2 * 60 * 1000);
-        expect(String(await settled)).toMatch(/still running after a long wait/);
+        expect(String(await settled)).toMatch(/still running/);
       } finally {
         jest.useRealTimers();
       }

@@ -25,6 +25,7 @@ export type ScoringColumn = SchemaColumn & {
   } | null;
   storage_type?: string | null;
   open_end?: boolean | null;
+  treat_as_wave?: boolean | null;
 };
 
 function asFlowColumn(column: ScoringColumn): FlowColumn {

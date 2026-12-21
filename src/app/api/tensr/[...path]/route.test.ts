@@ -107,11 +107,11 @@ describe('/api/tensr proxy: agent-loop stream', () => {
       });
     });
 
-    const res = await post(['assistant', 'agent-loop', 'stream']);
+    const res = await post(['assistant', 'agent-loop-v2', 'stream']);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toBe(
-      'https://abc123.lambda-url.us-east-1.on.aws/api/assistant/agent-loop/stream'
+      'https://abc123.lambda-url.us-east-1.on.aws/api/assistant/agent-loop-v2/stream'
     );
     const sent = fetchMock.mock.calls[0][1] as RequestInit;
     expect(new Headers(sent.headers).get('Authorization')).toBe('Bearer t');
@@ -149,16 +149,18 @@ describe('/api/tensr proxy: agent-loop stream', () => {
     await res.body?.cancel();
   });
 
-  it('keeps the JSON agent-loop on API Gateway', async () => {
-    fetchMock.mockImplementation(async () => Response.json({ status: 'ok' }));
-    await post(['assistant', 'agent-loop']);
-    expect(fetchMock.mock.calls[0][0]).toBe(`${API}/api/assistant/agent-loop`);
+  it('refuses the removed v1 agent-loop routes', async () => {
+    const json = await post(['assistant', 'agent-loop']);
+    expect(json.status).toBe(404);
+    const stream = await post(['assistant', 'agent-loop', 'stream']);
+    expect(stream.status).toBe(404);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('uses API Gateway for the stream when no Function URL is set', async () => {
+  it('uses API Gateway for the v2 stream when no Function URL is set', async () => {
     delete process.env.TENSR_ASSISTANT_STREAM_URL;
-    const res = await post(['assistant', 'agent-loop', 'stream']);
-    expect(fetchMock.mock.calls[0][0]).toBe(`${API}/api/assistant/agent-loop/stream`);
+    const res = await post(['assistant', 'agent-loop-v2', 'stream']);
+    expect(fetchMock.mock.calls[0][0]).toBe(`${API}/api/assistant/agent-loop-v2/stream`);
     expect(res.headers.get('X-Tensr-Upstream')).toBe('api-gateway');
   });
 

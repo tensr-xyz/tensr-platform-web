@@ -1,4 +1,5 @@
 import { tensrApiUrl } from '@/lib/tensr-api-url';
+import { jobProgress, startDatasetJob } from '@/lib/dataset-job';
 import { ApiRequestError, formatApiErrorMessage } from '@/lib/api-error';
 import type { AnalysisReport } from '@/lib/analysis-report-types';
 
@@ -617,7 +618,7 @@ export type TableCheckReport = {
   }>;
 };
 
-export function checkDatasetTables(
+export async function checkDatasetTables(
   datasetId: string,
   payload: {
     filename?: string;
@@ -627,9 +628,20 @@ export function checkDatasetTables(
     stub_column?: string;
     banner_column?: string;
   },
-  token?: string | null
+  _token?: string | null,
+  opts?: { onProgress?: (message: string) => void }
 ) {
-  return authedJson<TableCheckReport>(`/datasets/${datasetId}/table-check`, payload, token);
+  const job = await startDatasetJob(datasetId, `/datasets/${datasetId}/table-check`, payload, {
+    onProgress: next => {
+      const line = jobProgress(next);
+      if (line) opts?.onProgress?.(line);
+    },
+  });
+  const report = job.result;
+  if (!report || typeof report !== 'object') {
+    throw new Error('The table check finished without a report.');
+  }
+  return report as TableCheckReport;
 }
 
 export type DataChecksReport = {

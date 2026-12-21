@@ -126,27 +126,31 @@ describe('TEN-147 C6 table footer (Q018)', () => {
     expect(lines.join(' ')).not.toMatch(/\bc0\b|\bq1\b/);
   });
 
-  it('bannerFootnote uses thousands separators and never mentions Displayr', () => {
-    const line = bannerFootnote(book());
-    expect(line).toContain('Base: answered 25,000 of 25,000');
-    expect(line).toContain('Smallest base: Singapore (n = 840)');
-    expect(line).toContain('Low base: Singapore, Malaysia (under 1,100)');
-    expect(line).toContain('Columns compared:');
-    expect(line).toContain('United Kingdom');
-    expect(line).toContain('Question: Which of these titles did you read or use yesterday?');
-    expect(line).toContain('Arrows use no multiple-comparison correction.');
+  it('bannerFootnote shows the footer the API stamped', () => {
+    const line = bannerFootnote(
+      book({
+        base_footer:
+          'Base: answered 25,000 of 25,000 · Smallest base: Singapore (n = 840) · Weight: Population weight (people)',
+      })
+    );
+    expect(line).toBe(
+      'Base: answered 25,000 of 25,000 · Smallest base: Singapore (n = 840) · Weight: Population weight (people)'
+    );
     expect(line).not.toMatch(/Displayr/i);
-    expect(line).not.toMatch(/25000/);
   });
 
-  it('tablePreviewFootnote on a Report page carries the same Q018 extras and custom note', () => {
-    const line = tablePreviewFootnote(book(), {
-      customNote: 'Shown for the client deck only.',
-    });
+  it('tablePreviewFootnote on a Report page shows the stamped footer and the custom note', () => {
+    const line = tablePreviewFootnote(
+      book({
+        base_footer:
+          'Smallest base: Singapore · Low base: Singapore, Malaysia · Weight: Population weight (people)',
+      }),
+      {
+        customNote: 'Shown for the client deck only.',
+      }
+    );
     expect(line).toContain('Smallest base: Singapore');
     expect(line).toContain('Low base: Singapore, Malaysia');
-    expect(line).toContain('Columns compared:');
-    expect(line).toContain('Question: Which of these titles did you read or use yesterday?');
     expect(line).toContain('Shown for the client deck only.');
     expect(line).toContain('Weight: Population weight (people)');
     expect(line).not.toMatch(/Displayr/i);
@@ -185,6 +189,7 @@ describe('TEN-147 C6 table footer (Q018)', () => {
       const shaped = book({
         spec: { low_base_threshold: 1100, statistics: stats },
         statistics: stats,
+        base_footer: expectEn.join(' '),
       });
       const tablesLine = bannerFootnote(shaped);
       for (const bit of expectEn) expect(tablesLine).toContain(bit);
@@ -193,7 +198,10 @@ describe('TEN-147 C6 table footer (Q018)', () => {
       const reportEn = tablePreviewFootnote(shaped);
       for (const bit of expectEn) expect(reportEn).toContain(bit);
 
-      const reportLocal = tablePreviewFootnote(shaped, { language });
+      const reportLocal = tablePreviewFootnote(
+        { ...shaped, base_footer: expectLocal.join(' ') },
+        { language }
+      );
       for (const bit of expectLocal) expect(reportLocal).toContain(bit);
       for (const bit of missing) expect(reportLocal).not.toContain(bit);
     }
@@ -213,6 +221,7 @@ describe('TEN-147 C6 table footer (Q018)', () => {
         ],
         base_rules: { min_base: 100 },
         spec: { low_base_threshold: 100 },
+        base_footer: 'Smallest base: 18-34 · Columns compared: 18-34, 35-54',
       })
     );
     expect(line).toContain('Smallest base: 18-34');

@@ -26,15 +26,8 @@ import { tileChartFromBannerSeries } from './chart-banner-tiles';
 import { CHART_HIGHLIGHT_ACCENT, CHART_HIGHLIGHT_MUTED } from './chart-theme';
 import { cleanPersonLabel } from './flow-columns';
 import { assignLikertSides, isDivergingNeutral, signDivergingValues } from './likert-diverging';
-import { significanceFootnoteLine, type TableSignificanceSettings } from './table-significance';
-import {
-  clientMethodsNotes,
-  formatFooterCount,
-  tableFooterExtras,
-  tableFooterNoteLines,
-} from './table-footer';
-import { bannerBaseClause } from '@/components/flow/table-base';
-import { figuresShownEnglish } from '@/lib/output-labels';
+import { type TableSignificanceSettings } from './table-significance';
+import { displayStampedFooter } from '@/lib/api-result-copy';
 
 export type BannerColumn = {
   id: string;
@@ -282,8 +275,6 @@ export function codedStub(
 } {
   const name = String(column || '').trim();
   const multi =
-    name.endsWith('_codes') ||
-    name.endsWith('_themes') ||
     Boolean(meta?.coded_multi) ||
     Boolean(meta?.multi_response) ||
     Boolean(String(meta?.source_text_column || '').trim());
@@ -522,79 +513,14 @@ export function themeRead(book: Record<string, unknown>): {
   return { text, ...pick };
 }
 
-/** The one line under a banner: base, weight, filter, Q018 extras, and the test. */
+/** The line under a banner. The API stamps it; web displays it unchanged. */
 export function bannerFootnote(
   book: Record<string, unknown>,
   settings?: TableSignificanceSettings | null,
   options?: { customNote?: string | null }
 ): string {
-  const parts: string[] = [];
-  // Tables tab footer carries the how-to-read Figures shown clause (catalogue
-  // labels) so Output language can translate statistic names without a Methods page.
-  const figures = figuresShownEnglish(book);
-  if (figures) parts.push(figures);
-  // Follow the table's Base menu population — never hardcode "answered" (TEN-290).
-  const baseClause = bannerBaseClause({
-    base_label: book.base_label as string | null | undefined,
-    base_population: book.base_population as string | null | undefined,
-    answered_n: book.answered_n as number | null | undefined,
-    respondent_n: book.respondent_n as number | null | undefined,
-    weight: book.weight as
-      | {
-          weight_aware?: boolean;
-          weighted_n?: number | null;
-          unweighted_n?: number | null;
-        }
-      | null
-      | undefined,
-  });
-  if (baseClause) {
-    parts.push(baseClause);
-  } else if (book.answered_n != null) {
-    const answered = formatFooterCount(book.answered_n);
-    const respondents = book.respondent_n != null ? formatFooterCount(book.respondent_n) : '';
-    parts.push(respondents ? `Base: answered ${answered} of ${respondents}` : `Base: ${answered}`);
-  }
-  const weight = book.weight as
-    | { label?: string; column?: string; weight_aware?: boolean }
-    | undefined;
-  if (weight?.weight_aware) parts.push(`Weight: ${weight.label || weight.column || 'on'}`);
-  const filter = book.filter_ref as
-    | { filters?: { column?: string; value?: unknown }[] }
-    | undefined;
-  const named = (filter?.filters || [])
-    .map(item => [item.column, item.value].filter(part => part != null && part !== '').join(' = '))
-    .filter(Boolean);
-  if (named.length) parts.push(`Filter: ${named.join(', ')}`);
-  const ess = bannerColumns(book)
-    .map(column => (column as { kish_effective_base?: number }).kish_effective_base)
-    .find(value => typeof value === 'number');
-  if (typeof ess === 'number') parts.push(`Effective base: ${formatFooterCount(ess)}`);
-  const sigLine = significanceFootnoteLine(book, settings);
-  if (sigLine) parts.push(sigLine);
-  else {
-    const named = String(book.letter_test || '').trim();
-    const paired = Boolean(book.paired_within_items) || named.toLowerCase().startsWith('paired');
-    const letters = book.letters as unknown[] | undefined;
-    // Paired McNemar must stay named even when no lettered cell survived.
-    if (paired) {
-      parts.push(named || 'Paired McNemar test at 95%');
-    } else if (String(book.significance_display || '') !== 'none' && letters?.length) {
-      parts.push(named || 'Column proportions test at 95%');
-    }
-  }
-  const extras = tableFooterExtras(book, { customNote: options?.customNote });
-  for (const line of tableFooterNoteLines(extras, { stampedNotes: book.footer_notes })) {
-    if (line && !parts.includes(line)) parts.push(line);
-  }
-  // Client-safe methods only — never Displayr comparison sentences (TEN-147 C6).
-  const methods = Array.isArray(book.client_methods_notes)
-    ? clientMethodsNotes(book.client_methods_notes)
-    : clientMethodsNotes(book.methods_notes);
-  for (const text of methods) {
-    if (text && !parts.includes(text)) parts.push(text);
-  }
-  return parts.join(' · ');
+  void settings;
+  return displayStampedFooter(book, options?.customNote);
 }
 
 export type BannerChartValue = {

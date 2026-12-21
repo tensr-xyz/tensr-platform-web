@@ -19,8 +19,6 @@ import {
 } from '@/components/atoms/select';
 import { Button } from '@/components/atoms/button';
 import { Alert, AlertDescription } from '@/components/atoms/alert';
-import { tensrApiUrl } from '@/lib/tensr-api-url';
-import { getStytchBearerForTensrApi } from '@/utils/auth';
 import { resolveWorkspaceDatasetId } from '@/lib/workspace-dataset';
 import { useProjectStore } from '@/stores/project-store';
 
@@ -36,15 +34,6 @@ const EXPORT_FORMATS = [
 ] as const;
 
 type ExportFormatId = (typeof EXPORT_FORMATS)[number]['id'];
-
-function downloadBlob(filename: string, blob: Blob) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  URL.revokeObjectURL(url);
-}
 
 export const ExportDialog = ({ children }: ExportDialogProps) => {
   const { tabs, activeTabId } = useTabsStore();
@@ -80,29 +69,18 @@ export const ExportDialog = ({ children }: ExportDialogProps) => {
 
       const baseName =
         activeTab.name?.replace(/\.[^.]+$/, '') || datasetId?.slice(0, 8) || 'dataset';
-      const filename = `${baseName}.${format.extension}`;
 
       if (!datasetId) {
         setError('No dataset id on the active tab — open a dataset to export.');
         return;
       }
 
-      const token = getStytchBearerForTensrApi();
-      if (!token) throw new Error('Sign in to export this dataset');
-
-      const exportRes = await fetch(
-        tensrApiUrl(`/datasets/${datasetId}/export?format=${format.id}`),
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      if (!exportRes.ok) throw new Error(`Export failed (${exportRes.status})`);
-      const blob = await exportRes.blob();
-      downloadBlob(filename, blob);
+      const { exportDatasetFormat, exportDatasetSavAndSps } =
+        await import('@/lib/dataset-data-export');
       if (format.id === 'sav') {
-        const syntaxRes = await fetch(tensrApiUrl(`/datasets/${datasetId}/export?format=sps`), {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (!syntaxRes.ok) throw new Error(`SPSS syntax export failed (${syntaxRes.status})`);
-        downloadBlob(`${baseName}.sps`, await syntaxRes.blob());
+        await exportDatasetSavAndSps(datasetId, baseName);
+      } else {
+        await exportDatasetFormat(datasetId, baseName, format.id);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Export failed');

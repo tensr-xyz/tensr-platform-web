@@ -17,7 +17,8 @@ import { ChoiceSelect } from '@/components/ui/select';
 import { valueLabel, type ColumnValues } from '@/components/flow/filters-panel-logic';
 import { flowJson } from '@/lib/flow-api';
 import { fetchDatasetMetadata, useOptionalQueryClient } from '@/hooks/api/use-project-data';
-import { isIdColumn, isInternalColumn } from '@/lib/flow-columns';
+import { columnKind } from '@/lib/column-kind';
+import { isInternalColumn } from '@/lib/flow-columns';
 import type { OverviewBuildOutcome, OverviewDeckProgress } from '@/lib/office-deck-job';
 import {
   answerBandsNote,
@@ -291,6 +292,7 @@ export type MarketDeckRow = {
   group_column_label?: string | null;
   new_data?: boolean;
   export_id?: string | null;
+  download_url?: string | null;
   /** True for any saved audience overview, including a single copy. */
   overview?: boolean;
   n_versions?: number;
@@ -355,7 +357,7 @@ export function MarketDecksPanel({
               <span className="flow-muted">
                 {wave ? `${wave} · ` : ''}
                 {slides} slide{slides === 1 ? '' : 's'}
-                {onDownload && deck.export_id ? (
+                {onDownload && deck.download_url ? (
                   <>
                     {' · '}
                     <Button
@@ -595,7 +597,14 @@ export function OverviewDeck({
     if (!datasetId) return;
     let live = true;
     void fetchDatasetMetadata<{
-      columns?: { name?: string; label?: string; measure?: string }[];
+      columns?: {
+        name?: string;
+        label?: string;
+        measure?: string;
+        column_kind?: string | null;
+        role?: string | null;
+        producing_operation?: string | null;
+      }[];
       active_weight_label?: string;
       original_filename?: string;
       filename?: string;
@@ -605,7 +614,7 @@ export function OverviewDeck({
         const next = (body.columns || [])
           .filter(col => {
             const name = String(col.name || '');
-            if (!name || isInternalColumn(name, col) || isIdColumn(name)) return false;
+            if (!name || isInternalColumn(name, col) || columnKind(col) === 'id') return false;
             const measure = String(col.measure || '').toLowerCase();
             return measure !== 'numeric' && measure !== 'text' && measure !== 'datetime';
           })
@@ -942,7 +951,7 @@ export function OverviewDeck({
   const builtCount = partial?.built.length ?? 0;
   const retryLabel = `Retry ${failedCount} failed`;
   const builtByValue = useMemo(() => {
-    const map = new Map<string, { filename?: string; export_id?: string }>();
+    const map = new Map<string, { filename?: string; export_id?: string; download_url?: string }>();
     (partial?.built || []).forEach(item => map.set(item.value, item));
     return map;
   }, [partial]);
@@ -951,12 +960,16 @@ export function OverviewDeck({
     (partial?.failed || []).forEach(item => map.set(item.value, item));
     return map;
   }, [partial]);
-  const downloadBuilt = (exportId: string | undefined, filename: string | undefined) => {
-    if (!exportId) return;
+  const downloadBuilt = (downloadUrl: string | undefined, filename: string | undefined) => {
+    if (!downloadUrl) return;
     setDownloadError('');
-    // Loaded on demand: survey-screens imports this screen's parents.
-    void import('@/components/flow/survey-screens')
-      .then(mod => mod.downloadExport(`/exports/${exportId}`, filename || 'deck.pptx'))
+    void import('@/lib/dataset-job')
+      .then(mod =>
+        mod.downloadJobFile(
+          { download_url: downloadUrl, filename: filename || 'deck.pptx' },
+          filename || 'deck.pptx'
+        )
+      )
       .catch(() => setDownloadError('That deck could not be downloaded. Try again.'));
   };
   const shownData = dataLabel || metaDataLabel;
@@ -1291,11 +1304,11 @@ export function OverviewDeck({
                     </p>
                     {downloadError ? <p className="flow-error">{downloadError}</p> : null}
                   </div>
-                  {partial.exportId ? (
+                  {partial.downloadUrl ? (
                     <Button
                       type="button"
                       className="flow-btn"
-                      onClick={() => downloadBuilt(partial.exportId, partial.filename)}
+                      onClick={() => downloadBuilt(partial.downloadUrl, partial.filename)}
                       data-testid="overview-deck-download-built"
                     >
                       Download {builtCount} built deck{builtCount === 1 ? '' : 's'}
@@ -1370,7 +1383,7 @@ export function OverviewDeck({
                         <span>{row.label}</span>
                         <span className="num">{formatCount(row.respondents)}</span>
                         <span className="num">{formatCount(row.people)}</span>
-                        {builtCopy?.export_id ? (
+                        {builtCopy?.download_url ? (
                           <span className={statusClass}>
                             <Button
                               type="button"
@@ -1378,7 +1391,7 @@ export function OverviewDeck({
                               data-testid={`overview-deck-download-${row.value}`}
                               onClick={event => {
                                 event.preventDefault();
-                                downloadBuilt(builtCopy.export_id, builtCopy.filename);
+                                downloadBuilt(builtCopy.download_url, builtCopy.filename);
                               }}
                             >
                               Done · Download

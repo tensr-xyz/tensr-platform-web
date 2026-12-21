@@ -22,7 +22,13 @@ import { getStytchBearerForTensrApi } from '@/utils/auth';
 import { showDatasetVersionUndoToast } from '@/lib/dataset-version-undo';
 import './join-files.css';
 
-type JoinColumn = { name: string; label?: string | null };
+type JoinColumn = {
+  name: string;
+  label?: string | null;
+  column_kind?: string | null;
+  role?: string | null;
+  producing_operation?: string | null;
+};
 
 const JOIN_PREVIEW_EXAMPLE_CAP = 6;
 
@@ -299,12 +305,14 @@ export function joinKeyOptions(
 /**
  * The pair the dialog starts on: the best suggestion that is also offered, i.e. a column that is
  * different on every row in both files and shares values. Never the first column in the list.
- * With no suggestions to go on (the check failed), only a column named like an ID qualifies.
- * Returns null when nothing looks like an ID, so the dialog says so rather than guessing.
+ * With no suggestions to go on (the check failed), only a column the API record
+ * marks as an id qualifies. Returns null when nothing is marked, so the dialog
+ * says so rather than guessing from the name.
  */
 export function defaultJoinKey(
   options: JoinKeyOption[],
-  suggestions: JoinKeySuggestion[] | null
+  suggestions: JoinKeySuggestion[] | null,
+  columns: JoinColumn[] = []
 ): JoinKeyOption | null {
   if (suggestions) {
     for (const pair of suggestions) {
@@ -315,7 +323,7 @@ export function defaultJoinKey(
     }
     return null;
   }
-  const obvious = pickObviousIdColumn(options.map(option => option.leftName));
+  const obvious = pickObviousIdColumn(columns);
   return options.find(option => option.leftName === obvious) || null;
 }
 
@@ -541,7 +549,7 @@ export function JoinFiles({
       setKeyName('');
       return;
     }
-    const fallback = defaultJoinKey(keyOptions, suggestions);
+    const fallback = defaultJoinKey(keyOptions, suggestions, leftColumns || []);
     setKeyName(current =>
       keyOptions.some(option => joinKeyValue(option) === current)
         ? current
